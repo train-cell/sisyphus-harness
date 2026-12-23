@@ -1,5 +1,7 @@
 //! Starts a command behind its wall, watches it, and ends it with everything that it started.
 
+mod captured;
+
 use super::folder::{PrivateFolder, SIGN};
 use super::members::{self, Look, Looks};
 use super::plan::Plan;
@@ -9,13 +11,15 @@ use super::{Limits, bridge};
 use crate::error::{Code, Result, TrustError, io_error};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use captured::Captured;
 
 /// Looks whether the run may still begin (`warden::end_run`), sets the quotas that the system keeps for each process, then
 /// becomes the command. A process can lower them and never raise them. The number of processes may already be limited more
@@ -71,61 +75,6 @@ impl Stop {
     }
 }
 
-/// The output of a run, up to its limit.
-#[derive(Debug)]
-struct Captured {
-    streams: Mutex<[Vec<u8>; 2]>,
-    limit: usize,
-    is_over: AtomicBool,
-    readers: AtomicUsize,
-}
-
-impl Captured {
-    /// Keeps what fits. False when the limit is reached.
-    fn add(&self, stream: usize, bytes: &[u8]) -> bool {
-        let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
-        let used = streams[0].len() + streams[1].len();
-        let fits = bytes.len().min(self.limit.saturating_sub(used));
-        streams[stream].extend_from_slice(&bytes[..fits]);
-        if fits < bytes.len() {
-            self.is_over.store(true, Ordering::SeqCst);
-        }
-        fits == bytes.len()
-    }
-
-    fn copy(&self) -> [Vec<u8>; 2] {
-        self.streams
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    fn read(self: &Arc<Self>, stream: usize, mut from: impl Read + Send + 'static) {
-        let own = Arc::clone(self);
-        own.readers.fetch_add(1, Ordering::SeqCst);
-        thread::spawn(move || {
-            let mut buffer = [0; 16 * 1024];
-            // A failed read ends like a closed stream: there is nobody left to write.
-            while let Ok(count @ 1..) = from.read(&mut buffer) {
-                if !own.add(stream, &buffer[..count]) {
-                    break;
-                }
-            }
-            own.readers.fetch_sub(1, Ordering::SeqCst);
-        });
-    }
-
-    /// Waits until both streams have ended. Every process of the run is gone by now, so what is left in the pipes is read
-    /// at once. Another program that was started at the same moment can hold a copy of a pipe, and nobody waits for that.
-    fn finish(&self) -> [Vec<u8>; 2] {
-        let start = Instant::now();
-        while self.readers.load(Ordering::SeqCst) > 0 && start.elapsed() < Duration::from_secs(2) {
-            thread::sleep(Duration::from_millis(1));
-        }
-        self.copy()
-    }
-}
-
 /// The words before the command that set its quotas.
 fn with_quotas(
     folder: &PrivateFolder,
@@ -163,12 +112,7 @@ fn start(wall: &Wall, argv: &[String], limit: usize) -> Result<(Child, Arc<Captu
             &error,
         )
     })?;
-    let captured = Arc::new(Captured {
-        streams: Mutex::default(),
-        limit,
-        is_over: AtomicBool::new(false),
-        readers: AtomicUsize::new(0),
-    });
+    let captured = Arc::new(Captured::up_to(limit));
     if let Some(stream) = child.stdout.take() {
         captured.read(0, stream);
     }
@@ -179,8 +123,14 @@ fn start(wall: &Wall, argv: &[String], limit: usize) -> Result<(Child, Arc<Captu
 }
 
 /// Shows that this very wall holds before the command runs: a program behind it reads its own file and not the one beside
-/// it, and the system names it as part of this run. Nothing else is started when one of the three is not so.
-fn check(wall: &Wall, folder: &PrivateFolder, limits: &Limits, processes: usize) -> Result<()> {
+/// it, and the system names it as part of this run. Nothing else is started when one of the three is not so. False when a stop came first.
+fn check(
+    wall: &Wall,
+    folder: &PrivateFolder,
+    limits: &Limits,
+    processes: usize,
+    stop: &Stop,
+) -> Result<bool> {
     let name = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
     let argv = [
         "/bin/cat".to_owned(),
@@ -195,19 +145,25 @@ fn check(wall: &Wall, folder: &PrivateFolder, limits: &Limits, processes: usize)
         let [seen, complaint] = captured.copy();
         seen.len() > SIGN.len() || (!seen.is_empty() && !complaint.is_empty())
     };
-    while !has_answer() && Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
+    let goes_on = || !stop.is_set() && Instant::now() < deadline;
+    while !has_answer() && goes_on() && matches!(child.try_wait(), Ok(None)) {
         thread::sleep(Duration::from_millis(1));
     }
     let group = Pid::from_raw(child.id().cast_signed());
     let is_counted = !cfg!(target_os = "macos") || members::is_member(group, folder);
     drop(child.stdin.take());
     let mut ended = None;
-    while ended.is_none() && Instant::now() < deadline {
+    while ended.is_none() && goes_on() {
         ended = child.try_wait().ok().flatten();
         thread::sleep(Duration::from_millis(1));
     }
     if ended.is_none() {
         end_all(&mut child, folder)?;
+    }
+    if stop.is_set() {
+        return Ok(false);
+    }
+    if ended.is_none() {
         return Err(unavailable("the sandbox does not answer"));
     }
     let [seen, complaint] = captured.finish();
@@ -230,33 +186,115 @@ fn check(wall: &Wall, folder: &PrivateFolder, limits: &Limits, processes: usize)
     if !is_counted {
         return Err(unavailable("the programs of the sandbox cannot be counted"));
     }
-    Ok(())
+    Ok(true)
 }
 
-/// Runs the command with a warden beside it. After an error the warden looks for what may be left: only an outcome says that
-/// nothing is.
-pub(super) fn run(
-    wall: &Wall,
-    plan: &Plan,
-    folder: &PrivateFolder,
-    stop: &Stop,
-    warden: Option<&Warden>,
-) -> Result<Outcome> {
-    let mut watched = warden.map(|warden| warden.start(folder)).transpose()?;
-    let outcome = run_watched(wall, plan, folder, stop, watched.as_mut());
-    // Also after an error: the command may have done something before it.
-    let has_run = !matches!(&outcome, Ok(outcome) if outcome.duration.is_zero());
-    let aside = if has_run {
-        plan.kept.put_aside()
-    } else {
-        Ok(())
-    };
-    let outcome = outcome?;
-    aside?;
-    if let Some(watched) = watched {
-        watched.dismiss();
+/// A command that nothing refuses any more: its wall was checked and its warden is ready. It has not begun. Dropped, it leaves nothing.
+///
+/// The check stands once before each command. It is about a wall, a folder and a warden, and the command gets these very three, so a
+/// second check could say nothing new. A caller that has to write something down before the command begins does so in between.
+#[derive(Debug)]
+pub struct Prepared {
+    /// Nothing when a stop came first.
+    ready: Option<Ready>,
+}
+
+#[derive(Debug)]
+struct Ready {
+    plan: Plan,
+    wall: Wall,
+    /// It goes before the folder, which it needs.
+    warden: Option<Watched>,
+    folder: Arc<PrivateFolder>,
+}
+
+impl Prepared {
+    pub(super) fn new(
+        plan: Plan,
+        wall: Wall,
+        folder: Arc<PrivateFolder>,
+        stop: &Stop,
+        warden: Option<&Warden>,
+    ) -> Result<Self> {
+        if stop.is_set() {
+            return Ok(Self { ready: None });
+        }
+        let mut warden = warden.map(|warden| warden.start(&folder)).transpose()?;
+        let processes = members::of_user()?.len();
+        let is_ready = check(&wall, &folder, &plan.limits, processes, stop)?
+            && match &mut warden {
+                Some(warden) => warden.wait_until_ready(stop)?,
+                None => true,
+            };
+        let mut prepared = Self {
+            ready: Some(Ready {
+                plan,
+                wall,
+                warden,
+                folder,
+            }),
+        };
+        if !is_ready {
+            prepared.leave();
+        }
+        Ok(prepared)
     }
-    Ok(outcome)
+
+    /// Runs the command. After an error the warden looks for what may be left: only an outcome says that nothing is.
+    pub fn run(mut self, stop: &Stop) -> Result<Outcome> {
+        if stop.is_set() {
+            self.leave();
+        }
+        let Some(mut ready) = self.ready.take() else {
+            return Ok(Outcome {
+                end: End::Stopped,
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+                left_behind: 0,
+                duration: Duration::ZERO,
+            });
+        };
+        let outcome = run_watched(
+            &ready.wall,
+            &ready.plan,
+            &ready.folder,
+            stop,
+            ready.warden.as_mut(),
+        );
+        // Also after an error: the command may have done something before it.
+        let aside = ready.plan.kept.put_aside();
+        let outcome = outcome?;
+        aside?;
+        ready.dismiss();
+        Ok(outcome)
+    }
+
+    /// Nothing was started, so there is nobody to look for.
+    fn leave(&mut self) {
+        if let Some(ready) = self.ready.take() {
+            ready.dismiss();
+        }
+    }
+
+    #[cfg(test)]
+    fn top(&self) -> Option<std::path::PathBuf> {
+        let ready = self.ready.as_ref()?;
+        Some(ready.folder.top().to_path_buf())
+    }
+}
+
+impl Drop for Prepared {
+    fn drop(&mut self) {
+        self.leave();
+    }
+}
+
+impl Ready {
+    fn dismiss(mut self) {
+        if let Some(warden) = self.warden.take() {
+            warden.dismiss();
+        }
+    }
 }
 
 fn run_watched(
@@ -264,23 +302,16 @@ fn run_watched(
     plan: &Plan,
     folder: &PrivateFolder,
     stop: &Stop,
-    mut warden: Option<&mut Watched<'_>>,
+    mut warden: Option<&mut Watched>,
 ) -> Result<Outcome> {
+    // The caller may have taken its time. Without a warden the command would not end with its kernel.
+    if warden.as_mut().is_some_and(|warden| !warden.is_there()) {
+        return Err(teardown(
+            "the warden of the sandbox ended before the command began",
+        ));
+    }
     let processes = members::of_user()?.len();
-    check(wall, folder, &plan.limits, processes)?;
-    if let Some(warden) = &mut warden {
-        warden.wait_until_ready()?;
-    }
     let begin = Instant::now();
-    if stop.is_set() {
-        return Ok(Outcome {
-            end: End::Stopped,
-            stdout: Vec::new(),
-            stderr: Vec::new(),
-            left_behind: 0,
-            duration: Duration::ZERO,
-        });
-    }
     // On Linux there is no way to the loopback of the machine, so two small relays carry the port of the proxy.
     let relay = match plan.proxy_port {
         Some(port) if cfg!(target_os = "linux") => Some(bridge::Outside::start(
@@ -326,10 +357,7 @@ fn run_watched(
         ));
     }
     let [stdout, stderr] = captured.finish();
-    let over = captured
-        .is_over
-        .load(Ordering::SeqCst)
-        .then_some(End::OutputLimit);
+    let over = captured.is_over().then_some(End::OutputLimit);
     let end = why
         .or(over)
         .or(status.map(of_status))
@@ -365,7 +393,7 @@ fn watch(
         }
         let why = if is_stopped() {
             Some(End::Stopped)
-        } else if captured.is_over.load(Ordering::SeqCst) {
+        } else if captured.is_over() {
             Some(End::OutputLimit)
         } else if Instant::now() >= deadline {
             Some(End::Deadline)

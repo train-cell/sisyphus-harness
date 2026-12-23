@@ -67,11 +67,15 @@ fn without_a_warden_nothing_runs() {
 fn run_behind(text: impl Fn(&PrivateFolder) -> String) -> (Result<Outcome>, bool) {
     let (_folder, spec, trace) = case();
     let plan = Plan::new(&spec, &[]).unwrap();
-    let folder = PrivateFolder::new().unwrap();
+    let folder = Arc::new(PrivateFolder::new().unwrap());
     let mut wall = Wall::new(Path::new("/usr/bin/sandbox-exec"), &plan, &folder).unwrap();
     wall.replace_profile(text(&folder));
-    let result = run(&wall, &plan, &folder, &Stop::default(), Some(&stand_in()));
-    (result, trace.exists())
+    let stop = Stop::default();
+    let prepared = Prepared::new(plan, wall, folder, &stop, Some(&stand_in()));
+    (
+        prepared.and_then(|prepared| prepared.run(&stop)),
+        trace.exists(),
+    )
 }
 
 #[test]
@@ -98,6 +102,104 @@ fn a_wall_with_a_hole_is_noticed_before_the_command_runs() {
         (result.unwrap_err().code(), started),
         (Code::SandboxUnavailable, false)
     );
+}
+
+/// A program of a test in place of one of the system. `$2` is the folder of the run when it stands in for the warden.
+fn stand_in_with(folder: &tempfile::TempDir, name: &str, text: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let place = folder.path().join(name);
+    std::fs::write(&place, format!("#!/bin/sh\n{text}\n")).unwrap();
+    std::fs::set_permissions(&place, std::fs::Permissions::from_mode(0o700)).unwrap();
+    place
+}
+
+/// A stop from another thread, a moment after the run was asked for. The answer has to come long before the limits of the start.
+fn stopped_soon(sandbox: &Sandbox, spec: &SandboxSpec) -> Outcome {
+    let stop = Stop::default();
+    let began = Instant::now();
+    let outcome = thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(Duration::from_millis(600));
+            stop.now();
+        });
+        sandbox.run(spec, &stop)
+    });
+    assert!(began.elapsed() < CHECK / 2, "{:?}", began.elapsed());
+    outcome.unwrap()
+}
+
+/// The check of the wall and the start of the warden may each take half a minute on a busy machine. Whoever stops the command does not
+/// wait for them, and nothing begins.
+#[test]
+fn a_stop_counts_while_the_run_is_made_ready() {
+    let programs = tempfile::tempdir().unwrap();
+    let mute = stand_in_with(&programs, "mute", "exec /bin/sleep 40");
+    // It waits for the end of its kernel like a real one, and never says that it is ready. A stop ends it too.
+    let late = stand_in_with(&programs, "late", "read -r _ < \"$2/life\"");
+    let system = Path::new("/usr/bin/sandbox-exec");
+    for (what, program, warden) in [
+        ("the check", mute.as_path(), late.as_path()),
+        ("the warden", system, late.as_path()),
+    ] {
+        let (_folder, spec, trace) = case();
+        let sandbox = Sandbox {
+            closed: Vec::new(),
+            program: program.to_path_buf(),
+            warden: Warden::at(warden),
+        };
+        let outcome = stopped_soon(&sandbox, &spec);
+        assert_eq!(
+            (outcome.end, outcome.duration),
+            (End::Stopped, Duration::ZERO)
+        );
+        assert!(!trace.exists(), "{what}");
+    }
+}
+
+/// What was checked is what runs: the same wall, the same folder and the same warden. So the check stands once before a command.
+#[test]
+fn a_run_that_is_ready_is_not_checked_again() {
+    let programs = tempfile::tempdir().unwrap();
+    let count = programs.path().join("count");
+    let text = format!(
+        "echo x >> '{}'; exec /usr/bin/sandbox-exec \"$@\"",
+        count.display()
+    );
+    let counting = stand_in_with(&programs, "counting", &text);
+    let ready = "touch \"$2/ready\"; read -r _ < \"$2/life\"";
+    let sandbox = Sandbox {
+        closed: Vec::new(),
+        program: counting,
+        warden: Warden::at(&stand_in_with(&programs, "ready", ready)),
+    };
+    let starts = || {
+        std::fs::read_to_string(&count)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let (_folder, spec, trace) = case();
+    let prepared = sandbox.prepare(&spec, &Stop::default()).unwrap();
+    assert_eq!((starts(), trace.exists()), (1, false));
+    let outcome = prepared.run(&Stop::default()).unwrap();
+    assert_eq!(
+        (outcome.end, starts(), trace.exists()),
+        (End::Exited(0), 2, true)
+    );
+    // One that is stopped, or that nobody runs, starts nothing and leaves nothing.
+    let (_folder, spec, trace) = case();
+    let prepared = sandbox.prepare(&spec, &Stop::default()).unwrap();
+    let top = prepared.top().unwrap();
+    assert!(top.exists());
+    drop(prepared);
+    assert!(!top.exists());
+    let stop = Stop::default();
+    let prepared = sandbox.prepare(&spec, &stop).unwrap();
+    stop.now();
+    assert_eq!(prepared.run(&stop).unwrap().end, End::Stopped);
+    assert_eq!((starts(), trace.exists()), (4, false));
+    let outcome = sandbox.prepare(&spec, &stop).unwrap().run(&stop).unwrap();
+    assert_eq!((outcome.end, starts()), (End::Stopped, 4));
 }
 
 /// The kernel was killed just after it had started a command, and the command comes to its sandbox when the warden has
@@ -137,13 +239,8 @@ fn programs_are_not_counted_without_the_folder() {
 
 #[test]
 fn the_output_stops_at_its_limit() {
-    let captured = Captured {
-        streams: Mutex::default(),
-        limit: 5,
-        is_over: AtomicBool::new(false),
-        readers: AtomicUsize::new(0),
-    };
-    assert!(captured.add(0, b"abc") && !captured.is_over.load(Ordering::SeqCst));
-    assert!(!captured.add(1, b"defg") && captured.is_over.load(Ordering::SeqCst));
+    let captured = Captured::up_to(5);
+    assert!(captured.add(0, b"abc") && !captured.is_over());
+    assert!(!captured.add(1, b"defg") && captured.is_over());
     assert_eq!(captured.copy(), [b"abc".to_vec(), b"de".to_vec()]);
 }

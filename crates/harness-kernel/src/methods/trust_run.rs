@@ -9,7 +9,6 @@ use super::trust::{Addressee, Command, Judge, wrong};
 use super::{Context, command_key, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::fault;
-use crate::guards::Entry;
 use crate::trust::call;
 use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::effects::{self, NewEffect};
@@ -21,7 +20,7 @@ use harness_trust::approvals::{Action, Effect};
 use harness_trust::permission::{Answerer, Request};
 use harness_trust::redact::Redactor;
 use harness_trust::rules::Verdict;
-use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop, Warden};
+use harness_trust::sandbox::{End, Outcome, Prepared, Sandbox, Stop, Warden};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Cursor;
@@ -43,15 +42,20 @@ struct RunAsk {
 struct Ready {
     project: String,
     root: String,
-    spec: SandboxSpec,
-    sandbox: Sandbox,
+    /// It may change something in the project.
+    can_write: bool,
     redactor: Redactor,
     /// The approval, and the action as it is now.
     approval: Option<(Id, Action)>,
 }
 
-/// Everything that can refuse the command. Nothing is written down and no approval is used here.
-fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
+/// Everything that can refuse the command. Nothing is written down and no approval is used here. The sandbox is checked last, and what was
+/// checked is what runs later. A stop meanwhile ends the wait, and then nothing begins.
+fn prepare(
+    context: &Context<'_>,
+    ask: &RunAsk,
+    stop: &Stop,
+) -> Result<(Ready, Prepared), KernelError> {
     let app = context.app;
     let judge = Judge::of(context, &ask.command.run_id)?;
     ask.command.check(context, &judge.run)?;
@@ -84,20 +88,16 @@ fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
     };
     let mut spec = judge.engine.sandbox_spec(&request, decision)?;
     spec.limits.wall = Duration::from_millis(ask.command.wall_ms());
-    let sandbox =
-        Sandbox::of_this_machine(Warden::of_this_program()?)?.also_closed(app.home.root())?;
-    // A run that was stopped before it began goes through every check of the sandbox and starts nothing.
-    let stopped = Stop::default();
-    stopped.now();
-    sandbox.run(&spec, &stopped)?;
-    Ok(Ready {
+    let ready = Ready {
         project: judge.project().to_owned(),
         root: judge.run.contract.project.root.clone(),
-        spec,
-        sandbox,
+        can_write: !spec.writable.is_empty(),
         redactor: app.trust.redactor()?,
         approval,
-    })
+    };
+    let sandbox =
+        Sandbox::of_this_machine(Warden::of_this_program()?)?.also_closed(app.home.root())?;
+    Ok((ready, sandbox.prepare(&spec, stop)?))
 }
 
 /// `trust.run_sandboxed`: once for its command. A repeat gets the first answer; while the command runs it is told so.
@@ -128,8 +128,8 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     if let Some(answer) = app.ledger.command_replay(&key, params)? {
         return Ok(answer);
     }
-    let ready = prepare(context, &ask)?;
-    let changes = ready.approval.is_some() || !ready.spec.writable.is_empty();
+    let (ready, prepared) = prepare(context, &ask, &entry.stop)?;
+    let changes = ready.approval.is_some() || ready.can_write;
     // The start reads this after a crash. With as many effects as before the command has not begun.
     let before = effects::list_for_run(&app.ledger, &ask.command.run_id)?.len();
     let decision = json!({
@@ -148,7 +148,14 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             return Err(error);
         }
     };
-    let done = act(context, &ask, &ready, &entry, effect_id.as_deref());
+    let done = act(
+        context,
+        &ask,
+        &ready,
+        prepared,
+        &entry.stop,
+        effect_id.as_deref(),
+    );
     match done {
         Ok(answer) => {
             app.ledger.command_finish(&key, &answer)?;
@@ -218,7 +225,8 @@ fn act(
     context: &Context<'_>,
     ask: &RunAsk,
     ready: &Ready,
-    entry: &Entry<'_>,
+    prepared: Prepared,
+    stop: &Stop,
     effect_id: Option<&str>,
 ) -> Result<Value, KernelError> {
     let app = context.app;
@@ -229,7 +237,7 @@ fn act(
             effects::dispatch(&app.ledger, effect_id, lease_epoch)?;
         }
         fault::point("kernel.sandbox.after_dispatch");
-        let outcome = ready.sandbox.run(&ready.spec, &entry.stop)?;
+        let outcome = prepared.run(stop)?;
         fault::point("kernel.sandbox.after_run");
         if let Some(effect_id) = effect_id {
             effects::confirm(&app.ledger, effect_id, lease_epoch)?;
