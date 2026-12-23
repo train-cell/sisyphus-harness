@@ -1406,7 +1406,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "HardwareAnswer",
-        fields: &[("newest", "HardwareNewest|null"), ("at_once", "AtOnce")],
+        fields: &[
+            ("newest", "HardwareNewest|null"),
+            ("limits", "AtOnce"),
+            ("at_once", "AtOnce"),
+        ],
     },
     Shape {
         name: "HardwareNewest",

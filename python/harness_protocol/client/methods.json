@@ -42,6 +42,30 @@
               }
             }
           },
+          "limits": {
+            "t": "object",
+            "fields": {
+              "basis": {
+                "t": "enum",
+                "v": [
+                  "measured",
+                  "careful"
+                ]
+              },
+              "runs": {
+                "t": "int"
+              },
+              "sandboxes": {
+                "t": "int"
+              },
+              "test_jobs": {
+                "t": "int"
+              },
+              "cron_jobs": {
+                "t": "int"
+              }
+            }
+          },
           "at_once": {
             "t": "object",
             "fields": {

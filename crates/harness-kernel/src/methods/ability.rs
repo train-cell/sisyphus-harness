@@ -41,19 +41,22 @@ pub fn record_hardware(context: &Context<'_>, params: &Value) -> Result<Value, K
     )
 }
 
-/// `ability.hardware`: the newest measurement with its age, or null, and how much may work at the same time now.
+/// `ability.hardware`: the newest measurement with its age, or null, the limits that follow from it, and how much of them there is room for
+/// now.
 pub fn hardware(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &[])?;
     let app = context.app;
     let newest = hardware::newest(&app.ledger)?;
+    let reading = app.guards.reading();
+    let limits = room::limits(newest.as_ref(), &reading)?;
     let at_once = room::with(app, newest.as_ref())?;
     let shown = newest.map(|newest| {
         json!({
             "age_seconds": newest.age_seconds(app.ledger.now_ms()),
-            "changed": room::differences(&newest.profile, &app.guards.reading()),
+            "changed": room::differences(&newest.profile, &reading),
             "recorded_at": newest.recorded_at,
             "profile": newest.profile,
         })
     });
-    Ok(json!({"newest": shown, "at_once": at_once}))
+    Ok(json!({"newest": shown, "limits": limits, "at_once": at_once}))
 }

@@ -8,6 +8,7 @@ const DAY = 24 * 60 * 60;
 const OLD = 180 * DAY;
 const MEASURE = `${BRAND.command} bench hardware`;
 const CAREFUL = "careful numbers are used";
+const AGAIN = `measure again: ${MEASURE}`;
 
 export interface Said {
   readonly state: "ok" | "limited";
@@ -22,20 +23,20 @@ export const NOT_MEASURED: Said = {
   next: `less than a minute: ${MEASURE}`,
 };
 
-export function measuredText({ newest }: HardwareAnswer): Said {
-  if (newest === null) return NOT_MEASURED;
-  const { changed, age_seconds: age, profile } = newest;
+/** The numbers are those that the kernel keeps to. The profile is what another program said, and it may say more. */
+export function measuredText({ newest, limits }: HardwareAnswer): Said {
+  const numbers = `${atOnceText(limits)} at once`;
+  if (newest === null) return { ...NOT_MEASURED, says: `${NOT_MEASURED.says}: ${numbers}` };
+  const { changed, age_seconds: age } = newest;
   if (changed.length > 0) {
     const isOnlySystem = changed.every((name) => name === "os_version");
     const why = isOnlySystem
       ? "measured before a new version of the system"
       : "measured on another computer";
-    return { state: "limited", says: `${why}, so ${CAREFUL}`, next: `measure again: ${MEASURE}` };
+    return { state: "limited", says: `${why}, so ${CAREFUL}: ${numbers}`, next: AGAIN };
   }
   const days = Math.floor(age / DAY);
   const when = days === 0 ? "today" : `${count(days, "day")} ago`;
-  const says = `${atOnceText(profile.limits)} at once, measured ${when}`;
-  return age > OLD
-    ? { state: "limited", says, next: `measure again: ${MEASURE}` }
-    : { state: "ok", says };
+  const says = `${numbers}, measured ${when}`;
+  return age > OLD ? { state: "limited", says, next: AGAIN } : { state: "ok", says };
 }

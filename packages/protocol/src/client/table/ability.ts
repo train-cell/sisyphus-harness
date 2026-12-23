@@ -13,22 +13,25 @@ export interface HardwareNewest {
   readonly changed: string[];
 }
 
-/**
- * How much may work at the same time now: the lower one of the measured limit and the room on this computer. Whoever starts
- * several things asks for this and never reads the limits of the profile.
- */
+/** How much may work at the same time. */
 export interface AtOnce {
   /** `careful`: nobody measured this computer with this version of its system. */
   readonly basis: "measured" | "careful";
   readonly runs: number;
   readonly sandboxes: number;
   readonly test_jobs: number;
-  /** 0 while background work has to wait. */
+  /** Now: 0 while background work has to wait. */
   readonly cron_jobs: number;
 }
 
 export interface HardwareAnswer {
   readonly newest: HardwareNewest | null;
+  /**
+   * What the harness keeps to while the computer has room: the measured limits, but none higher than this computer can hold. A person is
+   * shown these. The profile is what another program said.
+   */
+  readonly limits: AtOnce;
+  /** What of the limits there is room for now. Whoever starts several things asks for this. */
   readonly at_once: AtOnce;
 }
 
@@ -42,6 +45,14 @@ export interface AbilityMethods {
   "ability.hardware": { params: NoParams; result: HardwareAnswer };
   "ability.record_hardware": { params: HardwareProfile; result: HardwareRecorded };
 }
+
+const atOnce = object<AtOnce>({
+  basis: oneOf("measured", "careful"),
+  runs: int,
+  sandboxes: int,
+  test_jobs: int,
+  cron_jobs: int,
+});
 
 export const abilitySpecs: Specs<AbilityMethods> = {
   "ability.hardware": {
@@ -59,13 +70,8 @@ export const abilitySpecs: Specs<AbilityMethods> = {
           changed: list(str),
         }),
       ),
-      at_once: object<AtOnce>({
-        basis: oneOf("measured", "careful"),
-        runs: int,
-        sandboxes: int,
-        test_jobs: int,
-        cron_jobs: int,
-      }),
+      limits: atOnce,
+      at_once: atOnce,
     }),
   },
   "ability.record_hardware": {

@@ -57,6 +57,7 @@ fn a_measurement_comes_back_with_its_age_and_its_numbers_count() {
     // The profile says when it was measured: in the past, whenever this test runs.
     assert!(newest["age_seconds"].as_i64().unwrap() > 0, "{newest}");
     assert_eq!(answer["at_once"], numbers("measured", [2, 1, 1, 1]));
+    assert_eq!(answer["limits"], answer["at_once"]);
 }
 
 #[test]
@@ -77,6 +78,8 @@ fn a_number_that_this_machine_cannot_hold_is_not_believed() {
         assert!((1..=24).contains(&number), "{name}: {answer}");
     }
     assert!(answer["at_once"]["test_jobs"].as_u64().unwrap() <= 12);
+    // Whoever shows the limits to a person shows these and not those of the profile.
+    assert_eq!(answer["limits"], answer["at_once"]);
 }
 
 #[test]
@@ -166,8 +169,10 @@ fn after_an_update_of_the_system_the_old_measurement_is_shown_and_does_not_count
     );
     let answer = ok(&mut system, "ability.hardware", json!({}));
     assert_eq!(answer["newest"]["changed"], json!(["os_version"]));
-    assert_eq!(answer["at_once"]["basis"], json!("careful"));
-    assert_eq!(answer["at_once"]["runs"], careful_runs());
+    for which in ["limits", "at_once"] {
+        assert_eq!(answer[which]["basis"], json!("careful"));
+        assert_eq!(answer[which]["runs"], careful_runs());
+    }
 }
 
 /// Nobody hears that nothing was measured while the row is there and does not read. Work goes on with careful numbers.
@@ -205,6 +210,7 @@ fn the_numbers_fall_while_the_machine_has_less_room() {
     );
     let answer = ok(&mut system, "ability.hardware", json!({}));
     assert_eq!(answer["at_once"], numbers("measured", [1, 1, 1, 0]));
+    assert_eq!(answer["limits"], numbers("measured", [2, 2, 2, 2]));
 }
 
 /// Work that nobody waits for does not begin when as many runs live as the machine has room for. A person is never told that.

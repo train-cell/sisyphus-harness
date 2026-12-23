@@ -391,9 +391,9 @@ Appendix J1 lets `sisyphus bench hardware` measure the computer, and Appendix B 
 | Method | What it does |
 |---|---|
 | `ability.record_hardware` | The runtime keeps a profile, the newest of at most twenty. It is refused when it is of another computer or another version of the system, when it lies ahead of the clock by more than five minutes, when its local model is larger than what this computer can hold, or when a limit or a missing reading has no reason |
-| `ability.hardware` | The newest profile with its age and with what has `changed` on this computer since, or `null`. And `at_once`: how many runs, sandboxes, test jobs and jobs of the calendar may work at the same time now |
+| `ability.hardware` | The newest profile with its age and with what has `changed` on this computer since, or `null`. `limits`: how many runs, sandboxes, test jobs and jobs of the calendar the harness lets work at the same time. And `at_once`: how many of them there is room for now |
 
-**The profile is what another program said.** So nothing reads a limit from it but `room::at_once`, which takes the lowest of three: the measured limit, what
+**The profile is what another program said.** So nothing reads a limit from it but `room.rs`, and a person is shown `limits` and never the numbers of the profile. `at_once` is the lowest of three: the measured limit, what
 the cores and the memory of this computer can hold at most, and the room now. 4 GB of the memory, or a quarter when that is more, stay for the
 system and the programs of the owner. The runs and their commands work at the same time, so they share the rest. With little memory, heat or two waiting programs for each core
 it is half; when the system calls memory or heat critical it is one. A job of the calendar has room only while nothing on the list

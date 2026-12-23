@@ -10,13 +10,14 @@ import {
 } from "../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
 import type { HardwareProfile } from "../src/bench/hardware/numbers.ts";
+import { atOnceText } from "../src/bench/hardware/words.ts";
 import { measuredText } from "../src/doctor/measured.ts";
 import { cli } from "./support/terminal.ts";
 
 const DAY = 24 * 60 * 60;
 const NAMES = ["runs", "sandboxes", "test_jobs", "cron_jobs", "local_model_bytes"] as const;
 
-function profileAt(measuredUtc: string): HardwareProfile {
+function profileAt(measuredUtc: string, limit = 1): HardwareProfile {
   return {
     format: "hardware_profile/1",
     machine: {
@@ -29,7 +30,10 @@ function profileAt(measuredUtc: string): HardwareProfile {
     measured_utc: measuredUtc,
     harness_version: "0.1.0",
     readings: [{ reading_id: "sandboxes_at_once", value: 1, unit: "count", spread: null }],
-    limits: { runs: 1, sandboxes: 1, test_jobs: 1, cron_jobs: 1, local_model_bytes: null },
+    limits: {
+      ...{ runs: limit, sandboxes: limit, test_jobs: limit, cron_jobs: limit },
+      local_model_bytes: null,
+    },
     reasons: NAMES.map((limit) => ({ limit, reading_id: null, text: "Μια δοκιμή." })),
     heat_before: null,
     heat_after: null,
@@ -44,14 +48,13 @@ const answer = (age: number, changed: string[] = []): HardwareAnswer => ({
     age_seconds: age,
     changed,
   },
-  at_once: {
-    basis: changed.length === 0 ? "measured" : "careful",
-    runs: 6,
-    sandboxes: 12,
-    test_jobs: 1,
-    cron_jobs: 0,
-  },
+  limits: { ...basisOf(changed), runs: 6, sandboxes: 12, test_jobs: 1, cron_jobs: 3 },
+  at_once: { ...basisOf(changed), runs: 2, sandboxes: 4, test_jobs: 1, cron_jobs: 0 },
 });
+const basisOf = (changed: readonly string[]) =>
+  ({ basis: changed.length === 0 ? "measured" : "careful" }) as const;
+/** What the kernel keeps: not the numbers of the profile, and not what there is room for at this moment. */
+const KEPT = "6 runs, 12 commands, 1 test or build and 3 scheduled jobs at once";
 const COMMAND = /bench hardware$/;
 
 describe("what the doctor says about the measurement", () => {
@@ -62,15 +65,14 @@ describe("what the doctor says about the measurement", () => {
   ])("measured %s", (_name, age, words) => {
     const said = measuredText(answer(age));
     expect(said).toEqual({ state: "ok", says: expect.stringContaining(words) });
-    // What the profile allows, and not what there is room for at this moment.
-    expect(said.says).toContain("1 run, 1 command, 1 test or build and 1 scheduled job at once");
+    expect(said.says).toContain(KEPT);
   });
 
   it("nobody measured: it says so, and with which command to begin", () => {
-    const { at_once } = answer(0, ["cores"]);
-    const said = measuredText({ newest: null, at_once });
+    const said = measuredText({ ...answer(0, ["cores"]), newest: null });
     expect(said).toMatchObject({ state: "limited", next: expect.stringMatching(COMMAND) });
     expect(said.says).toMatch(/^not measured.*careful/);
+    expect(said.says).toContain(KEPT);
   });
 
   it.each([
@@ -82,6 +84,7 @@ describe("what the doctor says about the measurement", () => {
     expect(said).toMatchObject({ state: "limited", next: expect.stringMatching(COMMAND) });
     expect(said.says).toMatch(words);
     expect(said.says).toMatch(/careful/);
+    expect(said.says).toContain(KEPT);
   });
 
   it("a much older measurement still counts, and a new one is suggested", () => {
@@ -120,5 +123,15 @@ describe("doctor", () => {
     const { exit, found } = await line(at.home);
     expect([exit, found?.state]).toEqual([0, "ok"]);
     expect(found?.says).toContain("measured today");
+  });
+
+  it("shows the limits that the kernel keeps, and not those of a profile that says too much", async () => {
+    const now = new Date().toISOString();
+    await at.system.call("ability.record_hardware", profileAt(now, 4000));
+    const { limits } = await at.owner.call("ability.hardware", {});
+    expect(limits.runs).toBeLessThanOrEqual(2 * availableParallelism());
+    const { found } = await line(at.home);
+    expect(found?.says).toContain(`${atOnceText(limits)} at once`);
+    expect(found?.says).not.toMatch(/4,?000/);
   });
 });

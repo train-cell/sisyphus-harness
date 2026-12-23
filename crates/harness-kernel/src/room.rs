@@ -33,7 +33,7 @@ pub enum Basis {
     Careful,
 }
 
-/// How much may work at the same time now.
+/// How much may work at the same time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Room {
     pub basis: Basis,
@@ -87,19 +87,26 @@ fn measured(newest: &Newest) -> Result<AtOnce, KernelError> {
     })
 }
 
-/// The numbers that count now, for a measurement that was read before.
-pub fn with(app: &App, newest: Option<&Newest>) -> Result<Room, KernelError> {
-    let reading = app.guards.reading();
-    let machine = Machine::of(&reading);
-    let counts = newest.filter(|newest| differences(&newest.profile, &reading).is_empty());
+/// What the harness keeps to while this machine has room for all of it: the measured limits, but none higher than the machine can hold. So
+/// this is what a person is shown, and not the profile. Without a measurement of this machine the numbers are careful.
+pub fn limits(newest: Option<&Newest>, reading: &Reading) -> Result<Room, KernelError> {
+    let machine = Machine::of(reading);
+    let counts = newest.filter(|newest| differences(&newest.profile, reading).is_empty());
     let (basis, numbers) = match counts {
         Some(newest) => (Basis::Measured, machine.at_most(measured(newest)?)),
         None => (Basis::Careful, machine.careful()),
     };
+    Ok(Room { basis, numbers })
+}
+
+/// The numbers that count now, for a measurement that was read before.
+pub fn with(app: &App, newest: Option<&Newest>) -> Result<Room, KernelError> {
+    let reading = app.guards.reading();
+    let limits = limits(newest, &reading)?;
     let foreground = crate::guards::Guards::foreground(&app.ledger)?;
     Ok(Room {
-        basis,
-        numbers: numbers.now(&reading, foreground),
+        numbers: limits.numbers.now(&reading, foreground),
+        ..limits
     })
 }
 
