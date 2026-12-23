@@ -92,7 +92,8 @@ export class Output {
   /** Waits until everything is out: a program that ends early cuts what goes through a pipe. */
   async flush(): Promise<void> {
     for (const stream of [this.#stdout, this.#stderr]) {
-      if (stream.destroyed || stream.writableLength === 0) continue;
+      // A terminal that was closed stays a stream with an error, and what is left in it never goes out.
+      if (stream.destroyed || stream.errored !== null || stream.writableLength === 0) continue;
       await new Promise<void>((done) => {
         stream.once("drain", done);
         stream.once("error", () => done());

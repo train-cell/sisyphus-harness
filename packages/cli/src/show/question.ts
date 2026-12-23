@@ -36,7 +36,7 @@ export function questionText({ approval, short_code }: ApprovalQuestion, look: L
   return [look.strong(`${short_code}  ${approval.kind.replaceAll("_", " ")}`), ...body].join("\n");
 }
 
-function commandText({ argv, shell }: { argv?: string[]; shell?: string }): string {
+export function commandText({ argv, shell }: { argv?: string[]; shell?: string }): string {
   if (shell !== undefined) return shell;
   // With quotes, so that a space inside of a word is not read as the end of it.
   return (argv ?? [])
@@ -45,7 +45,7 @@ function commandText({ argv, shell }: { argv?: string[]; shell?: string }): stri
 }
 
 /** What the person has opened for commands. The yes is for a command with exactly this. */
-function openedOf(sandbox: Values | undefined): (readonly [string, string])[] {
+export function openedOf(sandbox: Values | undefined): (readonly [string, string])[] {
   const { tools, path } = sandbox ?? {};
   const folders = [tools, path].flatMap((list) => (Array.isArray(list) ? list.map(String) : []));
   return folders.length === 0 ? [] : [["with", [...new Set(folders)].join(", ")]];

@@ -15,8 +15,14 @@ import { decisionOn } from "./decision.ts";
 
 /** Whoever sits at this surface. */
 export interface Sitting {
-  /** Shows the text and asks for a yes. Null: nobody has answered. */
-  ask(text: string, signal: AbortSignal): Promise<boolean | null>;
+  /** Shows the text and asks for a yes. Null: nobody has answered. A surface that draws takes `about` instead of the text. */
+  ask(text: string, signal: AbortSignal, about: Asked): Promise<boolean | null>;
+}
+
+/** What the text of a question is made of. `kept` is the record of the kernel, or null when the question lives only in this program. */
+export interface Asked {
+  readonly question: Question;
+  readonly kept: ApprovalQuestion | null;
 }
 
 export interface RunApproverOptions {
@@ -69,7 +75,8 @@ export class RunApprover implements Approver {
       type: "approval_needed",
       payload: { summary: question.summary, reason: question.reason },
     });
-    const yes = (await sitting?.ask(this.#textOf(question), signal)) ?? null;
+    const yes =
+      (await sitting?.ask(this.#textOf(question), signal, { question, kept: null })) ?? null;
     return this.#answer(yes, undefined, signal);
   }
 
@@ -103,7 +110,8 @@ export class RunApprover implements Approver {
           signal,
         );
       }
-      const here = sitting.ask(questionText(asked, look), either).then(async (yes) => {
+      const about = { question, kept: asked };
+      const here = sitting.ask(questionText(asked, look), either, about).then(async (yes) => {
         // Somebody who leaves without an answer leaves the question to the others, as if nobody had been here.
         if (yes === null) return Promise.race([elsewhere, this.#late(either)]);
         try {

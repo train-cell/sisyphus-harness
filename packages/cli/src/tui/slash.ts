@@ -1,0 +1,269 @@
+/**
+ * The commands of the message line, in one table (plan §7.7, §14). Most of them are the commands of the command line, called as they are.
+ * One that needs a keyboard of its own, such as `key set`, is not here: it would take the keys away from the screen.
+ */
+import { BRAND } from "@harness/protocol";
+import type { Command } from "../command.ts";
+import { cancel } from "../commands/cancel.ts";
+import { doctor } from "../commands/doctor.ts";
+import { flags } from "../commands/flags.ts";
+import { history, sessions } from "../commands/history.ts";
+import { hooks } from "../commands/hooks.ts";
+import { explain, inspect } from "../commands/inspect.ts";
+import { models, modelsFind, modelsUse } from "../commands/models.ts";
+import { review } from "../commands/review.ts";
+import { sandbox } from "../commands/sandbox.ts";
+import { COMMANDS } from "../commands.ts";
+import { cells, wrapped } from "../show/look.ts";
+import * as acts from "./acts.ts";
+import type { Desk } from "./desk.ts";
+
+export interface Slash {
+  /** One word, or two. */
+  readonly name: string;
+  /** What may come after it, for people. */
+  readonly takes: string;
+  readonly summary: string;
+  /** The command of the command line that does it. */
+  readonly from?: Command;
+  /** `rest` is what was typed after the name, letter by letter. */
+  run(desk: Desk, words: readonly string[], rest: string): Promise<void> | void;
+}
+
+const RUN = "[RUN]";
+
+/** A command of the command line, whose answer becomes a page. Without a word it is about the run on the screen. */
+const page = (from: Command, name = from.name): Slash => ({
+  name,
+  takes: from.places.map((place) => `[${place.replace(/\?$/, "")}]`).join(" "),
+  summary: from.summary,
+  from,
+  run: (desk, words) => acts.page(desk, from, words, name),
+});
+const pageOfRun = (from: Command): Slash => ({
+  ...page(from),
+  takes: RUN,
+  run: (desk, words) => acts.pageOfRun(desk, from, words),
+});
+
+export const SLASH: readonly Slash[] = [
+  {
+    name: "help",
+    takes: "",
+    summary: "the keys and the commands",
+    run: (desk) => desk.view.page("help", helpText(desk.front.look().width)),
+  },
+  {
+    name: "mode",
+    takes: "[ask | plan | accept-edits | worktree]",
+    summary: "what the next task may do without a question",
+    run: (desk, words) => acts.mode(desk, words),
+  },
+  {
+    name: "model",
+    takes: "[PROVIDER/MODEL]",
+    summary: "the model of the next tasks of this conversation",
+    run: (desk, words) => acts.model(desk, words),
+  },
+  {
+    name: "budget",
+    takes: "[small | balanced | large | --max-turns N …]",
+    summary: "how much each next task may use",
+    run: (desk, words) => acts.budget(desk, words),
+  },
+  {
+    name: "project",
+    takes: "[FOLDER]",
+    summary: "work in another project, with a new conversation",
+    run: (desk, _words, rest) => acts.project(desk, rest),
+  },
+  {
+    name: "background",
+    takes: "[on | off]",
+    summary: "let the next tasks work on when this screen is closed",
+    run: (desk, words) => acts.background(desk, words),
+  },
+  {
+    name: "plan",
+    takes: "",
+    summary: "goal, scope, limits and checks of the task on the screen",
+    run: (desk) => acts.plan(desk),
+  },
+  {
+    name: "diff",
+    takes: "[FILE]",
+    summary: "open or close what the task has changed",
+    run: (desk, _words, rest) => acts.diff(desk, rest),
+  },
+  {
+    name: "queue",
+    takes: "WORDS",
+    summary: "a task for after this one",
+    run: (desk, _words, rest) => desk.queue(rest),
+  },
+  {
+    name: "back",
+    takes: "",
+    summary: "take the last waiting message back into the line",
+    run: (desk) => desk.takeBack(),
+  },
+  {
+    name: "next",
+    takes: "",
+    summary: "begin the first waiting task now",
+    run: (desk) => desk.next(),
+  },
+  {
+    name: "stop",
+    takes: "",
+    summary: "stop the task on the screen",
+    run: (desk) => {
+      desk.stop();
+    },
+  },
+  {
+    name: "resume",
+    takes: RUN,
+    summary: "go on with a run that was cut off",
+    run: (desk, words) => acts.goOnWith(desk, words),
+  },
+  {
+    name: "watch",
+    takes: RUN,
+    summary: "follow a run that works elsewhere, or read again what it did",
+    run: (desk, words) => acts.watch(desk, words),
+  },
+  {
+    name: "approve",
+    takes: "[CODE]",
+    summary: "look at a question that waits, and answer it",
+    run: (desk, words) => acts.approve(desk, words),
+  },
+  {
+    name: "fork",
+    takes: "[RUN] [--turn N]",
+    summary: "try another way from an earlier turn",
+    run: (desk, words) => acts.forkOf(desk, words),
+  },
+  {
+    name: "new",
+    takes: "",
+    summary: "begin another conversation",
+    run: acts.newConversation,
+  },
+  page(history, "runs"),
+  page(sessions),
+  pageOfRun(review),
+  pageOfRun(explain),
+  pageOfRun(inspect),
+  pageOfRun(cancel),
+  page(models),
+  page(modelsFind),
+  page(modelsUse),
+  page(hooks),
+  page(flags),
+  page(sandbox),
+  page(doctor),
+  { name: "quit", takes: "", summary: "leave", run: (desk) => desk.front.leave() },
+];
+
+export interface Called {
+  readonly command: Slash;
+  readonly words: readonly string[];
+  readonly rest: string;
+}
+
+/** Null when the words are a goal: they call nothing of the table. */
+export function slashIn(text: string): Called | null {
+  const line = text.trim();
+  if (!line.startsWith("/")) return null;
+  const body = line.slice(1);
+  const found = SLASH.filter(({ name }) => new RegExp(`^${name}(?:\\s|$)`).test(body));
+  const command = found.sort((a, b) => b.name.length - a.name.length)[0];
+  if (command === undefined) return null;
+  const rest = body.slice(command.name.length).trim();
+  return { command, words: wordsIn(rest), rest };
+}
+
+/** Words as in a shell: what stands between quotes is one. */
+function wordsIn(text: string): string[] {
+  const found = text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g);
+  return [...found].map(([, double, single, bare]) => double ?? single ?? bare ?? "");
+}
+
+/** What the message line calls a command of the command line. */
+const TYPED = new Map(SLASH.map(({ name, from }) => [from?.name ?? name, name]));
+
+/** Advice of the command line in the words that work here. What has no such word stays, and is for the shell. */
+export function asTyped(text: string): string {
+  const called = new RegExp(`\\b${BRAND.command} ([a-z]+(?: [a-z]+)*)`, "g");
+  return text
+    .replace(called, (whole, said: string) => {
+      const words = said.split(" ");
+      const names = words.map((_, at) => words.slice(0, at + 1).join(" "));
+      const name = names.findLast((one) => COMMANDS.some((command) => command.name === one));
+      const typed = name === undefined ? undefined : TYPED.get(name);
+      return typed === undefined ? whole : `/${typed}${said.slice(name?.length)}`;
+    })
+    .replace(/(?<!\S)--(project|mode|model|budget)\b(?!-)/g, "/$1");
+}
+
+export interface OwnText {
+  readonly name: string;
+  readonly description: string;
+  readonly home: "project" | "own";
+}
+export interface Completion {
+  readonly name: string;
+  readonly takes: string;
+  readonly summary: string;
+}
+
+/** Everything that `/` can begin. A text whose name is taken gets the name of its home before it. */
+export function completionsOf(texts: readonly OwnText[]): Completion[] {
+  const taken = new Set(SLASH.map(({ name }) => name.split(" ")[0]));
+  const own = texts.map(({ name, description, home }) => {
+    const isTwice = texts.some((other) => other.name === name && other.home !== home);
+    return {
+      name: taken.has(name) || isTwice ? `${home}:${name}` : name,
+      takes: "",
+      summary: `${description} (${home === "own" ? "your own" : "of the project"})`,
+    };
+  });
+  return [...SLASH.map(({ name, takes, summary }) => ({ name, takes, summary })), ...own];
+}
+
+const KEYS: readonly (readonly [string, string])[] = [
+  ["Enter", "send. While a task works, it reads the words after its current step"],
+  ["Tab", "while a task works: keep the words for after it. Else: complete a name"],
+  ["Shift-Enter", "a new line. Ctrl-J and \\ before Enter do the same"],
+  ["Esc", "stop the task. Once more: leave. Ctrl-C does the same"],
+  ["Ctrl-O", "open or close what was changed"],
+  ["PageUp, PageDown", "read back and forth"],
+  ["Up, Down", "what you have sent before"],
+  ["y  n  l", "at a question: yes, no, look closer. Or 1, 2, 3"],
+];
+
+export function helpText(width: number): string {
+  const rows = (all: readonly (readonly [string, string])[]) => {
+    const names = Math.max(...all.map(([name]) => cells(name))) + 2;
+    if (width - names < 28)
+      return all.flatMap(([name, says]) => [name, wrapped(says, width, "    ")]);
+    return all.map(([name, says]) => {
+      const [first = "", ...more] = wrapped(says, width - names).split("\n");
+      return [name.padEnd(names) + first, ...more.map((line) => " ".repeat(names) + line)].join(
+        "\n",
+      );
+    });
+  };
+  const commands = SLASH.map(({ name, summary }) => [`/${name}`, summary] as const);
+  return [
+    "Keys",
+    ...rows(KEYS),
+    "",
+    "Commands",
+    ...rows(commands),
+    "",
+    wrapped("Commands and skills of the project and of your own are sent by /NAME too.", width),
+  ].join("\n");
+}

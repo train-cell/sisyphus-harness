@@ -1,0 +1,296 @@
+/** The interface for screen readers: line after line, no art, no boxes, and nothing that is written twice or over something else (plan H13). */
+import { PassThrough } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SeenDesk } from "../../src/tui/desk.ts";
+import { Plain } from "../../src/tui/plain.ts";
+import type { Shown } from "../../src/tui/question.ts";
+import { View } from "../../src/tui/view.ts";
+import { receipt, told, usage } from "./support/events.ts";
+import { facts, quiet } from "./support/facts.ts";
+
+const HERE = { how: "here", isStopping: false, known: null } as const;
+type FakeDesk = Omit<SeenDesk, "task"> & { task: SeenDesk["task"] };
+
+function opened() {
+  const said: string[] = [];
+  let text = "";
+  const stdin = new PassThrough();
+  const view = new View();
+  const stops = ["stops", "leave"];
+  const desk = {
+    facts: facts(),
+    task: null as SeenDesk["task"],
+    caps: { max_tokens: 1_000_000, max_turns: 60, max_wall_ms: 2_700_000, max_cost_usd: 1 },
+    place: {
+      project: "έργο",
+      branch: "main",
+      mode: "ask",
+      model: "local/qwen",
+      isLocal: true,
+      isBackground: false,
+    },
+    submit: async (words: string) => void said.push(`submit ${words}`),
+    queue: async (words: string) => void said.push(`queue ${words}`),
+    stop: () => (desk.task === null ? "nothing" : (stops.shift() ?? "leave")),
+    completions: async () => [],
+  } as unknown as FakeDesk;
+  const plain = new Plain({
+    stdin,
+    view,
+    write: (piece) => {
+      text += piece;
+    },
+    onLeave: () => said.push("leave"),
+  });
+  plain.attach(desk);
+  plain.start();
+  return {
+    plain,
+    desk,
+    view,
+    said,
+    type: (piece: string) => stdin.write(piece),
+    stdin,
+    text: () => text,
+  };
+}
+const settle = (ms = 200) => vi.advanceTimersByTimeAsync(ms);
+const question = (more: Partial<Shown> = {}): Shown => ({
+  runId: "run-1",
+  rows: (_now, isClose) => [
+    { name: "command", text: "rm -rf δοκιμή\necho τέλος" },
+    ...(isClose ? [{ name: "digest", text: "abc123" }] : []),
+  ],
+  change: null,
+  text: null,
+  ...more,
+});
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse("2026-01-01T12:10:09.000Z") });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("the plain interface", () => {
+  it("answers the four questions once, in lines without art and without a sequence", async () => {
+    const at = opened();
+    await settle();
+    at.plain.changed();
+    await settle();
+    const lines = at.text().split("\n");
+    expect(lines.filter((line) => line.startsWith("project: "))).toEqual([
+      "project: έργο · branch main · 1 changed file",
+    ]);
+    for (const name of ["may: ask", "now: nothing works", "last: no run yet", "kernel: works"])
+      expect(at.text()).toContain(`\n${name}`);
+    for (const sign of ["\u001b", "\r", ..."▀▄█░▒▓─│❯◐"]) expect(at.text()).not.toContain(sign);
+  });
+
+  it("says it once more when something that works elsewhere has another state", async () => {
+    const at = opened();
+    await settle();
+    const before = at.text();
+    const questions = [{ short_code: "ABCD-EFGH", approval: { summary: "npm test" } }];
+    Object.assign(at.desk, { facts: facts({ kernel: { ...quiet, questions } }) });
+    at.plain.changed();
+    await settle();
+    at.plain.changed();
+    await settle();
+    expect(at.text().slice(before.length)).toBe(
+      "now: 1 question waits for you: /approve ABCD-EFGH\n",
+    );
+  });
+
+  it("waits with the answers until the kernel has said something", async () => {
+    const at = opened();
+    Object.assign(at.desk, { facts: facts({ kernel: "asking" }) });
+    await settle();
+    expect(at.text()).not.toContain("now:");
+    Object.assign(at.desk, { facts: facts() });
+    at.plain.changed();
+    await settle();
+    expect(at.text()).toContain("now: nothing works");
+  });
+
+  it("says each thing once and with a word: text in whole lines, calls, checks, the result", async () => {
+    const at = opened();
+    const say = told();
+    await settle();
+    at.desk.task = HERE;
+    at.view.begins({ runId: "run-1", goal: "Φτιάξε το", contextWindow: 128_000 });
+    at.view.show(say("status", { phase: "request", turn: 1 }));
+    at.view.show(say("token_delta", { text: "Πρώτη γραμμή.\nΔεύτερη" }));
+    await settle();
+    expect(at.text()).toContain("you: Φτιάξε το\nΠρώτη γραμμή.\n");
+    expect(at.text()).not.toContain("Δεύτερη");
+    at.view.show(say("token_delta", { text: " γραμμή." }));
+    at.view.show(say("status", { phase: "answer", turn: 1, calls: 1, use: usage(1_200, 34) }));
+    at.view.show(say("tool_start", { turn: 1, call: 0, tool: "bash", summary: "bash: npm test" }));
+    await settle();
+    expect(at.text()).toContain("\nΔεύτερη γραμμή.\nruns: bash: npm test\n");
+    at.view.show(say("tool_result", { turn: 1, call: 0, tool: "bash", ok: false, code: "ERR_X" }));
+    const lines = [{ sign: "+" as const, old: null, now: 1, text: "νέα" }];
+    at.view.changed([{ path: "a.txt", how: "new", added: 1, removed: 0, lines, why: null }]);
+    await settle();
+    expect(at.text()).toContain("\nfailed: bash: npm test · ERR_X\n");
+    expect(at.text()).not.toContain("a.txt");
+    at.view.ends(receipt());
+    at.desk.task = null;
+    at.plain.changed();
+    await settle();
+    expect(at.text()).toContain("\nchanged: 1 file, +1\n");
+    expect(at.text()).toContain("a.txt  new +1");
+    expect(at.text()).toMatch(/\nresult: succeeded\n\s*passed: tests: tests: ok\n/);
+    expect(at.text()).not.toMatch(/[✓✗…▸]/u);
+    const before = at.text();
+    at.view.note("σημείωση");
+    await settle();
+    expect(at.text().slice(before.length)).toBe("σημείωση\n");
+    at.plain.toggleChanges(null);
+    await settle();
+    expect(at.text()).toContain("1 + νέα");
+  });
+
+  it("sends a line with Enter, and lines that come together as one message", async () => {
+    const at = opened();
+    at.type("Φτιάξε το\n");
+    await settle();
+    at.type("ένα\n");
+    at.type("δύο\nτρία\n");
+    await settle();
+    expect(at.said).toEqual(["submit Φτιάξε το", "submit ένα\nδύο\nτρία"]);
+  });
+
+  it("cuts no letter of two bytes that comes in two pieces", async () => {
+    const at = opened();
+    const bytes = Buffer.from("ώρα\n");
+    at.stdin.write(bytes.subarray(0, 1));
+    at.stdin.write(bytes.subarray(1));
+    await settle();
+    expect(at.said).toEqual(["submit ώρα"]);
+  });
+
+  it("says with Enter alone where it stands, and what waits", async () => {
+    const at = opened();
+    const say = told();
+    at.desk.task = HERE;
+    at.view.begins({ runId: "run-1", goal: "x", contextWindow: 128_000 });
+    at.view.show(say("status", { phase: "answer", turn: 1, calls: 1, use: usage(1_200, 34) }));
+    at.view.waits("m1", "και γρήγορα", "steer");
+    await settle();
+    expect(at.text()).toContain("waits, read after this step: και γρήγορα\n");
+    at.type("\n");
+    await settle();
+    expect(at.said).toEqual([]);
+    expect(at.text()).toMatch(/now: works.*\n.*1\.23k tokens, 999k left/);
+  });
+
+  it("stops with the first Ctrl-C and leaves with the second one", async () => {
+    const at = opened();
+    at.desk.task = HERE;
+    at.plain.interrupt();
+    await settle();
+    expect(at.text()).toContain("Ctrl-C again leaves");
+    expect(at.said).toEqual([]);
+    at.plain.interrupt();
+    expect(at.said).toEqual(["leave"]);
+  });
+
+  it("keeps its word when the task ends between the two", async () => {
+    const at = opened();
+    at.desk.task = HERE;
+    at.plain.interrupt();
+    at.desk.task = null;
+    at.plain.interrupt();
+    expect(at.said).toEqual(["leave"]);
+  });
+
+  it("leaves when the input ends", async () => {
+    const at = opened();
+    at.stdin.end();
+    await settle();
+    expect(at.said).toEqual(["leave"]);
+  });
+});
+
+describe("a question in the plain interface", () => {
+  const ask = (at: ReturnType<typeof opened>, shown = question(), signal?: AbortSignal) => {
+    const answers: (boolean | null)[] = [];
+    void at.plain
+      .ask(shown, signal ?? new AbortController().signal)
+      .then((yes) => answers.push(yes));
+    return answers;
+  };
+
+  it("says the whole effect and takes only a whole word with Enter", async () => {
+    const at = opened();
+    const answers = ask(at);
+    await settle(1_500);
+    expect(at.text()).toContain("command: rm -rf δοκιμή\n  echo τέλος\n");
+    expect(at.text()).toContain("Type yes, no or closer");
+    at.type("\n");
+    await settle();
+    at.type("y");
+    await settle();
+    expect(answers).toEqual([]);
+    at.type("es\n");
+    await settle();
+    expect(answers).toEqual([true]);
+    expect(at.said).toEqual([]);
+  });
+
+  it("takes a Greek word too, looks closer, and says no", async () => {
+    const at = opened();
+    const answers = ask(at);
+    await settle(1_500);
+    at.type("closer\n");
+    await settle();
+    expect(at.text()).toContain("digest: abc123");
+    at.type("όχι\n");
+    await settle();
+    expect(answers).toEqual([false]);
+  });
+
+  it("is not answered by what came before it, too soon, or with other lines", async () => {
+    const at = opened();
+    at.type("yes\n");
+    const answers = ask(at);
+    await settle(100);
+    at.type("yes\n");
+    await settle(1_500);
+    at.type("yes\nrm x\n");
+    await settle(1_500);
+    expect(answers).toEqual([]);
+    at.type("ναι\n");
+    await settle();
+    expect(answers).toEqual([true]);
+  });
+
+  it("sends other words to the task, and goes when it is answered elsewhere", async () => {
+    const at = opened();
+    at.desk.task = HERE;
+    const over = new AbortController();
+    const answers = ask(at, question(), over.signal);
+    await settle(1_500);
+    at.type("όχι έτσι, αλλιώς\n");
+    await settle();
+    expect(at.said).toEqual(["submit όχι έτσι, αλλιώς"]);
+    over.abort();
+    await settle();
+    expect(answers).toEqual([null]);
+    expect(at.text()).toContain("The question is over");
+  });
+
+  it("shows the lines that a file would get", async () => {
+    const at = opened();
+    const lines = [{ sign: "+" as const, old: null, now: 1, text: "νέα γραμμή" }];
+    ask(
+      at,
+      question({ change: { path: "a.txt", how: "new", added: 1, removed: 0, lines, why: null } }),
+    );
+    await settle();
+    expect(at.text()).toContain("1 + νέα γραμμή");
+  });
+});
