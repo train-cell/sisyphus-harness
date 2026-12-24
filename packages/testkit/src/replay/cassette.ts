@@ -49,7 +49,7 @@ export interface When {
   /** Request number in this run, counted from 1. */
   turn: number | null;
   lastRole: (typeof LAST_ROLES)[number] | null;
-  /** Text that the last message holds, or that any tool result holds. Both Unicode forms fit. */
+  /** Text that the last message holds, that any tool result holds, or the system prompt. Both Unicode forms fit. */
   contains: string | null;
 }
 

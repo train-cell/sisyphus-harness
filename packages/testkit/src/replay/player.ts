@@ -32,10 +32,11 @@ export function fits(when: When | null, request: ReplayRequest, requestNumber: n
     if (last === undefined || last.role !== when.lastRole) return false;
   }
   if (when.contains !== null) {
-    const toolTexts = request.messages
-      .filter((item) => item.role === "tool")
+    // The system prompt counts too: what a run has learned is written there.
+    const others = request.messages
+      .filter((item) => item.role === "tool" || item.role === "system")
       .map((item) => item.text);
-    const texts = [last?.text ?? "", ...toolTexts];
+    const texts = [last?.text ?? "", ...others];
     // File names of macOS and some editors give Greek accents as a second character (NFD).
     const wanted = when.contains.normalize("NFC");
     if (!texts.some((text) => text.normalize("NFC").includes(wanted))) return false;

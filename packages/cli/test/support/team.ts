@@ -2,7 +2,7 @@
 import type { Said } from "./terminal.ts";
 import type { Workshop } from "./workshop.ts";
 
-/** Only for a request whose last message or a result of a tool has these words. Every request ends with the branch of its agent. */
+/** Only for a request whose last message, a result of a tool or the system prompt has these words. Every request ends with the branch of its agent. */
 export const at = (contains: string, turn: object) => ({ ...turn, when: { contains } });
 
 /** The first try of a part. */
