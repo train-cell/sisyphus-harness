@@ -10,7 +10,7 @@ use harness_guards::locks::{Held, LockName, Locks, Request};
 use harness_guards::pressure::{self, Reading, Sensors};
 use harness_guards::{GuardError, seal};
 use harness_ledger::clock::utc_before;
-use harness_ledger::{Ledger, runs};
+use harness_ledger::{Ledger, LedgerError, effects, runs};
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_trust::sandbox::Stop;
 use std::collections::BTreeMap;
@@ -56,6 +56,13 @@ struct Commands {
     is_closed: bool,
 }
 
+/// The effects of commands that have ended while the ledger took no word of it.
+#[derive(Debug, Default)]
+struct Unwritten {
+    effects: Vec<String>,
+    tried: Option<Instant>,
+}
+
 /// Locks that were taken together. One program may carry the calls of many runs over one connection, so the owner that it names
 /// counts too, and the end of the connection ends all of them.
 #[derive(Debug)]
@@ -85,6 +92,7 @@ pub struct Guards {
     begin: Instant,
     looked: Mutex<Instant>,
     commands: Mutex<Commands>,
+    unwritten: Mutex<Unwritten>,
     /// The places for the commands in the sandbox (`room.rs`).
     pub places: Places,
 }
@@ -160,6 +168,7 @@ impl Guards {
             begin: Instant::now(),
             looked: Mutex::new(Instant::now()),
             commands: Mutex::default(),
+            unwritten: Mutex::default(),
             places: Places::default(),
         })
     }
@@ -275,7 +284,7 @@ impl Guards {
         Ok(())
     }
 
-    /// Called again and again by the loop of the server. True when it is time to look at approvals too.
+    /// Called again and again by the loop of the server. True when it is time to look at the programs and the requests of the runs too.
     pub fn look(&self, ledger: &Ledger) -> bool {
         let mut looked = locked(&self.looked);
         if looked.elapsed() < LOOK_EVERY {
@@ -371,6 +380,38 @@ impl Guards {
         let commands = locked(&self.commands);
         let of_run = commands.running.values().filter(|one| one.run_id == run_id);
         of_run.filter_map(|one| one.effect_id.clone()).collect()
+    }
+
+    /// The command of this effect has ended, and the ledger took no word of it. Until it does, the places of the run stay taken.
+    pub fn keep_end(&self, effect_id: &str) {
+        locked(&self.unwritten).effects.push(effect_id.to_owned());
+    }
+
+    /// Writes down later what could not be written before: nobody knows how these commands ended. Called again and again by the thread that
+    /// writes beside the callers. While an attempt waits for a busy ledger, nobody else in the kernel can write. So there is some time
+    /// between two attempts.
+    pub fn write_ends(&self, ledger: &Ledger) {
+        let mut open = {
+            let mut unwritten = locked(&self.unwritten);
+            let is_early = unwritten.tried.is_some_and(|at| at.elapsed() < LOOK_EVERY);
+            if unwritten.effects.is_empty() || is_early {
+                return;
+            }
+            std::mem::take(&mut unwritten.effects)
+        };
+        let mut is_busy = false;
+        open.retain(|effect_id| {
+            let written = if is_busy {
+                Err(LedgerError::Locked)
+            } else {
+                effects::give_up(ledger, effect_id)
+            };
+            is_busy = matches!(written, Err(LedgerError::Locked));
+            written.is_err()
+        });
+        let mut unwritten = locked(&self.unwritten);
+        unwritten.effects.append(&mut open);
+        unwritten.tried = Some(Instant::now());
     }
 
     /// True when this folder lies in one that the owner has opened for a command that runs now, or holds one.

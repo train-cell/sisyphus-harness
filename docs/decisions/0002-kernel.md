@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 64 reads, 60 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 65 reads, 61 writes with a
 `command_id`, one same-key write and seven `not_safe` methods.
 
-- `command_id` (60 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (61 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -368,8 +368,8 @@ cannot be read. Whatever would start such a job is refused at `/job_id` with tha
 Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "Storage limits"):
 
 - Diagnostics are shed first: telemetry, spans and stream frames. A wrapper checks for low disk before it opens the write, so a shed
-  diagnostic is not refused: `ledger.record_telemetry` and `ledger.write_span` answer `null`, and `ledger.append_stream_event` answers
-  `{"written": 0}`.
+  diagnostic is not refused: `ledger.record_telemetry` and `ledger.write_span` answer `null`, `ledger.append_stream_event` answers
+  `{"written": 0}`, and `ledger.keep_findings` answers `{"is_kept": false}` and leaves the observer where it was.
 - Nothing new begins: every other write is refused with `ERR_LOW_DISK` before it starts.
 - What has begun can end, because the reserve is kept for it (`Space::Reserve` in `harness-ledger`): the receipt of a run (`run.cancel`, a
   finish), the outcome of an effect (`run.reconcile`), the outcome of a delivery (`ledger.outbox_ack`: a lost one would be delivered
@@ -715,6 +715,64 @@ meet. The limits of the run above count for all of them together (see above).
 means the task, and not the talk of a part of it. A session in which a task has begun stays in the list, also when a helper works in it later.
 `ledger.session_get` reads all of them.
 
+## What the observer of the self-upgrade engine sees
+
+Step 1 of the cycle (plan §10.1) looks at failures, repeats, slow steps, costs and missing abilities, by numbers only and without a word of a
+conversation. `run.list`, `run.get` and `run.events` all give words. M4.1 adds two methods for the system, so nobody has to be trusted with leaving
+the words out.
+
+| Method | What it does |
+|---|---|
+| `ledger.observe` | The oldest runs that have ended and that the observer has not looked at (at most 50, and fewer when they were very long), in codes and numbers: the state and its reason, times, tokens, cost, the kind of task, the model and the digest of the settings behind its choice, how the checks ended, which tools ended with which code and how long they took, repeats, refused answers, shortenings, and what the run came from |
+| `ledger.keep_findings` | Writes the telemetry events of such a page and the place where it ended, in one transaction. A page that begins anywhere but at the place where the last one ended is `ERR_STALE_BASE`, so of two observers one keeps its findings, a stop loses nothing, and nothing is counted twice |
+
+**A name has to look like one.** A model can ask for a tool that does not exist, so the name of a tool can be any text. A name, code or reason that
+has another form than those of the harness is told as `other`. For a tool that is there this is the form that every provider takes. The name of a tool
+that never began is the model's own text, so it has to look like a name: words, each with at most three digits at its end. A path, a number, a key and
+a digest do not. Of each run at most 64 kinds of steps, retries and refused answers are told apart, and the others are counted as `other`, so a page
+always fits a line. Words that the kernel compares itself (whether two runs were asked for the same thing, whether they took the same steps) come out
+as the ID of the first run that was like it. No digest leaves the kernel either, because a short word can be guessed from one. A name that looks like
+a name is passed on: it is how a missing ability is known. The reason of a retry, the reason with which a run ended and the tools that a script says
+it has called have to look like names too: the worker writes all of them.
+
+**A call that never ran is no step.** When a task is stopped, or when one call of an answer is no use, the runtime writes a result for the other calls too, without a
+`failure_key`. That says nothing about their tools, so it is left out.
+
+**A bad value costs only itself.** The same page comes again until it was kept, so nothing in it may make it fail. A value in the store that has
+another type than it should is `null` (a tool, a mode or a state is `other`, and a time of the end that nobody can read is the last change of the
+run). The other values of the run and the other runs of the page are told as always. Only a run whose event of the end itself cannot be read is never
+told, and one with two ends is told at its first. Two token counts whose sum is above 2^53 - 1, the largest number that every program reads as the
+same one, have no sum: `prompt_tokens` is `null`. A sum of times stops at that number, and a time below zero is zero.
+
+**Whose work it was.** `came_from` has the origins of everything that was said in the conversation of the run, before that was forked, and in the
+conversations of the runs above any of its runs: whoever writes next to the helper of a trial writes into a trial. It has `eval_run` and `cron_run`
+for the sessions without a person and `unknown` for an origin that nobody wrote down. A run that did not come from a person is never compared with
+another one: it has no `same_request_as` and no `same_work_as`, and no other run names it there. The same holds for a helper. The parts of a large
+task are no requests of a person and no habits, and two hundred of them would push everything else out of what is compared. The learning asks the same
+question in `packages/runtime/src/learning/origin.ts`, and a test compares both answers. There is one difference: the learning sees at most 500 runs
+of a conversation and calls a longer one not known.
+
+**The place** is that of the event with which a run ended. It is no time, so a clock that is set back hides nothing. The table `observed_runs` keeps
+for each run that was looked at which earlier run asked for the same thing and which one took the same steps. The same request is looked for among the
+newest 200 of the project that began a conversation, without helpers. A follow-up is a request of its own, because what `go on` asks for depends on
+the conversation. The same steps are at least three calls that did something, with the same arguments and in the same order. What a change writes into
+a file is left out of that, because it differs each time.
+
+**A page has one bound.** The ledger is held while a page is read, so its time must not grow with the history of a project. A page reads at most
+60,000 events: those of its own runs (at most 20,000 of them, or one run of any length) and with the rest those of earlier runs whose steps it
+compares, the newest ones first and at most 200 of each number of steps. An earlier run that is too long for what is left is passed over. A reader
+sees no sign of the bound: a run whose steps were taken before by a run behind it is told as the first of its kind (`same_work_as` is its own ID). So
+a habit can be found later than it could be, or be missed. It is never made up.
+
+**What the system is trusted with.** Both methods are for the system alone, and the kernel does not check whether the caller has really read what it
+says. `through` can name any end that nobody has looked at yet, up to the 50th after the last place, also when the page that the caller got was
+shorter. The runs up to it are then never told again. The findings are written down as the caller gives them, also when they name a run that is not there. Whoever
+holds the token of the system can so hide failures from the observer or invent some. They can start no change by that: what the findings lead to is
+only tried on synthetic examples, and automatic promotion is off.
+
+`ledger.query_telemetry` answers now also with the origin, the hashed session, the project, the provider and the metadata of an event. Without the origin nobody could leave out what
+a trial has caused.
+
 ## What a worker writes
 
 Appendix B names no method with which the runtime writes about its run. M1.3 adds six (the table test lists them by name, and refuses
@@ -815,14 +873,18 @@ them in the transaction of the event. The body of an entry stays the text for pe
   at work stays `dispatched` until the command has ended, and the places of its run are taken until then, also when somebody cancels the run
   in between. The kernel then marks it `unknown`, whoever has the lease by that time, so the next worker looks at it before it goes on.
 - **A command that the kernel runs** is settled by the kernel. `run.settle_effect` for its effect is refused with `ERR_PAUSED` while it runs:
-  a worker that says "confirmed" would free a place in which its command still writes. When the kernel could not write the outcome down, the
-  worker can say it afterwards.
+  a worker that says "confirmed" would free a place in which its command still writes. When the kernel could not write the outcome down,
+  because another program held the ledger, the worker can say it afterwards. The kernel tries again every five seconds and marks it `unknown` when
+  nobody has said anything until then.
 - **A run that has ended** has no worker to give it to, but its effects can be open: a cancel does not undo what was dispatched, and the
   worker may still say what came of it. Once it is lost, the kernel marks what is still prepared or dispatched as `unknown` by itself and
   ends the lease, so that `run.reconcile` works without a new start. The run keeps its end, its receipt and its last event. A command of the
   run that is still ending in the sandbox is waited for, because it writes down its own outcome. A charge that was only reserved becomes
   uncertain in the same step, also when no effect was open. When the ledger is busy the kernel tries again every five seconds. The list of
   these runs is in memory only: a start does the same for all.
+
+An attempt of these waits up to five seconds for a busy ledger. So they run in a thread of their own, one after the other, and a new caller gets
+in at once in that time. A kernel that is asked to stop waits for one of them at most. What is unwritten then is marked by the next start.
 
 ## An unused kernel
 
@@ -871,7 +933,7 @@ Nothing had landed when these changes were made, so the first migration carries 
 The fourth one (`0004_memory.sql`) and the fifth one (`0005_organs.sql`) belong to the memory and to the accounts of the skills.
 The sixth one (`0006_cron.sql`) adds `cron_jobs.asked_utc` and an index over the executions that run. The seventh one
 (`0007_interaction.sql`) adds the run and the exact message of an entry and the folder of a run, and the eighth one (`0008_hardware.sql`) the
-measurements of the computer.
+measurements of the computer. The twelfth one (`0012_observed.sql`) adds the runs that the observer has read.
 
 Changes to the schema of Appendix A:
 

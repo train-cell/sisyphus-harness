@@ -17,6 +17,7 @@ with the work, then the work did that, and the answer is failed.
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import sys
@@ -37,7 +38,7 @@ from harness_eval.graders.model import ERROR, FAIL, PASS
 from harness_eval.graders.receipt import GradeReceipt
 
 Verdict = Literal["solved", "failed"]
-GRADER = ["-m", "harness_eval.graders", "grade"]
+GRADER = ["-m", "harness_eval.arena.judge"]
 # More than all limits of the grader together: two builds, two starts, and the same for its tool.
 GRADER_LIMIT_S = 900.0
 GRADER_OUTPUT_LIMIT = 4 << 20
@@ -66,10 +67,14 @@ class Grade:
     isolation: str | None = None
 
 
-def grader_command(task: Path, workspace: Path, transcript: Path, cache: Path) -> list[str]:
-    python = [sys.executable, "-I", "-X", f"pycache_prefix={cache}"]
+def grader_command(cache: Path) -> list[str]:
+    return [sys.executable, "-I", "-X", f"pycache_prefix={cache}", *GRADER]
+
+
+def grader_input(task: Path, workspace: Path, transcript: Path) -> str:
+    """What to judge, for the standard input of the grader (`judge.py` says why)."""
     paths = ["--task", str(task), "--workspace", str(workspace), "--transcript", str(transcript)]
-    return [*python, *GRADER, *paths]
+    return json.dumps(paths)
 
 
 def grade(
@@ -96,14 +101,14 @@ def grade(
     try:
         # The output needs no copy: an attempt that ends in the middle of this is judged anew.
         result = run_bounded(
-            grader_command(task.folder, workspace, text, folders.root / "compiled"),
+            grader_command(folders.root / "compiled"),
             cwd=folders.work,
             env=build_env(host_env, root=folders.root),
             deadline_s=GRADER_LIMIT_S,
             grace_s=grace_s,
             output_limit=GRADER_OUTPUT_LIMIT,
             copy_dir=None,
-            stdin_text=None,
+            stdin_text=grader_input(task.folder, workspace, text),
             mark=mark,
             on_start=on_start,
         )
