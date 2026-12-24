@@ -41,6 +41,17 @@ describe("parseInbound", () => {
   });
 });
 
+describe("the IDs of a message", () => {
+  it("are one word each, without signs that nobody sees, and a field without a value is no field", () => {
+    for (const field of ["message_id", "sender_id", "chat_id", "reply_to", "media_ref"])
+      for (const wrong of ["", "a b", "a\u0000b", "a\u200bb", "\ud800", 7, null, {}])
+        expect(() => parseInbound({ ...good(), [field]: wrong })).toThrow(/ERR_INBOUND_SHAPE/);
+    const parsed = parseInbound({ ...good(), reply_to: undefined, media_ref: "φωνή-1" });
+    expect(Object.keys(parsed)).not.toContain("reply_to");
+    expect(parsed.media_ref).toBe("φωνή-1");
+  });
+});
+
 describe("parseOutbound and partKey", () => {
   const outbound = {
     channel: "mock",

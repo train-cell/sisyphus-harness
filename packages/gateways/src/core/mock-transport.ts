@@ -5,6 +5,7 @@
  */
 import { GatewayError } from "./errors.ts";
 import {
+  type ChannelTraits,
   type ChannelTransport,
   type DeliveryResult,
   type InboundMessage,
@@ -20,6 +21,8 @@ export interface MockTransportOptions {
   readonly timeoutMs: number;
   /** How often inbound messages are asked for. */
   readonly pollMs: number;
+  /** What the channel on the other side says of itself. */
+  readonly traits?: Partial<ChannelTraits>;
 }
 
 /** True for the loopback names only. A name is never looked up, so no resolver can send us elsewhere. */
@@ -39,7 +42,8 @@ export class MockTransport implements ChannelTransport {
   readonly #base: string;
   readonly #timeoutMs: number;
   readonly #pollMs: number;
-  readonly #handlers: Array<(message: InboundMessage) => void> = [];
+  readonly traits: ChannelTraits;
+  readonly #handlers: Array<(message: InboundMessage) => unknown> = [];
   #polling: ReturnType<typeof setTimeout> | null = null;
   #cursor = 0;
   #closed = false;
@@ -53,6 +57,9 @@ export class MockTransport implements ChannelTransport {
     this.#base = options.url.replace(/\/$/, "");
     this.#timeoutMs = options.timeoutMs;
     this.#pollMs = options.pollMs;
+    // A program on this computer that has not finished in twice the time of an answer has failed.
+    const settle_ms = options.timeoutMs * 2;
+    this.traits = { counts: "graphemes", most: 4_000, settle_ms, ...options.traits };
   }
 
   async connect(): Promise<void> {
@@ -66,7 +73,7 @@ export class MockTransport implements ChannelTransport {
     this.#polling = null;
   }
 
-  onMessage(handler: (message: InboundMessage) => void): void {
+  onMessage(handler: (message: InboundMessage) => unknown): void {
     this.#handlers.push(handler);
   }
 
@@ -124,10 +131,15 @@ export class MockTransport implements ChannelTransport {
       this.#schedulePoll(this.#pollMs);
       return;
     }
-    // A handler that throws is a bug of ours, so its error is not caught here.
-    for (const item of items) {
-      this.#cursor = Math.max(this.#cursor, item.seq);
-      for (const handler of this.#handlers) handler(item.message);
+    // In the order of the channel, so that the place up to which everything is taken has no gap behind it.
+    for (const item of items.toSorted((a, b) => a.seq - b.seq)) {
+      try {
+        for (const handler of this.#handlers) await handler(item.message);
+      } catch {
+        // intentionally ignored: the handler says itself what is wrong. The message was not taken, so the next poll brings it again.
+        break;
+      }
+      this.#cursor = item.seq;
     }
     this.#schedulePoll(this.#pollMs);
   }

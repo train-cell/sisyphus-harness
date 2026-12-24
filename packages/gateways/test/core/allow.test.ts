@@ -1,10 +1,7 @@
-/** Who may be answered (plan §13, H15). Unknown senders get no answer and one counted event without content. */
-import { createHash } from "node:crypto";
-import { SimClock } from "@harness/cron";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Allowlist, countRefusal } from "../../src/core/allow.ts";
+/** Who may be answered (plan §13, H15). How refusals are counted is in gateway.test.ts. */
+import { describe, expect, it } from "vitest";
+import { Allowlist } from "../../src/core/allow.ts";
 import type { InboundMessage } from "../../src/core/types.ts";
-import { openHome, type TestHome } from "../support/kernel.ts";
 
 const RULES = {
   mock: {
@@ -87,34 +84,67 @@ describe("Allowlist", () => {
   });
 });
 
-describe("countRefusal", () => {
-  let home: TestHome;
-  beforeEach(async () => {
-    home = await openHome();
+describe("the mention of a group", () => {
+  const list = new Allowlist({
+    mock: { ...RULES.mock, groups_enabled: true, allowed_groups: ["group-7"], mention: "@Bot" },
   });
-  afterEach(async () => {
-    await home.close();
+  const decide = (text: string) =>
+    list.decide(message({ chat_kind: "group", chat_id: "group-7", text })).answer;
+
+  it("is a word of its own, in any letter size", () => {
+    for (const text of ["@bot γεια", "πες μου, @BOT", "ρώτα τον @Bot.", "(@bot) ok", "@bot, go"])
+      expect(decide(text), text).toBe(true);
+    for (const text of [
+      "@bottle",
+      "@bot_two hi",
+      "@bot-two hi",
+      "x@bot",
+      "@bot.example",
+      "bot",
+      "",
+    ])
+      expect(decide(text), text).toBe(false);
   });
 
-  it("an unknown sender gets no answer and one counted event without content", async () => {
-    const secret = "δεν πρέπει να φανεί στο ημερολόγιο";
-    const refused = message({ sender_id: "stranger-9", text: secret });
-    const clock = new SimClock("2026-12-24T07:00:00Z");
-    await countRefusal(home.system, refused, "unknown_sender", clock);
-    await countRefusal(home.system, refused, "unknown_sender", clock);
-    const digest = createHash("sha256").update(refused.message_id).digest("hex");
-    // The same key with the same content hands back the one row that exists, and says it was not created again.
-    const { outbox, created } = await home.system.call("ledger.outbox_enqueue", {
-      target: "gateway-refused/mock",
-      key: `refused:mock:${digest}`,
-      payload: { reason: "unknown_sender" },
-      next_retry_utc: clock.now().toISOString(),
-    });
-    expect(created).toBe(false);
-    expect(outbox.state).toBe("acked");
-    expect(outbox.payload).toEqual({ reason: "unknown_sender" });
-    const stored = JSON.stringify(outbox);
-    expect(stored).not.toContain("stranger-9");
-    expect(stored).not.toContain(secret);
+  it("can have signs that mean something in a pattern", () => {
+    const rules = { ...RULES.mock, groups_enabled: true, allowed_groups: ["group-7"] };
+    const odd = new Allowlist({ mock: { ...rules, mention: "βοηθέ(α+)" } });
+    const of = (text: string) =>
+      odd.decide(message({ chat_kind: "group", chat_id: "group-7", text })).answer;
+    expect([of("Βοηθέ(α+) έλα"), of("βοηθέαα έλα")]).toEqual([true, false]);
+  });
+});
+
+describe("the rules of a channel are checked when they are read", () => {
+  it("a rule that lets everybody in, or that is no rule, is refused without its value", () => {
+    for (const wrong of [
+      { mention: "" },
+      { mention: " " },
+      { mention: "@" },
+      { mention: "@a b" },
+      { allowed_senders: "owner-1" },
+      { allowed_senders: ["owner-1", ""] },
+      { allowed_senders: ["+30 210 0000000"] },
+      { allowed_senders: undefined },
+      { allowed_groups: [7] },
+      { groups_enabled: "false" },
+      { max_replies_per_minute: 0 },
+      { max_replies_per_minute: Number.POSITIVE_INFINITY },
+      { max_replies_per_minute: 1e6 },
+      { allow_all: true },
+    ]) {
+      const make = () => new Allowlist({ mock: { ...RULES.mock, ...wrong } });
+      expect(make, JSON.stringify(wrong)).toThrow(/ERR_CHANNEL_RULES: the rules of mock/);
+      expect(make).not.toThrow(/210/);
+    }
+    for (const none of [null, [], "x"])
+      expect(() => new Allowlist({ mock: none })).toThrow(/ERR_CHANNEL_RULES/);
+  });
+
+  it("whoever keeps the object that the rules came from cannot change them later", () => {
+    const rules = { ...RULES.mock, allowed_senders: ["owner-1"] };
+    const list = new Allowlist({ mock: rules });
+    rules.allowed_senders.push("stranger-9");
+    expect(list.decide(message({ sender_id: "stranger-9" })).answer).toBe(false);
   });
 });

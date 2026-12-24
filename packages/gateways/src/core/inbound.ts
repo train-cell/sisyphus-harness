@@ -1,26 +1,51 @@
 /**
- * Accepts an inbound message once (plan §13: "double delivery" happens, and a reply must not be made twice). The kernel's outbox key of
- * the channel and the digest of the message ID is the record. It survives a restart of the kernel.
+ * The messages that wait to be answered (plan §13: "double delivery" happens, and so does a crash). A message is written down whole before
+ * the channel hears that it was taken, and it is closed only when its answer is in the outbox. So a copy changes nothing, and a stop at any
+ * point loses nothing.
  */
-import { createHash } from "node:crypto";
 import type { Clock } from "@harness/cron";
-import type { KernelClient } from "@harness/protocol";
-import type { InboundMessage } from "./types.ts";
+import { type KernelClient, KernelError } from "@harness/protocol";
+import { digestOf } from "./digest.ts";
+import { waitingRows } from "./outbox.ts";
+import { type InboundMessage, parseInbound } from "./types.ts";
 
-const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
+const inboundOf = (channel: string): string => `inbound/${channel}`;
 
-/** True when this is the first time the message is seen. Any later copy returns false and changes nothing. */
-export async function acceptOnce(
+/** The number of a message means something only in its chat: two chats can both have a message 5. */
+export const messageKey = (message: InboundMessage): string =>
+  digestOf(message.channel, message.account, message.chat_id, message.message_id);
+
+/** Writes a message down. False when it was there already. */
+export async function keepMessage(
   kernel: KernelClient,
   message: InboundMessage,
   clock: Clock,
 ): Promise<boolean> {
-  const { outbox, created } = await kernel.call("ledger.outbox_enqueue", {
-    target: `inbound/${message.channel}`,
-    key: `in:${message.channel}:${digest(message.message_id)}`,
-    payload: {},
-    next_retry_utc: clock.now().toISOString(),
-  });
-  if (created) await kernel.call("ledger.outbox_ack", { outbox_id: outbox.outbox_id });
-  return created;
+  try {
+    const { created } = await kernel.call("ledger.outbox_enqueue", {
+      target: inboundOf(message.channel),
+      key: `in:${messageKey(message)}`,
+      payload: { ...message },
+      next_retry_utc: clock.now().toISOString(),
+    });
+    return created;
+  } catch (error) {
+    // intentionally ignored: the same message came with another time or was edited. The first one counts, as for any copy.
+    if (error instanceof KernelError && error.code === "ERR_COMMAND_CONFLICT") return false;
+    throw error;
+  }
+}
+
+export interface WaitingMessage {
+  readonly outbox_id: string;
+  readonly message: InboundMessage;
+}
+
+/** The messages of a channel that have no answer yet, oldest first. They were checked when they were written down. */
+export async function waitingMessages(
+  kernel: KernelClient,
+  channel: string,
+): Promise<WaitingMessage[]> {
+  const rows = await waitingRows(kernel, inboundOf(channel));
+  return rows.map((row) => ({ outbox_id: row.outbox_id, message: parseInbound(row.payload) }));
 }

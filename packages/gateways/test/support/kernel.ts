@@ -3,7 +3,8 @@
  * kernel stops when this program ends, and `close` removes the home.
  */
 import { rm } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { KernelClient } from "@harness/protocol";
 import {
   killKernel,
@@ -59,4 +60,19 @@ export async function openHome(): Promise<TestHome> {
     },
   };
   return home;
+}
+
+/** Every row of the outbox as the file of the kernel has it, closed ones too. Read only. */
+export function outboxRows(home: string): string[] {
+  const ledger = new DatabaseSync(join(home, "state", "ledger.sqlite"), { readOnly: true });
+  try {
+    const rows = ledger
+      .prepare(
+        "SELECT target, idempotency_key, payload_json, status FROM durable_outbox ORDER BY rowid",
+      )
+      .all();
+    return rows.map((row) => JSON.stringify(Object.values(row)).replaceAll('\\"', '"'));
+  } finally {
+    ledger.close();
+  }
 }

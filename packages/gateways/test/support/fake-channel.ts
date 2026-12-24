@@ -7,8 +7,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-/** `ok` arrives and answers; `lost` never arrives; `answer-lost` arrives and gives no answer; `refused`; `down` answers 503; `slow:<ms>` arrives and answers late. */
-export type SendOutcome = "ok" | "lost" | "answer-lost" | "refused" | "down" | `slow:${number}`;
+/**
+ * `ok` arrives and answers; `lost` never arrives; `answer-lost` arrives and gives no answer; `refused`; `down` answers 503; `slow:<ms>`
+ * arrives and answers late; `late` gives no answer and arrives only when the test calls `arriveLate`.
+ */
+export type SendOutcome =
+  "ok" | "lost" | "answer-lost" | "refused" | "down" | "late" | `slow:${number}`;
 
 export interface Delivery {
   readonly key: string;
@@ -20,8 +24,12 @@ export interface FakeChannel {
   readonly url: string;
   /** The next sends get these outcomes, in order. A send after the list is `ok`. */
   script(outcomes: readonly SendOutcome[]): void;
+  /** What was `late` arrives now. */
+  arriveLate(): void;
   /** Lookups say `unknown` (cannot tell) when true. Otherwise they tell. */
   cannotTell(on: boolean): void;
+  /** The next lookup looks, then waits for this work, and then answers what it had seen. */
+  holdNextLookup(work: () => Promise<void>): void;
   /** Every part that arrived, in order of arrival. */
   arrived(): readonly Delivery[];
   /** How many times a key arrived. More than one means a second copy. */
@@ -38,8 +46,10 @@ export interface FakeChannel {
 export async function startFakeChannel(): Promise<FakeChannel> {
   const arrivals: Delivery[] = [];
   const outcomes: SendOutcome[] = [];
+  const late: Delivery[] = [];
   const inbound: Array<{ seq: number; message: Record<string, unknown> }> = [];
   let unknown = false;
+  let hold: (() => Promise<void>) | null = null;
   let failing = 0;
   let reverse = false;
   let seq = 0;
@@ -65,6 +75,11 @@ export async function startFakeChannel(): Promise<FakeChannel> {
         request.socket.destroy();
         return;
       }
+      if (outcome === "late") {
+        late.push({ key: body.key, chat_id: body.chat_id, text: body.text });
+        request.socket.destroy();
+        return;
+      }
       if (outcome === "down") return reply(response, 503, { error: "down" });
       if (outcome === "refused") return reply(response, 200, { result: "refused" });
       arrives();
@@ -83,6 +98,9 @@ export async function startFakeChannel(): Promise<FakeChannel> {
       const key = url.searchParams.get("key") ?? "";
       if (unknown) return reply(response, 200, { state: "unknown" });
       const here = arrivals.some((item) => item.key === key);
+      const work = hold;
+      hold = null;
+      await work?.();
       return reply(response, 200, { state: here ? "present" : "absent" });
     }
     if (request.method === "GET" && url.pathname === "/inbound") {
@@ -98,6 +116,8 @@ export async function startFakeChannel(): Promise<FakeChannel> {
       }
       return reply(response, 200, { messages: found });
     }
+    if (request.method === "GET" && url.pathname === "/arrived")
+      return reply(response, 200, { count: arrivals.length });
     return reply(response, 404, { error: "no such route" });
   }
 
@@ -107,6 +127,12 @@ export async function startFakeChannel(): Promise<FakeChannel> {
     url: `http://127.0.0.1:${port}`,
     script(list) {
       outcomes.push(...list);
+    },
+    arriveLate() {
+      arrivals.push(...late.splice(0));
+    },
+    holdNextLookup(work) {
+      hold = work;
     },
     cannotTell(on) {
       unknown = on;

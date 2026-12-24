@@ -1,11 +1,15 @@
 /** The outbox worker in one process, against the real kernel and the channel on loopback (plan Appendix A, §13). */
 import { SimClock, SystemClock } from "@harness/cron";
+import { KernelClient } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { askOwner, QUESTIONS, replyKey } from "../../src/core/outbox.ts";
-import { OutboxWorker } from "../../src/core/worker.ts";
+import { Attempts } from "../../src/core/attempts.ts";
+import { replyKey, waitingRows } from "../../src/core/outbox.ts";
+import { answerQuestion, type OwnerAnswer, openQuestions } from "../../src/core/questions.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
-import { enqueue, reply, transportTo } from "../support/fixtures.ts";
+import { enqueue, leaseOf, reply, workerOn } from "../support/fixtures.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
+
+const NOTHING = { acked: 0, dropped: 0, sent: 0, asked: 0, waiting: 0, stopped: null };
 
 describe("OutboxWorker", () => {
   let home: TestHome;
@@ -18,86 +22,172 @@ describe("OutboxWorker", () => {
     await channel.close();
     await home.close();
   });
-
-  const worker = (clock = new SystemClock()) => {
-    const transport = transportTo(channel);
-    return new OutboxWorker({
-      kernel: home.system,
-      transport,
-      channel: "mock",
-      owner: "test-worker",
-      clock,
-    });
+  const keys = (): string[] => channel.arrived().map((item) => item.key);
+  const part = (name: string, index = 0): string => `${replyKey(name)}/${index}`;
+  /** What the gateway has left behind in the outbox, whatever it is. */
+  const leftovers = async (): Promise<string[]> => {
+    const targets = ["gateway/mock", "gateway-try/mock", "gateway-answer/mock", "owner/question"];
+    const rows = await Promise.all(targets.map((target) => waitingRows(home.system, target)));
+    return rows.flat().map((row) => row.idempotency_key);
+  };
+  const answerOnly = async (answer: OwnerAnswer): Promise<void> => {
+    const [question, ...more] = await openQuestions(home.system);
+    if (question === undefined) throw new Error("no question waits");
+    expect(more).toEqual([]);
+    await answerQuestion(home.system, question.outbox_id, answer, new SystemClock());
   };
 
-  it("a reply goes through the kernel outbox once and is acknowledged", async () => {
+  it("a reply goes through the kernel outbox once, is closed, and leaves nothing behind", async () => {
     await enqueue(home.system, reply("reply-1", "chat-1", ["Γεια σου", "hello"]));
-    await worker().takeLease();
-    const report = await worker().drain();
-    expect(report.sent).toBe(2);
-    expect(channel.countOf(`${replyKey("reply-1")}/0`)).toBe(1);
-    expect(channel.countOf(`${replyKey("reply-1")}/1`)).toBe(1);
-    const { created, outbox } = await home.system.call("ledger.outbox_enqueue", {
-      target: "gateway/mock",
-      key: replyKey("reply-1"),
-      payload: {
-        channel: "mock",
-        chat_id: "chat-1",
-        parts: ["Γεια σου", "hello"],
-        idempotency_key: replyKey("reply-1"),
-      },
-      next_retry_utc: new Date().toISOString(),
-    });
-    expect(created).toBe(false);
-    expect(outbox.state).toBe("acked");
+    const worker = workerOn(home.system, channel);
+    expect(await worker.drain()).toEqual({ ...NOTHING, acked: 1, sent: 2 });
+    expect(await worker.drain()).toEqual(NOTHING);
+    expect(keys()).toEqual([part("reply-1"), part("reply-1", 1)]);
+    expect(await leftovers()).toEqual([]);
   });
 
   it("an answer lost after sending is looked up and not sent again", async () => {
     channel.script(["answer-lost"]);
     await enqueue(home.system, reply("reply-2", "chat-1", ["Έτοιμο"]));
-    await worker().takeLease();
-    const first = await worker().drain();
-    expect(first.acked).toBe(0);
-    expect(channel.countOf(`${replyKey("reply-2")}/0`)).toBe(1);
-    const second = await worker().drain();
-    expect(second.acked).toBe(1);
-    expect(second.sent).toBe(0);
-    expect(channel.countOf(`${replyKey("reply-2")}/0`)).toBe(1);
+    const worker = workerOn(home.system, channel);
+    expect(await worker.pass()).toEqual({ ...NOTHING, waiting: 1 });
+    expect(await worker.pass()).toEqual({ ...NOTHING, acked: 1 });
+    expect(keys()).toEqual([part("reply-2")]);
   });
 
-  it("a send that never arrived is sent by the next run, once", async () => {
+  it("a send that never arrived is sent again only when it cannot come any more", async () => {
+    const clock = new SimClock("2026-12-24T07:00:00Z");
+    const worker = workerOn(home.system, channel, { clock, traits: { settle_ms: 60_000 } });
     channel.script(["lost"]);
     await enqueue(home.system, reply("reply-3", "chat-1", ["Ξανά"]));
-    await worker().takeLease();
-    expect((await worker().drain()).acked).toBe(0);
-    expect(channel.countOf(`${replyKey("reply-3")}/0`)).toBe(0);
-    expect((await worker().drain()).acked).toBe(1);
-    expect(channel.countOf(`${replyKey("reply-3")}/0`)).toBe(1);
+    expect((await worker.pass()).waiting).toBe(1);
+    clock.advance(59_000);
+    // The clock of the day says that a year has passed. It does not count.
+    clock.set("2027-12-24T07:00:00Z");
+    expect(await worker.pass()).toEqual({ ...NOTHING, waiting: 1 });
+    expect(keys()).toEqual([]);
+    clock.advance(1_000);
+    expect(await worker.pass()).toEqual({ ...NOTHING, acked: 1, sent: 1 });
+    expect(keys()).toEqual([part("reply-3")]);
   });
 
-  it("when the channel cannot tell, the owner is asked and nothing is sent twice", async () => {
-    channel.script(["answer-lost"]);
-    await enqueue(home.system, reply("reply-4", "chat-1", ["Ερώτηση"]));
-    await worker().takeLease();
-    await worker().drain();
-    expect(channel.countOf(`${replyKey("reply-4")}/0`)).toBe(1);
+  it("a send that arrives late, after the worker is gone, is not sent again by the next one", async () => {
+    const clock = new SimClock("2026-12-24T07:00:00Z");
+    const traits = { settle_ms: 60_000 };
+    channel.script(["late"]);
+    await enqueue(home.system, reply("late", "chat-1", ["αργεί"]));
+    await workerOn(home.system, channel, { clock, traits }).pass();
+    // Another program goes on. The channel says "absent", and that is true at this moment.
+    const next = workerOn(home.system, channel, { clock, traits });
+    expect(await next.pass()).toEqual({ ...NOTHING, waiting: 1 });
+    channel.arriveLate();
+    expect(await next.pass()).toEqual({ ...NOTHING, acked: 1 });
+    expect(keys()).toEqual([part("late")]);
+  });
+
+  it("a channel that never can tell gets each part once, and nobody is asked while nothing goes wrong", async () => {
     channel.cannotTell(true);
-    const asked = await worker().drain();
-    expect(asked.asked).toBe(1);
-    expect((await worker().drain()).asked).toBe(0);
-    expect(channel.countOf(`${replyKey("reply-4")}/0`)).toBe(1);
-    const question = await home.system.call("ledger.outbox_enqueue", {
-      target: QUESTIONS,
-      key: `ask:${replyKey("reply-4")}`,
-      payload: {
-        reason: "unsure_delivery",
-        channel: "mock",
-        chat_id: "chat-1",
-        reply_key: replyKey("reply-4"),
-      },
-      next_retry_utc: new Date().toISOString(),
+    await enqueue(home.system, reply("plain", "chat-1", ["ένα", "two"]));
+    expect(await workerOn(home.system, channel).drain()).toEqual({ ...NOTHING, acked: 1, sent: 2 });
+    expect(keys()).toEqual([part("plain"), part("plain", 1)]);
+  });
+
+  for (const [answer, copies] of [
+    ["arrived", 1],
+    ["again", 2],
+    ["drop", 1],
+  ] as const) {
+    it(`when the channel cannot tell, the owner is asked once, and "${answer}" lets the chat go on`, async () => {
+      channel.cannotTell(true);
+      channel.script(["answer-lost"]);
+      await enqueue(home.system, reply("unsure", "chat-1", ["Ερώτηση, a question"]));
+      await enqueue(home.system, reply("behind", "chat-1", ["πίσω"]));
+      const worker = workerOn(home.system, channel);
+      expect(await worker.drain()).toEqual({ ...NOTHING, waiting: 2 });
+      expect(await worker.drain()).toEqual({ ...NOTHING, asked: 1, waiting: 2 });
+      expect(await worker.drain()).toEqual({ ...NOTHING, waiting: 2 });
+      expect(await openQuestions(home.system)).toMatchObject([
+        {
+          reason: "unsure_delivery",
+          chat_id: "chat-1",
+          reply_key: replyKey("unsure"),
+          begins: "Ερώτηση, a question",
+          choices: ["arrived", "again", "drop"],
+        },
+      ]);
+      await answerOnly(answer);
+      // The kernel dies after the answer was given, and another program goes on.
+      await home.crashAndRestart();
+      const next = await workerOn(home.system, channel).drain();
+      expect([next.waiting, next.asked]).toEqual([0, 0]);
+      expect(channel.countOf(part("unsure"))).toBe(copies);
+      expect(channel.countOf(part("behind"))).toBe(1);
+      expect(await leftovers()).toEqual([]);
     });
-    expect(question.created).toBe(false);
+  }
+
+  it("a second trouble with the same reply is a question of its own", async () => {
+    channel.cannotTell(true);
+    channel.script(["answer-lost", "refused", "refused"]);
+    await enqueue(home.system, reply("twice", "chat-1", ["δύο φορές"]));
+    const worker = workerOn(home.system, channel);
+    await worker.pass();
+    expect((await worker.pass()).asked).toBe(1);
+    await answerOnly("again");
+    expect((await worker.pass()).asked).toBe(1);
+    expect((await openQuestions(home.system)).map((one) => one.reason)).toEqual(["refused"]);
+    await answerOnly("again");
+    expect((await worker.pass()).asked).toBe(1);
+    await answerOnly("again");
+    expect(await worker.pass()).toMatchObject({ acked: 1, waiting: 0 });
+    expect(await leftovers()).toEqual([]);
+  });
+
+  it("a question is answered once, and only with an answer that it has", async () => {
+    channel.cannotTell(true);
+    channel.script(["answer-lost"]);
+    await enqueue(home.system, reply("once", "chat-1", ["μία"]));
+    const worker = workerOn(home.system, channel);
+    await worker.pass();
+    await worker.pass();
+    const [question] = await openQuestions(home.system);
+    const id = question?.outbox_id ?? "";
+    const clock = new SystemClock();
+    await answerQuestion(home.system, id, "arrived", clock);
+    await expect(answerQuestion(home.system, id, "again", clock)).rejects.toThrow(/ERR_QUESTION/);
+    await home.system.call("ledger.outbox_enqueue", {
+      target: "gateway/mock",
+      key: "wh:ci:1",
+      payload: { hook: "ci" },
+      next_retry_utc: clock.now().toISOString(),
+    });
+    await worker.pass();
+    const [malformed] = await openQuestions(home.system);
+    expect(malformed).toMatchObject({ reason: "malformed", choices: ["drop"] });
+    const about = malformed?.outbox_id ?? "";
+    await expect(answerQuestion(home.system, about, "again", clock)).rejects.toThrow(/drop/);
+    await answerQuestion(home.system, about, "drop", clock);
+    expect(await worker.drain()).toEqual({ ...NOTHING, dropped: 1 });
+    expect(await leftovers()).toEqual([]);
+  });
+
+  it("a row that no reply of ours has written is never sent, whoever wrote it", async () => {
+    const good = reply("good", "chat-1", ["καλό"]);
+    for (const [key, payload] of [
+      ["wh:ci:7", { ...good, idempotency_key: "wh:ci:7" }],
+      ["hx-other", good],
+      ["hx-far", { ...good, channel: "far", idempotency_key: "hx-far" }],
+    ] as const)
+      await home.system.call("ledger.outbox_enqueue", {
+        target: "gateway/mock",
+        key,
+        payload: { ...payload, parts: [...payload.parts] },
+        next_retry_utc: "2026-12-24T07:00:00Z",
+      });
+    await enqueue(home.system, good);
+    const report = await workerOn(home.system, channel).pass();
+    expect(report).toMatchObject({ acked: 1, asked: 3 });
+    expect(keys()).toEqual([part("good")]);
   });
 
   it("the order inside one chat is kept while another chat is unsure", async () => {
@@ -105,44 +195,96 @@ describe("OutboxWorker", () => {
     await enqueue(home.system, reply("a1", "chat-A", ["πρώτο A"]));
     await enqueue(home.system, reply("a2", "chat-A", ["δεύτερο A"]));
     await enqueue(home.system, reply("b1", "chat-B", ["πρώτο B"]));
-    await worker().takeLease();
-    const w = worker();
-    await w.pass();
-    const sentSoFar = channel.arrived().map((item) => item.key);
-    expect(sentSoFar).toEqual([`${replyKey("a1")}/0`, `${replyKey("b1")}/0`]);
-    await w.drain();
-    const order = channel
-      .arrived()
-      .filter((item) => item.chat_id === "chat-A")
-      .map((item) => item.key);
-    expect(order).toEqual([`${replyKey("a1")}/0`, `${replyKey("a2")}/0`]);
+    const worker = workerOn(home.system, channel);
+    await worker.pass();
+    expect(keys()).toEqual([part("a1"), part("b1")]);
+    await worker.drain();
+    expect(keys()).toEqual([part("a1"), part("b1"), part("a2")]);
+  });
+
+  it("more replies than one page that wait for the owner do not hide the one behind them", async () => {
+    channel.script(Array.from({ length: 205 }, () => "refused" as const));
+    for (let number = 0; number < 205; number += 1)
+      await enqueue(home.system, reply(`s${number}`, `chat-${number}`, ["στάση"]));
+    await enqueue(home.system, reply("behind", "chat-x", ["πίσω"]));
+    const report = await workerOn(home.system, channel).pass();
+    expect(report).toEqual({ ...NOTHING, acked: 1, sent: 1, asked: 205, waiting: 205 });
+    expect(keys()).toEqual([part("behind")]);
+  });
+
+  it("a pass that has lost the lease in a new start of the kernel sends nothing", async () => {
+    const own = await KernelClient.connect({ appHome: home.home, as: "system" });
+    const first = workerOn(own, channel, { owner: "one" });
+    expect((await first.pass()).stopped).toBeNull();
+    await home.crashAndRestart();
+    const second = workerOn(home.system, channel, { owner: "two" });
+    expect((await second.pass()).stopped).toBeNull();
+    await enqueue(home.system, reply("x", "chat-1", ["ένα"]));
+    expect(await first.drain()).toEqual({ ...NOTHING, stopped: "lease_lost" });
+    expect(keys()).toEqual([]);
+    expect((await second.drain()).acked).toBe(1);
+    own.close();
+  });
+
+  it("a kernel that starts again while the channel thinks costs no second copy: the pass ends before its next send", async () => {
+    const own = await KernelClient.connect({ appHome: home.home, as: "system" });
+    await enqueue(home.system, reply("m1", "chat-1", ["ένα"]));
+    await enqueue(home.system, reply("m2", "chat-2", ["two"]));
+    // The channel looks, finds nothing, and answers only after another program has sent both.
+    channel.holdNextLookup(async () => {
+      await home.crashAndRestart();
+      const second = workerOn(home.system, channel, { owner: "two" });
+      await expect.poll(async () => (await second.drain()).acked).toBe(2);
+    });
+    const report = await workerOn(own, channel, { owner: "one" }).pass();
+    expect(report).toMatchObject({ sent: 0, stopped: "lease_lost" });
+    expect(keys()).toEqual([part("m1"), part("m2")]);
+    own.close();
+  });
+
+  it("a pass whose lease went to another program stops, also when that one has done nothing yet", async () => {
+    const own = await KernelClient.connect({ appHome: home.home, as: "system" });
+    await enqueue(home.system, reply("m1", "chat-1", ["ένα"]));
+    channel.holdNextLookup(async () => {
+      await home.crashAndRestart();
+      await expect.poll(() => leaseOf(home.system, "two").take()).not.toBeNull();
+    });
+    const report = await workerOn(own, channel, { owner: "one" }).pass();
+    expect(report).toEqual({ ...NOTHING, waiting: 1, stopped: "lease_lost" });
+    expect([keys(), await waitingRows(home.system, "gateway-try/mock")]).toEqual([[], []]);
+    own.close();
+  });
+
+  it("an attempt that somebody else has begun at the same moment is not sent by this one", async () => {
+    await enqueue(home.system, reply("m1", "chat-1", ["ένα"]));
+    channel.holdNextLookup(async () => {
+      const other = new Attempts(home.system, "mock", new SystemClock());
+      expect(await other.write(replyKey("m1"), 0, 1, "begun")).toBe(true);
+    });
+    const report = await workerOn(home.system, channel).pass();
+    expect(report).toMatchObject({ sent: 0, waiting: 1 });
+    expect(keys()).toEqual([]);
+  });
+
+  it("a channel that is down gets nothing, and the replies wait", async () => {
+    await enqueue(home.system, reply("down", "chat-1", ["ένα"]));
+    const worker = workerOn(home.system, channel);
+    await channel.close();
+    expect(await worker.drain()).toEqual({ ...NOTHING, waiting: 1, stopped: "channel_down" });
+    channel = await startFakeChannel();
+    expect((await workerOn(home.system, channel).drain()).acked).toBe(1);
   });
 
   it("a clock that jumps back, or sleeps, sends nothing twice", async () => {
     const clock = new SimClock("2026-10-25T02:30:00Z");
+    channel.script(["answer-lost"]);
     await enqueue(home.system, reply("reply-5", "chat-1", ["Ώρα"]));
-    await worker(clock).takeLease();
-    await worker(clock).drain();
+    const worker = workerOn(home.system, channel, { clock, traits: { settle_ms: 60_000 } });
+    await worker.pass();
     clock.set("2026-10-25T01:30:00Z");
     clock.sleep(6 * 3_600_000);
-    await worker(clock).drain();
-    expect(channel.countOf(`${replyKey("reply-5")}/0`)).toBe(1);
-  });
-
-  it("the question to the owner is written once", async () => {
-    const clock = new SystemClock();
-    const first = await askOwner(
-      home.system,
-      { channel: "mock", chat_id: "c", key: replyKey("q") },
-      "refused",
-      clock,
-    );
-    const second = await askOwner(
-      home.system,
-      { channel: "mock", chat_id: "c", key: replyKey("q") },
-      "refused",
-      clock,
-    );
-    expect([first, second]).toEqual([true, false]);
+    await worker.drain();
+    await worker.drain();
+    expect(keys()).toEqual([part("reply-5")]);
   });
 });

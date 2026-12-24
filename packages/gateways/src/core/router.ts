@@ -1,15 +1,23 @@
 /**
- * Finds the project of a message (plan §13, function 1: "the harness finds the project (asks if unsure)"). A `#name` tag in the
- * text wins, then the project that the chat is bound to, then the only project there is. Every other case asks. Two projects of
- * one name ask as well, because a guess could work in the wrong project.
+ * Finds the project of a message (plan §13, function 1: "the harness finds the project (asks if unsure)"). A `#name` in the text wins when
+ * it is the name of a project, then the project that the chat is bound to, then the only project there is. Every other case asks, because a
+ * guess could work in the wrong project.
  */
-import { createHash } from "node:crypto";
-import type { KernelClient } from "@harness/protocol";
+import { type ContractTypes, type KernelClient, KernelError } from "@harness/protocol";
+import { digestOf } from "./digest.ts";
 import type { InboundMessage } from "./types.ts";
 
 export interface ProjectEntry {
   readonly project_id: string;
   readonly name: string;
+}
+
+/** The project of one chat. The number of a chat means something only at its channel and its account. */
+export interface Binding {
+  readonly channel: string;
+  readonly account: string;
+  readonly chat_id: string;
+  readonly project_id: string;
 }
 
 export type Route =
@@ -20,56 +28,98 @@ export type Route =
       readonly names: readonly string[];
     };
 
-const TAG = /#([\p{L}\p{N}_-]+)/u;
+/** A tag begins a word: `a#b` and the end of a web address are none. */
+const TAG = /(?<![\p{L}\p{N}\p{M}_/&#?=.-])#([\p{L}\p{N}\p{M}_-]+(?:\.[\p{L}\p{N}\p{M}_-]+)*)/gu;
+
+/** One form for a name, however it was typed: any letter size, one form of Unicode, and a dash for each space or dot. */
+const folded = (name: string): string =>
+  name
+    .normalize("NFC")
+    .toLowerCase()
+    .replaceAll("ς", "σ")
+    .trim()
+    .replace(/[\s.]+/gu, "-");
+/** Greek capitals are written without accents, and so do many people write small letters on a phone. */
+const withoutAccents = (name: string): string =>
+  folded(name).normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC");
+/** The name as somebody can type it behind a `#`. */
+const tagOf = (project: ProjectEntry): string => project.name.trim().replace(/\s+/gu, "-");
+
+function named(tag: string, projects: readonly ProjectEntry[]): readonly ProjectEntry[] {
+  const exact = projects.filter((project) => folded(project.name) === folded(tag));
+  if (exact.length > 0) return exact;
+  return projects.filter((project) => withoutAccents(project.name) === withoutAccents(tag));
+}
 
 export function routeOf(
   message: InboundMessage,
   projects: readonly ProjectEntry[],
-  bound: ReadonlyMap<string, string>,
+  bindings: readonly Binding[],
 ): Route {
-  const names = [...new Set(projects.map((project) => project.name))];
-  const tag = TAG.exec(message.text ?? "")?.[1];
-  if (tag !== undefined) {
-    const named = projects.filter((project) => project.name === tag);
-    if (named.length === 0) return { kind: "ask", reason: "no_project", names };
-    if (named.length > 1) return { kind: "ask", reason: "two_projects_one_name", names: [tag] };
-    return { kind: "route", project_id: named[0]?.project_id ?? "" };
+  const names = [...new Set(projects.map(tagOf))];
+  const ask = (reason: "no_project" | "two_projects_one_name" | "unsure", of = names): Route => ({
+    kind: "ask",
+    reason,
+    names: of,
+  });
+  const text = (message.text ?? "").normalize("NFC").trimStart();
+  const tags = [...text.matchAll(TAG)].map((match) => ({
+    isFirst: match.index === 0,
+    found: named(match[1] ?? "", projects),
+  }));
+  const first = tags.find((tag) => tag.isFirst);
+  // Whoever begins with a tag means a project. A wrong letter in it must not lead into another one.
+  if (first !== undefined && first.found.length === 0) return ask("no_project");
+  const meant = first !== undefined ? [first] : tags.filter((tag) => tag.found.length > 0);
+  const found = [...new Set(meant.flatMap((tag) => tag.found))];
+  if (found.length > 1) {
+    const isOneName = meant.some((tag) => tag.found.length > 1);
+    return ask(isOneName ? "two_projects_one_name" : "unsure", [...new Set(found.map(tagOf))]);
   }
-  const chosen = bound.get(message.chat_id);
-  if (chosen !== undefined) {
-    if (projects.some((project) => project.project_id === chosen))
-      return { kind: "route", project_id: chosen };
-    return { kind: "ask", reason: "no_project", names };
+  if (found[0] !== undefined) return { kind: "route", project_id: found[0].project_id };
+  const binding = bindings.find(
+    (one) =>
+      one.channel === message.channel &&
+      one.account === message.account &&
+      one.chat_id === message.chat_id,
+  );
+  if (binding !== undefined) {
+    if (projects.some((project) => project.project_id === binding.project_id))
+      return { kind: "route", project_id: binding.project_id };
+    return ask("no_project");
   }
   if (projects.length === 1 && projects[0] !== undefined)
     return { kind: "route", project_id: projects[0].project_id };
-  return { kind: "ask", reason: projects.length === 0 ? "no_project" : "unsure", names };
+  return ask(projects.length === 0 ? "no_project" : "unsure");
+}
+
+/** How the sessions of a channel begin. The channel and the settings of the owner say it, never a message. */
+export interface SessionKind {
+  readonly surface: ContractTypes["Surface"];
+  readonly mode: ContractTypes["RunMode"];
+  readonly model_profile: string;
 }
 
 /**
- * The session of a chat. Its ID comes from the channel and the chat, so a restart of the kernel finds the same session again and no
- * second one is made for the same chat.
+ * The session of a chat about one project. Its ID comes from all that names it, so a new start finds the same session, and a chat that
+ * turns to another project gets another session: a session keeps the project that it was made for.
  */
 export async function sessionOf(
   kernel: KernelClient,
-  channel: string,
-  chatId: string,
+  chat: Pick<InboundMessage, "channel" | "account" | "chat_id">,
   projectId: string,
+  kind: SessionKind,
 ): Promise<string> {
-  const session_id = `gw-${createHash("sha256").update(`${channel}\u0000${chatId}`).digest("hex").slice(0, 32)}`;
+  const session_id = `gw-${digestOf(chat.channel, chat.account, chat.chat_id, projectId)}`;
   try {
-    const found = await kernel.call("ledger.session_get", { session_id });
-    return found.session_id;
+    return (await kernel.call("ledger.session_get", { session_id })).session_id;
   } catch (error) {
-    // intentionally ignored: the session is not there yet, and it is made below. Any other failure comes back from the call.
-    if (!(error instanceof Error) || !/not found|NotFound|ERR_NOT_FOUND/i.test(error.message))
-      throw error;
+    // intentionally ignored: the session is not there yet, and it is made below. Any other failure goes to the caller.
+    if (!(error instanceof KernelError) || error.code !== "ERR_NOT_FOUND") throw error;
   }
   const made = await kernel.call("ledger.session_create", {
     session_id,
-    surface: "studio",
-    mode: "ask",
-    model_profile: "replay",
+    ...kind,
     project_id: projectId,
   });
   return made.session_id;

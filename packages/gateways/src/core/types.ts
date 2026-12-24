@@ -34,15 +34,32 @@ export interface OutboundMessage {
   readonly idempotency_key: string;
 }
 
+/**
+ * What a channel says of itself. `counts` is how it measures the length of a message: some count what a person sees as one letter, others
+ * the characters of Unicode, the units of UTF-16 or bytes, and for an emoji these differ by a factor of ten.
+ */
+export interface ChannelTraits {
+  readonly counts: "graphemes" | "characters" | "utf16" | "bytes";
+  /** The longest message, in that measure. */
+  readonly most: number;
+  /** After so long a message whose sending gave no answer arrives no more. Before that, `absent` does not mean that it never will. */
+  readonly settle_ms: number;
+}
+
 /** The channel side of one connection. A real channel and the mock transport both implement it. */
 export interface ChannelTransport {
+  readonly traits: ChannelTraits;
   connect(): Promise<void>;
   close(): Promise<void>;
   /** Sends part `index` of the message. The part is named by `partKey(message, index)`. */
   send(message: OutboundMessage, index: number): Promise<DeliveryResult>;
   /** Asks the channel whether a part with this key has arrived. */
   lookup(key: string): Promise<LookupResult>;
-  onMessage(handler: (message: InboundMessage) => void): void;
+  /**
+   * A message counts as taken when the handler is done: then it is on the disk of this computer. When it fails, the transport brings the
+   * message again. A copy does no harm, and a loss does. What the handler gives back is waited for and not looked at.
+   */
+  onMessage(handler: (message: InboundMessage) => unknown): void;
 }
 
 /** The key that the channel knows a part by. The same message always gives the same keys. */
@@ -51,7 +68,8 @@ export function partKey(message: OutboundMessage, index: number): string {
 }
 
 const MOST_TEXT = 20_000;
-const ID = /^[^\s]{1,200}$/;
+/** One word without control characters. They could hide a second value, or make two names look like one. */
+const ID = /^[^\s\p{Cc}\p{Cf}]{1,200}$/u;
 const CHAT_KINDS: readonly string[] = ["private", "group"];
 const MESSAGE_KINDS: readonly string[] = ["text", "voice"];
 const INBOUND_FIELDS = new Set([
@@ -80,9 +98,13 @@ function plainObject(value: unknown, code: string): Plain {
 /** An identifier: a text of one word, so that no space or line break can hide a second value in it. */
 function idField(object: Plain, name: string, code: string): void {
   const value = object[name];
-  if (typeof value !== "string" || !ID.test(value))
+  if (typeof value !== "string" || !ID.test(value) || !value.isWellFormed())
     throw new GatewayError(code, `${name} has to be a text of one word`);
 }
+
+/** The length in units is looked at first, so that a text of any size is not taken apart only to be refused. */
+const isTextUpTo = (text: string, most: number): boolean =>
+  text.length <= most * 2 && text.isWellFormed() && [...text].length <= most;
 
 /** Checks an inbound message: exactly these fields, and each of them of its type. Anything else is refused. */
 export function parseInbound(value: unknown): InboundMessage {
@@ -92,19 +114,26 @@ export function parseInbound(value: unknown): InboundMessage {
     throw new GatewayError("ERR_INBOUND_SHAPE", "a field is not known here");
   for (const name of ["channel", "account", "message_id", "sender_id", "chat_id", "received_at"])
     idField(object, name, "ERR_INBOUND_SHAPE");
+  for (const name of ["reply_to", "media_ref"])
+    if (object[name] !== undefined) idField(object, name, "ERR_INBOUND_SHAPE");
   if (typeof object.chat_kind !== "string" || !CHAT_KINDS.includes(object.chat_kind))
     throw new GatewayError("ERR_INBOUND_SHAPE", "chat_kind is private or group");
   if (typeof object.kind !== "string" || !MESSAGE_KINDS.includes(object.kind))
     throw new GatewayError("ERR_INBOUND_SHAPE", "kind is text or voice");
   const text = object.text;
-  if (text !== undefined && (typeof text !== "string" || [...text].length > MOST_TEXT))
-    throw new GatewayError("ERR_INBOUND_SHAPE", `text is a string of at most ${MOST_TEXT} letters`);
+  if (text !== undefined && (typeof text !== "string" || !isTextUpTo(text, MOST_TEXT)))
+    throw new GatewayError(
+      "ERR_INBOUND_SHAPE",
+      `text is Unicode with at most ${MOST_TEXT} characters`,
+    );
   if (
     !Number.isFinite(Date.parse(String(object.received_at))) ||
     !String(object.received_at).endsWith("Z")
   )
     throw new GatewayError("ERR_INBOUND_SHAPE", "received_at is a UTC time");
-  return object as unknown as InboundMessage;
+  // A field without a value is no field. It could not be written down.
+  const given = Object.entries(object).filter(([, field]) => field !== undefined);
+  return Object.fromEntries(given) as unknown as InboundMessage;
 }
 
 /** Checks an outbound message: at least one part, and no part that is empty. */
@@ -115,12 +144,13 @@ export function parseOutbound(value: unknown): OutboundMessage {
     throw new GatewayError("ERR_OUTBOUND_SHAPE", "a field is not known here");
   for (const name of ["channel", "chat_id", "idempotency_key"])
     idField(object, name, "ERR_OUTBOUND_SHAPE");
+  if (object.reply_to !== undefined) idField(object, "reply_to", "ERR_OUTBOUND_SHAPE");
   const parts = object.parts;
   if (!Array.isArray(parts) || parts.length === 0)
     throw new GatewayError("ERR_OUTBOUND_SHAPE", "parts is a list with at least one text");
   for (const part of parts)
-    if (typeof part !== "string" || part.trim() === "")
-      throw new GatewayError("ERR_OUTBOUND_SHAPE", "a part is an empty text");
+    if (typeof part !== "string" || part.trim() === "" || !part.isWellFormed())
+      throw new GatewayError("ERR_OUTBOUND_SHAPE", "a part is a text with something in it");
   return object as unknown as OutboundMessage;
 }
 

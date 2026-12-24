@@ -2,22 +2,46 @@
 export {
   Allowlist,
   type ChannelRules,
-  countRefusal,
+  checkRules,
   type Decision,
   type Refusal,
+  RefusalCount,
 } from "./core/allow.ts";
+export { type ChannelParts, type RunningChannel, startChannel } from "./core/channel.ts";
 export { isOwnEcho, OWN_ID_PREFIX, REPLY_PREFIX } from "./core/echo.ts";
 export { GatewayError } from "./core/errors.ts";
-export { type AnswerRequest, Gateway, type GatewayOptions, type Outcome } from "./core/gateway.ts";
-export { acceptOnce } from "./core/inbound.ts";
+export {
+  type AnswerRequest,
+  Gateway,
+  type GatewayEvent,
+  type GatewayOptions,
+  type Received,
+} from "./core/gateway.ts";
+export { keepMessage, messageKey } from "./core/inbound.ts";
+export { Lease, type LeaseOptions } from "./core/lease.ts";
 export { ReplyLimit } from "./core/limits.ts";
 export { isLoopbackUrl, MockTransport, type MockTransportOptions } from "./core/mock-transport.ts";
 export { type GatewayMode, gatewayModeOf } from "./core/mode.ts";
-export { askOwner, enqueueReply, QUESTIONS, replyKey, targetOf } from "./core/outbox.ts";
-export { type ProjectEntry, type Route, routeOf, sessionOf } from "./core/router.ts";
+export { enqueueReply, replyKey, targetOf } from "./core/outbox.ts";
+export {
+  answerQuestion,
+  type OpenQuestion,
+  type OwnerAnswer,
+  openQuestions,
+  QUESTIONS,
+} from "./core/questions.ts";
+export {
+  type Binding,
+  type ProjectEntry,
+  type Route,
+  routeOf,
+  type SessionKind,
+  sessionOf,
+} from "./core/router.ts";
 export { splitAnswer } from "./core/split.ts";
 export { switchOf } from "./core/switch.ts";
 export {
+  type ChannelTraits,
   type ChannelTransport,
   type DeliveryResult,
   type InboundMessage,

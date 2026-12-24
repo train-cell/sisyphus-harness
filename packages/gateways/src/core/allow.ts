@@ -1,14 +1,13 @@
 /**
- * Who may be answered (plan §13 "Authority", H15). The list comes from the configuration that the owner wrote. No text of a
- * message can change it. An unknown sender gets no answer at all, and one counted event without any content.
+ * Who may be answered (plan §13 "Authority", H15). The list comes from the configuration that the owner wrote, and it is checked when it is
+ * read: a rule that nobody can fulfil, or that everybody fulfils, is an error and no rule. No text of a message can change it. An unknown
+ * sender gets no answer at all, and is counted without a name.
  */
-
-import { createHash } from "node:crypto";
 import type { Clock } from "@harness/cron";
 import type { KernelClient } from "@harness/protocol";
+import { GatewayError } from "./errors.ts";
+import { closeRow } from "./outbox.ts";
 import type { InboundMessage } from "./types.ts";
-
-const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 export interface ChannelRules {
   /** The IDs of the senders that may be answered. */
@@ -29,25 +28,68 @@ export type Refusal =
   | "group_not_enabled"
   | "group_not_opted_in"
   | "group_needs_mention"
-  | "reply_limit";
+  | "reply_limit"
+  | "malformed";
 
 export type Decision =
   { readonly answer: true } | { readonly answer: false; readonly reason: Refusal };
 
+const FIELDS = [
+  "allowed_senders",
+  "groups_enabled",
+  "allowed_groups",
+  "mention",
+  "max_replies_per_minute",
+];
+const ONE_WORD = /^[^\s\p{Cc}\p{Cf}]{1,200}$/u;
+const MOST_REPLIES = 600;
+
+const folded = (text: string): string => text.normalize("NFC").toLowerCase();
+
+/** Checks the rules of one channel. The errors name the field and never its value: it may be the number of a person. */
+export function checkRules(channel: string, value: unknown): ChannelRules {
+  const wrong = (why: string): GatewayError =>
+    new GatewayError("ERR_CHANNEL_RULES", `the rules of ${channel}: ${why}`);
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw wrong("they are an object");
+  const rules = value as Record<string, unknown>;
+  if (Object.keys(rules).some((key) => !FIELDS.includes(key)))
+    throw wrong(`only ${FIELDS.join(", ")} are known here`);
+  const listOf = (name: string): readonly string[] => {
+    const list = rules[name];
+    if (!Array.isArray(list) || !list.every((id) => typeof id === "string" && ONE_WORD.test(id)))
+      throw wrong(`${name} is a list of IDs, each of them one word`);
+    return Object.freeze([...(list as string[])]);
+  };
+  const { groups_enabled, mention, max_replies_per_minute: most } = rules;
+  if (typeof groups_enabled !== "boolean") throw wrong("groups_enabled is true or false");
+  if (typeof mention !== "string" || !ONE_WORD.test(mention) || !/[\p{L}\p{N}]/u.test(mention))
+    throw wrong("mention is one word: without one every message of a group would be answered");
+  if (typeof most !== "number" || !Number.isInteger(most) || most < 1 || most > MOST_REPLIES)
+    throw wrong(`max_replies_per_minute is a whole number from 1 to ${MOST_REPLIES}`);
+  return Object.freeze({
+    allowed_senders: listOf("allowed_senders"),
+    groups_enabled,
+    allowed_groups: listOf("allowed_groups"),
+    mention,
+    max_replies_per_minute: most,
+  });
+}
+
+/** The mention as a word of its own. `@bot` is in "ask @Bot, please" and neither in `@bottle` nor in a mail address. */
+function mentions(text: string, mention: string): boolean {
+  const word = folded(mention).replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+  const alone = `(?<![\\p{L}\\p{N}\\p{M}_@.-])${word}(?![\\p{L}\\p{N}\\p{M}_]|[.-][\\p{L}\\p{N}_])`;
+  return new RegExp(alone, "u").test(folded(text));
+}
+
 export class Allowlist {
   readonly #rules: ReadonlyMap<string, ChannelRules>;
 
-  constructor(rules: Readonly<Record<string, ChannelRules>>) {
-    // A copy, so that nothing that holds the original can change the list later.
+  constructor(rules: Readonly<Record<string, unknown>>) {
+    // The check makes a copy, so that nothing that holds the original can change the list later.
     this.#rules = new Map(
-      Object.entries(rules).map(([channel, rule]) => [
-        channel,
-        Object.freeze({
-          ...rule,
-          allowed_senders: [...rule.allowed_senders],
-          allowed_groups: [...rule.allowed_groups],
-        }),
-      ]),
+      Object.entries(rules).map(([channel, rule]) => [channel, checkRules(channel, rule)]),
     );
   }
 
@@ -64,30 +106,52 @@ export class Allowlist {
     if (!rule.groups_enabled) return { answer: false, reason: "group_not_enabled" };
     if (!rule.allowed_groups.includes(message.chat_id))
       return { answer: false, reason: "group_not_opted_in" };
-    if (!(message.text ?? "").includes(rule.mention))
+    if (!mentions(message.text ?? "", rule.mention))
       return { answer: false, reason: "group_needs_mention" };
     return { answer: true };
   }
 }
 
+const REMEMBERED = 2_000;
+
 /**
- * Writes the one counted event of a refusal. The kernel keeps it as a row of its durable outbox, keyed by a digest of the channel and
- * the message ID, so a second copy of the same message counts once. The row holds the reason and nothing else: no sender, no text
- * and no chat. Nothing is sent for it, so the row is acknowledged at once.
+ * Counts the messages that got no answer. Strangers decide how many there are, so they must not decide how much is written: of one reason
+ * and one day only the 1st, 2nd, 4th, 8th … is a row, at most twenty or so. The row says the reason, the day and "so many at least", and
+ * nothing about the sender, the chat or the text. Nothing is sent for it, so it is closed at once.
  */
-export async function countRefusal(
-  kernel: KernelClient,
-  message: Pick<InboundMessage, "channel" | "message_id">,
-  reason: Refusal,
-  clock: Clock,
-): Promise<void> {
-  const key = `refused:${message.channel}:${digest(message.message_id)}`;
-  const { outbox } = await kernel.call("ledger.outbox_enqueue", {
-    target: `gateway-refused/${message.channel}`,
-    key,
-    payload: { reason },
-    next_retry_utc: clock.now().toISOString(),
-  });
-  if (outbox.state === "pending")
-    await kernel.call("ledger.outbox_ack", { outbox_id: outbox.outbox_id });
+export class RefusalCount {
+  readonly #kernel: KernelClient;
+  readonly #clock: Clock;
+  readonly #counts = new Map<string, number>();
+  readonly #seen = new Set<string>();
+
+  constructor(kernel: KernelClient, clock: Clock) {
+    this.#kernel = kernel;
+    this.#clock = clock;
+  }
+
+  /** `key` names the message, so that a second copy counts once. */
+  async add(channel: string, reason: Refusal, key: string): Promise<void> {
+    if (this.#seen.has(key)) return;
+    this.#seen.add(key);
+    // The oldest is forgotten first: a set keeps the order in which its members came.
+    for (const old of this.#seen) {
+      if (this.#seen.size <= REMEMBERED) break;
+      this.#seen.delete(old);
+    }
+    const now = this.#clock.now().toISOString();
+    const day = now.slice(0, 10);
+    const of = `${channel}:${reason}:${day}`;
+    const count = (this.#counts.get(of) ?? 0) + 1;
+    for (const old of this.#counts.keys()) if (!old.endsWith(day)) this.#counts.delete(old);
+    this.#counts.set(of, count);
+    if (!Number.isInteger(Math.log2(count))) return;
+    const { outbox } = await this.#kernel.call("ledger.outbox_enqueue", {
+      target: `gateway-refused/${channel}`,
+      key: `refused:${of}:${count}`,
+      payload: { reason, day, at_least: count },
+      next_retry_utc: `${day}T00:00:00.000Z`,
+    });
+    if (outbox.state === "pending") await closeRow(this.#kernel, outbox.outbox_id);
+  }
 }

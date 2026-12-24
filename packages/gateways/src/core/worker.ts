@@ -1,170 +1,289 @@
 /**
  * The outbox worker (plan Appendix A "Recovery protocol", §13 "after sleep: check unconfirmed deliveries before sending again").
  *
- * For each reply, in the order it was written, the worker first asks the channel whether each part is already there. A part that is
- * there is not sent again. A part that the channel says is absent is sent. A part that the channel cannot tell about is not sent: the
- * owner is asked instead. A reply is acknowledged only when every part is known to be at the channel. A kill at any point therefore
- * loses nothing, because the next run starts with the lookup, and doubles nothing, because a part that arrived is never sent again.
- *
- * The lease is a kernel lock held by this connection. A killed worker's connection ends, and the kernel releases the lock.
+ * For each reply, in the order in which it was written, each part goes this way: the channel is asked whether the part is there, the
+ * attempt is written down, and only then is the part sent. So after a kill at any point the next worker knows which parts may be on their
+ * way. Such a part is not sent again before the channel has said that it is not there, and so long after the attempt that it cannot come
+ * any more. When the channel cannot tell, the owner is asked and the chat waits: a second copy cannot be taken back. A reply is closed when
+ * each of its parts is known to be at the channel, or when the owner has said so.
  */
 import type { Clock } from "@harness/cron";
 import type { KernelClient } from "@harness/protocol";
+import { Attempts } from "./attempts.ts";
 import { GatewayError } from "./errors.ts";
-import { askOwner, targetOf } from "./outbox.ts";
+import type { Lease } from "./lease.ts";
+import { closeRow, type Row, targetOf, waitingRows } from "./outbox.ts";
 import {
-  type ChannelTransport,
-  type LookupResult,
-  type OutboundMessage,
-  parseOutbound,
-  partKey,
-} from "./types.ts";
+  askOwner,
+  type GivenAnswer,
+  givenAnswers,
+  type OpenQuestion,
+  openQuestions,
+  type QuestionReason,
+} from "./questions.ts";
+import { type ChannelTransport, type OutboundMessage, parseOutbound, partKey } from "./types.ts";
 
 export interface WorkerOptions {
   readonly kernel: KernelClient;
   readonly transport: ChannelTransport;
   readonly channel: string;
-  /** The name of this worker in the lease. */
-  readonly owner: string;
+  readonly lease: Lease;
   readonly clock: Clock;
   /** A test passes a hook that may end the process at a named point. Production passes nothing. */
   readonly at?: (point: string) => void;
-  /** How long a lease request waits for a worker that holds it now. */
-  readonly leaseWaitMs?: number;
 }
 
 export interface PassReport {
-  /** Replies acknowledged in this pass. */
+  /** Replies that were closed in this pass, with all their parts at the channel. */
   readonly acked: number;
+  /** Replies that the owner has given up. */
+  readonly dropped: number;
   /** Parts sent in this pass. */
   readonly sent: number;
   /** Questions that were written for the owner in this pass. */
   readonly asked: number;
-  /** True when the channel did not answer at all. Nothing was sent then. */
-  readonly down: boolean;
+  /** Replies that are not at the channel yet. */
+  readonly waiting: number;
+  /** Why the pass ended before its last row: the channel gives no answer, or another program works for this channel. */
+  readonly stopped: "channel_down" | "lease_lost" | null;
 }
 
-const NONE: PassReport = { acked: 0, sent: 0, asked: 0, down: false };
+type PartState = "delivered" | "wait";
+
+class Stopped extends Error {
+  readonly why: "channel_down" | "lease_lost";
+  constructor(why: "channel_down" | "lease_lost") {
+    super(why);
+    this.why = why;
+  }
+}
 
 export class OutboxWorker {
   readonly #options: WorkerOptions;
+  readonly #attempts: Attempts;
+  /** When this program first met an attempt of which nobody knows the end. The clock of the day can jump, so it is not used. */
+  readonly #metAt = new Map<string, number>();
+  #counts = { acked: 0, dropped: 0, sent: 0, asked: 0, waiting: 0 };
+  #turn = 0;
+  #answers: GivenAnswer[] = [];
+  #questions: OpenQuestion[] = [];
 
   constructor(options: WorkerOptions) {
     this.#options = options;
+    this.#attempts = new Attempts(options.kernel, options.channel, options.clock);
   }
 
-  /** Takes the lease of this channel. It waits for a worker that holds it now, and fails when that does not end in time. */
-  async takeLease(): Promise<void> {
-    const { kernel, channel, owner } = this.#options;
-    await kernel.call("guards.acquire_lock", {
-      locks: [{ kind: "resource", name: `gateway-outbox/${channel}` }],
-      owner,
-      wait_ms: this.#options.leaseWaitMs ?? 30_000,
-    });
-  }
-
-  /** Runs passes until one of them acknowledges nothing, or the channel is down. The rest waits for the next run. */
+  /** Runs passes until one of them closes nothing or has to stop. What still waits is for a later run. */
   async drain(): Promise<PassReport> {
-    let total = { ...NONE };
+    const total = { acked: 0, dropped: 0, sent: 0, asked: 0 };
     for (;;) {
       const pass = await this.pass();
-      total = {
-        acked: total.acked + pass.acked,
-        sent: total.sent + pass.sent,
-        asked: total.asked + pass.asked,
-        down: pass.down,
-      };
-      if (pass.down || pass.acked === 0) return total;
+      total.acked += pass.acked;
+      total.dropped += pass.dropped;
+      total.sent += pass.sent;
+      total.asked += pass.asked;
+      const hasMore = pass.waiting > 0 && pass.acked + pass.dropped > 0;
+      if (pass.stopped !== null || !hasMore)
+        return { ...total, waiting: pass.waiting, stopped: pass.stopped };
     }
   }
 
   /** One pass over the waiting replies of this channel, oldest first. */
   async pass(): Promise<PassReport> {
-    const { kernel, transport, channel, clock } = this.#options;
-    const at = this.#options.at ?? (() => undefined);
-    const rows = await kernel.call("ledger.outbox_pending", {
-      target: targetOf(channel),
-      limit: 200,
-    });
+    const { kernel, channel, lease } = this.#options;
+    this.#counts = { acked: 0, dropped: 0, sent: 0, asked: 0, waiting: 0 };
+    const turn = await lease.take();
+    if (turn === null) return { ...this.#counts, stopped: "lease_lost" };
+    this.#turn = turn;
+    const rows = await waitingRows(kernel, targetOf(channel));
+    await this.#attempts.read(new Set(rows.map((row) => row.idempotency_key)));
+    this.#answers = await givenAnswers(kernel, channel);
+    this.#questions = (await openQuestions(kernel)).filter((one) => one.channel === channel);
     // A chat with an unsure reply waits: nothing after it in that chat may go out first.
     const stuck = new Set<string>();
-    let acked = 0;
-    let sent = 0;
-    let asked = 0;
-    for (const row of rows) {
-      let reply: OutboundMessage;
-      try {
-        reply = parseOutbound(row.payload);
-      } catch {
-        // A reply that cannot be read is never sent. The owner is asked, and the row stays where it is.
-        // intentionally ignored: the question says that the reply is malformed, which is all the owner needs.
-        if (
-          await askOwner(
-            kernel,
-            { channel, chat_id: "", key: row.idempotency_key },
-            "malformed",
-            clock,
-          )
-        )
-          asked += 1;
-        continue;
+    let done = 0;
+    try {
+      for (const row of rows) {
+        if (await this.#reply(row, stuck)) done += 1;
       }
-      if (stuck.has(reply.chat_id)) continue;
-      at("gateway.send.before-lookup");
-      let whole = true;
-      for (let index = 0; index < reply.parts.length; index += 1) {
-        const key = partKey(reply, index);
-        let state: LookupResult;
-        try {
-          state = await transport.lookup(key);
-        } catch (error) {
-          if (error instanceof GatewayError && error.code === "ERR_CHANNEL_DOWN")
-            return { acked, sent, asked, down: true };
-          throw error;
-        }
-        if (state === "present") continue;
-        if (state === "unknown") {
-          if (
-            await askOwner(
-              kernel,
-              { channel, chat_id: reply.chat_id, key: reply.idempotency_key },
-              "unsure_delivery",
-              clock,
-            )
-          )
-            asked += 1;
-          whole = false;
-          break;
-        }
-        at("gateway.send.before-send");
-        const result = await transport.send(reply, index);
-        at("gateway.send.after-send");
-        if (result === "delivered") {
-          sent += 1;
-          continue;
-        }
-        if (
-          result === "refused" &&
-          (await askOwner(
-            kernel,
-            { channel, chat_id: reply.chat_id, key: reply.idempotency_key },
-            "refused",
-            clock,
-          ))
-        )
-          asked += 1;
-        // An unsure part is looked up first at the next pass, so the chat waits for it.
-        whole = false;
-        break;
-      }
-      if (!whole) {
-        stuck.add(reply.chat_id);
-        continue;
-      }
-      at("gateway.send.before-ack");
-      await kernel.call("ledger.outbox_ack", { outbox_id: row.outbox_id });
-      acked += 1;
+      await this.#tidy(rows);
+    } catch (error) {
+      if (!(error instanceof Stopped)) throw error;
+      return { ...this.#counts, waiting: rows.length - done, stopped: error.why };
     }
-    return { acked, sent, asked, down: false };
+    return { ...this.#counts, waiting: rows.length - done, stopped: null };
+  }
+
+  /** True when the reply is done with. */
+  async #reply(row: Row, stuck: Set<string>): Promise<boolean> {
+    const reply = this.#own(row);
+    if (reply === undefined) return this.#unreadable(row);
+    if (this.#answer(row.idempotency_key, "drop") !== undefined) {
+      await this.#finish(row);
+      this.#counts.dropped += 1;
+      return true;
+    }
+    if (stuck.has(reply.chat_id)) return false;
+    this.#at("gateway.send.before-lookup");
+    for (let index = 0; index < reply.parts.length; index += 1) {
+      if ((await this.#part(reply, index)) === "delivered") continue;
+      stuck.add(reply.chat_id);
+      return false;
+    }
+    this.#at("gateway.send.before-ack");
+    await this.#finish(row);
+    this.#counts.acked += 1;
+    return true;
+  }
+
+  /** A row counts as a reply only when `enqueueReply` can have written it: with the own marker, under its own key, for this channel. */
+  #own(row: Row): OutboundMessage | undefined {
+    try {
+      const reply = parseOutbound(row.payload);
+      const isOwn = row.idempotency_key.startsWith("hx-");
+      const fits = reply.idempotency_key === row.idempotency_key;
+      return isOwn && fits && reply.channel === this.#options.channel ? reply : undefined;
+    } catch (error) {
+      // intentionally ignored: the owner is asked about a row that is no reply, and hears that it cannot be read.
+      if (error instanceof GatewayError) return undefined;
+      throw error;
+    }
+  }
+
+  async #unreadable(row: Row): Promise<boolean> {
+    if (this.#answer(row.idempotency_key, "drop") !== undefined) {
+      await this.#finish(row);
+      this.#counts.dropped += 1;
+      return true;
+    }
+    await this.#ask("malformed", { key: row.idempotency_key, chat_id: "" }, 0, 0, "");
+    return false;
+  }
+
+  async #part(reply: OutboundMessage, index: number): Promise<PartState> {
+    const { transport, clock } = this.#options;
+    const key = reply.idempotency_key;
+    let known = this.#attempts.of(key, index);
+    if (known.step === "delivered") return "delivered";
+    if (known.step === "begun" || known.step === "refused") {
+      const answer = this.#answers.find(
+        (one) => one.reply_key === key && one.index === index && one.attempt === known.attempt,
+      );
+      if (answer?.answer === "arrived") {
+        await this.#attempts.write(key, index, known.attempt, "delivered");
+        return "delivered";
+      }
+      if (answer?.answer === "again") {
+        await this.#attempts.write(key, index, known.attempt, "again");
+        known = { attempt: known.attempt, step: "again" };
+      }
+    }
+    const state = await transport.lookup(partKey(reply, index)).catch((error: unknown) => {
+      if (error instanceof GatewayError && error.code === "ERR_CHANNEL_DOWN")
+        throw new Stopped("channel_down");
+      throw error;
+    });
+    if (state === "present") {
+      await this.#attempts.write(key, index, known.attempt, "delivered");
+      return "delivered";
+    }
+    const about = { key, chat_id: reply.chat_id };
+    const text = reply.parts[index] ?? "";
+    if (known.step === "refused") {
+      await this.#ask("refused", about, index, known.attempt, text);
+      return "wait";
+    }
+    if (known.step === "begun") {
+      if (state === "unknown") {
+        await this.#ask("unsure_delivery", about, index, known.attempt, text);
+        return "wait";
+      }
+      // It may still be on its way: a message can turn up after the channel has said that it is not there.
+      const met = `${key} ${index} ${known.attempt}`;
+      const since = this.#metAt.get(met) ?? clock.monotonicMs();
+      this.#metAt.set(met, since);
+      if (clock.monotonicMs() - since < transport.traits.settle_ms) return "wait";
+      await this.#attempts.write(key, index, known.attempt, "gone");
+      this.#metAt.delete(met);
+    }
+    // A part that never went out, or of which all attempts are known to be gone, cannot be there: whether the channel can tell or not.
+    return this.#send(reply, index, known.attempt + 1);
+  }
+
+  async #send(reply: OutboundMessage, index: number, attempt: number): Promise<PartState> {
+    const { lease, transport, clock } = this.#options;
+    const key = reply.idempotency_key;
+    if (!(await lease.holds(this.#turn))) throw new Stopped("lease_lost");
+    // Whoever writes this row first sends. Another program that got here at the same moment does not.
+    if (!(await this.#attempts.write(key, index, attempt, "begun")))
+      throw new Stopped("lease_lost");
+    this.#at("gateway.send.before-send");
+    const result = await transport.send(reply, index);
+    this.#at("gateway.send.after-send");
+    if (result === "delivered") {
+      this.#counts.sent += 1;
+      await this.#attempts.write(key, index, attempt, "delivered");
+      return "delivered";
+    }
+    if (result === "refused") {
+      await this.#attempts.write(key, index, attempt, "refused");
+      const about = { key, chat_id: reply.chat_id };
+      await this.#ask("refused", about, index, attempt, reply.parts[index] ?? "");
+      return "wait";
+    }
+    // Nobody knows. The next pass asks the channel first.
+    this.#metAt.set(`${key} ${index} ${attempt}`, clock.monotonicMs());
+    return "wait";
+  }
+
+  #answer(replyKey: string, answer: GivenAnswer["answer"]): GivenAnswer | undefined {
+    return this.#answers.find((one) => one.reply_key === replyKey && one.answer === answer);
+  }
+
+  async #ask(
+    reason: QuestionReason,
+    reply: { readonly key: string; readonly chat_id: string },
+    index: number,
+    attempt: number,
+    text: string,
+  ): Promise<void> {
+    const { kernel, channel, clock } = this.#options;
+    const about = { reason, channel, chat_id: reply.chat_id, reply_key: reply.key, index, attempt };
+    if (await askOwner(kernel, about, text, clock)) this.#counts.asked += 1;
+  }
+
+  /** The reply first: what is left behind after a kill here belongs to no waiting reply and goes in the next pass. */
+  async #finish(row: Row): Promise<void> {
+    await closeRow(this.#options.kernel, row.outbox_id);
+    this.#at("gateway.send.after-ack");
+    await this.#attempts.forget(row.idempotency_key);
+    for (const met of this.#metAt.keys())
+      if (met.startsWith(`${row.idempotency_key} `)) this.#metAt.delete(met);
+  }
+
+  /** Closes the questions and answers whose reply is done, and the answers that were acted on. */
+  async #tidy(rows: readonly Row[]): Promise<void> {
+    const { kernel, channel } = this.#options;
+    const waiting = new Set(rows.map((row) => row.idempotency_key));
+    const still = new Set(
+      (await waitingRows(kernel, targetOf(channel))).map((row) => row.idempotency_key),
+    );
+    const isOpen = (about: { reply_key: string; index: number; attempt: number }): boolean => {
+      if (!still.has(about.reply_key)) return false;
+      if (!waiting.has(about.reply_key)) return true;
+      const known = this.#attempts.of(about.reply_key, about.index);
+      return known.attempt === about.attempt && known.step !== "delivered";
+    };
+    for (const question of this.#questions)
+      if (!isOpen(question)) await closeRow(kernel, question.outbox_id);
+    for (const answer of this.#answers) {
+      if (isOpen(answer)) continue;
+      await closeRow(kernel, answer.question_id);
+      await closeRow(kernel, answer.outbox_id);
+    }
+  }
+
+  #at(point: string): void {
+    this.#options.at?.(point);
   }
 }

@@ -90,15 +90,27 @@ describe("MockTransport", () => {
     await expect.poll(() => received).toEqual(["dup-1", "dup-1"]);
   });
 
-  it("messages that come in reverse order are all handed over, each one once", async () => {
+  it("a message that could not be kept comes again, and the one behind it waits for its turn", async () => {
+    const received: string[] = [];
+    let failures = 2;
+    transport.onMessage(async (message) => {
+      received.push(message.message_id);
+      if (message.message_id === "πρώτο" && failures-- > 0) throw new Error("the kernel is away");
+    });
+    channel.push(inbound("πρώτο"));
+    channel.push(inbound("second"));
+    await transport.connect();
+    await expect.poll(() => received).toEqual(["πρώτο", "πρώτο", "πρώτο", "second"]);
+  });
+
+  it("messages that come in reverse order are handed over in the order of the channel, each one once", async () => {
     const received: string[] = [];
     transport.onMessage((message) => received.push(message.message_id));
     channel.push(inbound("ο-πρώτος"));
     channel.push(inbound("second"));
     channel.reverseNextPoll();
     await transport.connect();
-    await expect.poll(() => received.length).toBe(2);
-    expect(new Set(received)).toEqual(new Set(["ο-πρώτος", "second"]));
+    await expect.poll(() => received).toEqual(["ο-πρώτος", "second"]);
   });
 
   it("refuses a channel address that is not on this machine, and a name that a resolver could move", () => {
