@@ -30,6 +30,7 @@ from tests.harness_evolve.observe.evolve_support import (
     a_work,
     receipt_of,
 )
+from tests.harness_memory.memory_support import PATIENCE_S
 from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
 
 # The project in which the kernel looks for the runs of a measurement.
@@ -231,7 +232,7 @@ def measured_in(
     }
     done = subprocess.run(
         [str(kernel_binary().with_name("exam-probe")), str(home / "state" / "ledger.sqlite")],
-        input=json.dumps(told), capture_output=True, text=True, timeout=60, check=False,
+        input=json.dumps(told), capture_output=True, text=True, timeout=PATIENCE_S, check=False,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
 

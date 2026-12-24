@@ -17,15 +17,35 @@ from typing import Any
 import pytest
 from harness_memory.vault import Claim, Index, Vault
 from harness_memory.vault.forget import Forgetter
-from harness_protocol.client import KernelClient
+from harness_protocol.client import JsonObject, KernelClient
 from tests.harness_protocol.client_support import kill_kernel, make_home, remove_homes, start_kernel
 
 PROJECT = "proj-alpha"
 HOUR = "2026-12-01T10:00:00.000Z"
 # How long a test waits for a program to end. Only a test that fails waits so long: other full
 # checks can make this computer many times slower.
-PATIENCE_S = 120
+PATIENCE_S = 600
 _numbers = itertools.count(1)
+
+
+class Patient(KernelClient):
+    """The real client, and it waits longer for an answer. A debug kernel needs seconds to open its
+    vault, and many times that on a busy computer."""
+
+    def call(
+        self,
+        method: str,
+        params: JsonObject | None = None,
+        *,
+        deadline_ms: int | None = None,
+        resolve_large_answer_project: str | None = None,
+    ) -> Any:
+        return super().call(
+            method,
+            params,
+            deadline_ms=PATIENCE_S * 1000 if deadline_ms is None else deadline_ms,
+            resolve_large_answer_project=resolve_large_answer_project,
+        )
 
 
 @dataclass
@@ -111,8 +131,8 @@ def a_lab() -> Iterator[Lab]:
     running = [start_kernel(home)]
     try:
         with (
-            KernelClient.connect(home, "system") as system,
-            KernelClient.connect(home, "owner") as owner,
+            Patient.connect(home, "system") as system,
+            Patient.connect(home, "owner") as owner,
         ):
             made = Lab(home, system, owner, running[0])
             yield made

@@ -203,7 +203,7 @@ def test_two_projects_with_the_same_name_stay_two(work: Work) -> None:
 def test_the_command_line_knows_the_same_two_switches() -> None:
     """The person sets them there, and this program reads them."""
     text = (PYTHON_FOLDER.parent / "packages/cli/src/work/flags.ts").read_text(encoding="utf-8")
-    assert set(re.findall(r'flag_id: "(evolve\.\w+)"', text)) == {OBSERVE, PROPOSE}
+    assert set(re.findall(r'"(evolve\.\w+)"', text)) == {OBSERVE, PROPOSE}
 
 
 def wait_until(is_so: Callable[[], bool], what: str) -> None:
