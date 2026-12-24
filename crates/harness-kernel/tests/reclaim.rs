@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 use common::{Client, Home, fault_proof, spawn_with_env, start};
 use harness_ledger::Ledger;
 use harness_ledger::blobs as ledger_blobs;
-use harness_ledger::clock::SystemClock;
+use harness_ledger::clock::{Clock, FixedClock, SystemClock};
 use harness_ledger::ids::RandomIds;
 use serde_json::json;
 use std::process::ExitStatus;
@@ -134,6 +134,7 @@ fn a_referenced_blob_is_kept_and_an_unreferenced_one_is_removed_at_the_next_star
 #[test]
 fn the_words_of_an_old_message_are_gone_after_the_next_start_and_one_that_waits_is_there() {
     let home = Home::new();
+    let ledger_file = home.path().join("state").join("ledger.sqlite");
     let mut first = start(&home);
     let mut client = system(&home);
     let send = |client: &mut Client, key: &str, words: &str| {
@@ -147,11 +148,19 @@ fn the_words_of_an_old_message_are_gone_after_the_next_start_and_one_that_waits_
     };
     let done = send(&mut client, "done", "Τα λόγια που παραδόθηκαν");
     send(&mut client, "waits", "Τα λόγια που περιμένουν");
-    client.call("ledger.outbox_ack", json!({"outbox_id": done}));
     first.stop();
+    // Delivered 31 days ago, by the ledger itself with a clock that stands there.
+    let month_ago = SystemClock.now_ms() - 31 * 24 * 60 * 60 * 1000;
+    let then = Ledger::open(
+        &ledger_file,
+        Arc::new(FixedClock::new(month_ago)),
+        Arc::new(RandomIds),
+    )
+    .unwrap();
+    harness_ledger::outbox::ack(&then, &done).unwrap();
+    drop(then);
     let _second = start(&home);
-    let connection =
-        rusqlite::Connection::open(home.path().join("state").join("ledger.sqlite")).unwrap();
+    let connection = rusqlite::Connection::open(ledger_file).unwrap();
     let left: String = connection
         .query_row(
             "SELECT group_concat(payload_json) FROM durable_outbox",

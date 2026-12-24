@@ -226,6 +226,27 @@ fn a_message_that_was_delivered_or_given_up_is_forgotten_after_thirty_days() {
     assert_eq!(retention::prune_outbox(&ledger).unwrap(), 0);
 }
 
+/// A reply can wait for the owner for weeks, and a message of the calendar is written with a time of long ago.
+#[test]
+fn the_thirty_days_begin_when_a_message_is_done_and_not_when_it_was_written() {
+    let (_home, ledger, clock) = fresh_clocked();
+    let words = json!({"text": "Τα λόγια"});
+    let send = |key: &str, at: &str| outbox::enqueue(&ledger, "echo", key, &words, at).unwrap();
+    let long_ago = send("calendar", "1996-12-31T07:00:00Z").0.outbox_id;
+    let [waited, given_up, unsure] =
+        ["waited", "given-up", "unsure"].map(|key| send(key, &ledger.now()).0.outbox_id);
+    clock.advance(40 * 24 * 60 * 60 * 1000);
+    outbox::ack(&ledger, &long_ago).unwrap();
+    outbox::ack(&ledger, &waited).unwrap();
+    outbox::fail(&ledger, &given_up, "refused", "1996-12-31T07:00:00Z", 1).unwrap();
+    outbox::mark_unknown(&ledger, &unsure, "timeout").unwrap();
+    outbox::resolve_unknown(&ledger, &unsure, true, "1996-12-31T07:00:00Z").unwrap();
+    clock.advance(30 * 24 * 60 * 60 * 1000);
+    assert_eq!(retention::prune_outbox(&ledger).unwrap(), 0);
+    clock.advance(1);
+    assert_eq!(retention::prune_outbox(&ledger).unwrap(), 4);
+}
+
 #[test]
 fn a_command_older_than_thirty_days_is_pruned_and_a_newer_one_stays() {
     let (home, ledger, clock) = fresh_clocked();
