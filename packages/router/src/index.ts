@@ -25,6 +25,7 @@ export {
 } from "./cost/report.ts";
 export { type Spent, type Spike, spikeIn } from "./cost/spike.ts";
 export { RouterError } from "./errors.ts";
+export { hasRecipes, RECIPES_FLAG } from "./flags.ts";
 export {
   CAREFUL,
   type ModelProfile,
@@ -35,6 +36,12 @@ export { chooseProfile, type Known, type ProfileChoice } from "./profiles/choose
 export { type ModelFacts, type ModelPlace, readFacts } from "./profiles/facts.ts";
 export { type ProfileFiles, profileIn, readProfiles } from "./profiles/files.ts";
 export { type ModelStamp, type SwapNotice, stampOf, swapNotice } from "./profiles/swap.ts";
+export {
+  type FirstFailure,
+  failureText,
+  firstFailure,
+  type TestLog,
+} from "./recipes/first-failure.ts";
 export {
   type Cooked,
   cook,

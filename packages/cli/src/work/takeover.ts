@@ -3,7 +3,7 @@
  * next run stands below the first one, so both together keep its limits, and it may do nothing that the first one could not.
  */
 import { gitIn, readGit } from "@harness/context";
-import type { ContractTypes, KernelClient } from "@harness/protocol";
+import type { ContractTypes, KernelClient, RouteRecord } from "@harness/protocol";
 import {
   type Detour,
   escalationFrom,
@@ -45,7 +45,8 @@ export async function takeoverAfter(
   if (detour.to === null) return { why: detour.why };
   const { run } = job.grant;
   const story = await storyOf(system, run.run_id);
-  const caps = left(run.contract.caps, receipt, story);
+  const { items } = await system.call("route.list", { run_id: run.run_id, limit: 1 });
+  const caps = left(run.contract.caps, receipt, story, items[0]?.charged ?? null);
   if (caps === null) return { why: "nothing of the limits of this task is left" };
   const { kind, to, notice, waitMs } = detour;
   const isFallback = kind === "fallback";
@@ -92,17 +93,17 @@ function left(
   caps: ContractTypes["BudgetCaps"],
   receipt: Receipt,
   story: Story,
+  /** By the budget of the kernel, in which a request without an answer counts with the most that it can have used. The receipt says only
+   * what is known, and after an outage that is nothing. */
+  charged: Pick<RouteRecord["charged"], "tokens" | "cost_usd"> | null,
 ): ContractTypes["BudgetCaps"] | null {
-  const {
-    input_uncached_tokens: fresh,
-    input_cached_tokens: cached,
-    output_tokens,
-  } = receipt.usage;
+  if (charged === null) return null;
   const used = {
-    max_tokens: (fresh ?? 0) + (cached ?? 0) + (output_tokens ?? 0),
+    max_tokens: charged.tokens,
     max_turns: story.turns.length,
     max_wall_ms: Math.max(0, Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc)),
-    max_cost_usd: receipt.usage.cost_usd ?? 0,
+    // An unknown cost leaves nothing: only a model without a price goes on then.
+    max_cost_usd: charged.cost_usd ?? caps.max_cost_usd ?? 0,
   };
   const rest: { -readonly [K in keyof typeof caps]: (typeof caps)[K] } = { ...caps };
   for (const name of Object.keys(used) as (keyof typeof used)[]) {

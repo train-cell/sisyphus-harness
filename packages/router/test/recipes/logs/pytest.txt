@@ -1,0 +1,29 @@
+.FF                                                                      [100%]
+=================================== FAILURES ===================================
+_______________________________ test_μισή_σελίδα _______________________________
+
+    def test_μισή_σελίδα():
+>       assert pages(11, 5) == 3
+E       assert 2 == 3
+E        +  where 2 = pages(11, 5)
+
+tests/test_pager.py:11: AssertionError
+__________________________________ test_none ___________________________________
+
+    def test_none():
+>       pages(1, 0)
+
+tests/test_pager.py:15: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+total = 1, size = 0
+
+    def pages(total, size):
+>       return total // size
+               ^^^^^^^^^^^^^
+E       ZeroDivisionError: integer division or modulo by zero
+
+pager.py:2: ZeroDivisionError
+=========================== short test summary info ============================
+FAILED tests/test_pager.py::test_μισή_σελίδα - assert 2 == 3
+FAILED tests/test_pager.py::test_none - ZeroDivisionError: integer division o...

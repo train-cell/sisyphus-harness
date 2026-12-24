@@ -1,0 +1,79 @@
+/** What a month of tasks has cost, in words. */
+import type { MethodResults } from "@harness/protocol";
+import type { CostGroup, CostReport, Counted } from "@harness/router";
+import type { Added } from "../work/adds.ts";
+import { count, duration, type Look, table, wrapped } from "./look.ts";
+import { addsText } from "./why.ts";
+
+export interface CostsTold {
+  /** The first day that counts, or null when nothing was ever kept. */
+  readonly since: string | null;
+  readonly report: CostReport;
+  /** False when there were more tasks than can be added up here. */
+  readonly isWhole: boolean;
+  /** Work that belongs to no single task. */
+  readonly shared: { readonly tokens: number | null; readonly usd: number | null };
+  readonly limits: MethodResults["guards.owner_budget"]["limits"];
+  /** Of the newest task. */
+  readonly adds: readonly Added[] | null;
+}
+
+const HEAD = ["kind", "tries", "finished", "read", "written", "cost", "a finished one"];
+
+export function costsText(told: CostsTold, look: Look): string {
+  const { report, since, isWhole, shared, adds } = told;
+  const { all, groups, allInUsdPerVerified } = report;
+  if (all.tries === 0) return "No task has begun in this month.";
+  const quiet = (text: string) => look.quiet(wrapped(text, look.width));
+  const lines = [
+    look.strong(`Since ${since}${isWhole ? "" : ", the newest tasks only"}`),
+    table([HEAD, ...[...groups, ...(groups.length > 1 ? [all] : [])].map(rowOf)], look.width),
+    quiet(
+      all.cacheShare === null
+        ? "How much came from the cache of the provider is not known."
+        : `${Math.round(all.cacheShare * 100)}% of what was read came from the cache of the provider.`,
+    ),
+  ];
+  if (shared.tokens === null || shared.tokens > 0) {
+    const tokens = shared.tokens === null ? "unknown" : count(shared.tokens, "token");
+    const whole = usdText(allInUsdPerVerified);
+    lines.push(
+      quiet(
+        `Work that belongs to no single task: ${tokens}, ${usdText(shared.usd)}. With it a finished task costs ${whole}.`,
+      ),
+    );
+  }
+  if (adds !== null) lines.push(quiet(`The newest task had ${addsText(adds)}.`));
+  return lines.join("\n");
+}
+
+function rowOf(group: CostGroup): string[] {
+  const { taskClass, tries, verified, inputFresh, inputCached, output, usd } = group;
+  const read = {
+    sum: inputFresh.sum + inputCached.sum,
+    unknown: Math.max(inputFresh.unknown, inputCached.unknown),
+  };
+  return [
+    taskClass.replaceAll("_", " "),
+    `${tries}`,
+    `${verified}`,
+    knownText(read, numberText),
+    knownText(output, numberText),
+    knownText(usd, usdText),
+    verified === 0 ? "none" : `${usdText(group.usdPerVerified)}, ${timeText(group)}`,
+  ];
+}
+
+const timeText = ({ msPerVerified }: CostGroup): string =>
+  msPerVerified === null ? "unknown time" : duration(msPerVerified);
+
+const numberText = (value: number): string => value.toLocaleString("en-US");
+
+/** What is known, and that a part is missing: `12,000 and more`. */
+function knownText({ sum, unknown }: Counted, words: (sum: number) => string): string {
+  if (unknown === 0) return words(sum);
+  return sum === 0 ? "unknown" : `${words(sum)} and more`;
+}
+
+const usdText = (usd: number | null): string =>
+  usd === null ? "unknown cost" : `$${usd.toFixed(usd === 0 ? 0 : 4)}`;

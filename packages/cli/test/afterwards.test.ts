@@ -70,6 +70,33 @@ describe("resume", () => {
     expect(told.out).toContain("taken over by another worker 1 time");
   });
 
+  it("writes down one more decision when the person names another model on the way", async () => {
+    const server = await shop.scene([bash("touch x"), says(text("Το άλλαξα."))]);
+    const run_id = await cutOff("Φτιάξε το x");
+    const models = ["replay-model", "larger"].map((id) => ({ id, context_window: 128_000 }));
+    const provider = { id: "replay", dialect: "openai", base_url: `${server.url}/v1`, models };
+    shop.models({ default: "replay/replay-model", providers: [provider] });
+    const done = await shop.cli(["resume", run_id, "--model", "replay/larger"]);
+    expect([done.exit, done.err]).toEqual([
+      0,
+      expect.stringContaining("replay/larger: you have chosen it"),
+    ]);
+    const { items } = await shop.at.system.call("route.list", { run_id });
+    const chosen = items.map(({ decision: { step, eligible, selected } }) => [
+      step,
+      eligible.find(({ route_id }) => route_id === selected)?.model_id,
+    ]);
+    expect(chosen).toEqual([
+      [1, "larger"],
+      [0, "replay-model"],
+    ]);
+    expect(JSON.stringify(server.player.requests[1])).toContain('"model":"larger"');
+    const why = await shop.cli(["explain", run_id]);
+    expect(why.out.indexOf("replay/replay-model:")).toBeLessThan(
+      why.out.indexOf("replay/larger: you have chosen it"),
+    );
+  });
+
   it("does not take a run to a provider that it may not use", async () => {
     await shop.scene([bash("touch x"), says(text("Ναι."))]);
     const run_id = await cutOff("Φτιάξε το x");

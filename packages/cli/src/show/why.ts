@@ -1,5 +1,6 @@
 /** Why a run went as it did: who did the work, what it had, what it used of its limits, and what it did not do. */
-import type { ContractTypes, RouteRecord } from "@harness/protocol";
+import { BRAND, type ContractTypes, type RouteRecord } from "@harness/protocol";
+import type { Added } from "../work/adds.ts";
 import type { Story } from "../work/story.ts";
 import type { Told, TurnContext } from "../work/turns.ts";
 import { limitText } from "./events.ts";
@@ -122,7 +123,18 @@ function givenLines({ setup, follows }: Story): string[] {
           `only the names of ${count(setup.on_the_shelf.length, "more tool")}, to save tokens: ${setup.on_the_shelf.join(", ")}`,
         ]
       : []),
+    ...(setup.adds === undefined ? [] : [addsText(setup.adds)]),
   ];
+}
+
+/** What stands in front of every request, and whose it is. */
+export function addsText(adds: readonly Added[]): string {
+  const total = adds.reduce((sum, one) => sum + one.tokens, 0);
+  const shown = adds.map(
+    ({ source, tokens, tools }) =>
+      `${source === "core" ? BRAND.name : source.replaceAll(":", " ")} ${tokens.toLocaleString("en-US")}${tools > 0 ? ` (${count(tools, "tool")})` : ""}`,
+  );
+  return `about ${count(total, "token")} at the beginning of every request: ${shown.join(", ")}`;
 }
 
 function useLines({ run, story }: Told): string[] {

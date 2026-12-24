@@ -20,7 +20,7 @@ import { connectHooks, runWithHooks, toolHooks } from "@harness/hooks";
 import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { type JsonValue, KernelClient } from "@harness/protocol";
-import { EFFORTS, type Preference, type ProfileSettings } from "@harness/router";
+import { EFFORTS, hasRecipes, type Preference, type ProfileSettings } from "@harness/router";
 import {
   FlagSet,
   type History,
@@ -41,6 +41,7 @@ import {
   type Approver,
   CODE_SOURCE,
   CodeIntel,
+  corePrompt,
   KernelTools,
   problems,
   RunTools,
@@ -52,6 +53,7 @@ import {
   toolSettings,
 } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
+import { type Added, addedBy } from "./adds.ts";
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
 import { contextDoor } from "./context.ts";
@@ -60,6 +62,7 @@ import { type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import type { Setup } from "./story.ts";
+import { Triage } from "./triage.ts";
 
 export interface WorkOptions {
   readonly appHome: string;
@@ -208,11 +211,21 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     })),
     projectFiles: wordsFor(options),
   });
+  const adds = addedBy({
+    core: `${corePrompt({ contract })}\n\n${effort.words}`,
+    tools: tools.tools.flatMap(({ name }) => registry.get(name) ?? []),
+    deferred: tools.shelf.deferred(),
+    skills,
+    words: [
+      { source: "own words", text: instructionText(options.own.instructions) },
+      { source: "project words", text: instructionText(setup.instructions) },
+    ],
+  });
   if (options.from !== undefined)
     await store.append({ type: "status", payload: { ...options.from, phase: "takeover" } });
   await store.append({
     type: "status",
-    payload: { ...setupOf(options, tools, profile), phase: "setup" },
+    payload: { ...setupOf(options, tools, profile, adds), phase: "setup" },
   });
   const git = gitIn(root);
   const notices = new Notices();
@@ -243,7 +256,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       now: Date.now,
     }),
   );
+  const triage = hasRecipes(model.info.id, rows) ? new Triage(kernel, contract.project.root) : null;
   const checks = new CommandChecks({
+    triage,
     contract,
     kernel,
     approver,
@@ -312,7 +327,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
               ).yes,
           },
         });
-  const flagsFired = { ...result.flagsFired, ...contextFlags.uses() };
+  const flagsFired = { ...result.flagsFired, ...contextFlags.uses(), ...triage?.uses() };
   return { ...result, flagsFired, unanswered: approver.unanswered };
 }
 
@@ -321,6 +336,7 @@ function setupOf(
   { model, own, setup }: WorkOptions,
   tools: RunTools,
   profile: RunProfile,
+  adds: readonly Added[],
 ): { [name: string]: JsonValue } {
   const given: Setup = {
     model: model.name,
@@ -332,6 +348,7 @@ function setupOf(
     skills: setup.skills.filter(({ isOnlyByName }) => !isOnlyByName).map(({ name }) => name),
     tools: tools.tools.map(({ name }) => name),
     on_the_shelf: tools.shelf.deferred().map(({ name }) => name),
+    adds,
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }

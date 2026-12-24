@@ -2,6 +2,7 @@
 import { CONTEXT_FLAGS } from "@harness/context";
 import { HOOKS_FLAG } from "@harness/hooks";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
+import { RECIPES_FLAG } from "@harness/router";
 import { RUNTIME_FLAGS } from "@harness/runtime";
 import { TOOL_FLAGS } from "@harness/tools";
 
@@ -33,6 +34,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...Object.values(CONTEXT_FLAGS).map(asSwitch),
   ...Object.values(TOOL_FLAGS).map(asSwitch),
   HOOKS,
+  asSwitch(RECIPES_FLAG),
 ].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
 
 /** Every row that is stored, for all packages. */

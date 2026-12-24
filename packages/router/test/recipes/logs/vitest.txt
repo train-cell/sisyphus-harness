@@ -1,0 +1,47 @@
+
+ RUN  v5.1.2 /work/pager
+
+ ❯ test/pager.test.ts (3 tests | 2 failed) 5ms
+   ❯ pages (3)
+     × μισή σελίδα 3ms
+     × throws 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/pager.test.ts > pages > μισή σελίδα
+AssertionError: expected 2 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2
+
+ ❯ test/pager.test.ts:10:26
+      8|   });
+      9|   it("μισή σελίδα", () => {
+     10|     expect(pages(11, 5)).toBe(3);
+       |                          ^
+     11|   });
+     12|   it("throws", () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  test/pager.test.ts > pages > throws
+TypeError: no size
+ ❯ test/pager.test.ts:13:11
+     11|   });
+     12|   it("throws", () => {
+     13|     throw new TypeError("no size");
+       |           ^
+     14|   });
+     15| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed (3)
+   Start at  02:17:10
+   Duration  109ms (transform 44%, setup 31%, tests 16%, worker 4%, import 4%, environment 2%)
+

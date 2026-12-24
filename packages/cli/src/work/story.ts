@@ -1,6 +1,7 @@
 /** What a run did, turn by turn, read back from its record. Nothing here is guessed: what the record does not say stays null. */
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
+import type { Added } from "./adds.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
 type Usage = ContractTypes["Usage"];
@@ -22,6 +23,8 @@ export interface Setup {
   readonly tools: readonly string[];
   /** Tools of which the model has only the names until it asks. */
   readonly on_the_shelf: readonly string[];
+  /** What each source adds to every request. Absent in the record of an older program. */
+  readonly adds?: readonly Added[];
 }
 
 export interface Call {

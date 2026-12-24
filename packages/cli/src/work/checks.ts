@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import type { AcceptanceCheck, CheckResult, CheckRunner, TaskContract } from "@harness/runtime";
 import type { Approver, CommandEnd, KernelAccess } from "@harness/tools";
+import type { Triage } from "./triage.ts";
 
 type Mode = TaskContract["mode"];
 
@@ -142,6 +143,8 @@ export interface CommandChecksOptions {
   readonly approver: Approver;
   /** Whether the run has changed anything so far. */
   readonly hasChanged: () => Promise<boolean>;
+  /** Finds the first failure in what a check has written, or null when that is switched off. */
+  readonly triage: Pick<Triage, "of"> | null;
 }
 
 export class CommandChecks implements CheckRunner {
@@ -206,18 +209,20 @@ export class CommandChecks implements CheckRunner {
     return {
       check_id,
       outcome: end.end === "exited" && end.code === 0 ? "passed" : "failed",
-      detail: await this.#detail(end),
+      detail: await this.#detail(end, signal),
       ...(end.stdout.bytes + end.stderr.bytes === 0 ? {} : { evidence: `evidence://${evidence}` }),
     };
   }
 
-  async #detail(end: CommandEnd): Promise<string> {
+  async #detail(end: CommandEnd, signal: AbortSignal): Promise<string> {
     const how = end.end === "exited" ? `exit ${end.code}` : end.end.replaceAll("_", " ");
     const first = `${how} after ${(end.duration_ms / 1000).toFixed(1)} s`;
     if (end.end === "exited" && end.code === 0) return first;
     // The shell has found no program of this name.
     if (end.end === "exited" && end.code === 127)
       return `${first}: a program was not found. ${BRAND.command} doctor says which ones a command can use`;
+    const found = await this.#options.triage?.of(end, signal);
+    if (found !== undefined && found !== null) return `${first}: ${found}`;
     const stream = end.stderr.bytes > 0 ? end.stderr : end.stdout;
     if (stream.bytes === 0) return first;
     const from = Math.max(0, stream.bytes - TAIL_BYTES);
