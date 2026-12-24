@@ -18,6 +18,7 @@ import {
   isStuck,
 } from "../board/state.ts";
 import { boardTool } from "../board/tool.ts";
+import type { Look } from "../external/look.ts";
 import { type Copy, carryOver, keep, type Stage, type Work } from "../stage/stage.ts";
 import { endOf } from "../text.ts";
 import type { Ended, Errand, Hands, Judge } from "./hands.ts";
@@ -36,6 +37,8 @@ export interface CrewOptions {
   readonly stage: Stage;
   readonly hands: Hands;
   readonly judge: Judge;
+  /** Reads the work of a program that is not ours, after the checks. */
+  readonly look: Look;
   /** How many workers there are at most. */
   readonly width: number;
   /** For the person: what cannot be done and stops nobody. */
@@ -155,7 +158,10 @@ export class Crew {
       ...{ run_id: owner?.run_id ?? "", role: "worker", title: `${card.id}: ${card.title}` },
       ...{ goal, folder },
       ...{ scope: card.scope, done: card.done, session_id: null },
-      tools: [boardTool(board, card.id)],
+      // A program of somebody else has its own tools, and none of ours.
+      ...(card.by === undefined
+        ? { tools: [boardTool(board, card.id)] }
+        : { tools: [], by: card.by }),
     };
   }
 
@@ -216,7 +222,7 @@ export class Crew {
 
   /** Tries the work together with everything that was accepted before. */
   async #decide(now: CardNow, stop: AbortSignal): Promise<void> {
-    const { board, stage, judge } = this.#options;
+    const { board, stage, judge, look } = this.#options;
     const { card, commit, files, why } = now;
     const copy = copyOf(now);
     const work = workOf(now);
@@ -249,6 +255,7 @@ export class Crew {
     let wrong: string | null;
     try {
       wrong = await judge(card.done, stop);
+      if (wrong === null && card.by !== undefined) wrong = await look(now, tried.commit);
       stop.throwIfAborted();
     } catch (error) {
       await stage.back();

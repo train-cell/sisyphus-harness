@@ -154,6 +154,7 @@ export class Site {
       signal: this.stop.signal,
     };
     return new Crew({
+      look: async () => null,
       ...options,
       goal: "Όλη η δουλειά",
       judge: judge ?? (async () => null),

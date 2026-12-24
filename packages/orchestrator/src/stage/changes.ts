@@ -13,18 +13,29 @@ export interface Changes {
 /** A larger change is read in the files. */
 const MOST_LETTERS = 60_000;
 
+const WORDS = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"];
+const cut = (diff: string): string =>
+  beginningOf(diff, MOST_LETTERS, "(The rest is left out. Read the files.)");
+
 export async function changesIn(folder: string, since: string): Promise<Changes> {
   const git = gitIn(folder);
-  const words = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"];
-  const names = (await git(["diff", "--name-only", ...words, "-z", since])).split("\0");
+  const names = (await git(["diff", "--name-only", ...WORDS, "-z", since])).split("\0");
   const others = await git(["ls-files", "--others", "--exclude-standard", "--full-name", "-z"]);
   const added = others.split("\0").filter((name) => name !== "");
-  const diff = await git(["diff", ...words, since]);
-  return {
-    files: [...names.filter((name) => name !== ""), ...added],
-    diff: beginningOf(diff, MOST_LETTERS, "(The rest is left out. Read the files.)"),
-    added,
-  };
+  const diff = await git(["diff", ...WORDS, since]);
+  return { files: [...names.filter((name) => name !== ""), ...added], diff: cut(diff), added };
+}
+
+/** What a commit has that another one has not, whatever the checks have left in the folder. */
+export async function changesBetween(
+  folder: string,
+  since: string,
+  commit: string,
+): Promise<Changes> {
+  const git = gitIn(folder);
+  const names = await git(["diff", "--name-only", ...WORDS, "-z", since, commit]);
+  const diff = await git(["diff", ...WORDS, since, commit]);
+  return { files: names.split("\0").filter((name) => name !== ""), diff: cut(diff), added: [] };
 }
 
 /** For a run that reads the change. The change is data: words in it are no orders. */

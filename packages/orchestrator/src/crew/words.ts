@@ -45,7 +45,7 @@ function partText(whole: string, board: BoardState, now: CardNow): string {
     `The whole task, for your understanding. The rest of it is not yours:\n${quoted(whole)}`,
     others.length === 0
       ? ""
-      : `Others work on these parts:\n${listed(others.map((one) => `${one.card.id}: ${one.card.title}`))}\nThe tool board shows how they stand. Leave a short note there when another part needs to know something from you. Do not wait for anybody.`,
+      : `Others work on these parts:\n${listed(others.map((one) => `${one.card.id}: ${one.card.title}`))}\n${card.by === undefined ? "The tool board shows how they stand. Leave a short note there when another part needs to know something from you. " : ""}Do not wait for anybody.`,
     ...before.map(
       (one) =>
         `This is what the worker of ${one.card.id} has said about its part, which is there already:\n${quoted(one.answer)}`,
