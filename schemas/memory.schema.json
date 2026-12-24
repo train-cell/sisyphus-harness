@@ -76,6 +76,12 @@
           "maxLength": 200,
           "minLength": 1
         },
+        "about": {
+          "type": "string",
+          "description": "What the note answers, for example 'port of the API'. Two valid notes with the same subject and other text are in conflict.",
+          "maxLength": 200,
+          "minLength": 1
+        },
         "origin_id": {
           "$ref": "telemetry.schema.json#/$defs/OriginId"
         },
@@ -95,7 +101,8 @@
           "maximum": 1
         },
         "content_sha256": {
-          "$ref": "rpc.schema.json#/$defs/Sha256"
+          "$ref": "rpc.schema.json#/$defs/Sha256",
+          "description": "Over everything that a person confirms: project, layer, title, subject, tags, text, start and what it replaces."
         },
         "valid_from": {
           "$ref": "rpc.schema.json#/$defs/UtcTime"
@@ -210,6 +217,15 @@
         },
         "project_id": {
           "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "layer": {
+          "$ref": "#/$defs/MemoryLayer"
+        },
+        "title": {
+          "type": "string",
+          "description": "Title of the note.",
+          "maxLength": 200,
+          "minLength": 1
         },
         "passage": {
           "type": "string",

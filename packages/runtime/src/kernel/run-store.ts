@@ -26,7 +26,7 @@ export interface NewEvent {
   readonly follows?: Follows;
 }
 
-/** An entry of the session and its turn. The turns of the entries after it are counted on from there. */
+/** An entry of the session, and the turn from which the turns of the entries after it are counted on. */
 export interface Follows {
   readonly entry: string;
   readonly turn: number;

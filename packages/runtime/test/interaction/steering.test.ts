@@ -222,6 +222,44 @@ describe("a message", () => {
     expect(payloads(store, "tool_result").at(-1)?.code).toBe("ERR_DENIED");
   });
 
+  it("that this run could not answer any more waits for the next task", async () => {
+    // It comes with the last answer that the run may ask for. The task is done, and stays done.
+    const contract = { caps: { max_turns: 1 } };
+    const late = new MemoryRunStore(contractOf(contract));
+    const { adapter, bodies } = await replay("openai", [done]);
+    const { receipt } = await run(adapter, {
+      contract,
+      store: late,
+      inbox: late.inbox,
+      observe: ({ kind }) => {
+        if (kind === "text" && payloads(late, "input").length === 2) late.put(STOP);
+      },
+    });
+    expect(bodies).toHaveLength(1);
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect((await late.inbox()).map(({ text: words }) => words)).toEqual([STOP]);
+
+    // It comes during the last call. The run is over its limit, and nobody has read the message.
+    const over = new MemoryRunStore(contractOf(contract));
+    const world = new World();
+    world.acts.set("read", (planned) => {
+      over.put(STOP);
+      return world.act(planned);
+    });
+    const second = await replay("openai", [calls(...read("r1", "note.md")), done]);
+    const ended = await run(second.adapter, {
+      contract,
+      store: over,
+      world,
+      inbox: over.inbox,
+    });
+    expect(ended.receipt).toMatchObject({
+      terminal_state: "budget_exhausted",
+      state_reason: "turn_limit",
+    });
+    expect((await over.inbox()).map(({ text: words }) => words)).toEqual([STOP]);
+  });
+
   it("of a job comes in the same way, and holds back nothing", async () => {
     const { adapter, bodies } = await replay("openai", [
       calls(...edit("e1", "a.md"), ...edit("e2", "b.md")),

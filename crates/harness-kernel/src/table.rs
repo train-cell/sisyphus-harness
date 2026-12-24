@@ -614,9 +614,44 @@ pub const METHODS: &[Spec] = &[
     row("ledger.session_entries", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("SessionEntries"))
         .answers(Answer::Shape("EntryNodes")),
-    row("ledger.session_search", SYSTEM, Global, false, Registered)
-        .takes(Params::Shape("EntrySearch"))
-        .answers(Answer::Shape("[EntryHit]")),
+    row("ledger.get_entry", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("EntryRequest"))
+        .answers(Answer::Shape("EntryPlace")),
+    row(
+        "ledger.session_search",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("EntrySearch"))
+    .answers(Answer::Shape("EntryPage")),
+    row("ledger.record_organ", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("OrganReport"))
+        .answers(Answer::Shape("OrganMetrics"))
+        .repeats(Repeat::CommandId),
+    row(
+        "ledger.organ_accounts",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("Listing"))
+    .answers(Answer::Shape("OrganAccounts")),
+    row("ledger.pin_organ", OWNER, Global, true, Registered)
+        .takes(Params::Shape("OrganPin"))
+        .answers(Answer::Shape("OrganMetrics"))
+        .repeats(Repeat::CommandId),
+    row(
+        "ledger.organ_usage",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("OrganUsageSince"))
+    .answers(Answer::Shape("[OrganUse]")),
     row("cron.list", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("Listing"))
         .answers(Answer::Shape("CronPage")),
@@ -624,21 +659,16 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("NewJob"))
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
-    row(
-        "cron.trigger_now",
-        OWNER_SYSTEM,
-        Global,
-        true,
-        Missing("M6.1"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
-    row("cron.pause", OWNER_SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("JobStateChange"))
+    row("cron.trigger_now", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("JobTrigger"))
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
+    row("cron.pause", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("JobPause"))
+        .answers(Answer::Shape("CronJob|null"))
+        .repeats(Repeat::CommandId),
     row("cron.resume", OWNER_SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("JobStateChange"))
+        .takes(Params::Shape("JobResume"))
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
     row("cron.record_execution", SYSTEM, Global, true, Registered)
@@ -646,10 +676,10 @@ pub const METHODS: &[Spec] = &[
         .answers(Answer::Shape("CronExecution"))
         .repeats(Repeat::CommandId),
     row("cron.history", OWNER_SYSTEM, Global, false, Registered)
-        .takes(Params::Shape("JobRef"))
+        .takes(Params::Shape("HistoryRequest"))
         .answers(Answer::Shape("[CronExecution]")),
     row("memory.index_sync", SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("ProjectRef"))
+        .takes(Params::Shape("SyncRequest"))
         .answers(Answer::Shape("IndexSync"))
         .repeats(Repeat::CommandId),
     row("memory.fts_search", OWNER_SYSTEM, Global, false, Registered)
@@ -672,18 +702,20 @@ pub const METHODS: &[Spec] = &[
         OWNER_SYSTEM,
         Global,
         true,
-        Missing("M3.1"),
+        Registered,
     )
-    .answers(Answer::Unset)
+    .takes(Params::Shape("NoteApproval"))
+    .answers(Answer::Shape("ApprovedNote"))
     .repeats(Repeat::CommandId),
     row(
         "memory.reject_probation",
         OWNER_SYSTEM,
         Global,
         true,
-        Missing("M3.1"),
+        Registered,
     )
-    .answers(Answer::Unset)
+    .takes(Params::Shape("NoteRejection"))
+    .answers(Answer::Shape("NoteHeader"))
     .repeats(Repeat::CommandId),
     // The index lives in the code program and an edit is only a proposal, so these keep nothing and are reads.
     row("codeidx.build_graph", SYSTEM, Run, false, Registered)
@@ -753,9 +785,10 @@ pub const METHODS: &[Spec] = &[
         SYSTEM,
         Global,
         false,
-        Missing("M3.4"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("SearchTexts"))
+    .answers(Answer::Shape("SearchWords")),
     row(
         "tokenizer.compress_tool_output",
         SYSTEM,
@@ -943,6 +976,10 @@ pub const SHAPES: &[Shape] = &[
             ("short_code", "string"),
             ("owner_devices", "[string]"),
         ],
+    },
+    Shape {
+        name: "ApprovedNote",
+        fields: &[("note", "NoteHeader"), ("still_in_force", "[string]")],
     },
     Shape {
         name: "ArenaResultRequest",
@@ -1212,19 +1249,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "CronPage",
-        fields: &[("items", "[CronJob]"), ("next_cursor", "string|null")],
-    },
-    Shape {
-        name: "DiscoverRequest",
         fields: &[
-            ("root", "string"),
-            ("model_id", "?string|null"),
-            ("samples", "?[ParitySample]"),
+            ("items", "[CronJob]"),
+            ("unreadable", "[UnreadableJob]"),
+            ("next_cursor", "string|null"),
         ],
-    },
-    Shape {
-        name: "DispatchRequest",
-        fields: &[("run_id", "string"), ("effect_id", "string")],
     },
     Shape {
         name: "DeviceDrop",
@@ -1260,6 +1289,18 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("device_token", "string")],
     },
     Shape {
+        name: "DiscoverRequest",
+        fields: &[
+            ("root", "string"),
+            ("model_id", "?string|null"),
+            ("samples", "?[ParitySample]"),
+        ],
+    },
+    Shape {
+        name: "DispatchRequest",
+        fields: &[("run_id", "string"), ("effect_id", "string")],
+    },
+    Shape {
         name: "DriftReport",
         fields: &[
             ("artifact_id", "string"),
@@ -1293,11 +1334,42 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "EntryCopy",
+        fields: &[("entry_id", "string"), ("session_id", "string")],
+    },
+    Shape {
         name: "EntryHit",
         fields: &[
             ("entry_id", "string"),
             ("session_id", "string"),
-            ("exact", "boolean"),
+            ("project_id", "string"),
+            ("git_branch", "string|null"),
+            ("surface", "Surface"),
+            ("turn_index", "integer"),
+            ("role", "SessionRole"),
+            ("created_at", "string"),
+            ("passage", "string"),
+            ("start", "integer"),
+            ("end", "integer"),
+            ("score", "ScoreParts"),
+            ("also_in", "[EntryCopy]"),
+        ],
+    },
+    Shape {
+        name: "EntryPage",
+        fields: &[("items", "[EntryHit]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "EntryPlace",
+        fields: &[
+            ("entry_id", "string"),
+            ("session_id", "string"),
+            ("project_id", "string"),
+            ("surface", "Surface"),
+            ("turn_index", "integer"),
+            ("role", "SessionRole"),
+            ("content_sha256", "string"),
+            ("created_at", "string"),
         ],
     },
     Shape {
@@ -1326,11 +1398,28 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "EntryRequest",
+        fields: &[
+            ("entry_id", "string"),
+            ("project_id", "?string|null"),
+            ("all_projects", "?boolean"),
+        ],
+    },
+    Shape {
         name: "EntrySearch",
         fields: &[
-            ("session_id", "string"),
+            ("project_id", "?string|null"),
+            ("all_projects", "?boolean"),
             ("query", "string"),
             ("limit", "integer"),
+            ("session_id", "?string|null"),
+            ("roles", "?[SessionRole]|null"),
+            ("git_branch", "?string|null"),
+            ("since", "?string|null"),
+            ("until", "?string|null"),
+            ("outcome", "?TerminalState|null"),
+            ("cursor", "?string|null"),
+            ("rules", "?SearchRules|null"),
         ],
     },
     Shape {
@@ -1368,10 +1457,14 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("job_id", "string"),
             ("scheduled_utc", "string"),
-            ("started_utc", "string"),
-            ("finished_utc", "string"),
-            ("ok", "boolean"),
-            ("tokens_used", "integer"),
+            ("status", "CronStatus"),
+            ("at_utc", "string"),
+            ("lease_epoch", "?integer|null"),
+            ("next_run_utc", "?string|null"),
+            ("answers_utc", "?string"),
+            ("tokens_used", "?integer|null"),
+            ("delivery_status", "?string|null"),
+            ("summary", "?any"),
         ],
     },
     Shape {
@@ -1500,6 +1593,15 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("items", "[IdeaCard]"), ("next_cursor", "string|null")],
     },
     Shape {
+        name: "HistoryRequest",
+        fields: &[
+            ("job_id", "string"),
+            ("status", "?CronStatus"),
+            ("before_utc", "?string"),
+            ("limit", "?integer"),
+        ],
+    },
+    Shape {
         name: "ImpactRequest",
         fields: &[
             ("run_id", "string"),
@@ -1513,12 +1615,27 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("indexed", "integer"),
             ("removed", "integer"),
-            ("unindexed", "[string]"),
+            ("wanted", "[string]"),
+            ("refused", "[RefusedNote]"),
+            ("projects", "[string]"),
         ],
     },
     Shape {
-        name: "JobRef",
-        fields: &[("job_id", "string")],
+        name: "JobPause",
+        fields: &[("job_id", "string"), ("expected", "?boolean")],
+    },
+    Shape {
+        name: "JobResume",
+        fields: &[
+            ("job_id", "string"),
+            ("expected", "?boolean"),
+            ("next_run_utc", "?string"),
+            ("replaces_utc", "?string"),
+        ],
+    },
+    Shape {
+        name: "JobTrigger",
+        fields: &[("job_id", "string"), ("event", "?string")],
     },
     Shape {
         name: "LatestHandoff",
@@ -1707,10 +1824,6 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
-        name: "JobStateChange",
-        fields: &[("job_id", "string"), ("expected", "?boolean")],
-    },
-    Shape {
         name: "NewSession",
         fields: &[
             ("session_id", "?string|null"),
@@ -1780,6 +1893,39 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "NoteApproval",
+        fields: &[
+            ("note_id", "string"),
+            ("content_sha256", "string"),
+            ("sessions", "?[string]|null"),
+        ],
+    },
+    Shape {
+        name: "NoteDraft",
+        fields: &[
+            ("note_id", "string"),
+            ("rel_path", "string"),
+            ("source_sha256", "string"),
+            ("project_id", "string"),
+            ("layer", "MemoryLayer"),
+            ("title", "string"),
+            ("about", "?string|null"),
+            ("body", "string"),
+            ("tags", "[string]"),
+            ("valid_from", "string"),
+            ("valid_to", "?string|null"),
+            ("expired_reason", "?string|null"),
+            ("replaces", "[string]"),
+            ("derived_from", "[string]"),
+            ("pinned", "boolean"),
+            ("ai_visible", "boolean"),
+            ("probation", "boolean"),
+            ("origin_id", "string"),
+            ("evidence", "[EvidenceHandle]"),
+            ("confidence", "number"),
+        ],
+    },
+    Shape {
         name: "NoteRef",
         fields: &[("note_id", "string")],
     },
@@ -1790,6 +1936,8 @@ pub const SHAPES: &[Shape] = &[
             ("query", "string"),
             ("for_ai", "boolean"),
             ("limit", "integer"),
+            ("among", "?[string]|null"),
+            ("rules", "?SearchRules|null"),
         ],
     },
     Shape {
@@ -1801,16 +1949,75 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "NoteRejection",
+        fields: &[
+            ("note_id", "string"),
+            ("content_sha256", "string"),
+            ("reason", "string"),
+        ],
+    },
+    Shape {
+        name: "NoteStamp",
+        fields: &[("note_id", "string"), ("source_sha256", "string")],
+    },
+    Shape {
         name: "OrganArchived",
         fields: &[("artifact_id", "string"), ("archived_sha256", "string")],
+    },
+    Shape {
+        name: "OrganAccounts",
+        fields: &[("items", "[OrganMetrics]"), ("next_cursor", "string|null")],
     },
     Shape {
         name: "OrganPage",
         fields: &[("items", "[string]"), ("next_cursor", "string|null")],
     },
     Shape {
+        name: "OrganPin",
+        fields: &[
+            ("command_id", "?string"),
+            ("organ_id", "string"),
+            ("pinned", "boolean"),
+        ],
+    },
+    Shape {
+        name: "OrganReport",
+        fields: &[
+            ("command_id", "?string"),
+            ("organ_id", "string"),
+            ("organ_kind", "string"),
+            ("provenance", "string"),
+            ("state", "string"),
+            ("state_since_utc", "string"),
+            ("invocations_30d", "integer"),
+            ("errors_30d", "integer"),
+            ("avg_prompt_tokens", "integer"),
+            ("avg_wall_ms", "integer"),
+            ("last_used_utc", "?string|null"),
+            ("installed_sha256", "string"),
+        ],
+    },
+    Shape {
         name: "OrganRestored",
         fields: &[("artifact_id", "string"), ("restored", "boolean")],
+    },
+    Shape {
+        name: "OrganUsageSince",
+        fields: &[("since_utc", "string")],
+    },
+    Shape {
+        name: "OrganUse",
+        fields: &[
+            ("organ_id", "string"),
+            ("uses", "integer"),
+            ("errors", "integer"),
+            ("wrong", "integer"),
+            ("missed", "integer"),
+            ("avg_prompt_tokens", "integer|null"),
+            ("avg_wall_ms", "integer|null"),
+            ("last_used_utc", "string|null"),
+            ("last_used_by_cron_utc", "string|null"),
+        ],
     },
     Shape {
         name: "OutboxAck",
@@ -1856,6 +2063,14 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "ParitySample",
+        fields: &[
+            ("text_class", "string"),
+            ("input", "string"),
+            ("tokens", "integer"),
+        ],
+    },
+    Shape {
         name: "PatchProposal",
         fields: &[
             ("before_sha256", "string"),
@@ -1877,14 +2092,6 @@ pub const SHAPES: &[Shape] = &[
             ("path", "string"),
             ("base_sha256", "string"),
             ("edits", "[any]"),
-        ],
-    },
-    Shape {
-        name: "ParitySample",
-        fields: &[
-            ("text_class", "string"),
-            ("input", "string"),
-            ("tokens", "integer"),
         ],
     },
     Shape {
@@ -2010,6 +2217,15 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("recorded", "boolean")],
     },
     Shape {
+        name: "RefusedNote",
+        fields: &[
+            ("note_id", "string"),
+            ("rel_path", "string"),
+            ("code", "string"),
+            ("message", "string"),
+        ],
+    },
+    Shape {
         name: "Registered",
         fields: &[("registered", "boolean")],
     },
@@ -2068,6 +2284,7 @@ pub const SHAPES: &[Shape] = &[
             ("project_id", "?string"),
             ("session_id", "?string"),
             ("open", "?boolean"),
+            ("origin_id", "?string"),
             ("limit", "?integer"),
         ],
     },
@@ -2107,6 +2324,22 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "RunWithToken",
         fields: &[("run", "Run"), ("run_token", "string")],
+    },
+    Shape {
+        name: "SearchTexts",
+        fields: &[("texts", "[string]"), ("rules", "?SearchRules|null")],
+    },
+    Shape {
+        name: "SearchWord",
+        fields: &[
+            ("word", "string"),
+            ("others", "[string]"),
+            ("is_filler", "boolean"),
+        ],
+    },
+    Shape {
+        name: "SearchWords",
+        fields: &[("texts", "[[SearchWord]]")],
     },
     Shape {
         name: "SandboxEnd",
@@ -2333,6 +2566,15 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "SyncRequest",
+        fields: &[
+            ("project_id", "string"),
+            ("present", "?[NoteStamp]|null"),
+            ("notes", "?[NoteDraft]|null"),
+            ("forget", "?[string]|null"),
+        ],
+    },
+    Shape {
         name: "SymbolPlace",
         fields: &[("path", "string"), ("symbol", "string")],
     },
@@ -2399,8 +2641,27 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "UnreadableJob",
+        fields: &[
+            ("job_id", "string"),
+            ("name", "string"),
+            ("enabled", "boolean"),
+            ("delivery_channel", "string|null"),
+            ("problem", "string"),
+        ],
+    },
+    Shape {
         name: "Version",
         fields: &[("server_version", "string"), ("protocol", "Protocol")],
+    },
+    Shape {
+        name: "WaitingApprovals",
+        fields: &[
+            ("questions", "[ApprovalQuestion]"),
+            ("answers", "[GivenAnswer]"),
+            ("tampered", "[string]"),
+            ("fault", "string|null"),
+        ],
     },
     Shape {
         name: "WorkerEvent",
@@ -2414,15 +2675,6 @@ pub const SHAPES: &[Shape] = &[
             ("state_reason", "?string|null"),
             ("effects", "?[EffectIntent]|null"),
             ("message", "?MessageIntent|null"),
-        ],
-    },
-    Shape {
-        name: "WaitingApprovals",
-        fields: &[
-            ("questions", "[ApprovalQuestion]"),
-            ("answers", "[GivenAnswer]"),
-            ("tampered", "[string]"),
-            ("fault", "string|null"),
         ],
     },
 ];

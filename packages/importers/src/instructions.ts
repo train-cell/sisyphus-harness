@@ -104,8 +104,12 @@ async function take(
       continue;
     }
     const folder = file.path.split("/").slice(0, -1).join("/");
-    const isThere = await take(source, below(folder, named), steps + 1, found);
-    if (!isThere && /^\.{0,2}\/|\.md$/.test(named)) source.note(file.path, `${named} is not there`);
+    const place = below(folder, named);
+    const isThere = await take(source, place, steps + 1, found);
+    // A file that was refused has its note already.
+    const isTold = source.notes.some(({ path }) => path === place);
+    if (!isThere && !isTold && /^\.{0,2}\/|\.md$/.test(named))
+      source.note(file.path, `${named} is not there`);
   }
   return true;
 }

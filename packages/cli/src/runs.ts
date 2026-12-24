@@ -3,17 +3,20 @@ import type { KernelClient, RunSummary } from "@harness/protocol";
 import { UsageError } from "./errors.ts";
 
 const SHORTEST = 4;
+/** The most that the kernel lists at once. */
+const MOST = 500;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
 export async function findRun(kernel: KernelClient, typed: string): Promise<string> {
   if (typed === "last") {
-    const { runs } = await kernel.call("run.list", { limit: 50 });
-    const own = runs.find((run) => run.origin_id === "user");
+    // Work of the harness itself is not what a person means, however much of it came after.
+    const { runs } = await kernel.call("run.list", { origin_id: "user", limit: 1 });
+    const [own] = runs;
     if (own === undefined) throw new UsageError("there is no run yet");
     return own.run_id;
   }
   if (!ID.test(typed)) throw new UsageError(`"${typed}" is no ID of a run`);
-  const { runs } = await kernel.call("run.list", { limit: 500 });
+  const { runs } = await kernel.call("run.list", { limit: MOST });
   if (runs.some((run) => run.run_id === typed)) return typed;
   const like =
     typed.length < SHORTEST

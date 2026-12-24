@@ -1,21 +1,27 @@
 /** The command line program (plan H12): finds the command, gives it what it needs and answers with a published exit code. */
+import { setImmediate as nextLook } from "node:timers/promises";
 import { BRAND } from "@harness/protocol";
 import { commandIn, formIn, readArguments } from "./arguments.ts";
+import { codeOf } from "./cause.ts";
 import type { Command } from "./command.ts";
 import { COMMANDS } from "./commands.ts";
-import { UsageError } from "./errors.ts";
+import { Interrupted, UsageError } from "./errors.ts";
 import { EXIT, EXIT_MEANING, type ExitCode, exitOfError } from "./exit.ts";
 import type { Io } from "./io.ts";
 import { KernelDoor } from "./kernel.ts";
 import { Output } from "./output.ts";
 import { lookOf } from "./show/look.ts";
+import { hasTerminal, tui } from "./tui/command.ts";
 import { VERSION } from "./version.ts";
 
 /** What a person can call. */
 const LISTED = COMMANDS.filter(({ isHidden }) => isHidden !== true);
 
-export async function main(words: readonly string[], io: Io): Promise<ExitCode> {
-  const output = new Output(formIn(words), io.stdout, io.stderr);
+export async function main(typed: readonly string[], io: Io): Promise<ExitCode> {
+  // Without a command a person gets the interface, and a program gets the list of commands.
+  const isBare = typed.every((word) => word === "--plain" || word === "--no-banner");
+  const words = isBare && hasTerminal(io) ? [tui.name, ...typed] : typed;
+  const output = new Output(formIn(words), io.stdout, io.stderr, io.env.HOME);
   let kernel: KernelDoor | null = null;
   let exit: ExitCode;
   try {
@@ -40,8 +46,13 @@ export async function main(words: readonly string[], io: Io): Promise<ExitCode> 
       }
     }
   } catch (error) {
-    exit = io.interrupted.aborted ? EXIT.interrupted : exitOfError(error);
-    output.failure(error, exit);
+    // Ctrl-C also reaches the programs that this one has started. Their failure can be here before the news of the key.
+    await nextLook();
+    const isStopped = io.interrupted.aborted;
+    exit = isStopped ? EXIT.interrupted : exitOfError(error);
+    // What a stopped part says of itself helps nobody, unless it is an error with a name.
+    const isNamed = !["ERR_INTERNAL", "ABORT_ERR"].includes(codeOf(error));
+    output.failure(isStopped && !isNamed ? new Interrupted("it was stopped") : error, exit);
   }
   await kernel?.close();
   await output.flush();

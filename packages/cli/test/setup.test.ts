@@ -123,6 +123,24 @@ describe("models", () => {
     ]);
   });
 
+  it("keeps a model with what the person has written about it, also while its server does not offer it", async () => {
+    const at = emptyHome();
+    const { port, stop } = await modelServer(["a", "b", "c"]);
+    await cli(["models", "find", String(port)], at);
+    const file = join(at.appHome, "config/models.json");
+    const written = JSON.parse(readFileSync(file, "utf8"));
+    written.providers[0].models[1].max_output_tokens = 9_000;
+    writeFileSync(file, JSON.stringify(written));
+    await stop();
+    const other = await modelServer(["a"]);
+    writeFileSync(file, readFileSync(file, "utf8").replaceAll(String(port), String(other.port)));
+    await cli(["models", "find", String(other.port)], at);
+    expect(JSON.parse(readFileSync(file, "utf8")).providers[0].models).toMatchObject([
+      { id: "a" },
+      { id: "b", max_output_tokens: 9_000 },
+    ]);
+  });
+
   it("refuses a model that is not set up, with the near ones", async () => {
     const at = emptyHome();
     const { port } = await modelServer(["qwen-large"]);

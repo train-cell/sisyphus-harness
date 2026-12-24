@@ -14,8 +14,8 @@ export interface NextTask {
   readonly message: SessionMessage;
   readonly contract: TaskContract;
   /**
-   * The run with the token for its worker. The worker gets the ID of the message as `RunDeps.goalMessage`. Null when the run was
-   * begun before, by somebody who stopped: then whoever goes on takes it over like any other run.
+   * The run with the token for its worker. The worker gets the ID of the message as `RunDeps.goalMessage`. Null when somebody else
+   * has begun the run: another surface, whose worker lives, or one that stopped. Then whoever goes on takes it over like any other run.
    */
   readonly grant: RunGrant | null;
 }
@@ -55,16 +55,27 @@ export class SessionQueue {
       if (begun !== null) {
         // The message still waits, so this run has not said its first words.
         if (!hasEnded(begun.state)) return { message, contract: begun.contract, grant: null };
-        // It was cancelled before that. Whoever did it does not want this task.
+        // It ended before that, for example because somebody cancelled it. Its receipt says why, and no task begins twice.
         await this.#messages.withdraw(message.id);
         continue;
       }
       if (await this.#isBusy()) return null;
       const contract = await contractFor(message, runId);
-      const grant = await this.#kernel.call("run.submit", { contract, command_id: runId });
-      return { message, contract, grant };
+      return { message, ...(await this.#begin(contract)) };
     }
     return null;
+  }
+
+  /** Every attempt is a command of its own, so that of two surfaces only one gets the token, and with it the work. */
+  async #begin(contract: TaskContract): Promise<Omit<NextTask, "message">> {
+    try {
+      return { contract, grant: await this.#kernel.call("run.submit", { contract }) };
+    } catch (error) {
+      const other =
+        codeOf(error) === "ERR_COMMAND_CONFLICT" ? await this.#find(contract.run_id) : null;
+      if (other === null) throw error;
+      return { contract: other.contract, grant: null };
+    }
   }
 
   /** A task that waits for an answer or for a worker has not ended either. */

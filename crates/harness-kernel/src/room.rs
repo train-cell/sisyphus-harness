@@ -192,8 +192,6 @@ pub struct Places {
 #[derive(Debug)]
 pub struct Place<'a> {
     places: &'a Places,
-    /// Something else may have changed while it waited, so the caller asks again whether it may begin.
-    pub has_waited: bool,
 }
 
 impl Drop for Place<'_> {
@@ -225,7 +223,8 @@ impl Places {
     }
 
     /// Takes a place, or waits for one until `stop` is set or `wait` is over. `most` is asked again and again: the number falls and
-    /// rises with the room on the machine. Whoever has a place keeps it when the number falls.
+    /// rises with the room on the machine. Whoever has a place keeps it when the number falls. Something else may have changed while it
+    /// waited, so the caller asks again whether it may begin.
     pub fn take(
         &self,
         most: &dyn Fn() -> Result<u32, KernelError>,
@@ -240,10 +239,15 @@ impl Places {
         line.waiting.insert(turn);
         drop(line);
         let _waiting = Waiting { places: self, turn };
-        let mut has_waited = false;
         loop {
             // Not under the lock: it reads the machine.
             let most = most()?;
+            // The last place is kept for a person, who would wait for a long command of the background otherwise.
+            let most = if is_background {
+                most.min(most.saturating_sub(1).max(1))
+            } else {
+                most
+            };
             if stop.is_set() {
                 return Err(KernelError::paused(
                     "it was stopped before the command began",
@@ -252,10 +256,7 @@ impl Places {
             let mut line = self.lock();
             if line.waiting.first() == Some(&turn) && line.taken < most {
                 line.taken += 1;
-                return Ok(Place {
-                    places: self,
-                    has_waited,
-                });
+                return Ok(Place { places: self });
             }
             let now = Instant::now();
             if now >= until {
@@ -264,7 +265,6 @@ impl Places {
                     line.taken
                 )));
             }
-            has_waited = true;
             let pause = LOOK_AGAIN.min(until - now);
             // ignored: whether it was called or the time was over, it looks again
             drop(self.changed.wait_timeout(line, pause));
@@ -292,13 +292,12 @@ mod tests {
         let one: &(dyn Fn() -> _ + Sync) = &|| Ok(1);
         let stop = Stop::default();
         let first = places.take(one, false, &stop, LONG).unwrap();
-        assert!(!first.has_waited);
         std::thread::scope(|scope| {
-            let second = scope.spawn(|| places.take(one, false, &stop, LONG).unwrap().has_waited);
+            let second = scope.spawn(|| drop(places.take(one, false, &stop, LONG).unwrap()));
             waiting(&places, 1);
             assert!(!second.is_finished());
             drop(first);
-            assert!(second.join().unwrap());
+            second.join().unwrap();
         });
         let line = places.lock();
         assert_eq!((line.taken, line.waiting.len()), (0, 0));
@@ -332,6 +331,23 @@ mod tests {
             order.iter().collect::<Vec<_>>(),
             ["person", "late", "trial"]
         );
+    }
+
+    #[test]
+    fn the_background_leaves_the_last_place_to_a_person_unless_there_is_only_one() {
+        let places = Places::default();
+        let stop = Stop::default();
+        let short = Duration::from_millis(1);
+        let take =
+            |most: u32, is_background| places.take(&move || Ok(most), is_background, &stop, short);
+        let one = take(3, true).unwrap();
+        let two = take(3, true).unwrap();
+        assert!(take(3, true).is_err());
+        let person = take(3, false).unwrap();
+        assert!(take(3, false).is_err());
+        drop((person, one, two));
+        let _only = take(1, true).unwrap();
+        assert!(take(1, false).is_err());
     }
 
     #[test]

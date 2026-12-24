@@ -227,7 +227,7 @@ export class KernelClient {
     } catch (error) {
       throw parameterError(error);
     }
-    const budgetMs = options.deadlineMs ?? DEFAULT_CALL_DEADLINE_MS;
+    const budgetMs = options.deadlineMs ?? spec.deadlineMs ?? DEFAULT_CALL_DEADLINE_MS;
     const started = Date.now();
     const decode = (value: unknown): ResultOf<M> => spec.result(value, "") as ResultOf<M>;
     // Set once an attempt was lost after it may have reached the kernel: a later failure to send is then not the outcome.

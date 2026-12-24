@@ -108,7 +108,9 @@ fn hunks(patch: &str) -> Result<Vec<Hunk>> {
 }
 
 fn stands_at(text: &Text<'_>, at: usize, old: &[&[u8]]) -> bool {
-    text.lines.get(at..at + old.len()).is_some_and(|lines| {
+    // The number of the line comes from the patch, so it can be anything.
+    let end = at.saturating_add(old.len());
+    text.lines.get(at..end).is_some_and(|lines| {
         lines
             .iter()
             .zip(old)
@@ -203,6 +205,14 @@ pub(crate) fn changes(text: &Text<'_>, patch: &str, part: usize) -> Result<Patch
                 return Err(invalid(format!(
                     "hunk {number} speaks of the end of the file and does not reach it"
                 )));
+            }
+            if hunk.old_is_cut && text.ends_with_newline() {
+                return Err(EditError::new(
+                    Code::NoMatch,
+                    format!(
+                        "hunk {number} says that the file has no newline at its end, and the file ends with a newline"
+                    ),
+                ));
             }
             done.ends_with_newline = Some(!hunk.new_is_cut);
         }

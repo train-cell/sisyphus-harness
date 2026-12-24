@@ -347,7 +347,8 @@ export async function copyItems(
 ): Promise<Copied[]> {
   const done: Copied[] = [];
   for (const id of new Set(ids)) {
-    const item = preview.items.find((one) => one.id === id);
+    // A disk may keep a name in the other form than the keyboard writes it.
+    const item = preview.items.find((one) => one.id.normalize() === id.normalize());
     if (item === undefined) {
       done.push({
         id,
@@ -355,9 +356,9 @@ export async function copyItems(
         why: "nothing has this ID now. Look at the preview again",
       });
     } else if (item.state === "same") {
-      done.push({ id, result: "already there" });
+      done.push({ id: item.id, result: "already there" });
     } else if (item.state === "different" && !replaces) {
-      done.push({ id, result: "refused", why: `${item.to} has another content already` });
+      done.push({ id: item.id, result: "refused", why: `${item.to} has another content already` });
     } else {
       signal.throwIfAborted();
       done.push(await copied(item, appHome, replaces, signal));

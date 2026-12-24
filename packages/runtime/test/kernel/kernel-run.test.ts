@@ -163,11 +163,12 @@ describe("the session", () => {
       content: contract.goal,
     });
     const hits = await at.system.call("ledger.session_search", {
+      project_id: contract.project.project_id,
       session_id: contract.session_id,
       query: "κοιταζω",
       limit: 5,
     });
-    expect(hits).toHaveLength(1);
+    expect(hits.items).toHaveLength(1);
   });
 });
 
@@ -207,7 +208,7 @@ describe("the writes of a turn", () => {
   });
 
   it("keep a message of any length, and none of it when the event is refused", async () => {
-    const { grant } = await submit(at.system, "long");
+    const { contract, grant } = await submit(at.system, "long");
     const store = await connect(grant);
     const said = (content: string) => ({
       type: "status" as const,
@@ -235,8 +236,13 @@ describe("the writes of a turn", () => {
     expect(seq).toEqual(seq.map((_, index) => (seq[0] ?? 0) + index));
     const wrong = { ...said("nobody gets this"), nextState: "succeeded" as const };
     await expect(store.append(wrong)).rejects.toMatchObject({ code: "ERR_CONTRACT_RULE" });
-    const hits = { session_id: grant.run.session_id, query: "nobody", limit: 5 };
-    expect(await at.system.call("ledger.session_search", hits)).toEqual([]);
+    const hits = await at.system.call("ledger.session_search", {
+      project_id: contract.project.project_id,
+      session_id: contract.session_id,
+      query: "nobody",
+      limit: 5,
+    });
+    expect(hits.items).toEqual([]);
   });
 });
 
@@ -293,6 +299,22 @@ describe("somebody else", () => {
     const stored = await at.system.call("run.receipt", { run_id: "cancelled" });
     expect(receipt).toEqual(stored.receipt);
     expect(server.player.requests).toHaveLength(1);
+  });
+
+  it("answers too late that the run has ended: the worker still gets the receipt", async () => {
+    // The kernel writes the receipt first, and then waits for the end of old commands before it answers.
+    const { contract, grant } = await submit(at.system, "late");
+    const way = await proxyTo(at.home);
+    const store = await KernelRunStore.connect({ appHome: way.home, grant, deadlineMs: 3_000 });
+    stores.push(store);
+    way.keepAnswersTo("run.finish");
+    const { adapter } = await replay("openai", turns());
+    const deps = depsOf(new World(), { provider: adapter, store });
+    const { receipt } = await runTask(contract, deps as RunDeps);
+    expect(receipt.terminal_state).toBe("succeeded");
+    const stored = await at.system.call("run.receipt", { run_id: "late" });
+    expect(receipt).toEqual(stored.receipt);
+    await way.cut();
   });
 
   it("cuts the connection for a moment: the worker finds its way back and goes on", async () => {

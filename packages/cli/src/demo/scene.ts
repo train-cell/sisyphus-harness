@@ -5,7 +5,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { ensureKernel, KernelClient } from "@harness/protocol";
@@ -26,6 +26,8 @@ const ANSWER = 1_024;
 /** A kernel that this program could not stop ends by itself after this time. */
 const IDLE_SECONDS = 60;
 const STOP_MS = 10_000;
+/** 128 and the number of the signal, as a shell shows it. */
+const HANGUP = 129;
 
 export interface Scene {
   /** The surroundings of a program in this world. */
@@ -47,8 +49,19 @@ export async function openScene(
 ): Promise<Scene> {
   const world = await createSyntheticWorld();
   const ends: (() => Promise<void> | void)[] = [() => world.cleanup()];
+  const atOnce = endsAtOnce(world.root);
   const close = async () => {
-    for (const end of ends.splice(0).reverse()) await end();
+    const errors: unknown[] = [];
+    // One that fails keeps none of the others from ending.
+    for (const end of ends.splice(0).reverse()) {
+      try {
+        await end();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    atOnce.over();
+    if (errors.length > 0) throw errors[0];
   };
   try {
     const server = await startReplayServer(cassette);
@@ -63,7 +76,7 @@ export async function openScene(
       // Whoever reads the report sees the words of the program and not its colors.
       NO_COLOR: "1",
     };
-    const kernel = await startKernel(appHome, binary, env, world.root);
+    const kernel = await startKernel(appHome, binary, env, world.root, atOnce.owns);
     ends.push(kernel.stop);
     const guard = installEgressGuard({
       allowLoopbackPorts: [server.port],
@@ -89,6 +102,28 @@ export async function openScene(
   }
 }
 
+/**
+ * A second Ctrl-C and a closed window end this program at once, and nothing that waits is done any more. What is left then is done without
+ * waiting: the kernel is told to end, and the folder goes.
+ */
+function endsAtOnce(root: string): { owns(child: ChildProcess): void; over(): void } {
+  const children: ChildProcess[] = [];
+  const atExit = () => {
+    for (const child of children) child.kill("SIGTERM");
+    rmSync(root, { recursive: true, force: true });
+  };
+  const atHangup = () => process.exit(HANGUP);
+  process.once("exit", atExit);
+  process.once("SIGHUP", atHangup);
+  return {
+    owns: (child) => void children.push(child),
+    over: () => {
+      process.off("exit", atExit);
+      process.off("SIGHUP", atHangup);
+    },
+  };
+}
+
 const modelsFile = ({ url }: ReplayServer, { model }: Cassette, window: number): string =>
   JSON.stringify({
     default: `replay/${model.id}`,
@@ -108,6 +143,7 @@ async function startKernel(
   binary: string,
   env: Record<string, string>,
   root: string,
+  owns: (child: ChildProcess) => void,
 ): Promise<{ system: KernelClient; stop: () => Promise<void> }> {
   const passphrase = join(root, "passphrase");
   writeFileSync(passphrase, randomBytes(32).toString("hex"), { mode: 0o600 });
@@ -119,6 +155,7 @@ async function startKernel(
     idleExitSeconds: IDLE_SECONDS,
     spawn: (program, args) => {
       child = spawn(program, [...args, ...store], { stdio: "ignore", detached: true, env });
+      owns(child);
       child.on("error", () => undefined); // intentionally ignored: a kernel that did not start gives no answer, and that is the error
       return child;
     },

@@ -1,6 +1,7 @@
 /** What a run may do, before it does anything (plan H1: all surfaces show the contract first). */
 import type { ContractTypes } from "@harness/protocol";
 import { visible } from "@harness/tools/text";
+import { shortId } from "../runs.ts";
 import { count, duration, type Look, wrapped } from "./look.ts";
 
 type Contract = ContractTypes["TaskContract"];
@@ -18,16 +19,9 @@ export function contractText(contract: Contract, look: Look): string {
   const lines: (readonly [string, string])[] = [
     ["project", `${project.display_name} (${project.root})`],
     ["mode", MODES[contract.mode]],
-    [
-      "may change",
-      contract.editable_scope.map((one) => (one === "." ? "the whole project" : one)).join(", ") ||
-        "nothing",
-    ],
+    ["may change", scopeText(contract)],
     ["tools", contract.tool_classes.join(", ") || "none"],
-    [
-      "models",
-      privacy.local_only ? "only on this computer" : privacy.allowed_providers.join(", ") || "none",
-    ],
+    ["models", placeText(privacy)],
     ["limits", limitsText(caps)],
     ["done when", contract.acceptance_checks.map((check) => check.description).join("; ")],
   ];
@@ -45,6 +39,26 @@ export function contractText(contract: Contract, look: Look): string {
     ].join("\n");
   });
   return [look.strong(shown.join("\n")), ...body].join("\n");
+}
+
+const scopeText = ({ editable_scope }: Contract): string =>
+  editable_scope.map((one) => (one === "." ? "the whole project" : one)).join(", ") || "nothing";
+
+const placeText = ({ local_only, allowed_providers }: Contract["privacy"]): string =>
+  local_only ? "only on this computer" : allowed_providers.join(", ") || "none";
+
+/** Which run it is, where it works and what it may do, for whoever sits there while it begins (plan H12: the first screen). */
+export function beginText(contract: Contract, branch: string | null, look: Look): string {
+  const { run_id, project, mode, caps, privacy } = contract;
+  const parts = [
+    `run ${shortId({ run_id })}`,
+    `${project.display_name}${branch === null ? "" : ` on ${branch}`}`,
+    MODES[mode],
+    `may change ${scopeText(contract)}`,
+    placeText(privacy),
+    limitsText(caps),
+  ];
+  return look.quiet(wrapped(visible(`· ${parts.join(" · ")}`), look.width));
 }
 
 export function limitsText(caps: Contract["caps"]): string {

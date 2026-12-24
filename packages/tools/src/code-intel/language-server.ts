@@ -29,6 +29,12 @@ export interface Place {
   readonly span: Span;
 }
 
+export interface Uses {
+  readonly places: readonly Place[];
+  /** Places outside of the project, or without a place. */
+  readonly others: number;
+}
+
 export interface TextEdit {
   readonly span: Span;
   readonly text: string;
@@ -84,11 +90,12 @@ export class LanguageServer {
     void this.#rpc.end.then(() => this.#heard.resolve());
   }
 
-  /** `root` is the real folder of the project. */
+  /** `root` is the real folder of the project. A server whose start is stopped is ended. */
   static async start(
     line: Line,
     root: string,
     clock: Clock = systemClock,
+    signal: AbortSignal = new AbortController().signal,
   ): Promise<LanguageServer> {
     const server = new LanguageServer(line, root, clock);
     const folder = server.#uri(".");
@@ -99,7 +106,6 @@ export class LanguageServer {
       capabilities: CLIENT,
     };
     try {
-      const signal = new AbortController().signal;
       const hello = await server.#rpc.request("initialize", about, { ms: START_MS, signal });
       server.#can = member(hello, "capabilities") ?? null;
       const encoding = member(server.#can, "positionEncoding") ?? "utf-16";
@@ -178,16 +184,18 @@ export class LanguageServer {
     return lists.flat();
   }
 
-  async references(at: { path: string; position: Position }, limits: Limits): Promise<Place[]> {
+  /** Every use in the project, and how many places the server named that are not in it. */
+  async references(at: { path: string; position: Position }, limits: Limits): Promise<Uses> {
     this.#mustDo("referencesProvider", "find references");
     const params = { ...this.#at(at), context: { includeDeclaration: true } };
     const found = await this.#rpc.request("textDocument/references", params, limits);
-    if (!Array.isArray(found)) return [];
-    return found.flatMap((item) => {
+    const all = Array.isArray(found) ? found : [];
+    const places = all.flatMap((item) => {
       const path = this.#path(member(item, "uri"));
       const span = spanOf(member(item, "range"));
       return path === null || span === null ? [] : [{ path, span }];
     });
+    return { places, others: all.length - places.length };
   }
 
   /** What a new name changes, by file. Null when there is nothing with a name at this place. */
@@ -288,7 +296,11 @@ export class LanguageServer {
     } finally {
       stop.abort();
     }
-    return paths.map((path) => problemsIn(path, this.#published.get(path)?.items));
+    // It has nothing to say about a file that it was never shown.
+    return paths.map((path) => {
+      const said = this.#published.get(path);
+      return said === undefined ? [] : problemsIn(path, said.items);
+    });
   }
 
   #isCurrent(path: string): boolean {
@@ -304,12 +316,12 @@ export class LanguageServer {
     if (method !== "textDocument/publishDiagnostics") return;
     const path = this.#path(member(params, "uri"));
     const items = member(params, "diagnostics");
-    if (path === null || items === undefined) return;
+    if (path === null) return;
     const version = member(params, "version");
     this.#order += 1;
     this.#published.set(path, {
       version: typeof version === "number" ? version : null,
-      items,
+      items: items ?? null,
       at: this.#clock.now(),
       order: this.#order,
     });
@@ -395,20 +407,26 @@ function spanOf(value: JsonValue | undefined): Span | null {
   return start === null || end === null ? null : { start, end };
 }
 
-/** Errors and warnings. Hints and notes would only cost the model its attention. */
+/**
+ * Errors and warnings. Hints and notes would only cost the model its attention. A server that gives no list has not said that there is
+ * nothing, and a problem in a strange form is still a problem.
+ */
 function problemsIn(path: string, items: JsonValue | undefined): Problem[] {
-  if (!Array.isArray(items)) return [];
+  if (!Array.isArray(items)) {
+    throw new ToolError("ERR_CODE_SERVER", `it gave no list of problems for ${path}`, "none");
+  }
   return items.flatMap((item) => {
-    const [start, message] = [positionOf(member(item, "range", "start")), member(item, "message")];
+    const start = positionOf(member(item, "range", "start")) ?? { line: 0, character: 0 };
     const severity = member(item, "severity") ?? 1;
-    if (start === null || typeof message !== "string" || (severity !== 1 && severity !== 2))
-      return [];
+    if (severity === 3 || severity === 4) return [];
+    const words = member(item, "message", "value") ?? member(item, "message");
+    const message = typeof words === "string" ? words : "a problem without words";
     const [source, code] = [member(item, "source"), member(item, "code")];
     return {
       path,
       line: start.line + 1,
       column: start.character + 1,
-      severity: severity === 1 ? ("error" as const) : ("warning" as const),
+      severity: severity === 2 ? ("warning" as const) : ("error" as const),
       source: typeof source === "string" ? source : "",
       code: typeof code === "string" || typeof code === "number" ? String(code) : "",
       message,

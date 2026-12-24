@@ -1,0 +1,92 @@
+# Requests that nobody looked at while the phrases of the default skills were written. `skill` is the one that fits, or "" when none
+# does. They measure the selection; they are not used to improve it.
+[[request]]
+text = "one of the unit tests is broken after I touched the date code"
+skill = "fix-failing-test"
+[[request]]
+text = "pipeline failing: test_checkout fails on linux only"
+skill = "fix-failing-test"
+[[request]]
+text = "Έσπασαν τρία τεστ μετά την τελευταία αλλαγή, διόρθωσέ τα"
+skill = "fix-failing-test"
+[[request]]
+text = "ένα τεστ αποτυγχάνει πότε πότε στο CI"
+skill = "fix-failing-test"
+[[request]]
+text = "Could you review what I changed in the payment module?"
+skill = "review-diff"
+[[request]]
+text = "please check my changes before I open the pull request"
+skill = "review-diff"
+[[request]]
+text = "Κάνε έναν έλεγχο στις αλλαγές μου"
+skill = "review-diff"
+[[request]]
+text = "Suggest a commit message"
+skill = "commit-message"
+[[request]]
+text = "τι μήνυμα να βάλω στο commit;"
+skill = "commit-message"
+[[request]]
+text = "The search page is really slow with many notes"
+skill = "slow-command"
+[[request]]
+text = "τα τεστ αργούν, παίρνουν δέκα λεπτά"
+skill = "slow-command"
+[[request]]
+text = "Η αναζήτηση αργεί όταν έχω πολλές σημειώσεις"
+skill = "slow-command"
+[[request]]
+text = "Translate these menu entries into Greek"
+skill = "greek-text"
+[[request]]
+text = "Έλεγξε την ορθογραφία στο κείμενο της αρχικής σελίδας"
+skill = "greek-text"
+[[request]]
+text = "saving a note crashes the program now and then, no idea why"
+skill = "find-cause"
+[[request]]
+text = "Το κουμπί αποθήκευσης δεν λειτουργεί πια"
+skill = "find-cause"
+[[request]]
+text = "this function is 200 lines long, split it into smaller ones"
+skill = "refactor-safely"
+[[request]]
+text = "Καθάρισε λίγο τον κώδικα στο server.ts"
+skill = "refactor-safely"
+[[request]]
+text = "upgrade react to version 19"
+skill = "update-dependency"
+[[request]]
+text = "Αναβάθμισε το zod στην έκδοση 4"
+skill = "update-dependency"
+[[request]]
+text = "add a page that shows the weather"
+skill = ""
+[[request]]
+text = "What is the difference between a process and a thread?"
+skill = ""
+[[request]]
+text = "Create tests for the new date parser"
+skill = ""
+[[request]]
+text = "Πρόσθεσε ένα κουμπί για εξαγωγή σε PDF"
+skill = ""
+[[request]]
+text = "Ποιος έγραψε αυτό το αρχείο;"
+skill = ""
+[[request]]
+text = "continue"
+skill = ""
+[[request]]
+text = "συνέχισε με το επόμενο"
+skill = ""
+[[request]]
+text = "Summarize the open pull requests"
+skill = ""
+[[request]]
+text = "Write a poem about slow trains"
+skill = ""
+[[request]]
+text = "Κλείσε το παράθυρο όταν τελειώσει η λήψη"
+skill = ""

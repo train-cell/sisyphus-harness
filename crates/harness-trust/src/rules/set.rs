@@ -16,6 +16,10 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
+mod sandbox;
+
+pub use sandbox::Pattern;
+
 const BUILT_IN: &str = include_str!("../../../../defaults/permissions/default.toml");
 const MAX_FILE: u64 = 1 << 20;
 
@@ -102,6 +106,9 @@ struct PathForm {
     /// Both when it is left out.
     #[serde(default)]
     access: Vec<AccessForm>,
+    /// It does not hold for writing where package managers unpack.
+    #[serde(default)]
+    packages: bool,
     #[serde(default)]
     ring_2b: bool,
     reason: String,
@@ -123,6 +130,19 @@ struct PathRule {
     globs: Vec<String>,
     unless: Vec<String>,
     access: Vec<Access>,
+    packages: bool,
+    compared: Compared,
+}
+
+/// The patterns in the forms that are compared, made once: a command can name thousands of paths.
+#[derive(Debug, Clone, Default)]
+struct Compared {
+    exact: Vec<String>,
+    folded: Vec<String>,
+    unless_exact: Vec<String>,
+    unless_folded: Vec<String>,
+    /// The exceptions for writing.
+    unless_written: Vec<String>,
 }
 
 /// The rules of one file.
@@ -267,22 +287,6 @@ impl RuleSet {
                 .map(|rule| rule.hit.clone()),
         )
     }
-
-    /// The patterns of the files that nobody may read, with their exceptions. The sandbox closes them for commands,
-    /// which can read a file without naming it.
-    #[must_use]
-    pub fn unreadable(&self) -> Vec<(String, Vec<String>)> {
-        let closed = self.paths.iter().filter(|rule| {
-            rule.hit.verdict == Verdict::Deny && rule.access.contains(&Access::Read)
-        });
-        closed
-            .flat_map(|rule| {
-                rule.globs
-                    .iter()
-                    .map(|glob| (glob.clone(), rule.unless.clone()))
-            })
-            .collect()
-    }
 }
 
 /// The strictest of all rules that fit, in one file or in several. The first of equally strict ones gives its name and its reason.
@@ -425,6 +429,11 @@ fn path_rule(form: PathForm) -> Result<PathRule> {
         )));
     }
     check_ring_2b(&id, form.decision, form.ring_2b)?;
+    if form.packages && form.decision == Verdict::Allow {
+        return Err(invalid(format!(
+            "rule {id}: packages narrows a question or a refusal"
+        )));
+    }
     let access = match form.access.as_slice() {
         [] => vec![Access::Read, Access::Write],
         some => some
@@ -435,7 +444,7 @@ fn path_rule(form: PathForm) -> Result<PathRule> {
             })
             .collect(),
     };
-    let rule = PathRule {
+    let mut rule = PathRule {
         hit: Hit {
             verdict: form.decision,
             rule_id: id.clone(),
@@ -446,7 +455,10 @@ fn path_rule(form: PathForm) -> Result<PathRule> {
         globs: form.globs,
         unless: form.unless,
         access,
+        packages: form.packages,
+        compared: Compared::default(),
     };
+    rule.compared = Compared::of(&rule);
     let fits = |path: &String| rule.access.iter().all(|access| rule.fits(path, *access));
     if let Some(example) = form.fits.iter().find(|path| !fits(path)) {
         return Err(wrong_example(&id, example, "match"));
@@ -466,29 +478,42 @@ impl CommandRule {
     }
 }
 
+impl Compared {
+    fn of(rule: &PathRule) -> Self {
+        let exact = |list: &[String]| list.iter().map(|glob| glob.nfc().collect()).collect();
+        let folded = |list: &[String]| list.iter().map(|glob| fold(glob)).collect();
+        Self {
+            exact: exact(&rule.globs),
+            folded: folded(&rule.globs),
+            unless_exact: exact(&rule.unless),
+            unless_folded: folded(&rule.unless),
+            unless_written: exact(&rule.may_be_written()),
+        }
+    }
+}
+
 impl PathRule {
     fn fits(&self, relative: &str, access: Access) -> bool {
         // A refusal ignores case and accents that are written apart, as a disk may do. An allowance is exact, and so are
         // the exceptions of a refusal.
-        let exact = |globs: &[String]| {
-            let path: String = relative.nfc().collect();
-            globs
-                .iter()
-                .any(|glob| glob_matches(&glob.nfc().collect::<String>(), &path, Star::OneName))
-        };
-        let folded = |globs: &[String]| {
-            let path = fold(relative);
-            globs
-                .iter()
-                .any(|glob| glob_matches(&fold(glob), &path, Star::OneName))
-        };
         if !self.access.contains(&access) {
             return false;
         }
+        let any = |globs: &[String], path: &str| {
+            globs
+                .iter()
+                .any(|glob| glob_matches(glob, path, Star::OneName))
+        };
+        let (forms, folded) = (&self.compared, fold(relative));
+        let exact = || relative.nfc().collect::<String>();
         if self.hit.verdict == Verdict::Allow {
-            exact(&self.globs) && !folded(&self.unless)
-        } else {
-            folded(&self.globs) && !exact(&self.unless)
+            return any(&forms.exact, &exact()) && !any(&forms.unless_folded, &folded);
         }
+        let unless = if access == Access::Write {
+            &forms.unless_written
+        } else {
+            &forms.unless_exact
+        };
+        any(&forms.folded, &folded) && !any(unless, &exact())
     }
 }

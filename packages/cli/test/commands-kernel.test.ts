@@ -1,6 +1,7 @@
 /** Looking, deciding and stopping over the real kernel (plan H12). */
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BRAND } from "@harness/protocol";
 import { KernelRunStore, runTask } from "@harness/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -106,6 +107,27 @@ describe("watch", () => {
   });
 });
 
+describe("Ctrl-C", () => {
+  it("still gives a program its one JSON value, and in words that belong to it", async () => {
+    await submit(at.system, "run-left");
+    const interrupted = AbortSignal.timeout(300);
+    const left = await run(["watch", "run-left", "--json"], { interrupted });
+    expect([left.exit, left.json()]).toEqual([
+      130,
+      {
+        error: {
+          code: "ERR_INTERRUPTED",
+          message: expect.stringContaining(`${BRAND.command} watch run-left`),
+          exit_code: 130,
+        },
+      },
+    ]);
+    // A demo that is stopped at its first step says nothing of the program that was hit.
+    const demo = await run(["demo", "--json"], { interrupted: AbortSignal.abort() });
+    expect(demo.json()).toMatchObject({ error: { code: "ERR_INTERRUPTED", exit_code: 130 } });
+  });
+});
+
 describe("a question", () => {
   it("is shown exactly, and allowed only by a word of a person", async () => {
     const { approval, short_code } = await asks("run-asks", "cp a.txt 'b γ.txt' && rm a.txt");
@@ -117,16 +139,17 @@ describe("a question", () => {
     const alone = await run(["approve", short_code]);
     expect([alone.exit, alone.out]).toEqual([3, ""]);
     expect(alone.err).toContain("rm a.txt");
-    for (const input of ["\n", "n\n", "yes please\n", ""]) {
-      const no = await run(["approve", short_code], { isTerminal: true, input });
+    const answered = (line: string): Around => ({
+      isTerminal: true,
+      replies: [["Allow this once?", line]],
+    });
+    for (const around of [...["", "n", "yes please"].map(answered), { isTerminal: true }]) {
+      const no = await run(["approve", short_code], around);
       expect([no.exit, no.err]).toEqual([3, expect.stringContaining("still waits")]);
     }
     const stale = await run(["approve", short_code, "--yes", "--revision", "7"]);
     expect([stale.exit, stale.err]).toEqual([2, expect.stringContaining("revision 0 now")]);
-    const yes = await run(["approve", short_code.toLowerCase(), "--json"], {
-      isTerminal: true,
-      input: "ναι\n",
-    });
+    const yes = await run(["approve", short_code.toLowerCase(), "--json"], answered("ναι"));
     expect(yes.json()).toMatchObject({ approval_id: approval.approval_id, status: "approved" });
     // It can be answered once.
     const again = await run(["deny", approval.approval_id]);

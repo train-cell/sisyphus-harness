@@ -166,6 +166,20 @@ describe("a copy", () => {
     expect([done?.result, files(to)]).toEqual(["refused", []]);
   });
 
+  it("finds a Greek name in either form of the accents", async () => {
+    const from = folderWith({ [".codex/prompts/αναίρεση.md".normalize("NFD")]: "Άλλο.\n" });
+    const to = folderWith({});
+    const id = idOf(await previewHome(from, to), "command:codex");
+    for (const [form, result] of [
+      ["NFC", "copied"],
+      ["NFD", "already there"],
+    ] as const) {
+      const done = await copyItems(await previewHome(from, to), [id.normalize(form)], to);
+      expect(done).toMatchObject([{ id, result }]);
+    }
+    expect(files(to)).toHaveLength(1);
+  });
+
   it("does not go through a link in the app home, and a broken file of ours keeps nothing else out", async () => {
     const [from, to, other] = [home(), folderWith({ "config/mcp.json": "{" }), folderWith({})];
     symlinkSync(other, join(to, "commands"));

@@ -13,12 +13,14 @@ export function readHidden(io: Io, question: string): Promise<string | null> {
     terminal: true,
     historySize: 0,
   });
-  io.stderr.write(question);
   return new Promise((resolve) => {
     let typed: string | null = null;
     const leave = () => reader.close();
     io.interrupted.addEventListener("abort", leave, { once: true });
-    reader.once("SIGINT", leave);
+    reader.once("SIGINT", () => {
+      leave();
+      io.interrupt?.();
+    });
     reader.once("line", (line) => {
       typed = line;
       reader.close();
@@ -28,5 +30,6 @@ export function readHidden(io: Io, question: string): Promise<string | null> {
       io.stderr.write("\n");
       resolve(typed);
     });
+    io.stderr.write(question);
   });
 }

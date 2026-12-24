@@ -449,3 +449,20 @@ fn a_model_that_this_computer_cannot_hold_is_refused() {
     assert!(message.contains("/limits/local_model_bytes"), "{message}");
     ok(&mut system, "ability.record_hardware", with(10_000_000_000));
 }
+
+/// While the system does not say how much memory there is, no size of a model can be believed. A measurement without one is kept.
+#[test]
+fn a_model_is_refused_while_nobody_knows_the_memory() {
+    let home = Home::new();
+    home.machine("proc/loadavg", "0.00 0.05 0.01 1/500 12345\n");
+    std::fs::create_dir_all(home.machine_folder().join("sys/class/power_supply")).unwrap();
+    let _kernel = start_on_machine(&home, &[]);
+    let mut system = home.system();
+    let mut profile = measured([1, 1, 1, 1]);
+    profile["limits"]["local_model_bytes"] = json!(1_000_000_000_u64);
+    let answer = system.call("ability.record_hardware", profile.clone());
+    let message = answer["error"]["message"].as_str().unwrap();
+    assert!(message.contains("/limits/local_model_bytes"), "{message}");
+    profile["limits"]["local_model_bytes"] = Value::Null;
+    ok(&mut system, "ability.record_hardware", profile);
+}

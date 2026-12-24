@@ -1,0 +1,16 @@
+# Requests that call for this skill, and requests that do not. A test asks the selection about each of them.
+yes = [
+  "Review my changes before I push",
+  "can you do a code review of this branch?",
+  "please review this PR",
+  "look over my changes in the parser",
+  "Έλεγξε τις αλλαγές μου πριν το merge",
+  "κάνε ένα review στο branch",
+  "δες το PR και πες μου αν είναι εντάξει",
+]
+no = [
+  "Answer the review comments",
+  "Write the commit message for these changes",
+  "Fix the failing test",
+  "Τι κάνει αυτή η συνάρτηση;",
+]

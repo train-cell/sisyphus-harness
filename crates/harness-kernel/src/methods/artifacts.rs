@@ -7,6 +7,7 @@ use super::store::sha256_param;
 use super::{Context, act, decode};
 use crate::errors::KernelError;
 use harness_guards::killswitch::Part;
+use harness_ledger::evolution::organs;
 use harness_protocol::contracts_generated::artifact_generated::{ArtifactManifest, OriginKind};
 use harness_protocol::validate;
 use harness_store::names::{is_id, safe_relative_path};
@@ -227,12 +228,13 @@ pub fn check_drift(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
     }))
 }
 
-/// `store.archive_organ`: keeps a byte-for-byte copy of an organ's live folder (system only).
+/// `store.archive_organ`: puts an organ away with every byte it has. What the owner pinned stays.
 pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: IdRef = decode(params)?;
     let id = artifact_id_of(&request.artifact_id)?;
     // The archive gives the digest of the live folder's inventory, which is known before the act.
     let plan = || -> Result<Value, KernelError> {
+        organs::check_free(&context.app.ledger, id)?;
         let digest = context.app.store.artifacts.planned_archive_digest(id)?;
         Ok(json!({
             "kind": "archive",
@@ -242,6 +244,7 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         }))
     };
     act(context, "store.archive_organ", params, plan, || {
+        organs::check_free(&context.app.ledger, id)?;
         let digest = context.app.store.artifacts.archive(id)?;
         Ok(json!({"artifact_id": id, "archived_sha256": digest}))
     })

@@ -48,7 +48,7 @@ function placeOf({ on, file, line, endLine, side, text }: LineComment): string {
 
 /** Every line gets a mark, so nothing in the quote can look like the words of the user. */
 function quoted(quote: string): string {
-  const lines = quote.split(/\r?\n/);
+  const lines = quote.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/);
   const shown = lines.slice(0, MAX_QUOTE_LINES).map((line) => `> ${line}`);
   const more = lines.length - shown.length;
   return [...shown, ...(more > 0 ? [`(and ${more} more lines)`] : [])].join("\n");

@@ -54,6 +54,8 @@ export const hooksWithdraw: Command = {
   },
 };
 
+const UNCHANGED = "nothing was changed";
+
 async function approveOne(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const hook = await one(kernel.appHome, given.places[0] ?? "");
@@ -72,10 +74,8 @@ async function approveOne(invocation: Invocation): Promise<ExitCode> {
   if (given.options.yes !== true) {
     if (!hasPerson(io))
       throw new PersonNeeded("nobody can be asked here. Look at the text above and add --yes");
-    if (!(await askYes(io, "Let exactly this run at every such step?"))) {
-      output.note("nothing was changed");
-      return EXIT.personNeeded;
-    }
+    if (!(await askYes(io, "Let exactly this run at every such step?", UNCHANGED)))
+      throw new PersonNeeded(UNCHANGED);
   }
   await approveHook(kernel.appHome, source, new Date().toISOString());
   if (!isOn) await switchOn(owner);

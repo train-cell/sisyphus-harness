@@ -24,6 +24,9 @@ import { profileText } from "../src/bench/hardware/words.ts";
 import { Workshop } from "../src/bench/hardware/workshop.ts";
 import { cells } from "../src/show/look.ts";
 
+/** The words of all processes of a busy computer are more than the usual megabyte, and a part of them would hide one. */
+const ALL_PROCESSES = 64 * 1024 * 1024;
+
 const EXAMPLE = join(
   import.meta.dirname,
   "../../../schemas/examples/ability/good/profile-small-linux-greek.json",
@@ -190,7 +193,10 @@ describe("the private folder", () => {
 describe("the kernel of the measurement", () => {
   /** The program itself, and not the object: whoever asks it learns only from its answers that it is gone. */
   function killKernelIn(folder: string): void {
-    const all = execFileSync("ps", ["-Axo", "pid=,command="], { encoding: "utf8" }).split("\n");
+    const all = execFileSync("ps", ["-Axo", "pid=,command="], {
+      encoding: "utf8",
+      maxBuffer: ALL_PROCESSES,
+    }).split("\n");
     const found = all.filter((line) => line.includes(`--app-home ${folder}/`));
     expect(found).toHaveLength(1);
     process.kill(Number.parseInt(found[0] ?? "", 10), "SIGKILL");

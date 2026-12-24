@@ -108,12 +108,18 @@ describe("a command", () => {
   it("ends when the run is stopped, and when its own time is over", {
     timeout: 40_000,
   }, async () => {
-    const { call, system, contract } = await kernelWorld({});
+    const { call, system, contract } = await kernelWorld({
+      "package.json": JSON.stringify({ scripts: { test: "sleep 30" } }),
+    });
     const stop = new AbortController();
     const began = Date.now();
-    const work = call("bash", { command: "sleep 30" }, stop.signal);
-    // The kernel writes this down right before the command begins.
-    for (;;) {
+    let isOver = false;
+    const work = call("bash", { command: "npm test" }, stop.signal).finally(() => {
+      isOver = true;
+    });
+    // The kernel writes this down right before a command begins that can change something, as tests can. One that is over already says
+    // below why.
+    while (!isOver) {
       const { effects } = await system.call("run.review", { run_id: contract.run_id });
       if (effects.some(({ state }) => state === "dispatched")) break;
       await new Promise((done) => setTimeout(done, 20));

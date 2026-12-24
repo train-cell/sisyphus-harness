@@ -283,9 +283,11 @@ pub fn roundtrip_named(
         "TextClass" => roundtrip::<tokenizer_generated::TextClass>(value),
         "Corrections" => roundtrip::<tokenizer_generated::Corrections>(value),
         "SearchAlias" => roundtrip::<tokenizer_generated::SearchAlias>(value),
+        "EndingFamily" => roundtrip::<tokenizer_generated::EndingFamily>(value),
         "SearchRules" => roundtrip::<tokenizer_generated::SearchRules>(value),
         "TokenizerProfile" => roundtrip::<tokenizer_generated::TokenizerProfile>(value),
         "TokenCount" => roundtrip::<tokenizer_generated::TokenCount>(value),
+        "EndingFamilyScript" => roundtrip::<tokenizer_generated::EndingFamilyScript>(value),
         "SearchRulesNormalization" => {
             roundtrip::<tokenizer_generated::SearchRulesNormalization>(value)
         }

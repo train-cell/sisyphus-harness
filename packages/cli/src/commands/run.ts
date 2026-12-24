@@ -3,19 +3,19 @@ import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { Interrupted, UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
 import { hasPerson, readAll } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { shortId } from "../runs.ts";
-import { count } from "../show/look.ts";
+import { beginText } from "../show/contract.ts";
 import { attend } from "../work/attend.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, MODE_HELP, type Mode, modeOf } from "../work/contract.ts";
-import { copyFor } from "../work/copy.ts";
+import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { spelledOut } from "../work/named.ts";
@@ -86,46 +86,52 @@ async function start(invocation: Invocation): Promise<ExitCode> {
 
   const run_id = newRunId();
   const mode = given.options.mode === undefined && before !== null ? modeIn(before) : modeOf(given);
+  if (mode === "plan" && wordsOf(given.options.scope).length > 0) {
+    throw new UsageError(
+      "a plan changes nothing, so it cannot keep the places of --scope. Name them for the run that does the work",
+    );
+  }
   // A conversation that began in a copy goes on there.
   const base = before === null ? found : await projectAt(before.contract.project.root, io.env);
   const kept: FoundProject = {
     ...base,
     ref: before === null ? base.ref : before.contract.project,
   };
+  if (io.interrupted.aborted) throw new Interrupted("nothing was begun");
   // Two conversations never share a copy, so a fork gets its own.
   const needsCopy =
     mode === "worktree" && (before === null || before.isFork || modeIn(before) !== "worktree");
   const home = before?.home ?? found.ref.root;
   const copy = needsCopy ? await copyFor(kept, shortId({ run_id }), io.env, home) : null;
   const project = copy?.project ?? kept;
-  if (copy !== null && kept.changed.length > 0) {
-    output.note(
-      look.warn(
-        `${count(kept.changed.length, "changed file is", "changed files are")} in no commit, so the copy does not have ${kept.changed.length === 1 ? "it" : "them"}`,
-      ),
-    );
-  }
+  const left = copy === null ? null : leftOut(kept);
+  if (left !== null) output.note(look.warn(left));
   const named = wordsOf(given.options.check);
   const scope = wordsOf(given.options.scope);
   const hasBudget = Object.keys(BUDGET_OPTIONS).some((name) => given.options[name] !== undefined);
   const hasServers = given.options["no-servers"] !== true;
-  const grant = await begin(system, {
-    runId: run_id,
-    project,
-    goal,
-    mode,
-    model,
-    hasServers,
-    caps: before !== null && !hasBudget ? before.contract.caps : capsOf(given),
-    checks:
-      before !== null && named.length === 0 && mode === modeIn(before)
-        ? before.contract.acceptance_checks
-        : checksFor(mode, named, await testCommandOf(project.ref.root)),
-    scope: before !== null && scope.length === 0 ? before.contract.editable_scope : scope,
-    ...(before === null ? {} : { tree: before.tree }),
-    ...(copy === null
-      ? {}
-      : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
+  const beginning = async () =>
+    begin(system, {
+      runId: run_id,
+      project,
+      goal,
+      mode,
+      model,
+      hasServers,
+      caps: before !== null && !hasBudget ? before.contract.caps : capsOf(given),
+      checks:
+        before !== null && named.length === 0 && mode === modeIn(before)
+          ? before.contract.acceptance_checks
+          : checksFor(mode, named, await testCommandOf(project.ref.root)),
+      scope: before !== null && scope.length === 0 ? before.scope : scope,
+      ...(before === null ? {} : { tree: before.tree }),
+      ...(copy === null
+        ? {}
+        : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
+    });
+  const grant = await beginning().catch(async (error: unknown) => {
+    if (copy !== null) await dropCopy(kept.ref.root, copy);
+    throw error;
   });
   const job: Job = {
     grant,
@@ -134,6 +140,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     hasServers,
     patienceMs,
   };
+  if (io.stderr.isTTY === true) output.note(beginText(grant.run.contract, project.branch, look));
   if (copy !== null)
     output.note(look.quiet(`· works in ${copy.folder} on the branch ${copy.branch}`));
   return goOn(invocation, job, isDetached);

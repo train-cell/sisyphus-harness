@@ -7,7 +7,7 @@ import type { ContractTypes } from "../../contracts.generated.ts";
 import type { JsonValue } from "../../reader.ts";
 import { anyJson, contract, int, list, nullable, object, oneOf, optional, str } from "../checks.ts";
 import { type EffectRecord, effectRecord } from "./run.ts";
-import { OWNER_SYSTEM, type Specs, WORKER } from "./shape.ts";
+import { AFTER_OLD_COMMANDS, OWNER_SYSTEM, type Specs, WORKER } from "./shape.ts";
 
 type Run = ContractTypes["Run"];
 type RunState = ContractTypes["RunState"];
@@ -156,6 +156,7 @@ export const workSpecs: Specs<WorkMethods> = {
   },
   "run.finish": {
     ...written,
+    ...AFTER_OLD_COMMANDS,
     principals: WORKER,
     types: { params: "FinishRequest", result: "RunReply" },
     params: object<WorkMethods["run.finish"]["params"]>({
@@ -166,6 +167,7 @@ export const workSpecs: Specs<WorkMethods> = {
   },
   "run.take_over": {
     ...written,
+    ...AFTER_OLD_COMMANDS,
     principals: OWNER_SYSTEM,
     types: { params: "RunRef", result: "RunWithToken" },
     params: object<{ run_id: string }>({ run_id: contract("Id") }),
@@ -176,6 +178,7 @@ export const workSpecs: Specs<WorkMethods> = {
   },
   "run.close": {
     ...written,
+    ...AFTER_OLD_COMMANDS,
     principals: OWNER_SYSTEM,
     types: { params: "RunRef", result: "RunReply" },
     params: object<{ run_id: string }>({ run_id: contract("Id") }),

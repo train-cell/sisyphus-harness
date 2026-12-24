@@ -6,15 +6,18 @@ mod common;
 
 use common::Home;
 use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult, Usage};
-use harness_ledger::cron::{self, MissedRunPolicy, NewJob, OriginKind};
+use harness_ledger::cron::{
+    self, Ending, HistoryQuery, MissedRunPolicy, Moment, NewJob, OriginKind,
+};
 use harness_ledger::entries::{self, NewEntry};
 use harness_ledger::evolution::ideas::{self, IdeaState};
 use harness_ledger::flags::{self, FlagSetting};
 use harness_ledger::profiles::{self, Staging};
 use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::{Ledger, LedgerError, lists};
+use harness_protocol::contracts_generated::cron_generated::CronStatus;
 use harness_protocol::contracts_generated::run_generated::{RunMode, Surface};
-use serde_json::json;
+use serde_json::{Map, json};
 
 const NOW: &str = "2026-12-23T18:00:00.000Z";
 
@@ -54,7 +57,11 @@ fn job(name: &str) -> NewJob {
 #[test]
 fn a_job_that_its_contract_refuses_is_not_kept_and_the_list_still_answers() {
     let (home, ledger) = common::fresh();
-    let good = cron::register(&ledger, &job("πρωινό")).unwrap();
+    let planned = NewJob {
+        next_run_utc: Some(NOW.into()),
+        ..job("πρωινό")
+    };
+    let good = cron::register(&ledger, &planned).unwrap();
     for (wrong, at) in [
         (job(""), "/name"),
         (
@@ -101,14 +108,45 @@ fn a_job_that_its_contract_refuses_is_not_kept_and_the_list_still_answers() {
         lists::cron_jobs(&ledger, 10, None).unwrap().items,
         std::slice::from_ref(&good)
     );
-    let negative = cron::record(&ledger, &good.job_id, NOW, NOW, NOW, true, -1);
-    assert_eq!(member(negative), "/tokens_used");
-    assert_eq!(count(&home, "cron_executions"), 0);
+    let moment = Moment {
+        job_id: good.job_id.clone(),
+        scheduled_utc: NOW.into(),
+        at_utc: NOW.into(),
+        next_run_utc: None,
+        answers_utc: None,
+        summary: Map::new(),
+    };
     // Unknown is null, never zero: a job that still runs has used an unknown number of tokens.
-    let running = cron::claim(&ledger, &good.job_id, NOW, NOW)
-        .unwrap()
-        .unwrap();
+    let running = cron::begin(&ledger, &moment).unwrap();
     assert_eq!(running.tokens_used, None);
+    let negative = Ending {
+        job_id: good.job_id.clone(),
+        scheduled_utc: NOW.into(),
+        lease_epoch: 0,
+        status: CronStatus::Succeeded,
+        at_utc: NOW.into(),
+        tokens_used: Some(-1),
+        delivery_status: None,
+        summary: Map::new(),
+    };
+    assert_eq!(member(cron::end(&ledger, &negative)), "/tokens_used");
+    let state = Ending {
+        tokens_used: None,
+        delivery_status: Some("Στάλθηκε".into()),
+        ..negative
+    };
+    assert_eq!(member(cron::end(&ledger, &state)), "/delivery_status");
+    let query = HistoryQuery {
+        job_id: good.job_id.clone(),
+        status: None,
+        before_utc: None,
+        limit: 1,
+    };
+    assert_eq!(
+        cron::history(&ledger, &query).unwrap(),
+        [running],
+        "a refused end changes nothing"
+    );
 }
 
 #[test]

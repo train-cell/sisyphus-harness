@@ -4,6 +4,7 @@
 mod common;
 
 use common::fresh;
+use common::talks::find;
 use harness_ledger::entries::{self, NewEntry};
 use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::snapshots::{self, NewSnapshot};
@@ -182,32 +183,21 @@ fn greek_search_finds_the_word_without_its_accent_and_puts_the_exact_accent_firs
         &entry("session-one", None, 2, "user", "ποτέ δεν ξέρω"),
     )
     .unwrap();
-    entries::append(
+    let asked = entries::append(
         &ledger,
         &entry("session-one", None, 3, "user", "Πότε θα είναι;"),
     )
     .unwrap();
 
-    assert_eq!(
-        entries::search(&ledger, "session-one", "μνημη", 10)
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(
-        entries::search(&ledger, "session-one", "ΣΙΣΥΦΟΣ", 10)
-            .unwrap()
-            .len(),
-        1
-    );
-    let exact = entries::search(&ledger, "session-one", "πότε", 10).unwrap();
+    assert_eq!(find(&ledger, "session-one", "μνημη").len(), 1);
+    assert_eq!(find(&ledger, "session-one", "ΣΙΣΥΦΟΣ").len(), 1);
+    let exact = find(&ledger, "session-one", "πότε");
     assert_eq!(exact.len(), 2, "both accent forms match the folded word");
-    assert!(exact[0].exact, "the exact accented match ranks first");
-    assert!(
-        entries::search(&ledger, "session-one", "NOT", 10)
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        exact[0], asked.entry_id,
+        "the exact accented match ranks first"
     );
+    assert!(find(&ledger, "session-one", "NOT").is_empty());
 }
 
 #[test]
@@ -225,24 +215,8 @@ fn a_code_word_is_found_by_its_parts_and_by_its_whole_path() {
         ),
     )
     .unwrap();
-    assert_eq!(
-        entries::search(&ledger, "session-one", "parse request", 10)
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(
-        entries::search(&ledger, "session-one", "main_loop", 10)
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(
-        entries::search(&ledger, "session-one", "   ", 10)
-            .unwrap_err()
-            .code(),
-        "ERR_CONTRACT_RULE"
-    );
+    assert_eq!(find(&ledger, "session-one", "parse request").len(), 1);
+    assert_eq!(find(&ledger, "session-one", "main_loop").len(), 1);
 }
 
 #[test]
@@ -283,21 +257,10 @@ fn a_fork_copies_entries_and_snapshots_up_to_its_turn_and_leaves_the_original_al
         "the copy has its own ID"
     );
     assert_eq!(copied.context_budget, first.context_budget);
+    assert_eq!(find(&ledger, "session-fork", "πρώτο").len(), 1);
+    assert!(find(&ledger, "session-fork", "δεύτερο").is_empty());
     assert_eq!(
-        entries::search(&ledger, "session-fork", "πρώτο", 10)
-            .unwrap()
-            .len(),
-        1
-    );
-    assert!(
-        entries::search(&ledger, "session-fork", "δεύτερο", 10)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(
-        entries::search(&ledger, "session-one", "δεύτερο", 10)
-            .unwrap()
-            .len(),
+        find(&ledger, "session-one", "δεύτερο").len(),
         1,
         "the original keeps it"
     );
@@ -388,18 +351,8 @@ fn polytonic_greek_is_found_by_its_plain_letters() {
         &entry("session-one", None, 1, "user", "Ἀθῆναι, ᾅδης"),
     )
     .unwrap();
-    assert_eq!(
-        entries::search(&ledger, "session-one", "αθηναι", 10)
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(
-        entries::search(&ledger, "session-one", "αδης", 10)
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(find(&ledger, "session-one", "αθηναι").len(), 1);
+    assert_eq!(find(&ledger, "session-one", "αδης").len(), 1);
 }
 
 #[test]

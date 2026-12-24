@@ -1,0 +1,19 @@
+# Requests that call for this skill, and requests that do not. A test asks the selection about each of them.
+yes = [
+  "This test fails since yesterday, can you look at it?",
+  "CI is red on main, please fix",
+  "make the tests pass again",
+  "We have a flaky test in the login suite",
+  "two tests do not pass after the merge",
+  "Το τεστ του login αποτυγχάνει, δες γιατί",
+  "Φτιάξε τα τεστ που έσπασαν",
+  "δεν περνάνε τα τεστ μετά το merge",
+  "το CI είναι κόκκινο",
+]
+no = [
+  "Write a new test for the parser",
+  "Πρόσθεσε τεστ για το API",
+  "What does this function do?",
+  "Review my changes before I merge",
+  "Γιατί αργεί τόσο το build;",
+]

@@ -3,7 +3,7 @@
 //! A language server keeps what it has read and cannot see in the sandbox what other programs do to the files. Whoever talks with it asks
 //! here first, and tells it.
 
-use crate::index::look;
+use crate::index::{Stamp, look};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -35,8 +35,8 @@ pub struct Changes {
     pub files: Vec<Moved>,
 }
 
-/// What a file was at each look: its size and the time of its last change, or nothing.
-type State = Option<(u64, u128)>;
+/// What a file was at each look, or nothing.
+type State = Option<Stamp>;
 
 #[derive(Debug)]
 struct Watched {

@@ -1,6 +1,6 @@
 [package]
 name = "harness-tokenizer"
-description = "Token counts with their error; word forms and aliases for search and output filters stand beside it"
+description = "Token counts with their error, and word forms and aliases for search; output filters stand beside them"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

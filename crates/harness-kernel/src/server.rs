@@ -102,7 +102,7 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
         }
         if app.guards.look(&app.ledger) {
             expire_approvals(app);
-            app.servers.look(&app.ledger);
+            app.servers.look();
             app.flights.look(&app.ledger);
         }
         crate::workers::abandon_ended(app);

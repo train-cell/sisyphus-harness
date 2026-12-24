@@ -1,18 +1,15 @@
-//! Handlers for the namespaces whose records the ledger keeps: flags, cron, profiles, memory, arena and ideas
+//! Handlers for the namespaces whose records the ledger keeps: flags, profiles, memory, arena and ideas
 //! (plan Appendix B). Each is a thin call over the ledger's function, with its parameters decoded as the
 //! ledger takes them. Methods that no ledger function serves yet stay out of the table's `Registered` state.
 
-use super::{Context, decode, ledger_call, write};
+use super::{Context, ledger_call, write};
 use crate::errors::KernelError;
-use harness_ledger::arena::{NewArenaRun, NewExperiment, NewResult};
-use harness_ledger::cron::{MissedRunPolicy, NewJob, OriginKind};
+use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult};
 use harness_ledger::error::LedgerError;
 use harness_ledger::evolution::ideas::{self, IdeaState};
 use harness_ledger::flags::{self, FlagSetting};
 use harness_ledger::lists;
-use harness_ledger::memory;
 use harness_ledger::profiles;
-use harness_ledger::{arena, cron};
 use harness_protocol::validate;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -82,99 +79,6 @@ pub fn flags_get(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
 }
 
 #[derive(Serialize, Deserialize)]
-struct JobRef {
-    job_id: String,
-}
-
-/// The members of a new job as the contract `CronJob` names them. The server sets `enabled`, the run fields and
-/// the failure count, so a request does not carry them.
-#[derive(Serialize, Deserialize)]
-struct NewJobRequest {
-    job_id: Option<String>,
-    name: String,
-    trigger: Value,
-    timezone: String,
-    origin_kind: OriginKind,
-    blueprint_sha256: String,
-    delivery_channel: Option<String>,
-    quiet_hours: Option<Value>,
-    missed_run_policy: MissedRunPolicy,
-    permissions: Value,
-    next_run_utc: Option<String>,
-}
-
-/// `cron.register`: a new scheduled job. The answer is the stored `CronJob`. A repeat with the same command ID
-/// gives the first answer.
-pub fn cron_register(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write(
-        context,
-        "cron.register",
-        params,
-        |ledger, tx, request: NewJobRequest| {
-            let job = NewJob {
-                job_id: request.job_id,
-                name: request.name,
-                trigger: request.trigger,
-                timezone: request.timezone,
-                origin_kind: request.origin_kind,
-                blueprint_sha256: request.blueprint_sha256,
-                delivery_channel: request.delivery_channel,
-                quiet_hours: request.quiet_hours,
-                missed_run_policy: request.missed_run_policy,
-                permissions: request.permissions,
-                next_run_utc: request.next_run_utc,
-            };
-            let record = cron::register_in(ledger, tx, &job)?;
-            serde_json::to_value(record)
-                .map_err(|_| LedgerError::Internal("a job does not serialize".into()))
-        },
-    )
-}
-
-/// The members of a pause or a resume: the job, and the `enabled` state the caller saw, when it names one.
-#[derive(Serialize, Deserialize)]
-struct JobStateChange {
-    job_id: String,
-    expected: Option<bool>,
-}
-
-/// `cron.pause`: the job does not run until it is resumed. An `expected` that is not the job's state now is
-/// `ERR_STALE_BASE`.
-pub fn cron_pause(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write(
-        context,
-        "cron.pause",
-        params,
-        |_, tx, request: JobStateChange| {
-            let record = cron::set_enabled_in(tx, &request.job_id, false, request.expected)?;
-            serde_json::to_value(record)
-                .map_err(|_| LedgerError::Internal("a job does not serialize".into()))
-        },
-    )
-}
-
-/// `cron.resume`: the job runs again on its schedule. The same `expected` rule as `cron.pause`.
-pub fn cron_resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write(
-        context,
-        "cron.resume",
-        params,
-        |_, tx, request: JobStateChange| {
-            let record = cron::set_enabled_in(tx, &request.job_id, true, request.expected)?;
-            serde_json::to_value(record)
-                .map_err(|_| LedgerError::Internal("a job does not serialize".into()))
-        },
-    )
-}
-
-/// `cron.history`: the executions of one job, as the ledger keeps them.
-pub fn cron_history(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: JobRef| {
-        cron::history(ledger, &request.job_id)
-    })
-}
-
-#[derive(Serialize, Deserialize)]
 struct ProfileRef {
     profile_id: String,
 }
@@ -224,39 +128,6 @@ pub fn profiles_stage(context: &Context<'_>, params: &Value) -> Result<Value, Ke
                 .map_err(|_| LedgerError::Internal("a profile does not serialize".into()))
         },
     )
-}
-
-#[derive(Serialize, Deserialize)]
-struct NoteRef {
-    note_id: String,
-}
-
-/// `memory.get_note`: one note.
-pub fn memory_get_note(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: NoteRef| {
-        memory::get(ledger, &request.note_id)
-    })
-}
-
-#[derive(Serialize, Deserialize)]
-struct NoteSearch {
-    project_id: String,
-    query: String,
-    for_ai: bool,
-    limit: u32,
-}
-
-/// `memory.fts_search`: notes of one project that match a query.
-pub fn memory_fts_search(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: NoteSearch| {
-        memory::search(
-            ledger,
-            &request.project_id,
-            &request.query,
-            request.for_ai,
-            request.limit,
-        )
-    })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -408,13 +279,6 @@ pub(super) fn reply<R: Serialize>(answer: harness_ledger::Result<R>) -> Result<V
     serde_json::to_value(&value).map_err(|_| KernelError::internal())
 }
 
-/// `cron.list`: the cron jobs, a page at a time.
-pub fn cron_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: Listing| {
-        lists::cron_jobs(ledger, request.limit, request.cursor.as_deref())
-    })
-}
-
 /// `flags.list`: the feature flags, a page at a time.
 pub fn flags_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     ledger_call(context, params, |ledger, request: Listing| {
@@ -434,84 +298,4 @@ pub fn ideas_list(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
     ledger_call(context, params, |ledger, request: Listing| {
         lists::ideas(ledger, request.limit, request.cursor.as_deref())
     })
-}
-
-#[derive(Serialize, Deserialize)]
-struct ProbationList {
-    project_id: String,
-    #[serde(default = "default_limit")]
-    limit: u32,
-    #[serde(default)]
-    cursor: Option<String>,
-}
-
-/// `memory.list_probation`: the notes of one project that wait for a person, a page at a time.
-pub fn memory_list_probation(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    let request: ProbationList = decode(params)?;
-    context.check_project_claim(&request.project_id)?;
-    reply(lists::probation(
-        context.app.ledger.as_ref(),
-        &request.project_id,
-        request.limit,
-        request.cursor.as_deref(),
-    ))
-}
-
-#[derive(Serialize, Deserialize)]
-struct ProjectRef {
-    project_id: String,
-}
-
-/// `memory.index_sync`: brings the search index of one project in line with its notes (system only).
-pub fn memory_index_sync(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    let request: ProjectRef = decode(params)?;
-    context.check_project_claim(&request.project_id)?;
-    write(
-        context,
-        "memory.index_sync",
-        params,
-        |_, tx, request: ProjectRef| {
-            let sync = memory::index_sync_in(tx, &request.project_id)?;
-            serde_json::to_value(sync)
-                .map_err(|_| LedgerError::Internal("an index sync does not serialize".into()))
-        },
-    )
-}
-
-#[derive(Serialize, Deserialize)]
-struct ExecutionReport {
-    job_id: String,
-    scheduled_utc: String,
-    started_utc: String,
-    finished_utc: String,
-    ok: bool,
-    tokens_used: i64,
-}
-
-/// `cron.record_execution`: one finished execution of a scheduled moment (system only). A moment that is
-/// already recorded, or a paused job, is a state conflict and records nothing. The answer is the stored
-/// `CronExecution`.
-pub fn cron_record_execution(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write(
-        context,
-        "cron.record_execution",
-        params,
-        |ledger, tx, request: ExecutionReport| {
-            let recorded = cron::record_in(
-                ledger,
-                tx,
-                &request.job_id,
-                &request.scheduled_utc,
-                &request.started_utc,
-                &request.finished_utc,
-                request.ok,
-                request.tokens_used,
-            )?;
-            match recorded {
-                Some(execution) => serde_json::to_value(execution)
-                    .map_err(|_| LedgerError::Internal("an execution does not serialize".into())),
-                None => Err(LedgerError::CommandConflict),
-            }
-        },
-    )
 }

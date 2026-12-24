@@ -251,8 +251,10 @@ TYPE_ADAPTERS: _t.Final[_t.Mapping[str, _pd.TypeAdapter[_t.Any]]] = {
     "TextClass": _pd.TypeAdapter(tokenizer_generated.TextClass),
     "Corrections": _pd.TypeAdapter(tokenizer_generated.Corrections),
     "SearchAlias": _pd.TypeAdapter(tokenizer_generated.SearchAlias),
+    "EndingFamily": _pd.TypeAdapter(tokenizer_generated.EndingFamily),
     "SearchRules": _pd.TypeAdapter(tokenizer_generated.SearchRules),
     "TokenizerProfile": _pd.TypeAdapter(tokenizer_generated.TokenizerProfile),
     "TokenCount": _pd.TypeAdapter(tokenizer_generated.TokenCount),
+    "EndingFamilyScript": _pd.TypeAdapter(tokenizer_generated.EndingFamilyScript),
     "SearchRulesNormalization": _pd.TypeAdapter(tokenizer_generated.SearchRulesNormalization),
 }

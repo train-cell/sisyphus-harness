@@ -8,6 +8,7 @@ use harness_ledger::Ledger;
 use harness_ledger::runs::{self, CancelRun, RunQuery, SubmitRun};
 use harness_ledger::sessions::{self, NewSession};
 use harness_protocol::contracts_generated::run_generated::{RunMode, Surface};
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 
 fn submit(ledger: &Ledger, run: &str, session: &str, surface: Surface, goal: &str) {
     let new = NewSession {
@@ -83,6 +84,18 @@ fn the_newest_come_first_and_each_filter_counts() {
     };
     assert!(ids(&ledger, &other).is_empty());
 
+    let of_a_person = RunQuery {
+        origin_id: Some(OriginId::User),
+        limit: Some(1),
+        ..all.clone()
+    };
+    assert_eq!(ids(&ledger, &of_a_person), ["run-c"]);
+    let of_the_calendar = RunQuery {
+        origin_id: Some(OriginId::CronRun),
+        ..all.clone()
+    };
+    assert_eq!(ids(&ledger, &of_the_calendar), ["run-b"]);
+
     let found = runs::list(&ledger, &all, 50).unwrap();
     assert_eq!(
         (found[1].origin_id.as_str(), found[2].origin_id.as_str()),
@@ -91,6 +104,21 @@ fn the_newest_come_first_and_each_filter_counts() {
     assert_eq!(
         (found[2].state.as_str(), found[2].state_reason.as_deref()),
         ("cancelled", Some("user_cancelled"))
+    );
+}
+
+/// The first version of the ledger wrote down no origin. A run from then is found as `run.get` finds it, as work of a person: nothing else
+/// could begin one.
+#[test]
+fn a_run_from_before_the_origins_is_in_the_list() {
+    let (home, ledger, _clock) = fresh_clocked();
+    submit(&ledger, "run-a", "one", Surface::Tui, "Παλιό");
+    let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    raw.execute("DELETE FROM run_origins", []).unwrap();
+    let found = runs::list(&ledger, &RunQuery::default(), 50).unwrap();
+    assert_eq!(
+        (found[0].run_id.as_str(), found[0].origin_id.as_str()),
+        ("run-a", "user")
     );
 }
 

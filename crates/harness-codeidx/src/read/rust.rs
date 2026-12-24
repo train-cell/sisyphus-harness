@@ -1,11 +1,11 @@
 //! Rust.
 
-use super::Reader;
-use crate::facts::Kind;
+use super::{Reader, is_word};
+use crate::facts::{Kind, Via};
 use tree_sitter::Node;
 
 pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
-    let is_marked = mark(reader, node);
+    let (is_marked, placed_at) = mark(reader, node);
     match node.kind() {
         "function_item" | "function_signature_item" => {
             let is_method = reader
@@ -18,17 +18,45 @@ pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             } else {
                 Kind::Function
             };
-            define(reader, node, "name", kind, true)
+            let holder = reader.scopes.last().map(|scope| scope.symbol);
+            let own = define(reader, node, "name", kind, true);
+            let mut bases = reader.facts.bases.iter();
+            let asked_by = bases.rfind(|(of, _)| Some(*of) == holder).cloned();
+            if let (Some((_, name)), Some(own)) = (asked_by, own) {
+                reader.facts.given.push((own, name));
+            }
+            true
         }
         "struct_item" | "enum_item" | "union_item" => {
-            define(reader, node, "name", Kind::Class, true)
+            define(reader, node, "name", Kind::Class, true);
+            true
         }
-        "trait_item" | "type_item" => define(reader, node, "name", Kind::Type, true),
-        "mod_item" => define(reader, node, "name", Kind::Module, true),
-        "const_item" | "static_item" => define(reader, node, "name", Kind::Variable, false),
+        "trait_item" | "type_item" => {
+            define(reader, node, "name", Kind::Type, true);
+            true
+        }
+        "mod_item" => {
+            if let (Some(place), Some(name)) = (placed_at, reader.field(node, "name")) {
+                let placed = (name.to_owned(), place.to_owned());
+                reader.facts.placed.push(placed);
+            }
+            define(reader, node, "name", Kind::Module, true);
+            true
+        }
+        // Whoever uses one of these uses what it was made of.
+        "const_item" | "static_item" => {
+            define(reader, node, "name", Kind::Variable, true);
+            true
+        }
         "macro_definition" => {
-            define(reader, node, "name", Kind::Macro, false);
-            false
+            define(reader, node, "name", Kind::Macro, true);
+            true
+        }
+        // The names in a pattern are made up for this macro.
+        "token_tree_pattern" => false,
+        "attribute_item" | "inner_attribute_item" => {
+            in_attribute(reader, node);
+            true
         }
         // The methods belong to the type. The block itself is no name that anybody uses.
         "impl_item" => {
@@ -36,7 +64,10 @@ pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
                 let name = name.split('<').next().unwrap_or(name);
                 let name = name.rsplit("::").next().unwrap_or(name).trim();
                 let container = reader.container();
-                reader.define(node, name, Kind::Type, container, true);
+                let own = reader.define(node, name, Kind::Type, container, true);
+                if let Some(asked_by) = node.child_by_field_name("trait") {
+                    reader.base(own, asked_by);
+                }
             }
             true
         }
@@ -62,13 +93,14 @@ pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             if !reader.is_called() {
                 scoped(reader, node, node, false);
             }
-            false
+            // `Vec::<Money>::new` has names between the signs.
+            reader.text(node).contains('<')
         }
         "field_expression" => true,
-        "identifier" | "type_identifier" | "self" | "crate" | "super" => {
-            let before = in_macro(reader, node);
+        "identifier" | "type_identifier" | "self" | "crate" | "super" | "metavariable" => {
+            let (via, before) = in_macro(reader, node);
             if node.kind().ends_with("identifier") && is_a_use(reader) {
-                reader.uses(node, reader.text(node), before, false);
+                reader.uses_via(via, node, reader.text(node), before, false);
             }
             false
         }
@@ -83,7 +115,9 @@ pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             {
                 let sign = sign.filter(|sign| is_joint(reader, *sign));
                 let before = sign.and_then(|sign| reader.source.get(start..sign.start_byte()));
-                reader.uses(name, reader.text(name), before.unwrap_or_default(), true);
+                let before = before.unwrap_or_default().trim_start_matches('$');
+                let via = via_of(reader, sign);
+                reader.uses_via(via, name, reader.text(name), before, true);
             }
             true
         }
@@ -98,30 +132,52 @@ fn define(
     field: &str,
     kind: Kind,
     is_scope: bool,
-) -> bool {
-    if let Some(name) = reader.field(node, field) {
-        let container = reader.container();
-        reader.define(node, name, kind, container, is_scope);
-    }
-    true
+) -> Option<u32> {
+    let name = reader.field(node, field)?;
+    let container = reader.container();
+    Some(reader.define(node, name, kind, container, is_scope))
 }
 
-/// `#[test]`, `#[tokio::test]` or `#[rstest]` marks the next item. The answer is whether this node has such a mark.
-fn mark<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
-    let is_test = node.kind() == "attribute_item" && {
-        let text = reader.text(node).trim_matches(['#', '[', ']']);
-        let words = text.split('(').next().unwrap_or_default();
-        words.trim().ends_with("test")
+/// `#[serde(default = "module::name")]` calls a function by a text.
+fn in_attribute(reader: &mut Reader<'_>, node: Node<'_>) {
+    let text = reader.text(node);
+    for word in text.split('"').skip(1).step_by(2) {
+        let (before, name) = word.rsplit_once("::").unwrap_or(("", word));
+        if is_word(name)
+            && before
+                .split("::")
+                .all(|part| part.is_empty() || is_word(part))
+        {
+            reader.uses(node, name, before, false);
+        }
+    }
+}
+
+/// `#[test]`, `#[tokio::test]` or `#[rstest]` marks the next item, and `#[path = "…"]` names the file of a module. The answer is what
+/// stands before this node.
+fn mark<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> (bool, Option<&'a str>) {
+    let text = match node.kind() {
+        "attribute_item" => reader.text(node).trim_matches(['#', '[', ']']).trim(),
+        _ => "",
     };
+    let words = text.split('(').next().unwrap_or_default();
+    let is_test = words.trim().ends_with("test");
+    let place = text
+        .strip_prefix("path")
+        .and_then(|rest| rest.trim_start().strip_prefix('='))
+        .and_then(|place| place.split('"').nth(1));
     let Some(level) = reader.levels.last_mut() else {
-        return false;
+        return (false, None);
     };
     match node.kind() {
-        "attribute_item" => level.is_marked |= is_test,
+        "attribute_item" => {
+            level.is_marked |= is_test;
+            level.placed_at = place.or(level.placed_at);
+        }
         "line_comment" | "block_comment" => {}
-        _ => return std::mem::take(&mut level.is_marked),
+        _ => return (std::mem::take(&mut level.is_marked), level.placed_at.take()),
     }
-    false
+    (false, None)
 }
 
 /// All names of `use a::{b, c as d, e::*}`. A stack in place of a function that calls itself.
@@ -173,14 +229,32 @@ fn import(reader: &mut Reader<'_>, what: Node<'_>) {
     }
 }
 
+/// `Vec::<Money>` without what stands between the signs. `<Money as Tag>` is a value that nobody knows here.
+fn without_types(path: &str) -> String {
+    if path.starts_with('<') {
+        return "?".to_owned();
+    }
+    let mut depth = 0_usize;
+    let mut left = String::new();
+    for one in path.chars() {
+        match one {
+            '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => left.push(one),
+            _ => {}
+        }
+    }
+    left.trim_end_matches(':').replace("::::", "::")
+}
+
 fn scoped(reader: &mut Reader<'_>, place: Node<'_>, node: Node<'_>, is_call: bool) {
-    let before = reader.field(node, "path").unwrap_or_default();
+    let path = reader.field(node, "path").unwrap_or_default();
+    let path = without_types(path);
     let name = reader.field(node, "name").unwrap_or_default();
-    reader.uses(place, name, before, is_call);
+    reader.uses(place, name, &path, is_call);
     // `Type::new` also uses `Type`.
-    if let Some(path) = node.child_by_field_name("path") {
-        let text = reader.text(path);
-        let (before, name) = text.rsplit_once("::").unwrap_or(("", text));
+    let (before, name) = path.rsplit_once("::").unwrap_or(("", &path));
+    if is_word(name) {
         reader.uses(place, name, before, false);
     }
 }
@@ -192,7 +266,7 @@ fn called(reader: &mut Reader<'_>, node: Node<'_>, callee: Node<'_>) {
         "field_expression" => {
             let before = reader.field(callee, "value").unwrap_or_default();
             let name = reader.field(callee, "field").unwrap_or_default();
-            reader.uses(node, name, before, true);
+            reader.uses_via(Via::Value, node, name, before, true);
         }
         "generic_function" => {
             if let Some(callee) = callee.child_by_field_name("function") {
@@ -202,7 +276,7 @@ fn called(reader: &mut Reader<'_>, node: Node<'_>, callee: Node<'_>) {
                     _ => {
                         let before = reader.field(callee, "value").unwrap_or_default();
                         let name = reader.field(callee, "field").unwrap_or_default();
-                        reader.uses(node, name, before, true);
+                        reader.uses_via(Via::Value, node, name, before, true);
                     }
                 }
             }
@@ -216,22 +290,32 @@ fn is_joint(reader: &Reader<'_>, sign: Node<'_>) -> bool {
     matches!(reader.text(sign), "::" | ".")
 }
 
-/// In a macro `a::b.c(…)` is only words and signs. The answer is the text of the path before this word.
-fn in_macro<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> &'a str {
+fn via_of(reader: &Reader<'_>, sign: Option<Node<'_>>) -> Via {
+    match sign.map(|sign| reader.text(sign)) {
+        Some(".") => Via::Value,
+        _ => Via::Name,
+    }
+}
+
+/// In a macro `a::b.c(…)` is only words and signs. The answer is the text of the path before this word, and the sign between them.
+fn in_macro<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> (Via, &'a str) {
     if reader.parent() != "token_tree" {
-        return "";
+        return (Via::Name, "");
     }
     let sign = reader.levels.last().and_then(|level| level.before[0]);
     let sign = sign.filter(|sign| is_joint(reader, *sign));
+    let via = via_of(reader, sign);
     let Some(level) = reader.levels.last_mut() else {
-        return "";
+        return (via, "");
     };
     let Some(sign) = sign else {
         level.path_start = node.start_byte();
-        return "";
+        return (via, "");
     };
     let path = level.path_start..sign.start_byte();
-    reader.source.get(path).unwrap_or_default()
+    // `$crate::a::b` in a macro is `crate::a::b` of the crate that has the macro.
+    let path = reader.source.get(path).unwrap_or_default();
+    (via, path.trim_start_matches('$'))
 }
 
 fn is_a_use(reader: &Reader<'_>) -> bool {
@@ -241,7 +325,8 @@ fn is_a_use(reader: &Reader<'_>) -> bool {
         "macro_invocation" => part != "macro",
         "let_declaration" | "parameter" | "for_expression" | "let_condition" => part != "pattern",
         "closure_parameters" | "type_parameters" | "lifetime" | "label" | "tuple_pattern"
-        | "captured_pattern" | "enum_variant" | "field_declaration" => false,
+        | "captured_pattern" => false,
+        "struct_expression" => true,
         _ => part != "name",
     }
 }
