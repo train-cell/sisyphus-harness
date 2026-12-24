@@ -63,7 +63,8 @@ export async function fittingSkill(question: SkillQuestion): Promise<FittingSkil
     if (opened.source === "project") return { id, text: null, used: null };
     const part = await shelf.read(id);
     const files = hasVersion(part) ? part.files : await builtIn(opened.folder);
-    const text = textFor({ artifact_id: id, kind: "skill", files }, projectId);
+    const isEdited = part?.is_edited === true;
+    const text = textFor({ artifact_id: id, kind: "skill", files }, projectId, isEdited);
     if (text === null || text === "") return null;
     return { id, text: skillWords(id, text), used: hasVersion(part) ? usedOf(part) : null };
   } catch (error) {

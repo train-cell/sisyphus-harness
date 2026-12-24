@@ -87,7 +87,7 @@ fn a_no_while_the_files_change_is_told_to_come_again() {
             lab.undo("cand-2", json!({}))["result"]["status"],
             "rolled_back"
         );
-        assert_eq!(lab.live_file(PART).exists(), true);
+        assert!(lab.live_file(PART).exists());
         assert_eq!(
             std::fs::read_to_string(lab.live_file(PART)).unwrap(),
             text(OLD)

@@ -42,15 +42,18 @@ export const ruleOf = (...lines: readonly string[]): Texts => ({
 /** A rule as the learner writes it: each line with the lesson that taught it, and its project. */
 export const learnedOf = (project_id: string, ...lines: readonly string[]): Texts => ({
   ...ruleOf(...lines),
-  "lessons.json": JSON.stringify({
+  "lessons.json": lessonsOf(...lines.map((line) => [project_id, line] as const)),
+});
+/** Lessons of these projects. */
+export const lessonsOf = (...lessons: readonly (readonly [string, string])[]): string =>
+  JSON.stringify({
     format: 1,
-    lessons: lines.map((line) => ({
-      ...{ project_id, line: `- ${line}`, source: "session://s/1/e", why: "said_again" },
+    lessons: lessons.map(([project_id, line]) => ({
+      ...{ project_id, line, source: "session://s/1/e", why: "said_again" },
       claim: { uses: [], avoids: [], leaves: [], only: [] },
       test: { expects: [] },
     })),
-  }),
-});
+  });
 
 type System = Pick<KernelClient, "call">;
 type Manifest = MethodParams["store.stage_candidate"]["manifest"];

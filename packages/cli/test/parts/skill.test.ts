@@ -1,5 +1,5 @@
 /** The skill that fits a task goes to the model with the goal: found by the real memory program, read from the real store (plan §7.2, H9). */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   args,
@@ -11,7 +11,7 @@ import {
 } from "../../../runtime/test/support/replay.ts";
 import type { UsedPart } from "../../src/parts/in-use.ts";
 import { setupOfRun } from "../../src/work/story.ts";
-import { Changes } from "../support/changes.ts";
+import { Changes, lessonsOf } from "../support/changes.ts";
 import { Workshop } from "../support/workshop.ts";
 
 let shop: Workshop;
@@ -110,5 +110,34 @@ describe("a skill of the store", () => {
     const next = await run("Πότε έχει παλίρροια;");
     expect(next.parts).toEqual([{ id: "skill.tides", sha256: second, arm: "live" }]);
     expect(next.requests[0]).toContain("Δεύτερη έκδοση.");
+  });
+
+  it("says the lines of its project only, also when a person has written it over", async () => {
+    const seen = await run("Καλημέρα");
+    const { runs } = await shop.at.system.call("run.list", { session_id: seen.session_id });
+    const here = runs[0]?.project_id ?? "";
+    const lessons = [
+      [here, "Κράτα την ώρα"],
+      ["elsewhere", "Κράτα τα μέτρα"],
+    ] as const;
+    const lines = lessons.map(([project, line]) => `- Στο project \`${project}\`: ${line}\n`);
+    const text = `Τρίτη έκδοση.\n\n## Τι έμαθα από διορθώσεις\n\n${lines.join("")}`;
+    await changes.tried("cand-3", "skill.tides", {
+      ...skillOf(text),
+      "lessons.json": lessonsOf(...lessons),
+    });
+    const usual = await run("Πότε έχει παλίρροια;");
+    expect(usual.requests[0]).toContain("Κράτα την ώρα");
+    expect(usual.requests[0]).not.toContain("Κράτα τα μέτρα");
+
+    const file = changes.liveFile("skill.tides", "SKILL.md");
+    const own = readFileSync(file, "utf8").replace("Κράτα την ώρα", "Κράτα μόνο το λεπτό");
+    chmodSync(file, 0o644);
+    writeFileSync(file, own);
+    const edited = await run("Πότε έχει παλίρροια;");
+    expect(edited.parts).toMatchObject([{ id: "skill.tides", is_edited: true }]);
+    expect(edited.requests[0]).toContain("Κράτα μόνο το λεπτό");
+    expect(edited.requests[0]).not.toContain("Κράτα την ώρα");
+    expect(edited.requests[0]).not.toContain("Κράτα τα μέτρα");
   });
 });
