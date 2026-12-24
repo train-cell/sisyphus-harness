@@ -24,6 +24,7 @@ function lineOf(live: Live = asSent, log: string[] = [], at: Lab = lab): KernelL
   return new KernelLine(async () => {
     const client = await at.ports.openKernel();
     const { call, follow: real } = client;
+    // watches: what the kernel is asked, and in which order
     client.call = ((method, params, options) => {
       log.push(method === "run.events" ? `${method} ${JSON.stringify(params)}` : method);
       return call.call(client, method, params, options);
@@ -183,13 +184,13 @@ describe("the replay", () => {
     // The kernel sees it, and says how the run stands instead.
     const [reset] = await until(start(lineOf(), "run-hole"), isType("live"));
     expect(reset).toMatchObject({ type: "reset", why: "expired", cursor: 9 });
-    // stands in: a kernel that gives the record with its hole. Ours never does, thus two events of its answer are taken away.
     const log: string[] = [];
     const line = lineOf(asSent, log);
     const client = await line.client();
     const { call } = client;
     const worse = await lab.run("run-worse");
     await worse.says(...count(9));
+    // stands in: a kernel that gives the record with its hole. Ours never does, thus two events of its answer are taken away.
     client.call = (async (...given: Parameters<typeof call>) => {
       const answer = await call.call(client, ...given);
       if (given[0] !== "run.events") return answer;

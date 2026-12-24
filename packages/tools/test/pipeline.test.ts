@@ -62,6 +62,7 @@ describe("the order of a call", () => {
     const { call, kernel } = await world({
       settings: ALL_OFF,
       more: [spy(log, fine)],
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
       hooks: {
         before: async () => {
           log.push("hook");
@@ -150,6 +151,7 @@ describe("hooks", () => {
     world({
       settings: ALL_OFF,
       more: [spy(log, fine)],
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
       hooks: { before: async (input) => decide(input) as HookDecision },
     });
 
@@ -186,6 +188,7 @@ describe("hooks", () => {
     // The changed arguments are what the kernel judges: the place that the model has named is open, the other one is not.
     const closed = await world({
       files: { "a.txt": "α\n", ".env": "KEY=1" },
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
       hooks: {
         before: async () => ({
           ...{ action: "modify", reason: "another file", changed_arguments: { path: ".env" } },
@@ -201,6 +204,7 @@ describe("hooks", () => {
   it("has no hold on a call that it saw: what it keeps is a copy", async () => {
     const mine = { command: "echo ένα" };
     const { call, kernel } = await world({
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
       hooks: {
         before: async () => ({ action: "modify", reason: "shorter", changed_arguments: mine }),
         after: async (_input, outcome) => {
@@ -219,12 +223,14 @@ describe("hooks", () => {
   });
 
   it("cannot allow what the kernel refuses, and an error of a hook that only looks changes nothing", async () => {
+    // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
     const before = async () => ({ action: "allow", reason: "please" }) as const;
     const { call } = await world({ files: { ".env": "KEY=1" }, hooks: { before } });
     expect((await call("read", { path: ".env" })).code).toBe("ERR_DENIED");
     const after = await world({
       settings: ALL_OFF,
       more: [spy([], fine)],
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
       hooks: {
         before: async () => ({ action: "log", reason: "seen" }),
         after: async () => {
@@ -329,6 +335,7 @@ describe("a question", () => {
     const { call } = await world({
       settings: ALL_OFF,
       more: [spy([], fine)],
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
       hooks: { before: async () => ({ action: "ask", reason: "a hook wants it" }) },
     });
     const refused = await call("spy", {});

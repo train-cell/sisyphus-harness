@@ -36,6 +36,7 @@ export class Lab {
     return new Lab(at);
   }
 
+  // stands in: the command line around the server (`packages/cli/src/commands/web.ts`). Its ways to the kernel are these too.
   get ports(): Ports {
     const openKernel = () => KernelClient.connect({ appHome: this.at.home, as: "owner" });
     const branch = async ({ session_id }: Run) =>
@@ -43,14 +44,14 @@ export class Lab {
     return { ...NO_PORTS, openKernel, branch };
   }
 
-  /** Begins a run in the kernel, as the command line does for the page. */
+  /** stands in: the command line, which begins a run for the page. The kernel takes it as a real one. */
   readonly begin: NonNullable<Ports["begin"]> = async ({ goal, mode }) => {
     const { contract } = await this.#sessionFor(`run-${randomUUID()}`, "demo", mode);
     const { run } = await this.at.system.call("run.submit", { contract: { ...contract, goal } });
     return { run_id: run.run_id, session_id: run.session_id };
   };
 
-  /** What is different in the files of the project of a run, as the command line looks at them. */
+  /** watches: nothing. It is the look of the command line at the files of the project of a run. */
   readonly changes: Ports["changes"] = ({ contract }, written, signal) =>
     Before.clean(contract.project.root, contract.base_revision, signal).changes(written);
 
@@ -63,6 +64,7 @@ export class Lab {
     const openKernel = async () => {
       const client = await this.ports.openKernel();
       const call = client.call.bind(client);
+      // stands in: the one answer that is lost. Every other call goes to the real kernel.
       client.call = (async (...given: Parameters<typeof call>) => {
         if (!isLost || given[0] !== method) return call(...given);
         isLost = false;

@@ -218,6 +218,7 @@ describe("a change", () => {
   });
 
   it("whose outcome nobody can see ends the run, and the receipt names it", async () => {
+    // stands in: only in the last one, tools that cannot look. The others are the real ones.
     const ways: ((at: Place) => ToolHost)[] = [
       // Another program wrote there too.
       (at) => {

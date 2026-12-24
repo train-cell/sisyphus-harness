@@ -76,6 +76,7 @@ def _no_connection_is_left(server: Handshakes) -> None:
     assert server.open_now == 0
 
 
+# stands in: a kernel that is mute or does not read, which ours is not
 @pytest.fixture
 def fake() -> Iterator[tuple[Path, Handshakes]]:
     home = make_home()

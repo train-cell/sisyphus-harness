@@ -31,6 +31,7 @@ describe("servers under the real kernel", () => {
       await overHttp({}, { name: "remote" }),
     ];
     const questions: Question[] = [];
+    // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
     const approver = {
       ask: async (question: Question) => {
         questions.push(question);
@@ -109,6 +110,7 @@ describe("servers under the real kernel", () => {
   it("a no to a call inside a script is a no", { timeout: 60_000 }, async () => {
     const server = program({}, { name: "local" });
     let starts = 0;
+    // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
     const approver = {
       ask: async ({ summary }: Question) => {
         const isStart = summary.startsWith("Start the MCP server");

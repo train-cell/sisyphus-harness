@@ -33,6 +33,7 @@ describe("the connection of a scheduler", () => {
       seen.opened += 1;
       const client = await KernelClient.connect({ appHome: home, as: "system" });
       const close = client.close.bind(client);
+      // watches: how often the real connection is closed
       client.close = () => {
         seen.closed += 1;
         close();

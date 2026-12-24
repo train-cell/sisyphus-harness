@@ -57,6 +57,7 @@ function alsoInMemory(at: Place): MemoryRunStore {
   const { append, dispatch, settle, text: say, reserve, settleCharge, finish } = store;
   const ids = new Map<string, string>();
   const same = (id: string) => ids.get(id) ?? id;
+  // watches: everything that the real store is told. It answers, and the memory gets the same words.
   store.append = async (event: NewEvent) => {
     const [real, copy] = [await append.call(store, event), await memory.append(event)];
     for (const [n, id] of real.effectIds.entries()) ids.set(id, copy.effectIds[n] ?? "");

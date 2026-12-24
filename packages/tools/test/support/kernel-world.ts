@@ -184,6 +184,7 @@ export async function kernelWorld(
   };
   let turn = 0;
   const quiet = new AbortController().signal;
+  // watches: nothing. These are the steps of the runtime for one call, and each of them is the real one.
   const call: KernelWorld["call"] = async (name, given, signal = quiet, host = tools) => {
     await begin();
     turn += 1;

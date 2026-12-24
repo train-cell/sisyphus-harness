@@ -29,6 +29,7 @@ SUBJECTS = {
 }  # fmt: skip
 
 
+# stands in: a model for embeddings that a person has downloaded. It gives the same numbers always.
 class Subjects:
     """A model that knows a few words and which of them mean the same."""
 

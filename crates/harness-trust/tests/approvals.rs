@@ -734,6 +734,7 @@ impl std::fmt::Debug for Interrupted {
     }
 }
 
+// stands in: a second program that is faster at one exact moment, or a store that somebody has changed
 impl ApprovalStore for Interrupted {
     fn insert(&self, record: &Sealed) -> Result<()> {
         self.inner.insert(record)

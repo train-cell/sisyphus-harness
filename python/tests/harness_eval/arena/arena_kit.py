@@ -242,6 +242,7 @@ class Bench:
 PROGRAM = Path(__file__).parents[1] / "stand_in_program.sh"
 
 
+# stands in: a program of somebody else, or one of the system on a computer that is in trouble
 def stand_in_program(folder: Path, name: str, does: str) -> Path:
     """A program with this name in this folder. `does` are lines for the shell; `$real` is the
     real program of this name, if the computer has one."""
@@ -383,11 +384,12 @@ SOUND_AT_THE_START = (
 )
 
 
+# stands in: a grader that breaks, hangs or lies, because ours does not do that when it is asked
 def stand_in(patch: pytest.MonkeyPatch, root: Path, code: str) -> None:
     """Put this program in the place of the grader when it judges what an arm left."""
     path = root / "stand_in.py"
     path.write_text(SOUND_AT_THE_START + code, encoding="utf-8")
-    # stands in: a grader that breaks, hangs or lies, because ours does not do that when it is asked
+    # stands in: the same grader, for the runner
     patch.setattr(grade_module, "GRADER", [str(path)])
 
 

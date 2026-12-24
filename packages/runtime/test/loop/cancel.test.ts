@@ -140,6 +140,7 @@ describe("in a tool", () => {
     const at = await Place.make();
     const planned: string[] = [];
     const host = at.host;
+    // watches: which calls are planned
     const watched = {
       ...host,
       plan: (...given: Parameters<typeof host.plan>) => {
@@ -169,6 +170,7 @@ describe("in a tool", () => {
     const { adapter } = await replay("openai", change());
     const stop = new AbortController();
     const at = await Place.make();
+    // watches: the moment at which the real gate has said yes
     const gate: TaskDeps["gate"] = {
       check: async (...given) => {
         const decision = await at.tools.check(...given);
@@ -201,6 +203,7 @@ describe("in a tool", () => {
       };
       let looks = 0;
       const { host } = at;
+      // watches: how often the real look at an effect is taken
       const probe: typeof host.probe = async (...given) => {
         looks += 1;
         return at.tools.probe(...given);

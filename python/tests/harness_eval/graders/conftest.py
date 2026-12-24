@@ -195,6 +195,6 @@ def printed(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         texts.append(ran.text)
         return judge(expected, check, ran)
 
-    # stands in: nothing, it listens and hands everything on to the real judge
+    # watches: what the real judge gets to read
     monkeypatch.setattr(cases, "judge", listens)
     return texts

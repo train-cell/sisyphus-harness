@@ -86,6 +86,7 @@ describe("the first failure", () => {
     }
   });
 
+  // stands in: a file of the project that is another one or gone since the test has run
   const BACK: readonly (readonly [string, string, Partial<TestLog>, string])[] = [
     ["all is well", "12 passed in 0.03s\n", {}, "no test program that it knows"],
     ["nothing was said", "", {}, "no test program that it knows"],

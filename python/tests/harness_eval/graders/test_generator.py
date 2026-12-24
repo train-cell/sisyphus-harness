@@ -82,7 +82,7 @@ def batch(tmp_path_factory: pytest.TempPathFactory) -> Batch:
         return trials
 
     with pytest.MonkeyPatch.context() as patch:
-        # stands in: nothing, it keeps what the real self-test says and hands it on
+        # watches: what the real self-test says about each task
         patch.setattr(gen, "self_test", kept)
         ids = gen.generate(folder / "app", seed, "private", 6)
     return Batch(folder / "app", ids, seed, trials)

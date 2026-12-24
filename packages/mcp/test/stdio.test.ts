@@ -425,6 +425,7 @@ describe("the start of a server", () => {
   it("asks somebody when the rules do not decide, for the start and for each call", async () => {
     const seen: Question[] = [];
     const server = program({}, { env: { REGION: "Ελλάδα" } });
+    // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
     const approver = {
       ask: async (question: Question) => {
         seen.push(question);
@@ -451,6 +452,7 @@ describe("the start of a server", () => {
 
   it("says when the rules let every call of its tools through", async () => {
     const seen: string[] = [];
+    // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
     const approver = {
       ask: async ({ summary }: Question) => {
         seen.push(summary);

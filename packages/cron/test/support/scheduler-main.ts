@@ -18,12 +18,18 @@ const link = KernelLink.at(home);
 const scheduler = new Scheduler({
   call: link.call,
   clock,
-  worker: { start: () => ({ done: Promise.resolve({ code: 0 }), stop: () => undefined }) },
+  // stands in: the program and the folder of a run. The jobs here are messages, thus nobody may ask for them.
+  worker: {
+    start: () => {
+      throw new Error("no run here");
+    },
+  },
   worktrees: {
     open: () => Promise.reject(new Error("no worktree here")),
     close: () => Promise.resolve(null),
     pathOf: (name) => name,
   },
+  // stands in: a computer that is not busy. The one that runs the tests is.
   room: () => Promise.resolve([]),
   atOnce: 4,
   catchUp: 500,

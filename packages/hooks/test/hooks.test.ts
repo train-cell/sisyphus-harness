@@ -480,6 +480,7 @@ describe("changed arguments", () => {
     const request: ActionRequest = {
       ...{ permission: "fs_write", tool_class: "write", paths: ["src/b.md"] },
     };
+    // stands in: the tools of the run, for a way to the kernel that is closed just then
     const recheck = {
       misfit: () => null,
       right: kernelRights(gone, "run-of-nobody", async () => [request]),

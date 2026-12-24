@@ -138,8 +138,10 @@ describe("an answer whose end never came", () => {
   it("is not taken as an answer, also when the vendor library says that it is one", async () => {
     const { adapter, server } = await replay("openai", [says(text("Έτοι")), done]);
     let asked = 0;
+    // stands in: a vendor library that takes a stream which was cut for a whole answer. Ours does not do that now.
     const trusting: ProviderAdapter = Object.create(adapter, {
       stream: {
+        // stands in: only the first ending of the stream. The rest is the answer of the real adapter.
         value: (request: ModelRequest): ModelAttempt => {
           const attempt = adapter.stream(request);
           asked += 1;

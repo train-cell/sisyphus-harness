@@ -49,6 +49,7 @@ describe("a model that writes the summary", () => {
     expect(result.outcome).toBe("compacted");
   });
 
+  // stands in: a model that writes something wrong, in one way each
   it.each([
     ["loses the open failure", async () => "Όλα καλά, τα τεστ πέρασαν.", "ERR_SUMMARY_LOST"],
     ["changes a mark", async ({ user }) => mustKeep(user).toLowerCase(), "ERR_LITERAL_DAMAGED"],

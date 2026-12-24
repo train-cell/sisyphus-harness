@@ -24,11 +24,17 @@ export const width = (line: string) =>
 
 type FakeDesk = Omit<SeenDesk, "task"> & { task: SeenDesk["task"] };
 
-/** Records what the keys ask for. The real desk has its own tests. */
-export function fakeDesk(said: string[]) {
-  const desk = {
+/**
+ * Records what the keys ask for.
+ * stands in: the desk, in a state that a key meets at one exact moment of a clock that the test moves. A kernel does not
+ * wait for such a clock. `terminal.test.ts` has the same screen with the real desk and the real kernel.
+ */
+export function fakeDesk(said: string[]): FakeDesk {
+  const stops = ["stops", "leave"] as const;
+  let stopped = 0;
+  const desk: FakeDesk = {
     facts: facts(),
-    task: null as SeenDesk["task"],
+    task: null,
     caps: CAPS,
     place: {
       project: "έργο",
@@ -38,12 +44,12 @@ export function fakeDesk(said: string[]) {
       isLocal: true,
       isBackground: false,
     },
-    stops: ["stops", "leave"],
     submit: async (text: string) => void said.push(`submit ${text}`),
     queue: async (text: string) => void said.push(`queue ${text}`),
     stop: () => {
       if (desk.task === null) return "nothing";
-      const next = desk.stops.shift() ?? "leave";
+      const next = stops[stopped] ?? "leave";
+      stopped += 1;
       said.push(`stop: ${next}`);
       return next;
     },
@@ -55,7 +61,7 @@ export function fakeDesk(said: string[]) {
       { name: "έκδοση", takes: "", summary: "a text of the project" },
     ],
   };
-  return desk as unknown as FakeDesk;
+  return desk;
 }
 
 export interface Opened {

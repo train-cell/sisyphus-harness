@@ -40,6 +40,7 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
+// stands in: the program that sees the screen of a person. It is a real program with the same lines.
 function standIn(script: Script, patience = { readyMs: 20_000, leaveMs: 200 }): ProgramRecorder {
   const file = join(folder, "script.json");
   writeFileSync(file, JSON.stringify(script));

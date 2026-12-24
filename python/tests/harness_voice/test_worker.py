@@ -111,6 +111,7 @@ def test_a_sound_that_cannot_be_removed_is_said_and_goes_at_the_next_start(
         raise PermissionError(1, "no")
 
     with monkeypatch.context() as patch:
+        # stands in: a disk that does not let go of a file for one moment
         patch.setattr("os.unlink", refuse)
         error = ask(worker, "hear", data=as_text(tone()))["error"]
     assert (error["code"], error["detail"]) == ("ERR_VOICE_KEPT", "PermissionError")

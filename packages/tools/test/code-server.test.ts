@@ -107,6 +107,7 @@ describe("a server that does not do its work", () => {
   it("that is still starting goes on, and the next edit finds it ready", async () => {
     const ready = Promise.withResolvers<void>();
     let patience = 50;
+    // stands in: a server that starts too slowly for the time limit. Only the limit is another one.
     const clock = {
       ...systemClock,
       after: (_ms: number, action: () => void) => systemClock.after(patience, action),
