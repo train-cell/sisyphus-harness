@@ -356,12 +356,9 @@ pub fn canary_in(
     accept_for(tx, &candidate)?;
     step(ledger, tx, candidate_id, Status::Canary)?;
     let now = ledger.now();
-    let newest: i64 = tx.query_row("SELECT coalesce(max(rowid), 0) FROM sessions", [], |row| {
-        row.get(0)
-    })?;
     tx.execute(
         "UPDATE rollouts SET canary_at = ?2, sessions_before = ?3 WHERE candidate_id = ?1",
-        params![candidate_id, now, newest],
+        params![candidate_id, now, newest_session(tx)?],
     )?;
     tx.execute(
         "INSERT OR REPLACE INTO canary_state (candidate_id, share, started_utc, pilot_project_id)
@@ -369,6 +366,12 @@ pub fn canary_in(
         params![candidate_id, rules.share, now],
     )?;
     Ok(())
+}
+
+/// The number of the newest session. All that begin from now on have a higher one, whatever the clock says.
+fn newest_session(tx: &Transaction<'_>) -> Result<i64> {
+    let sql = "SELECT coalesce(max(rowid), 0) FROM sessions";
+    Ok(tx.query_row(sql, [], |row| row.get(0))?)
 }
 
 /// Where a run stands: the session of the task that it belongs to.
@@ -416,13 +419,15 @@ pub struct Served {
     pub candidate_id: String,
     /// `None`: the part is not there.
     pub sha256: Option<String>,
-    /// `old`, `new`, or `shadow` for one that only shows what it would choose.
+    /// `old`, `new`, `kept` for a session that was there before the change came into use, or `shadow` for one that only shows what it would
+    /// choose.
     pub arm: String,
 }
 
-/// Which versions a run has to use. What is not named here has its live version. A session keeps what it got first, as long as the canary
-/// goes on. `may_serve` says for a candidate whether new sessions may get it: a switch that is off, or a brake that holds, takes the new
-/// version away from them.
+/// Which versions a run has to use. What is not named here has its live version. A session keeps what it got first, also when a change comes
+/// into use meanwhile: nothing that a model was told is another text a moment later. Only a version that was taken back goes at once.
+/// `may_serve` says for a candidate whether new sessions may get it: a switch that is off, or a brake that holds, takes the new version away
+/// from them.
 pub fn versions_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
@@ -469,7 +474,36 @@ pub fn versions_in(
             arm,
         });
     }
+    served.extend(kept_in(tx, &place)?);
     Ok(served)
+}
+
+/// The parts of which another version came into use after the session had begun, with the version that it had then.
+fn kept_in(tx: &Transaction<'_>, place: &Place) -> Result<Vec<Served>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT c.candidate_id, c.artifact_id, c.baseline_sha256
+         FROM rollouts r JOIN evolution_candidates c USING (candidate_id)
+         WHERE c.status = 'promoted' AND r.sessions_there >= ?1
+           AND NOT EXISTS (SELECT 1 FROM session_versions v WHERE v.session_id = ?2 AND v.candidate_id = c.candidate_id AND v.arm = 'new')
+         ORDER BY (SELECT max(end_number) FROM change_ends e WHERE e.candidate_id = c.candidate_id AND e.outcome IN ('promoted', 'taught'))",
+    )?;
+    let rows = statement.query_map(params![place.session_number, place.session_id], |row| {
+        Ok(Served {
+            candidate_id: row.get(0)?,
+            artifact_id: row.get(1)?,
+            sha256: row.get(2)?,
+            arm: "kept".to_owned(),
+        })
+    })?;
+    let mut kept: Vec<Served> = Vec::new();
+    for row in rows {
+        let row = row?;
+        // The first change after the beginning of the session says what was live then.
+        if kept.iter().all(|one| one.artifact_id != row.artifact_id) {
+            kept.push(row);
+        }
+    }
+    Ok(kept)
 }
 
 fn arm_of(
@@ -603,8 +637,8 @@ pub(crate) fn switched_in(ledger: &Ledger, tx: &Transaction<'_>, row: &JournalRo
         let candidate = candidates::load(tx, id)?;
         candidates::settle_in(ledger, tx, id, Status::Promoted)?;
         tx.execute(
-            "UPDATE rollouts SET promoted_at = ?2 WHERE candidate_id = ?1",
-            params![id, now],
+            "UPDATE rollouts SET promoted_at = ?2, sessions_there = ?3 WHERE candidate_id = ?1",
+            params![id, now, newest_session(tx)?],
         )?;
         return brake::note_in(ledger, tx, &candidate, Outcome::Promoted);
     }
@@ -752,10 +786,9 @@ pub fn story(ledger: &Ledger, candidate_id: &str) -> Result<Story> {
     ledger.read(|connection| story_on(connection, candidate_id))
 }
 
-/// Whether any change is in its shadow or its canary now.
-pub fn is_any_watched(ledger: &Ledger) -> Result<bool> {
-    let sql =
-        "SELECT EXISTS (SELECT 1 FROM evolution_candidates WHERE status IN ('shadow', 'canary'))";
+/// Whether a run could have another version than the live one: a change is in its shadow or its canary, or has come into use.
+pub fn is_any_served(ledger: &Ledger) -> Result<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM evolution_candidates WHERE status IN ('shadow', 'canary', 'promoted'))";
     ledger.read(|connection| Ok(connection.query_row(sql, [], |row| row.get(0))?))
 }
 

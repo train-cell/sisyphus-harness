@@ -217,7 +217,7 @@ pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     only_keys(params, &["run_id"])?;
     let ask: RunRef = decode(params)?;
     let app = context.app;
-    if !rollout::is_any_watched(&app.ledger)? {
+    if !rollout::is_any_served(&app.ledger)? {
         return Ok(json!({"versions": []}));
     }
     let rules = gate::rules()?;
@@ -226,7 +226,10 @@ pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
             |candidate: &candidates::CandidateRecord| steps::may_serve(app, tx, candidate);
         let served = rollout::versions_in(&app.ledger, tx, &ask.run_id, may_serve)?;
         let mut is_changed = false;
-        for one in served.iter().filter(|one| one.arm != "shadow") {
+        for one in served
+            .iter()
+            .filter(|one| matches!(one.arm.as_str(), "old" | "new"))
+        {
             steps::look_in(app, tx, &one.candidate_id, rules)?;
             is_changed |= candidates::load(tx, &one.candidate_id)?.status != Status::Canary;
         }

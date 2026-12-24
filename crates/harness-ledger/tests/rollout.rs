@@ -519,6 +519,71 @@ fn a_canary_with_too_few_sessions_is_given_up_and_may_come_again() {
     assert_eq!(world.status("cand-2"), S::Staged);
 }
 
+/// The versions that a session works with, by its first run: the arm and the version.
+fn has(world: &World, session: &str) -> Vec<(String, Option<String>)> {
+    let run = format!("run-{session}");
+    let served = world.versions(&run, true).into_iter();
+    served.map(|one| (one.arm, one.sha256)).collect()
+}
+
+#[test]
+fn a_session_goes_on_with_the_version_that_it_had_when_another_one_comes_into_use() {
+    let world = World::new();
+    let begin = |session: &str, project: &str| {
+        world.session_in(session, project, Surface::Tui);
+        world.submit(session, project, &format!("run-{session}"), None, None);
+    };
+    let with = |id: &str| vec![("kept".to_owned(), Some(hash_of(id)))];
+    begin("first", PILOT);
+    begin("elsewhere", "project-two");
+    world.in_use("cand-1", PART, "v1");
+    begin("second", PILOT);
+    world.in_use("cand-2", PART, "cand-1");
+    begin("third", PILOT);
+    assert_eq!(has(&world, "first"), with("v1"), "also after two changes");
+    assert_eq!(has(&world, "elsewhere"), with("v1"));
+    assert_eq!(has(&world, "second"), with("cand-1"));
+    assert_eq!(has(&world, "third"), [], "it began with the live one");
+    // A session of the canary that had the new version already goes on with it. The others have the one from before.
+    let canary: Vec<String> = (0..).map(|n| format!("cand-2-{n}")).take(20).collect();
+    let arms = canary.iter().map(|session| has(&world, session));
+    let (new, old): (Vec<_>, Vec<_>) = arms.partition(|one| one.is_empty());
+    assert!(!new.is_empty() && !old.is_empty());
+    assert!(old.iter().all(|one| *one == with("cand-1")));
+    // What is taken back goes at once, and nobody keeps it.
+    world
+        .switch(PART, None, Some(&hash_of("cand-2")), &hash_of("v1"))
+        .unwrap();
+    for session in ["first", "elsewhere", "second", "third"] {
+        assert_eq!(has(&world, session), [], "{session}");
+    }
+}
+
+#[test]
+fn a_new_part_and_a_lesson_wait_for_the_next_session() {
+    let world = World::new();
+    world.session_in("before", PILOT, Surface::Tui);
+    world.submit("before", PILOT, "run-before", None, None);
+    world.propose("cand-1", PART, "cand-1", |new| {
+        new.candidate.baseline_sha256 = None;
+    });
+    world.decide("cand-1", "accept", "automatic");
+    world.shadow("cand-1").unwrap();
+    world.canary("cand-1").unwrap();
+    world
+        .switch(PART, Some("cand-1"), None, &hash_of("cand-1"))
+        .unwrap();
+    assert_eq!(has(&world, "before"), [("kept".to_owned(), None)]);
+    world.session_in("after", PILOT, Surface::Tui);
+    world.submit("after", PILOT, "run-after", None, None);
+    assert_eq!(has(&world, "after"), []);
+    // Work that is not real has the live version, however old its session is.
+    world.session_in("trial", PILOT, Surface::Eval);
+    world.submit("trial", PILOT, "run-trial", None, Some(OriginId::EvalRun));
+    world.in_use("cand-2", PART, "cand-1");
+    assert_eq!(has(&world, "trial"), []);
+}
+
 #[test]
 fn an_older_version_that_comes_back_takes_all_later_changes_with_it() {
     let world = World::new();

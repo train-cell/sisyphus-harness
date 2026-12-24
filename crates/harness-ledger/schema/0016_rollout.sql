@@ -18,6 +18,8 @@ CREATE TABLE rollouts (
   -- The sessions that were there before the canary. An older one takes no part in it.
   sessions_before INTEGER,
   promoted_at TEXT,
+  -- The sessions that were there when it came into use. They go on with the version that they have (plan §4 rule 1).
+  sessions_there INTEGER,
   -- Why somebody takes it back, written before the version from before is put back.
   undo_reason TEXT,
   -- It goes only because that change goes, which came before it.

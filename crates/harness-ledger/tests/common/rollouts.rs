@@ -234,7 +234,7 @@ impl World {
             wish.run_id = run.into();
             wish.draft = EventDraft {
                 event_type: RunEventType::ToolResult,
-                payload: json!({"tool": "bash", "turn": 0, "call": call, "ok": false, "code": day.code}),
+                payload: json!({"tool": "bash", "turn": 0, "call": call, "ok": false, "code": day.code, "failure_key": hash_of(day.code)}),
                 handle: None,
                 correlation_id: None,
             };

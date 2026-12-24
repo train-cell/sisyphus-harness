@@ -100,13 +100,16 @@ export interface ShadowChoice {
   readonly new_choice: string;
 }
 
-/** The version of a part with which a run works, when it is not simply the live one. */
+/**
+ * The version of a part with which a run works, when it is not simply the live one. `kept`: the session is older than a change that has come
+ * into use, and goes on with what it had.
+ */
 export interface ServedVersion {
   readonly artifact_id: string;
   readonly candidate_id: string;
   /** Null when the run works without the part. */
   readonly sha256: string | null;
-  readonly arm: "old" | "new" | "shadow";
+  readonly arm: "old" | "new" | "kept" | "shadow";
 }
 
 export interface GoodState {
@@ -370,7 +373,7 @@ export const rolloutSpecs: Specs<RolloutMethods> = {
           artifact_id: str,
           candidate_id: str,
           sha256: nullable(str),
-          arm: oneOf("old", "new", "shadow"),
+          arm: oneOf("old", "new", "kept", "shadow"),
         }),
       ),
     }),
