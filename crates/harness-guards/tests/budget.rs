@@ -269,7 +269,6 @@ fn a_free_call_is_allowed_when_the_money_is_used_up() {
 fn a_run_has_its_time_and_a_clock_that_goes_back_gives_no_more() {
     let world = World::new();
     world.run("root", None, &json!({"max_wall_ms": HOUR}));
-    world.run("child", Some("root"), &json!({}));
     world.run_until("dead", None, &json!({}), Some("2026-12-23T18:30:00Z"));
     // Of two ends the earlier one counts, whichever it is.
     let half = json!({"max_wall_ms": HOUR / 2});
@@ -285,6 +284,8 @@ fn a_run_has_its_time_and_a_clock_that_goes_back_gives_no_more() {
         world.clock.set(NOW + HOUR / 2);
         assert_eq!(ask(run, 2), "ERR_BUDGET_EXHAUSTED", "{run}");
     }
+    // By its own limit this one could go on for longer than the run above it.
+    world.run("child", Some("root"), &json!({"max_wall_ms": HOUR}));
     world.clock.set(NOW + HOUR - 1);
     assert_eq!(ask("child", 1), "ok");
     world.clock.set(NOW + HOUR);
