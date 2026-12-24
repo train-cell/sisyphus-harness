@@ -20,6 +20,7 @@ export {
 } from "./instructions.ts";
 export { readOwn } from "./own.ts";
 export { type ProjectSetup, readProject } from "./project.ts";
+export { type FoundRule, PROJECT_RULES, rulesOf } from "./rules.ts";
 export type { FoundServer } from "./servers.ts";
 export { type FoundSkill, skillText } from "./skills.ts";
 export { type Note, Source } from "./source.ts";

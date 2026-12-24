@@ -11,6 +11,15 @@ import { BASH, CORE } from "./names.ts";
 
 const DEFAULT_SECONDS = 120;
 const MAX_SECONDS = 600;
+/**
+ * Makes a short text of a stored output, with the handle of all of it, within so many bytes. Null: there is none, and the middle
+ * is cut out here.
+ */
+export type ShortenOutput = (
+  stored: Pick<CommandEnd["stdout"], "sha256" | "bytes">,
+  room: number,
+) => Promise<string | null>;
+
 /** Beside the time of the command: the start of the sandbox, its end, and the wait for a command before it. */
 const AROUND_MS = 90_000;
 /** What a script gets of each stream. */
@@ -18,7 +27,7 @@ const SCRIPT_BYTES = 1 << 20;
 const FRAME_BYTES = 600;
 const HEAD_SHARE = 0.4;
 
-export function bashTool(kernel: KernelAccess, outputBytes: number): Tool {
+export function bashTool(kernel: KernelAccess, outputBytes: number, shorten?: ShortenOutput): Tool {
   return {
     name: BASH,
     source: CORE,
@@ -54,7 +63,9 @@ export function bashTool(kernel: KernelAccess, outputBytes: number): Tool {
             },
             signal,
           );
-          return reader === "script" ? forScript(kernel, end) : forModel(kernel, end, outputBytes);
+          return reader === "script"
+            ? forScript(kernel, end)
+            : forModel(kernel, end, outputBytes, shorten);
         },
       };
     },
@@ -100,13 +111,18 @@ async function forModel(
   kernel: KernelAccess,
   end: CommandEnd,
   outputBytes: number,
+  shorten: ShortenOutput | undefined,
 ): Promise<Outcome> {
   const room = Math.max(1_000, outputBytes - FRAME_BYTES);
   // Both streams fit whole, or the shorter one stays whole as far as half of the room.
   const { stdout, stderr } = end;
   const forErrors = Math.min(stderr.bytes, Math.max(room / 2, room - stdout.bytes));
-  const out = await part(kernel, stdout, Math.floor(room - forErrors));
-  const errors = await part(kernel, stderr, Math.floor(forErrors));
+  const shown = async (stream: CommandEnd["stdout"], most: number) => {
+    const short = await shorten?.(stream, most);
+    return typeof short === "string" ? readable(short) : part(kernel, stream, most);
+  };
+  const out = await shown(stdout, Math.floor(room - forErrors));
+  const errors = await shown(stderr, Math.floor(forErrors));
   const parts = [headline(end), ...(out === "" ? [] : [out])];
   if (errors !== "") parts.push("[stderr]", errors);
   return { ...verdict(end), text: parts.join("\n") };

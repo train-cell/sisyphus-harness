@@ -33,6 +33,7 @@ import type {
   History,
   Inbox,
   Steering,
+  StreamWatch,
   TaskContract,
   ToolGate,
   ToolHost,
@@ -44,6 +45,7 @@ import { Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
 import { DEFAULT_SETTINGS, type RunSettings } from "./settings.ts";
 import { type AttemptUse, endOfTime, estimateTokens, NO_USE, Sizes, type Spend } from "./spend.ts";
+import { StoppedAnswers } from "./stopped.ts";
 import { ToolRunner } from "./tools.ts";
 import { repairText, runChecks, verdict } from "./verify.ts";
 
@@ -67,6 +69,8 @@ export interface RunDeps {
   readonly history?: History;
   /** The door for compaction. */
   readonly context?: ContextDoor;
+  /** Reads along while the model answers. */
+  readonly watch?: StreamWatch;
   /** Cancels the run. Abort it with `Cancelled` to say why. */
   readonly signal?: AbortSignal;
   /** Without it every flag is off. */
@@ -124,6 +128,7 @@ class TaskRun {
   /** What the runtime itself has to say to the model before the next request. */
   readonly #corrections: string[] = [];
   #repairs = 0;
+  readonly #stopped: StoppedAnswers;
   #results: CheckResult[] = [];
   #answer = "";
   #answerHandles: readonly string[] = [];
@@ -137,6 +142,12 @@ class TaskRun {
     this.#journal = new Journal(deps.store, deps.observe);
     this.#shared = new SharedRetries(this.#settings.sharedRetries);
     this.#refused = new RefusedAnswers(this.#repeats, this.#settings.maxRefusedAnswers);
+    this.#stopped = new StoppedAnswers({
+      watch: deps.watch,
+      most: this.#settings.maxStoppedAnswers,
+      journal: this.#journal,
+      isChanging: () => this.#runner().isChanging,
+    });
     this.#offered = offeredTools(contract, deps.host.tools);
     this.#shapes = new Map(this.#offered.map((tool) => [tool.name, tool]));
   }
@@ -242,6 +253,7 @@ class TaskRun {
     }
     countAgain(recorded, this.#repeats, this.#refused);
     this.#repairs = recorded.repairs;
+    this.#stopped.countAgain(recorded.stops);
     this.#shared = new SharedRetries(this.#settings.sharedRetries - recorded.retries);
     const left = await answerLeftCalls(
       recorded,
@@ -281,10 +293,10 @@ class TaskRun {
       else prompts.push(...(await this.#afterAnswer()));
       if (this.#control.stop !== null || (prompts.length === 0 && !recorded.lastRefused)) return;
     }
-    try {
-      await runAgentLoop(
-        prompts,
-        { messages, tools: this.#tools?.forLoop() ?? [] },
+    const turns = (given: AgentMessage[], before: Message[]) =>
+      runAgentLoop(
+        given,
+        { messages: before, tools: this.#tools?.forLoop() ?? [] },
         this.#config(model),
         (event) => this.#onEvent(event),
         this.#control.signal,
@@ -295,6 +307,12 @@ class TaskRun {
             options?.signal ?? this.#control.signal,
           ),
       );
+    try {
+      await turns(prompts, messages);
+      for (let next = this.#stopped.take(); next !== null; next = this.#stopped.take()) {
+        if (this.#control.stop !== null) break;
+        await turns([], [...next.before, await this.#say(next.text)]);
+      }
     } catch (error) {
       if (!(error instanceof Left)) this.#control.broken(error);
     }
@@ -364,6 +382,7 @@ class TaskRun {
     spend.beginTurn();
     await this.#journal.event({ type: "status", payload: { phase: "request", turn: spend.turns } });
     this.#leaveIfStopped();
+    this.#stopped.asks(messages ?? (context.messages as Message[]));
     return messages === null ? undefined : { context: { ...context, messages } };
   }
 
@@ -417,6 +436,8 @@ class TaskRun {
       patience: this.#settings.patience,
       clock: this.#clock,
       random: this.#deps.random ?? Math.random,
+      reader: () => this.#stopped.reader(turn),
+      onStopped: () => this.#stopped.stopped(turn, this.#use),
       onAttempt: (done) => {
         this.#use = this.#measured(done, inputTokens);
         spend.add(this.#use);
@@ -515,7 +536,7 @@ class TaskRun {
   }
 
   /** Writes the message down before the loop takes it, so the record has all of them in the order in which the model reads them. */
-  async #say(content: string, delivers?: string): Promise<AgentMessage> {
+  async #say(content: string, delivers?: string): Promise<Message> {
     const message: Message = { role: "user", content, timestamp: this.#clock.now() };
     await this.#journal.input(message, this.#spent().turns, "steer", delivers);
     this.#recorded.add(message);

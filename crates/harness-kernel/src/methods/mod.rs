@@ -323,6 +323,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "store.archive_organ" => Some(artifacts::archive_organ),
         "store.restore_organ" => Some(artifacts::restore_organ),
         "tokenizer.count" => Some(token_count::count),
+        "tokenizer.compress_tool_output" => Some(token_count::compress_tool_output),
         "tokenizer.discover_local" => Some(token_count::discover_local),
         "tokenizer.list_profiles" => Some(token_count::list_profiles),
         "ledger.session_create" => Some(ledger::session_create),

@@ -7482,6 +7482,77 @@
         }
       }
     },
+    "tokenizer.compress_tool_output": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "OutputRequest",
+        "result": "ShortOutput"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "sha256": {
+            "t": "str"
+          },
+          "room": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "format": {
+            "t": "enum",
+            "v": [
+              "pytest",
+              "vitest",
+              "cargo",
+              "go",
+              "compiler",
+              "trace",
+              "diff",
+              "json",
+              "log",
+              "text"
+            ]
+          },
+          "text": {
+            "t": "str"
+          },
+          "is_whole": {
+            "t": "bool"
+          },
+          "lines": {
+            "t": "int"
+          },
+          "shown": {
+            "t": "int"
+          },
+          "left_out": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "what": {
+                  "t": "str"
+                },
+                "count": {
+                  "t": "int"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "tokenizer.count": {
       "principals": [
         "system"
