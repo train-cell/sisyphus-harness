@@ -7,11 +7,11 @@ mod common;
 use common::runs::*;
 use common::{contract, fresh, receipt, seed_session};
 use harness_ledger::runs::{
-    self, CancelRun, FinishRun, Folder, RunRecord, SubmitRun, TransitionRun, Workplace,
+    self, CancelRun, FinishRun, Folder, RunRecord, SubmitRun, TransitionRun, Worker, Workplace,
 };
 use harness_ledger::{Ledger, LedgerError, effects, sessions};
 use harness_protocol::contracts_generated::run_generated::{
-    ResultReceipt, RunMode, RunState, Surface, TaskContract,
+    EffectState, ResultReceipt, RunMode, RunState, Surface, TaskContract,
 };
 use harness_protocol::decode::decode;
 use proptest::prelude::*;
@@ -446,6 +446,141 @@ fn a_run_begins_nothing_while_a_run_below_it_works_in_its_folder() {
     assert!(effects::prepare(&ledger, LEAD, 0, &effect).is_err());
     runs::abandon_ended(&ledger, "run-a", |_| true).unwrap();
     effects::prepare(&ledger, LEAD, 0, &effect).unwrap();
+}
+
+/// The other order: what the run above has begun has to be over before somebody below it gets the place. Something that is only
+/// prepared can be sent at any time, so it counts as well.
+#[test]
+fn a_helper_gets_no_place_in_which_the_run_above_it_has_begun_something() {
+    let (_home, ledger) = lead(&json!({"editable_scope": ["src", "docs"]}));
+    let effect = effects::NewEffect {
+        kind: "file_write".into(),
+        target: "src/x".into(),
+        before_sha256: None,
+        after_sha256: None,
+        approval_id: None,
+    };
+    let own = effects::prepare(&ledger, LEAD, 0, &effect).unwrap();
+    let refused = |run: &str| {
+        let error = helper(&ledger, run, &["src/one"]).unwrap_err();
+        assert_eq!(error.code(), "ERR_WRITE_TAKEN", "{error}");
+        assert!(error.to_string().contains(LEAD), "{error}");
+    };
+    refused("run-a");
+    effects::dispatch(&ledger, &own.effect_id, 0).unwrap();
+    refused("run-a");
+    let reader = json!({"mode": "plan", "editable_scope": []});
+    begin(&ledger, with("run-reader", &reader), Some(LEAD)).unwrap();
+    // The one below it is held up by whoever has begun something anywhere above.
+    effects::confirm(&ledger, &own.effect_id, 0).unwrap();
+    helper(&ledger, "run-a", &["src/one"]).unwrap();
+    dispatched(&ledger, "run-a");
+    let deeper = below(&ledger, "run-a1", &["src/one"], "run-a").unwrap_err();
+    assert_eq!(deeper.code(), "ERR_WRITE_TAKEN", "{deeper}");
+}
+
+/// A run has failed, and its last command still writes. Whoever takes over waits as every other run does.
+#[test]
+fn whoever_takes_over_waits_for_the_last_command_of_the_failed_run() {
+    let (_home, ledger) = lead(&json!({}));
+    helper(&ledger, "run-a", &["src"]).unwrap();
+    go(&ledger, "run-a", &[RunState::Running]);
+    let effect = dispatched(&ledger, "run-a");
+    let mut value = receipt(
+        "run-a",
+        "failed",
+        Some("model_unavailable"),
+        &[("tests", "failed")],
+    );
+    value["outstanding_effects"] = json!([{"effect_id": effect, "run_id": "run-a", "kind": "file_write",
+                                           "target": "a/x", "state": "dispatched"}]);
+    let request = FinishRun {
+        key: key("end-run-a"),
+        lease_epoch: 0,
+        receipt: decode::<ResultReceipt>(&value).unwrap(),
+    };
+    runs::finish(&ledger, &request).unwrap();
+    let next = || below(&ledger, "run-a2", &["src"], "run-a");
+    assert_eq!(next().unwrap_err().code(), "ERR_WRITE_TAKEN");
+    effects::confirm(&ledger, &effect, 0).unwrap();
+    next().unwrap();
+}
+
+/// The worker of a helper is lost, and its command still writes. Whatever happens to the run in that time, its place is taken until the
+/// command has ended.
+#[test]
+fn a_command_that_still_runs_keeps_the_place_of_a_run_that_changes_hands_or_ends() {
+    type Change = fn(&Ledger, &str) -> RunRecord;
+    let taken_over: Change = |ledger, effect| {
+        let worker = |_: &RunRecord| Worker::Lost(vec![effect.to_owned()]);
+        let taken = runs::take_over(ledger, &key("t"), "run-a", worker).unwrap();
+        assert_eq!(taken.value.state, RunState::Reconciling);
+        cancel(ledger, "run-a")
+    };
+    let resumed: Change = |ledger, effect| {
+        go(
+            ledger,
+            "run-a",
+            &[RunState::Running, RunState::WaitingInput],
+        );
+        let worker = |_: &RunRecord| Worker::Lost(vec![effect.to_owned()]);
+        let resumed = runs::resume(ledger, &key("r"), "run-a", worker).unwrap();
+        assert_eq!(resumed.value.state, RunState::Reconciling);
+        cancel(ledger, "run-a")
+    };
+    let closed: Change = |ledger, effect| {
+        let worker = |_: &RunRecord| Worker::Lost(vec![effect.to_owned()]);
+        runs::close(ledger, &key("c"), "run-a", worker)
+            .unwrap()
+            .value
+    };
+    for change in [taken_over, resumed, closed] {
+        let (_home, ledger) = lead(&json!({}));
+        helper(&ledger, "run-a", &["src"]).unwrap();
+        let written = dispatched(&ledger, "run-a");
+        let running = dispatched(&ledger, "run-a");
+        let ended = change(&ledger, &running);
+        assert_eq!(ended.lease_epoch, 1);
+        let state = |effect: &str| effects::get(&ledger, effect).unwrap().state;
+        assert_eq!(state(&written), EffectState::Unknown);
+        assert_eq!(state(&running), EffectState::Dispatched);
+        let error = helper(&ledger, "run-b", &["src"]).unwrap_err();
+        assert_eq!(error.code(), "ERR_WRITE_TAKEN");
+        // It has ended. Whoever ran it had the lease from before, which says nothing any more.
+        let late = effects::confirm(&ledger, &running, 0).unwrap_err();
+        assert_eq!(late.code(), "ERR_STALE_LEASE");
+        effects::give_up(&ledger, &running).unwrap();
+        assert_eq!(state(&running), EffectState::Unknown);
+        helper(&ledger, "run-b", &["src"]).unwrap();
+        // What is known already stays.
+        effects::reconcile(&ledger, &running).unwrap();
+        effects::give_up(&ledger, &running).unwrap();
+        assert_eq!(state(&running), EffectState::Reconciled);
+    }
+}
+
+/// What a run may not do now, nobody does for it. Looking is always allowed.
+#[test]
+fn nobody_begins_to_change_something_below_a_run_that_waits() {
+    for (state, code) in [
+        (RunState::WaitingInput, "ERR_INVALID_TRANSITION"),
+        (RunState::WaitingApproval, "ERR_INVALID_TRANSITION"),
+        (RunState::Paused, "ERR_INVALID_TRANSITION"),
+        (RunState::Reconciling, "ERR_RECONCILE_REQUIRED"),
+    ] {
+        let (_home, ledger) = lead(&json!({}));
+        go(&ledger, LEAD, &[RunState::Running]);
+        if state == RunState::Reconciling {
+            let effect = dispatched(&ledger, LEAD);
+            effects::mark_unknown(&ledger, &effect, 0).unwrap();
+        } else {
+            go(&ledger, LEAD, &[state]);
+        }
+        let error = helper(&ledger, "run-a", &["src"]).unwrap_err();
+        assert_eq!(error.code(), code, "{state:?}: {error}");
+        let reader = json!({"mode": "plan", "editable_scope": []});
+        begin(&ledger, with("run-reader", &reader), Some(LEAD)).unwrap();
+    }
 }
 
 /// In a copy of its own the helper disturbs nobody.

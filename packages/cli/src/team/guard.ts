@@ -84,8 +84,7 @@ export class HelperGuard {
       const said = await approver.ask(question, signal);
       if (!said.yes) return { refusal: said.reason };
     }
-    const { goal, scope, done } = values as unknown as Pick<Errand, "goal" | "scope" | "done">;
-    return { ...errand, goal, scope, done };
+    return changedBy(errand, values as Values);
   }
 
   async stop(errand: Errand, { outcome, why }: Ended, signal: AbortSignal): Promise<void> {
@@ -95,6 +94,13 @@ export class HelperGuard {
     const { contract } = this.#options.run;
     await this.#connected.hooks.tell(eventInput("SubagentStop", contract, facts), signal);
   }
+}
+
+/** The errand after the hooks. Their change was compared by the run that it names, so it has to name the one of this agent. */
+export function changedBy(errand: Errand, values: Values): Errand | { readonly refusal: string } {
+  const { run_id, goal, scope, done } = values as unknown as Errand;
+  if (run_id !== errand.run_id) return { refusal: "a hook has named the run of another agent" };
+  return { ...errand, goal, scope, done };
 }
 
 /** What is wrong with the changed words for an agent, or null. A hook can only make an errand smaller. */

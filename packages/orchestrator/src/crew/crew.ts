@@ -5,10 +5,9 @@
  *
  * Nobody waits with a model or with a timer. The one loop that gives out the work sleeps until the board changes.
  */
-import { access } from "node:fs/promises";
 import type { Board } from "../board/board.ts";
 import type { Card } from "../board/card.ts";
-import { outside } from "../board/scope.ts";
+import { outside, sharedPlace } from "../board/scope.ts";
 import {
   type BoardState,
   type CardNow,
@@ -18,7 +17,15 @@ import {
   isStuck,
 } from "../board/state.ts";
 import { boardTool } from "../board/tool.ts";
-import { type Copy, carryOver, keep, type Stage, type Work } from "../stage/stage.ts";
+import {
+  type Copy,
+  carryOver,
+  ignoredIn,
+  keep,
+  type Stage,
+  unlock,
+  type Work,
+} from "../stage/stage.ts";
 import { endOf } from "../text.ts";
 import type { Ended, Errand, Hands, Judge } from "./hands.ts";
 import { errandText } from "./words.ts";
@@ -71,6 +78,7 @@ export class Crew {
       running.add(mine);
     };
     try {
+      await this.inStage(() => this.#options.stage.tidy());
       // First what an earlier worker of this task has left.
       for (const one of board.state.cards) {
         if (one.state === "working") begin(this.#goOn(one, stop));
@@ -110,7 +118,7 @@ export class Crew {
     const { board, stage, hands, goal } = this.#options;
     const run_id = hands.newRunId();
     // Also whoever changes nothing gets a copy, because the stage moves while it reads.
-    const place = stage.placeFor(card.id, cardOn(board.state, card.id).failures + 1);
+    const place = stage.placeFor(card.id, cardOn(board.state, card.id).takes + 1);
     const base = await stage.head();
     await board.write({ change: "take", card: card.id, run_id, ...place, base });
     const answered = Promise.withResolvers<void>();
@@ -141,10 +149,10 @@ export class Crew {
       stop,
     );
     if (ended !== null) return this.#finish(now, ended, stop);
-    // The copy may be there or not. The next worker begins with a new one in the same place.
-    if (await isThere(copy.folder)) await stage.drop(copy, true);
+    // The copy may be there or not, or a part of it. The next worker gets a new one.
+    await stage.undo(copy);
     const { id } = now.card;
-    await stage.forget(id, [now.failures + 1]);
+    await stage.forget(id, [now.takes]);
     await board.write({ change: "return", card: id, why: "its run never began", failed: false });
   }
 
@@ -186,6 +194,8 @@ export class Crew {
     let kept: Awaited<ReturnType<typeof keep>>;
     let problem = why;
     try {
+      // Its run has ended, so nobody else writes there.
+      await unlock(copy.folder);
       kept = await keep(copy, workOf(now));
     } catch (error) {
       kept = { commit: null, files: [] };
@@ -197,7 +207,9 @@ export class Crew {
       ...{ change: "hand_in", card: card.id, run_id, answer, why: problem },
       ...kept,
     });
-    await this.#judge(card.id, stop);
+    if (outcome !== "stopped") return this.#judge(card.id, stop);
+    await board.write({ change: "return", card: card.id, why: why ?? "", failed: false });
+    await this.#drop(cardOn(board.state, card.id));
   }
 
   /** Whoever wants something of the stage has it alone, with everything accepted so far. */
@@ -222,7 +234,7 @@ export class Crew {
     const work = workOf(now);
     const accept = async (accepted: string | null) => {
       await board.write({ change: "accept", card: card.id, commit: accepted });
-      if (await this.#drop(copy)) await stage.forget(card.id, triesOf(now));
+      if (await this.#drop(now)) await stage.forget(card.id, takesOf(now));
     };
     if (why !== null) return this.#back(now, why);
     const strange = outside(files, card.scope);
@@ -263,23 +275,42 @@ export class Crew {
   }
 
   async #back(now: CardNow, why: string): Promise<void> {
-    const { board } = this.#options;
+    const { board, note } = this.#options;
     const card = now.card.id;
+    const isOver = now.failures + 1 >= MOST_TRIES;
     await board.write(
-      now.failures + 1 < MOST_TRIES
-        ? { change: "return", card, why, failed: true }
-        : { change: "give_up", card, why },
+      isOver ? { change: "give_up", card, why } : { change: "return", card, why, failed: true },
     );
+    if (isOver && now.commit !== null)
+      note(`what was done of ${card} is on the branch ${copyOf(now).branch}`);
     // Its commit is what counts, and the next worker gets it from there.
-    await this.#drop(copyOf(now));
+    await this.#drop(now);
   }
 
-  async #drop(copy: Copy): Promise<boolean> {
+  /** Takes the copy of a worker away. It stays when something of the work is in no commit, and then the person reads where it is. */
+  async #drop(now: CardNow): Promise<boolean> {
+    const { stage, note } = this.#options;
+    const copy = copyOf(now);
+    const { id, scope } = now.card;
     try {
-      await this.#options.stage.drop(copy);
+      const ignored = (await ignoredIn(copy)).filter((name) => sharedPlace([name], scope) !== null);
+      // A whole folder inside of its places is what programs build. Everything else can be work.
+      const isBuilt = (name: string) => name.endsWith("/") && outside([name], scope).length === 0;
+      const isNamed = (name: string) => outside(scope, [name]).length < scope.length;
+      const built = ignored.filter((name) => isBuilt(name) && !isNamed(name));
+      const work = ignored.filter((name) => !built.includes(name));
+      if (built.length > 0)
+        note(`${id}: git ignores ${namesOf(built)}, so nothing of it was taken`);
+      if (work.length > 0) {
+        note(
+          `${id}: git ignores ${namesOf(work)}, so it is in no commit. It is still in ${copy.folder}`,
+        );
+        return false;
+      }
+      await stage.drop(copy);
       return true;
     } catch (error) {
-      this.#options.note(`the copy ${copy.folder} is still there: ${messageOf(error)}`);
+      note(`the copy ${copy.folder} is still there: ${messageOf(error)}`);
       return false;
     }
   }
@@ -293,18 +324,18 @@ function copyOf({ card, owner }: CardNow): Copy {
 }
 
 /** The numbers of all workers that this part has had. */
-const triesOf = ({ failures }: CardNow): readonly number[] =>
-  Array.from({ length: failures + 1 }, (_, at) => at + 1);
+const takesOf = ({ takes }: CardNow): readonly number[] =>
+  Array.from({ length: takes }, (_, at) => at + 1);
 
 const workOf = ({ card, owner }: CardNow): Work => ({
   ...{ card: card.id, run_id: owner?.run_id ?? "", title: card.title },
 });
 
-const isThere = (place: string): Promise<boolean> =>
-  access(place).then(
-    () => true,
-    () => false,
-  );
+const MOST_NAMES = 5;
+const namesOf = (names: readonly string[]): string =>
+  names.length <= MOST_NAMES
+    ? names.join(", ")
+    : `${names.slice(0, MOST_NAMES).join(", ")} and ${names.length - MOST_NAMES} more`;
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);

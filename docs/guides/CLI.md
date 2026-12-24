@@ -27,6 +27,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
 | `run GOAL...` | does a task. With `-` the goal comes from standard input |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
+| `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
 | `approve ID` | allows one action that a run has asked for |
 | `deny ID` | refuses it |
@@ -199,11 +200,16 @@ and a run has no network. With `--plan-first` everybody works in your project, o
 
 **When something goes wrong.** An agent can write only in the places of its part, and the kernel holds it to that. A part whose test
 fails, or that does not fit to the others, goes to a second agent with the reason. When that does not help either, one agent does the
-rest by itself, and nothing that was accepted is lost. The checks of the task decide at the end, as always. A task that was cut off goes
-on with `resume`: what an agent has finished is not done again.
+rest by itself, and nothing that was accepted is lost. The checks of the task decide at the end, as always. When that last agent has
+failed too, the task has failed, also when no check sees it. Work that was not taken stays on a branch, and you read its name. A task
+that was cut off goes on with `resume`: what an agent has finished is not done again, and what it has begun is there for the next one.
+
+Files that git ignores are in no commit, so they do not come into the branch. You read which ones a part has made. When they lie in the
+places that you have named for it, its copy stays, and you read where.
 
 **What it costs.** Tokens, money and time are limits of the whole task, whoever uses them, and each agent has the number of turns
-for itself. An agent that waits asks no model. A model on this computer gets as many requests at once as `bench model` has found to be good for it, and one without a measurement.
+for itself. An agent that waits asks no model. A model on this computer gets as many requests at once as
+`bench model` has found to be good for it. One that nobody has measured gets one.
 
 **Who plans.** `--planner PROVIDER/MODEL` names the model that plans, splits and reviews, for one task. `"planner"` in `routing`
 (`config/models.json`) does it for all of them. Without both it is the last one of your list of models that may do the task. Work of this

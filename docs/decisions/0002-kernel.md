@@ -755,13 +755,20 @@ written by the harness when it is not the goal of its task, so nobody learns fro
      in which it is the same part. So one name always means one place. A `.git` file is believed only when the data that it names point
      back to it, and the main checkout is no worktree. Which worktree it is, says whoever submits the run. All copies come together
      in the end, so a place is taken in all of them.
-   - *A run works* until it has ended and none of its effects is on its way any more. The command of a cancelled run needs a moment to stop,
-     and until then its place is taken. Whoever wants the place asks again.
-   - *The run above* is no such pair with the lower one, whose places are a part of its own. It waits instead: while somebody below it works in
-     its own folder, it begins no effect (`ERR_WRITE_TAKEN`). In a copy the lower one disturbs nobody.
+   - *A run works* until it has ended and none of its effects is on its way any more. The command of a run that has ended needs a moment to
+     stop, and until then its place is taken, also for the run that takes over from it, and whatever ended it (`run.finish`, `run.cancel`,
+     `run.close`). Whoever wants the place asks again.
+   - *The run above* is no such pair with the lower one, whose places are a part of its own. The two take turns instead: while somebody below it
+     works in its own folder, the upper one begins no effect (`ERR_WRITE_TAKEN`), and while something that it has begun there is prepared or on
+     its way, nobody below it gets a place there (`ERR_WRITE_TAKEN` too). In a copy the lower one disturbs nobody.
+   - *What the run above may not do now, nobody begins to do for it.* Below a run that waits for a person, is paused or reconciles begins only
+     a run that changes nothing. The refusal is the one that the run above gets for an effect of its own (`ERR_INVALID_TRANSITION`,
+     `ERR_RECONCILE_REQUIRED`). Asked is the nearest run above that has not ended. A helper that works already goes on.
 3. **It does not outlive the run above it.** Whatever ends a run (its worker, a cancel, a close, the kernel itself) ends every open run below
    it in the same transaction, as `cancelled` with the reason `above_ended`, the lowest one first. The kernel then stops the commands of each of
-   them, with all their processes. `run.finish` and `run.close` are answered when these commands have ended, `run.cancel` at once. An effect that
+   them and of the run itself, with all their processes. All are told before anybody waits for one. `run.finish` and `run.close` are answered
+   when these commands have ended, `run.cancel` at once. A repeat of the call waits for the same commands and stops nobody who has begun
+   below the run since then. An effect that
    a helper had begun stays in its receipt as an open one, and no run succeeds while the outcome of a run below it is open.
    - Nothing begins below a run that has ended, with two exceptions. Below a *failed* run begins the one that takes its task over. There is one of
      them (`runs.takes_over`), and it has the place of the failed one: when that one was a helper, its lead has to work still. Below a run that has
@@ -869,8 +876,13 @@ them in the transaction of the event. The body of an entry stays the text for pe
   and the open effects. The reason is `crashed` for a run whose worker is lost, and `closed_by_reconcile` for a run that reconciles and has no
   open effect any more. It works on low disk.
 - **A command of the lost worker** can still run in the sandbox, because somebody else may have asked for it. `run.take_over`, `run.resume` and
-  `run.close` stop it as `run.cancel` does: it would write beside the next worker, or in a run that has ended. Its effect stays `unknown`,
-  because its lease has ended. A repeat of the call stops nothing: the commands are those of the next worker by then.
+  `run.close` stop it as `run.cancel` does: it would write beside the next worker, or in a run that has ended. A repeat of the call stops
+  nothing: the commands are those of the next worker by then. An effect is `unknown` only when nothing of it runs any more: that of a command
+  at work stays `dispatched` until the command has ended, and the places of its run are taken until then, also when somebody cancels the run
+  in between. The kernel then marks it `unknown`, whoever has the lease by that time, so the next worker looks at it before it goes on.
+- **A command that the kernel runs** is settled by the kernel. `run.settle_effect` for its effect is refused with `ERR_PAUSED` while it runs:
+  a worker that says "confirmed" would free a place in which its command still writes. When the kernel could not write the outcome down, the
+  worker can say it afterwards.
 - **A run that has ended** has no worker to give it to, but its effects can be open: a cancel does not undo what was dispatched, and the
   worker may still say what came of it. Once it is lost, the kernel marks what is still prepared or dispatched as `unknown` by itself and
   ends the lease, so that `run.reconcile` works without a new start. The run keeps its end, its receipt and its last event. A command of the

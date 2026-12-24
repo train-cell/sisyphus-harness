@@ -39,7 +39,7 @@ pub fn of_new_run(app: &App, root: &str) -> Result<Option<Folder>, KernelError> 
 
 /// Whether this folder is a copy of the one of another run: a worktree of the same repository, and in it the same part. What a `.git` file
 /// says is believed only when the data that it names point back to it, so no folder makes itself a copy. The main checkout of a repository is
-/// no copy of a worktree: it is the folder of a person.
+/// no copy of a worktree: it is the folder of a person. And no folder is a copy of itself, so for the usual run nothing is read.
 pub fn is_copy_of(app: &App, folder: &Folder, run_id: &str) -> Result<bool, KernelError> {
     let above = match runs::folder_of(&app.ledger, run_id) {
         Ok(Some(above)) => above,
@@ -47,6 +47,9 @@ pub fn is_copy_of(app: &App, folder: &Folder, run_id: &str) -> Result<bool, Kern
         Ok(None) | Err(LedgerError::NotFound(_)) => return Ok(false),
         Err(error) => return Err(error.into()),
     };
+    if *folder == above {
+        return Ok(false);
+    }
     let (own, above) = (Path::new(&folder.path), Path::new(&above.path));
     let (Ok(Some(copy)), Ok(Some(first))) = (checkout_of(own), checkout_of(above)) else {
         return Ok(false);

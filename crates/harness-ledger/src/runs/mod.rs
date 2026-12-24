@@ -26,7 +26,9 @@ pub use events::{
 pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition};
 pub use folder::{Folder, folder_of, folders_of_projects, open_folders};
 pub use list::{MAX_RUNS, RunQuery, RunSummary, list};
-pub use lost::{CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, abandon_ended, close, take_over};
+pub use lost::{
+    CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, Worker, abandon_ended, close, take_over,
+};
 pub use message::{EventMessage, RunEntry};
 pub use origins::{foreground, is_for_a_person, origins, origins_in, working};
 pub use transitions::{ALL_STATES, allowed, is_terminal};
@@ -238,13 +240,13 @@ pub fn take_lease(ledger: &Ledger, run_id: &str) -> Result<RunRecord> {
 }
 
 /// Makes a waiting run runnable again and gives it to a new worker: it moves to `queued`. A worker that waits still holds its
-/// run, so `lost` is asked, as for `take_over`. What was on its way when the run waited becomes `unknown`, and the new worker
+/// run, so `worker` is asked, as for `take_over`. What was on its way when the run waited becomes `unknown`, and the new worker
 /// looks at it first. A run that waits for reconciliation can resume only when none of its effects is still open.
-pub fn resume(
+pub fn resume<W: Into<Worker>>(
     ledger: &Ledger,
     key: &CommandKey,
     run_id: &str,
-    lost: impl FnOnce(&RunRecord) -> bool,
+    worker: impl FnOnce(&RunRecord) -> W,
 ) -> Result<Answer<RunRecord>> {
     let digest = request_digest(&serde_json::json!({"kind": "resume", "run_id": run_id}));
     ledger.write(|tx| {
@@ -270,11 +272,9 @@ pub fn resume(
                 "run {run_id} still has effects that are not reconciled"
             )));
         }
-        if !lost(&record) {
-            return Err(LedgerError::WorkerAlive);
-        }
+        let running = worker(&record).into().running()?;
         let now = ledger.now();
-        lost::abandon_effects(tx, run_id, &now)?;
+        lost::abandon_effects(tx, run_id, &running, &now)?;
         let (state, reason) = if finish::open_effects(tx, run_id)? > 0 {
             (RunState::Reconciling, Some(WORKER_LOST))
         } else {

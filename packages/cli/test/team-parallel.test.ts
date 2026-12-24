@@ -212,6 +212,39 @@ describe("a model that is away", () => {
     expect(large.player.requests).toHaveLength(2);
     expect([onBranch("one/x.txt"), onBranch("two/x.txt")]).toEqual(["1\n", "2\n"]);
   });
+
+  it("costs no work when the person stops the task before the next one has begun", async () => {
+    const [before, known] = [branches(), (await runsIn(shop)).length];
+    await twoModels(
+      shop,
+      [
+        partOf("part-1", write("one/x.txt", "1\n")),
+        partOf("part-2", done("Δύο.")),
+        ...many(partOf("part-1", down()), 8),
+      ],
+      [done("Κανείς δεν με ρώτησε.")],
+    );
+    const stop = new AbortController();
+    const parts = ["--part", "one: write one/x.txt", "--part", "two: look at two"];
+    const going = shop.cli(["run", "Δύο φάκελοι", ...EDITS, ...parts], {
+      interrupted: stop.signal,
+    });
+    // The task, its two agents, and the run that takes over from the first one. That one works after a pause.
+    await expect
+      .poll(async () => (await runsIn(shop)).length, { timeout: 30_000, interval: 20 })
+      .toBe(known + 4);
+    stop.abort();
+    const ran = await going;
+    expect(ran.exit, flat(ran)).toBe(130);
+    const [lead, first, second, next] = (await runsIn(shop)).slice(-4).map(({ state }) => state);
+    expect([lead, first, next]).toEqual(["cancelled", "failed", "cancelled"]);
+    // How far the other agent has come when the person stops the task is chance.
+    expect(["succeeded", "cancelled"]).toContain(second);
+    const [branch] = branches().filter(
+      (name) => name.endsWith("-part-1-1") && !before.includes(name),
+    );
+    expect(shop.git("show", `${branch}:one/x.txt`)).toBe("1\n");
+  });
 });
 
 describe("a split by a model", () => {

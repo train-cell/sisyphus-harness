@@ -79,7 +79,8 @@ export class Judge {
     if (!isOneTask) this.#reasons.add("CONTRACT_MISSING");
     let shortened = 0;
     for (const run of runs) shortened += await this.#follow(run, project, shortened > 0);
-    if (shortened !== 1 || again === undefined || !(await this.#isPinned(again, project)))
+    // Once is what the demo shows. A second time loses nothing: whether the state was kept is read from the last handoff, not from a count.
+    if (shortened === 0 || again === undefined || !(await this.#isPinned(again, project)))
       this.#reasons.add("PINNED_STATE_LOST");
     this.#lookAtFiles(home);
     if (!testsPass(root)) this.#reasons.add("CHECK_CLAIM_FALSE");
