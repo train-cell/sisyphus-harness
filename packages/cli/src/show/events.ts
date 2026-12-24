@@ -10,12 +10,15 @@ type Payload = { readonly [name: string]: JsonValue | undefined };
 export class EventLines {
   readonly #output: Output;
   readonly #look: Look;
+  readonly #saysTakeover: boolean;
   /** Text of the model is being written, and its line has no end yet. */
   #isInText = false;
 
-  constructor(output: Output, look: Look) {
+  /** `saysTakeover` is false for whoever has said already that another model takes the task over. */
+  constructor(output: Output, look: Look, saysTakeover = true) {
     this.#output = output;
     this.#look = look;
+    this.#saysTakeover = saysTakeover;
   }
 
   show(event: RunEvent): void {
@@ -77,6 +80,10 @@ export class EventLines {
         const why = textOf(payload.reason).replaceAll("_", " ");
         return warn(fit(`· the answer did not come through (${why}), once more${wait}`, width));
       }
+      case "takeover":
+        return this.#saysTakeover ? warn(fit(`→ ${textOf(payload.notice)}`, width)) : null;
+      case "no_budget":
+        return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));
       case "answer":
         return typeof payload.refused === "string"
           ? warn(fit(`· the answer was refused: ${payload.refused}`, width))
@@ -110,6 +117,10 @@ export class EventLines {
     }
   }
 }
+
+/** The kernel names the limit. A person has to know where it stands. */
+export const limitText = (limit: string): string =>
+  /^(?:run|child)\b/.test(limit) ? limit : `${limit}. What you allow stands in config/limits.json`;
 
 export const textOf = (value: JsonValue | undefined): string =>
   typeof value === "string" ? value : "";

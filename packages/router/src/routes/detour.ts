@@ -52,16 +52,14 @@ export function fallbackFrom(
   };
 }
 
-/** `same` is how often the model has failed in the same way without anything new. */
+/** `times` is how often the model has failed in the same way without anything new. */
 export function escalationFrom(
   choice: RouteChoice,
-  same: number,
+  times: number,
   tried: readonly string[],
   rules: RouterRules,
 ): Detour | NoDetour {
-  const { after_same_failures, most } = rules.escalation;
-  if (same < after_same_failures) return no("it has not failed often enough in the same way");
-  const open = openAfter(choice, tried, most);
+  const open = openAfter(choice, tried, rules.escalation.most);
   if (typeof open === "string") return no(open);
   const from = choice.eligible.findIndex(({ route }) => route.routeId === tried.at(-1));
   const weak = choice.eligible[from]?.record?.bound ?? 0;
@@ -75,7 +73,7 @@ export function escalationFrom(
     kind: "escalation",
     to,
     waitMs: 0,
-    notice: `${lastOf(choice, tried)} failed ${same} times in the same way. ${nameOf(to.route)} takes over`,
+    notice: `${lastOf(choice, tried)} failed ${times} times in the same way. ${nameOf(to.route)} takes over`,
   };
 }
 

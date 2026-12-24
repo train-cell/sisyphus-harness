@@ -187,10 +187,42 @@ pub fn check_budget(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         "fits": refusal.is_none(),
         "refusal": refusal,
         "run": used.tree.first().map(|level| level.used),
-        "provider_day": used.provider_day,
-        "day": used.day,
-        "month": used.month,
+        "provider_day": used.days.provider_day,
+        "day": used.days.day,
+        "month": used.days.month,
         "turn": used.turn,
+        "limits": shown,
+    }))
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct OwnerWish {
+    provider_id: String,
+    tokens_high: i64,
+    #[serde(default)]
+    cost_usd_high: Option<f64>,
+}
+
+/// `guards.owner_budget`: what all runs have used today and this month, and whether the limits of the owner would let such a call
+/// through now. A run does not have to be there yet: whoever chooses a model asks this before.
+pub fn owner_budget(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: OwnerWish = decode(params)?;
+    let size = budget::Size {
+        tokens_high: ask.tokens_high.max(0),
+        cost_usd_high: ask.cost_usd_high,
+    };
+    let (limits, shown) = Limits::read_shown(context.app.home.root())?;
+    let (days, judged) = budget::check_owner(&context.app.ledger, &limits, &ask.provider_id, size)?;
+    let refusal = judged.err().map(|error| {
+        let error = KernelError::from(error);
+        json!({"code": error.code, "message": error.message})
+    });
+    Ok(json!({
+        "fits": refusal.is_none(),
+        "refusal": refusal,
+        "provider_day": days.provider_day,
+        "day": days.day,
+        "month": days.month,
         "limits": shown,
     }))
 }

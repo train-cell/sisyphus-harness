@@ -468,6 +468,7 @@ Appendix A has a table for the choice of a model, and Appendix B no method for i
 
 | Method | What it does |
 |---|---|
+| `guards.owner_budget` | What all runs have used today and in this month, the limits of the owner, and whether they would let a call of this size through now. It belongs to no run and reserves nothing: whoever chooses a model asks it before there is a run |
 | `route.record` | The runtime keeps a decision (`RouteDecision`), once for each step of a run and before the work. The same decision again gives the stored one, and another one for the same step is a conflict. It is refused when one of its eligible routes leaves the contract of the run (a model far away for a run that stays here, a provider that the contract does not name), when it chooses or shadows a route that was not eligible, when it says itself what was used, and when the run has ended |
 | `route.list` | Decisions with what became of them, the newest first, or those of one run: the state of the run, whether a check of it passed, its time, and what its attempts and those of its helpers were charged. A caller that works for one project gets the decisions of that project |
 | `route.outcomes` | From the newest 5000 decisions, for each model and kind of task: how many ended, how many of them with a passed check, what they cost and how long they took |

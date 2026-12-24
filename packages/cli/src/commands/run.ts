@@ -1,7 +1,8 @@
 /** `run GOAL`: a task from its goal to its receipt (plan H12). The same run can be watched, answered and stopped from any other terminal. */
 import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
-import { textOf } from "../arguments.ts";
+import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
+import { type Given, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
@@ -20,9 +21,10 @@ import { WORKER } from "../work/detach.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
-import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
+import { chooseModel, mustBeUsable } from "../work/provider.ts";
+import { announced, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
-import { setupOfRun } from "../work/story.ts";
+import { type Story, storyOf } from "../work/story.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -34,6 +36,9 @@ export const run: Command = {
     mode: { type: "string", short: "m" },
     project: { type: "string", short: "C" },
     model: { type: "string" },
+    prefer: { type: "string" },
+    kind: { type: "string" },
+    "local-only": { type: "boolean" },
     check: { type: "string", multiple: true },
     scope: { type: "string", multiple: true },
     continue: { type: "boolean", short: "c" },
@@ -47,7 +52,10 @@ export const run: Command = {
 the skill of the project or of your own with that name, and the words after it.
 ${MODE_HELP}
   -C, --project DIR   the project (the folder you are in)
-  --model NAME        PROVIDER/MODEL, for this run only
+  --model NAME        PROVIDER/MODEL, for this run only. No other one is asked then
+  --prefer WAY        economy (costs least), balanced (soonest done) or thorough (checks more). It changes no permission
+  --kind KIND         what sort of task it is, when the words do not say it: ${TASK_CLASSES.join(", ")}
+  --local-only        nothing of this task leaves this computer
   --check COMMAND     has to pass at the end. Can be given more than once. Without it the tests of the project are used
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
@@ -65,13 +73,15 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
   // Everything that can be wrong is looked at before the kernel begins anything.
+  const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
   const { goal, from } = await spelledOut(
     typed,
-    { name: "project", root: found.ref.root, setup: await readProject(found.ref.root) },
-    { name: "own", root: kernel.appHome, setup: await readOwn(kernel.appHome) },
+    { name: "project", root: found.ref.root, setup },
+    { name: "own", root: kernel.appHome, setup: own },
   );
   if (from !== null) output.note(look.quiet(`· the text is from ${from}`));
   const file = await readModels(kernel.appHome);
+  const preference = preferenceIn(given, file.routing?.prefer);
   const session = textOf(given, "session") ?? null;
   const goesOn = session !== null || given.options.continue === true;
   if (goesOn && !kernel.hasHome) throw new UsageError("there is no conversation yet");
@@ -79,19 +89,47 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const system = await kernel.system();
   const before = goesOn ? await earlier(system, session, found.ref.project_id) : null;
   const wanted = textOf(given, "model");
-  const model = await meet(chooseModel(file, wanted ?? before?.model), io.interrupted);
-  mustBeUsable(model);
-  if (before !== null && wanted === undefined)
-    await sameModel(invocation, await setupOfRun(system, before.contract.run_id), model);
+  const story = before === null ? null : await storyOf(system, before.contract.run_id);
 
-  const run_id = newRunId();
   const mode = given.options.mode === undefined && before !== null ? modeIn(before) : modeOf(given);
+  const scope = wordsOf(given.options.scope);
+  const hasBudget = Object.keys(BUDGET_OPTIONS).some((name) => given.options[name] !== undefined);
+  const caps =
+    before !== null && !hasBudget
+      ? before.contract.caps
+      : capsOf(given, EFFORTS[preference].budget);
   // A conversation that began in a copy goes on there.
   const base = before === null ? found : await projectAt(before.contract.project.root, io.env);
   const kept: FoundProject = {
     ...base,
     ref: before === null ? base.ref : before.contract.project,
   };
+  const kind = textOf(given, "kind");
+  const chosen = await chooseForRun({
+    system,
+    appHome: kernel.appHome,
+    file,
+    root: kept.ref.root,
+    goal,
+    changes: mode !== "plan",
+    places: scope,
+    caps,
+    preference,
+    ...(kind === undefined ? {} : { kind }),
+    ...(wanted === undefined ? {} : { named: wanted }),
+    ...(before === null ? {} : { before: { model: before.model, tokens: heldBy(story) } }),
+    localOnly: given.options["local-only"] === true,
+    wordBytes: bytesOf([...own.instructions, ...setup.instructions]),
+    note: (text) => output.note(look.quiet(`· ${text}`)),
+    signal: io.interrupted,
+  });
+  const { model } = chosen;
+  mustBeUsable(model);
+  if (before !== null && wanted === undefined)
+    await sameModel(invocation, story?.setup ?? null, model);
+  output.note(look.quiet(`· ${announced(chosen, caps)}`));
+
+  const run_id = newRunId();
   // Two conversations never share a copy, so a fork gets its own.
   const needsCopy =
     mode === "worktree" && (before === null || before.isFork || modeIn(before) !== "worktree");
@@ -106,21 +144,24 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     );
   }
   const named = wordsOf(given.options.check);
-  const scope = wordsOf(given.options.scope);
-  const hasBudget = Object.keys(BUDGET_OPTIONS).some((name) => given.options[name] !== undefined);
   const hasServers = given.options["no-servers"] !== true;
   const grant = await begin(system, {
     runId: run_id,
     project,
     goal,
     mode,
-    model,
+    chosen,
     hasServers,
-    caps: before !== null && !hasBudget ? before.contract.caps : capsOf(given),
+    caps,
     checks:
       before !== null && named.length === 0 && mode === modeIn(before)
         ? before.contract.acceptance_checks
-        : checksFor(mode, named, await testCommandOf(project.ref.root)),
+        : checksFor(
+            mode,
+            named,
+            await testCommandOf(project.ref.root),
+            EFFORTS[preference].widerChecks,
+          ),
     scope: before !== null && scope.length === 0 ? before.contract.editable_scope : scope,
     ...(before === null ? {} : { tree: before.tree }),
     ...(copy === null
@@ -133,10 +174,32 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     after: before?.tree.last?.entry.entry_id ?? null,
     hasServers,
     patienceMs,
+    preference,
+    route: { routed: routedOf(chosen), tried: [chosen.choice.selected.route.routeId] },
   };
   if (copy !== null)
     output.note(look.quiet(`· works in ${copy.folder} on the branch ${copy.branch}`));
   return goOn(invocation, job, isDetached);
+}
+
+function preferenceIn(given: Given, usual: Preference = "balanced"): Preference {
+  const typed = textOf(given, "prefer");
+  if (typed === undefined) return usual;
+  const known = PREFERENCES.find((name) => name === typed);
+  if (known === undefined)
+    throw new UsageError(`--prefer is ${PREFERENCES.join(", ")}, not "${typed}"`);
+  return known;
+}
+
+const bytesOf = (files: readonly { readonly text: string }[]): number =>
+  files.reduce((sum, { text }) => sum + Buffer.byteLength(text), 0);
+
+/** Tokens of a conversation: what its last answer was asked with, and the answer itself. */
+function heldBy(story: Story | null): number {
+  const usage = story?.turns.findLast((turn) => turn.usage !== null)?.usage;
+  if (usage === undefined || usage === null) return 0;
+  const { input_uncached_tokens: fresh, input_cached_tokens: cached, output_tokens: out } = usage;
+  return (fresh ?? 0) + (cached ?? 0) + (out ?? 0);
 }
 
 const modeIn = ({ contract }: Earlier): Mode =>

@@ -33,6 +33,8 @@ export interface Route {
   readonly abilities: Readonly<Partial<Record<Ability, boolean>>>;
   /** Why it cannot take work now, in plain words, or null. */
   readonly closed: string | null;
+  /** The limit of the owner for a turn, a day, a month or this provider that is used up, or null. */
+  readonly ownerLimit: string | null;
   /** Work that waits there before this one. */
   readonly queue: number;
   readonly speed: { readonly firstTokenMs: number; readonly tokensPerSecond: number } | null;
@@ -46,8 +48,8 @@ export interface Errand {
   readonly projectSize: ProjectSize;
   readonly risk: Risk;
   readonly needs: readonly Ability[];
-  /** The first request. */
-  readonly inputTokens: { readonly low: number; readonly high: number };
+  /** The first request. `held` of both is the conversation before it, which can be shortened. */
+  readonly inputTokens: { readonly low: number; readonly high: number; readonly held: number };
   readonly outputTokensHigh: number;
   readonly privacy: { readonly localOnly: boolean; readonly allowedProviders: readonly string[] };
   /** What the person has named. It binds. */
@@ -70,10 +72,10 @@ export const nameOf = ({ providerId, modelId }: Route): string => `${providerId}
 
 /** What the first request can use at most. The cost is null when nobody knows the price, which is not zero. */
 export function estimateOf(route: Route, errand: Errand): UsageEstimate {
-  const { low, high } = errand.inputTokens;
   const output = Math.min(errand.outputTokensHigh, route.maxOutputTokens);
+  const high = Math.min(errand.inputTokens.high, route.contextWindow);
   return {
-    input_tokens_low: Math.min(low, high),
+    input_tokens_low: Math.min(errand.inputTokens.low, high),
     input_tokens_high: high,
     output_tokens_high: output,
     cost_usd_high: costOfTokens(route, high, output),

@@ -9,6 +9,11 @@ import { bash, Workshop } from "./support/workshop.ts";
 
 const ID = "qwen3:8b";
 const [ONE, TWO] = ["a", "b"].map((letter) => letter.repeat(64)) as [string, string];
+/** What a server on another computer costs has to be known, or nothing is sent to it. */
+const FREE = {
+  ...{ input_per_mtok: 0, cached_input_per_mtok: 0, output_per_mtok: 0 },
+  as_of: "2026-12-01",
+};
 let shop: Workshop;
 const open: NamedServer[] = [];
 
@@ -28,7 +33,7 @@ async function scene(turns: unknown[], window: number | null = 128_000) {
   open.push(named);
   const provider = (id: string, model: string) => ({
     ...{ id, dialect: "openai", base_url: `${named.url}/v1` },
-    models: [{ id: model, context_window: window }],
+    models: [{ id: model, context_window: window, price: FREE }],
   });
   shop.models({
     default: `here/${ID}`,
@@ -102,7 +107,7 @@ describe("the model of a run", () => {
     expect(wrong.err).not.toContain(shop.at.home);
     writeFileSync(join(folder, "a.json"), JSON.stringify({ ...profile, profile_id: "mine" }));
     const done = await run(["Τι κάνει;"]);
-    expect(done.err).toBe("");
+    expect(done.err).toMatch(/^· here\/qwen3:8b: [^\n]*\n$/);
     expect(await setupOf(idOf(done))).toMatchObject({
       profile: { id: "mine", source: "owner", status: "unverified" },
     });

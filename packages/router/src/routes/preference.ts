@@ -11,8 +11,8 @@ export interface Effort {
   readonly sharedRetries: number;
   /** What the model reads of one result. The rest stays within reach. */
   readonly toolOutputBytes: number;
-  /** Somebody else looks at the finished work. */
-  readonly review: boolean;
+  /** The tests of the whole project have to pass, also when the person has named a smaller check. */
+  readonly widerChecks: boolean;
   /** For the model, at the end of what it is told about its work. */
   readonly words: string;
 }
@@ -22,7 +22,7 @@ export const EFFORTS: Readonly<Record<Preference, Effort>> = {
     budget: "small",
     sharedRetries: 3,
     toolOutputBytes: 8_192,
-    review: false,
+    widerChecks: false,
     words:
       "Spend little: read only what the task needs, and run the checks that the change touches. When something is missing that only the user knows, say so at once.",
   },
@@ -30,14 +30,14 @@ export const EFFORTS: Readonly<Record<Preference, Effort>> = {
     budget: "balanced",
     sharedRetries: 8,
     toolOutputBytes: 16_384,
-    review: false,
+    widerChecks: false,
     words: "",
   },
   thorough: {
     budget: "large",
     sharedRetries: 8,
     toolOutputBytes: 16_384,
-    review: true,
+    widerChecks: true,
     words:
       "Be thorough: look at who uses what you change, also in other parts of the project, and run the wider tests before you call it done.",
   },

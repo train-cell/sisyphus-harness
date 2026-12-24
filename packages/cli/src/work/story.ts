@@ -58,6 +58,16 @@ export interface Story {
   readonly questions: readonly string[];
   /** The entry of the session after which the run went on, and its turn. */
   readonly follows: { readonly entry: string; readonly turn: number } | null;
+  /** The limit that stopped the run before a request, in the words of the kernel. */
+  readonly limit: string | null;
+  /** The run from which this one took the task over, and why. */
+  readonly took_over: TookOver | null;
+}
+
+export interface TookOver {
+  readonly run_id: string;
+  readonly kind: string;
+  readonly notice: string;
 }
 
 const PAGE = 500;
@@ -91,6 +101,8 @@ function tell(events: readonly RunEvent[]): Story {
   const begun = new Map<string, { at: number; call: Open<Call> }>();
   let setup: Setup | null = null;
   let follows: Story["follows"] = null;
+  let limit: string | null = null;
+  let took_over: TookOver | null = null;
   let takeovers = 0;
   let repairs = 0;
   let isShortened = false;
@@ -153,7 +165,14 @@ function tell(events: readonly RunEvent[]): Story {
       const turn = turnAt(number, ts_utc);
       turn.usage = (payload.use as unknown as { usage: Usage } | undefined)?.usage ?? null;
       turn.refused = wordOf(payload.refused) || null;
-    } else if (payload.phase === "resumed") takeovers += 1;
+    } else if (payload.phase === "no_budget") limit = wordOf(payload.limit) || null;
+    else if (payload.phase === "takeover")
+      took_over = {
+        run_id: wordOf(payload.run_id),
+        kind: wordOf(payload.kind),
+        notice: wordOf(payload.notice),
+      };
+    else if (payload.phase === "resumed") takeovers += 1;
     else if (payload.phase === "repair") repairs += 1;
   }
   return {
@@ -163,6 +182,8 @@ function tell(events: readonly RunEvent[]): Story {
     repairs,
     questions,
     follows,
+    limit,
+    took_over,
   };
 }
 

@@ -1917,6 +1917,150 @@
         }
       }
     },
+    "guards.owner_budget": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "OwnerBudgetWish",
+        "result": "OwnerBudget"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "provider_id": {
+            "t": "str"
+          },
+          "tokens_high": {
+            "t": "int"
+          },
+          "cost_usd_high": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "num"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "fits": {
+            "t": "bool"
+          },
+          "refusal": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "code": {
+                  "t": "str"
+                },
+                "message": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "provider_day": {
+            "t": "object",
+            "fields": {
+              "reserved_tokens": {
+                "t": "int"
+              },
+              "settled_tokens": {
+                "t": "int"
+              },
+              "uncertain_tokens": {
+                "t": "int"
+              },
+              "cost_known_usd": {
+                "t": "num"
+              },
+              "unknown_cost_entries": {
+                "t": "int"
+              },
+              "refunded_entries": {
+                "t": "int"
+              }
+            }
+          },
+          "day": {
+            "t": "object",
+            "fields": {
+              "reserved_tokens": {
+                "t": "int"
+              },
+              "settled_tokens": {
+                "t": "int"
+              },
+              "uncertain_tokens": {
+                "t": "int"
+              },
+              "cost_known_usd": {
+                "t": "num"
+              },
+              "unknown_cost_entries": {
+                "t": "int"
+              },
+              "refunded_entries": {
+                "t": "int"
+              }
+            }
+          },
+          "month": {
+            "t": "object",
+            "fields": {
+              "reserved_tokens": {
+                "t": "int"
+              },
+              "settled_tokens": {
+                "t": "int"
+              },
+              "uncertain_tokens": {
+                "t": "int"
+              },
+              "cost_known_usd": {
+                "t": "num"
+              },
+              "unknown_cost_entries": {
+                "t": "int"
+              },
+              "refunded_entries": {
+                "t": "int"
+              }
+            }
+          },
+          "limits": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "value": {
+                  "t": "json"
+                },
+                "set_by": {
+                  "t": "enum",
+                  "v": [
+                    "default",
+                    "owner"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "guards.release_lock": {
       "principals": [
         "system"

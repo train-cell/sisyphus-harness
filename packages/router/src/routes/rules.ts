@@ -8,18 +8,8 @@ import { fileURLToPath } from "node:url";
 import { parseStrict } from "@harness/protocol";
 import { FAILURE_CLASSES, type FailureClass } from "@harness/runtime";
 import { RouterError } from "../errors.ts";
+import { TASK_CLASSES } from "./kind.ts";
 import { type Errand, LANGUAGES, PROJECT_SIZES, RISKS } from "./route.ts";
-
-const TASK_CLASSES = [
-  "question",
-  "small_edit",
-  "bug_fix",
-  "feature",
-  "refactor",
-  "review",
-  "research",
-  "bulk",
-] as const;
 
 const CONDITIONS = {
   task_class: TASK_CLASSES,
@@ -50,7 +40,8 @@ export interface RouterRules {
     readonly wait_ms: number;
     readonly after: readonly FailureClass[];
   };
-  readonly escalation: { readonly after_same_failures: number; readonly most: number };
+  /** Stronger models that may take over. The loop itself ends a run after three identical failures (plan §7.1). */
+  readonly escalation: { readonly most: number };
 }
 
 const PLACE = resolve(fileURLToPath(import.meta.url), "../../../../../defaults/router/rules.json");
@@ -115,12 +106,7 @@ export function rulesIn(text: string, place: string): RouterRules {
   if (!isWhole(wait_ms, 0, 60_000)) throw wrong("fallback.wait_ms is 0 to 60000");
   if (!Array.isArray(after) || !after.every((kind) => FAILURE_CLASSES.includes(kind)))
     throw wrong(`fallback.after is a list of ${FAILURE_CLASSES.join(", ")}`);
-  const escalation = membersOf(table.escalation, "escalation", wrong, [
-    "after_same_failures",
-    "most",
-  ]);
-  if (!isWhole(escalation.after_same_failures, 2, 10))
-    throw wrong("escalation.after_same_failures is 2 to 10");
+  const escalation = membersOf(table.escalation, "escalation", wrong, ["most"]);
   if (!isWhole(escalation.most, 0, 3)) throw wrong("escalation.most is 0 to 3");
   return value as RouterRules;
 }

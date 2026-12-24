@@ -1,5 +1,5 @@
 /** Finds a run by what a person has typed: its ID, the beginning of it, or `last`. */
-import type { KernelClient, RunSummary } from "@harness/protocol";
+import type { ContractTypes, KernelClient, RunSummary } from "@harness/protocol";
 import { UsageError } from "./errors.ts";
 
 const SHORTEST = 4;
@@ -25,6 +25,20 @@ export async function findRun(kernel: KernelClient, typed: string): Promise<stri
   }
   // A run that is older than the list is found by its whole ID. The kernel says so when there is none.
   return only?.run_id ?? (await kernel.call("run.get", { run_id: typed })).run_id;
+}
+
+/** The run that took a task over when this one had failed. A helper of a run begins while the run works, and is none. */
+export async function followerOf(
+  kernel: Pick<KernelClient, "call">,
+  run: Pick<ContractTypes["Run"], "run_id" | "session_id" | "receipt">,
+): Promise<string | null> {
+  const { run_id, session_id, receipt } = run;
+  if (receipt?.terminal_state !== "failed") return null;
+  const { runs } = await kernel.call("run.list", { session_id, limit: 500 });
+  const next = runs.find(
+    (one) => one.parent_run_id === run_id && one.created_at >= receipt.finished_utc,
+  );
+  return next?.run_id ?? null;
 }
 
 /** Enough of the ID to type. The kernel's own IDs begin with the same word. */

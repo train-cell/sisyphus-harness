@@ -10,6 +10,11 @@ export class PersonNeeded extends Error {
   readonly code = "ERR_INPUT_REQUIRED";
 }
 
+/** A limit of the owner or of the person is in the way, and nothing was sent. */
+export class BudgetGone extends Error {
+  readonly code = "ERR_BUDGET_EXHAUSTED";
+}
+
 /** A part that this command needs is not there. The message names the next step. */
 export class NotAvailable extends Error {
   readonly code = "ERR_UNAVAILABLE";

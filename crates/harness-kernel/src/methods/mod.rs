@@ -282,6 +282,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "guards.acquire_lock" => Some(guards::acquire_lock),
         "guards.release_lock" => Some(guards::release_lock),
         "guards.check_budget" => Some(guards::check_budget),
+        "guards.owner_budget" => Some(guards::owner_budget),
         "guards.reserve" => Some(guards::reserve),
         "guards.settle" => Some(guards::settle),
         "guards.killswitch_status" => Some(guards::killswitch_status),

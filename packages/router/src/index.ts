@@ -47,6 +47,7 @@ export {
   chooseRoute,
   decisionOf,
   type NoRoute,
+  type Refused,
   type RouteChoice,
   type RouterInput,
 } from "./routes/choose.ts";
@@ -59,6 +60,7 @@ export {
   relayText,
 } from "./routes/detour.ts";
 export { type Refusal, type RefusalCode, refusalsOf } from "./routes/eligible.ts";
+export { isTaskClass, kindOf, languageOf, riskOf, TASK_CLASSES } from "./routes/kind.ts";
 export type { OutcomeRow, TrackRecord } from "./routes/outcomes.ts";
 export { EFFORTS, type Effort } from "./routes/preference.ts";
 export {

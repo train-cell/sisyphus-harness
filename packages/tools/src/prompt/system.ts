@@ -12,6 +12,8 @@ export interface PromptParts {
   readonly contract: Pick<TaskContract, "mode" | "editable_scope" | "project">;
   readonly deferred?: readonly Tool[];
   readonly skills?: readonly SkillLine[];
+  /** How much the user wants to spend on the work, or an empty text. */
+  readonly manner?: string;
 }
 
 const RULES = `You work on the user's project with the tools you are given.
@@ -55,6 +57,7 @@ export function systemPrompt(parts: PromptParts): string {
     corePrompt(parts),
     deferredList(parts.deferred ?? []).text,
     skillList(parts.skills ?? []).text,
+    parts.manner ?? "",
   ]
     .filter((part) => part !== "")
     .join("\n\n");

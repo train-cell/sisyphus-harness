@@ -4,7 +4,7 @@
 use crate::error::{Code, GuardError};
 use crate::limits::{Cap, Limits};
 use harness_ledger::budget::{
-    self, AtMost, BudgetEntry, Level, Reservation, Totals, Use, cost_is_over,
+    self, AtMost, BudgetEntry, Days, Level, Reservation, Totals, Use, cost_is_over,
 };
 use harness_ledger::clock::utc_millis;
 use harness_ledger::{Ledger, LedgerError, Transaction};
@@ -40,14 +40,29 @@ pub enum Outcome {
 }
 
 fn exhausted(whose: &str, what: &str) -> GuardError {
-    GuardError::new(Code::BudgetExhausted, format!("{whose}: no {what} is left"))
+    GuardError::new(Code::BudgetExhausted, format!("{whose}: no {what} left"))
 }
 
-fn check_cap(whose: &str, cap: &Cap, used: &Totals, call: &Reservation) -> Result<(), GuardError> {
+/// The highest estimate of a call.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Size {
+    pub tokens_high: i64,
+    /// `None` when nobody knows the price, which is not zero.
+    pub cost_usd_high: Option<f64>,
+}
+
+const fn size_of(call: &Reservation) -> Size {
+    Size {
+        tokens_high: call.tokens_high,
+        cost_usd_high: call.cost_usd_high,
+    }
+}
+
+fn check_cap(whose: &str, cap: &Cap, used: &Totals, call: Size) -> Result<(), GuardError> {
     if let Some(limit) = cap.max_tokens
         && used.tokens().saturating_add(call.tokens_high) > limit
     {
-        return Err(exhausted(whose, "token limit"));
+        return Err(exhausted(whose, "tokens are"));
     }
     match (cap.max_cost_usd, call.cost_usd_high) {
         // Nobody can say that a call without a price is free.
@@ -59,7 +74,7 @@ fn check_cap(whose: &str, cap: &Cap, used: &Totals, call: &Reservation) -> Resul
         (Some(limit), Some(cost))
             if cost > 0.0 && cost_is_over(limit, used.cost_known_usd + cost) =>
         {
-            Err(exhausted(whose, "money"))
+            Err(exhausted(whose, "money is"))
         }
         _ => Ok(()),
     }
@@ -87,7 +102,7 @@ fn judge(limits: &Limits, wish: &Wish, used: &Use) -> Result<(), GuardError> {
         let now_ms =
             utc_millis(&level.run.updated_at).map_or(used.now_ms, |at| at.max(used.now_ms));
         if ends_ms(level).is_some_and(|end| now_ms >= end) {
-            return Err(exhausted(&format!("run {}", level.run.run_id), "time"));
+            return Err(exhausted(&format!("run {}", level.run.run_id), "time is"));
         }
     }
     if call.cost_usd_high.is_none() {
@@ -111,20 +126,49 @@ fn judge(limits: &Limits, wish: &Wish, used: &Use) -> Result<(), GuardError> {
                 &format!("run {}", level.run.run_id),
                 &cap,
                 &level.used,
-                call,
+                size_of(call),
             )?;
         }
     }
+    judge_owner(
+        limits,
+        &call.provider_id,
+        size_of(call),
+        &used.days,
+        &used.turn,
+    )
+}
+
+/// The limits that the owner has set for all runs together, and for one turn.
+fn judge_owner(
+    limits: &Limits,
+    provider_id: &str,
+    call: Size,
+    days: &Days,
+    turn: &Totals,
+) -> Result<(), GuardError> {
     // What a turn may use holds for the call alone too, when nobody says to which turn it belongs.
-    check_cap("this turn", &limits.turn, &used.turn, call)?;
+    check_cap("this turn", &limits.turn, turn, call)?;
     check_cap(
-        &format!("provider {} today", call.provider_id),
-        &limits.of_provider(&call.provider_id),
-        &used.provider_day,
+        &format!("provider {provider_id} today"),
+        &limits.of_provider(provider_id),
+        &days.provider_day,
         call,
     )?;
-    check_cap("today", &limits.day, &used.day, call)?;
-    check_cap("this month", &limits.month, &used.month, call)
+    check_cap("today", &limits.day, &days.day, call)?;
+    check_cap("this month", &limits.month, &days.month, call)
+}
+
+/// Whether the limits of the owner would let a call through now, for whoever has no run yet. The limits of a run come on top.
+pub fn check_owner(
+    ledger: &Ledger,
+    limits: &Limits,
+    provider_id: &str,
+    call: Size,
+) -> Result<(Days, Result<(), GuardError>), LedgerError> {
+    let days = budget::days_of(ledger, provider_id)?;
+    let judged = judge_owner(limits, provider_id, call, &days, &Totals::default());
+    Ok((days, judged))
 }
 
 fn has_the_lease(wish: &Wish, used: &Use) -> Result<(), LedgerError> {
@@ -173,7 +217,7 @@ pub fn check_since(
     call: &Reservation,
 ) -> Result<(), LedgerError> {
     let used = budget::totals_after(tx, place)?;
-    Ok(check_cap("away mode", cap, &used, call)?)
+    Ok(check_cap("away mode", cap, &used, size_of(call))?)
 }
 
 /// Writes down how a call ended. Only the worker with the lease of the run may say it.

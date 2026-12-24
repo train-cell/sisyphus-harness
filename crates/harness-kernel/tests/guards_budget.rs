@@ -61,6 +61,47 @@ fn with_the_defaults_a_local_call_runs_and_nothing_costs_money() {
     assert_eq!(check["run"]["settled_tokens"], json!(80));
 }
 
+/// Whoever chooses a model has no run yet, and may ask what the owner still allows. The answer is the one that a run would get.
+#[test]
+fn what_the_owner_allows_is_known_before_there_is_a_run() {
+    let (home, _kernel) = world(json!({"max_tokens": 100_000}));
+    home.config(
+        "limits.json",
+        r#"{"day":{"max_cost_usd":1.0},"month":{"max_tokens":5000}}"#,
+    );
+    let mut system = home.system();
+    let ask = |tokens: i64, cost: Option<f64>| json!({"provider_id": "local", "tokens_high": tokens, "cost_usd_high": cost});
+    let first = ok(&mut system, "guards.owner_budget", ask(100, Some(0.7)));
+    assert_eq!(
+        (&first["fits"], &first["refusal"]),
+        (&json!(true), &Value::Null)
+    );
+    ok(&mut system, "guards.reserve", wish(1, 4000, Some(0.7)));
+    let money = ok(&mut system, "guards.owner_budget", ask(100, Some(0.7)));
+    assert_eq!(
+        money["refusal"]["message"],
+        json!("today: no money is left")
+    );
+    assert_eq!(money["day"]["cost_known_usd"], json!(0.7));
+    let tokens = ok(&mut system, "guards.owner_budget", ask(1001, Some(0.0)));
+    assert_eq!(
+        tokens["refusal"]["message"],
+        json!("this month: no tokens are left")
+    );
+    // Nothing was reserved by asking, and what costs nothing still fits.
+    let free = ok(&mut system, "guards.owner_budget", ask(1000, Some(0.0)));
+    assert_eq!(
+        (&free["fits"], &free["month"]["reserved_tokens"]),
+        (&json!(true), &json!(4000))
+    );
+    // A person may look at it too. A program that works on a run may not.
+    let mut owner = home.owner();
+    assert_eq!(
+        ok(&mut owner, "guards.owner_budget", ask(1000, Some(0.0)))["fits"],
+        json!(true)
+    );
+}
+
 /// The owner adds a limit of tokens while the kernel runs. That allows no money, and the answer says who set what.
 #[test]
 fn a_limit_of_tokens_does_not_lift_the_limit_of_money() {

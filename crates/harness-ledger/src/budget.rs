@@ -106,17 +106,23 @@ pub struct Level {
     pub used: Totals,
 }
 
-/// What stands against the limits at the moment when an attempt asks for budget.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Use {
-    /// The run that asks, then each run above it. The last one is the root.
-    pub tree: Vec<Level>,
+/// What all runs together have used. The limits of the owner stand against it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Days {
     /// Everything of the provider today.
     pub provider_day: Totals,
     /// Everything today.
     pub day: Totals,
     /// Everything of this month.
     pub month: Totals,
+}
+
+/// What stands against the limits at the moment when an attempt asks for budget.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Use {
+    /// The run that asks, then each run above it. The last one is the root.
+    pub tree: Vec<Level>,
+    pub days: Days,
     /// The attempts of the turn that asks, without the new one. Nothing when it names no turn.
     pub turn: Totals,
     pub now_ms: i64,
@@ -190,6 +196,12 @@ pub fn use_of(ledger: &Ledger, run_id: &str, provider_id: &str, turn: Option<i64
     ledger.read(|connection| use_on(connection, run_id, provider_id, turn, now_ms))
 }
 
+/// What all runs have used today and in this month, for a question that belongs to no run.
+pub fn days_of(ledger: &Ledger, provider_id: &str) -> Result<Days> {
+    let now_ms = ledger.now_ms();
+    ledger.read(|connection| days_on(connection, provider_id, now_ms))
+}
+
 /// A place in the list of entries. What comes after it is newer, whatever the clock says.
 ///
 /// It is a `rowid`, and the table has no integer key, so it holds only while nobody deletes entries: SQLite gives the number of a
@@ -235,16 +247,6 @@ fn use_on(
             Ok(Level { run, used })
         })
         .collect::<Result<_>>()?;
-    // Later days count too: when the clock was set back, what they used is used all the same.
-    let today = day_text(now_ms);
-    let mut statement = connection.prepare(
-        "SELECT kind, tokens, cost_usd FROM budget_entries
-         WHERE day_utc >= ?1 AND (?2 IS NULL OR provider_id = ?2)",
-    )?;
-    let provider_day = totals_of(&mut statement, params![today, provider_id])?;
-    let day = totals_of(&mut statement, params![today, None::<&str>])?;
-    let first_of_month = format!("{}-01", &today[..7]);
-    let month = totals_of(&mut statement, params![first_of_month, None::<&str>])?;
     let turn = match turn {
         None => Totals::default(),
         Some(turn) => {
@@ -256,11 +258,27 @@ fn use_on(
     };
     Ok(Use {
         tree,
+        days: days_on(connection, provider_id, now_ms)?,
+        turn,
+        now_ms,
+    })
+}
+
+fn days_on(connection: &Connection, provider_id: &str, now_ms: i64) -> Result<Days> {
+    // Later days count too: when the clock was set back, what they used is used all the same.
+    let today = day_text(now_ms);
+    let mut statement = connection.prepare(
+        "SELECT kind, tokens, cost_usd FROM budget_entries
+         WHERE day_utc >= ?1 AND (?2 IS NULL OR provider_id = ?2)",
+    )?;
+    let provider_day = totals_of(&mut statement, params![today, provider_id])?;
+    let day = totals_of(&mut statement, params![today, None::<&str>])?;
+    let first_of_month = format!("{}-01", &today[..7]);
+    let month = totals_of(&mut statement, params![first_of_month, None::<&str>])?;
+    Ok(Days {
         provider_day,
         day,
         month,
-        turn,
-        now_ms,
     })
 }
 

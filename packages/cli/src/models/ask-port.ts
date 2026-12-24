@@ -79,3 +79,35 @@ function modelsIn(text: string): FoundServer["models"] | null {
   });
   return models;
 }
+
+/**
+ * Why a server of this computer cannot take work for this model now, or null. A server that wants a key, or that has no list, is there:
+ * more is not asked.
+ */
+export async function whyAway(
+  baseUrl: string,
+  modelId: string,
+  signal: AbortSignal,
+): Promise<string | null> {
+  try {
+    const answer = await fetch(`${baseUrl}/models`, {
+      headers: { accept: "application/json" },
+      redirect: "manual",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(WAIT_MS)]),
+    });
+    if (!answer.ok) {
+      await answer.body?.cancel();
+      return null;
+    }
+    const text = await firstBytes(answer);
+    const models = text === null ? null : modelsIn(text);
+    if (models === null || models.length === 0) return null;
+    const has = models.some(({ id }) => id === modelId || id === `${modelId}:latest`);
+    return has ? null : "its server does not have it now";
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof SyntaxError) return null;
+    if (error instanceof Error) return "its server does not answer";
+    throw error;
+  }
+}

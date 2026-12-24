@@ -2,9 +2,12 @@
  * Picks a route (plan §8.2, H8). First everything falls away that may not do the work. Then the table of rules says how good a route has to
  * be, and of the ones that have proven it the preference takes the cheapest, the fastest or the surest. Without proof the model that the
  * person uses anyway stays. No model is asked.
+ *
+ * A model of this computer that does not answer is no reason to send the work to another one (plan H8). So the choice is made as if it
+ * answered. When it wins, only the other models of this computer may take its place.
  */
 import type { ContractTypes } from "@harness/protocol";
-import { type Refusal, refusalsOf } from "./eligible.ts";
+import { isAwayLocal, type Refusal, refusalsOf } from "./eligible.ts";
 import { type OutcomeRow, recordOf, type TrackRecord } from "./outcomes.ts";
 import {
   type Errand,
@@ -17,7 +20,7 @@ import {
 } from "./route.ts";
 import { type RouterRule, type RouterRules, ruleFor } from "./rules.ts";
 
-export type Basis = "named" | "only_one" | "proven" | "usual" | "first_allowed";
+export type Basis = "named" | "stays" | "only_one" | "proven" | "usual" | "first_allowed";
 
 export interface Refused {
   readonly route: Route;
@@ -50,8 +53,10 @@ export interface NoRoute {
 export interface RouterInput {
   /** In the order of the owner, from the smallest to the strongest. */
   readonly routes: readonly Route[];
-  /** The model that the person uses when nobody chooses. */
+  /** The model that the person uses when nobody chooses, or the one with which the conversation began. */
   readonly usual: string;
+  /** The work goes on with a conversation. Another model would have to read all of it anew. */
+  readonly goesOn?: boolean;
   readonly rules: RouterRules;
   readonly outcomes: readonly OutcomeRow[];
   /** What stands behind the counts of a route now. */
@@ -59,42 +64,86 @@ export interface RouterInput {
 }
 
 export function chooseRoute(errand: Errand, input: RouterInput): RouteChoice | NoRoute {
-  const { routes, rules, outcomes, usual, policyOf } = input;
-  const judged = routes.map((route) => ({ route, refusals: refusalsOf(route, errand) }));
-  const refused = judged.filter(({ refusals }) => refusals.length > 0);
-  const eligible = judged
-    .filter(({ refusals }) => refusals.length === 0)
-    .map(({ route }): Candidate => {
-      const record = recordOf(route, policyOf(route), errand, outcomes, rules.min_tries);
-      return { route, record, option: optionOf(route, errand) };
-    });
+  const { routes, rules, outcomes, policyOf } = input;
+  const judged = routes.map((route): Judged => {
+    const record = recordOf(route, policyOf(route), errand, outcomes, rules.min_tries);
+    const candidate = { route, record, option: optionOf(route, errand) };
+    return { candidate, refusals: refusalsOf(route, errand) };
+  });
+  const wanted = pick(
+    errand,
+    input,
+    judged.filter(isOpenOrAway).map(({ candidate }) => candidate),
+  );
+  const away = judged.find((one) => one.candidate === wanted?.selected && !isOpen(one));
+  const known = away === undefined ? judged : judged.map((one) => without(one, away));
+  const refused = known.filter((one) => !isOpen(one)).map(refusedOf);
+  const eligible = known.filter(isOpen).map(({ candidate }) => candidate);
+  const picked = away === undefined ? wanted : pick(errand, input, eligible);
+  if (picked === null) return { selected: null, refused, reason: whyNone(refused) };
+  const { selected, basis, why } = picked;
+  const reason = `${nameOf(selected.route)}: ${why}`.slice(0, MOST_REASON);
+  return { errand, rule: ruleFor(errand, rules), selected, basis, reason, eligible, refused };
+}
+
+interface Judged {
+  readonly candidate: Candidate;
+  readonly refusals: readonly Refusal[];
+}
+
+const isOpen = ({ refusals }: Judged): boolean => refusals.length === 0;
+const isOpenOrAway = (one: Judged): boolean =>
+  isOpen(one) || isAwayLocal(one.candidate.route, one.refusals);
+const refusedOf = ({ candidate, refusals }: Judged): Refused => ({
+  route: candidate.route,
+  refusals,
+});
+
+/** What is left when the model that should do it does not answer. */
+function without(one: Judged, { candidate: away }: Judged): Judged {
+  if (one.candidate.route.isLocal || !isOpen(one)) return one;
+  const text = `${nameOf(away.route)} should do this. That it does not answer is no reason to send the work to another computer`;
+  return { ...one, refusals: [{ code: "instead_of_local", text }] };
+}
+
+interface Picked {
+  readonly selected: Candidate;
+  readonly basis: Basis;
+  readonly why: string;
+}
+
+function pick(
+  errand: Errand,
+  { usual, rules, goesOn = false }: RouterInput,
+  eligible: readonly Candidate[],
+): Picked | null {
   const [first] = eligible;
-  if (first === undefined) return { selected: null, refused, reason: whyNone(refused) };
-  const rule = ruleFor(errand, rules);
-  const known = eligible.find(({ route }) => route.routeId === usual);
-  const take = (selected: Candidate, basis: Basis, why: string): RouteChoice => ({
-    ...{ errand, rule, selected, basis, eligible, refused },
-    reason: `${nameOf(selected.route)}: ${why}`.slice(0, MOST_REASON),
+  if (first === undefined) return null;
+  const take = (selected: Candidate, basis: Basis, why: string): Picked => ({
+    selected,
+    basis,
+    why,
   });
   const { named, preference } = errand;
-  if (named.routeId !== undefined) return take(first, "named", "you have named it");
+  if (named.routeId !== undefined) return take(first, "named", "you have chosen it");
+  const known = eligible.find(({ route }) => route.routeId === usual);
+  if (goesOn && known !== undefined) return take(known, "stays", STAYS);
   if (eligible.length === 1)
     return take(first, "only_one", "no other model that you allow may do this work now");
+  const rule = ruleFor(errand, rules);
   const percent = `${Math.round(rule.floor * 100)} %`;
   const proven = eligible.filter(({ record }) => record !== null && record.bound >= rule.floor);
-  const best = [...proven].sort(BY[preference](usual))[0];
+  const [best] = [...proven].sort(BY[preference](usual));
   if (best !== undefined) return take(best, "proven", whyProven(best, rule, percent, preference));
   const lack = `no model has proven yet that it finishes ${percent} of such tasks (rule ${rule.id})`;
   if (known !== undefined) return take(known, "usual", `it is the one that you use, and ${lack}`);
   // The usual one may not do it. What stays on this computer comes first then, because it costs nothing and tells nobody.
   const nearest = eligible.find(({ route }) => route.isLocal) ?? first;
-  return take(
-    nearest,
-    "first_allowed",
-    `the model that you use may not do this work now, and ${lack}`,
-  );
+  const why = `the model that you use may not do this work now, and ${lack}`;
+  return take(nearest, "first_allowed", why);
 }
 
+const STAYS = "this conversation began with it";
 const MOST_REASON = 1_000;
 const LAST = Number.POSITIVE_INFINITY;
 

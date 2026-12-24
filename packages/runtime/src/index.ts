@@ -52,8 +52,10 @@ export type {
   ToolSpec,
   WaitingMessage,
 } from "./loop/ports.ts";
+export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
 export { type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";
+export { estimateTokens } from "./loop/spend.ts";
 export {
   type AdapterOptions,
   anthropicCompatible,
@@ -66,4 +68,4 @@ export {
   Secret,
 } from "./providers/credentials.ts";
 export type { ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
-export { FAILURE_CLASSES, type FailureClass } from "./retry/policy.ts";
+export { FAILURE_CLASSES, type FailureClass, failureIn } from "./retry/policy.ts";

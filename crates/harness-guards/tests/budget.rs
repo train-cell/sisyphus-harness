@@ -187,7 +187,7 @@ fn an_unknown_price_needs_a_limit_of_tokens_or_time_and_is_never_free() {
         assert_eq!(ask(&paid, run), "ok", "{run}");
     }
     let used = entries::use_of(&world.ledger, "tokens", "local", None).unwrap();
-    assert_eq!(used.day.unknown_cost_entries, 3);
+    assert_eq!(used.days.day.unknown_cost_entries, 3);
 }
 
 #[test]

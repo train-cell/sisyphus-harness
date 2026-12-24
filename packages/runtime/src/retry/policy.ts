@@ -42,6 +42,20 @@ export interface AttemptFailure {
 const OVERLOADED: readonly number[] = [503, 529];
 const PERMANENT_LIMIT = /insufficient_quota|billing|credit balance/i;
 
+/** How the receipt of a run names a failure that ended it. */
+const REASONS = {
+  rate_limit: "provider_rate_limit",
+  overloaded: "provider_overloaded",
+  server_error: "provider_error",
+  timeout: "provider_timeout",
+  connection: "provider_unreachable",
+  cut: "answer_cut",
+} as const satisfies Record<FailureClass, string>;
+
+/** The failure of the provider that ended a run, or null when something else did. */
+export const failureIn = (stateReason: string | undefined): FailureClass | null =>
+  FAILURE_CLASSES.find((kind) => REASONS[kind] === stateReason) ?? null;
+
 /** Reads what went wrong from the wire and the HTTP answer, not from the text of an error where that can be avoided. */
 export function classify(
   attempt: ModelAttempt,
@@ -56,25 +70,24 @@ export function classify(
     status,
     retryAfterMs: http?.retryAfterMs ?? null,
   });
+  const broken = (kind: FailureClass) => of(kind, REASONS[kind]);
   if (attempt.refused() !== null) return of(null, "provider_not_allowed");
   // It would grow as large again.
   if (attempt.wire().tooLarge) return of(null, "answer_too_large");
-  if (stoodStill) return of("timeout", "provider_timeout");
-  if (status === null) return of("connection", "provider_unreachable");
+  if (stoodStill) return broken("timeout");
+  if (status === null) return broken("connection");
   if (status >= 200 && status < 300) {
     // The provider ended the answer itself, for example because of a content filter. A reason without the end signal is
     // no end: the answer was cut after it.
     if (attempt.wire().ended) return of(null, "provider_stopped");
-    return of("cut", "answer_cut");
+    return broken("cut");
   }
-  if (status === 408) return of("timeout", "provider_timeout");
+  if (status === 408) return broken("timeout");
   if (status === 429) {
-    return PERMANENT_LIMIT.test(errorText)
-      ? of(null, "provider_quota")
-      : of("rate_limit", "provider_rate_limit");
+    return PERMANENT_LIMIT.test(errorText) ? of(null, "provider_quota") : broken("rate_limit");
   }
-  if (OVERLOADED.includes(status)) return of("overloaded", "provider_overloaded");
-  if (status >= 500) return of("server_error", "provider_error");
+  if (OVERLOADED.includes(status)) return broken("overloaded");
+  if (status >= 500) return broken("server_error");
   return of(null, "provider_refused");
 }
 

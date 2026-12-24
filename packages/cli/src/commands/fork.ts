@@ -55,7 +55,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     (node) => node.run_id === run_id && node.entry.turn_index <= ownTurn,
   );
   if (place === undefined) throw new UsageError("nothing of this turn was kept");
-  const told: Told = { run, story, forked_from: null };
+  const told: Told = { run, story, routes: [], next_run_id: null, forked_from: null };
   const gaps = await gapsOf(system, invocation, told, turn, last);
   const { sessionId } = await trees.fork(tree, place.entry.entry_id);
   const made: Fork = {

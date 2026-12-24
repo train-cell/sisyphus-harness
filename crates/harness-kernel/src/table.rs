@@ -359,6 +359,9 @@ pub const METHODS: &[Spec] = &[
     row("guards.check_budget", SYSTEM, Run, false, Registered)
         .takes(Params::Shape("BudgetWish"))
         .answers(Answer::Shape("BudgetCheck")),
+    row("guards.owner_budget", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("OwnerBudgetWish"))
+        .answers(Answer::Shape("OwnerBudget")),
     row("guards.reserve", SYSTEM, Run, true, Registered)
         .takes(Params::Shape("BudgetReserve"))
         .answers(Answer::Shape("BudgetEntry"))
@@ -1123,6 +1126,25 @@ pub const SHAPES: &[Shape] = &[
             ("cost_known_usd", "number"),
             ("unknown_cost_entries", "integer"),
             ("refunded_entries", "integer"),
+        ],
+    },
+    Shape {
+        name: "OwnerBudget",
+        fields: &[
+            ("fits", "boolean"),
+            ("refusal", "BudgetRefusal|null"),
+            ("provider_day", "BudgetTotals"),
+            ("day", "BudgetTotals"),
+            ("month", "BudgetTotals"),
+            ("limits", "[LimitShown]"),
+        ],
+    },
+    Shape {
+        name: "OwnerBudgetWish",
+        fields: &[
+            ("provider_id", "string"),
+            ("tokens_high", "integer"),
+            ("cost_usd_high", "?number|null"),
         ],
     },
     Shape {

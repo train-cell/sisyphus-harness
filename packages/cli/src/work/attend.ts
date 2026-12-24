@@ -1,4 +1,5 @@
 /** Works on a run that has begun, and shows it: at the terminal of a person, for a program, or for nobody but the record. */
+import { setTimeout as sleep } from "node:timers/promises";
 import { type ProjectSetup, readOwn, readProject } from "@harness/importers";
 import { Cancelled, type History, SessionTrees } from "@harness/runtime";
 import { Person } from "../ask.ts";
@@ -13,6 +14,8 @@ import { type WorkResult, work } from "./assemble.ts";
 import type { Job } from "./begin.ts";
 import { hookFolders } from "./hook-places.ts";
 import { chooseModel, meet } from "./provider.ts";
+import { tellOfRise } from "./rise.ts";
+import { takeoverAfter } from "./takeover.ts";
 
 const NOTHING: ProjectSetup = {
   instructions: [],
@@ -24,7 +27,34 @@ const NOTHING: ProjectSetup = {
 
 type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look">;
 
-export async function attend(surface: Surface, job: Job): Promise<ExitCode> {
+/** Works until the task has its end. When another model takes it over, that is said, and its run follows at once. */
+export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
+  const { io, output, kernel, look } = surface;
+  const system = await kernel.system();
+  for (let job = first; ; ) {
+    const result = await oneRun(surface, job);
+    await tellOfRise(system, job, output, look);
+    const next = await takeoverAfter(system, job, result.receipt);
+    if (next === null || "why" in next || io.interrupted.aborted) {
+      if (next !== null && "why" in next)
+        output.note(look.quiet(`· nobody takes over: ${next.why}`));
+      return tell(surface, job.grant.run.run_id, result);
+    }
+    // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
+    if (output.form === "human") output.text(receiptText(result.receipt, look));
+    output.note(look.warn(`→ ${next.notice}`));
+    await pause(next.waitMs, io.interrupted);
+    job = next.job;
+  }
+}
+
+/** Ends early when somebody stops the command. The next run begins then and is cancelled at once, so its record says why. */
+const pause = (ms: number, signal: AbortSignal): Promise<void> =>
+  sleep(ms, undefined, { signal }).catch((error: unknown) => {
+    if (!signal.aborted) throw error;
+  });
+
+async function oneRun(surface: Surface, job: Job): Promise<WorkResult> {
   const { io, output, kernel, look } = surface;
   const { run } = job.grant;
   const { run_id, contract } = run;
@@ -44,7 +74,7 @@ export async function attend(surface: Surface, job: Job): Promise<ExitCode> {
   if (io.interrupted.aborted) cancel();
   io.interrupted.addEventListener("abort", cancel, { once: true });
 
-  const lines = new EventLines(output, look);
+  const lines = new EventLines(output, look, false);
   const shown = new AbortController();
   const following = (async () => {
     for await (const event of system.follow(run_id, run.last_seq, { signal: shown.signal }))
@@ -73,6 +103,8 @@ export async function attend(surface: Surface, job: Job): Promise<ExitCode> {
       signal: stop.signal,
       ...(history === null ? {} : { history }),
       ...(job.goalMessage === undefined ? {} : { goalMessage: job.goalMessage }),
+      ...(job.preference === undefined ? {} : { preference: job.preference }),
+      ...(job.route?.from === undefined ? {} : { from: job.route.from }),
     });
     await watching;
   } finally {
@@ -80,7 +112,7 @@ export async function attend(surface: Surface, job: Job): Promise<ExitCode> {
     io.interrupted.removeEventListener("abort", cancel);
   }
   lines.endText();
-  return tell(surface, run_id, result);
+  return result;
 }
 
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */

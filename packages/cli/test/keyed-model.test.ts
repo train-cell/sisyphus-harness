@@ -53,7 +53,7 @@ describe("a model with a key", () => {
       says(text("Έγραψα το β.txt.")),
     ]);
     const done = await run(["Φτιάξε το β.txt", "-m", "accept-edits"]);
-    expect(done.err).toBe("");
+    expect(done.err).toMatch(/^· cloud\/big-model: [^\n]*\n$/);
     expect(done.exit).toBe(0);
     expect(readFileSync(shop.inProject("β.txt"), "utf8")).toBe("δύο\n");
     expect(done.json()).toMatchObject({ answer: "Έγραψα το β.txt." });

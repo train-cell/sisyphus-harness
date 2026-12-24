@@ -39,5 +39,5 @@
     "wait_ms": 2000,
     "after": ["rate_limit", "overloaded", "server_error", "timeout", "connection"]
   },
-  "escalation": { "after_same_failures": 3, "most": 1 }
+  "escalation": { "most": 1 }
 }

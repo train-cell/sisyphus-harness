@@ -123,7 +123,9 @@ describe("inspect and explain", () => {
 
     const why = await shop.cli(["explain", "last"]);
     for (const part of [
-      "replay/replay-model: the one that you have chosen",
+      "replay/replay-model: you have chosen it",
+      "the task was seen as: feature, in Greek, balanced",
+      "the first request was expected to have",
       "nothing left this computer",
       "AGENTS.md",
       "3 turns of ",
@@ -144,7 +146,9 @@ describe("inspect and explain", () => {
     await shop.cli(["run", "Πώς λέγεται;"]);
     await shop.modelSays([says(text("Από τον μύθο."))]);
     const second = await shop.cli(["run", "Από πού;", "--continue"]);
-    expect(second.err).toBe("");
+    expect(second.err).toMatch(
+      /^· replay\/replay-model: this conversation began with it\. At most .*\n$/,
+    );
     const why = await shop.cli(["explain", "last"]);
     expect(why.out).toContain("the conversation up to turn 1");
     // Goal, date and git of both runs, and the answer between them.

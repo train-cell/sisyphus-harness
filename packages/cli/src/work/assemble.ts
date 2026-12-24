@@ -20,7 +20,7 @@ import { connectHooks, runWithHooks, toolHooks } from "@harness/hooks";
 import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { type JsonValue, KernelClient } from "@harness/protocol";
-import type { ProfileSettings } from "@harness/router";
+import { EFFORTS, type Preference, type ProfileSettings } from "@harness/router";
 import {
   FlagSet,
   type History,
@@ -58,6 +58,7 @@ import { contextDoor } from "./context.ts";
 import { storedFlags } from "./flags.ts";
 import { type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
+import { PROMPT_VERSION } from "./route.ts";
 import type { Setup } from "./story.ts";
 
 export interface WorkOptions {
@@ -76,6 +77,9 @@ export interface WorkOptions {
   readonly observe?: Observer;
   readonly history?: History;
   readonly goalMessage?: string;
+  readonly preference?: Preference;
+  /** The run that this one takes over from, for the record. */
+  readonly from?: { readonly run_id: string; readonly kind: string; readonly notice: string };
   /** For a measurement: whoever wants to see how fast the model answers stands between it and the run. */
   readonly around?: (provider: ProviderAdapter) => ProviderAdapter;
   /** For a measurement: tries a form of edits that the profile of the model does not have. */
@@ -155,7 +159,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
   registry.replace(CODE_SOURCE, code.tools);
   const profile = await runProfile({ system, appHome, root, facts: model.facts, note });
-  const settings = toolSettings(model.info.id, rows, profile.settings);
+  const effort = EFFORTS[options.preference ?? "balanced"];
+  const usual = toolSettings(model.info.id, rows, profile.settings);
+  const settings = { ...usual, outputBytes: Math.min(usual.outputBytes, effort.toolOutputBytes) };
   const hooks = await connectHooks({
     appHome,
     folders: [...options.hookFolders],
@@ -190,8 +196,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
   const skills = setup.skills.filter((skill) => !skill.isOnlyByName).map(lineOf);
   const prefix = buildPrefix({
-    version: "coding-1",
-    system: systemPrompt({ contract, deferred: tools.shelf.deferred(), skills }),
+    version: PROMPT_VERSION,
+    system: systemPrompt({
+      ...{ contract, skills, manner: effort.words },
+      deferred: tools.shelf.deferred(),
+    }),
     tools: tools.tools.map(({ name, description, parameters }) => ({
       name,
       description,
@@ -199,6 +208,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     })),
     projectFiles: wordsFor(options),
   });
+  if (options.from !== undefined)
+    await store.append({ type: "status", payload: { ...options.from, phase: "takeover" } });
   await store.append({
     type: "status",
     payload: { ...setupOf(options, tools, profile), phase: "setup" },
@@ -267,7 +278,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     }),
     signal,
     flags: new FlagSet(model.info.id, rows),
-    settings: settingsOf(profile.settings),
+    settings: {
+      ...settingsOf(profile.settings),
+      maxToolOutputBytes: settings.outputBytes,
+      sharedRetries: effort.sharedRetries,
+    },
     observe,
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),

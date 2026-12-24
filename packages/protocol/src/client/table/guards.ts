@@ -164,6 +164,30 @@ const budgetCheck = object<BudgetCheck>({
   limits: list(limitShown),
 });
 
+export interface OwnerBudgetWish {
+  readonly provider_id: string;
+  readonly tokens_high: number;
+  readonly cost_usd_high?: number | null;
+}
+
+const ownerBudgetWish = object<OwnerBudgetWish>({
+  provider_id: str,
+  tokens_high: int,
+  cost_usd_high: optional(nullable(num)),
+});
+
+/** What the owner allows for all runs together. The limits of a run come on top. */
+export type OwnerBudget = Omit<BudgetCheck, "run" | "turn">;
+
+const ownerBudget = object<OwnerBudget>({
+  fits: bool,
+  refusal: nullable(budgetRefusal),
+  provider_day: budgetTotals,
+  day: budgetTotals,
+  month: budgetTotals,
+  limits: list(limitShown),
+});
+
 export interface AutoPromoteState {
   readonly switched_on: boolean;
   readonly may_promote: boolean;
@@ -268,6 +292,7 @@ export interface GuardMethods {
   "guards.acquire_lock": { params: LockRequest; result: LockReply };
   "guards.check_budget": { params: BudgetWish; result: BudgetCheck };
   "guards.killswitch_status": { params: NoParams; result: Switches };
+  "guards.owner_budget": { params: OwnerBudgetWish; result: OwnerBudget };
   "guards.release_lock": { params: LockRelease; result: LockReleased };
   "guards.reserve": { params: BudgetReserve; result: BudgetEntry };
   "guards.set_killswitch": { params: SwitchChange; result: Switches };
@@ -298,6 +323,14 @@ export const guardSpecs: Specs<GuardMethods> = {
     types: { params: null, result: "Switches" },
     params: object<NoParams>({}),
     result: switches,
+  },
+  "guards.owner_budget": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "OwnerBudgetWish", result: "OwnerBudget" },
+    params: ownerBudgetWish,
+    result: ownerBudget,
   },
   "guards.release_lock": {
     principals: SYSTEM,

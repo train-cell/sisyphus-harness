@@ -45,6 +45,7 @@ const ADDED: &[(&str, &str)] = &[
     ("ledger.session_entries", "M1.8"),
     ("provider.open_request", "M2.1"),
     ("provider.read_answer", "M2.1"),
+    ("guards.owner_budget", "M2.2"),
     ("route.list", "M2.2"),
     ("route.outcomes", "M2.2"),
     ("route.record", "M2.2"),

@@ -47,13 +47,39 @@ const KNOWN: readonly {
 
 type Has = (name: string) => Promise<boolean>;
 
+/** The first file that is there says which language the project is written in. */
+const TYPES = [
+  ["tsconfig.json", "typescript"],
+  ["package.json", "javascript"],
+  ["Cargo.toml", "rust"],
+  ["go.mod", "go"],
+  ["pyproject.toml", "python"],
+  ["requirements.txt", "python"],
+  ["setup.py", "python"],
+  ["Package.swift", "swift"],
+  ["pom.xml", "java"],
+  ["build.gradle", "java"],
+  ["build.gradle.kts", "kotlin"],
+  ["Gemfile", "ruby"],
+  ["composer.json", "php"],
+  ["CMakeLists.txt", "cpp"],
+] as const;
+
+/** For the counts of finished tasks. `none` when no file says it. */
+export async function projectTypeOf(root: string): Promise<string> {
+  for (const [file, type] of TYPES) if (await isThere(join(root, file))) return type;
+  return "none";
+}
+
+const isThere = (place: string): Promise<boolean> =>
+  access(place).then(
+    () => true,
+    () => false,
+  );
+
 /** The command with which this project is tested, or null when no file says so. */
 export async function testCommandOf(root: string): Promise<string | null> {
-  const has: Has = (name) =>
-    access(join(root, name)).then(
-      () => true,
-      () => false,
-    );
+  const has: Has = (name) => isThere(join(root, name));
   for (const { file, command } of KNOWN) {
     if (!(await has(file))) continue;
     try {
@@ -74,6 +100,8 @@ export function checksFor(
   mode: Mode,
   named: readonly string[],
   tests: string | null,
+  /** The tests of the project have to pass too when the person has named a smaller check. */
+  isWide = false,
 ): AcceptanceCheck[] {
   const checks = named.map((command, index) => ({
     check_id: `named-${index + 1}`,
@@ -82,7 +110,12 @@ export function checksFor(
     target: command,
     required: true,
   }));
-  if (named.length === 0 && tests !== null && mode !== "plan") {
+  if (
+    (named.length === 0 || isWide) &&
+    tests !== null &&
+    !named.includes(tests) &&
+    mode !== "plan"
+  ) {
     checks.push({
       check_id: "tests",
       kind: "command",
