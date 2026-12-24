@@ -1,7 +1,7 @@
 /** A server with nothing behind it unless a test says so, and a browser that sends exactly what a test wants. */
 import { request } from "node:http";
 import { connect } from "node:net";
-import { type Page, readPage } from "../../src/page.ts";
+import type { Page } from "../../src/page.ts";
 import type { Ports } from "../../src/ports.ts";
 import { startWeb, type WebOptions, type WebServer } from "../../src/server.ts";
 import type { Grant } from "../../src/sessions.ts";
@@ -199,5 +199,3 @@ export const signIn = (server: WebServer, code: string, headers: Headers = {}): 
     { origin: server.origin, "content-type": "application/json", ...headers },
     JSON.stringify({ code }),
   );
-
-export { readPage };

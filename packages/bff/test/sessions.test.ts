@@ -1,5 +1,9 @@
 /** Signing in, the session of a browser and what each route asks for before it answers (plan Appendix C). */
-import { afterEach, describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { readPage } from "../src/page.ts";
 import { MISSING } from "../src/routes/catalog.ts";
 import type { HealthInside, NewSession } from "../src/wire.ts";
 import {
@@ -257,6 +261,25 @@ describe("the answers", () => {
       const { status } = await send(server, "GET", path);
       expect([path, [400, 404].includes(status)]).toEqual([path, true]);
     }
+  });
+});
+
+describe("the files of the page", () => {
+  const folder = mkdtempSync(join(tmpdir(), "page-"));
+  afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+  it("are read from the build, and only those that a page is made of", async () => {
+    await expect(readPage(join(folder, "nowhere"))).rejects.toThrow(/not built yet.* build$/);
+    mkdirSync(join(folder, "assets"));
+    writeFileSync(join(folder, "assets", "page-1.js"), "1");
+    await expect(readPage(folder)).rejects.toMatchObject({ code: "ERR_UNAVAILABLE" });
+    for (const name of ["index.html", "page.js.map", ".env"])
+      writeFileSync(join(folder, name), "x");
+    symlinkSync("/etc/hosts", join(folder, "hosts.html"));
+    expect([...(await readPage(folder)).keys()].sort()).toEqual([
+      "/assets/page-1.js",
+      "/index.html",
+    ]);
   });
 });
 

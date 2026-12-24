@@ -126,7 +126,8 @@ test.describe("a run that goes on", () => {
     for (let round = 0; round < 10; round += 1)
       for (const name of ["Checks", "Details", "Changes", "Light colors", "Dark colors"])
         times.push(await click(name));
-    test.info().annotations.push({ type: "p95 ms", description: p95(times).toFixed(1) });
+    const numbers = `p50 ${times.toSorted((a, b) => a - b)[times.length >> 1]?.toFixed(1)} ms, p95 ${p95(times).toFixed(1)} ms`;
+    test.info().annotations.push({ type: "speed", description: numbers });
     expect(p95(times)).toBeLessThanOrEqual(200);
 
     await page.getByRole("button", { name: /^Show \d+ earlier entries$/ }).click();
