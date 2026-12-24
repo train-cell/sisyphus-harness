@@ -2,7 +2,7 @@
 import type { RunEvent, StreamMessage } from "@harness/bff/wire";
 import { expect, test } from "@playwright/test";
 import { parser } from "../src/run/stream.ts";
-import { exposed, firstLines, partsOf, plain } from "../src/run/text.ts";
+import { exposed, exposedName, firstLines, partsOf, plain } from "../src/run/text.ts";
 import { NOTHING, reduce, type Timeline } from "../src/run/timeline.ts";
 import { el } from "../src/run/words/el.ts";
 import { en } from "../src/run/words/en.ts";
@@ -193,6 +193,8 @@ test.describe("text of others", () => {
       "rm⟨U+200B⟩ -rf ⟨U+202E⟩τέλος⟨U+001B⟩[2K",
     );
     expect(exposed("echo 'γεια'\n\tls")).toBe("echo 'γεια'\n\tls");
+    // In a name a line break would look like a space, and so like another file.
+    expect(exposedName("a\nb\tc.txt")).toBe("a⟨U+000A⟩b⟨U+0009⟩c.txt");
   });
 
   test("becomes a link only where that is safe", () => {

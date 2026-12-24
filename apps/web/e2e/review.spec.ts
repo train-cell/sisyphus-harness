@@ -3,7 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
 import { bash } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { expect, isAccessible, signIn, test } from "./support/pages.ts";
+import { expect, fitsIn, isAccessible, picture, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -151,6 +151,32 @@ test.describe("one run, from both sides", () => {
     expect(await page.locator("main").locator("img, script, b, iframe").count()).toBe(0);
     expect(await page.evaluate(() => "hacked" in window)).toBe(false);
     for (const name of ["κακό.html", "<b onclick=x>.txt"]) rmSync(stage.shop.inProject(name));
+  });
+
+  test("shows files that are no text, have a line break in their name or never break a line", async ({
+    page,
+  }) => {
+    const files = {
+      "εικόνα.bin": Buffer.from([0, 1, 2, 255, 254, 0, 27, 91, 51, 49, 109]),
+      "δύο\nγραμμές.txt": "κάτι\n",
+      "μακρύ.txt": `${"λ".repeat(300_000)}\n`,
+    };
+    for (const [name, content] of Object.entries(files))
+      writeFileSync(stage.shop.inProject(name), content);
+    await stage.shop.modelSays([says(text("Κοίταξα."))]);
+    const run = await stage.begins("Κοίτα τα αρχεία", "--check", "true");
+    await opens(page, run);
+    await expect(state(page, DONE)).toBeVisible();
+    await page.getByRole("tab", { name: "Changes" }).click();
+    const changes = page.getByRole("tabpanel");
+    for (const name of ["εικόνα.bin", "μακρύ.txt"]) await expect(changes).toContainText(name);
+    // A line break in a name would let one file look like two.
+    await expect(changes).toContainText("δύο⟨U+000A⟩γραμμές.txt");
+    await expect(changes).toContainText("it is no text");
+    await fitsIn(page);
+    await isAccessible(page);
+    await picture(page, "odd-files", true);
+    for (const name of Object.keys(files)) rmSync(stage.shop.inProject(name));
   });
 
   test("takes one answer when two browsers answer at once", async ({ page, browser }) => {

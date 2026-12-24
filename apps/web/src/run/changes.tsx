@@ -5,7 +5,7 @@ import { isSignedOut } from "./api.ts";
 import type { useDiff } from "./data.ts";
 import { Icon } from "./icons.tsx";
 import { Box, Button, State, Wrong } from "./parts.tsx";
-import { exposed, plain } from "./text.ts";
+import { exposed, exposedName, plain } from "./text.ts";
 import { useWords } from "./words/index.ts";
 
 /** More files begin closed, so that the list of them can still be seen at once. */
@@ -55,7 +55,7 @@ const File = memo(function File({
   const [most, setMost] = useState(FIRST_LINES);
   const { path, how, added, removed, lines, why, by_run } = file;
   const left = lines.length - most;
-  const name = exposed(path);
+  const name = exposedName(path);
   return (
     <details
       open={isOpen}

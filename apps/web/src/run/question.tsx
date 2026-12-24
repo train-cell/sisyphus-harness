@@ -6,7 +6,7 @@ import type { Card, Deciding, Step } from "./decide.ts";
 import { useFormat } from "./format.ts";
 import { Icon, type Sign } from "./icons.tsx";
 import { Box, Button, Fact, Facts, Notice, State, type Tone, Wrong } from "./parts.tsx";
-import { exposed, plain } from "./text.ts";
+import { exposed, exposedName, plain } from "./text.ts";
 import type { Checked } from "./timeline.ts";
 import { useWords, type Words } from "./words/index.ts";
 
@@ -94,14 +94,16 @@ function Asked({ run, question, step, deciding, checks, files, offset, onSeeChan
       )}
       <Facts>
         <Fact name={words.question.where}>
-          <span className="font-mono text-sm">{exposed(question.target)}</span>
+          <span className="font-mono text-sm">{exposedName(question.target)}</span>
         </Fact>
         <Fact name={words.question.may}>
           {question.scopes.map((one) => words.scopes[one] ?? plain(one)).join(", ")}
         </Fact>
         {openedOf(question).length > 0 && (
           <Fact name={words.question.with}>
-            <span className="font-mono text-sm">{openedOf(question).map(exposed).join(", ")}</span>
+            <span className="font-mono text-sm">
+              {openedOf(question).map(exposedName).join(", ")}
+            </span>
           </Fact>
         )}
         <Fact name={words.question.changes}>{scopeText(question, words)}</Fact>
@@ -300,7 +302,7 @@ function scopeText({ payload }: Question, words: Words): string {
   const scope = payload.editable_scope;
   if (!Array.isArray(scope) || scope.length === 0) return words.question.nothing;
   return scope
-    .map((one) => (one === "." ? words.question.wholeProject : exposed(String(one))))
+    .map((one) => (one === "." ? words.question.wholeProject : exposedName(String(one))))
     .join(", ");
 }
 

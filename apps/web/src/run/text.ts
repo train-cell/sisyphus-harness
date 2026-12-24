@@ -25,6 +25,10 @@ export function exposed(text: string): string {
   return shown;
 }
 
+/** For a name of a file or a folder. A line break or a tabulator in it would look like a space, and so like the name of another file. */
+export const exposedName = (name: string): string =>
+  exposed(name).replaceAll("\n", "⟨U+000A⟩").replaceAll("\t", "⟨U+0009⟩");
+
 interface Link {
   /** The words as they stand in the text. */
   readonly text: string;
