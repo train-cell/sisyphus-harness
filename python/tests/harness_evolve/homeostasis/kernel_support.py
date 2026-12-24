@@ -1,0 +1,152 @@
+"""A real kernel for the tests of homeostasis. A plugin is installed the way the owner installs one
+(a candidate is staged, then promoted by the store's own program while no kernel runs), and a run
+is reported the way the runtime reports it (`ledger.record_telemetry`). Nothing here stands in for
+our code. The kernel's clock is moved through the file that `HARNESS_CLOCK` names (debug builds)."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from harness_evolve.propose.part import digest_of, files_of
+from harness_protocol.client import KernelError
+from tests.harness_memory.memory_support import PATIENCE_S as STORE_PATIENCE_S
+from tests.harness_memory.memory_support import Lab, a_lab
+from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
+
+Json = dict[str, Any]
+TEMPLATES: Path = REPO_ROOT / "templates" / "organs"
+RINGS = ("ring_2a", "ring_2b", "ring_1")
+# The artifact kind that a template is stored as (plan H3; the kernel's own table is `organ_kind`).
+KIND_OF_TEMPLATE = {
+    "tokenizer_template": "tokenizer_profile",
+    "toolpack_template": "mcp_policy",
+    "automation_template": "cron_blueprint",
+    "gateway_template": "gateway_filter",
+    "memory_context_template": "context_policy",
+    "skill_hook_template": "skill",
+}
+OWNER_WORDS = {"kind": "human", "reference": "the owner's words"}
+SESSION = "ab" * 32
+
+
+@dataclass
+class Clock:
+    """The kernel's clock: the real one, moved by the number of milliseconds in its file."""
+
+    file: Path
+
+    def move_to(self, moment: datetime) -> None:
+        ms = int((moment - datetime.now(UTC)).total_seconds() * 1000)
+        self.file.write_text(str(ms), encoding="utf-8")
+
+
+@contextmanager
+def a_kernel_on_a_clock() -> Iterator[tuple[Lab, Clock]]:
+    """A kernel whose clock the test moves. Ends with the kernel of the test."""
+    file = Path(os.environ.get("TMPDIR", "/tmp")) / f"hk-clock-{os.getpid()}-{id(object())}.ms"
+    file.write_text("0", encoding="utf-8")
+    previous = os.environ.get("HARNESS_CLOCK")
+    os.environ["HARNESS_CLOCK"] = str(file)
+    try:
+        for lab in a_lab():
+            yield lab, Clock(file)
+    finally:
+        if previous is None:
+            os.environ.pop("HARNESS_CLOCK", None)
+        else:
+            os.environ["HARNESS_CLOCK"] = previous
+        file.unlink(missing_ok=True)
+
+
+def install(lab: Lab, template: str, organ_id: str) -> str:
+    """Stores a template as a live plugin of the owner. Returns the digest of the version."""
+    folder = TEMPLATES / template
+    files = {path.name: path.read_bytes() for path in sorted(folder.iterdir()) if path.is_file()}
+    # The scripts of a template run, so they carry the executable bit, as the store keeps them.
+    executable = frozenset(name for name in files if name.endswith(".mjs"))
+    name = f"install-{organ_id}"
+    staged = lab.home / "candidates" / name
+    shutil.rmtree(staged, ignore_errors=True)
+    try:
+        for path, content in files.items():
+            target = staged / path
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            target.write_bytes(content)
+            target.chmod(0o700 if path in executable else 0o600)
+        digest = digest_of(files, executable)
+        manifest: Json = {
+            "artifact_id": organ_id,
+            "kind": KIND_OF_TEMPLATE[template],
+            "version": "1.0.0",
+            "sha256": digest,
+            "origin": OWNER_WORDS,
+            "files": files_of(files, executable),
+        }
+        for ring in RINGS:
+            wish: Json = {
+                "command_id": f"stage-{organ_id}-{ring}",
+                "candidate": name,
+                "manifest": manifest | {"ring": ring},
+            }
+            try:
+                lab.system.call("store.stage_candidate", wish)
+                break
+            except KernelError as problem:
+                if problem.code != "ERR_RING_TOO_LOW" or ring == RINGS[-1]:
+                    raise
+    finally:
+        shutil.rmtree(staged, ignore_errors=True)
+    with lab.stopped():
+        done = subprocess.run(
+            [
+                kernel_binary().with_name("store-probe"),
+                str(lab.home / "store"),
+                "promote",
+                organ_id,
+                digest,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=STORE_PATIENCE_S,
+        )
+    assert done.returncode == 0, done.stderr
+    return digest
+
+
+def ran(
+    lab: Lab,
+    *,
+    organs: Json | None,
+    origin: str = "user",
+    kind: str = "task_done",
+    wall_ms: int = 60_000,
+    session: str = SESSION,
+) -> str | None:
+    """A run that has ended, as the runtime reports it. `organs` is what it says of the plugins."""
+    metadata: Json = {} if organs is None else {"organs": organs}
+    told: Json = {
+        "origin_id": origin,
+        "session_hash": session,
+        "project_id": "proj",
+        "model_id": "small",
+        "provider_id": "local",
+        "kind": kind,
+        "artifact_versions": {},
+        "wall_ms": wall_ms,
+        "metadata": metadata,
+    }
+    answer: str | None = lab.system.call("ledger.record_telemetry", told)
+    return answer
+
+
+def live_folder(lab: Lab, organ_id: str) -> Path:
+    return lab.home / "store" / "artifacts" / organ_id / "live"
