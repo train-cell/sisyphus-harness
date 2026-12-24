@@ -71,17 +71,16 @@ def _run(args: argparse.Namespace) -> int:
     here = args.here.resolve()
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out = (args.out or ROOT / ".cache" / "experiments" / stamp).resolve()
-    if args.name != ALL:
-        experiment = load_experiment(here, args.name)
-        done = run_experiment(experiment, Bench(out / experiment.id, _tell, args.quick))
-        return _say({"status": STATUS, "out": str(out), "experiments": [plain(done)]})
-    names = experiments_in(here)
+    names = experiments_in(here) if args.name == ALL else [args.name]
     if not names:
         raise ExperimentError("ERR_EXPERIMENT_UNKNOWN", "there is no experiment")
     # Everything that can be wrong with one of them is said before the first one begins.
-    for name in names:
-        load_experiment(here, name)
+    experiments = {name: load_experiment(here, name) for name in names}
     _tell(f"the results are kept in {out}; if this stops, --out with this folder goes on")
+    if args.name != ALL:
+        experiment = experiments[args.name]
+        done = run_experiment(experiment, Bench(out / experiment.id, _tell, args.quick))
+        return _say({"status": STATUS, "out": str(out), "experiments": [plain(done)]})
     together = [name for name in names if name not in ALONE]
     found: dict[str, Any] = {}
     for group in (together, *([name] for name in names if name in ALONE)):
@@ -142,14 +141,24 @@ def _report(args: argparse.Namespace) -> int:
     return DONE
 
 
-def _stopped(_signal: int, _frame: FrameType | None) -> None:
-    # The Arena ends its attempt and closes its journal at Ctrl-C. A stop from outside is the same.
-    raise KeyboardInterrupt
+class _Stop:
+    """The Arena ends its attempt and closes its journal at Ctrl-C, and a stop from outside is the
+    same. Both can come at once: only the first one counts, so that it can end what it began."""
+
+    def __init__(self) -> None:
+        self.came = False
+
+    def __call__(self, _signal: int, _frame: FrameType | None) -> None:
+        if not self.came:
+            self.came = True
+            raise KeyboardInterrupt
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    signal.signal(signal.SIGTERM, _stopped)
+    stop = _Stop()
+    for number in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(number, stop)
     try:
         return _run(args) if args.command == "run" else _report(args)
     except (ExperimentError, ArenaError, ReportError, StatsError) as error:

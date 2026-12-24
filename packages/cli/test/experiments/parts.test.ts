@@ -73,6 +73,20 @@ describe("the work of several agents", () => {
     expect(readFileSync(join(place.work, "a.txt"), "utf8")).toBe("mine\n");
     expect(git(place, "status", "--porcelain")).toBe("");
   });
+
+  it("is not lost in silence when git refuses it for another reason", () => {
+    const place = attempt({ "a.txt": "one\n" });
+    git(place, "switch", "--quiet", "-c", "theirs");
+    writeFileSync(join(place.work, "new.txt"), "theirs\n");
+    git(place, "add", ".");
+    git(place, "commit", "--quiet", "-m", "theirs");
+    git(place, "switch", "--quiet", "main");
+    // A file that nobody has committed lies where a file of the branch belongs.
+    writeFileSync(join(place.work, "new.txt"), "somebody else\n");
+    expect(() => takeOver(place.work, place.env, "theirs")).toThrow(/could not be taken over/);
+    expect(() => takeOver(place.work, place.env, "nowhere")).toThrow(/could not be taken over/);
+    expect(readFileSync(join(place.work, "new.txt"), "utf8")).toBe("somebody else\n");
+  });
 });
 
 const at = (contains: string, turn: object) => ({ ...turn, when: { contains } });
@@ -126,7 +140,11 @@ describe("an arm with pieces", { timeout: 240_000 }, () => {
         models: { played: { requests: turns } },
       });
       expect(done.account?.more).toMatchObject({ workers: Number(arm.slice(1)), conflicts: 0 });
-      expect(Number(done.account?.more.warm_ms)).toBeGreaterThan(0);
+      if (done.account === null) throw new Error("there is no account");
+      const { more, begin_ms, end_ms } = done.account;
+      expect(Number(more.warm_ms)).toBeGreaterThan(0);
+      // It is time of the experiment, and not of the Arena that waits for it.
+      expect(begin_ms + end_ms).toBeGreaterThan(Number(more.warm_ms));
       expect(Number(done.account?.more.memory_mb)).toBeGreaterThan(20);
       expect(leftBy(place)).toEqual([]);
     },

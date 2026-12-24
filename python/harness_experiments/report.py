@@ -66,7 +66,7 @@ def _overview(results: Sequence[Result]) -> str:
 def _experiment(result: Result) -> str:
     settings = result.settings
     measure = settings["measure"]
-    arms = [arm_numbers(result, name) for name in settings["arms"]]
+    arms = [arm_numbers(result, name) for name in result.arms]
     parts = [
         f"## {result.id.upper()} · {settings['title']}",
         f"**Question.** {settings['question']}",
@@ -115,6 +115,7 @@ def _numbers(arms: Sequence[Mapping[str, Any]]) -> str:
     head = ["", *(f"`{arm['arm']}`" for arm in arms)]
     lines: list[tuple[str, Callable[[Mapping[str, Any]], str]]] = [
         ("solved", lambda arm: f"{arm['solved']} of {arm['attempts']}"),
+        ("ran out of time", lambda arm: _count(arm["timed_out"])),
         ("time of the program, middle, s", lambda arm: _seconds(arm["program_ms_middle"])),
         ("fresh tokens", lambda arm: _count(arm["fresh_tokens"])),
         ("cached tokens", lambda arm: _count(arm["cached_tokens"])),
@@ -199,7 +200,8 @@ def _overhead(result: Result) -> str:
     lines = [
         f"{_seconds(cost['elapsed_ms'])} s from the first attempt to the last, and "
         f"{_seconds(cost['program_ms'])} s of it is the program itself",
-        f"{_seconds(cost['around_ms'])} s for kernels, played servers and settings of the attempts",
+        f"{_seconds(cost['around_ms'])} s around it: kernels, played servers, settings, and what "
+        "an attempt measures beside its task",
         f"{_seconds(cost['arena_ms'])} s for the Arena: copies of the tasks, watching, graders",
         f"{cost['earlier_attempts']} attempts of the earlier run, for the usual values of each "
         f"task: ${markdown.usd(cost['earlier_usd'])}, made up",

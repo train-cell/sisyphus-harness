@@ -49,8 +49,9 @@ async function main(words: readonly string[]): Promise<void> {
     ...{ said: done, beginMs: done.beginMs },
   });
   // What is measured beside the task comes after its account, so that it is not a part of it.
+  const ended = performance.now();
   const more = { ...done.more, ...(await done.after?.()) };
-  await endAll({ ...account, more });
+  await endAll({ ...account, more }, ended);
   if (done.answer === null) throw new ExperimentError("ERR_PRODUCT", done.why);
   if (account.unrecorded > 0)
     throw new ExperimentError(
@@ -83,8 +84,7 @@ function typed(words: readonly string[]): Typed {
 }
 
 /** Everything ends before the account is written, so its own time is in it too. */
-async function endAll(account: Account): Promise<void> {
-  const began = performance.now();
+async function endAll(account: Account, began: number): Promise<void> {
   await close();
   const end_ms = Math.round(performance.now() - began);
   process.stderr.write(`${JSON.stringify({ account: { ...account, end_ms } })}\n`);

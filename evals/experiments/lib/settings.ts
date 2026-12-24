@@ -126,10 +126,23 @@ export function readShared(experiment: string, here = HERE): readonly [SharedSet
     models: new Map(models),
     defaultModel: usual,
     routing: texts(played.routing ?? [], "played: routing"),
-    pace: (played.pace as Pace | undefined) ?? null,
+    pace: played.pace === undefined ? null : paceIn(members(played.pace, "played: pace")),
     sentTo: (played.sent_to as string | undefined) ?? null,
   };
   return [shared, file];
+}
+
+function paceIn(values: Values): Pace {
+  const number = (name: keyof Pace, least: number): number => {
+    const value = values[name];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < least)
+      throw invalid(`played: pace has no ${name}`);
+    return value;
+  };
+  return {
+    ...{ answer_ms: number("answer_ms", 0), token_ms: number("token_ms", 0) },
+    ...{ at_once: number("at_once", 1), slower: number("slower", 0) },
+  };
 }
 
 export const invalid = (why: string) => new ExperimentError("ERR_SETTINGS_INVALID", why);

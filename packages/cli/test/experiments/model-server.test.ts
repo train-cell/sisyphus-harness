@@ -2,6 +2,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type ModelServer,
@@ -156,7 +157,7 @@ describe("the played provider", () => {
   });
 
   it("lets a request wait when all places are taken, and measures the wait", async () => {
-    const pace = { answer_ms: 120, at_once: 1, slower: 0 };
+    const pace = { answer_ms: 120, token_ms: 0, at_once: 1, slower: 0 };
     const { server, ask } = await played(
       ["a", "b", "c"].map((word) => says(text(word))),
       { pace },
@@ -169,10 +170,24 @@ describe("the played provider", () => {
   });
 
   it("is slower for all when several ask at once", async () => {
-    const pace = { answer_ms: 100, at_once: 4, slower: 1 };
+    const pace = { answer_ms: 100, token_ms: 0, at_once: 4, slower: 1 };
     const { server, ask } = await played([says(text("a")), says(text("b"))], { pace });
     await Promise.all([ask("1"), ask("2")]);
     expect(Math.max(...server.calls.map(({ answer_ms }) => answer_ms))).toBeGreaterThanOrEqual(190);
+  });
+
+  it("takes longer for a long answer, and others can answer meanwhile", async () => {
+    const pace = { answer_ms: 0, token_ms: 10, at_once: 2, slower: 0 };
+    const { server, ask } = await played([says(text("λ".repeat(120))), says(text("b"))], { pace });
+    const [long] = [ask("1")];
+    await sleep(100);
+    await ask("2");
+    const known = server.calls.map(({ usage }) => usage?.completion_tokens);
+    // The short one has ended, and the long one is still being written.
+    expect(known).toEqual([undefined, 1]);
+    await long;
+    expect(server.calls[0]?.usage?.completion_tokens).toBe(60);
+    expect(server.calls[0]?.answer_ms).toBeGreaterThanOrEqual(590);
   });
 });
 

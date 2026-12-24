@@ -94,6 +94,7 @@ def result(tokens: Tokens, *, tasks: int = 32, repetitions: int = 5, **settings:
         },
         protocol={
             "is_quick": False,
+            "arms": list(ARMS),
             "tasks": names,
             "suite_sha256": SUITE,
             "earlier_repetitions": 1,

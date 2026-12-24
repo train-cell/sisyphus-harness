@@ -21,7 +21,7 @@ def test_good_settings_are_read(tmp_path: Path) -> None:
     assert (found.baseline, found.again, found.candidates) == (
         "baseline",
         "baseline-again",
-        ("checked",),
+        ("aided",),
     )
     assert [task.spec.id for task in found.suite.tasks] == ["el-price", "en-size"]
     assert len(found.digest()) == 64
@@ -44,11 +44,15 @@ def test_another_layout_of_the_file_is_the_same_experiment(tmp_path: Path) -> No
         (lambda s: s.update(repetitions=0), "repetitions is a whole number"),
         (lambda s: s.update(repetitions=True), "repetitions is a whole number"),
         (lambda s: s.update(id="e2"), "ID of its folder"),
+        (lambda s: s["limits"].pop("token_limit"), "limits are"),
+        (lambda s: s["limits"].update(time_limit_s=0), "limits are"),
+        # A limit can only be tighter than the one of the task.
+        (lambda s: s["limits"].update(time_limit_s=601), "limits are"),
         (lambda s: s.update(quick_task="other"), "quick_task"),
         (lambda s: s["tasks"].pop("en-size"), "exactly the tasks"),
         (lambda s: s.update(specials=["beauty"]), "specials are some of"),
         (lambda s: s["arms"].pop("baseline-again"), "one baseline"),
-        (lambda s: s["arms"].pop("checked"), "candidates"),
+        (lambda s: s["arms"].pop("aided"), "candidates"),
         (lambda s: s["arms"]["baseline-again"]["setup"].update(flags=["x"]), "exactly as baseline"),
         (lambda s: s["measure"].update(margin=0.2), "the margin is fixed"),
         (lambda s: s["measure"].update(limit=9), "outside"),
@@ -76,7 +80,7 @@ def test_a_changed_task_is_refused(tmp_path: Path) -> None:
 @pytest.mark.parametrize("name", ["e9", "../e1", "x", ""])
 def test_an_unknown_experiment_is_refused(tmp_path: Path, name: str) -> None:
     lab = Lab(tmp_path)
-    with pytest.raises(ExperimentError, match="there: e1") as refused:
+    with pytest.raises(ExperimentError, match="There are: e1") as refused:
         load_experiment(lab.root, name)
     assert refused.value.code == "ERR_EXPERIMENT_UNKNOWN"
 

@@ -1,10 +1,10 @@
-"""A run that is stopped hard goes on with the same command, and nothing of it stays at work (plan
-§11.4). The runner is the real command as a process of its own, and a stop is a real SIGKILL."""
+"""A run that is stopped goes on with the same command, and nothing of it stays at work (plan
+§11.4). The runner is the real command as a process of its own, and a stop is a real signal:
+SIGKILL, or the ones of Ctrl-C and of a program that ends it."""
 
 from __future__ import annotations
 
 import json
-import os
 import signal
 import subprocess
 import sys
@@ -17,7 +17,7 @@ import pytest
 from harness_experiments.kernel import short_base
 from harness_experiments.result import RESULT_FILE
 from harness_experiments.run import Bench
-from tests.harness_experiments.lab import Lab
+from tests.harness_experiments.lab import Lab, at_work
 
 LONG_S = 240.0
 
@@ -37,13 +37,6 @@ def _until(what: Callable[[], bool], why: str) -> None:
     while not what():
         assert time.monotonic() < end, why
         time.sleep(0.02)
-
-
-def _at_work(word: str) -> list[str]:
-    """Programs that have the word in their command line. A folder of this test is in no other."""
-    listed = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True)
-    own = str(os.getpid())
-    return [line for line in listed.stdout.splitlines() if word in line and own not in line.split()]
 
 
 def _finish(program: subprocess.Popen[str]) -> tuple[int, dict[str, Any] | None, str]:
@@ -79,7 +72,7 @@ def test_a_runner_that_is_killed_leaves_nothing_at_work_and_the_same_command_goe
     assert not (out / "e1" / RESULT_FILE).exists()
     registered = (out / "e1" / "registered.json").read_bytes()
     # Kernels, played models and arms have the name of this place in their command line.
-    _until(lambda: not _at_work(base.name), "something is still at work")
+    _until(lambda: not at_work(base.name), "something is still at work")
 
     exit_code, said, noted = _finish(_start(lab, out))
     assert exit_code == 0, noted
@@ -90,6 +83,37 @@ def test_a_runner_that_is_killed_leaves_nothing_at_work_and_the_same_command_goe
     # It is still the first registration, and the short names are gone.
     assert (out / "e1" / "registered.json").read_bytes() == registered
     assert not base.exists()
+
+
+def test_a_stop_from_the_keyboard_and_from_a_program_at_once_still_ends_everything(
+    tmp_path: Path,
+) -> None:
+    """At a terminal Ctrl-C reaches every program, and the command line stops its helpers itself.
+    The second signal must not break off what the first one has begun to clean."""
+    lab = Lab(tmp_path)
+    out = tmp_path / "out"
+    base = short_base(Bench(out / "e1", print).token)
+    first = _start(lab, out)
+    _until(
+        lambda: (_in_the_main_run(out) and bool(at_work(base.name))) or first.poll() is not None,
+        "the moment never came",
+    )
+    assert first.poll() is None, first.communicate()
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGINT):
+        first.send_signal(number)
+        time.sleep(0.05)
+    exit_code, said, noted = _finish(first)
+    assert (exit_code, said) == (130, None), noted
+    assert "ERR_INTERRUPTED" in noted
+    assert "Traceback" not in noted
+    # Nothing has to be waited for: the runner ends after everything that it has started.
+    assert at_work(base.name) == []
+    assert not base.exists()
+
+    exit_code, said, noted = _finish(_start(lab, out))
+    assert exit_code == 0, noted
+    assert said is not None
+    assert [arm["solved"] for arm in said["experiments"][0]["arms"]] == [1, 1, 1]
 
 
 def test_a_second_runner_in_the_same_folder_is_refused_and_disturbs_nothing(tmp_path: Path) -> None:

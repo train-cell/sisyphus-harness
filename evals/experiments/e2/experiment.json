@@ -95,7 +95,10 @@
   "earlier_repetitions": 1,
   "order_seed": 1107,
   "quick_task": "callers-en",
-  "max_minutes": 10,
+  "limits": {
+    "time_limit_s": 300,
+    "token_limit": 50000
+  },
   "prepare": null,
   "suite_sha256": "d078f3ba97cc4969c64feeaabd1ab69dac1bee2e65c7e2143bb2e79d7b7fd67b"
 }

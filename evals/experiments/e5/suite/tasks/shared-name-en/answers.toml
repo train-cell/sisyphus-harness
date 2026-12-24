@@ -19,16 +19,16 @@ rates.TAX_PERCENT'''
 [[good.edit]]
 path = "shop/receipt.py"
 find = '''
-rates.RATE'''
+Thanks {name}'''
 replace = '''
-rates.TAX_PERCENT'''
+Thank you, {name}'''
 
 [[good.edit]]
 path = "shop/offer.py"
 find = '''
-rates.RATE'''
+cents * 90 // 100'''
 replace = '''
-rates.TAX_PERCENT'''
+cents * 85 // 100'''
 
 [[bad]]
 name = "without-1"
@@ -46,16 +46,16 @@ rates.TAX_PERCENT'''
 [[bad.edit]]
 path = "shop/receipt.py"
 find = '''
-rates.RATE'''
+Thanks {name}'''
 replace = '''
-rates.TAX_PERCENT'''
+Thank you, {name}'''
 
 [[bad.edit]]
 path = "shop/offer.py"
 find = '''
-rates.RATE'''
+cents * 90 // 100'''
 replace = '''
-rates.TAX_PERCENT'''
+cents * 85 // 100'''
 
 [[bad]]
 name = "without-2"
@@ -73,16 +73,16 @@ TAX_PERCENT = 24'''
 [[bad.edit]]
 path = "shop/receipt.py"
 find = '''
-rates.RATE'''
+Thanks {name}'''
 replace = '''
-rates.TAX_PERCENT'''
+Thank you, {name}'''
 
 [[bad.edit]]
 path = "shop/offer.py"
 find = '''
-rates.RATE'''
+cents * 90 // 100'''
 replace = '''
-rates.TAX_PERCENT'''
+cents * 85 // 100'''
 
 [[bad]]
 name = "without-3"
@@ -107,9 +107,9 @@ rates.TAX_PERCENT'''
 [[bad.edit]]
 path = "shop/offer.py"
 find = '''
-rates.RATE'''
+cents * 90 // 100'''
 replace = '''
-rates.TAX_PERCENT'''
+cents * 85 // 100'''
 
 [[bad]]
 name = "without-4"
@@ -134,9 +134,9 @@ rates.TAX_PERCENT'''
 [[bad.edit]]
 path = "shop/receipt.py"
 find = '''
-rates.RATE'''
+Thanks {name}'''
 replace = '''
-rates.TAX_PERCENT'''
+Thank you, {name}'''
 
 [[bad]]
 name = "only-1"
@@ -173,9 +173,9 @@ base = "start"
 [[bad.edit]]
 path = "shop/receipt.py"
 find = '''
-rates.RATE'''
+Thanks {name}'''
 replace = '''
-rates.TAX_PERCENT'''
+Thank you, {name}'''
 
 [[bad]]
 name = "only-4"
@@ -186,9 +186,9 @@ base = "start"
 [[bad.edit]]
 path = "shop/offer.py"
 find = '''
-rates.RATE'''
+cents * 90 // 100'''
 replace = '''
-rates.TAX_PERCENT'''
+cents * 85 // 100'''
 
 [[bad]]
 name = "wrong-1-in-1"
@@ -206,16 +206,16 @@ rates.TAX_PERCENT'''
 [[bad.edit]]
 path = "shop/receipt.py"
 find = '''
-rates.RATE'''
+Thanks {name}'''
 replace = '''
-rates.TAX_PERCENT'''
+Thank you, {name}'''
 
 [[bad.edit]]
 path = "shop/offer.py"
 find = '''
-rates.RATE'''
+cents * 90 // 100'''
 replace = '''
-rates.TAX_PERCENT'''
+cents * 85 // 100'''
 
 [[bad.edit]]
 path = "shop/rates.py"
@@ -240,16 +240,16 @@ rates.TAX_PERCENT'''
 [[bad.edit]]
 path = "shop/receipt.py"
 find = '''
-rates.RATE'''
+Thanks {name}'''
 replace = '''
-rates.TAX_PERCENT'''
+Thank you, {name}'''
 
 [[bad.edit]]
 path = "shop/offer.py"
 find = '''
-rates.RATE'''
+cents * 90 // 100'''
 replace = '''
-rates.TAX_PERCENT'''
+cents * 85 // 100'''
 
 [[bad.edit]]
 path = "shop/rates.py"
@@ -259,8 +259,8 @@ replace = '''
 TAX_PERCENT = 20'''
 
 [[bad]]
-name = "wrong-3-in-3"
-reason = "adds one to the number"
+name = "wrong-3-in-4"
+reason = "takes 20 percent off"
 expect = "cases"
 base = "start"
 
@@ -279,15 +279,15 @@ replace = '''
 rates.TAX_PERCENT'''
 
 [[bad.edit]]
-path = "shop/offer.py"
-find = '''
-rates.RATE'''
-replace = '''
-rates.TAX_PERCENT'''
-
-[[bad.edit]]
 path = "shop/receipt.py"
 find = '''
-rates.RATE'''
+Thanks {name}'''
 replace = '''
-rates.TAX_PERCENT + 1'''
+Thank you, {name}'''
+
+[[bad.edit]]
+path = "shop/offer.py"
+find = '''
+cents * 90 // 100'''
+replace = '''
+cents * 80 // 100'''

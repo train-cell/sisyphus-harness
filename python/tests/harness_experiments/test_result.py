@@ -50,6 +50,16 @@ def test_the_same_gain_in_too_few_tasks_is_undecided() -> None:
     assert any("12 pairs" in reason and "125" in reason for reason in reasons), reasons
 
 
+def test_each_reason_is_said_once() -> None:
+    # Without a solved task no number has a value for each of them, and all for the same reason.
+    measure = {"primary": "success", "target": 1.0, "allowed": {"tokens": 1.5, "cost": 1.5}}
+    measure |= {"limit": 4, "margin": 0.1}
+    made = result(lambda arm, *_: (1000, arm != "other"), tasks=4, measure=measure)
+    _, reasons = made.verdict("other")
+    assert any("no verified success" in reason for reason in reasons)
+    assert len(reasons) == len(set(reasons))
+
+
 def test_a_gain_that_is_only_noise_is_undecided() -> None:
     made = result(_noise_only)
     word, reasons = made.verdict("other")

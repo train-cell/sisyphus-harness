@@ -107,8 +107,14 @@ class Result:
     def id(self) -> str:
         return str(self.settings["id"])
 
+    @property
+    def arms(self) -> tuple[str, ...]:
+        """In the order of the settings: first what is compared with."""
+        return tuple(self.protocol["arms"])
+
     def role(self, role: str) -> tuple[str, ...]:
-        return tuple(name for name, arm in self.settings["arms"].items() if arm["role"] == role)
+        arms = self.settings["arms"]
+        return tuple(name for name in self.arms if arms[name]["role"] == role)
 
     def of(self, arm: str, part: str = MAIN) -> tuple[AttemptNumbers, ...]:
         return tuple(item for item in self.attempts if item.part == part and item.arm == arm)
@@ -175,7 +181,7 @@ class Result:
         return tuple(fact.task for fact in self.facts if fact.task not in seen - unknown)
 
     def verdict(self, candidate: str) -> tuple[Verdict, tuple[str, ...]]:
-        """The word for a person, and every reason in the words of the statistics."""
+        """The word for a person, and every reason once, in the words of the statistics."""
         if self.evaluation is None:
             tasks = ", ".join(self.without_usual_value)
             return "undecided", (
@@ -183,7 +189,7 @@ class Result:
                 "nothing to compare with",
             )
         found = self.evaluation.of(candidate)
-        return WORDS[found.verdict], tuple(reason.text for reason in found.reasons)
+        return WORDS[found.verdict], tuple(dict.fromkeys(reason.text for reason in found.reasons))
 
     def to_json(self) -> dict[str, Any]:
         return {

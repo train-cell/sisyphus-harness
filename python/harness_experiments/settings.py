@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, get_args
 
+from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.limits import with_limits
 from harness_eval.arena.task import Suite, load_suite
 from harness_eval.stats import Claim, Metric
 from harness_eval.stats.plan import MAX_LIMIT, RATIOS
@@ -54,7 +56,7 @@ FIELDS = frozenset(
         *TEXTS,
         *("format", "id", "arms", "tasks", "played", "suite_sha256", "measure", "specials"),
         *("repetitions", "earlier_repetitions", "order_seed", "excluded", "cannot_say"),
-        *("quick_task", "max_minutes", "prepare"),
+        *("quick_task", "limits", "prepare"),
     }
 )
 ID = re.compile(r"e[1-9][0-9]?")
@@ -129,7 +131,9 @@ def load_experiment(root: Path, name: str) -> Experiment:
     folder = root / name
     if not ID.fullmatch(name) or not (folder / SETTINGS_FILE).is_file():
         there = ", ".join(experiments_in(root)) or "none"
-        raise ExperimentError("ERR_EXPERIMENT_UNKNOWN", f"no experiment {name!r}; there: {there}")
+        raise ExperimentError(
+            "ERR_EXPERIMENT_UNKNOWN", f"there is no experiment {name!r}. There are: {there}"
+        )
     try:
         values = parse_strict((folder / SETTINGS_FILE).read_text(encoding="utf-8"))
     except (ContractError, UnicodeDecodeError) as error:
@@ -148,7 +152,20 @@ def load_experiment(root: Path, name: str) -> Experiment:
         raise _wrong(name, "it does not describe exactly the tasks that it has")
     if values["quick_task"] not in ids:
         raise _wrong(name, "quick_task is none of its tasks")
-    return Experiment(folder, values, arms, measure, suite)
+    return Experiment(folder, values, arms, measure, limited(name, suite, values["limits"]))
+
+
+def limited(name: str, suite: Suite, limits: Any) -> Suite:
+    """The tasks with the limits of the experiment: each attempt gets so much time and no more, and
+    one that used more tokens is no success. The Arena holds both."""
+    fields = {"time_limit_s", "token_limit"}
+    if isinstance(limits, dict) and set(limits) == fields:
+        if all(_is_count(value, 2**31) for value in limits.values()):
+            try:
+                return with_limits(suite, {task.spec.id: limits for task in suite.tasks})
+            except ArenaError as error:
+                raise _wrong(name, f"limits are too wide: {error}") from error
+    raise _wrong(name, "limits are time_limit_s and token_limit, whole numbers from 1")
 
 
 def _wrong(name: str, why: str) -> ExperimentError:
@@ -165,7 +182,7 @@ def _check_fields(name: str, values: Mapping[str, Any]) -> None:
     for field in TEXTS:
         if not isinstance(values[field], str) or not values[field].strip():
             raise _wrong(name, f"{field} is no text")
-    for field, most in (("repetitions", 100), ("earlier_repetitions", 100), ("max_minutes", 600)):
+    for field, most in (("repetitions", 100), ("earlier_repetitions", 100)):
         if not _is_count(values[field], most):
             raise _wrong(name, f"{field} is a whole number from 1 to {most}")
     if not _is_count(values["order_seed"], 2**31):

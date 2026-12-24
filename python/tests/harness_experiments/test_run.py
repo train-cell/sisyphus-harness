@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from harness_experiments.errors import ExperimentError
+from harness_experiments.kernel import short_base
 from harness_experiments.registration import FILE
 from harness_experiments.report import render
 from harness_experiments.result import MAIN, RESULT_FILE, AttemptNumbers, Result, load
@@ -18,7 +19,7 @@ from harness_experiments.run import Bench, run_experiment
 from harness_experiments.settings import load_experiment
 from harness_experiments.summary import plain
 from harness_protocol.canonical import canonical_json
-from tests.harness_experiments.lab import Lab, answer, calls, says
+from tests.harness_experiments.lab import Lab, answer, at_work, calls, says
 
 
 def _run(lab: Lab, out: Path, *, quick: bool = True) -> tuple[Result, list[str]]:
@@ -46,7 +47,7 @@ def test_a_run_goes_from_the_registration_to_a_verdict_and_again_gives_the_same_
     assert {item.arm for item in done.attempts if item.part == MAIN} == {
         "baseline",
         "baseline-again",
-        "checked",
+        "aided",
     }
     for item in done.attempts:
         assert (item.turns, item.calls, item.repeated, item.helpers) == (2, 1, 0, 0)
@@ -54,7 +55,7 @@ def test_a_run_goes_from_the_registration_to_a_verdict_and_again_gives_the_same_
         assert item.around_ms is not None and item.around_ms > 0
         assert item.usd is not None and item.usd > 0
         assert item.specials == {"false_blocks": 0.0, "needless_calls": 0.0}
-    word, reasons = done.verdict("checked")
+    word, reasons = done.verdict("aided")
     assert word == "undecided"
     assert any("pairs" in reason for reason in reasons)
     shown = plain(done)
@@ -62,7 +63,16 @@ def test_a_run_goes_from_the_registration_to_a_verdict_and_again_gives_the_same_
     assert str(tmp_path) not in canonical_json(shown)
 
     # What was written down gives the same result back.
-    assert load(tmp_path / "one" / "e1" / RESULT_FILE).to_json() == done.to_json()
+    stored = load(tmp_path / "one" / "e1" / RESULT_FILE)
+    assert stored.to_json() == done.to_json()
+    # A reader finds the arms in the order of the settings: first what is compared with.
+    for found in (done, stored):
+        assert [arm["arm"] for arm in plain(found)["arms"]] == [
+            "baseline",
+            "baseline-again",
+            "aided",
+        ]
+        assert "| `baseline` | `baseline-again` | `aided` |" in render([found])
 
     # The same experiment in another folder.
     again, _ = _run(lab, tmp_path / "two" / "e1")
@@ -75,18 +85,49 @@ def test_an_arm_that_crashes_is_a_failure_with_its_reason_and_the_others_go_on(
 ) -> None:
     lab = Lab(tmp_path)
     # The program stops before it asks a model, because it has no such option.
-    lab.settings["arms"]["checked"]["setup"] = {"options": ["--no-such-option"]}
+    lab.settings["arms"]["aided"]["setup"] = {"options": ["--no-such-option"]}
     lab.write()
     done, _ = _run(lab, tmp_path / "out" / "e1")
-    (crashed,) = done.of("checked")
+    (crashed,) = done.of("aided")
     assert (crashed.outcome, crashed.incident) == ("crashed", False)
     assert crashed.why is not None and crashed.why.startswith("ERR_PRODUCT")
     assert [item.outcome for item in done.of("baseline")] == ["solved"]
     # It asked no model, so its tokens are known: none. To use nothing and to fail is no win.
     assert (crashed.fresh_tokens, crashed.usd) == (0, 0.0)
-    assert done.verdict("checked")[0] != "win"
+    assert done.verdict("aided")[0] != "win"
     (told,) = plain(done)["left_out"]
-    assert (told["arm"], told["counts_as_failure"]) == ("checked", True)
+    assert (told["arm"], told["counts_as_failure"]) == ("aided", True)
+
+
+def test_an_arm_that_takes_too_long_is_stopped_and_counts_as_a_failure(tmp_path: Path) -> None:
+    lab = Lab(tmp_path)
+    # The played model answers after ten minutes, and nobody waits that long.
+    pace = {"answer_ms": 600_000, "token_ms": 0, "at_once": 9, "slower": 0}
+    lab.settings["played"]["pace"] = pace
+    lab.settings["limits"]["time_limit_s"] = 5
+    lab.write()
+    out = tmp_path / "out" / "e1"
+    base = short_base(Bench(out, print).token)
+    done, _ = _run(lab, out)
+    assert [(item.outcome, item.incident) for item in done.attempts] == [("timeout", False)] * 4
+    shown = plain(done)
+    assert [(arm["timed_out"], arm["solved"]) for arm in shown["arms"]] == [(1, 0)] * 3
+    assert {(item["why"], item["counts_as_failure"]) for item in shown["left_out"]} == {
+        ("it was stopped, because its 5 s were over", True)
+    }
+    assert "| ran out of time | 1 | 1 | 1 |" in render([done])
+    assert done.verdict("aided")[0] == "undecided"
+    assert at_work(base.name) == []
+
+
+def test_an_attempt_above_its_limit_of_tokens_is_no_success_and_says_so(tmp_path: Path) -> None:
+    lab = Lab(tmp_path)
+    lab.settings["limits"]["token_limit"] = 500
+    lab.write()
+    done, _ = _run(lab, tmp_path / "out" / "e1")
+    # The answers are right, and each attempt needs some thousand tokens.
+    assert [item.outcome for item in done.attempts] == ["failed"] * 4
+    assert {item.why for item in done.attempts} == {"it used more than its 500 tokens"}
 
 
 def _no_file(lab: Lab) -> None:
@@ -141,7 +182,7 @@ def test_a_tool_that_another_tool_runs_is_one_call_of_the_model(tmp_path: Path) 
     lab = Lab(tmp_path)
     lab.settings["specials"] = ["wrong_choices", "missed_choices", "needless_calls"]
     lab.settings["played"]["core_tools"] = ["read", "edit", "write", "bash"]
-    lab.settings["arms"]["checked"]["setup"] = {"flags": ["tools.deferral"]}
+    lab.settings["arms"]["aided"]["setup"] = {"flags": ["tools.deferral"]}
     lab.settings["tasks"]["en-size"]["right_tools"] = ["code_search"]
     lab.settings["quick_task"] = "en-size"
     # The model that has the wrong tool at hand calls it. The other one looks for the right one.
@@ -157,7 +198,7 @@ def test_a_tool_that_another_tool_runs_is_one_call_of_the_model(tmp_path: Path) 
     ]
     lab.write()
     done, _ = _run(lab, tmp_path / "out" / "e1")
-    ((wrong,), (right,)) = done.of("baseline"), done.of("checked")
+    ((wrong,), (right,)) = done.of("baseline"), done.of("aided")
     assert (wrong.calls, wrong.specials) == (
         1,
         {"wrong_choices": 1.0, "missed_choices": 1.0, "needless_calls": 0.0},

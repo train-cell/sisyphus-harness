@@ -1,7 +1,7 @@
 {
   "format": "played_task/1",
   "task": "shared-name-en",
-  "prompt_sha256": "c11a199f79479fc42a5d98f8c547472386989552568774a31b9d314598c31029",
+  "prompt_sha256": "3e9ed13abb322b9fae0a1fd12aa0cf2d9bbf0e809965d18a99048838a66e948f",
   "models": {
     "small": [
       {
@@ -40,7 +40,7 @@
       },
       {
         "when": {
-          "contains": "b195abbf84e5"
+          "contains": "003cafebde9a"
         },
         "chunks": [
           {
@@ -50,14 +50,14 @@
           },
           {
             "type": "tool_args",
-            "text": "{\"path\": \"shop/receipt.py\", \"digest\": \"b195abbf84e5\", \"edits\": [{\"old\": \"rates.RATE\", \"text\": \"rates.TAX_PERCENT\"}]}"
+            "text": "{\"path\": \"shop/receipt.py\", \"digest\": \"003cafebde9a\", \"edits\": [{\"old\": \"Thanks {name}\", \"text\": \"Thank you, {name}\"}]}"
           }
         ],
         "finish": "tool_use"
       },
       {
         "when": {
-          "contains": "b59a7f162872"
+          "contains": "88598686c398"
         },
         "chunks": [
           {
@@ -67,7 +67,7 @@
           },
           {
             "type": "tool_args",
-            "text": "{\"path\": \"shop/offer.py\", \"digest\": \"b59a7f162872\", \"edits\": [{\"old\": \"rates.RATE\", \"text\": \"rates.TAX_PERCENT\"}]}"
+            "text": "{\"path\": \"shop/offer.py\", \"digest\": \"88598686c398\", \"edits\": [{\"old\": \"cents * 90 // 100\", \"text\": \"cents * 85 // 100\"}]}"
           }
         ],
         "finish": "tool_use"
@@ -176,7 +176,7 @@
       },
       {
         "when": {
-          "contains": "[part] take TAX_PERCENT in line; take TAX_PERCENT in without_tax\n"
+          "contains": "[part] say Thank you in line; take 15 percent off in reduced\n"
         },
         "chunks": [
           {
@@ -193,7 +193,7 @@
       },
       {
         "when": {
-          "contains": "[part] take TAX_PERCENT in line; take TAX_PERCENT in without_tax\n"
+          "contains": "[part] say Thank you in line; take 15 percent off in reduced\n"
         },
         "chunks": [
           {
@@ -244,7 +244,7 @@
       },
       {
         "when": {
-          "contains": "[part] take TAX_PERCENT in line\n"
+          "contains": "[part] say Thank you in line\n"
         },
         "chunks": [
           {
@@ -261,7 +261,7 @@
       },
       {
         "when": {
-          "contains": "[part] take TAX_PERCENT in without_tax\n"
+          "contains": "[part] take 15 percent off in reduced\n"
         },
         "chunks": [
           {
@@ -673,7 +673,7 @@
           },
           {
             "type": "tool_args",
-            "text": "{\"path\": \"shop/receipt.py\", \"digest\": \"b195abbf84e5\", \"edits\": [{\"old\": \"rates.RATE\", \"text\": \"rates.TAX_PERCENT\"}]}"
+            "text": "{\"path\": \"shop/receipt.py\", \"digest\": \"003cafebde9a\", \"edits\": [{\"old\": \"Thanks {name}\", \"text\": \"Thank you, {name}\"}]}"
           }
         ],
         "finish": "tool_use"
@@ -707,7 +707,7 @@
           },
           {
             "type": "tool_args",
-            "text": "{\"path\": \"shop/offer.py\", \"digest\": \"b59a7f162872\", \"edits\": [{\"old\": \"rates.RATE\", \"text\": \"rates.TAX_PERCENT\"}]}"
+            "text": "{\"path\": \"shop/offer.py\", \"digest\": \"88598686c398\", \"edits\": [{\"old\": \"cents * 90 // 100\", \"text\": \"cents * 85 // 100\"}]}"
           }
         ],
         "finish": "tool_use"

@@ -1,8 +1,6 @@
 """Receipts."""
 
-from shop import rates
 
-
-def line():
+def line(name):
     """The last line of a receipt."""
-    return f"tax {rates.RATE} %"
+    return f"Thanks {name}"

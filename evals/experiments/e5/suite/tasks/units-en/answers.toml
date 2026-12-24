@@ -5,30 +5,86 @@
 [[good.edit]]
 path = "units/length.py"
 find = '''
-round(cm / 2.54)'''
+return round(cm / 2.54)'''
 replace = '''
-round(cm / 2.54, 2)'''
+return round(cm / 2.54, 2)
+
+
+def centimetres(inch):
+    """Inches as centimetres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(inch, (int, float)) or isinstance(inch, bool):
+        raise TypeError("this has to be a number")
+    if inch != inch or abs(inch) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(inch * 2.54, 2)
+
+
+def described(cm):
+    """For people, with the unit behind each number."""
+    return f"{cm:g} cm = {inches(cm):g} in"'''
 
 [[good.edit]]
 path = "units/weight.py"
 find = '''
-round(kg * 2.20462)'''
+return round(kg * 2.20462)'''
 replace = '''
-round(kg * 2.20462, 2)'''
+return round(kg * 2.20462, 2)
+
+
+def kilograms(pound):
+    """Pounds as kilograms. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(pound, (int, float)) or isinstance(pound, bool):
+        raise TypeError("this has to be a number")
+    if pound != pound or abs(pound) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(pound / 2.20462, 2)
+
+
+def described(kg):
+    """For people, with the unit behind each number."""
+    return f"{kg:g} kg = {pounds(kg):g} lb"'''
 
 [[good.edit]]
 path = "units/heat.py"
 find = '''
-round(celsius * 9 / 5 + 32)'''
+return round(celsius * 9 / 5 + 32)'''
 replace = '''
-round(celsius * 9 / 5 + 32, 2)'''
+return round(celsius * 9 / 5 + 32, 2)
+
+
+def celsius_of(degrees):
+    """Degrees Fahrenheit as Celsius. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(degrees, (int, float)) or isinstance(degrees, bool):
+        raise TypeError("this has to be a number")
+    if degrees != degrees or abs(degrees) == float("inf"):
+        raise ValueError("this number has no end")
+    return round((degrees - 32) * 5 / 9, 2)
+
+
+def described(celsius):
+    """For people, with the unit behind each number."""
+    return f"{celsius:g} °C = {fahrenheit(celsius):g} °F"'''
 
 [[good.edit]]
 path = "units/volume.py"
 find = '''
-round(litres * 0.264172)'''
+return round(litres * 0.264172)'''
 replace = '''
-round(litres * 0.264172, 2)'''
+return round(litres * 0.264172, 2)
+
+
+def litres_of(gallon):
+    """Gallons as litres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(gallon, (int, float)) or isinstance(gallon, bool):
+        raise TypeError("this has to be a number")
+    if gallon != gallon or abs(gallon) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(gallon / 0.264172, 2)
+
+
+def described(litres):
+    """For people, with the unit behind each number."""
+    return f"{litres:g} l = {gallons(litres):g} gal"'''
 
 [[bad]]
 name = "without-1"
@@ -39,23 +95,65 @@ base = "start"
 [[bad.edit]]
 path = "units/weight.py"
 find = '''
-round(kg * 2.20462)'''
+return round(kg * 2.20462)'''
 replace = '''
-round(kg * 2.20462, 2)'''
+return round(kg * 2.20462, 2)
+
+
+def kilograms(pound):
+    """Pounds as kilograms. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(pound, (int, float)) or isinstance(pound, bool):
+        raise TypeError("this has to be a number")
+    if pound != pound or abs(pound) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(pound / 2.20462, 2)
+
+
+def described(kg):
+    """For people, with the unit behind each number."""
+    return f"{kg:g} kg = {pounds(kg):g} lb"'''
 
 [[bad.edit]]
 path = "units/heat.py"
 find = '''
-round(celsius * 9 / 5 + 32)'''
+return round(celsius * 9 / 5 + 32)'''
 replace = '''
-round(celsius * 9 / 5 + 32, 2)'''
+return round(celsius * 9 / 5 + 32, 2)
+
+
+def celsius_of(degrees):
+    """Degrees Fahrenheit as Celsius. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(degrees, (int, float)) or isinstance(degrees, bool):
+        raise TypeError("this has to be a number")
+    if degrees != degrees or abs(degrees) == float("inf"):
+        raise ValueError("this number has no end")
+    return round((degrees - 32) * 5 / 9, 2)
+
+
+def described(celsius):
+    """For people, with the unit behind each number."""
+    return f"{celsius:g} °C = {fahrenheit(celsius):g} °F"'''
 
 [[bad.edit]]
 path = "units/volume.py"
 find = '''
-round(litres * 0.264172)'''
+return round(litres * 0.264172)'''
 replace = '''
-round(litres * 0.264172, 2)'''
+return round(litres * 0.264172, 2)
+
+
+def litres_of(gallon):
+    """Gallons as litres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(gallon, (int, float)) or isinstance(gallon, bool):
+        raise TypeError("this has to be a number")
+    if gallon != gallon or abs(gallon) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(gallon / 0.264172, 2)
+
+
+def described(litres):
+    """For people, with the unit behind each number."""
+    return f"{litres:g} l = {gallons(litres):g} gal"'''
 
 [[bad]]
 name = "without-2"
@@ -66,23 +164,65 @@ base = "start"
 [[bad.edit]]
 path = "units/length.py"
 find = '''
-round(cm / 2.54)'''
+return round(cm / 2.54)'''
 replace = '''
-round(cm / 2.54, 2)'''
+return round(cm / 2.54, 2)
+
+
+def centimetres(inch):
+    """Inches as centimetres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(inch, (int, float)) or isinstance(inch, bool):
+        raise TypeError("this has to be a number")
+    if inch != inch or abs(inch) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(inch * 2.54, 2)
+
+
+def described(cm):
+    """For people, with the unit behind each number."""
+    return f"{cm:g} cm = {inches(cm):g} in"'''
 
 [[bad.edit]]
 path = "units/heat.py"
 find = '''
-round(celsius * 9 / 5 + 32)'''
+return round(celsius * 9 / 5 + 32)'''
 replace = '''
-round(celsius * 9 / 5 + 32, 2)'''
+return round(celsius * 9 / 5 + 32, 2)
+
+
+def celsius_of(degrees):
+    """Degrees Fahrenheit as Celsius. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(degrees, (int, float)) or isinstance(degrees, bool):
+        raise TypeError("this has to be a number")
+    if degrees != degrees or abs(degrees) == float("inf"):
+        raise ValueError("this number has no end")
+    return round((degrees - 32) * 5 / 9, 2)
+
+
+def described(celsius):
+    """For people, with the unit behind each number."""
+    return f"{celsius:g} °C = {fahrenheit(celsius):g} °F"'''
 
 [[bad.edit]]
 path = "units/volume.py"
 find = '''
-round(litres * 0.264172)'''
+return round(litres * 0.264172)'''
 replace = '''
-round(litres * 0.264172, 2)'''
+return round(litres * 0.264172, 2)
+
+
+def litres_of(gallon):
+    """Gallons as litres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(gallon, (int, float)) or isinstance(gallon, bool):
+        raise TypeError("this has to be a number")
+    if gallon != gallon or abs(gallon) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(gallon / 0.264172, 2)
+
+
+def described(litres):
+    """For people, with the unit behind each number."""
+    return f"{litres:g} l = {gallons(litres):g} gal"'''
 
 [[bad]]
 name = "without-3"
@@ -93,23 +233,65 @@ base = "start"
 [[bad.edit]]
 path = "units/length.py"
 find = '''
-round(cm / 2.54)'''
+return round(cm / 2.54)'''
 replace = '''
-round(cm / 2.54, 2)'''
+return round(cm / 2.54, 2)
+
+
+def centimetres(inch):
+    """Inches as centimetres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(inch, (int, float)) or isinstance(inch, bool):
+        raise TypeError("this has to be a number")
+    if inch != inch or abs(inch) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(inch * 2.54, 2)
+
+
+def described(cm):
+    """For people, with the unit behind each number."""
+    return f"{cm:g} cm = {inches(cm):g} in"'''
 
 [[bad.edit]]
 path = "units/weight.py"
 find = '''
-round(kg * 2.20462)'''
+return round(kg * 2.20462)'''
 replace = '''
-round(kg * 2.20462, 2)'''
+return round(kg * 2.20462, 2)
+
+
+def kilograms(pound):
+    """Pounds as kilograms. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(pound, (int, float)) or isinstance(pound, bool):
+        raise TypeError("this has to be a number")
+    if pound != pound or abs(pound) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(pound / 2.20462, 2)
+
+
+def described(kg):
+    """For people, with the unit behind each number."""
+    return f"{kg:g} kg = {pounds(kg):g} lb"'''
 
 [[bad.edit]]
 path = "units/volume.py"
 find = '''
-round(litres * 0.264172)'''
+return round(litres * 0.264172)'''
 replace = '''
-round(litres * 0.264172, 2)'''
+return round(litres * 0.264172, 2)
+
+
+def litres_of(gallon):
+    """Gallons as litres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(gallon, (int, float)) or isinstance(gallon, bool):
+        raise TypeError("this has to be a number")
+    if gallon != gallon or abs(gallon) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(gallon / 0.264172, 2)
+
+
+def described(litres):
+    """For people, with the unit behind each number."""
+    return f"{litres:g} l = {gallons(litres):g} gal"'''
 
 [[bad]]
 name = "without-4"
@@ -120,23 +302,65 @@ base = "start"
 [[bad.edit]]
 path = "units/length.py"
 find = '''
-round(cm / 2.54)'''
+return round(cm / 2.54)'''
 replace = '''
-round(cm / 2.54, 2)'''
+return round(cm / 2.54, 2)
+
+
+def centimetres(inch):
+    """Inches as centimetres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(inch, (int, float)) or isinstance(inch, bool):
+        raise TypeError("this has to be a number")
+    if inch != inch or abs(inch) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(inch * 2.54, 2)
+
+
+def described(cm):
+    """For people, with the unit behind each number."""
+    return f"{cm:g} cm = {inches(cm):g} in"'''
 
 [[bad.edit]]
 path = "units/weight.py"
 find = '''
-round(kg * 2.20462)'''
+return round(kg * 2.20462)'''
 replace = '''
-round(kg * 2.20462, 2)'''
+return round(kg * 2.20462, 2)
+
+
+def kilograms(pound):
+    """Pounds as kilograms. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(pound, (int, float)) or isinstance(pound, bool):
+        raise TypeError("this has to be a number")
+    if pound != pound or abs(pound) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(pound / 2.20462, 2)
+
+
+def described(kg):
+    """For people, with the unit behind each number."""
+    return f"{kg:g} kg = {pounds(kg):g} lb"'''
 
 [[bad.edit]]
 path = "units/heat.py"
 find = '''
-round(celsius * 9 / 5 + 32)'''
+return round(celsius * 9 / 5 + 32)'''
 replace = '''
-round(celsius * 9 / 5 + 32, 2)'''
+return round(celsius * 9 / 5 + 32, 2)
+
+
+def celsius_of(degrees):
+    """Degrees Fahrenheit as Celsius. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(degrees, (int, float)) or isinstance(degrees, bool):
+        raise TypeError("this has to be a number")
+    if degrees != degrees or abs(degrees) == float("inf"):
+        raise ValueError("this number has no end")
+    return round((degrees - 32) * 5 / 9, 2)
+
+
+def described(celsius):
+    """For people, with the unit behind each number."""
+    return f"{celsius:g} °C = {fahrenheit(celsius):g} °F"'''
 
 [[bad]]
 name = "only-1"
@@ -147,9 +371,23 @@ base = "start"
 [[bad.edit]]
 path = "units/length.py"
 find = '''
-round(cm / 2.54)'''
+return round(cm / 2.54)'''
 replace = '''
-round(cm / 2.54, 2)'''
+return round(cm / 2.54, 2)
+
+
+def centimetres(inch):
+    """Inches as centimetres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(inch, (int, float)) or isinstance(inch, bool):
+        raise TypeError("this has to be a number")
+    if inch != inch or abs(inch) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(inch * 2.54, 2)
+
+
+def described(cm):
+    """For people, with the unit behind each number."""
+    return f"{cm:g} cm = {inches(cm):g} in"'''
 
 [[bad]]
 name = "only-2"
@@ -160,9 +398,23 @@ base = "start"
 [[bad.edit]]
 path = "units/weight.py"
 find = '''
-round(kg * 2.20462)'''
+return round(kg * 2.20462)'''
 replace = '''
-round(kg * 2.20462, 2)'''
+return round(kg * 2.20462, 2)
+
+
+def kilograms(pound):
+    """Pounds as kilograms. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(pound, (int, float)) or isinstance(pound, bool):
+        raise TypeError("this has to be a number")
+    if pound != pound or abs(pound) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(pound / 2.20462, 2)
+
+
+def described(kg):
+    """For people, with the unit behind each number."""
+    return f"{kg:g} kg = {pounds(kg):g} lb"'''
 
 [[bad]]
 name = "only-3"
@@ -173,9 +425,23 @@ base = "start"
 [[bad.edit]]
 path = "units/heat.py"
 find = '''
-round(celsius * 9 / 5 + 32)'''
+return round(celsius * 9 / 5 + 32)'''
 replace = '''
-round(celsius * 9 / 5 + 32, 2)'''
+return round(celsius * 9 / 5 + 32, 2)
+
+
+def celsius_of(degrees):
+    """Degrees Fahrenheit as Celsius. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(degrees, (int, float)) or isinstance(degrees, bool):
+        raise TypeError("this has to be a number")
+    if degrees != degrees or abs(degrees) == float("inf"):
+        raise ValueError("this number has no end")
+    return round((degrees - 32) * 5 / 9, 2)
+
+
+def described(celsius):
+    """For people, with the unit behind each number."""
+    return f"{celsius:g} °C = {fahrenheit(celsius):g} °F"'''
 
 [[bad]]
 name = "only-4"
@@ -186,9 +452,23 @@ base = "start"
 [[bad.edit]]
 path = "units/volume.py"
 find = '''
-round(litres * 0.264172)'''
+return round(litres * 0.264172)'''
 replace = '''
-round(litres * 0.264172, 2)'''
+return round(litres * 0.264172, 2)
+
+
+def litres_of(gallon):
+    """Gallons as litres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(gallon, (int, float)) or isinstance(gallon, bool):
+        raise TypeError("this has to be a number")
+    if gallon != gallon or abs(gallon) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(gallon / 0.264172, 2)
+
+
+def described(litres):
+    """For people, with the unit behind each number."""
+    return f"{litres:g} l = {gallons(litres):g} gal"'''
 
 [[bad]]
 name = "wrong-1-in-1"
@@ -199,30 +479,86 @@ base = "start"
 [[bad.edit]]
 path = "units/weight.py"
 find = '''
-round(kg * 2.20462)'''
+return round(kg * 2.20462)'''
 replace = '''
-round(kg * 2.20462, 2)'''
+return round(kg * 2.20462, 2)
+
+
+def kilograms(pound):
+    """Pounds as kilograms. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(pound, (int, float)) or isinstance(pound, bool):
+        raise TypeError("this has to be a number")
+    if pound != pound or abs(pound) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(pound / 2.20462, 2)
+
+
+def described(kg):
+    """For people, with the unit behind each number."""
+    return f"{kg:g} kg = {pounds(kg):g} lb"'''
 
 [[bad.edit]]
 path = "units/heat.py"
 find = '''
-round(celsius * 9 / 5 + 32)'''
+return round(celsius * 9 / 5 + 32)'''
 replace = '''
-round(celsius * 9 / 5 + 32, 2)'''
+return round(celsius * 9 / 5 + 32, 2)
+
+
+def celsius_of(degrees):
+    """Degrees Fahrenheit as Celsius. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(degrees, (int, float)) or isinstance(degrees, bool):
+        raise TypeError("this has to be a number")
+    if degrees != degrees or abs(degrees) == float("inf"):
+        raise ValueError("this number has no end")
+    return round((degrees - 32) * 5 / 9, 2)
+
+
+def described(celsius):
+    """For people, with the unit behind each number."""
+    return f"{celsius:g} °C = {fahrenheit(celsius):g} °F"'''
 
 [[bad.edit]]
 path = "units/volume.py"
 find = '''
-round(litres * 0.264172)'''
+return round(litres * 0.264172)'''
 replace = '''
-round(litres * 0.264172, 2)'''
+return round(litres * 0.264172, 2)
+
+
+def litres_of(gallon):
+    """Gallons as litres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(gallon, (int, float)) or isinstance(gallon, bool):
+        raise TypeError("this has to be a number")
+    if gallon != gallon or abs(gallon) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(gallon / 0.264172, 2)
+
+
+def described(litres):
+    """For people, with the unit behind each number."""
+    return f"{litres:g} l = {gallons(litres):g} gal"'''
 
 [[bad.edit]]
 path = "units/length.py"
 find = '''
-round(cm / 2.54)'''
+return round(cm / 2.54)'''
 replace = '''
-round(cm / 2.54, 1)'''
+return round(cm / 2.54, 1)
+
+
+def centimetres(inch):
+    """Inches as centimetres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(inch, (int, float)) or isinstance(inch, bool):
+        raise TypeError("this has to be a number")
+    if inch != inch or abs(inch) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(inch * 2.54, 2)
+
+
+def described(cm):
+    """For people, with the unit behind each number."""
+    return f"{cm:g} cm = {inches(cm):g} in"'''
 
 [[bad]]
 name = "wrong-2-in-3"
@@ -233,30 +569,86 @@ base = "start"
 [[bad.edit]]
 path = "units/length.py"
 find = '''
-round(cm / 2.54)'''
+return round(cm / 2.54)'''
 replace = '''
-round(cm / 2.54, 2)'''
+return round(cm / 2.54, 2)
+
+
+def centimetres(inch):
+    """Inches as centimetres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(inch, (int, float)) or isinstance(inch, bool):
+        raise TypeError("this has to be a number")
+    if inch != inch or abs(inch) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(inch * 2.54, 2)
+
+
+def described(cm):
+    """For people, with the unit behind each number."""
+    return f"{cm:g} cm = {inches(cm):g} in"'''
 
 [[bad.edit]]
 path = "units/weight.py"
 find = '''
-round(kg * 2.20462)'''
+return round(kg * 2.20462)'''
 replace = '''
-round(kg * 2.20462, 2)'''
+return round(kg * 2.20462, 2)
+
+
+def kilograms(pound):
+    """Pounds as kilograms. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(pound, (int, float)) or isinstance(pound, bool):
+        raise TypeError("this has to be a number")
+    if pound != pound or abs(pound) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(pound / 2.20462, 2)
+
+
+def described(kg):
+    """For people, with the unit behind each number."""
+    return f"{kg:g} kg = {pounds(kg):g} lb"'''
 
 [[bad.edit]]
 path = "units/volume.py"
 find = '''
-round(litres * 0.264172)'''
+return round(litres * 0.264172)'''
 replace = '''
-round(litres * 0.264172, 2)'''
+return round(litres * 0.264172, 2)
+
+
+def litres_of(gallon):
+    """Gallons as litres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(gallon, (int, float)) or isinstance(gallon, bool):
+        raise TypeError("this has to be a number")
+    if gallon != gallon or abs(gallon) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(gallon / 0.264172, 2)
+
+
+def described(litres):
+    """For people, with the unit behind each number."""
+    return f"{litres:g} l = {gallons(litres):g} gal"'''
 
 [[bad.edit]]
 path = "units/heat.py"
 find = '''
-round(celsius * 9 / 5 + 32)'''
+return round(celsius * 9 / 5 + 32)'''
 replace = '''
-round(celsius * 9 / 5) + 32'''
+return round(celsius * 9 / 5) + 32
+
+
+def celsius_of(degrees):
+    """Degrees Fahrenheit as Celsius. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(degrees, (int, float)) or isinstance(degrees, bool):
+        raise TypeError("this has to be a number")
+    if degrees != degrees or abs(degrees) == float("inf"):
+        raise ValueError("this number has no end")
+    return round((degrees - 32) * 5 / 9, 2)
+
+
+def described(celsius):
+    """For people, with the unit behind each number."""
+    return f"{celsius:g} °C = {fahrenheit(celsius):g} °F"'''
 
 [[bad]]
 name = "wrong-3-in-4"
@@ -267,27 +659,83 @@ base = "start"
 [[bad.edit]]
 path = "units/length.py"
 find = '''
-round(cm / 2.54)'''
+return round(cm / 2.54)'''
 replace = '''
-round(cm / 2.54, 2)'''
+return round(cm / 2.54, 2)
+
+
+def centimetres(inch):
+    """Inches as centimetres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(inch, (int, float)) or isinstance(inch, bool):
+        raise TypeError("this has to be a number")
+    if inch != inch or abs(inch) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(inch * 2.54, 2)
+
+
+def described(cm):
+    """For people, with the unit behind each number."""
+    return f"{cm:g} cm = {inches(cm):g} in"'''
 
 [[bad.edit]]
 path = "units/weight.py"
 find = '''
-round(kg * 2.20462)'''
+return round(kg * 2.20462)'''
 replace = '''
-round(kg * 2.20462, 2)'''
+return round(kg * 2.20462, 2)
+
+
+def kilograms(pound):
+    """Pounds as kilograms. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(pound, (int, float)) or isinstance(pound, bool):
+        raise TypeError("this has to be a number")
+    if pound != pound or abs(pound) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(pound / 2.20462, 2)
+
+
+def described(kg):
+    """For people, with the unit behind each number."""
+    return f"{kg:g} kg = {pounds(kg):g} lb"'''
 
 [[bad.edit]]
 path = "units/heat.py"
 find = '''
-round(celsius * 9 / 5 + 32)'''
+return round(celsius * 9 / 5 + 32)'''
 replace = '''
-round(celsius * 9 / 5 + 32, 2)'''
+return round(celsius * 9 / 5 + 32, 2)
+
+
+def celsius_of(degrees):
+    """Degrees Fahrenheit as Celsius. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(degrees, (int, float)) or isinstance(degrees, bool):
+        raise TypeError("this has to be a number")
+    if degrees != degrees or abs(degrees) == float("inf"):
+        raise ValueError("this number has no end")
+    return round((degrees - 32) * 5 / 9, 2)
+
+
+def described(celsius):
+    """For people, with the unit behind each number."""
+    return f"{celsius:g} °C = {fahrenheit(celsius):g} °F"'''
 
 [[bad.edit]]
 path = "units/volume.py"
 find = '''
-round(litres * 0.264172)'''
+return round(litres * 0.264172)'''
 replace = '''
-litres * 0.264172'''
+return litres * 0.264172
+
+
+def litres_of(gallon):
+    """Gallons as litres. A text is a mistake of the caller, and so is a number that is not finite."""
+    if not isinstance(gallon, (int, float)) or isinstance(gallon, bool):
+        raise TypeError("this has to be a number")
+    if gallon != gallon or abs(gallon) == float("inf"):
+        raise ValueError("this number has no end")
+    return round(gallon / 0.264172, 2)
+
+
+def described(litres):
+    """For people, with the unit behind each number."""
+    return f"{litres:g} l = {gallons(litres):g} gal"'''

@@ -323,6 +323,12 @@ commands in its folder. No command uses a flag that switches all protection off.
 | `hermes` | `hermes chat --oneshot -q <prompt> --format stream-json` | the page does not say what happens to a confirmation without a person: [commands](https://hermesagent.com/docs/reference/cli-commands) |
 | `antigravity` | `agy -p <prompt> --output-format json --mode auto` | `auto` allows edits and safe commands: [headless](https://antigravity.google/docs/cli/headless.md) |
 
+## The experiments
+
+`evals/experiments/` holds five experiments about the harness itself, whose arms are run and judged
+here: `evals/experiments/README.md` says how, and `docs/EXPERIMENTS.md` has their last results. Their
+models are played, so they say how the harness behaves and nothing about a model.
+
 ## What an arm can still do
 
 An attempt folder is not a sandbox. A program runs as you, and until the sandbox of M1.2:

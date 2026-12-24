@@ -15,15 +15,17 @@ import { digestOf } from "./recording.ts";
 
 /** How long the played model takes. All of it is made up, and nothing here says how fast a real one is. */
 export interface Pace {
-  /** For one answer. */
+  /** For one answer, however short it is. */
   readonly answer_ms: number;
+  /** For each token that it writes. */
+  readonly token_ms: number;
   /** Answers that it gives at once. Whoever comes later waits in the line. */
   readonly at_once: number;
   /** From the second answer at once on, each one more makes all of them slower by this share. */
   readonly slower: number;
 }
 
-export const AT_ONCE: Pace = { answer_ms: 0, at_once: 64, slower: 0 };
+export const AT_ONCE: Pace = { answer_ms: 0, token_ms: 0, at_once: 64, slower: 0 };
 
 /** One request, as the played provider counts it. */
 export interface PlayedCall {
@@ -114,7 +116,8 @@ export async function startModelServer(options: ModelServerOptions): Promise<Mod
         : null;
       // How many work at once is looked at when the answer begins, as a real server notices it.
       const share = 1 + pace.slower * Math.max(0, line.inside - 1);
-      if (pace.answer_ms > 0) await sleep(pace.answer_ms * share);
+      const own = pace.answer_ms + pace.token_ms * (usage?.completion_tokens ?? 0);
+      if (own > 0) await sleep(own * share);
       calls[at] = {
         ...{ model, status: said.status, usage, is_recorded: isRecorded, offered },
         waited_ms: Math.round(startedAt - cameAt),

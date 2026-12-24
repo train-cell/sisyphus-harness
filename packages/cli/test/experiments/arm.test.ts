@@ -132,12 +132,16 @@ describe("an arm that cannot do its work", () => {
     expect(done.account?.unrecorded).toBe(1);
   });
 
-  it("refuses a flag that the program does not have", async () => {
-    const here = experiments({ ...plain, arms: { baseline: { flags: ["runtime.nothing"] } } });
+  it.each([
+    ["a flag that the program does not have", { flags: ["runtime.nothing"] }, {}],
+    ["a speed that is only half there", {}, { pace: { answer_ms: 100, at_once: 2, slower: 0 } }],
+    ["no place at the model", {}, { pace: { answer_ms: 1, token_ms: 0, at_once: 0, slower: 0 } }],
+  ])("refuses %s", async (_, setup, played) => {
+    const here = experiments({ ...plain, arms: { baseline: setup }, played });
     const place = attempt({ "README.md": "x\n" });
     const done = await runArm({ here, arm: "baseline", prompt: ENGLISH, at: place });
     expect(done.err).toContain("arm: ERR_SETTINGS_INVALID");
-    expect(leftBy(place)).toEqual([]);
+    expect([done.exit, done.lines, leftBy(place)]).toEqual([1, [], []]);
   });
 
   it("ends its kernel, its server and the program when it is stopped halfway", async () => {

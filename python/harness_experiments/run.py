@@ -43,7 +43,7 @@ from harness_experiments.kernel import ROOT, alone, registry, short_base
 from harness_experiments.measures import specials_of
 from harness_experiments.preparation import prepare
 from harness_experiments.result import EARLIER, MAIN, AttemptNumbers, Result, RunFacts
-from harness_experiments.settings import PLAYED_FOLDER, Experiment
+from harness_experiments.settings import PLAYED_FOLDER, Experiment, limited
 
 HERE = ROOT / "evals" / "experiments"
 # An arm that says one of these is not wrong: the experiment is. Its attempts prove nothing.
@@ -77,6 +77,8 @@ def _run(experiment: Experiment, bench: Bench, base: Path) -> Result:
     suite = _quick_suite(experiment, out) if bench.quick else experiment.suite
     protocol = {
         "is_quick": bench.quick,
+        # A stored document has its names in the order of the alphabet, and a reader needs this one.
+        "arms": [arm.name for arm in experiment.arms],
         "tasks": [task.spec.id for task in suite.tasks],
         "suite_sha256": suite.digest,
         "earlier_repetitions": 1 if bench.quick else int(experiment.values["earlier_repetitions"]),
@@ -133,7 +135,7 @@ def _quick_suite(experiment: Experiment, out: Path) -> Suite:
     root = out / "suite"
     remove_tree(root)
     shutil.copytree(experiment.suite.root / TASKS_FOLDER / task, root / TASKS_FOLDER / task)
-    return load_suite(root)
+    return limited(experiment.id, load_suite(root), experiment.values["limits"])
 
 
 @dataclass(frozen=True)
@@ -155,8 +157,8 @@ class _Runner:
         write_atomically(entries, json.dumps([self._entry(arm) for arm in arms]))
         repeat = int(self.protocol["earlier_repetitions" if part == EARLIER else "repetitions"])
         self.bench.tell(
-            f"{name}: the {part} run, {len(self.suite.tasks)} tasks, {len(arms)} arms, "
-            f"{repeat} times each"
+            f"{name}: the {part} run. Tasks: {len(self.suite.tasks)}, arms: {len(arms)}, "
+            f"repetitions: {repeat}"
         )
         summary = run_suite(
             self.suite,
@@ -225,7 +227,7 @@ class _Runner:
                 account,
                 kept.final_text,
             ),
-            why=_why(item, kept),
+            why=_why(item, kept, values["limits"]),
         )
         if account is None:
             return numbers
@@ -270,11 +272,16 @@ def _models(experiment: Experiment) -> Mapping[str, Any]:
     return models
 
 
-def _why(item: RecordedAttempt, kept: Kept) -> str | None:
+def _why(item: RecordedAttempt, kept: Kept, limits: Mapping[str, int]) -> str | None:
+    # The arm itself only knows that somebody has stopped it.
+    if item.outcome == "timeout":
+        return f"it was stopped, because its {limits['time_limit_s']} s were over"
     if kept.failure is not None:
         return f"{kept.failure[0]}: {kept.failure[1]}"
     if item.incident:
         return "the attempt was interrupted, or it could not be graded"
+    if item.over_budget:
+        return f"it used more than its {limits['token_limit']} tokens"
     return None if item.outcome in ("solved", "failed") else f"it ended as {item.outcome}"
 
 

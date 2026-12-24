@@ -38,10 +38,14 @@ export function wordsFor(pieces: readonly string[], workers: number): readonly s
 export function takeOver(work: string, env: NodeJS.ProcessEnv, branch: string): number {
   const git = (...words: string[]) =>
     spawnSync("git", ["-C", work, ...AUTHOR, ...words], { env, encoding: "utf8" });
-  if (git("merge", "--quiet", "--no-edit", branch).status === 0) return 0;
-  const open = git("diff", "--name-only", "--diff-filter=U").stdout.split("\n");
+  const merged = git("merge", "--quiet", "--no-edit", branch);
+  if (merged.status === 0) return 0;
+  const listed = git("diff", "--name-only", "--diff-filter=U").stdout.split("\n");
+  const open = listed.filter((name) => name !== "").length;
   git("merge", "--abort");
-  return open.filter((name) => name !== "").length;
+  if (open > 0) return open;
+  const why = merged.stderr.trim().split("\n")[0];
+  throw new ExperimentError("ERR_PRODUCT", `${branch} could not be taken over: ${why}`);
 }
 
 const AUTHOR = ["-c", "user.name=owner", "-c", "user.email=owner@example.com"];

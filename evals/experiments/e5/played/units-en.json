@@ -1,7 +1,7 @@
 {
   "format": "played_task/1",
   "task": "units-en",
-  "prompt_sha256": "a27fe2587dfa4e32ad110607ecc885dece75e463926107abcf61f782f8878c5c",
+  "prompt_sha256": "0c49a9ed712ca5bd1312a2c67555c324b27ab8a7aee4b1781ea89c660687c87d",
   "models": {
     "small": [
       {
@@ -16,7 +16,7 @@
           },
           {
             "type": "tool_args",
-            "text": "{\"path\": \"units/length.py\", \"digest\": \"358c99751f14\", \"edits\": [{\"old\": \"round(cm / 2.54)\", \"text\": \"round(cm / 2.54, 2)\"}]}"
+            "text": "{\"path\": \"units/length.py\", \"digest\": \"358c99751f14\", \"edits\": [{\"old\": \"return round(cm / 2.54)\", \"text\": \"return round(cm / 2.54, 2)\\n\\n\\ndef centimetres(inch):\\n    \\\"\\\"\\\"Inches as centimetres. A text is a mistake of the caller, and so is a number that is not finite.\\\"\\\"\\\"\\n    if not isinstance(inch, (int, float)) or isinstance(inch, bool):\\n        raise TypeError(\\\"this has to be a number\\\")\\n    if inch != inch or abs(inch) == float(\\\"inf\\\"):\\n        raise ValueError(\\\"this number has no end\\\")\\n    return round(inch * 2.54, 2)\\n\\n\\ndef described(cm):\\n    \\\"\\\"\\\"For people, with the unit behind each number.\\\"\\\"\\\"\\n    return f\\\"{cm:g} cm = {inches(cm):g} in\\\"\"}]}"
           }
         ],
         "finish": "tool_use"
@@ -33,7 +33,7 @@
           },
           {
             "type": "tool_args",
-            "text": "{\"path\": \"units/weight.py\", \"digest\": \"95ee69878d5e\", \"edits\": [{\"old\": \"round(kg * 2.20462)\", \"text\": \"round(kg * 2.20462, 2)\"}]}"
+            "text": "{\"path\": \"units/weight.py\", \"digest\": \"95ee69878d5e\", \"edits\": [{\"old\": \"return round(kg * 2.20462)\", \"text\": \"return round(kg * 2.20462, 2)\\n\\n\\ndef kilograms(pound):\\n    \\\"\\\"\\\"Pounds as kilograms. A text is a mistake of the caller, and so is a number that is not finite.\\\"\\\"\\\"\\n    if not isinstance(pound, (int, float)) or isinstance(pound, bool):\\n        raise TypeError(\\\"this has to be a number\\\")\\n    if pound != pound or abs(pound) == float(\\\"inf\\\"):\\n        raise ValueError(\\\"this number has no end\\\")\\n    return round(pound / 2.20462, 2)\\n\\n\\ndef described(kg):\\n    \\\"\\\"\\\"For people, with the unit behind each number.\\\"\\\"\\\"\\n    return f\\\"{kg:g} kg = {pounds(kg):g} lb\\\"\"}]}"
           }
         ],
         "finish": "tool_use"
@@ -50,7 +50,7 @@
           },
           {
             "type": "tool_args",
-            "text": "{\"path\": \"units/heat.py\", \"digest\": \"be6c7f449d5e\", \"edits\": [{\"old\": \"round(celsius * 9 / 5 + 32)\", \"text\": \"round(celsius * 9 / 5 + 32, 2)\"}]}"
+            "text": "{\"path\": \"units/heat.py\", \"digest\": \"be6c7f449d5e\", \"edits\": [{\"old\": \"return round(celsius * 9 / 5 + 32)\", \"text\": \"return round(celsius * 9 / 5 + 32, 2)\\n\\n\\ndef celsius_of(degrees):\\n    \\\"\\\"\\\"Degrees Fahrenheit as Celsius. A text is a mistake of the caller, and so is a number that is not finite.\\\"\\\"\\\"\\n    if not isinstance(degrees, (int, float)) or isinstance(degrees, bool):\\n        raise TypeError(\\\"this has to be a number\\\")\\n    if degrees != degrees or abs(degrees) == float(\\\"inf\\\"):\\n        raise ValueError(\\\"this number has no end\\\")\\n    return round((degrees - 32) * 5 / 9, 2)\\n\\n\\ndef described(celsius):\\n    \\\"\\\"\\\"For people, with the unit behind each number.\\\"\\\"\\\"\\n    return f\\\"{celsius:g} °C = {fahrenheit(celsius):g} °F\\\"\"}]}"
           }
         ],
         "finish": "tool_use"
@@ -67,7 +67,7 @@
           },
           {
             "type": "tool_args",
-            "text": "{\"path\": \"units/volume.py\", \"digest\": \"5336a770591b\", \"edits\": [{\"old\": \"round(litres * 0.264172)\", \"text\": \"round(litres * 0.264172, 2)\"}]}"
+            "text": "{\"path\": \"units/volume.py\", \"digest\": \"5336a770591b\", \"edits\": [{\"old\": \"return round(litres * 0.264172)\", \"text\": \"return round(litres * 0.264172, 2)\\n\\n\\ndef litres_of(gallon):\\n    \\\"\\\"\\\"Gallons as litres. A text is a mistake of the caller, and so is a number that is not finite.\\\"\\\"\\\"\\n    if not isinstance(gallon, (int, float)) or isinstance(gallon, bool):\\n        raise TypeError(\\\"this has to be a number\\\")\\n    if gallon != gallon or abs(gallon) == float(\\\"inf\\\"):\\n        raise ValueError(\\\"this number has no end\\\")\\n    return round(gallon / 0.264172, 2)\\n\\n\\ndef described(litres):\\n    \\\"\\\"\\\"For people, with the unit behind each number.\\\"\\\"\\\"\\n    return f\\\"{litres:g} l = {gallons(litres):g} gal\\\"\"}]}"
           }
         ],
         "finish": "tool_use"
@@ -142,7 +142,7 @@
       },
       {
         "when": {
-          "contains": "[part] round to two digits in inches; round to two digits in pounds\n"
+          "contains": "[part] two digits in inches, and add centimetres and described; two digits in pounds, and add kilograms and described\n"
         },
         "chunks": [
           {
@@ -159,7 +159,7 @@
       },
       {
         "when": {
-          "contains": "[part] round to two digits in inches; round to two digits in pounds\n"
+          "contains": "[part] two digits in inches, and add centimetres and described; two digits in pounds, and add kilograms and described\n"
         },
         "chunks": [
           {
@@ -176,7 +176,7 @@
       },
       {
         "when": {
-          "contains": "[part] round to two digits in fahrenheit; round to two digits in gallons\n"
+          "contains": "[part] two digits in fahrenheit, and add celsius_of and described; two digits in gallons, and add litres_of and described\n"
         },
         "chunks": [
           {
@@ -193,7 +193,7 @@
       },
       {
         "when": {
-          "contains": "[part] round to two digits in fahrenheit; round to two digits in gallons\n"
+          "contains": "[part] two digits in fahrenheit, and add celsius_of and described; two digits in gallons, and add litres_of and described\n"
         },
         "chunks": [
           {
@@ -210,7 +210,7 @@
       },
       {
         "when": {
-          "contains": "[part] round to two digits in inches\n"
+          "contains": "[part] two digits in inches, and add centimetres and described\n"
         },
         "chunks": [
           {
@@ -227,7 +227,7 @@
       },
       {
         "when": {
-          "contains": "[part] round to two digits in pounds\n"
+          "contains": "[part] two digits in pounds, and add kilograms and described\n"
         },
         "chunks": [
           {
@@ -244,7 +244,7 @@
       },
       {
         "when": {
-          "contains": "[part] round to two digits in fahrenheit\n"
+          "contains": "[part] two digits in fahrenheit, and add celsius_of and described\n"
         },
         "chunks": [
           {
@@ -261,7 +261,7 @@
       },
       {
         "when": {
-          "contains": "[part] round to two digits in gallons\n"
+          "contains": "[part] two digits in gallons, and add litres_of and described\n"
         },
         "chunks": [
           {

@@ -1,13 +1,15 @@
 import unittest
 
 from shop.invoice import total
-from shop.offer import without_tax
+from shop.offer import reduced
 from shop.receipt import line
 
 
 class Shop(unittest.TestCase):
-    def test_all_use_the_same_rate(self):
-        self.assertEqual((total(1000), without_tax(1240), line()), (1240, 1000, "tax 24 %"))
+    def test_the_shop_can_sell(self):
+        self.assertEqual(total(1000), 1240)
+        self.assertLess(reduced(1000), 1000)
+        self.assertIn("Eleni", line("Eleni"))
 
 
 if __name__ == "__main__":

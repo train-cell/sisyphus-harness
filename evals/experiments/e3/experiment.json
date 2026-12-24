@@ -89,6 +89,9 @@
   "earlier_repetitions": 1,
   "order_seed": 1108,
   "quick_task": "port-en",
-  "max_minutes": 10,
+  "limits": {
+    "time_limit_s": 300,
+    "token_limit": 50000
+  },
   "suite_sha256": "f4bd645c4742f9e0005da6310d568ad562b254381c7782e2ecea7db339f5a402"
 }

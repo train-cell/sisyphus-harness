@@ -105,6 +105,9 @@
   "earlier_repetitions": 1,
   "order_seed": 1109,
   "quick_task": "ticket-en",
-  "max_minutes": 10,
+  "limits": {
+    "time_limit_s": 300,
+    "token_limit": 50000
+  },
   "suite_sha256": "af0ccb3c16dafd863e884c4c202bef0e997c07969a22895161ecdb50b135ca31"
 }

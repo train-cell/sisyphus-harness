@@ -79,7 +79,10 @@
   "earlier_repetitions": 1,
   "order_seed": 1106,
   "quick_task": "worker-missing-el",
-  "max_minutes": 10,
+  "limits": {
+    "time_limit_s": 300,
+    "token_limit": 50000
+  },
   "prepare": null,
   "suite_sha256": "398f7b36c9ca873eed7e2a86ae9e7762d313d0b748c4a4c13361cf3690651a67"
 }

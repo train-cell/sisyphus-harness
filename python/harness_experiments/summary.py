@@ -9,7 +9,7 @@ from typing import Any
 from harness_experiments.measures import percentile, together
 from harness_experiments.result import MAIN, STATUS, AttemptNumbers, Result
 
-SOLVED = "solved"
+SOLVED, TIMED_OUT = "solved", "timeout"
 
 
 def _sum(items: Sequence[AttemptNumbers], name: str) -> float | None:
@@ -39,6 +39,7 @@ def arm_numbers(result: Result, arm: str) -> dict[str, Any]:
         "what": result.settings["arms"][arm]["what"],
         "attempts": len(items),
         "solved": sum(item.outcome == SOLVED for item in items),
+        "timed_out": sum(item.outcome == TIMED_OUT for item in items),
         "incidents": sum(item.incident for item in items),
         "program_ms_middle": _middle(items, "program_ms"),
         "fresh_tokens": _sum(items, "fresh_tokens"),
@@ -113,7 +114,7 @@ def plain(result: Result) -> dict[str, Any]:
         "primary": settings["measure"]["primary"],
         "tasks": len(result.protocol["tasks"]),
         "repetitions": result.protocol["repetitions"],
-        "arms": [arm_numbers(result, name) for name in settings["arms"]],
+        "arms": [arm_numbers(result, name) for name in result.arms],
         "verdicts": [
             {"candidate": name, "verdict": word, "reasons": list(reasons)}
             for name, (word, reasons) in verdicts.items()

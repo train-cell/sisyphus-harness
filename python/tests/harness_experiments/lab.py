@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -119,7 +121,7 @@ class Lab:
             "arms": {
                 "baseline": {"role": "baseline", "what": "as delivered", "setup": {}},
                 "baseline-again": {"role": "noise", "what": "the same again", "setup": {}},
-                "checked": {
+                "aided": {
                     "role": "candidate",
                     "what": "with the check of names",
                     "setup": {"flags": ["runtime.input_check"]},
@@ -143,7 +145,7 @@ class Lab:
             "order_seed": 7,
             "quick_task": "el-price",
             "prepare": None,
-            "max_minutes": 5,
+            "limits": {"time_limit_s": 300, "token_limit": 100_000},
         }
         self.write()
 
@@ -187,3 +189,10 @@ class Lab:
 def _write(path: Path, value: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def at_work(word: str) -> list[str]:
+    """Programs that have the word in their command line. A folder of a test is in no other."""
+    listed = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True)
+    own = str(os.getpid())
+    return [line for line in listed.stdout.splitlines() if word in line and own not in line.split()]
