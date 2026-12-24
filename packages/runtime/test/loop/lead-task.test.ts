@@ -202,6 +202,43 @@ describe("a run that a program leads", () => {
     expect(looks()).toBe(2);
   });
 
+  describe("whose worker was lost while a check ran", () => {
+    const target = { kind: "process_exec", target: "npm test" } as const;
+    /** The command is on its way, and nobody will hear how far it came. */
+    async function cutOff(more: Partial<LeadDeps> = {}) {
+      const one = scene();
+      const lost: Lead = async ({ append }) => {
+        await append({ type: "status", payload: { phase: "check" }, effects: [target] });
+        throw new TypeError("gone");
+      };
+      await expect(one.run(lost)).rejects.toThrow("gone");
+      const store = one.store.takeOver();
+      const deps = { ...one.deps, store, ...more };
+      let leads = 0;
+      const { receipt } = await leadTask(one.contract, deps, async () => {
+        leads += 1;
+        return SAID;
+      });
+      return { receipt, leads, store };
+    }
+
+    it("goes on in a copy of its own, where the next check begins from what is accepted", async () => {
+      const { receipt, leads, store } = await cutOff({ isInCopy: true });
+      expect([receipt.terminal_state, leads]).toEqual(["succeeded", 1]);
+      expect(receipt.outstanding_effects).toEqual([]);
+      const seen = store.events.find(({ payload }) => payload.phase === "reconciled");
+      // The record does not say more than what is known.
+      expect(seen?.payload.effects).toEqual([{ effect_id: expect.any(String), seen: "unknown" }]);
+    });
+
+    it("ends with a receipt in the folder of a person, who has to look", async () => {
+      const { receipt, leads } = await cutOff();
+      expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "effect_unknown" });
+      expect(leads).toBe(0);
+      expect(receipt.outstanding_effects).toMatchObject([target]);
+    });
+  });
+
   it("refuses another contract than the one of the record", async () => {
     const { deps } = scene();
     await expect(

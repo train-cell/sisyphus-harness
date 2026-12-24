@@ -67,6 +67,11 @@ export interface LeadDeps {
   readonly checks: CheckRunner;
   /** What the runs below have used. It is asked once, before the receipt. */
   readonly usage: () => Promise<Usage>;
+  /**
+   * The project of the run is a copy that this program has made, and that is cleaned before each check. All that such a run begins itself are
+   * checks, so it does not matter there how far one came whose worker was lost: it runs again from its beginning.
+   */
+  readonly isInCopy?: boolean;
   readonly signal?: AbortSignal;
   readonly observe?: Observer;
   readonly clock?: Clock;
@@ -123,14 +128,29 @@ export async function leadTask(
     await journal.event({ type: "status", payload: { phase: "repair" }, nextState: "running" });
   };
 
+  /** True when the run goes on with it. Its commands have ended before anybody could take it over. */
+  const leavesOldChecks = async (): Promise<boolean> => {
+    const { openEffects } = await store.account();
+    if (openEffects.length === 0) return false;
+    // In the folder of a person something may be half done, and only the person can look.
+    if (deps.isInCopy !== true) throw new TaskOver("failed", "effect_unknown");
+    for (const { effect_id } of openEffects) await store.reconcile(effect_id);
+    const effects = openEffects.map(({ effect_id }) => ({ effect_id, seen: "unknown" }));
+    const payload = { phase: "reconciled", effects };
+    await journal.event({ type: "status", payload, nextState: "running" });
+    return true;
+  };
+
   const work = async (): Promise<LastWords> => {
     const begun = events.some(
       ({ payload }) => (payload as { phase?: unknown }).phase === "started",
     );
+    const goesOn =
+      run.state === "running" || (run.state === "reconciling" && (await leavesOldChecks()));
     await journal.event({
       type: "status",
       payload: { phase: begun ? "resumed" : "started" },
-      ...(run.state === "running" ? {} : { nextState: "running" }),
+      ...(goesOn ? {} : { nextState: "running" }),
     });
     const append = (event: NewEvent) => journal.event(event);
     const words = await lead({
