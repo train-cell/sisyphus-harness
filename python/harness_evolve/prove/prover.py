@@ -154,8 +154,7 @@ class Prover:
                 if problem.code == TOO_DEAR:
                     self._give_up(candidate_id, str(problem))
                 elif problem.code in OVER:
-                    # Nothing is known against the change, and its numbers cannot be told any more.
-                    make_room(self._system, candidate_id, str(problem)[:LONGEST_REASON])
+                    self._stop_here(candidate_id, str(problem)[:LONGEST_REASON])
                 # Somebody else can have decided in the meantime. Then there is a last word.
                 if (last := self._last_word(candidate_id)) is None:
                     code, text = problem.code, str(problem)
@@ -202,6 +201,17 @@ class Prover:
         """Nobody can try it with this money, so it does not stand in the way of the next one."""
         command = {"command_id": f"{candidate_id}.dear", "candidate_id": candidate_id}
         self._system.call("promotion.reject", {**command, "reason": why})
+
+    def _stop_here(self, candidate_id: str, why: str) -> None:
+        """Before the new version has done anything, nothing is known about the change, and it may
+        come again. Later only the gate says what the trial is worth. Whoever could get a second
+        try by damaging a bad one would try until the numbers are good by chance."""
+        folder = folder_for(self._home, candidate_id)
+        if folder is None or not (folder / REGISTERED).is_file():
+            make_room(self._system, candidate_id, why)
+            return
+        asked: Json = {"candidate_id": candidate_id, "experiment_id": folder.name}
+        self._system.call("promotion.evaluate", {**asked, "is_last": True})
 
     def _asks(self, candidate_id: str) -> str | None:
         """The run that has asked for this trial, as long as it is open."""

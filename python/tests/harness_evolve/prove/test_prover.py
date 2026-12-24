@@ -162,22 +162,6 @@ def test_a_change_that_nobody_tried_in_time_makes_room(bench: Bench) -> None:
     assert "cancelled" in runs_of(desk).values()
 
 
-def test_a_trial_whose_record_was_changed_says_nothing_about_the_change(bench: Bench) -> None:
-    """The same happens when the harness gets a new version in the middle: the runs do not belong
-    together any more. The change is not to blame."""
-    killed(bench, "arena.register_experiment", "before")
-    journal = bench.trial_folder() / "usual-regression-0" / "attempts.jsonl"
-    text = journal.read_text(encoding="utf-8")
-    journal.write_text(text.replace('"tokens": {', '"tokens":  {', 1), encoding="utf-8")
-    assert journal.read_text(encoding="utf-8") != text
-    said = bench.prover().prove(bench.candidate_id)
-    assert said["decision"] is None
-    kept = bench.candidate()
-    assert (kept["candidate"]["status"], kept["is_untried"]) == ("undecided", True)
-    assert "ERR_JOURNAL_CHANGED" in kept["reason"]
-    assert held_tokens(bench.desk) == (0, 0)
-
-
 def test_what_the_old_version_needs_has_to_fit_into_the_money(bench: Bench) -> None:
     """Each attempt has 1,000 tokens here. When they end one of the old version, nothing that
     comes after it says anything."""

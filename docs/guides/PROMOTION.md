@@ -47,9 +47,10 @@ second one shows how much two runs of the same thing differ.
 What is cheap comes first, and the first no ends the trial. A stop between two attempts is always possible: the owner rejects the
 change, switches changes off, or the time of the trial is over. The same command goes on where it was, also after a kill.
 
-A trial can end without a word about the change: nobody has tried it within seven days, the harness has another version by now, or
-somebody has changed what was written down. Then the change makes room and stays undecided, and the same one may be proposed again. A
-no of the gate or of the owner is final.
+A trial can end without a word about the change: nobody has tried it within seven days, or the harness or the live version is another
+one by now. Then the change makes room and stays undecided, and the same one may be proposed again. When somebody has changed what was
+written down after the new version had begun, nobody can say how good it was. It stays undecided too, and there is no second try. Else a
+trial with bad numbers could be repeated until one is good by chance. A no of the gate or of the owner is final.
 
 - **A repair** has to put right the examples that its contract names. In Ring 1 one example that always failed and always works now is
   enough. Everywhere else 12 are needed, and more have to get better than luck explains.

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.finished import attempts_so_far
 from harness_eval.arena.journal import JOURNAL
 from harness_eval.arena.record import Attempt
@@ -46,7 +47,12 @@ def used_by(app_home: Path, candidate_id: str) -> Used:
     folder = folder_for(app_home, candidate_id)
     if folder is None:
         return Used(0, 0.0)
-    attempts = list(_attempts(folder))
+    try:
+        attempts = list(_attempts(folder))
+    except ArenaError:
+        # intentionally ignored: somebody has changed or damaged a journal. What it says does not
+        # count, so nobody knows how much was used, and the budget of the day holds all of it.
+        return Used(None, None)
     arms = folder / "arms.json"
     is_free = arms.is_file() and all(
         one.get("local") is True for one in json.loads(arms.read_text(encoding="utf-8"))
