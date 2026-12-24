@@ -140,7 +140,7 @@ describe("a run that a program leads", () => {
       return work;
     });
     expect(third.receipt).toMatchObject({ terminal_state: "cancelled" });
-    expect(outside.phases().filter((phase) => phase === "done")).toHaveLength(1);
+    expect(outside.phases()).toEqual(["started", "error"]);
   });
 
   it("stays open when the program itself is broken, and the next worker reads what was done", async () => {
