@@ -89,11 +89,13 @@ export async function roundsOf(
       const ok = payload.ok === true;
       if (!ok) round.failures += 1;
       const code = typeof payload.code === "string" ? { code: payload.code } : {};
+      const unasked = payload.code === "ERR_NOBODY_TO_ASK" ? { unasked: true as const } : {};
       round.acts.push({
         ...actOf(call.toolClass, call.values),
         tool: String(payload.tool),
         ok,
         ...code,
+        ...unasked,
         turn,
       });
     } else if (payload.phase === "check" && payload.required === true) {

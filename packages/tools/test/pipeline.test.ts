@@ -212,6 +212,16 @@ describe("a question", () => {
     expect(() => read(root, "b.txt")).toThrow();
   });
 
+  it("that nobody can answer is marked as such, so a trial can tell it from a no of a person", async () => {
+    const { call, kernel, root } = await world({
+      approver: { ask: async () => ({ yes: false, reason: "nobody", nobody: true }) },
+    });
+    kernel.rule = ({ permission }) => (permission === "fs_write" ? asks() : ALLOWS);
+    const refused = await call("write", { path: "b.txt", text: "y" });
+    expect(refused.code).toBe("ERR_NOBODY_TO_ASK");
+    expect(() => read(root, "b.txt")).toThrow();
+  });
+
   it("shows a person nothing hidden", async () => {
     let shown = "";
     const { call, kernel } = await world({

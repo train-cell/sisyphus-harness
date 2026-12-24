@@ -23,6 +23,8 @@ export interface Act {
   readonly ok: boolean;
   /** The code of a failure. */
   readonly code?: string;
+  /** Refused only because nobody could say yes. The model chose the command, so `uses` and `didWork` count it (D47). */
+  readonly unasked?: true;
   readonly turn: number;
 }
 
