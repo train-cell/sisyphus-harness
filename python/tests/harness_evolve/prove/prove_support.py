@@ -33,6 +33,8 @@ PYTHON_FOLDER = Path(__file__).parents[3]
 PLAYED: Path = Path(__file__).with_name("played_arm.py")
 CASE_ID = "case-" + "ab" * 16
 SETTING = f"context.for-{of_model('small')}"
+# A process makes up to some hundred attempts, on a computer that may do other work at that time.
+LONG_S = 10 * PATIENCE_S
 # What each of the two tasks used in which the weakness was seen.
 SEEN = 3_239
 
@@ -148,7 +150,7 @@ def another(bench: Bench, method: str = "", when: str = "", times: int = 0) -> l
 def killed(bench: Bench, method: str, when: str, times: int = 1) -> None:
     done = subprocess.run(
         another(bench, method, when, times),
-        cwd=PYTHON_FOLDER, capture_output=True, text=True, check=False, timeout=PATIENCE_S,
+        cwd=PYTHON_FOLDER, capture_output=True, text=True, check=False, timeout=LONG_S,
     )  # fmt: skip
     assert done.returncode == -signal.SIGKILL, done.stderr
 

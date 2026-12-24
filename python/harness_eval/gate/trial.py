@@ -8,9 +8,9 @@ A run belongs to the trial only when it carries that name and has exactly what s
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -39,7 +39,10 @@ BASELINE, AGAIN, CANDIDATE = "baseline", "baseline-again", "candidate"
 ARMS: Final = (BASELINE, AGAIN, CANDIDATE)
 # `usual` is the run of the baseline from before, which shows what each task usually needs.
 USUAL, REGRESSION, REPAIR, PRIVATE, SEALED = "usual", "regression", "repair", "private", "sealed"
-STAGES: Final = (REGRESSION, REPAIR, PRIVATE, SEALED)
+# The second look at protected tasks of the open suites. It is declared with all of them, and only
+# those have a run that were solved less often in the first look.
+PROTECTED: Final = "protected_again"
+STAGES: Final = (REGRESSION, PROTECTED, REPAIR, PRIVATE, SEALED)
 # The stages whose numbers are ratios to what a task usually needs.
 MEASURED: Final = (REGRESSION, PRIVATE)
 # What a change is good for: a saving, or a weakness that is gone.
@@ -61,6 +64,17 @@ class Stage:
     @property
     def tasks(self) -> tuple[TaskFacts, ...]:
         return tuple(task for suite in self.suites for task in suite.tasks)
+
+    def only(self, wanted: Callable[[TaskFacts], bool]) -> Stage:
+        """The same with fewer tasks. A suite that has none of them is not there any more."""
+        parts = [
+            (replace(suite, tasks=tasks), {task.task: limits[task.task] for task in tasks})
+            for suite, limits in zip(self.suites, self.limits, strict=True)
+            if (tasks := tuple(filter(wanted, suite.tasks)))
+        ]
+        return replace(
+            self, suites=tuple(one for one, _ in parts), limits=tuple(one for _, one in parts)
+        )
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -159,6 +173,11 @@ class Trial:
         return canonical_json(self.to_json())
 
 
+def arms_of(stage: str) -> tuple[str, ...]:
+    """The second run of the old version shows the noise, and a second look has a rule for that."""
+    return (BASELINE, CANDIDATE) if stage == PROTECTED else ARMS
+
+
 def folder_of(stage: str, suite: int, *, usual: bool = False) -> str:
     """The folder of one run, beside the declaration."""
     return f"{USUAL}-{stage}-{suite}" if usual else f"{stage}-{suite}"
@@ -196,6 +215,8 @@ def check(trial: Trial) -> None:
         wrong = "a trial has the open suites, and no stage that nobody knows"
     elif (REPAIR in trial.stages) != (trial.benefit == FIX):
         wrong = "examples of the weakness belong to a repair"
+    elif not _protected_again(trial):
+        wrong = "the protected tasks of the open suites have a second look, and no others do"
     elif set(trial.usual) != set(trial.stages) & set(MEASURED):
         wrong = "each measured stage names the runs that show what is usual"
     elif not _suites_apart(trial):
@@ -204,6 +225,15 @@ def check(trial: Trial) -> None:
         wrong = "both versions are the same"
     if wrong is not None:
         raise GateError(WRONG, wrong)
+
+
+def _protected_again(trial: Trial) -> bool:
+    """Exactly the protected tasks of the first look, with the same limits."""
+    first = trial.stages[REGRESSION].only(lambda task: task.protected)
+    again = trial.stages.get(PROTECTED)
+    if again is None:
+        return not first.suites
+    return (again.suites, again.limits) == (first.suites, first.limits) and bool(first.suites)
 
 
 def _suites_apart(trial: Trial) -> bool:

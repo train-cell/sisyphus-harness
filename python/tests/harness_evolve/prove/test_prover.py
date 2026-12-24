@@ -29,6 +29,7 @@ from tests.harness_evolve.propose.propose_support import (
     used_tokens,
 )
 from tests.harness_evolve.prove.prove_support import (
+    LONG_S,
     PYTHON_FOLDER,
     SEEN,
     Bench,
@@ -38,7 +39,6 @@ from tests.harness_evolve.prove.prove_support import (
     codes,
     killed,
 )
-from tests.harness_memory.memory_support import PATIENCE_S
 
 __all__ = ["bench"]
 OPEN, PRIVATE, EXAMPLES = 3, 2, 12
@@ -90,7 +90,7 @@ def _killed_in_the_middle(bench: Bench) -> None:
     """While an attempt is running. The runner has no time to end it."""
     working = subprocess.Popen(another(bench), cwd=PYTHON_FOLDER, stdout=subprocess.DEVNULL)
     try:
-        end = time.monotonic() + PATIENCE_S
+        end = time.monotonic() + LONG_S
         while True:
             assert time.monotonic() < end
             assert working.poll() is None
@@ -128,7 +128,7 @@ def test_the_owner_ends_a_trial_in_the_middle(bench: Bench, who: str) -> None:
         desk.switches(False, False)
     else:
         desk.work.switch(PROPOSE, False)
-    said, problem = working.communicate(timeout=PATIENCE_S)
+    said, problem = working.communicate(timeout=LONG_S)
     made = len(attempts_in(bench.trial_folder()))
     assert made <= 6
     if who == "reject":

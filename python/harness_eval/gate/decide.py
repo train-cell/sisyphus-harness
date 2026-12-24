@@ -25,7 +25,7 @@ from harness_eval.gate.decision import (
 from harness_eval.gate.evidence import NOT_NOW, WAITS, Evidence
 from harness_eval.gate.facts import PRIVATE_LOOK, SEALED_LOOK
 from harness_eval.gate.policy import Policy, RingRules
-from harness_eval.gate.trial import FIX, PRIVATE, REGRESSION, REPAIR, SEALED
+from harness_eval.gate.trial import FIX, PRIVATE, PROTECTED, REGRESSION, REPAIR, SEALED
 
 AUTOMATIC: Final = "automatic"
 OWNER: Final = "owner"
@@ -188,9 +188,11 @@ def _runs(evidence: Evidence) -> Check:
     certain = [fault for fault in faults if fault.code not in (WAITS, NOT_NOW)]
     if certain:
         return failed("runs", certain[0].code, certain[0].text, len(certain))
-    if faults:
-        first = next((fault for fault in faults if fault.code == NOT_NOW), faults[0])
-        return left_open("runs", first.code, first.text, len(faults))
+    # That a second look at protected tasks is missing says the check that needs it.
+    waits = [one for one in faults if (one.stage, one.code) != (PROTECTED, WAITS)]
+    if waits:
+        first = next((fault for fault in waits if fault.code == NOT_NOW), waits[0])
+        return left_open("runs", first.code, first.text, len(waits))
     count = len(evidence.journals)
     return passed("runs", "every run is whole and is what was declared", count)
 

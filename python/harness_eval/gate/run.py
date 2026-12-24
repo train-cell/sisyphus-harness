@@ -11,7 +11,7 @@ import json
 import math
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -25,6 +25,7 @@ from harness_eval.arena.record import arm_json
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.runner import RunSummary, run_suite
 from harness_eval.arena.task import Suite, load_suite
+from harness_eval.gate.again import second_look
 from harness_eval.gate.errors import GateError
 from harness_eval.gate.evidence import rows_of
 from harness_eval.gate.policy import Policy
@@ -34,9 +35,12 @@ from harness_eval.gate.trial import (
     BASELINE,
     FILE,
     MEASURED,
+    PROTECTED,
+    REGRESSION,
     WRONG,
     Stage,
     Trial,
+    arms_of,
     check,
     folder_of,
     read,
@@ -122,6 +126,8 @@ def declare(
     usual: dict[str, tuple[str, ...]] = {}
     seen: Finished | None = None
     for name in size.repetitions:
+        if name == PROTECTED:
+            continue
         suites = ground.suites(name, size.tokens_each)
         limits = tuple(limits_of(suite) for suite in suites)
         if name in MEASURED:
@@ -138,6 +144,9 @@ def declare(
         stages[name] = Stage(from_suites(suites), limits, size.repetitions[name], size.seed)
     if seen is None:
         raise GateError(WRONG, "a trial has the open suites")
+    protected = stages[REGRESSION].only(lambda task: task.protected)
+    if protected.suites:
+        stages[PROTECTED] = replace(protected, repetitions=size.repetitions[PROTECTED])
     trial = Trial(
         candidate_id=subject.candidate_id,
         artifact_id=subject.artifact_id,
@@ -183,16 +192,43 @@ def _check_room(
 def run_stage(
     ground: Ground, trial: Trial, arms: Sequence[Arm], stage: str, began: Began | None = None
 ) -> tuple[RunSummary, ...]:
-    """All versions take turns on every task of the stage, exactly as declared."""
-    declared = trial.stages[stage]
+    """The versions take turns on every task that the stage has to do, exactly as declared."""
+    declared = to_do(ground.folder, trial, stage)
+    # A second look goes to the same tasks as the first one.
+    lies = {
+        suite.digest: suite for suite in ground.suites(REGRESSION if stage == PROTECTED else stage)
+    }
+    settings = RunSettings(declared.seed, declared.repetitions, ground.grace_s)
+    turns = [arm for arm in arms if arm.name in arms_of(stage)]
     found = []
-    for index, suite in enumerate(ground.suites(stage)):
+    for index, (facts, limits) in enumerate(zip(declared.suites, declared.limits, strict=True)):
         out = ground.folder / folder_of(stage, index)
-        limited = with_limits(suite, declared.limits[index])
-        settings = RunSettings(declared.seed, declared.repetitions, ground.grace_s)
+        if facts.sha256 not in lies:
+            raise GateError(WRONG, "other tasks lie there than those that were declared")
+        suite = lies[facts.sha256]
+        limited = with_limits(
+            replace(suite, tasks=tuple(task for task in suite.tasks if task.spec.id in limits)),
+            limits,
+        )
         name = trial.experiment_id
-        found.append(_run(ground, limited, arms, out, settings, "candidate", name, began))
+        found.append(_run(ground, limited, turns, out, settings, "candidate", name, began))
     return tuple(found)
+
+
+def to_do(folder: Path, trial: Trial, stage: str) -> Stage:
+    """The suites and tasks that have a run. Of the protected tasks only those have a second one
+    that the first look has made suspects."""
+    if stage != PROTECTED:
+        return trial.stages[stage]
+    first = [
+        row
+        for index, suite in enumerate(trial.stages[REGRESSION].suites)
+        for row in rows_of(
+            read_finished(folder / folder_of(REGRESSION, index), [one.task for one in suite.tasks]),
+            suite,
+        )
+    ]
+    return second_look(trial, first)
 
 
 def limits_from(rows: Iterable[AttemptRow], own: Limits, policy: Policy) -> dict[str, Any]:

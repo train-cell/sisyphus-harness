@@ -11,7 +11,7 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
@@ -31,13 +31,22 @@ from harness_eval.gate.facts import (
 from harness_eval.gate.run import Ground, Subject, declare, run_stage
 from harness_eval.gate.size import Size
 from harness_eval.gate.tasks import BATCHES, batch_in, sealed_name
-from harness_eval.gate.trial import ARMS, CANDIDATE, PRIVATE, REGRESSION, SEALED, Trial
+from harness_eval.gate.trial import (
+    ARMS,
+    CANDIDATE,
+    PRIVATE,
+    PROTECTED,
+    REGRESSION,
+    SEALED,
+    Trial,
+)
 from harness_eval.graders.authoring import write_task
 from tests.harness_eval.arena.arena_kit import last_line, question_draft
 from tests.harness_eval.gate.gate_kit import NEW, OLD, POLICY, facts_for
 
 SUBJECT = Subject("cand-1", "skill.short-answers", NEW, OLD, "tokens", True)
-SIZE = Size({REGRESSION: 2, PRIVATE: 1, SEALED: 1}, usual=1, seed=7)
+AGAIN = POLICY.protected.repetitions
+SIZE = Size({REGRESSION: 2, PROTECTED: AGAIN, PRIVATE: 1, SEALED: 1}, usual=1, seed=7)
 
 
 def script(tokens: int, answer: int) -> str:
@@ -51,6 +60,22 @@ def script(tokens: int, answer: int) -> str:
     return (
         "import json, sys\nprompt = sys.stdin.read()\n"
         f"print(json.dumps({{'usage': {usage}}}))\nprint({said!r})\n"
+    )
+
+
+def unsteady(calls: Path, wrong: Sequence[int]) -> str:
+    """Solves everything, but not always the protected open task: these of its attempts go wrong,
+    counted from 1. stands in: a model that fails by chance. It writes down how often it was asked,
+    because an attempt remembers nothing of the one before."""
+    right, bad = script(2000, 5), script(2000, 6)
+    return (
+        "import io, sys\nfrom pathlib import Path\nasked = sys.stdin.read()\n"
+        f"calls, count = Path({str(calls)!r}), 0\n"
+        "if 'question 0 of regression' in asked:\n"
+        "    with calls.open('a') as file:\n        file.write('.')\n"
+        "    count = calls.stat().st_size\n"
+        "sys.stdin = io.StringIO(asked)\n"
+        f"exec({bad!r} if count in {tuple(wrong)!r} else {right!r})\n"
     )
 
 
@@ -79,6 +104,7 @@ def suite_in(folder: Path, stage: str, count: int) -> Path:
         name = f"{stage}-{number}"
         is_protected = stage == REGRESSION and number == 0
         draft = question_draft(name) | {"family": name, "protected": is_protected}
+        draft["prompt"] = f"{draft['prompt']}\nThis is question {number} of {stage}.\n"
         write_task(folder / "tasks" / name, draft)
     return folder
 

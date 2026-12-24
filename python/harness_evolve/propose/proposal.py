@@ -56,7 +56,7 @@ from harness_evolve.propose.words import (
     weakness,
 )
 from harness_evolve.propose.writer import UNFIT, Writer, draft_from, wish_for
-from harness_evolve.suites import OPEN_SUITE, largest_limit, tasks_in
+from harness_evolve.suites import OPEN_SUITE, largest_limit, protected_in, tasks_in
 from harness_evolve.switches import PROPOSE, is_on
 
 # An ordinary task. So much is set aside at least, and it counts when nobody has counted a task.
@@ -262,7 +262,7 @@ class Proposer:
         if case.case_id.startswith(OF_A_LESSON):
             return 0
         benefit = Metric.TOKENS if lane_of(case) == SAVING else FIX
-        return attempts_of(load_policy(), benefit, tasks_in())
+        return attempts_of(load_policy(), benefit, tasks_in(), protected_in())
 
     def _expected(self, case: Case) -> Amount:
         """What the comparison will probably cost: each attempt as much as the most expensive task

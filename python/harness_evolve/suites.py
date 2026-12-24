@@ -22,5 +22,11 @@ def largest_limit(suites: tuple[Path, ...] = OPEN_SUITES) -> int:
 
 
 @cache
+def protected_in(suites: tuple[Path, ...] = OPEN_SUITES) -> int:
+    """How many of them may never be lost."""
+    return sum(task.spec.protected for root in suites for task in load_suite(root).tasks)
+
+
+@cache
 def tasks_in(suites: tuple[Path, ...] = OPEN_SUITES) -> int:
     return sum(len(load_suite(root).tasks) for root in suites)

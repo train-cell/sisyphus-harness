@@ -59,9 +59,10 @@ second one shows how much two runs of the same thing differ.
 | 0 | what is usual | the old version alone, three times on the open and the private tasks | its attempts do not fit into the money |
 | 1 | examples of the weakness, for a repair | 12, three times | the change does not put them right, or they went right without it |
 | 2 | the open suites | all of them, at least 125 pairs | a protected task is lost, more tasks go wrong, or a solved task becomes dearer |
-| 3 | the critic | reads both versions | it finds a reason against the new one |
-| 4 | private tasks | 80 families that nobody has seen, five times | it is worse there, or its gain is not there |
-| 5 | sealed tasks | a batch of its own | anything breaks |
+| 3 | a second look, when it is needed | the protected tasks that were solved less often, old and new nine times each | one of them is lost again |
+| 4 | the critic | reads both versions | it finds a reason against the new one |
+| 5 | private tasks | 80 families that nobody has seen, five times | it is worse there, or its gain is not there |
+| 6 | sealed tasks | a batch of its own: 10 families, three times | something breaks |
 
 What is cheap comes first, and the first no ends the trial. A stop between two attempts is always possible: the owner rejects the
 change, switches changes off, or the time of the trial is over. The same command goes on where it was, also after a kill.
@@ -81,10 +82,39 @@ written down is a no (`REJECT_EVIDENCE_CHANGED`).
 - **A saving** shows on the open tasks that it is larger than the difference between two runs of the old version. It is proven on the
   private ones, because the change could not be chosen by them. About a fifth less can be proven with 80 families. Less than that stays
   undecided.
-- **Not worse** means that a loss of ten points or more is excluded, that no protected task is solved less often, and that a solved task
-  does not need more money, tokens or time than a tenth on top.
+- **Not worse** means that a loss of ten points or more is excluded, that no protected task is lost, and that a solved task does not need
+  more money, tokens or time than a tenth on top. With 30 open families one solved attempt fewer than before on the whole is already too
+  much to exclude such a loss. Then the change stays undecided.
 - **Faults of ours** (a killed attempt, a grader that gives no verdict) count neither for nor against a change. When they could hide a
   loss, the check stays open.
+
+## Protected tasks
+
+Six of the open tasks are protected: no change may lose one. But a version that solves 95 of 100 attempts fails now and then without any
+reason. So one attempt less is a question and not an answer (D45).
+
+- **Lost at once**: the new version never solves the task and the old one always does, or the numbers are so far apart that chance gives them
+  in fewer than 5 of 100 cases.
+- **A suspect**: the new version has solved it less often than the two runs of the old one together. Both do it nine times more. With two
+  solved attempts fewer it is lost. Until this second look is there, the check stays open (`DEFER_PROTECTED_AGAIN`), and there is no third.
+
+| How often the versions solve a protected task | Called lost |
+|---|---|
+| both always | never |
+| both 99%, all six tasks together | 0.1 of 100 trials (before: 21) |
+| both 95%, all six together | 5 of 100 (before: 63) |
+| both 90%, all six together | 18 of 100 (before: 81) |
+| from always to never | always |
+| from 95% to 50%, one task | 88 of 100 |
+| from 95% to 70%, one task | 52 of 100 |
+| from 95% to 80%, one task | 26 of 100 |
+
+So a small loss on a protected task can get past this check. It still counts among all open, private and sealed tasks, and a person who has the
+last word reads which tasks had a second look. Checks of safety and of contracts have no such rule: there one failure is a no.
+
+The sealed batch is tried once and never again. Its ten families say no when more than a tenth of the attempts are lost, when more tasks get worse
+than luck explains, or when one is lost at once. Two equal versions fail it in 2 of 100 cases when they solve 95% (it was 9 with five families),
+and in 6 of 100 when they solve 90%. A version that falls from 95% to 70% fails it in 93 of 100.
 
 ## Unseen tasks
 
@@ -138,7 +168,7 @@ the gate: nothing passes. They belong to Ring 0, so no change of the harness can
 
 ## What it costs
 
-A trial that goes to its end has about 2,000 attempts. Two numbers belong to it, and they are not the same.
+A trial that goes to its end has 2,178 attempts, and 2,286 when it is about a repair. Up to 108 of them are the second look. Two numbers belong to it, and they are not the same.
 
 - **What it will probably cost**: every attempt as much as the largest task in which the weakness was seen. It decides which change comes
   first and whether a saving pays. So a change that only saves tokens is tried when its weakness comes very often, and a repair is tried in
@@ -147,5 +177,5 @@ A trial that goes to its end has about 2,000 attempts. Two numbers belong to it,
   small ones. The tasks of the open suites are larger than many tasks of a person, and an old version that runs into the limit would look
   bad for no reason. No attempt gets more than its part. What was not used goes back.
 
-A limit of the day has to hold what is set aside: about 60 million tokens. With a model that costs money, the dollars grow in the same
+A limit of the day has to hold what is set aside: about 65 million tokens. With a model that costs money, the dollars grow in the same
 ratio. When it does not fit, the change waits and nothing is begun.

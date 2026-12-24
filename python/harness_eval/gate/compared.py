@@ -7,6 +7,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import Final
 
+from harness_eval.gate.again import at_once, lost_again, second_look
 from harness_eval.gate.decision import Check, failed, left_open, passed, rounded
 from harness_eval.gate.evidence import NOT_DECLARED, Evidence
 from harness_eval.gate.paired import (
@@ -18,10 +19,21 @@ from harness_eval.gate.paired import (
     wins_and_losses,
 )
 from harness_eval.gate.policy import Policy, RingRules
-from harness_eval.gate.trial import CANDIDATE, FIX, PRIVATE, REGRESSION, REPAIR, SEALED
-from harness_eval.stats import Comparison, Metric, StatsError, evaluate
+from harness_eval.gate.trial import (
+    CANDIDATE,
+    FIX,
+    PRIVATE,
+    PROTECTED,
+    REGRESSION,
+    REPAIR,
+    SEALED,
+    Stage,
+)
+from harness_eval.stats import AttemptRow, Comparison, Metric, StatsError, evaluate
 
 LOST: Final = "REJECT_PROTECTED_CASE"
+# A protected task was solved less often, and nobody has tried it a second time yet.
+AGAIN: Final = "DEFER_PROTECTED_AGAIN"
 WORSE: Final = "REJECT_REGRESSION"
 DEARER: Final = "REJECT_DEARER"
 UNDECIDED: Final = "DEFER_UNDECIDED"
@@ -37,6 +49,7 @@ _PROVEN_DEARER: Final = frozenset({"cost-proven-higher", "other-cost-higher"})
 # What speaks for a saving, what another check judges, and the proof.
 _ELSEWHERE: Final = frozenset(
     {"not-worse-proven", "loss-not-excluded", "loss-proven", "gain-proven", "gain-not-proven"}
+    | {"protected-lost"}
     | _PROVEN_DEARER
     | {"ERR_STATS_UNKNOWN_VALUE"}
 )
@@ -63,7 +76,7 @@ def on_open_tasks(evidence: Evidence, policy: Policy) -> OnOpenTasks:
     if isinstance(found, Check):
         return OnOpenTasks(found, replace(found, check="benefit"), replace(found, check="cost"))
     return OnOpenTasks(
-        _not_worse(evidence, REGRESSION, found, needed, rules.margin),
+        _not_worse(evidence, REGRESSION, found, needed, policy),
         _saving(found, policy.benefit.target),
         _cost(evidence, found, rules.most_growth),
     )
@@ -78,7 +91,7 @@ def on_private_tasks(evidence: Evidence, policy: Policy) -> Check:
     found = _comparison(evidence, policy, PRIVATE)
     if isinstance(found, Check):
         return replace(found, check=PRIVATE, text="the run on unseen tasks cannot be compared")
-    not_worse = _not_worse(evidence, PRIVATE, found, needed, policy.regression.margin)
+    not_worse = _not_worse(evidence, PRIVATE, found, needed, policy)
     checks = [not_worse, _cost(evidence, found, policy.regression.most_growth)]
     value = not_worse.value
     if evidence.trial.benefit != FIX:
@@ -97,25 +110,34 @@ def on_private_tasks(evidence: Evidence, policy: Policy) -> Check:
 
 
 def on_sealed_tasks(evidence: Evidence, policy: Policy) -> Check:
-    """A veto. So few families prove no claim, but they can show that something breaks."""
+    """A veto. So few families prove no claim, but they can show that something breaks. Nothing is
+    tried twice here, so a protected task counts like every other one unless it is lost at once."""
     rules, stage = policy.sealed, evidence.trial.stages[SEALED]
     families = len({task.family for task in stage.tasks})
     if families < rules.families or stage.repetitions < rules.repetitions:
         return left_open(SEALED, SMALL, "the sealed batch is too small", families, rules.families)
-    gain = mean_gain(shares_of(stage, evidence.rows[SEALED], at_best=False))
-    if _breaks(shares_of(stage, evidence.rows[SEALED], at_best=True), policy):
+    best, worst = _both_ways(stage, evidence.rows[SEALED])
+    gain = mean_gain(worst)
+    if _breaks(best, stage.repetitions, policy):
         text = "it did not pass the one confirmation on sealed tasks"
         return failed(SEALED, "REJECT_SEALED", text, gain)
-    if _breaks(shares_of(stage, evidence.rows[SEALED], at_best=False), policy):
+    if _breaks(worst, stage.repetitions, policy):
         text = "an incident of ours hides whether it passes on sealed tasks"
         return left_open(SEALED, INCIDENTS, text, gain)
     return passed(SEALED, "it passed the one confirmation on sealed tasks", gain)
 
 
-def _breaks(shares: Sequence[Shares], policy: Policy) -> bool:
+def _both_ways(
+    stage: Stage, rows: Sequence[AttemptRow]
+) -> tuple[tuple[Shares, ...], tuple[Shares, ...]]:
+    """At best and at worst for the new version, as far as an incident of ours leaves it open."""
+    return shares_of(stage, rows, at_best=True), shares_of(stage, rows, at_best=False)
+
+
+def _breaks(shares: Sequence[Shares], repetitions: int, policy: Policy) -> bool:
     wins, losses = wins_and_losses(shares)
     return (
-        bool(_lost(shares))
+        bool(at_once(shares, repetitions, policy.protected.level))
         or mean_gain(shares) < -policy.regression.margin
         or (losses > wins and chance_of_wins(losses, wins) <= policy.benefit.level)
     )
@@ -179,11 +201,6 @@ def _repair_by_numbers(shares: Sequence[Shares], policy: Policy) -> Check:
     return passed("benefit", "the examples of the weakness go right now", gain, noise)
 
 
-def _lost(shares: Iterable[Shares]) -> list[str]:
-    """Protected tasks that are solved less often than before. One time less is enough."""
-    return [one.task for one in shares if one.protected and one.candidate < one.baseline]
-
-
 def _comparison(evidence: Evidence, policy: Policy, stage: str) -> Comparison | Check:
     """The statistics, from the single attempts and the values that the earlier runs show."""
     try:
@@ -197,19 +214,48 @@ def _comparison(evidence: Evidence, policy: Policy, stage: str) -> Comparison | 
         return failed(stage, NOT_DECLARED, error.message)
 
 
+@dataclass(frozen=True, slots=True)
+class _Protected:
+    """What is known of the protected tasks that were solved less often: those that are lost, those
+    that an incident of ours hides, and those that nobody has tried a second time yet."""
+
+    lost: Sequence[str]
+    hidden: Sequence[str] = ()
+    waiting: Sequence[str] = ()
+    cleared: Sequence[str] = ()
+
+
+def _protected(evidence: Evidence, name: str, policy: Policy) -> _Protected:
+    """Only the open tasks have a second look. An unseen task is tried once."""
+    stage, rules = evidence.trial.stages[name], policy.protected
+    best, worst = _both_ways(stage, evidence.rows[name])
+    if lost := at_once(best, stage.repetitions, rules.level):
+        return _Protected(lost)
+    if name != REGRESSION:
+        return _Protected((), at_once(worst, stage.repetitions, rules.level))
+    again = second_look(evidence.trial, evidence.rows[name])
+    names = [task.task for task in again.tasks]
+    is_there = not any(fault.stage == PROTECTED for fault in evidence.faults)
+    if not (is_there and again.repetitions >= rules.repetitions):
+        return _Protected((), waiting=names)
+    rows = evidence.rows.get(PROTECTED, ())
+    lost, maybe = (lost_again(again, rows, rules.fewer, at_best=best) for best in (True, False))
+    return _Protected(lost, maybe, cleared=names)
+
+
 def _not_worse(
-    evidence: Evidence, stage: str, found: Comparison, needed: _Needed, margin: float
+    evidence: Evidence, stage: str, found: Comparison, needed: _Needed, policy: Policy
 ) -> Check:
-    name = "regression"
+    name, margin = "regression", policy.regression.margin
     points = None if found.success is None else found.success.estimate
     reasons = {reason.code: reason.text for reason in found.reasons}
-    lost = _lost(shares_of(evidence.trial.stages[stage], evidence.rows[stage], at_best=True))
-    if lost:
-        text = f"a protected task is solved less often: {', '.join(lost[:3])}"
+    protected = _protected(evidence, stage, policy)
+    if protected.lost:
+        text = f"a protected task is solved less often: {', '.join(protected.lost[:3])}"
         return failed(name, LOST, text, points)
     if "loss-proven" in reasons:
         return failed(name, WORSE, reasons["loss-proven"], points, -margin)
-    if found.protected_lost or "loss-behind-incidents" in reasons:
+    if protected.hidden or "loss-behind-incidents" in reasons:
         text = "an incident of ours hides whether something is lost"
         return left_open(name, INCIDENTS, text, points)
     for what, there, least in (
@@ -226,7 +272,14 @@ def _not_worse(
     if "not-worse-proven" not in reasons:
         text = reasons.get("loss-not-excluded", "nothing is proven")
         return left_open(name, UNDECIDED, text, points, -margin)
-    return passed(name, reasons["not-worse-proven"], points, -margin)
+    if protected.waiting:
+        text = "a protected task was solved less often, so both versions do it once more: "
+        text += ", ".join(protected.waiting[:3])
+        return left_open(name, AGAIN, text, points)
+    text = reasons["not-worse-proven"]
+    if protected.cleared:
+        text += f"; solved less often once and not again: {', '.join(protected.cleared[:3])}"
+    return passed(name, text, points, -margin)
 
 
 def _saving(found: Comparison, target: float) -> Check:

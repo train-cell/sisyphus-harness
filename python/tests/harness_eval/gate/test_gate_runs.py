@@ -34,7 +34,16 @@ from harness_eval.gate.facts import KnownRun
 from harness_eval.gate.run import declare, run_stage
 from harness_eval.gate.size import Size
 from harness_eval.gate.tasks import BATCHES
-from harness_eval.gate.trial import BASELINE, CANDIDATE, FILE, PRIVATE, REGRESSION, SEALED
+from harness_eval.gate.trial import (
+    AGAIN,
+    BASELINE,
+    CANDIDATE,
+    FILE,
+    PRIVATE,
+    PROTECTED,
+    REGRESSION,
+    SEALED,
+)
 from harness_eval.gate.trial import parse as parse_trial
 from tests.harness_eval.gate.gate_kit import POLICY
 from tests.harness_eval.gate.runs_kit import (
@@ -43,6 +52,7 @@ from tests.harness_eval.gate.runs_kit import (
     Bench,
     killed_graders,
     script,
+    unsteady,
 )
 from tests.harness_protocol.client_support import REPO_ROOT
 
@@ -314,9 +324,16 @@ def test_a_look_that_was_counted_after_it_had_happened(
 
 
 def _redeclared(whole: Bench, folder: Path, change: Callable[[dict[str, Any]], None]) -> Evidence:
-    """The same runs under a declaration that says something else."""
+    """The same runs under a declaration that says something else, and that agrees with itself: the
+    second look has the protected tasks that the first one names."""
     data = json.loads(whole.trial.text())
     change(data)
+    first, again = data["stages"][REGRESSION], data["stages"].pop(PROTECTED)
+    [suite], [limits] = first["suites"], first["limits"]
+    if tasks := [task for task in suite["tasks"] if task["protected"]]:
+        again["suites"] = [{**suite, "tasks": tasks}]
+        again["limits"] = [{task["task"]: limits[task["task"]] for task in tasks}]
+        data["stages"][PROTECTED] = again
     text = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     trial = parse_trial(text)
     (folder / FILE).write_text(trial.text(), encoding="utf-8")
@@ -476,6 +493,65 @@ def test_a_candidate_that_answers_wrong_is_rejected(tmp_path: Path) -> None:
     bench.run(REGRESSION)
     said = decide(bench.gather(), POLICY)
     assert (said.decision, "REJECT_PROTECTED_CASE" in said.codes) == ("reject", True)
+
+
+def test_a_protected_task_that_failed_once_has_one_second_look(tmp_path: Path) -> None:
+    """The run does this one task and no other one, with the old and the new version, as often as
+    the rules say. Asked again, nothing is tried a third time."""
+    often = POLICY.protected.repetitions
+    bench = Bench(tmp_path, {CANDIDATE: unsteady(tmp_path / "calls", [1])})
+    bench.run(REGRESSION)
+    waits = bench.gather()
+    faults = {fault.stage: fault.code for fault in waits.faults}
+    assert faults == {name: WAITS for name in (PROTECTED, PRIVATE, SEALED)}
+    first = decide(waits, POLICY)
+    assert (first.decision, "REJECT_PROTECTED_CASE" in first.codes) == ("defer", False)
+    bench.run(PROTECTED)
+    found = bench.gather()
+    assert {fault.stage for fault in found.faults} == {PRIVATE, SEALED}
+    again = found.rows[PROTECTED]
+    assert {row.task for row in again} == {"regression-0"}
+    assert [sum(row.arm == arm for row in again) for arm in (BASELINE, AGAIN, CANDIDATE)] == [
+        often,
+        0,
+        often,
+    ]
+    assert "REJECT_PROTECTED_CASE" not in decide(found, POLICY).codes
+    [summary] = run_stage(bench.ground, bench.trial, bench.arms, PROTECTED)
+    assert summary.attempts_run == 0
+
+
+def test_a_protected_task_that_is_lost_a_second_time(tmp_path: Path) -> None:
+    """Once in the first look and twice in the second one."""
+    bench = Bench(tmp_path, {CANDIDATE: unsteady(tmp_path / "calls", [1, 3, 5])})
+    bench.run(REGRESSION, PROTECTED)
+    facts = bench.facts()
+    said = decide(bench.gather(facts), POLICY)
+    assert (said.decision, "REJECT_PROTECTED_CASE" in said.codes) == ("reject", True)
+    # Nobody can take it away afterwards, because the kernel knows of its run.
+    shutil.rmtree(bench.folder / f"{PROTECTED}-0")
+    assert KEPT_BACK in codes(bench.gather(facts))
+
+
+def test_a_second_look_goes_to_all_protected_tasks_and_to_no_others(whole: Bench) -> None:
+    data = json.loads(whole.trial.text())
+    again = data["stages"][PROTECTED]
+    assert [task["task"] for one in again["suites"] for task in one["tasks"]] == ["regression-0"]
+    assert again["repetitions"] == POLICY.protected.repetitions
+    # Nobody was solved less often, so there was no run.
+    assert not list(whole.folder.glob(f"{PROTECTED}*"))
+    without = {name: one for name, one in data["stages"].items() if name != PROTECTED}
+    other = data["stages"][REGRESSION]["suites"][0]["tasks"][1]
+    limits = data["stages"][REGRESSION]["limits"][0]
+    more = {**again, "limits": [limits], "suites": [{**again["suites"][0], "tasks": [other]}]}
+    for stages in (without, {**without, PROTECTED: more}, {**without, PROTECTED: {}}):
+        with pytest.raises(GateError, match="ERR_TRIAL"):
+            parse_trial(
+                json.dumps(
+                    data | {"stages": stages},
+                    ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                )
+            )  # fmt: skip
 
 
 def test_an_old_version_that_hides_its_tokens_cannot_be_compared(tmp_path: Path) -> None:

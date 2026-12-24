@@ -24,17 +24,19 @@ from harness_eval.arena.record import arena_runs
 from harness_eval.gate.errors import GateError
 from harness_eval.gate.policy import Policy
 from harness_eval.gate.policy import load as load_policy
-from harness_eval.gate.run import TOO_DEAR, Ground, Subject, declare, run_stage
+from harness_eval.gate.run import TOO_DEAR, Ground, Subject, declare, run_stage, to_do
 from harness_eval.gate.size import Size, attempts_of, size_for
 from harness_eval.gate.trial import (
     BASELINE,
     CANDIDATE,
     FIX,
     PRIVATE,
+    PROTECTED,
     REGRESSION,
     REPAIR,
     SEALED,
     Trial,
+    arms_of,
     folder_of,
     read,
 )
@@ -69,7 +71,7 @@ from harness_evolve.prove.arm import FILE as ARMS_FILE
 from harness_evolve.prove.arm import PLACES, Places, Tried
 from harness_evolve.prove.critic import Critic
 from harness_evolve.prove.tasks import Tasks
-from harness_evolve.suites import tasks_in
+from harness_evolve.suites import protected_in, tasks_in
 from harness_evolve.switches import PROPOSE, is_on
 
 LOOK_OF: Final = {PRIVATE: "private_validation", SEALED: "sealed_confirmation"}
@@ -93,6 +95,8 @@ REGISTERED: Final = "registered.json"
 NO_CRITIC: Final = "DEFER_CRITIC_MISSING"
 OWNER_REVIEW: Final = "DEFER_OWNER_REVIEW"
 NOT_NOW: Final = "DEFER_NOT_READABLE_NOW"
+# A protected task was solved less often. Both versions do it once more, and never a third time.
+SECOND_LOOK: Final = "DEFER_PROTECTED_AGAIN"
 UNSEEN: Final = frozenset({"DEFER_PRIVATE_MISSING", "DEFER_SEALED_MISSING"})
 # What is open as long as the critic and the unseen tasks have not had their turn.
 WAIT_FOR_LATER: Final = UNSEEN | {NO_CRITIC, OWNER_REVIEW}
@@ -304,8 +308,9 @@ class Prover:
     def _size(self, candidate_id: str, benefit: str, works: Json) -> Size:
         """The trial that the rules ask for. No attempt gets more than its part of the money, so all
         of them together cannot use more than was set aside."""
-        open_tasks = tasks_in(self._tasks.open_suites)
-        attempts = attempts_of(self._policy, benefit, open_tasks)
+        suites = self._tasks.open_suites
+        open_tasks = tasks_in(suites)
+        attempts = attempts_of(self._policy, benefit, open_tasks, protected_in(suites))
         each = works["contract"]["caps"]["max_tokens"] // attempts
         if each < 1:
             text = f"{attempts} attempts are needed, and there is not one token for each of them"
@@ -332,8 +337,8 @@ class Prover:
         kept = folder / REGISTERED
         name = trial.experiment_id
         attempts = sum(
-            sum(len(suite.tasks) for suite in stage.suites) * stage.repetitions * len(trial.arms)
-            for stage in trial.stages.values()
+            len(one.tasks) * one.repetitions * len(arms_of(stage))
+            for stage, one in trial.stages.items()
         )
         if not kept.is_file():
             wish = {
@@ -366,6 +371,10 @@ class Prover:
                 self._run(work, stage)
                 if (said := self._ask_gate(work))["decision"]["decision"] == "reject":
                     return
+        if wants_second_look(said):
+            self._run(work, PROTECTED)
+            if (said := self._ask_gate(work))["decision"]["decision"] == "reject":
+                return
         said = self._ask_critic(work, said)
         for stage in (PRIVATE, SEALED):
             if said["decision"]["decision"] == "reject" or not self._may_look(work, stage):
@@ -420,7 +429,7 @@ class Prover:
     def _run(self, work: _Work, stage: str) -> None:
         run_stage(work.ground, work.trial, work.arms, stage, began=self._began)
         work.places.check(work.old, work.new)
-        for index, suite in enumerate(work.trial.stages[stage].suites):
+        for index, suite in enumerate(to_do(work.ground.folder, work.trial, stage).suites):
             out = work.ground.folder / folder_of(stage, index)
             self._ended(out, [task.task for task in suite.tasks])
 
@@ -453,6 +462,12 @@ class Prover:
 def _open_in(said: Json) -> dict[str, str]:
     checks = said["decision"]["checks"]
     return {one["check"]: one["code"] for one in checks if one["state"] == "open"}
+
+
+def wants_second_look(said: Json) -> bool:
+    """A protected task was solved less often, and nothing else is open that a second look at it
+    would not close. So nobody pays for one when the trial cannot be accepted anyway."""
+    return set(_open_in(said).values()) - WAIT_FOR_LATER == {SECOND_LOOK}
 
 
 def waits_for_somebody(said: Json) -> bool:

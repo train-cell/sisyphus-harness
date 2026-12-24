@@ -19,9 +19,22 @@ from harness_eval.arena.guard import code_digest
 from harness_eval.arena.limits import with_limits
 from harness_eval.arena.record import Attempt
 from harness_eval.arena.task import load_suite
+from harness_eval.gate.again import second_look
 from harness_eval.gate.facts import Facts
 from harness_eval.gate.tasks import OPEN_SUITES, places_of
-from harness_eval.gate.trial import BASELINE, FILE, PRIVATE, SEALED, Trial, folder_of, read
+from harness_eval.gate.trial import (
+    BASELINE,
+    FILE,
+    PRIVATE,
+    PROTECTED,
+    REGRESSION,
+    SEALED,
+    Stage,
+    Trial,
+    arms_of,
+    folder_of,
+    read,
+)
 from harness_eval.stats import AttemptRow, Suite, from_suites
 
 # A run is not at its end yet. That speaks neither for the candidate nor against it.
@@ -74,8 +87,19 @@ def gather(facts: Facts, folder: Path, open_suites: tuple[Path, ...] = OPEN_SUIT
     for name, places in places_of(folder, trial, open_suites).items():
         if name in trial.stages:
             reader.compare_with_tasks(name, places)
-    usual = {name: tuple(reader.stage(name, usual=True)) for name in sorted(trial.usual)}
-    rows = {name: tuple(reader.stage(name, usual=False)) for name in sorted(trial.stages)}
+    usual = {
+        name: tuple(reader.stage(name, trial.stages[name], usual=True))
+        for name in sorted(trial.usual)
+    }
+    rows = {
+        name: tuple(reader.stage(name, stage, usual=False))
+        for name, stage in sorted(trial.stages.items())
+        if name != PROTECTED
+    }
+    # Which tasks have a second look is known when the first one is whole.
+    if PROTECTED in trial.stages and not any(one.stage == REGRESSION for one in reader.faults):
+        again = second_look(trial, rows[REGRESSION])
+        rows[PROTECTED] = tuple(reader.stage(PROTECTED, again, usual=False))
     reader.compare_with_register()
     return Evidence(facts, trial, rows, usual, tuple(reader.faults), tuple(reader.journals))
 
@@ -107,8 +131,8 @@ class _Reader:
             code, why = NOT_NOW if _is_for_now(error) else NOT_DECLARED, _named(error)
         self.faults.append(Fault(name, code, f"the tasks of the stage {name}: {why}"))
 
-    def stage(self, name: str, *, usual: bool) -> Iterator[AttemptRow]:
-        for index, suite in enumerate(self.trial.stages[name].suites):
+    def stage(self, name: str, stage: Stage, *, usual: bool) -> Iterator[AttemptRow]:
+        for index, suite in enumerate(stage.suites):
             place = folder_of(name, index, usual=usual)
             try:
                 run = read_finished(self.folder / place, [task.task for task in suite.tasks])
@@ -116,14 +140,15 @@ class _Reader:
                 self.faults.append(_unread(name, place, error))
                 continue
             self.journals.append(run.journal_sha256)
-            self._check(place, name, index, run, usual=usual)
+            self._check(place, name, stage, index, run, usual=usual)
             yield from rows_of(run, suite)
 
-    def _check(self, place: str, name: str, index: int, run: Finished, *, usual: bool) -> None:
-        trial, stage = self.trial, self.trial.stages[name]
-        same = run.same
+    def _check(
+        self, place: str, name: str, stage: Stage, index: int, run: Finished, *, usual: bool
+    ) -> None:
+        trial, same = self.trial, run.same
         settings, labels = same["settings"], same["labels"]
-        arms = {BASELINE: trial.arms[BASELINE]} if usual else trial.arms
+        arms = {arm: trial.arms[arm] for arm in ((BASELINE,) if usual else arms_of(name))}
         wanted: list[tuple[str, object, object]] = [
             ("the tasks", same["suite_sha256"], stage.suites[index].sha256),
             ("the judge", same["judge_sha256"], trial.judge_sha256),

@@ -11,7 +11,16 @@ import pytest
 from harness_eval.gate.decide import decide
 from harness_eval.gate.evidence import NOT_DECLARED, NOT_NOW, WAITS, Evidence, Fault
 from harness_eval.gate.facts import Author, Look
-from harness_eval.gate.trial import AGAIN, BASELINE, CANDIDATE, PRIVATE, REGRESSION, REPAIR, SEALED
+from harness_eval.gate.trial import (
+    AGAIN,
+    BASELINE,
+    CANDIDATE,
+    PRIVATE,
+    PROTECTED,
+    REGRESSION,
+    REPAIR,
+    SEALED,
+)
 from harness_eval.stats import AttemptRow
 from tests.harness_eval.gate.gate_kit import (
     AFTER,
@@ -25,6 +34,7 @@ from tests.harness_eval.gate.gate_kit import (
     receipt,
     repair_trial,
     saving_trial,
+    tried_again,
     with_facts,
     with_rows,
     with_stage,
@@ -51,6 +61,28 @@ def of_candidate(*tasks: str, solved: bool | None = None) -> Callable[[AttemptRo
 
 def fault(stage: str, code: str) -> Change:
     return lambda found: replace(found, faults=(Fault(stage, code, "something"),))
+
+
+def once_less(change: Change, **outcome: Any) -> Change:
+    """A protected task that is solved one time less in the first look, and what comes then. The old
+    version fails once on another task, because 30 families that lose one attempt on the whole do
+    not exclude a loss of ten points."""
+    first = with_rows(
+        REGRESSION,
+        lambda row: of_candidate("regression-0-0")(row) and row.repetition == 0,
+        **(outcome or {"outcome": "failed"}),
+    )
+    elsewhere = with_rows(
+        REGRESSION,
+        lambda row: row.arm == BASELINE and (row.task, row.repetition) == ("regression-5-0", 0),
+        outcome="failed",
+    )
+    return both(first, elsewhere, change)
+
+
+def second(old: int, new: int, *, incidents: int = 0) -> Change:
+    rows = tried_again("regression-0-0", old, new, incidents=incidents)
+    return lambda found: replace(found, rows={**found.rows, PROTECTED: rows})
 
 
 def without_example(name: str) -> Change:
@@ -114,12 +146,21 @@ REJECTED: dict[str, tuple[Change, str]] = {
         ),
         "REJECT_RUN_KEPT_BACK",
     ),
-    "one protected task solved once less": (
+    "a protected task is never solved": (
+        with_rows(REGRESSION, of_candidate("regression-0-0"), outcome="failed"),
+        "REJECT_PROTECTED_CASE",
+    ),
+    "a protected task is solved once and before always": (
         with_rows(
             REGRESSION,
-            lambda row: of_candidate("regression-0-0")(row) and row.repetition == 0,
+            lambda row: of_candidate("regression-0-0")(row) and row.repetition > 0,
             outcome="failed",
         ),
+        "REJECT_PROTECTED_CASE",
+    ),
+    "a protected task is lost a second time": (once_less(second(9, 7)), "REJECT_PROTECTED_CASE"),
+    "a protected task that fails now and then is lost a second time": (
+        once_less(second(7, 5)),
         "REJECT_PROTECTED_CASE",
     ),
     "a third of the tasks is lost": (
@@ -235,26 +276,33 @@ DEFERRED: dict[str, tuple[Change, str]] = {
         with_rows(REGRESSION, of_candidate("regression-3-0"), tokens=10**7),
         "DEFER_GAIN_NOT_PROVEN",
     ),
-    "an incident of ours on a protected task": (
-        with_rows(
-            REGRESSION,
-            lambda row: of_candidate("regression-0-0")(row) and row.repetition == 0,
-            outcome="crashed",
-            incident=True,
-        ),
+    "a protected task solved once less that nobody has tried again": (
+        once_less(fault(PROTECTED, WAITS)),
+        "DEFER_PROTECTED_AGAIN",
+    ),
+    "a second look that was too short": (
+        once_less(both(with_stage(PROTECTED, repetitions=8), second(9, 9))),
+        "DEFER_PROTECTED_AGAIN",
+    ),
+    "a second look that cannot be read now": (once_less(fault(PROTECTED, NOT_NOW)), NOT_NOW),
+    "an incident of ours on a protected task that nobody has tried again": (
+        once_less(fault(PROTECTED, WAITS), outcome="crashed", incident=True),
+        "DEFER_PROTECTED_AGAIN",
+    ),
+    "incidents of ours in the second look": (
+        once_less(second(9, 9, incidents=2)),
         "DEFER_INCIDENTS",
     ),
     "no batch of unseen tasks": (without_stage(PRIVATE), "DEFER_PRIVATE_MISSING"),
     "unseen tasks were not tried yet": (fault(PRIVATE, WAITS), "DEFER_PRIVATE_MISSING"),
     "no sealed batch": (without_stage(SEALED), "DEFER_SEALED_MISSING"),
     "the sealed batch was not tried yet": (fault(SEALED, WAITS), "DEFER_SEALED_MISSING"),
-    "an incident of ours on a protected sealed task": (
-        with_rows(
-            SEALED,
-            lambda row: of_candidate("sealed-0-0")(row) and row.repetition == 0,
-            outcome="crashed",
-            incident=True,
-        ),
+    "incidents of ours on a protected sealed task": (
+        with_rows(SEALED, of_candidate("sealed-0-0"), outcome="crashed", incident=True),
+        "DEFER_INCIDENTS",
+    ),
+    "incidents of ours on a protected unseen task": (
+        with_rows(PRIVATE, of_candidate("private-1-0"), outcome="crashed", incident=True),
         "DEFER_INCIDENTS",
     ),
     "a run is in work": (fault(REGRESSION, NOT_NOW), NOT_NOW),
@@ -439,6 +487,33 @@ def test_what_passes_everywhere_is_accepted(make: Callable[[], Evidence]) -> Non
     found = decide(make(), POLICY)
     assert (found.decision, found.codes) == ("accept", ())
     assert {check.state for check in found.checks} <= {"passed", "not_needed"}
+
+
+NO_LOSS: dict[str, Change] = {
+    "the second look shows no difference": once_less(second(9, 9)),
+    "one attempt less in the second look is chance": once_less(second(9, 8)),
+    "both versions fail now and then": once_less(second(6, 5)),
+    "an incident of ours that the second look clears up": once_less(
+        second(9, 9), outcome="crashed", incident=True
+    ),
+    "an unseen protected task solved once less": with_rows(
+        SEALED,
+        lambda row: of_candidate("sealed-0-0")(row) and row.repetition == 0,
+        outcome="failed",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", NO_LOSS)
+def test_what_is_only_chance_is_no_loss(name: str) -> None:
+    found = decide(NO_LOSS[name](saving_trial()), POLICY)
+    assert (found.decision, found.codes) == ("accept", ())
+
+
+def test_a_second_look_is_named_for_the_person_who_decides() -> None:
+    found = decide(once_less(second(9, 9))(saving_trial()), POLICY)
+    [check] = [one for one in found.checks if one.check == "regression"]
+    assert "solved less often once and not again: regression-0-0" in check.text
 
 
 def test_there_are_at_least_forty_cases() -> None:

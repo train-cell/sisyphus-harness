@@ -40,7 +40,7 @@ class RingRules:
 
 @dataclass(frozen=True, slots=True)
 class Regression:
-    """The open suites: not worse, and no protected task lost."""
+    """The open suites: not worse than before."""
 
     margin: float
     pairs: int
@@ -50,6 +50,18 @@ class Regression:
     limit_factor: float
     # So much more may a solved task cost after a change that is no saving.
     most_growth: float
+
+
+@dataclass(frozen=True, slots=True)
+class Protected:
+    """No protected task lost (D45). One attempt more or less is chance, so a task that is solved
+    less often is tried once more with both versions."""
+
+    # So often each version does such a task again, and with so many solved ones fewer it is lost.
+    repetitions: int
+    fewer: int
+    # What the first look alone has to show before a second one is not needed.
+    level: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +123,7 @@ class Drift:
 class Policy:
     rings: Mapping[str, RingRules]
     regression: Regression
+    protected: Protected
     benefit: Benefit
     private: Private
     sealed: Sealed
@@ -233,6 +246,11 @@ def _samples(policy: Policy) -> _Demands:
             f"fewer than {least} families exclude no loss of this margin",
         ),
         (min(repeated) >= 3, "a task is done at least three times"),
+        (
+            policy.protected.repetitions >= policy.regression.repetitions
+            and 1 <= policy.protected.fewer <= policy.protected.repetitions / 4,
+            "a protected task is lost when a quarter of its second look is lost",
+        ),
         (looks == {1}, "a candidate has one look at unseen tasks, and a sealed batch is used once"),
     )
 
@@ -242,7 +260,10 @@ def _numbers(policy: Policy) -> _Demands:
         *(policy.benefit, policy.canary),
         *(policy.rollback, policy.drift),
     )
-    shares = (canary.share, rollback.margin, rollback.level, benefit.level)
+    shares = (
+        *(canary.share, rollback.margin, rollback.level),
+        *(benefit.level, policy.protected.level),
+    )
     counts = (
         *(benefit.examples, benefit.repetitions, policy.private.looks_per_batch),
         *(policy.sealed.families, canary.sessions, drift.promotions, drift.days),

@@ -13,6 +13,7 @@ from functools import lru_cache
 from typing import Any
 
 from harness_eval.arena.limits import Limits
+from harness_eval.gate.again import second_look
 from harness_eval.gate.evidence import Evidence
 from harness_eval.gate.facts import (
     PRIVATE_LOOK,
@@ -31,6 +32,7 @@ from harness_eval.gate.trial import (
     CANDIDATE,
     FIX,
     PRIVATE,
+    PROTECTED,
     REGRESSION,
     REPAIR,
     SEALED,
@@ -153,6 +155,8 @@ def repair_trial(what: World3 = World3(seen=SAME)) -> Evidence:
 
 def _trial(benefit: str, what: World3, names: Sequence[str]) -> Evidence:
     stages = {name: stage_of(name, protected=(0, 1)) for name in names}
+    protected = stages[REGRESSION].only(lambda task: task.protected)
+    stages[PROTECTED] = replace(protected, repetitions=POLICY.protected.repetitions)
     measured = [name for name in names if name in (REGRESSION, PRIVATE)]
     trial = Trial(
         candidate_id=CANDIDATE_ID,
@@ -169,14 +173,57 @@ def _trial(benefit: str, what: World3, names: Sequence[str]) -> Evidence:
         stages=stages,
     )
     rows, usual = {}, {}
-    for name, stage in stages.items():
+    for name in names:
+        stage = stages[name]
         arms = {BASELINE: SAME, AGAIN: SAME, CANDIDATE: what.of(name)}
         seed = f"{what.seed}:{name}"
         rows[name] = attempts(name, stage, arms, what.world, seed, seed)
         if name in measured:
             seed = f"{what.seed} usual {name}"
             usual[name] = attempts(name, stage, {BASELINE: SAME}, what.world, seed, seed)
+    rows[PROTECTED] = _tried_again(trial, rows[REGRESSION], what)
     return Evidence(facts_for(trial), trial, rows, usual, (), ("e" * 64,))
+
+
+def _tried_again(trial: Trial, first: Sequence[AttemptRow], what: World3) -> tuple[AttemptRow, ...]:
+    """The second look at the protected tasks that the first one has made suspects. How often a
+    family is solved is drawn anew, because the worlds do not say what they have drawn."""
+    found: list[AttemptRow] = []
+    for task in second_look(trial, first).tasks:
+        rng = random.Random(f"{what.seed}:{PROTECTED}:{task.task}")
+        arms = {BASELINE: SAME, CANDIDATE: what.seen}
+        made = rows_of(rng, (1,), arms, what.world, POLICY.protected.repetitions)
+        solved = {arm: sum(row.solved for row in made if row.arm == arm) for arm in arms}
+        found += tried_again(task.task, solved[BASELINE], solved[CANDIDATE])
+    return tuple(found)
+
+
+def tried_again(task: str, old: int, new: int, *, incidents: int = 0) -> tuple[AttemptRow, ...]:
+    """The second look at one protected open task, with so many attempts of each version solved.
+    The last ones of the new version are incidents of ours."""
+    often = POLICY.protected.repetitions
+    found: list[AttemptRow] = []
+    for number in range(often):
+        for arm, solved in ((BASELINE, old), (CANDIDATE, new)):
+            incident = arm == CANDIDATE and number >= often - incidents
+            row = AttemptRow(
+                task=task,
+                family=f"{REGRESSION}-family-{task.split('-')[1]}",
+                protected=True,
+                repetition=number,
+                run=run_named(PROTECTED),
+                attempt=len(found) + 1,
+                arm=arm,
+                outcome="crashed" if incident else "solved" if number < solved else "failed",
+                incident=incident,
+                cost_usd=0.01,
+                tokens=1000,
+                time_ms=1000,
+                suite_sha256=run_named(f"suite {REGRESSION}"),
+                isolation=None,
+            )
+            found.append(row)
+    return tuple(found)
 
 
 def facts_for(trial: Trial, **changes: Any) -> Facts:
