@@ -89,12 +89,22 @@ export interface ReviewNote {
 
 const reviewNote = object<ReviewNote>({ model: str, reason: str });
 
+/** A file that a command names, as an approval binds it: the SHA-256 of its content, or why there is none. */
+export interface NamedFile {
+  readonly name: string;
+  readonly content: string;
+}
+
+const namedFile = object<NamedFile>({ name: str, content: str });
+
 /** A yes of the automatic review to one command. The kernel judges the action again and refuses what only a person may answer. */
 export interface ReviewYes {
   readonly run_id: string;
   readonly lease_epoch: number;
   readonly request: ActionRequest;
   readonly wall_ms?: number;
+  /** The files of the command as the review has read them. */
+  readonly files: NamedFile[];
   readonly model: string;
   readonly reason: string;
 }
@@ -104,6 +114,7 @@ const reviewYes = object<ReviewYes>({
   lease_epoch: int,
   request: actionRequest,
   wall_ms: optional(int),
+  files: list(namedFile),
   model: contract("ModelId"),
   reason: str,
 });
@@ -180,11 +191,14 @@ const approvalAnswer = object<ApprovalAnswer>({
 export interface PermissionAsk {
   readonly run_id: string;
   readonly request: ActionRequest;
+  /** The answer has the files of the command too. */
+  readonly files?: boolean;
 }
 
 const permissionAsk = object<PermissionAsk>({
   run_id: contract("Id"),
   request: actionRequest,
+  files: optional(bool),
 });
 
 export interface PermissionAnswer {
@@ -194,6 +208,8 @@ export interface PermissionAnswer {
   readonly ring: "ring_2b" | "ring_3" | "ring_0" | null;
   readonly answered_by: "review" | "person" | null;
   readonly policy_version: string;
+  /** Only when somebody has asked for them, and never about what is refused. */
+  readonly files?: NamedFile[];
 }
 
 const permissionAnswer = object<PermissionAnswer>({
@@ -203,6 +219,7 @@ const permissionAnswer = object<PermissionAnswer>({
   ring: nullable(oneOf("ring_2b", "ring_3", "ring_0")),
   answered_by: nullable(oneOf("review", "person")),
   policy_version: str,
+  files: optional(list(namedFile)),
 });
 
 export interface PathRef {

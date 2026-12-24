@@ -559,6 +559,9 @@ ordinary work of the run can come of it:
 - The run is open, the caller holds its lease, and its mode is `worktree` or `accept_edits`. In `ask`, `plan` and `sandbox_eval` a review has no word.
 - The switch `trust.auto_review` is on. It is off by default. Flags whose names begin with `trust.` or `record.` are set only over a connection of
   the owner, and for every model (`*`): the harness cannot turn them on by itself.
+- The review has read what will run. `trust.check_permission` with `files` names the files of a command with the SHA-256 of their content, the review
+  gives the same list back, and `ERR_APPROVAL_DRIFT` says that one of them is another one by now. When the kernel cannot read one of them, or
+  only the shell knows its name, a person is asked.
 - When the command starts, all of it is asked again: the rules, the switch, the seal, the base, the exact action. The yes of a review never counts
   for the yes of a person, also when the rules became stricter in between.
 

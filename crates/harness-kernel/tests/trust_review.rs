@@ -19,8 +19,14 @@ fn switch(on: bool) -> Value {
 }
 
 fn yes(id: &str, lease: i64, request: &Value) -> Value {
-    json!({"command_id": id, "run_id": RUN, "lease_epoch": lease, "request": request, "model": "reviewer-1",
+    json!({"command_id": id, "run_id": RUN, "lease_epoch": lease, "request": request, "files": [], "model": "reviewer-1",
            "reason": "Φτιάχνει έναν φάκελο μέσα στο έργο"})
+}
+
+/// The files of a command, as the kernel names them for whoever reads the action.
+fn files(client: &mut Client, request: &Value) -> Value {
+    let ask = json!({"run_id": RUN, "request": request, "files": true});
+    ok(client, "trust.check_permission", ask)["files"].clone()
 }
 
 fn start(id: &str, lease: i64, request: &Value, approval_id: &Value) -> Value {
@@ -46,11 +52,10 @@ fn a_command_runs_once_with_the_yes_of_a_review_and_the_record_says_that_it_was_
     let root = project(&home);
     let (mut system, lease) = begun(&home, &root, "accept_edits");
     let make = shell("mkdir καλάθι && cp notes.md καλάθι/b.md");
-    let given = ok(
-        &mut system,
-        "trust.review_allow",
-        yes("yes-1", lease, &make),
-    );
+    let mut wish = yes("yes-1", lease, &make);
+    wish["files"] = files(&mut system, &make);
+    assert_eq!(wish["files"][0]["name"], "notes.md");
+    let given = ok(&mut system, "trust.review_allow", wish.clone());
     assert_eq!(given["status"], "approved");
     assert_eq!(
         given["answered_by"],
@@ -58,11 +63,7 @@ fn a_command_runs_once_with_the_yes_of_a_review_and_the_record_says_that_it_was_
     );
     assert_eq!(given["review"]["model"], "reviewer-1");
     // A repeat of the same call is the same yes.
-    let again = ok(
-        &mut system,
-        "trust.review_allow",
-        yes("yes-1", lease, &make),
-    );
+    let again = ok(&mut system, "trust.review_allow", wish);
     assert_eq!(again, given);
     let id = &given["approval_id"];
     // It is for this command and for no other one.
@@ -288,4 +289,62 @@ fn rules_that_became_stricter_take_the_yes_of_a_review_back() {
         "ERR_DENIED"
     );
     assert!(!root.join("a").exists());
+}
+
+#[test]
+fn the_yes_is_about_the_files_that_the_review_has_read() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    std::fs::write(root.join("φτιάξε.sh"), "mkdir a\n").unwrap();
+    let (mut system, lease) = begun(&home, &root, "accept_edits");
+    let make = shell("sh φτιάξε.sh");
+    let mut wish = yes("yes-1", lease, &make);
+    // Whoever names no file has read none.
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", wish.clone()),
+        "ERR_APPROVAL_DRIFT"
+    );
+    wish["files"] = files(&mut system, &make);
+    std::fs::write(root.join("φτιάξε.sh"), "mkdir b\n").unwrap();
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", wish.clone()),
+        "ERR_APPROVAL_DRIFT"
+    );
+    wish["files"] = files(&mut system, &make);
+    let given = ok(&mut system, "trust.review_allow", wish);
+    // It changes once more after the yes.
+    std::fs::write(root.join("φτιάξε.sh"), "mkdir c\n").unwrap();
+    let late = start("run-1", lease, &make, &given["approval_id"]);
+    assert_eq!(
+        refused(&mut system, "trust.run_sandboxed", late),
+        "ERR_APPROVAL_DRIFT"
+    );
+    // A file that is too large to be read whole is one that nobody has read.
+    let large = std::fs::File::create(root.join("large.sh")).unwrap();
+    large.set_len((64 << 20) + 1).unwrap();
+    let run = shell("sh large.sh");
+    let mut wish = yes("yes-2", lease, &run);
+    wish["files"] = files(&mut system, &run);
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", wish),
+        "ERR_APPROVAL_REQUIRED"
+    );
+    // About what is refused nothing is told. A question about anything but a command has no files.
+    std::fs::write(root.join(".env"), "x\n").unwrap();
+    let ask = |request: Value| json!({"run_id": RUN, "request": request, "files": true});
+    let closed = ok(
+        &mut system,
+        "trust.check_permission",
+        ask(shell("cat .env")),
+    );
+    assert_eq!(
+        (&closed["verdict"], closed.get("files")),
+        (&json!("deny"), None)
+    );
+    let read = json!({"permission": "fs_read", "tool_class": "read", "paths": ["notes.md"]});
+    assert_eq!(
+        ok(&mut system, "trust.check_permission", ask(read))["files"],
+        json!([])
+    );
 }

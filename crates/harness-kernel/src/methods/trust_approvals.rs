@@ -142,8 +142,46 @@ const LONGEST_REASON: usize = 600;
 struct ReviewAsk {
     #[serde(flatten)]
     command: Command,
+    /// The files of the command as the review has read them (`trust.check_permission` with `files`).
+    files: Vec<ReadFile>,
     model: String,
     reason: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadFile {
+    name: String,
+    content: String,
+}
+
+/// The files of the command are the ones that the review has read, and each of them is bound by its content. What the kernel itself could not
+/// read, the review has not read either.
+fn check_files(read: &[ReadFile], bound: Option<&Value>) -> Result<(), KernelError> {
+    let bound = bound.and_then(Value::as_object);
+    let is_whole = |content: &Value| {
+        content
+            .as_str()
+            .is_some_and(|text| text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    if !bound.is_some_and(|files| files.values().all(is_whole)) {
+        return Err(only_a_person(
+            "not every file that this command names can be read",
+        ));
+    }
+    let read: serde_json::Map<String, Value> = read
+        .iter()
+        .map(|file| (file.name.clone(), json!(file.content)))
+        .collect();
+    if bound == Some(&read) {
+        Ok(())
+    } else {
+        Err(TrustError::new(
+            harness_trust::Code::ApprovalDrift,
+            "the files of this command are not the ones that the review has read",
+        )
+        .into())
+    }
 }
 
 /// `trust.review_allow`: the yes of the automatic review to one command (plan §6.2). The kernel cannot know whether a model has really read
@@ -217,6 +255,7 @@ pub fn review_allow(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         || {
             let to = Addressee::owner();
             let action = judge.action(&ask.command, &to, decision.ring, opened.as_ref())?;
+            check_files(&ask.files, action.payload.get("files"))?;
             let approvals = app.trust.approvals()?;
             let now_ms = app.ledger.now_ms();
             let is_same = |record: &ApprovalRecord| {

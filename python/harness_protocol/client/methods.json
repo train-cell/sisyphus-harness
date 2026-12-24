@@ -8511,6 +8511,12 @@
                 }
               }
             }
+          },
+          "files": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       },
@@ -8554,6 +8560,23 @@
           },
           "policy_version": {
             "t": "str"
+          },
+          "files": {
+            "t": "optional",
+            "of": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "name": {
+                    "t": "str"
+                  },
+                  "content": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -8877,6 +8900,20 @@
               "t": "optional",
               "of": {
                 "t": "int"
+              }
+            },
+            "files": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "name": {
+                    "t": "str"
+                  },
+                  "content": {
+                    "t": "str"
+                  }
+                }
               }
             },
             "model": {

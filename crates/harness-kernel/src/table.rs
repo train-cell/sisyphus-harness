@@ -1827,6 +1827,10 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("path", "string"), ("fate", "string")],
     },
     Shape {
+        name: "NamedFile",
+        fields: &[("name", "string"), ("content", "string")],
+    },
+    Shape {
         name: "NewEntry",
         fields: &[
             ("entry_id", "?string|null"),
@@ -2152,11 +2156,16 @@ pub const SHAPES: &[Shape] = &[
             ("ring", "string|null"),
             ("answered_by", "string|null"),
             ("policy_version", "string"),
+            ("files", "?[NamedFile]"),
         ],
     },
     Shape {
         name: "PermissionAsk",
-        fields: &[("run_id", "string"), ("request", "ActionRequest")],
+        fields: &[
+            ("run_id", "string"),
+            ("request", "ActionRequest"),
+            ("files", "?boolean"),
+        ],
     },
     Shape {
         name: "Pong",
@@ -2311,6 +2320,7 @@ pub const SHAPES: &[Shape] = &[
             ("lease_epoch", "integer"),
             ("request", "ActionRequest"),
             ("wall_ms", "?integer"),
+            ("files", "[NamedFile]"),
             ("model", "string"),
             ("reason", "string"),
         ],

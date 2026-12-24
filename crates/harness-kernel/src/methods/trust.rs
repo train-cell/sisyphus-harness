@@ -19,6 +19,7 @@ use harness_trust::TrustError;
 use harness_trust::approvals::Action;
 use harness_trust::paths::{PathGuard, check_ring0_path as judge_path};
 use harness_trust::permission::{Engine, Request, Ring, RunRights};
+use harness_trust::rules::Verdict;
 use harness_trust::secrets::{Secret, SecretName, SecretStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -55,6 +56,12 @@ impl Judge {
         })
     }
 
+    /// The files that a command names, by their content (`crate::named_files`).
+    fn files(&self, request: &Request, opened: Option<&SandboxSettings>) -> Map<String, Value> {
+        let results = opened.and_then(|opened| opened.results_of(&self.run));
+        crate::named_files::of(self.engine.guard(), results.as_ref(), request)
+    }
+
     pub fn project(&self) -> &str {
         self.run.project_id.as_deref().unwrap_or(HOME_PROJECT)
     }
@@ -70,8 +77,7 @@ impl Judge {
     ) -> Result<Action, KernelError> {
         let contract = &self.run.contract;
         let request = Request::parse(&command.request)?;
-        let results = opened.and_then(|opened| opened.results_of(&self.run));
-        let files = crate::named_files::of(self.engine.guard(), results.as_ref(), &request);
+        let files = self.files(&request, opened);
         let mut payload = Map::new();
         payload.insert("request".into(), command.request.clone());
         payload.insert("files".into(), Value::Object(files));
@@ -237,16 +243,34 @@ fn summary(project: &str, request: &Value) -> String {
     format!("Run in {project}: {shown}{rest}")
 }
 
-/// `trust.check_permission`: what the rules of now say about an action of a run. Nothing is written down.
+/// `trust.check_permission`: what the rules of now say about an action of a run. Nothing is written down. With `files` the answer also has the
+/// files that a command names, with their content as an approval would bind it, so that a review reads the same ones.
 pub fn check_permission(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    only_keys(params, &["run_id", "request"])?;
+    only_keys(params, &["run_id", "request", "files"])?;
     let judge = Judge::of(context, id_param(params, "run_id")?)?;
     let request = params
         .get("request")
         .ok_or_else(|| wrong(Code::SchemaRequired, "/request", "request is missing"))?;
-    let mut answer = value_of(&judge.engine.check_value(request))?;
+    let decision = judge.engine.check_value(request);
+    let mut answer = value_of(&decision)?;
     answer["policy_version"] = json!(judge.engine.policy_version());
+    let wants_files = match params.get("files") {
+        None => false,
+        Some(Value::Bool(wanted)) => *wanted,
+        Some(_) => return Err(wrong(Code::SchemaType, "/files", "files is true or false")),
+    };
+    // About what is refused nothing is told, also not which of its files are there.
+    if wants_files && decision.verdict != Verdict::Deny {
+        let opened = SandboxSettings::of(context, &judge.run)?;
+        let files = judge.files(&Request::parse(request)?, opened.as_ref());
+        answer["files"] = files.iter().map(named_file).collect();
+    }
     Ok(answer)
+}
+
+/// A file as an approval binds it: its name, and the SHA-256 of its content or why there is none.
+fn named_file((name, content): (&String, &Value)) -> Value {
+    json!({"name": name, "content": content})
 }
 
 /// `trust.check_ring0_path`: does only a person change this path? A path that cannot be judged counts as one.
