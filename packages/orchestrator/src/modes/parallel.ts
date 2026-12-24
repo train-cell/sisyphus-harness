@@ -10,6 +10,7 @@ import { Crew } from "../crew/crew.ts";
 import type { Hands } from "../crew/hands.ts";
 import { summaryText } from "../crew/words.ts";
 import { OrchestratorError } from "../errors.ts";
+import { lookWith } from "../external/look.ts";
 import { commandsOf, type RunCommand, stageJudge } from "../lead/judge.ts";
 import { Steps } from "../lead/steps.ts";
 import type { Stage } from "../stage/stage.ts";
@@ -81,7 +82,8 @@ export function crewFor(
 ): Crew {
   const judge = stageJudge(stage, commandsOf(contract.acceptance_checks), command);
   const { signal } = at;
-  return new Crew({ goal: contract.goal, board, stage, hands, judge, width, note, signal });
+  const look = lookWith(new Steps({ board, hands, signal }), stage, contract);
+  return new Crew({ goal: contract.goal, board, stage, hands, judge, look, width, note, signal });
 }
 
 /** Puts parts on the board that are not there yet. */
