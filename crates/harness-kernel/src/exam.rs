@@ -213,7 +213,8 @@ impl Exams {
             Err(Stopped::Refused(error)) => Err(error),
             Err(Stopped::BrokenOff(why)) => {
                 self.remove(exam_id);
-                Err(unmeasured(&why))
+                let text = format!("{why}, so this measurement has no result");
+                Err(unmeasured(&text))
             }
         }
     }
@@ -237,7 +238,7 @@ impl Exams {
 enum Stopped {
     /// This run does not count, or nobody could judge it now. The exercise stays open.
     Refused(KernelError),
-    /// Nothing that comes after this could be a fair result.
+    /// This exercise cannot have a fair verdict any more, and a measurement without it could be no fair result.
     BrokenOff(String),
 }
 
@@ -325,11 +326,38 @@ impl Exam {
     }
 
     fn judge(&self, app: &App, run_id: &str) -> Result<Value, Stopped> {
-        let policy = rules()?;
         let mut state = locked(&self.state);
         let Some(given) = &state.given else {
             return Err(wrong("/exam_id", "no exercise is open").into());
         };
+        let why = match self.graded(app, given, run_id) {
+            Ok(why) => why,
+            // What counts nowhere does not take the verdicts with it that count.
+            Err(Stopped::BrokenOff(why)) if !given.counts => {
+                state.given = None;
+                let text = format!("{why}. This one does not count, and the measurement goes on");
+                return Err(unmeasured(&text).into());
+            }
+            Err(stopped) => return Err(stopped),
+        };
+        let verdict = json!({
+            "task_family": given.family, "exercise": given.number, "counts": given.counts,
+            "passed": why.is_none(), "why": why,
+        });
+        let attempt = given.counts.then(|| Attempt {
+            run_id: run_id.to_owned(),
+            family: given.family.clone(),
+            exercise: given.number,
+            why,
+        });
+        state.attempts.extend(attempt);
+        state.given = None;
+        Ok(verdict)
+    }
+
+    /// What was wrong with the work of a run, or `None` when it is right.
+    fn graded(&self, app: &App, given: &Given, run_id: &str) -> Result<Option<String>, Stopped> {
+        let policy = rules()?;
         let wanted = Wanted {
             provider_id: &self.model.provider_id,
             model_id: &self.model.model_id,
@@ -344,13 +372,11 @@ impl Exam {
         let ended = seen.ended.as_deref().unwrap_or("completed");
         if seen.ended.is_some() && !OWN_FAULTS.contains(&ended) {
             return Err(Stopped::BrokenOff(format!(
-                "a run ended with {ended}, and that was not the doing of the model, so this measurement has no result"
+                "a run ended with {ended}, and that was not the doing of the model"
             )));
         }
         if let Some(why) = seen.spoiled {
-            return Err(Stopped::BrokenOff(format!(
-                "{why}, so this measurement has no result"
-            )));
+            return Err(Stopped::BrokenOff(why.to_owned()));
         }
         let folder = Path::new(&seen.root)
             .canonicalize()
@@ -367,27 +393,15 @@ impl Exam {
         let Some(is_good) = said["passed"].as_bool() else {
             return Err(unmeasured("the examiner gave no verdict").into());
         };
-        let why = (!is_good).then(|| {
+        Ok((!is_good).then(|| {
             let why = said["why"].as_str().unwrap_or_default().trim();
             let why = if why.is_empty() {
                 "it was not right"
             } else {
                 why
             };
-            why.chars().take(MOST_WHY).collect::<String>()
-        });
-        let verdict = json!({
-            "task_family": given.family, "exercise": given.number, "counts": given.counts, "passed": is_good, "why": why,
-        });
-        let attempt = given.counts.then(|| Attempt {
-            run_id: run_id.to_owned(),
-            family: given.family.clone(),
-            exercise: given.number,
-            why,
-        });
-        state.attempts.extend(attempt);
-        state.given = None;
-        Ok(verdict)
+            why.chars().take(MOST_WHY).collect()
+        }))
     }
 
     fn end(&self, app: &App, speed: &Value) -> Result<Recorded, KernelError> {
@@ -398,7 +412,8 @@ impl Exam {
             .iter()
             .map(|one| (one.family.as_str(), one.why.is_none()))
             .collect();
-        if state.given.is_some() || order::next(&state.steps, policy, &seen).is_some() {
+        let is_open = state.given.as_ref().is_some_and(|given| given.counts);
+        if is_open || order::next(&state.steps, policy, &seen).is_some() {
             return Err(wrong("/exam_id", "there are exercises without a verdict"));
         }
         let outcome = Outcome {

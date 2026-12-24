@@ -21,6 +21,7 @@ from tests.harness_eval.ability.exam_support import (
     refused,
     right,
 )
+from tests.harness_evolve.observe.evolve_support import Task
 from tests.harness_evolve.propose.propose_support import measured_in
 
 __all__ = ["home", "line"]
@@ -124,3 +125,24 @@ def test_a_measurement_that_goes_badly_cannot_be_dropped(line: Line, home: Path)
         # The others of that provider are what they were.
         other = after.call("ability.level", Model("here", "tiny", "rev-2").named())
         assert other["reason"] == "another_version"
+
+
+def test_a_trial_that_counts_nowhere_takes_no_verdict_with_it(line: Line) -> None:
+    exam_id = line.begin()
+    counted = 0
+    while (given := line.next(exam_id)) is not None:
+        line.judge(exam_id, line.run(given, Try()))
+        counted += 1
+    edit: Json = {"task_family": "exact_edit", "exercise": 0}
+    trial = line.next(exam_id, again=edit)
+    assert trial["counts"] is False
+    # The server of the model breaks in it, as the runtime writes that down.
+    broken = line.run(trial, Try(end=Task(state="failed", reason="provider_unavailable")))
+    said = refused(lambda: line.judge(exam_id, broken), "ERR_ABILITY_UNMEASURED")
+    assert "not the doing of the model" in said
+    assert "goes on" in said
+    # Another one is given, and the command line has no money left for it.
+    assert line.next(exam_id, again=edit | {"exercise": 1})["exercise"] == 1
+    receipt = line.end(exam_id)["receipt"]
+    assert len(receipt["attempts"]) == counted
+    assert line.level() == (0, "measured")

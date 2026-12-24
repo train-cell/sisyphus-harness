@@ -193,6 +193,24 @@ describe("a measurement that breaks off has no result", () => {
   });
 });
 
+describe("a trial of another way to write an edit", () => {
+  it("counts nowhere, so its end takes nothing with it", { timeout: HANGS }, async () => {
+    const breaksInTrial: Kind = (task, turn, tools) => {
+      if (!tools.includes("old is exact text of the file")) return liar(task, turn, tools);
+      // From here on the server answers nothing.
+      model.breaksAt = 0;
+      return { calls: [{ name: "read", args: { path: "README.md" } }] };
+    };
+    await play(breaksInTrial, {}, "trial:1b");
+    const said = await bench([]);
+    expect(said.exit, said.err).toBe(0);
+    expect(said.err).toContain("exact edits with the format replace: not known");
+    expect(said.err).toContain("not the doing of the model");
+    expect(said.err).not.toContain("the format patch");
+    expect(await levelNow()).toMatchObject({ level: 0, reason: "measured" });
+  });
+});
+
 describe("what is known of a model afterwards", () => {
   it("stands in the list of models and in the doctor", { timeout: HANGS }, async () => {
     mkdirSync(temporary, { recursive: true });
