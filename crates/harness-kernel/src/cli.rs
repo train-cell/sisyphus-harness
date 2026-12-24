@@ -99,6 +99,9 @@ fn start(args: &Args) -> i32 {
     // Every file that this process makes is for its user only, also the ones that SQLite makes by itself. The files of an
     // artifact get their rights from its manifest.
     nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o077));
+    if let Err(error) = more_open_files() {
+        eprintln!("harness-kernel: it works with fewer open files: {error}");
+    }
     let home = match Home::prepare(&args.app_home) {
         Ok(home) => home,
         Err(error) => {
@@ -107,6 +110,21 @@ fn start(args: &Args) -> i32 {
         }
     };
     start_or_attach(home, args)
+}
+
+/// Open files for the clients, the ledger, and the wardens and pipes of the commands that run.
+const OPEN_FILES: u64 = 4096;
+
+/// macOS gives a program 256 open files until it asks for more, and that is few for one that serves everybody. It takes no more than the
+/// user may have.
+fn more_open_files() -> nix::Result<()> {
+    use nix::sys::resource::{Resource, getrlimit, setrlimit};
+    let (now, most) = getrlimit(Resource::RLIMIT_NOFILE)?;
+    let wanted = most.min(OPEN_FILES);
+    if now < wanted {
+        setrlimit(Resource::RLIMIT_NOFILE, wanted, most)?;
+    }
+    Ok(())
 }
 
 /// How long a start waits, when another instance holds the lock, for the lock to be freed or for the holder to answer.

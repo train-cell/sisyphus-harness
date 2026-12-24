@@ -2,6 +2,7 @@
 //! (`session.rs`): a handler never decides who may call it. A handler checks the claims that concern its
 //! own content, such as the project of a submitted contract.
 
+pub mod ability;
 pub mod artifacts;
 pub mod code;
 pub mod cron;
@@ -15,6 +16,7 @@ pub mod memory;
 pub mod organs;
 pub mod records;
 pub mod run;
+mod sandbox_settings;
 pub mod store;
 pub mod token_count;
 pub mod tokenizer;
@@ -44,6 +46,8 @@ pub struct Context<'a> {
     pub command_id: Option<String>,
     /// The number of the connection. Locks belong to it.
     pub connection: u64,
+    /// Whether the client has closed the connection. A call that waits before it begins asks, so that nothing begins for nobody.
+    pub is_gone: &'a dyn Fn() -> bool,
 }
 
 impl Context<'_> {
@@ -196,6 +200,8 @@ pub type Handler = fn(&Context<'_>, &Value) -> Result<Value, KernelError>;
 /// The handler of a registered method. `None` for a method that this build does not register.
 pub fn handler(name: &str) -> Option<Handler> {
     match name {
+        "ability.record_hardware" => Some(ability::record_hardware),
+        "ability.hardware" => Some(ability::hardware),
         "codeidx.build_graph" => Some(code::build_graph),
         "codeidx.changes" => Some(code::changes),
         "codeidx.impact" => Some(code::impact),
@@ -216,12 +222,14 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.append_stream_event" => Some(ledger::append_stream_event),
         "ledger.replay_stream_events" => Some(ledger::replay_stream_events),
         "ledger.outbox_enqueue" => Some(ledger::outbox_enqueue),
+        "ledger.outbox_pending" => Some(ledger::outbox_pending),
         "ledger.outbox_ack" => Some(ledger::outbox_ack),
         "ledger.save_handoff" => Some(ledger::save_handoff),
         "ledger.get_latest_handoff" => Some(ledger::get_latest_handoff),
         "ledger.prune_expired" => Some(ledger::prune_expired),
         "ledger.append_entry" => Some(ledger::append_entry),
         "ledger.get_branch" => Some(ledger::get_branch),
+        "ledger.session_entries" => Some(ledger::session_entries),
         "ledger.get_entry" => Some(entries::get_entry),
         "ledger.session_search" => Some(entries::session_search),
         "ledger.record_organ" => Some(organs::record_organ),
@@ -270,6 +278,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.secret_set" => Some(trust::secret_set),
         "trust.secret_delete" => Some(trust::secret_delete),
         "trust.approval_create" => Some(trust_approvals::approval_create),
+        "trust.approval_list" => Some(trust_approvals::approval_list),
         "trust.approval_resolve" => Some(trust_approvals::approval_resolve),
         "trust.device_pair" => Some(trust_approvals::device_pair),
         "trust.device_verify" => Some(trust_approvals::device_verify),
@@ -285,6 +294,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "run.get" => Some(run::get),
         "run.cancel" => Some(run::cancel),
         "run.resume" => Some(run::resume),
+        "run.list" => Some(run::list),
         "run.receipt" => Some(run::receipt),
         "run.review" => Some(run::review),
         "run.reconcile" => Some(run::reconcile),

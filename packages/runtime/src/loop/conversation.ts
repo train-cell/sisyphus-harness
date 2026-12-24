@@ -1,0 +1,61 @@
+/** Conversations that somebody put together: from the entries of a session, or by a compaction. */
+import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-works/pi-ai";
+import { RuntimeError } from "../errors.ts";
+
+const callsOf = (message: AssistantMessage) =>
+  message.content.flatMap((part) => (part.type === "toolCall" ? [part] : []));
+
+/**
+ * Refuses a conversation that a provider would refuse: each call has its result right behind its answer, and no result is without a
+ * call. Some providers take such a thing and answer nonsense.
+ */
+export function mustBeWhole(messages: readonly Message[]): void {
+  let open = new Set<string>();
+  for (const message of messages) {
+    if (message.role === "toolResult") {
+      if (!open.delete(message.toolCallId)) throw broken("a result has no call");
+      continue;
+    }
+    if (open.size > 0) throw broken("a call has no result");
+    if (message.role === "assistant") open = new Set(callsOf(message).map(({ id }) => id));
+  }
+  if (open.size > 0) throw broken("a call has no result");
+}
+
+const broken = (why: string) =>
+  new RuntimeError("ERR_CONTEXT_INVALID", `the conversation cannot be used: ${why}`);
+
+/**
+ * The conversation at a place in the middle. Results come in the order of their calls, although they were written in the order in
+ * which they ended. A call whose result comes after this place gets one that says so.
+ */
+export function wholeUpTo(messages: readonly Message[], nowMs: number): Message[] {
+  const whole: Message[] = [];
+  let answer: AssistantMessage | null = null;
+  let results = new Map<string, ToolResultMessage>();
+  const close = () => {
+    for (const call of answer === null ? [] : callsOf(answer)) {
+      whole.push(results.get(call.id) ?? notHere(call.id, call.name, nowMs));
+    }
+    answer = null;
+    results = new Map();
+  };
+  for (const message of messages) {
+    if (message.role === "toolResult") {
+      results.set(message.toolCallId, message);
+      continue;
+    }
+    close();
+    whole.push(message);
+    if (message.role === "assistant") answer = message;
+  }
+  close();
+  return whole;
+}
+
+function notHere(toolCallId: string, toolName: string, timestamp: number): ToolResultMessage {
+  const text =
+    "The user went back to this point of the conversation. What this call did later is not part of it: look before you rely on it.";
+  const content = [{ type: "text" as const, text }];
+  return { role: "toolResult", toolCallId, toolName, content, isError: true, timestamp };
+}

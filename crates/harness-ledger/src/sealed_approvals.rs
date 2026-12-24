@@ -274,6 +274,8 @@ fn prepare(
     }
     // The approval gives no authority of its own: only the worker with the lease of an open run may use it.
     effects::check_open_run(tx, &run.0, used.lease_epoch)?;
+    // Whatever could not begin would have used it up, so it is asked before the approval is gone.
+    effects::check_may_act(runs::load(tx, &run.0)?.state)?;
     let mut effect = used.effect.clone();
     effect.approval_id = Some(to.approval_id.0.clone());
     effects::insert_prepared(ledger, tx, &run.0, &effect, &ledger.now()).map(|_| ())

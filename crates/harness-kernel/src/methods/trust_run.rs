@@ -5,15 +5,19 @@
 //! together with the use of the approval, then the command, then its outcome. After a crash the command is never run again by itself.
 
 use super::guarded::at_once;
+use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, wrong};
 use super::{Context, command_key, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::fault;
+use crate::guards::Entry;
+use crate::room::{self, Place, WAIT_FOR_PLACE};
 use crate::trust::call;
 use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::effects::{self, NewEffect};
-use harness_ledger::{blobs, sealed_approvals};
+use harness_ledger::{blobs, runs, sealed_approvals};
 use harness_protocol::contracts_generated::rpc_generated::Id;
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::error::Code;
 use harness_store::{PutOptions, RetentionClass};
 use harness_trust::approvals::{Action, Effect};
@@ -23,6 +27,7 @@ use harness_trust::rules::Verdict;
 use harness_trust::sandbox::{End, Outcome, Prepared, Sandbox, Stop, Warden};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::io::Cursor;
 use std::time::Duration;
 
@@ -50,10 +55,12 @@ struct Ready {
 }
 
 /// Everything that can refuse the command. Nothing is written down and no approval is used here. The sandbox is checked last, and what was
-/// checked is what runs later. A stop meanwhile ends the wait, and then nothing begins.
+/// checked is what runs later. A stop ends the wait, and then nothing begins. One that is there already leaves only the look: no warden and
+/// no trial of the sandbox is started.
 fn prepare(
     context: &Context<'_>,
     ask: &RunAsk,
+    entry: &Entry<'_>,
     stop: &Stop,
 ) -> Result<(Ready, Prepared), KernelError> {
     let app = context.app;
@@ -67,13 +74,20 @@ fn prepare(
             "only a command runs in the sandbox",
         ));
     }
+    let opened = {
+        // No run is made between the look at the projects and the note of what is open (`run.submit`).
+        let _giving = app.workers.giving();
+        let opened = SandboxSettings::of(context, &judge.run)?;
+        entry.opens(opened.iter().flat_map(SandboxSettings::folders).collect());
+        opened
+    };
     let decision = judge.engine.check(&request);
     let (approval, decision) = match (decision.verdict, &ask.approval_id) {
         (Verdict::Ask, Some(approval_id)) => {
             let stored = sealed_approvals::load(&app.ledger, approval_id)?
                 .ok_or_else(|| harness_ledger::LedgerError::NotFound("approval".into()))?;
             let to = Addressee::of(&stored.row.record);
-            let action = judge.action(&ask.command, &to, decision.ring)?;
+            let action = judge.action(&ask.command, &to, decision.ring, opened.as_ref())?;
             // Whether it is a yes, and to this, is decided when it is used, before the command starts.
             let approval = (Id(approval_id.clone()), action);
             (Some(approval), decision.answered(Answerer::Person, true))
@@ -88,6 +102,9 @@ fn prepare(
     };
     let mut spec = judge.engine.sandbox_spec(&request, decision)?;
     spec.limits.wall = Duration::from_millis(ask.command.wall_ms());
+    if let Some(opened) = &opened {
+        opened.open(&judge.run, &mut spec)?;
+    }
     let ready = Ready {
         project: judge.project().to_owned(),
         root: judge.run.contract.project.root.clone(),
@@ -129,7 +146,13 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     if let Some(answer) = app.ledger.command_replay(&key, params)? {
         return Ok(answer);
     }
-    let (ready, prepared) = prepare(context, &ask, &entry.stop)?;
+    // What is refused never waits for a place. What waits holds nothing meanwhile: a warden and its files for each of many commands would
+    // take the files that the running ones need. Whoever has its place is asked again, because its run may have ended.
+    let only_a_look = Stop::default();
+    only_a_look.now();
+    prepare(context, &ask, &entry, &only_a_look)?;
+    let _place = place(context, &ask.command.run_id, &entry)?;
+    let (ready, prepared) = prepare(context, &ask, &entry, &entry.stop)?;
     let changes = ready.approval.is_some() || ready.can_write;
     // The start reads this after a crash. With as many effects as before the command has not begun.
     let before = effects::list_for_run(&app.ledger, &ask.command.run_id)?.len();
@@ -142,7 +165,7 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         return Ok(answer);
     }
     fault::point("kernel.sandbox.after_intent");
-    let effect_id = match begin(context, &ask, &ready, &key, changes) {
+    let effect_id = match begin(context, &ask, &ready, &key, changes, &entry.stop) {
         Ok(effect_id) => effect_id,
         Err(error) => {
             leave(context, &key, false);
@@ -169,6 +192,38 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     }
 }
 
+/// A place among the commands that run at the same time. Nothing is written down while it waits, so a command that finds none has
+/// not begun and may come again. One whose client is gone while it waits never begins: nobody would hear what it did.
+fn place<'a>(
+    context: &Context<'a>,
+    run_id: &str,
+    entry: &Entry<'_>,
+) -> Result<Place<'a>, KernelError> {
+    let app = context.app;
+    let is_background = runs::origins(&app.ledger, run_id)?
+        .iter()
+        .any(|origin| *origin != OriginId::User);
+    let newest = room::newest(app);
+    let asked = Cell::new(0_u32);
+    let most = || {
+        asked.set(asked.get().saturating_add(1));
+        // The first look is no wait. What finds its place there begins at once, for whomever.
+        if asked.get() > 1 && (context.is_gone)() {
+            return Err(KernelError::paused(
+                "nobody waits for this command any more, and it has not begun",
+            ));
+        }
+        if asked.get() == 2 {
+            let text = format!("a command of {run_id} waits for a place in the sandbox");
+            crate::logs::line(&app.home, &text);
+        }
+        Ok(room::with(app, newest.as_ref())?.numbers.sandboxes)
+    };
+    app.guards
+        .places
+        .take(&most, is_background, &entry.stop, WAIT_FOR_PLACE)
+}
+
 /// Ends the intent of a command that gave no answer. One that may have changed something is for a person to look at.
 fn leave(context: &Context<'_>, key: &CommandKey, may_have_run: bool) {
     let ledger = &context.app.ledger;
@@ -190,8 +245,15 @@ fn begin(
     ready: &Ready,
     key: &CommandKey,
     changes: bool,
+    stop: &Stop,
 ) -> Result<Option<String>, KernelError> {
     let app = context.app;
+    // To prepare the sandbox takes a moment. Whoever has stopped the command in it still has the yes.
+    if stop.is_set() {
+        return Err(KernelError::paused(
+            "the command was stopped before it began",
+        ));
+    }
     let (run_id, lease_epoch) = (&ask.command.run_id, ask.command.lease_epoch);
     if let Some((approval_id, action)) = &ready.approval {
         let effect = Effect {

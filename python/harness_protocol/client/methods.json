@@ -1,5 +1,137 @@
 {
   "methods": {
+    "ability.hardware": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "HardwareAnswer"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "newest": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "profile": {
+                  "t": "contract",
+                  "name": "HardwareProfile"
+                },
+                "recorded_at": {
+                  "t": "str"
+                },
+                "age_seconds": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "changed": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          },
+          "is_damaged": {
+            "t": "bool"
+          },
+          "limits": {
+            "t": "object",
+            "fields": {
+              "basis": {
+                "t": "enum",
+                "v": [
+                  "measured",
+                  "careful"
+                ]
+              },
+              "runs": {
+                "t": "int"
+              },
+              "sandboxes": {
+                "t": "int"
+              },
+              "test_jobs": {
+                "t": "int"
+              },
+              "cron_jobs": {
+                "t": "int"
+              }
+            }
+          },
+          "at_once": {
+            "t": "object",
+            "fields": {
+              "basis": {
+                "t": "enum",
+                "v": [
+                  "measured",
+                  "careful"
+                ]
+              },
+              "runs": {
+                "t": "int"
+              },
+              "sandboxes": {
+                "t": "int"
+              },
+              "test_jobs": {
+                "t": "int"
+              },
+              "cron_jobs": {
+                "t": "int"
+              }
+            }
+          }
+        }
+      }
+    },
+    "ability.record_hardware": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "HardwareProfile",
+        "result": "HardwareRecorded"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "contract",
+          "name": "HardwareProfile"
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "profile_sha256": {
+            "t": "str"
+          },
+          "recorded_at": {
+            "t": "str"
+          },
+          "kept": {
+            "t": "int"
+          }
+        }
+      }
+    },
     "arena.record_result": {
       "principals": [
         "system"
@@ -2562,6 +2694,16 @@
             "at_turn": {
               "t": "int"
             },
+            "at_entry": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "contract",
+                  "name": "Id"
+                }
+              }
+            },
             "new_id": {
               "t": "optional",
               "of": {
@@ -3147,6 +3289,69 @@
           },
           "created": {
             "t": "bool"
+          }
+        }
+      }
+    },
+    "ledger.outbox_pending": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "OutboxPending",
+        "result": "[OutboxRecord]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "target": {
+            "t": "str"
+          },
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "object",
+          "fields": {
+            "outbox_id": {
+              "t": "str"
+            },
+            "target": {
+              "t": "str"
+            },
+            "idempotency_key": {
+              "t": "str"
+            },
+            "payload": {
+              "t": "json"
+            },
+            "attempts": {
+              "t": "int"
+            },
+            "next_retry_utc": {
+              "t": "str"
+            },
+            "last_error": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            },
+            "state": {
+              "t": "enum",
+              "v": [
+                "pending",
+                "acked",
+                "unknown",
+                "dead_letter"
+              ]
+            }
           }
         }
       }
@@ -4052,6 +4257,97 @@
           },
           "updated_at": {
             "t": "str"
+          }
+        }
+      }
+    },
+    "ledger.session_entries": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "SessionEntries",
+        "result": "EntryNodes"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "str"
+          },
+          "after": {
+            "t": "int"
+          },
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "nodes": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "seq": {
+                  "t": "int"
+                },
+                "entry": {
+                  "t": "object",
+                  "fields": {
+                    "entry_id": {
+                      "t": "str"
+                    },
+                    "session_id": {
+                      "t": "str"
+                    },
+                    "parent_entry_id": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "str"
+                      }
+                    },
+                    "turn_index": {
+                      "t": "int"
+                    },
+                    "role": {
+                      "t": "str"
+                    },
+                    "content_sha256": {
+                      "t": "str"
+                    },
+                    "created_at": {
+                      "t": "str"
+                    }
+                  }
+                },
+                "run_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "message": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "list",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "open_runs": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
           }
         }
       }
@@ -5319,6 +5615,15 @@
                           }
                         }
                       }
+                    },
+                    "delivers": {
+                      "t": "optional",
+                      "of": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "str"
+                        }
+                      }
                     }
                   }
                 }
@@ -5634,6 +5939,111 @@
       "result": {
         "t": "contract",
         "name": "Run"
+      }
+    },
+    "run.list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RunQuery",
+        "result": "RunPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "project_id": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "Id"
+            }
+          },
+          "session_id": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "Id"
+            }
+          },
+          "open": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
+          },
+          "origin_id": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "OriginId"
+            }
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "runs": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "run_id": {
+                  "t": "str"
+                },
+                "session_id": {
+                  "t": "str"
+                },
+                "parent_run_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "project_id": {
+                  "t": "str"
+                },
+                "goal": {
+                  "t": "str"
+                },
+                "mode": {
+                  "t": "contract",
+                  "name": "RunMode"
+                },
+                "origin_id": {
+                  "t": "contract",
+                  "name": "OriginId"
+                },
+                "state": {
+                  "t": "contract",
+                  "name": "RunState"
+                },
+                "state_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "created_at": {
+                  "t": "str"
+                },
+                "updated_at": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "run.receipt": {
@@ -6990,6 +7400,60 @@
           },
           "owner_devices": {
             "t": "list",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "trust.approval_list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "OpenQuestions"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "questions": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "approval": {
+                  "t": "contract",
+                  "name": "ApprovalRecord"
+                },
+                "short_code": {
+                  "t": "str"
+                },
+                "owner_devices": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          },
+          "tampered": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "fault": {
+            "t": "nullable",
             "of": {
               "t": "str"
             }

@@ -29,7 +29,11 @@ store/artifacts/<id>/current               a small file with the active digest, 
 store/prs/                   local review bundles
 run/kernel.lock · run/kernel.sock · run/owner.token · run/system.token     folder 0700, files 0600
 config/ · secrets/ · logs/
+instructions/ · skills/ · commands/ · hooks/     what the owner keeps for every project
 ```
+
+The files in `config/` are the owner's, and no run can read or write them: `models.json`, `sandbox.json`, `mcp.json`, `hooks.json`,
+`rules.toml`, `code.json`. None of them holds a key: they name a secret, and the kernel keeps it.
 
 All folders are 0700, and every file is 0600 (the kernel sets its `umask`), but for the files of an artifact, whose rights come from
 its manifest. An archive has its inventory beside it as `store/archives/.inventory-<id>.json`, a name that no artifact can have. The kernel refuses a folder that belongs to another user or is writable by others, and makes one that others may read private.
@@ -192,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 54 reads, 56 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 59 reads, 57 writes with a
 `command_id`, one same-key write and five `not_safe` methods.
 
-- `command_id` (56 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (57 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -275,6 +279,53 @@ or the next such command, decides an open intent:
 - every other act is reverted, because doing it again finds what the first one left.
 
 `docs/decisions/guards.md` has the order of a command in the sandbox.
+
+## The folder of a run
+
+A contract names the folder of its project, and what a name leads to can change: a command of another run turns a link, or puts another
+folder in its place. The app home holds the settings of every run, the kill switch and the tokens, and the file tools run outside of the
+sandbox. So the kernel decides about the folder itself, and not about its name (`project_folder.rs`, `places.rs`).
+
+- **No run works in the app home**, in a part of it or in a folder around it. `run.submit` refuses such a root with `ERR_PATH_PROTECTED`, also
+  one that is not there yet, and every call that judges an action of a run looks again. The home of the user is such a folder when the app
+  home lies in it. Real paths are compared, and the device and inode of each folder above: a link, capitals, another way to write an accent
+  and `/System/Volumes/Data` are the same place.
+- **A run stays in the folder that it was made for.** `run.submit` keeps its real path, device and inode with the run (`runs.folder_json`,
+  migration 7). Each call compares them, and another folder is `ERR_PATH_CHANGED`. When no folder was there, no tool works for the run: whoever
+  made the folder later could have made a link. A run from before migration 7 has no such note and is refused in the same way. A new run is
+  the way out in each case.
+- A system may give a disk another device number after a restart of the computer. Then an old run is refused as well, and a new one is made.
+- **No run is made in a folder that a running command has open** beside its project (`tools`, `path`, `results`), or around one. The command
+  could read everything in the new project, also its `.env`, and a program of the project would run under a name of the owner's `PATH`. The
+  answer is `ERR_PAUSED`, and the same request is good when the command has ended. A command notes what it opens and a run is made under one
+  lock (`workers::giving`), so of the two one always sees the other. From then on the folder is one of a project, and no setting opens it.
+
+## What the owner opens for commands
+
+`config/sandbox.json` in the app home says what every command of a run may use beside its project. All members are optional, and
+without the file a command has `/usr/bin:/bin:/usr/sbin:/sbin` and nothing else.
+
+| Member | Meaning |
+|---|---|
+| `tools` | Folders that a command may read and whose programs it may run. It cannot write there |
+| `path` | The folders of `PATH`, in their order. One that is not there is left out |
+| `environment` | More variables, from the list of the sandbox (`plan.rs`). None of it is a stored secret |
+| `results` | A folder in which each project gets one of its own for results and caches of build tools. It stays from one command to the next. A run in mode `plan` gets none |
+
+- The file is read for each command. It counts only when nobody but the owner can have written it. One that does not count stops
+  commands with `ERR_SETTINGS_INVALID`; every other call goes on.
+- No setting opens the app home, a part of it or a folder above it, a place with keys, or a folder of any project. The kernel compares real
+  paths, so another spelling or a link is the same place. Folders of projects are the ones that runs and sessions have named, also those of
+  this project: another run of it may work in a second worktree. Only the home of the user and the folders above it are left out: no run works
+  there, and all tools of the owner lie below it. A project in a private place of the system closes that place, like `/opt/homebrew`.
+- **No name leads through such a place either.** A run changes the links in its project, so a link there would open whatever folder the run
+  likes. For the same reason no name has a `..`, and a link whose text goes into a project and out again is refused. The kernel goes along a
+  name once and uses the folder that it has reached: with two looks a run could change the way between them.
+- `path` leads into no project and not into `results`, because a program written there would run under a name that the rules allow. A folder
+  that is not there now is left out, since somebody could make it while the command runs. When none is there, no command runs: with an empty
+  `PATH` programs look into the folder where they start.
+- What the settings open stands in the question to a person (`sandbox`), by the real places. So another file after the yes is a drift, and
+  so is a link that leads to another place.
 
 ## Expected revision
 
@@ -441,6 +492,38 @@ Whoever only listens keeps nothing alive.
 A run has at most 6 programs and all runs together 24. One that was told to end counts until it has ended, and until then a call that would
 start one more is refused with `ERR_PAUSED`.
 
+## Looking for a run or a question
+
+Appendix B can read a run whose ID is known, and nothing in it finds one. M1.9 adds two reads for the owner and the system. A person at a
+terminal has a short code from a message, or nothing but "the thing I did yesterday".
+
+| Method | What it does |
+|---|---|
+| `run.list` | The runs of this computer, the newest first, by project, session, origin, and whether they have ended (50, at most 500). Each one in short: IDs, the first 200 letters of its goal, mode, origin, state and times. The contract and the receipt come with `run.get` |
+| `trust.approval_list` | Every question that waits for a person now, of all runs, as `run.review` shows it for one run. An answer still goes through `trust.approval_resolve` with the revision that the person has seen. A row that was changed is only named |
+
+A caller that says that it works for one project gets the runs of that project from `run.list`, and is refused for another one. `trust.approval_list` gives it the questions of that project.
+
+## What this computer can do
+
+Appendix J1 lets `sisyphus bench hardware` measure the computer, and Appendix B has no place for the result. M1.9 adds two methods, a contract
+(`HardwareProfile`) and the table `hardware_profiles` (migration 8).
+
+| Method | What it does |
+|---|---|
+| `ability.record_hardware` | The runtime keeps a profile, the newest of at most twenty. It is refused when it is of another computer or another version of the system, when it lies ahead of the clock by more than five minutes, when its local model is larger than what this computer can hold, or when a limit or a missing reading has no reason |
+| `ability.hardware` | The newest profile with its age (`null` when the clock went back behind it) and with what has `changed` on this computer since, or `null`. `is_damaged` says that one is there and does not read. `limits`: how many runs, sandboxes, test jobs and jobs of the calendar the harness lets work at the same time. And `at_once`: how many of them there is room for now |
+
+**The profile is what another program said.** So nothing reads a limit from it but `room.rs`, and a person is shown `limits` and never the numbers of the profile. `at_once` is the lowest of three: the measured limit, what
+the cores and the memory of this computer can hold at most, and the room now. 4 GB of the memory, or a quarter when that is more, stay for the
+system and the programs of the owner. The runs and their commands work at the same time, so they share the rest. With little memory, heat or two waiting programs for each core
+it is half; when the system calls memory or heat critical it is one. A job of the calendar has room only while nothing on the list
+`background_waits_for` is there. Without a measurement, after an update of the system, or when the row does not read, the numbers are careful and
+`basis` says so. `docs/decisions/guards.md` has what waits and what is refused.
+
+Two measurements at the same time would measure each other, so the second one stops. It finds the first one by a lock of the kernel
+(`guards.acquire_lock`, resource `bench hardware`), and in another home of the same user by its private folder in the temporary folder.
+
 ## What a worker writes
 
 Appendix B names no method with which the runtime writes about its run. M1.3 adds six (the table test lists them by name, and refuses
@@ -480,6 +563,31 @@ between the commit of the dispatch and its answer. A repeated dispatch answers a
 repeat it, and only before it has acted. A kill there leaves an effect that was not sent and that nobody can tell from one that
 was, so it is `unknown` after the start and is never sent again; somebody looks and reconciles it.
 
+## Messages that wait for a session
+
+What a person writes while the agent works, and the end of a job, must reach a run once, also when the worker or the kernel stops in between
+(plan §7.6). Both are rows of the outbox with the target `session/<session ID>`. Nothing that delivers outward may take a target of this form.
+
+- `ledger.outbox_pending` (M1.8) shows what waits for one target, oldest first. Appendix B can add to the outbox and close a row, but not read it.
+- The worker names the row in `message.delivers` of `run.append_event`. The row is closed in the transaction of the event that carries the
+  message. So the record has the message exactly when nobody will get it again. A row that is gone, or that waits for another session, is
+  `ERR_NOT_FOUND`, and nothing of the event is kept. A message gives no right: it is text in the conversation, and the contract of the run
+  stays as it is.
+
+## The session as a tree
+
+A session is a tree of entries (plan §7.6), and a conversation can go on from any of them. Migration 7 (`0007_interaction.sql`) adds two
+columns to `session_entries` for that: the run that wrote the entry, and the handles of the exact message behind it. `runs::message` fills
+them in the transaction of the event. The body of an entry stays the text for people.
+
+- `ledger.session_entries` (M1.8) gives the entries of every branch, oldest first, after a `seq` that grows with every entry. Each has its
+  parent, its run and its message handles. `open_runs` has the runs of the session that have not ended. `ledger.get_branch` needs a leaf
+  that the caller knows, and nothing in Appendix B gives one.
+- `ledger.fork_session` takes `at_entry`: the fork gets the path to that entry and no other branch. Without it the fork has every branch up
+  to the turn, as before. `at_turn` has to be the turn of the entry, so the entries and the turn snapshots of a fork end at the same point.
+  A copy keeps its message handles and not its run: the run, its approvals and its effects belong to the first session, so a fork begins
+  with no right at all.
+
 ## A lost worker
 
 - **Sign of life.** A worker lives as long as a connection with the token of its lease is open. The system closes the sockets of a process
@@ -510,6 +618,15 @@ was, so it is `unknown` after the start and is never sent again; somebody looks 
 - **`run.close`** (owner, system) ends a run that nobody works on as `failed`, with a receipt that the ledger writes: no check, unknown use,
   and the open effects. The reason is `crashed` for a run whose worker is lost, and `closed_by_reconcile` for a run that reconciles and has no
   open effect any more. It works on low disk.
+- **A command of the lost worker** can still run in the sandbox, because somebody else may have asked for it. `run.take_over`, `run.resume` and
+  `run.close` stop it as `run.cancel` does: it would write beside the next worker, or in a run that has ended. Its effect stays `unknown`,
+  because its lease has ended. A repeat of the call stops nothing: the commands are those of the next worker by then.
+- **A run that has ended** has no worker to give it to, but its effects can be open: a cancel does not undo what was dispatched, and the
+  worker may still say what came of it. Once it is lost, the kernel marks what is still prepared or dispatched as `unknown` by itself and
+  ends the lease, so that `run.reconcile` works without a new start. The run keeps its end, its receipt and its last event. A command of the
+  run that is still ending in the sandbox is waited for, because it writes down its own outcome. A charge that was only reserved becomes
+  uncertain in the same step, also when no effect was open. When the ledger is busy the kernel tries again every five seconds. The list of
+  these runs is in memory only: a start does the same for all.
 
 ## An unused kernel
 
@@ -556,7 +673,9 @@ by SIGKILL and by nothing else, and a kill test accepts nothing else.
 Nothing had landed when these changes were made, so the first migration carries them. The second one (`0002_guards.sql`) adds the tables of
 `docs/decisions/guards.md` and changes none of these. The third one (`0003_owner_devices.sql`) adds two columns to them.
 The fourth one (`0004_memory.sql`) and the fifth one (`0005_organs.sql`) belong to the memory and to the accounts of the skills.
-The sixth one (`0006_cron.sql`) adds `cron_jobs.asked_utc` and an index over the executions that run.
+The sixth one (`0006_cron.sql`) adds `cron_jobs.asked_utc` and an index over the executions that run. The seventh one
+(`0007_interaction.sql`) adds the run and the exact message of an entry and the folder of a run, and the eighth one (`0008_hardware.sql`) the
+measurements of the computer.
 
 Changes to the schema of Appendix A:
 

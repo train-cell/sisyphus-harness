@@ -1,0 +1,9 @@
+{
+  "type": "HardwareReading",
+  "value": {
+    "reading_id": "disk_read",
+    "value": null,
+    "unit": "mb_per_second",
+    "spread": null
+  }
+}

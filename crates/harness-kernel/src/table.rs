@@ -227,6 +227,19 @@ pub const METHODS: &[Spec] = &[
     .takes(Params::Nothing)
     .answers(Answer::Shape("AwayMode")),
     row(
+        "ability.record_hardware",
+        SYSTEM,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("HardwareProfile"))
+    .answers(Answer::Shape("HardwareRecorded"))
+    .repeats(Repeat::CommandId),
+    row("ability.hardware", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("HardwareAnswer")),
+    row(
         "trust.check_permission",
         OWNER_SYSTEM,
         Run,
@@ -281,6 +294,9 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("ApprovalAsk"))
         .answers(Answer::Shape("ApprovalQuestion"))
         .repeats(Repeat::CommandId),
+    row("trust.approval_list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("OpenQuestions")),
     row("trust.approval_resolve", PERSON, Global, true, Registered)
         .takes(Params::Shape("ApprovalDecision"))
         .answers(Answer::Shape("ApprovalAnswer"))
@@ -369,6 +385,10 @@ pub const METHODS: &[Spec] = &[
     row("run.review", OWNER_SYSTEM, Run, false, Registered)
         .takes(Params::Shape("RunRef"))
         .answers(Answer::Shape("ReviewReply")),
+    // Added to Appendix B by M1.9: a person looks for a run or a question without its ID.
+    row("run.list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("RunQuery"))
+        .answers(Answer::Shape("RunPage")),
     row("run.receipt", WORKER_READ, Run, false, Registered)
         .takes(Params::Shape("RunRef"))
         .answers(Answer::Shape("ReceiptReply")),
@@ -549,6 +569,9 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("OutboxRequest"))
         .answers(Answer::Shape("OutboxEnqueued"))
         .repeats(Repeat::CommandId),
+    row("ledger.outbox_pending", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("OutboxPending"))
+        .answers(Answer::Shape("[OutboxRecord]")),
     row("ledger.outbox_ack", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("OutboxAck"))
         .answers(Answer::Shape("OutboxRecord"))
@@ -577,6 +600,9 @@ pub const METHODS: &[Spec] = &[
     row("ledger.get_branch", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("BranchRequest"))
         .answers(Answer::Shape("[EntryRecord]")),
+    row("ledger.session_entries", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("SessionEntries"))
+        .answers(Answer::Shape("EntryNodes")),
     row("ledger.get_entry", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("EntryRequest"))
         .answers(Answer::Shape("EntryPlace")),
@@ -954,6 +980,16 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("artifact_id", "string"), ("sha256", "string")],
     },
     Shape {
+        name: "AtOnce",
+        fields: &[
+            ("basis", "string"),
+            ("runs", "integer"),
+            ("sandboxes", "integer"),
+            ("test_jobs", "integer"),
+            ("cron_jobs", "integer"),
+        ],
+    },
+    Shape {
         name: "AutoPromoteState",
         fields: &[
             ("switched_on", "boolean"),
@@ -1303,6 +1339,19 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "EntryNode",
+        fields: &[
+            ("seq", "integer"),
+            ("entry", "EntryRecord"),
+            ("run_id", "string|null"),
+            ("message", "[string]|null"),
+        ],
+    },
+    Shape {
+        name: "EntryNodes",
+        fields: &[("nodes", "[EntryNode]"), ("open_runs", "[string]")],
+    },
+    Shape {
         name: "EntryRecord",
         fields: &[
             ("entry_id", "string"),
@@ -1417,6 +1466,7 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("source_id", "string"),
             ("at_turn", "integer"),
+            ("at_entry", "?string|null"),
             ("new_id", "?string|null"),
         ],
     },
@@ -1446,6 +1496,32 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "HandoffSaved",
         fields: &[("handoff", "HandoffRecord"), ("created", "boolean")],
+    },
+    Shape {
+        name: "HardwareAnswer",
+        fields: &[
+            ("newest", "HardwareNewest|null"),
+            ("is_damaged", "boolean"),
+            ("limits", "AtOnce"),
+            ("at_once", "AtOnce"),
+        ],
+    },
+    Shape {
+        name: "HardwareNewest",
+        fields: &[
+            ("profile", "HardwareProfile"),
+            ("recorded_at", "string"),
+            ("age_seconds", "integer|null"),
+            ("changed", "[string]"),
+        ],
+    },
+    Shape {
+        name: "HardwareRecorded",
+        fields: &[
+            ("profile_sha256", "string"),
+            ("recorded_at", "string"),
+            ("kept", "integer"),
+        ],
     },
     Shape {
         name: "Health",
@@ -1545,6 +1621,23 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("limit", "?integer"), ("cursor", "?string|null")],
     },
     Shape {
+        name: "MessageEntry",
+        fields: &[
+            ("parent_entry_id", "?string|null"),
+            ("turn_index", "integer"),
+            ("role", "string"),
+            ("body", "string"),
+        ],
+    },
+    Shape {
+        name: "MessageIntent",
+        fields: &[
+            ("content", "?string|null"),
+            ("entry", "?MessageEntry|null"),
+            ("delivers", "?string|null"),
+        ],
+    },
+    Shape {
         name: "LockName",
         fields: &[("kind", "string"), ("name", "string")],
     },
@@ -1589,19 +1682,6 @@ pub const SHAPES: &[Shape] = &[
             ("background_waits_for", "[string]"),
             ("away", "AwayMode"),
         ],
-    },
-    Shape {
-        name: "MessageEntry",
-        fields: &[
-            ("parent_entry_id", "?string|null"),
-            ("turn_index", "integer"),
-            ("role", "string"),
-            ("body", "string"),
-        ],
-    },
-    Shape {
-        name: "MessageIntent",
-        fields: &[("content", "?string|null"), ("entry", "?MessageEntry|null")],
     },
     Shape {
         name: "MovedFile",
@@ -1767,6 +1847,14 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "OpenQuestions",
+        fields: &[
+            ("questions", "[ApprovalQuestion]"),
+            ("tampered", "[string]"),
+            ("fault", "string|null"),
+        ],
+    },
+    Shape {
         name: "NoteRejection",
         fields: &[
             ("note_id", "string"),
@@ -1844,6 +1932,10 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "OutboxEnqueued",
         fields: &[("outbox", "OutboxRecord"), ("created", "boolean")],
+    },
+    Shape {
+        name: "OutboxPending",
+        fields: &[("target", "string"), ("limit", "integer")],
     },
     Shape {
         name: "OutboxRecord",
@@ -2048,6 +2140,20 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("spans_moved", "integer"), ("day_rows_written", "integer")],
     },
     Shape {
+        name: "RunPage",
+        fields: &[("runs", "[RunSummary]")],
+    },
+    Shape {
+        name: "RunQuery",
+        fields: &[
+            ("project_id", "?string"),
+            ("session_id", "?string"),
+            ("open", "?boolean"),
+            ("origin_id", "?string"),
+            ("limit", "?integer"),
+        ],
+    },
+    Shape {
         name: "RunRef",
         fields: &[("run_id", "string")],
     },
@@ -2062,6 +2168,22 @@ pub const SHAPES: &[Shape] = &[
             ("contract", "TaskContract"),
             ("parent_run_id", "?string"),
             ("origin_id", "?string"),
+        ],
+    },
+    Shape {
+        name: "RunSummary",
+        fields: &[
+            ("run_id", "string"),
+            ("session_id", "string"),
+            ("parent_run_id", "string|null"),
+            ("project_id", "string"),
+            ("goal", "string"),
+            ("mode", "string"),
+            ("origin_id", "string"),
+            ("state", "string"),
+            ("state_reason", "string|null"),
+            ("created_at", "string"),
+            ("updated_at", "string"),
         ],
     },
     Shape {
@@ -2175,6 +2297,14 @@ pub const SHAPES: &[Shape] = &[
             ("send_hex", "?string"),
             ("wait_ms", "?integer"),
             ("stop", "?boolean"),
+        ],
+    },
+    Shape {
+        name: "SessionEntries",
+        fields: &[
+            ("session_id", "string"),
+            ("after", "integer"),
+            ("limit", "integer"),
         ],
     },
     Shape {

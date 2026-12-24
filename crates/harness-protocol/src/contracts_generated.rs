@@ -3,6 +3,7 @@
 use crate::decode::roundtrip;
 use crate::error::{Code, ContractError};
 
+pub mod ability_generated;
 pub mod arena_run_generated;
 pub mod artifact_generated;
 pub mod change_contract_generated;
@@ -22,6 +23,7 @@ pub mod tokenizer_generated;
 
 /// The schema text of every file, by file name.
 pub const SCHEMA_FILES: &[(&str, &str)] = &[
+    ("ability.schema.json", ability_generated::SCHEMA_TEXT),
     ("arena-run.schema.json", arena_run_generated::SCHEMA_TEXT),
     ("artifact.schema.json", artifact_generated::SCHEMA_TEXT),
     (
@@ -61,6 +63,22 @@ pub fn roundtrip_named(
     value: &serde_json::Value,
 ) -> Result<serde_json::Value, ContractError> {
     match name {
+        "HardwareMachine" => roundtrip::<ability_generated::HardwareMachine>(value),
+        "HardwareReading" => roundtrip::<ability_generated::HardwareReading>(value),
+        "HardwareLimits" => roundtrip::<ability_generated::HardwareLimits>(value),
+        "HardwareReason" => roundtrip::<ability_generated::HardwareReason>(value),
+        "HardwareProfile" => roundtrip::<ability_generated::HardwareProfile>(value),
+        "HardwareMachineOs" => roundtrip::<ability_generated::HardwareMachineOs>(value),
+        "HardwareMachineArch" => roundtrip::<ability_generated::HardwareMachineArch>(value),
+        "HardwareReadingUnit" => roundtrip::<ability_generated::HardwareReadingUnit>(value),
+        "HardwareReasonLimit" => roundtrip::<Option<ability_generated::HardwareReasonLimit>>(value),
+        "HardwareProfileHeatBefore" => {
+            roundtrip::<Option<ability_generated::HardwareProfileHeatBefore>>(value)
+        }
+        "HardwareProfileHeatAfter" => {
+            roundtrip::<Option<ability_generated::HardwareProfileHeatAfter>>(value)
+        }
+        "HardwareProfilePower" => roundtrip::<ability_generated::HardwareProfilePower>(value),
         "ArenaPurpose" => roundtrip::<arena_run_generated::ArenaPurpose>(value),
         "AttemptOutcome" => roundtrip::<arena_run_generated::AttemptOutcome>(value),
         "CacheState" => roundtrip::<arena_run_generated::CacheState>(value),

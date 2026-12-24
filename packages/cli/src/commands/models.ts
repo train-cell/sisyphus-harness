@@ -1,0 +1,145 @@
+/** `models`, `models find` and `models use`: which models there are, and which one works. Nothing is chosen for the person (plan §8.1). */
+import { BRAND } from "@harness/protocol";
+import type { Command } from "../command.ts";
+import { NotAvailable, UsageError } from "../errors.ts";
+import { EXIT } from "../exit.ts";
+import { askPorts, type FoundServer } from "../models/ask-port.ts";
+import {
+  findModel,
+  isLoopback,
+  type ModelsFile,
+  type ProviderSettings,
+  readModels,
+} from "../models/settings.ts";
+import { changeModels } from "../models/write.ts";
+import { count, type Look, table } from "../show/look.ts";
+
+export const models: Command = {
+  name: "models",
+  places: [],
+  options: {},
+  summary: "the models that are set up, and the one that works",
+  help: `The settings are in config/models.json of the app folder. Look for model servers: ${BRAND.command} models find`,
+  async run({ output, kernel, look }) {
+    const settings = await readModels(kernel.appHome);
+    output.result(settings, () => settingsText(settings, look));
+    return EXIT.success;
+  },
+};
+
+export const modelsFind: Command = {
+  name: "models find",
+  places: ["PORT..."],
+  options: {},
+  summary: "ask this computer for model servers, and keep what they offer",
+  help: `Asks the usual ports of Ollama, LM Studio, llama.cpp and vLLM on this computer, or each PORT, for the list of models.
+No key is sent, no model is loaded, and none is chosen: ${BRAND.command} models use PROVIDER/MODEL`,
+  async run({ given, io, output, kernel, look }) {
+    const ports = given.places.map(portIn);
+    const asked = ports.length > 0 ? ports : (await readModels(kernel.appHome)).ask_ports;
+    const servers = await askPorts(asked, io.interrupted);
+    if (servers.length === 0)
+      throw new NotAvailable(`no model server answers on port ${asked.join(", ")}`);
+    const settings = await changeModels(kernel.appHome, (before) => withServers(before, servers));
+    output.result({ servers, settings }, () => settingsText(settings, look));
+    return EXIT.success;
+  },
+};
+
+export const modelsUse: Command = {
+  name: "models use",
+  places: ["PROVIDER/MODEL"],
+  options: {},
+  summary: "choose the model for the next runs",
+  help: "A run that works keeps the model it began with.",
+  async run({ given, output, kernel }) {
+    const [name = ""] = given.places;
+    const settings = await changeModels(kernel.appHome, (before) => {
+      if (findModel(before.providers, name) !== null) return { ...before, default: name };
+      const all = before.providers.flatMap((one) => namesOf(one));
+      const near = all.filter((one) => one.toLowerCase().includes(name.toLowerCase())).slice(0, 5);
+      const hint = near.length === 0 ? `${BRAND.command} models` : near.join(", ");
+      throw new UsageError(`"${name}" is not set up. See: ${hint}`);
+    });
+    output.result(settings, () => `✓ ${name} works from the next run on`);
+    return EXIT.success;
+  },
+};
+
+const namesOf = ({ id, models: known }: ProviderSettings): string[] =>
+  known.map((model) => `${id}/${model.id}`);
+
+function portIn(word: string): number {
+  const port = Number(word);
+  if (/^\d{1,5}$/.test(word) && port > 0 && port < 65_536) return port;
+  throw new UsageError(`"${word}" is no port`);
+}
+
+/** A server that is known already gets its new list. What the person has written about a model stays. */
+function withServers(before: ModelsFile, servers: readonly FoundServer[]): ModelsFile {
+  const providers = [...before.providers];
+  for (const { port, base_url, dialect, models: offered } of servers) {
+    const at = providers.findIndex((one) => isSamePlace(one.base_url, port));
+    const old = providers[at];
+    const known = offered.map(
+      ({ id, context_window }) =>
+        old?.models.find((one) => one.id === id) ?? {
+          id,
+          context_window,
+          max_output_tokens: null,
+          price: null,
+        },
+    );
+    // A model that its server does not offer now stays when it is the chosen one, which is never swapped silently, or when something is
+    // known about it: the person may have written it.
+    const kept = (old?.models ?? []).filter(
+      ({ id, context_window, max_output_tokens, price }) =>
+        known.every((one) => one.id !== id) &&
+        (`${old?.id}/${id}` === before.default ||
+          [context_window, max_output_tokens, price].some((value) => value !== null)),
+    );
+    const next = {
+      ...(old ?? { id: freeName(`local-${port}`, providers), dialect, base_url, secret: null }),
+      models: [...known, ...kept],
+    };
+    if (at < 0) providers.push(next);
+    else if (offered.length > 0) providers[at] = next;
+  }
+  return { ...before, providers };
+}
+
+function isSamePlace(address: string, port: number): boolean {
+  const url = new URL(address);
+  return isLoopback(url) && url.port === String(port);
+}
+
+function freeName(wanted: string, providers: readonly ProviderSettings[]): string {
+  let name = wanted;
+  for (let number = 2; providers.some(({ id }) => id === name); number += 1)
+    name = `${wanted}-${number}`;
+  return name;
+}
+
+function settingsText({ default: chosen, providers }: ModelsFile, look: Look): string {
+  if (providers.length === 0)
+    return `No model is set up. Start a model server, then: ${BRAND.command} models find`;
+  const rows = providers.flatMap((provider) =>
+    provider.models.map((model) => {
+      const name = `${provider.id}/${model.id}`;
+      const size =
+        model.context_window === null ? "size unknown" : count(model.context_window, "token");
+      const place = isLoopback(new URL(provider.base_url))
+        ? "on this computer"
+        : new URL(provider.base_url).host;
+      return [name === chosen ? "✓" : " ", name, size, place];
+    }),
+  );
+  const empty = providers.filter((one) => one.models.length === 0);
+  return [
+    ...(rows.length === 0 ? [] : [table(rows, look.width)]),
+    ...empty.map(({ id, secret }) =>
+      look.quiet(`${id}: no models known${secret === null ? ". It wants a key" : ""}`),
+    ),
+    ...(chosen === null ? ["", `Choose one: ${BRAND.command} models use PROVIDER/MODEL`] : []),
+  ].join("\n");
+}

@@ -1,0 +1,307 @@
+/**
+ * The interface for screen readers and for terminals that can only write lines (plan H13): no art, no boxes, nothing is drawn again. Each
+ * thing is said once, when it is finished, and each state is a word. The terminal itself edits the line that is typed.
+ */
+import type { Readable } from "node:stream";
+import type { Look } from "../show/look.ts";
+import { blockLines, changesLines } from "./blocks.ts";
+import type { Front, SeenDesk } from "./desk.ts";
+import { answersOf, vitalsOf } from "./first.ts";
+import { LinesIn } from "./lines-in.ts";
+import type { Shown } from "./question.ts";
+import { asSigns, onlyColors } from "./signs.ts";
+import { budgetLine, headLine } from "./strip.ts";
+import { plainOf, type Theme, themeOf } from "./theme.ts";
+import type { Block, View } from "./view.ts";
+
+export interface PlainOptions {
+  readonly stdin: Readable;
+  readonly write: (text: string) => void;
+  readonly view: View;
+  readonly onLeave: () => void;
+}
+
+/** Things that happen together are said together, so that a call that is over at once is one line. */
+const GATHER_MS = 100;
+/** A question has to be there so long before a word answers it. */
+const SETTLE_MS = 700;
+const TWICE_MS = 5_000;
+/** The terminal breaks the lines. Whoever listens hears whole sentences. */
+const WHOLE = 100_000;
+
+const YES = /^(?:yes|ναι)$/i;
+const NO = /^(?:no|όχι|οχι)$/i;
+const CLOSER = /^(?:closer|κοντά|κοντα)$/i;
+
+/** How the lines of the interface itself begin. When the model begins one like this, it is said whose words they are. */
+const OWN =
+  /^\s*(?:you|runs|done|failed|passed|not known|look at this|changed|result|error|note|now|waits|question|command|type yes|the question|it stops|ctrl)\b/i;
+
+/** The words for the signs of the screen. */
+const WORDS: Partial<Record<Block["kind"], Readonly<Record<string, string>>>> = {
+  person: { "❯": "you: " },
+  call: { "…": "runs: ", "✓": "done: ", "✗": "failed: ", "?": "" },
+  check: { "✓": "passed: ", "✗": "failed: ", "?": "not known: " },
+  receipt: { "✓": "passed: ", "✗": "failed: ", "?": "not known: ", "!": "look at this: " },
+  note: { "·": "", "✓": "", "✗": "error: ", "!": "note: " },
+  changes: { "±": "changed: ", "▸": "", "▾": "", "·": "" },
+};
+
+interface Open {
+  readonly shown: Shown;
+  readonly since: number;
+  /** The next line may begin with something from before the question. */
+  mayBeHalf: boolean;
+  readonly end: (yes: boolean | null) => void;
+}
+
+export class Plain implements Front {
+  readonly #options: PlainOptions;
+  readonly #lines: LinesIn;
+  readonly #theme: Theme = themeOf({ width: WHOLE, colors: "none" });
+  #desk: SeenDesk | null = null;
+  #question: Open | null = null;
+  #asked: Promise<unknown> = Promise.resolve();
+  /** How much of each block was said: letters of a text, or the change that was said last. */
+  readonly #said = new Map<number, number>();
+  readonly #waiting = new Set<string>();
+  #hasFirst = false;
+  /** The last answer to what works and what waits. */
+  #now = "";
+  #isRunning = false;
+  #timer: NodeJS.Timeout | null = null;
+  #saidLeave = 0;
+
+  constructor(options: PlainOptions) {
+    this.#options = options;
+    this.#lines = new LinesIn(
+      options.stdin,
+      (text) => this.#typed(text),
+      () => options.onLeave(),
+    );
+    options.view.onChange = () => this.changed();
+  }
+
+  attach(desk: SeenDesk): void {
+    this.#desk = desk;
+  }
+
+  start(): void {
+    this.#isRunning = true;
+    this.#lines.start();
+    this.changed();
+  }
+
+  stop(): void {
+    if (!this.#isRunning) return;
+    this.#tell();
+    this.#isRunning = false;
+    if (this.#timer !== null) clearTimeout(this.#timer);
+    this.#question?.end(null);
+    this.#lines.stop();
+  }
+
+  look(): Look {
+    return this.#theme;
+  }
+
+  ask = (shown: Shown, signal: AbortSignal): Promise<boolean | null> => {
+    const mine = this.#asked.then(() => this.#askNow(shown, signal));
+    this.#asked = mine;
+    return mine;
+  };
+
+  async #askNow(shown: Shown, signal: AbortSignal): Promise<boolean | null> {
+    if (signal.aborted || !this.#isRunning) return null;
+    const half = await this.#lines.withdraw();
+    if (signal.aborted || !this.#isRunning) return null;
+    this.#tell();
+    if (half) this.#line(`note: not sent, because a question came: ${asSigns(half)}`);
+    this.#sayQuestion(shown, false);
+    return new Promise((done) => {
+      const end = (yes: boolean | null) => {
+        this.#question = null;
+        signal.removeEventListener("abort", isOver);
+        done(yes);
+      };
+      const isOver = () => {
+        this.#line("The question is over, it needs no answer any more.");
+        end(null);
+      };
+      signal.addEventListener("abort", isOver, { once: true });
+      this.#question = { shown, since: Date.now(), mayBeHalf: half === null, end };
+    });
+  }
+
+  #sayQuestion({ rows, change, text }: Shown, isClose: boolean): void {
+    this.#line("");
+    this.#line("Question: may this happen once?");
+    for (const row of rows(Date.now(), isClose))
+      this.#line(`${row.name}: ${row.text.replaceAll("\n", "\n  ")}`);
+    const lines =
+      change !== null
+        ? changesLines([change], this.#theme, () => true).map((line) => inWords(line, "changes"))
+        : (text?.split("\n") ?? []);
+    for (const line of lines) this.#line(line);
+    this.#line("Type yes, no or closer, and Enter. Other words go to the task.");
+  }
+
+  putBack(text: string): void {
+    // The terminal edits the line, so nobody can write into it.
+    this.#line(`note: not sent: ${text.split("\n").map(asSigns).join("\n  ")}`);
+  }
+
+  toggleChanges(path: string | null): void {
+    const files = this.#options.view.files.filter((file) => path === null || file.path === path);
+    if (files.length === 0) return;
+    for (const line of changesLines(files, this.#theme, () => true))
+      this.#line(inWords(line, "changes"));
+  }
+
+  leave(): void {
+    this.#options.onLeave();
+  }
+
+  /** Ctrl-C. The terminal makes a signal of it. */
+  interrupt(): void {
+    const what = this.#desk?.stop() ?? "nothing";
+    if (what === "stops") {
+      // The task may end before the second one comes, and the word that is given here still counts then.
+      this.#saidLeave = Date.now();
+      this.#line("It stops. Ctrl-C again leaves.");
+      return;
+    }
+    if (what === "leave" || Date.now() - this.#saidLeave < TWICE_MS) {
+      this.#options.onLeave();
+      return;
+    }
+    this.#saidLeave = Date.now();
+    this.#question?.end(null);
+    this.#line("Ctrl-C again leaves.");
+  }
+
+  changed(): void {
+    if (!this.#isRunning || this.#timer !== null) return;
+    this.#timer = setTimeout(() => {
+      this.#timer = null;
+      this.#tell();
+    }, GATHER_MS);
+  }
+
+  #typed(text: string): void {
+    const question = this.#question;
+    if (question !== null && this.#isAnswer(question, text.trim())) return;
+    const desk = this.#desk;
+    if (desk === null) return;
+    if (text.trim() === "") this.#where(desk);
+    else void desk.submit(text);
+  }
+
+  #isAnswer(question: Open, word: string): boolean {
+    const { shown, since, mayBeHalf, end } = question;
+    question.mayBeHalf = false;
+    // Some keyboards send a letter and its accent as two signs.
+    const said = word.normalize("NFC");
+    const isYes = YES.test(said);
+    if (CLOSER.test(said)) this.#sayQuestion(shown, true);
+    else if (!isYes && !NO.test(said)) return false;
+    else if (mayBeHalf || Date.now() - since < SETTLE_MS)
+      this.#line(
+        "note: that may have been typed before the question. Listen to it, and answer once more.",
+      );
+    else end(isYes);
+    return true;
+  }
+
+  /** Where it stands, for whoever asks with Enter alone. */
+  #where(desk: SeenDesk): void {
+    const { view } = this.#options;
+    if (desk.place !== null) this.#line(headLine(desk.place, this.#theme));
+    const { activity, spent, context } = view;
+    const waits = this.#question === null ? "" : ", and a question waits for you";
+    const works = activity || (desk.task?.known === null ? "begins" : "finishes its record");
+    this.#line(`now: ${desk.task === null ? "nothing works" : works}${waits}`);
+    if (view.runId === null) return;
+    const isLocal = desk.place?.isLocal ?? false;
+    const elapsedMs = view.elapsedMs(Date.now());
+    this.#line(budgetLine({ spent, caps: desk.caps, elapsedMs, isLocal, context }, this.#theme));
+  }
+
+  /** Says what is new. */
+  #tell(): void {
+    this.#tellFirst();
+    const { view } = this.#options;
+    for (const block of view.blocks) this.#tellBlock(block);
+    for (const { id, text, kind } of view.waiting) {
+      if (this.#waiting.has(id)) continue;
+      this.#waiting.add(id);
+      const when = kind === "steer" ? "read after this step" : "begun after this task";
+      this.#line(`waits, ${when}: ${text.split("\n").map(asSigns).join("\n  ")}`);
+    }
+  }
+
+  #tellFirst(): void {
+    const desk = this.#desk;
+    const facts = desk?.facts ?? null;
+    if (desk === null || facts === null || facts.kernel === "asking") return;
+    const answers = answersOf(facts, Date.now());
+    const now = answers.find(({ name }) => name === "now")?.text ?? "";
+    const isNew = now !== this.#now && desk.task === null;
+    if (isNew) this.#now = now;
+    if (this.#hasFirst) {
+      // Something that works or waits elsewhere is another one now.
+      if (isNew) this.#line(`now: ${now}`);
+      return;
+    }
+    this.#hasFirst = true;
+    if (desk.place !== null) this.#line(headLine(desk.place, this.#theme));
+    for (const { name, text } of [...vitalsOf(facts), ...answers])
+      this.#line(`${name}: ${text.replace(/^[✓✗] /u, "")}`);
+    this.#line("Type what you want, and Enter. /help says more. Ctrl-C twice leaves.");
+  }
+
+  #tellBlock(block: Block): void {
+    if (block.kind === "text") {
+      this.#tellText(block);
+      return;
+    }
+    // What was changed is said once, when the task is over.
+    if (block.kind === "changes" && this.#options.view.isWorking) return;
+    if (this.#said.get(block.id) === block.rev) return;
+    this.#said.set(block.id, block.rev);
+    if (block.kind === "page") {
+      this.#line(`${block.title}:\n${plainOf(onlyColors(block.text)).trimEnd()}`);
+      return;
+    }
+    const lines = blockLines(block, this.#theme, () => false);
+    for (const [at, line] of lines.entries())
+      this.#line(
+        block.kind === "receipt" && at === 0
+          ? line.replace(/^[✓✗] /u, "result: ")
+          : inWords(line, block.kind),
+      );
+  }
+
+  /** Whole lines, as they come. */
+  #tellText({ id, text, isOpen }: Extract<Block, { kind: "text" }>): void {
+    const from = this.#said.get(id) ?? 0;
+    const to = isOpen ? text.lastIndexOf("\n") + 1 : text.length;
+    if (to <= from) return;
+    this.#said.set(id, to);
+    const lines = text.slice(from, to).replace(/\n$/, "").split("\n").map(asSigns);
+    for (const [at, line] of lines.entries()) {
+      const isFirst = from === 0 && at === 0;
+      this.#line(isFirst || OWN.test(line) ? `agent: ${line.trimStart()}` : `  ${line}`.trimEnd());
+    }
+  }
+
+  #line(text: string): void {
+    if (this.#isRunning) this.#options.write(`${text}\n`);
+  }
+}
+
+function inWords(line: string, kind: Block["kind"]): string {
+  const [, before = "", sign = "", rest = ""] = /^(\s*)(\S) (.*)$/su.exec(line) ?? [];
+  const word = WORDS[kind]?.[sign];
+  return word === undefined ? line : `${before}${word}${rest}`;
+}

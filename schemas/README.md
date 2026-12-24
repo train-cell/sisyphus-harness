@@ -1,10 +1,11 @@
 # Contract schemas
 
-The 16 files in this folder define every value that crosses a process boundary: JSON-RPC messages,
+The 17 files in this folder define every value that crosses a process boundary: JSON-RPC messages,
 runs, artifacts, organs, hooks, context policy, tokenizer profiles, telemetry, memory notes, cron
-jobs, evaluation receipts, change contracts, model profiles, arena runs, feature flags and the reuse
-manifest. Each file is one area (`rpc.schema.json`, `run.schema.json`, and so on). Each type is one
-entry of `$defs`. Type names are PascalCase and unique over all files.
+jobs, evaluation receipts, change contracts, model profiles, arena runs, feature flags, the reuse
+manifest and the measured ability of a computer. Each file is one area (`rpc.schema.json`,
+`run.schema.json`, and so on). Each type is one entry of `$defs`. Type names are PascalCase and
+unique over all files.
 
 The generated Rust, TypeScript and Python types and the three validators will all read these files.
 The files use the small dialect in `docs/decisions/0001-contract-dialect.md`. It is a

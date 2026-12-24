@@ -117,6 +117,7 @@ export class Pipeline {
     const action: Action = {
       summary: this.#redact(planned.summary),
       effects: planned.effects,
+      ...(planned.wallMs === undefined ? {} : { wallMs: planned.wallMs }),
       run: (acting) => planned.run(acting),
     };
     if (!tool.changes && action.effects.length > 0) {
@@ -147,7 +148,8 @@ export class Pipeline {
     if (prepared.hookAsk !== null && open.length === 0) open.push({ request: null, answer: null });
     const { hookAsk, tool, action } = prepared;
     for (const { request, answer } of open) {
-      const about = { tool: tool.name, summary: action.summary, request, answer, hookAsk };
+      const { summary, wallMs } = action;
+      const about = { tool: tool.name, summary, request, answer, hookAsk, wallMs };
       const decision = await askSomebody(this.#options, about, tool.toolClass !== "mcp", signal);
       if (!decision.allow) return decision;
       prepared.approvalId = decision.approvalId ?? prepared.approvalId;

@@ -1,0 +1,15 @@
+{
+  "name": "@harness/importers",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reads what other coding agents have left in a project or in the home folder: instructions, skills, commands and MCP servers, without a credential",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@harness/mcp": "workspace:*",
+    "@harness/tools": "workspace:*"
+  }
+}

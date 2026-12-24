@@ -1,0 +1,155 @@
+/** What a run did, turn by turn, read back from its record. Nothing here is guessed: what the record does not say stays null. */
+import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
+import { UsageError } from "../errors.ts";
+
+type RunEvent = ContractTypes["RunEvent"];
+type Usage = ContractTypes["Usage"];
+type Payload = { readonly [name: string]: JsonValue | undefined };
+
+/** What a run was given besides its contract. The run writes it down before it begins. */
+export interface Setup {
+  /** `provider/model`. */
+  readonly model: string;
+  readonly is_local: boolean;
+  /** Files whose words the model gets, below the project. The ones of the person have no path here. */
+  readonly instructions: readonly string[];
+  readonly own_instructions: number;
+  readonly skills: readonly string[];
+  readonly tools: readonly string[];
+  /** Tools of which the model has only the names until it asks. */
+  readonly on_the_shelf: readonly string[];
+}
+
+export interface Call {
+  readonly tool: string;
+  readonly summary: string;
+  /** Null when the record has no result. */
+  readonly ok: boolean | null;
+  readonly code: string | null;
+  readonly ms: number | null;
+}
+
+export interface Turn {
+  readonly number: number;
+  readonly at: string;
+  /** What the provider reported for the answer. Null when no answer came. */
+  readonly usage: Usage | null;
+  /** Requests that did not come through, with their reasons. */
+  readonly retries: readonly string[];
+  readonly calls: readonly Call[];
+  /** Why the answer could not be used. */
+  readonly refused: string | null;
+  /** The conversation was shortened before this turn. */
+  readonly was_shortened: boolean;
+}
+
+export interface Story {
+  readonly setup: Setup | null;
+  readonly turns: readonly Turn[];
+  /** Times that another worker took the run over. */
+  readonly takeovers: number;
+  /** Rounds in which a failed check was given back to the model. */
+  readonly repairs: number;
+  /** Questions to a person, as they were asked. */
+  readonly questions: readonly string[];
+  /** The entry of the session after which the run went on, and its turn. */
+  readonly follows: { readonly entry: string; readonly turn: number } | null;
+}
+
+const PAGE = 500;
+
+export async function storyOf(kernel: Pick<KernelClient, "call">, run_id: string): Promise<Story> {
+  const events: RunEvent[] = [];
+  for (let after_seq = 0; ; ) {
+    const page = await kernel.call("run.events", { run_id, after_seq, limit: PAGE });
+    if (page.reset !== undefined)
+      throw new UsageError("the first events of this run are gone, so it cannot be told any more");
+    events.push(...page.events);
+    after_seq = page.last_seq;
+    if (page.events.length === 0 || after_seq >= page.head_seq) return tell(events);
+  }
+}
+
+type Open<T> = { -readonly [K in keyof T]: T[K] extends readonly (infer I)[] ? I[] : T[K] };
+
+function tell(events: readonly RunEvent[]): Story {
+  const turns = new Map<number, Open<Turn>>();
+  const begun = new Map<string, { at: number; call: Open<Call> }>();
+  let setup: Setup | null = null;
+  let follows: Story["follows"] = null;
+  let takeovers = 0;
+  let repairs = 0;
+  let isShortened = false;
+  const questions: string[] = [];
+  const turnAt = (number: number, at: string): Open<Turn> => {
+    const known = turns.get(number);
+    if (known !== undefined) return known;
+    const turn = {
+      number,
+      at,
+      usage: null,
+      retries: [],
+      calls: [],
+      refused: null,
+      was_shortened: false,
+    };
+    turns.set(number, turn);
+    return turn;
+  };
+  for (const { event_type, ts_utc, payload: given } of events) {
+    const payload = given as Payload;
+    const number = typeof payload.turn === "number" ? payload.turn : 0;
+    if (event_type === "tool_start") {
+      const call = {
+        tool: wordOf(payload.tool),
+        summary: wordOf(payload.summary),
+        ok: null,
+        code: null,
+        ms: null,
+      };
+      turnAt(number, ts_utc).calls.push(call);
+      begun.set(`${number}/${payload.call}`, { at: Date.parse(ts_utc), call });
+    } else if (event_type === "tool_result") {
+      // A call that was refused has a result and no beginning.
+      const known = begun.get(`${number}/${payload.call}`);
+      const call = known?.call ?? {
+        tool: wordOf(payload.tool),
+        summary: "",
+        ok: null,
+        code: null,
+        ms: null,
+      };
+      if (known === undefined) turnAt(number, ts_utc).calls.push(call);
+      call.ok = payload.ok === true;
+      call.code = wordOf(payload.code) || null;
+      call.ms = known === undefined ? null : Math.max(0, Date.parse(ts_utc) - known.at);
+    } else if (event_type === "approval_needed") {
+      questions.push(wordOf(payload.summary));
+    } else if (payload.phase === "setup") {
+      setup = payload as unknown as Setup;
+    } else if (payload.phase === "context") {
+      if (payload.follows === undefined) isShortened = true;
+      else follows = payload.follows as unknown as Story["follows"];
+    } else if (payload.phase === "request") {
+      turnAt(number, ts_utc).was_shortened ||= isShortened;
+      isShortened = false;
+    } else if (payload.phase === "retry") {
+      turnAt(number, ts_utc).retries.push(wordOf(payload.reason) || "unknown");
+    } else if (payload.phase === "answer") {
+      const turn = turnAt(number, ts_utc);
+      turn.usage = (payload.use as unknown as { usage: Usage } | undefined)?.usage ?? null;
+      turn.refused = wordOf(payload.refused) || null;
+    } else if (payload.phase === "resumed") takeovers += 1;
+    else if (payload.phase === "repair") repairs += 1;
+  }
+  return {
+    setup,
+    turns: [...turns.values()].sort((a, b) => a.number - b.number),
+    takeovers,
+    repairs,
+    questions,
+    follows,
+  };
+}
+
+const wordOf = (value: JsonValue | undefined): string => (typeof value === "string" ? value : "");

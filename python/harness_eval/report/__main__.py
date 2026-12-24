@@ -2,10 +2,12 @@
 
     python -m harness_eval.report baseline --out docs/BENCHMARKS.md
     python -m harness_eval.report baseline --out docs/BENCHMARKS.md --check
+    python -m harness_eval.report compare RUN:ARM RUN:ARM
 
 The first one runs the arena on both open suites with the scripted arms, stores the attempts in the
 repository and writes the report. The second one runs nothing: it computes the report again from the
-stored attempts and compares.
+stored attempts and compares. The third one puts two arms of finished runs side by side as one JSON
+value, without a verdict.
 
 Exit codes: 0 when the report is written, or is the same; 1 when it is not the one that the stored
 attempts give, or when it shows that a tool is broken; 2 when there is no report; 130 after Ctrl-C.
@@ -14,6 +16,7 @@ attempts give, or when it shows that a tool is broken; 2 when there is no report
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +26,7 @@ from harness_eval.arena.guard import code_digest
 from harness_eval.arena.journal import write_atomically
 from harness_eval.arena.task import suite_digest
 from harness_eval.report.arms import arms_digest
+from harness_eval.report.compare import compare_arms
 from harness_eval.report.errors import ReportError
 from harness_eval.report.recorded import FOLDER, Record, load, record_digest, save
 from harness_eval.report.runs import ARMS_FOLDER, Bench, make_record
@@ -45,6 +49,10 @@ def _parser() -> argparse.ArgumentParser:
         default=None,
         help="folder of the runs; the one of a stopped run goes on (default: a new one)",
     )
+    compare = commands.add_parser("compare", help="two arms of finished runs side by side")
+    compare.add_argument("arms", nargs=2, metavar="RUN[:ARM]", help="the folder of a run")
+    compare.add_argument("--suite", type=Path, help="its tasks (default: found below evals/)")
+    compare.add_argument("--root", type=Path, default=Path(), help="the repository")
     return parser
 
 
@@ -94,13 +102,26 @@ def _outdated(root: Path, record: Record) -> list[str]:
     return [f"{what} changed since the runs of this report" for what in changed]
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+def _baseline(args: argparse.Namespace) -> int:
     root, out = args.root.resolve(), args.out.resolve()
+    if args.check:
+        return _check(out, root)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     runs = args.runs or root / ".cache" / "arena" / f"baseline-{stamp}"
+    return _write(out, root, runs.resolve())
+
+
+def _compare(args: argparse.Namespace) -> int:
+    first, second = args.arms
+    result = compare_arms(first, second, args.root.resolve(), args.suite)
+    sys.stdout.write(json.dumps(result, ensure_ascii=False, allow_nan=False) + "\n")
+    return DONE
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     try:
-        return _check(out, root) if args.check else _write(out, root, runs.resolve())
+        return _compare(args) if args.command == "compare" else _baseline(args)
     except (ReportError, ArenaError, StatsError) as error:
         _tell(str(error))
     except OSError as error:

@@ -342,22 +342,21 @@ fn the_home_of_the_harness_is_closed_for_a_command() {
     }
 }
 
-/// A person can choose a project that has the home of the harness in it. The sandbox cannot open the one without the other.
+/// A person can choose a project that has the home of the harness in it. The sandbox cannot open the one without the other, and the file
+/// tools would write the settings there. So such a run is not even made.
 #[test]
-fn a_project_with_the_home_of_the_harness_in_it_has_no_commands() {
+fn a_project_with_the_home_of_the_harness_in_it_has_no_run() {
     let home = Home::new();
     let _kernel = start_calm(&home);
     let mut system = home.system();
     let root = home.path().parent().unwrap().canonicalize().unwrap();
-    let lease = run_in(&mut system, RUN, &root, "ask");
+    session(&mut system, "sess-around", "tui");
     let before = state(&home);
+    let contract = contract(RUN, "sess-around", root.to_str().unwrap(), json!({}));
+    let request = json!({"command_id": "cmd-around", "contract": contract});
     assert_eq!(
-        refused(
-            &mut system,
-            "trust.run_sandboxed",
-            wish("cmd-1", lease, "ls")
-        ),
-        "ERR_SANDBOX_SPEC"
+        refused(&mut system, "run.submit", request),
+        "ERR_PATH_PROTECTED"
     );
     assert_unchanged(&home, &before);
 }

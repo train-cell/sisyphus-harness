@@ -75,13 +75,21 @@ fn the_origins_are_those_of_the_run_and_of_every_run_above_it() {
     assert_eq!(missing.unwrap_err().code(), "ERR_NOT_FOUND");
 }
 
-/// Whatever a run of an evaluation says about itself, it is work of an evaluation.
+/// Whatever a run of an evaluation or of the calendar says about itself, it is work of an evaluation or of the calendar, and no
+/// person waits for it.
 #[test]
-fn a_session_of_an_evaluation_cannot_be_talked_away() {
+fn a_session_without_a_person_cannot_be_talked_away() {
     let (_home, ledger, _clock) = fresh_clocked();
-    session(&ledger, "eval", Surface::Eval);
-    submit(&ledger, "a", "eval", None, Some(OriginId::User)).unwrap();
-    assert!(origins(&ledger, "a").contains(&OriginId::EvalRun));
+    for (id, surface, origin) in [
+        ("eval", Surface::Eval, OriginId::EvalRun),
+        ("cron", Surface::Cron, OriginId::CronRun),
+    ] {
+        session(&ledger, id, surface);
+        let user = Some(OriginId::User);
+        submit(&ledger, id, id, None, user).unwrap();
+        assert_eq!(origins(&ledger, id), [OriginId::User, origin]);
+        assert!(!runs::is_for_a_person(&ledger, id, None, user).unwrap());
+    }
 }
 
 #[test]
