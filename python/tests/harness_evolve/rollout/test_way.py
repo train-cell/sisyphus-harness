@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import textwrap
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -115,6 +116,27 @@ def test_one_that_may_not_go_on_does_not_hold_up_the_others(road: Road) -> None:
     # Taking back works with every switch off.
     undo: Json = {"candidate_id": goes.candidate_id, "reason": "δεν το θέλω"}
     assert road.desk.owner.call("promotion.roll_back", undo)["status"] == "rolled_back"
+
+
+def test_a_damaged_word_of_the_gate_stops_only_its_own_change(road: Road) -> None:
+    broken = road.proposed(SETTING)
+    road.decided(broken)
+    goes = road.proposed(RULE, a_case("wrong_tool"))
+    road.decided(goes)
+    road.damaged("UPDATE gate_decisions SET decision_json = '{' WHERE candidate_id = ?", broken)
+    first, second = road.way()
+    assert (first.artifact_id, first.status) == (SETTING, "evaluating")
+    assert first.held == "ERR_LEDGER_CORRUPT", first
+    assert (second.artifact_id, second.waits_for) == (RULE, "owner")
+
+    # When the time of its trial is over it makes room, and its money comes back. The other one
+    # waits for a person, with what its trial has set aside.
+    both = sum(held_tokens(road.desk))
+    road.desk.clock.advance(timedelta(days=60))
+    road.way()
+    story = road.story(broken)
+    assert (story["status"], story["reason"]) == ("undecided", "its time is over")
+    assert 0 < sum(held_tokens(road.desk)) < both
 
 
 def test_a_rejected_or_undecided_change_goes_nowhere(road: Road) -> None:

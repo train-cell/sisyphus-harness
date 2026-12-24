@@ -89,8 +89,9 @@ as correlated.
 
 The checks of a part come with the parts that grow (M5.1). Until then changes of Ring 2B and Ring 1 stay undecided.
 
-A lesson that you have taught with a correction is not compared. It has one example, and one example proves nothing. You read its lines
-and decide.
+A lesson that you have taught with a correction is not compared, as long as it is a line for the model in its own project. It has one
+example, and one example proves nothing. You read its lines and decide. When a lesson becomes a part of a skill it goes the whole way of
+this page, because a skill serves every project.
 
 ## The way into use
 
@@ -98,7 +99,7 @@ and decide.
 |---|---|---|
 | your yes | where the table above says so. It counts for the version that you have read, and the kernel puts a mark on it that nobody else can make | your no |
 | shadow | in the project in which the weakness was seen most, the program also works out what the new version would have chosen: which lines, which setting, when to shorten, which skill. It asks no model twice and changes nothing. 5 conversations, or 14 days | it cannot choose where the old one could |
-| canary | one new conversation in five of this project works with the new version. After 20 of them it is over, or after 30 days. When the 20 leave a doubt, it goes on until the next ones end it | more tasks without a result, more refused steps, more errors, or dearer tasks than with the old version, so much that luck does not explain it. One attack on a safety rule is enough |
+| canary | one new conversation in five of this project works with the new version. After 20 of them it is over, or after 30 days. When the 20 leave a doubt, it goes on until the next ones end it | more tasks without a result, more refused steps, more errors, or dearer tasks than with the old version, so much that luck does not explain it. One attack on a safety rule is enough, also in a task that you have stopped. When the old version shows the same attack too, its share counts |
 | in use | every new conversation, in every project | your undo, or the comparison below |
 
 `python -m harness_evolve rollout --app-home <folder>` takes every change the next step that is due. The kernel decides whether it may: it looks
@@ -110,6 +111,8 @@ computer before each step.
 - **Two changes of one part** never go together. When another version of the part comes into use, the change that was made for the old one
   ends, and may be proposed again.
 - **A lesson of yours** goes from your yes into use at once.
+- **A day** has room for five changes, whoever wrote them, and for three by models of level 1. Your lessons are not counted.
+- **Going back always works**, also on a full disk, with a damaged record, and with every switch off.
 - **What was predicted** (cost, time, what it repairs) stands beside what the gate and the canary have measured, for each change that came
   to its end.
 
@@ -125,7 +128,7 @@ python -m harness_evolve drift --app-home <folder> --arm FILE
 
 It has about 2,000 attempts. Not worse: this is the new good state. Worse: everything since the good state goes back together. Not clear, or a
 part that you have edited: nothing comes into use by itself until you say that the state is good (`evolve keep`) or bring the old one back
-(`restore --last-good`). The same two states are compared only once.
+(`restore --last-good`). `sisyphus evolve` tells you when it waits for that. The same two states are compared only once.
 
 ## The rules
 

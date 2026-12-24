@@ -3,20 +3,22 @@
  * Whatever goes back asks no model and no switch.
  */
 import { randomUUID } from "node:crypto";
-import { BRAND, type ContractTypes, type KernelClient, type Proposal } from "@harness/protocol";
+import { BRAND, type ContractTypes, type KernelClient } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { fit, wrapped } from "../show/look.ts";
-import { afterYes, sayNo, sayYes, waiting } from "./approval.ts";
+import { afterYes, readable, sayNo, sayYes, waiting } from "./approval.ts";
 import { mustAgree, YES } from "./ask.ts";
 import {
+  type AnyChange,
+  aboutOf,
   allChanges,
   changeOf,
   changeText,
   findChange,
-  partName,
+  idOf,
   shortChange,
   standingOf,
   whatOf,
@@ -52,13 +54,13 @@ Changes that came later and stand on it go with it, and you see them first. A fi
     const wish = await undoOf(owner, change, words);
     const question = wish.later.length > 0 ? words.askUndoAll : words.askUndo;
     await mustAgree(invocation, undoText(wish, words, look), question, words);
-    const { story, isEdited } = await takeBack(owner, wish, textOf(given, "reason"));
+    const { story, isEdited } = await takeBack(owner, wish, textOf(given, "reason"), words);
     if (isEdited) {
       output.result({ ...story, is_edited: true }, () => look.bad(`✗ ${words.edited}`));
       return EXIT.reconcile;
     }
     output.result(story, () =>
-      [look.good(fit(words.undone(whatOf(change)), look.width)), words.undoneNow].join("\n"),
+      [look.good(fit(words.undone(whatOf(change, words)), look.width)), words.undoneNow].join("\n"),
     );
     return EXIT.success;
   },
@@ -143,17 +145,13 @@ when they go worse.`,
     const { given, io, output, kernel, look } = invocation;
     const words = wordsFor(invocation);
     const owner = await kernel.owner();
-    const change = await waiting(owner, given.places[0] ?? "", words);
-    const seen = await changeText(
-      await changeOf(owner, kernel.appHome, change),
-      languageOf(io.env),
-      look,
-    );
+    const change = await readable(owner, kernel.appHome, given.places[0] ?? "", words);
+    const seen = await changeText(change, languageOf(io.env), look);
     await mustAgree(invocation, seen, words.askYes, words);
-    const story = await sayYes(owner, change);
+    const story = await sayYes(owner, change.proposal, words);
     output.result(story, () =>
       [
-        look.good(fit(words.accepted(whatOf(change)), look.width)),
+        look.good(fit(words.accepted(whatOf(change.proposal, words)), look.width)),
         wrapped(afterYes(story, words), look.width),
       ].join("\n"),
     );
@@ -174,11 +172,11 @@ ${YES_HELP}`,
     const words = wordsFor(invocation);
     const owner = await kernel.owner();
     const change = await waiting(owner, given.places[0] ?? "", words);
-    const line = `${shortChange(change.candidate.candidate_id)}  ${whatOf(change)}`;
-    const shown = `${fit(line, look.width)}\n${fit(partName(change, words), look.width)}`;
-    await mustAgree(invocation, shown, words.askNo, words);
-    const done = await sayNo(owner, change, textOf(given, "reason"));
-    output.result(done, () => look.good(fit(words.refusedNow(whatOf(change)), look.width)));
+    const about = aboutOf(change, words).map(([name, text]) => `${name}: ${text}`);
+    const lines = [shortChange(idOf(change)), ...about].map((line) => fit(line, look.width));
+    await mustAgree(invocation, lines.join("\n"), words.askNo, words);
+    const done = await sayNo(owner, change, textOf(given, "reason"), words);
+    output.result(done, () => look.good(fit(words.refusedNow(whatOf(change, words)), look.width)));
     return EXIT.success;
   },
 };
@@ -303,9 +301,9 @@ After a month that has cost more than it saved, no trial begins by itself until 
     const system = await kernel.system();
     const told = await system.call("promotion.accounts", { limit });
     const ids = new Set(told.accounts.map((one) => one.candidate_id));
-    const changes: Proposal[] = [];
+    const changes: AnyChange[] = [];
     for await (const one of allChanges(system)) {
-      if (ids.has(one.candidate.candidate_id)) changes.push(one);
+      if (ids.has(idOf(one))) changes.push(one);
       if (changes.length === ids.size) break;
     }
     output.result(told, () => accountsText(told, changes, languageOf(io.env), look));

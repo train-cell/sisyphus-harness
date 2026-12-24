@@ -91,15 +91,11 @@ export function policyIn(files: Files): Policy {
 
 /** The lines that count in this project. A file that a person has changed by hand counts as it is, in the project of its lessons. */
 export function linesOf(id: string, files: Files, projectId: string, isEdited = false): string[] {
-  const own = id.startsWith(RULE_PREFIX)
-    ? textFor({ artifact_id: id, kind: "prompt_module", files }, projectId)
-    : bodyOf(files);
-  const text = own !== null && isEdited ? bodyOf(files) : (own ?? "");
-  return text.split("\n").filter((line) => line.trim() !== "");
+  const text = id.startsWith(RULE_PREFIX)
+    ? textFor({ artifact_id: id, kind: "prompt_module", files }, projectId, isEdited)
+    : (files.get(RULE_FILE)?.toString("utf8") ?? "").replace(HEADER, "");
+  return (text ?? "").split("\n").filter((line) => line.trim() !== "");
 }
-
-const bodyOf = (files: Files): string =>
-  (files.get(RULE_FILE)?.toString("utf8") ?? "").replace(HEADER, "");
 
 /** As many lines as have room, in their order. The first one that does not fit ends it, so more room only ever adds lines at the end. */
 export async function choose(

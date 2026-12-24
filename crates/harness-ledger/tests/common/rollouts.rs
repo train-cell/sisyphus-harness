@@ -220,19 +220,28 @@ impl World {
         }
     }
 
+    /// A step of a running task that ends with this code.
+    pub fn steps(&self, run: &str, code: &str, call: i64) {
+        self.step_of(run, "bash", code, call);
+    }
+
+    pub fn step_of(&self, run: &str, tool: &str, code: &str, call: i64) {
+        let mut wish = event(0, None, None, vec![]);
+        wish.run_id = run.into();
+        wish.draft = EventDraft {
+            event_type: RunEventType::ToolResult,
+            payload: json!({"tool": tool, "turn": 0, "call": call, "ok": false, "code": code, "failure_key": hash_of(code)}),
+            handle: None,
+            correlation_id: None,
+        };
+        runs::append_event(&self.ledger, &wish).unwrap();
+    }
+
     /// A run that works and ends.
     pub fn works(&self, run: &str, day: Day) {
         self.starts(run);
         for call in 0..day.errors {
-            let mut wish = event(0, None, None, vec![]);
-            wish.run_id = run.into();
-            wish.draft = EventDraft {
-                event_type: RunEventType::ToolResult,
-                payload: json!({"tool": "bash", "turn": 0, "call": call, "ok": false, "code": day.code, "failure_key": hash_of(day.code)}),
-                handle: None,
-                correlation_id: None,
-            };
-            runs::append_event(&self.ledger, &wish).unwrap();
+            self.steps(run, day.code, call);
         }
         let wish = Reservation {
             run_id: run.into(),

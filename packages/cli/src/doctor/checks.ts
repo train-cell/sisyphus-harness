@@ -170,6 +170,23 @@ const CHECKS: readonly Check[] = [
       return ok(`changes of itself ${word(evolution_enabled)}, new parts ${word(growth_enabled)}`);
     },
   },
+  {
+    id: "own_parts",
+    name: "Its own parts",
+    look: async ({ kernel }) => {
+      if (!kernel.hasHome) return ok("nothing has changed yet");
+      const { troubles } = await (await kernel.system()).call("kernel.health", {});
+      const [first] = troubles;
+      if (first === undefined) return ok("in order");
+      const { code, artifact_id, candidate_id, detail } = first;
+      const about = artifact_id ?? candidate_id ?? "the harness";
+      const more = troubles.length === 1 ? "" : ` (and ${troubles.length - 1} more)`;
+      return limited(
+        `${about}: ${detail} (${code})${more}`,
+        `${BRAND.command} history --changes names the changes, and ${BRAND.command} evolve show CHANGE says how one stands`,
+      );
+    },
+  },
   { id: "models", name: "Models", look: modelsAnswer },
   { id: "ability", name: "Its changes here", look: abilityAnswer },
   {

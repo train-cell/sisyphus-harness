@@ -15,7 +15,7 @@ use harness_guards::locks::{Kind, LockName};
 use harness_guards::loops::{self, Ask};
 use harness_guards::pressure::Battery;
 use harness_ledger::budget::AtMost;
-use harness_ledger::evolution::brake::is_lesson;
+use harness_ledger::evolution::brake::can_be_lesson;
 use harness_ledger::{LedgerError, Space, Transaction};
 use harness_protocol::contracts_generated::rpc_generated::PrincipalKind;
 use harness_protocol::error::{Code, ContractError};
@@ -127,8 +127,9 @@ fn begin_trial(
         part: trial.part,
         run_id: trial.run_id.clone(),
     };
-    // What a person teaches is held by neither the brake nor the month.
-    let goes_by_itself = !is_lesson(&trial.cluster_id);
+    // What a person teaches is held by neither the brake nor the month. There is no version yet, only its names, and `promotion.propose` asks
+    // again when the files are there.
+    let goes_by_itself = !can_be_lesson(&trial.cluster_id, &trial.artifact_id);
     if goes_by_itself {
         judge_month(&app.ledger)?;
     }

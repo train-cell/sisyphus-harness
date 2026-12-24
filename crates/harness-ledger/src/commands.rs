@@ -107,16 +107,18 @@ pub enum Begun {
 
 impl Ledger {
     /// Records the intent of a command before its act, in a transaction of its own. A repeat of a command that is
-    /// done returns its first answer. The same key with other content is `ERR_COMMAND_CONFLICT`.
+    /// done returns its first answer. The same key with other content is `ERR_COMMAND_CONFLICT`. `space` is the reserve for an act that only
+    /// goes back.
     pub fn command_begin(
         &self,
+        space: Space,
         key: &CommandKey,
         request: &Value,
         decision: &Value,
     ) -> Result<Begun> {
         let request_sha256 = digest(request);
         let decision_text = canonical(decision);
-        self.write(|tx| {
+        self.write_with(space, |tx| {
             if let Some(text) = lookup(tx, key, &request_sha256)? {
                 return Ok(Begun::Replayed(from_stored(&text)?));
             }
@@ -174,7 +176,8 @@ impl Ledger {
     }
 
     /// The intents that are still open, with their decisions. A kernel that starts finishes, reverts or reviews each
-    /// of them before it serves (`command_finish`, `command_abort`, `command_review`).
+    /// of them before it serves (`command_finish`, `command_abort`, `command_review`). A decision that does not read
+    /// counts as none, so the others get theirs.
     pub fn open_intents(&self) -> Result<Vec<OpenIntent>> {
         self.read(|connection| {
             let mut statement = connection.prepare(
@@ -194,12 +197,11 @@ impl Ledger {
                     ))
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            rows.into_iter()
-                .map(|(key, decision)| {
-                    let decision = decision.as_deref().map(parse_stored).transpose()?;
-                    Ok(OpenIntent { key, decision })
-                })
-                .collect()
+            let intents = rows.into_iter().map(|(key, decision)| OpenIntent {
+                key,
+                decision: decision.and_then(|text| parse_stored(&text).ok()),
+            });
+            Ok(intents.collect())
         })
     }
 

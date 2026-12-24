@@ -29,6 +29,8 @@ ROOT: Final = str(Path(__file__).resolve().parents[3])
 GONE: Final = frozenset({"rejected", "rolled_back", "undecided"})
 # When no record says who has served a task.
 NOBODY: Final = "unknown"
+# The gate has not accepted a candidate, or nobody has moved it since.
+ON_TRIAL: Final = frozenset({"staged", "evaluating"})
 DECIDED: Final = "its candidate did not stay"
 IN_USE: Final = "its change is in use"
 TOO_LATE: Final = "its time is over"
@@ -36,7 +38,17 @@ TOO_LATE: Final = "its time is over"
 NOT_TRIED: Final = "nobody has tried it in its time"
 # So begins the case of a lesson. It has one example, and that proves nothing.
 OF_A_LESSON: Final = "lesson-"
+# A person can read and judge lines in words, and nothing else (`harness_ledger`, `brake.rs`).
+TAUGHT: Final = ("prompt_module", "ring_2a")
 LAST_STATES: Final = frozenset({"succeeded", "failed", "cancelled", "budget_exhausted"})
+
+
+def is_taught(candidate: Json) -> bool:
+    """Lines that a person has taught wait only for the yes of that person. Everything else that the
+    learning has made, such as a skill, goes through the gate like every other change."""
+    of_a_lesson = str(candidate["cluster_id"]).startswith(OF_A_LESSON)
+    # Of one that the kernel cannot read there are only the names.
+    return of_a_lesson and (candidate.get("artifact_type"), candidate.get("trust_ring")) == TAUGHT
 
 
 def candidate_of(asks: str) -> str:
@@ -93,10 +105,18 @@ def is_late(system: KernelClient, clock: Clock, asks: str) -> bool:
 
 def _too_late(system: KernelClient, app_home: Path, candidate: Json, asks: str) -> None:
     name = candidate["candidate_id"]
-    decision = system.call("promotion.decision", {"candidate_id": name})
+    try:
+        decision = system.call("promotion.decision", {"candidate_id": name})
+    except KernelError as problem:
+        if problem.code != "ERR_LEDGER_CORRUPT":
+            raise
+        # Once its way has begun, a person ends it. Until then a damaged word closes no part.
+        if candidate["status"] not in ON_TRIAL:
+            return
+        decision = {"decision": "damaged"}
     if decision is not None and decision["decision"] == "accept":
         return
-    if not candidate["cluster_id"].startswith(OF_A_LESSON):
+    if not is_taught(candidate):
         make_room(system, name, NOT_TRIED if decision is None else TOO_LATE)
     close(system, app_home, asks, TOO_LATE)
 
