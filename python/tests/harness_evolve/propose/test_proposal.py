@@ -207,13 +207,13 @@ def test_what_does_not_pay_waits_and_nothing_is_begun(desk: Desk) -> None:
 
 
 def test_what_saves_more_than_it_costs_goes_and_says_no_exception(desk: Desk) -> None:
-    made = desk.propose(a_case(MODEL_LIMIT, 2_100))
+    made = desk.propose(a_case(MODEL_LIMIT, 2_300))
     assert isinstance(made, Proposal), made
     economics = made.kept["economics"]
     assert "exempt_reason" not in economics
-    assert economics["expected_saving_30d_tokens"] == 2_100_000
+    assert economics["expected_saving_30d_tokens"] == 2_300_000
     # What it will probably cost decides whether it goes. The kernel hears the most it may cost.
-    assert made.worth.costs.trial.tokens == whole_trial("tokens") * 1_000 < 2_100_000
+    assert made.worth.costs.trial.tokens == whole_trial("tokens") * 1_000 < 2_300_000
     assert economics["trial_cost_tokens"] >= whole_trial("tokens") * 30_000
     assert economics["expected_saving_30d_usd"] == 0
 
