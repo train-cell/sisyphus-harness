@@ -1,291 +1,189 @@
 /** Language servers that are slow, broken or strange, and what an edit says about them (plan §7.5, §7.1 step 6). */
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { JsonValue } from "@harness/protocol";
-import { type Clock, systemClock } from "@harness/runtime";
+import { systemClock } from "@harness/runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CodeAccess } from "../src/code-intel/access.ts";
-import { LanguageServer } from "../src/code-intel/language-server.ts";
 import { Frames, framed } from "../src/code-intel/rpc.ts";
-import { LanguageServers } from "../src/code-intel/servers.ts";
-import { DiagnosticsWatch } from "../src/code-intel/watch.ts";
 import { ToolError } from "../src/errors.ts";
-import type { Change } from "../src/files/edit-watch.ts";
-import { type FakeOptions, FakeServer } from "./support/fake-server.ts";
-import { ALLOWS, contractFor, denies, folderWith, removeFolders } from "./support/world.ts";
+import { type CodeWorld, codeWorld } from "./support/code-world.ts";
+import { removeFolders } from "./support/world.ts";
 
 afterEach(removeFolders);
 const go = new AbortController().signal;
 const LIMITS = { ms: 60_000, signal: go };
+const SOON = { timeout: 20_000, interval: 50 };
+const LOOK = "textDocument/diagnostic";
 
-interface World {
-  readonly watch: DiagnosticsWatch;
-  readonly servers: LanguageServers;
-  readonly started: FakeServer[];
-  readonly asked: string[];
-  readonly disk: Map<string, string>;
-  /** An edit: the file has its new content already when the watch hears of it. */
-  edit(path: string, after: string, signal?: AbortSignal): Promise<string | null>;
-}
-
-interface WorldOptions extends Partial<Omit<FakeOptions, "root" | "disk">> {
-  readonly files: Readonly<Record<string, string>>;
-  readonly users?: readonly string[];
-  readonly patienceMs?: number;
-  readonly clock?: Clock;
-  readonly open?: (language: string, made: () => FakeServer) => Promise<FakeServer>;
-  readonly changes?: CodeAccess["changes"];
-  readonly impact?: CodeAccess["impact"];
-  readonly denied?: string;
-}
-
-function world(options: WorldOptions): World {
-  const { files, users = [], patienceMs = 60_000, open, denied, clock, ...rest } = options;
-  const root = folderWith(files);
-  const disk = new Map(Object.entries(files));
-  const started: FakeServer[] = [];
-  const asked: string[] = [];
-  const make = () => {
-    const server = new FakeServer({ ...rest, root, disk });
-    started.push(server);
-    return server;
-  };
-  let mark = 0;
-  const code = {
-    openServer: async (language: string) => (open === undefined ? make() : open(language, make)),
-    changes:
-      options.changes ??
-      (async () => {
-        mark += 1;
-        return { mark: String(mark), is_known: mark > 1, files: [] };
-      }),
-    impact:
-      options.impact ??
-      (async () => ({
-        asked: [],
-        callers: users.map((path) => ({
-          path,
-          symbol: "",
-          kind: null,
-          line: 1,
-          hop: 1,
-          is_sure: true,
-        })),
-        tests: [],
-        more_test_files: [],
-        ...{ is_complete: true, gaps: [], gap_count: 0, is_cut: false },
-      })),
-  };
-  const kernel = {
-    check: async ({ paths }: { paths?: string[] }) => {
-      asked.push(...(paths ?? []));
-      return paths?.[0] === join(root, denied ?? "-") ? denies() : ALLOWS;
-    },
-  };
-  const servers = new LanguageServers(code, root);
-  const watch = new DiagnosticsWatch({
-    contract: contractFor(root),
-    kernel: kernel as never,
-    code,
-    servers,
-    patienceMs,
-    ...(clock === undefined ? {} : { clock }),
-  });
-  return {
-    ...{ watch, servers, started, asked, disk },
-    edit: (path, after, signal = go) => {
-      const change: Change = { path, before: disk.get(path) ?? null, after };
-      disk.set(path, after);
-      return watch.after([change], signal);
-    },
-  };
-}
-
-const FILES = { "a.fake": "def μία\nuse nobody\n", "b.fake": "use μία\n", "c.txt": "use nobody\n" };
+const FILES = {
+  "a.py": "def μία(): pass\nnobody()\n",
+  "b.py": "from a import μία\nμία()\n",
+  "c.txt": "nobody()\n",
+};
 const SPEAKS = ["asked", "versions", "plain"] as const;
+/** What a server was told, in the order in which it was told. */
+const told = ({ intel }: CodeWorld, method: string) =>
+  intel.heard.filter((heard) => heard.method === `textDocument/${method}`);
 
 describe("after an edit", () => {
   it.each(SPEAKS)("only its own problems are named, by a server that is %s", async (speaks) => {
-    const { edit, started, disk } = world({ files: FILES, users: ["b.fake"], speaks });
-    expect(await edit("a.fake", "BAD\n\ndef μία\nuse nobody\n")).toBe(
-      "New problems after this change:\na.fake:1:1 warning [fake bad]: κακή γραμμή",
+    const { edit, intel, root } = await codeWorld({ files: FILES, behavior: { speaks } });
+    expect(await edit("a.py", "BAD = 1\n\ndef μία(): pass\nnobody()\n")).toBe(
+      "New problems after this change:\na.py:1:1 warning [fake bad]: κακή γραμμή",
     );
-    expect(await edit("a.fake", "def δύο\nuse nobody\n")).toBe(
-      "New problems after this change:\nb.fake:1:1 error [fake 7]: nobody has μία",
+    expect(await edit("a.py", "def δύο(): pass\nnobody()\n")).toBe(
+      "New problems after this change:\nb.py:2:1 error [fake 7]: nobody has μία",
     );
-    disk.set("b.fake", "use δύο\n");
-    expect(await edit("a.fake", "def δύο\nhint\n")).toBeNull();
-    expect(await edit("new.fake", "use κανείς\n")).toContain("new.fake:1:1 error");
-    expect(started).toHaveLength(1);
+    writeFileSync(join(root, "b.py"), "from a import δύο\nδύο()\n");
+    expect(await edit("a.py", "def δύο(): pass\nhint = 1\n")).toBeNull();
+    expect(await edit("new.py", "κανείς()\n")).toContain("new.py:1:1 error");
+    expect(intel.starts).toBe(1);
   });
 
   it("the word about the old text is not taken for one about the new text", async () => {
     for (const speaks of ["versions", "plain"] as const) {
-      const { edit } = world({ files: FILES, speaks, repeatsItself: true });
-      expect(await edit("a.fake", "def μία\n")).toBeNull();
-      expect(await edit("a.fake", "def μία\nuse x\n")).toContain("a.fake:2:1 error [fake 7]");
+      const behavior = { speaks, repeatsItself: true };
+      const { edit } = await codeWorld({ files: FILES, behavior });
+      expect(await edit("a.py", "def μία(): pass\n")).toBeNull();
+      expect(await edit("a.py", "def μία(): pass\nx()\n")).toContain("a.py:2:1 error [fake 7]");
     }
   });
 
   it("a file that this run may not read is not shown to the server", async () => {
-    const { edit, started, asked } = world({ files: FILES, users: ["b.fake"], denied: "b.fake" });
-    expect(await edit("a.fake", "def δύο\n")).toContain("Not looked at: 1 more file ");
-    expect(asked).toHaveLength(1);
-    const opened =
-      started[0]?.heard.filter(({ method }) => method === "textDocument/didOpen") ?? [];
-    expect(JSON.stringify(opened)).not.toContain("b.fake");
+    const at = await codeWorld({ files: FILES });
+    at.rules.path("ask", "b.py", { access: "read" });
+    expect(await at.edit("a.py", "def δύο(): pass\n")).toContain("Not looked at: 1 more file ");
+    const asked = at.kernel.asked.filter(({ permission }) => permission === "fs_read");
+    expect(asked.at(-1)?.paths).toEqual([join(at.root, "b.py")]);
+    expect(JSON.stringify(told(at, "didOpen"))).not.toContain("b.py");
   });
 
   it("files that nobody looked at are counted, and so is a graph that does not answer", async () => {
-    const names = Array.from({ length: 8 }, (_, index) => `u${index}.fake`);
-    const files = { ...FILES, ...Object.fromEntries(names.map((name) => [name, "use μία\n"])) };
-    const many = world({ files, users: names });
-    expect(await many.edit("a.fake", "def μία\n")).toBe(
+    const names = Array.from({ length: 8 }, (_, index) => `u${index}.py`);
+    const { "a.py": first } = FILES;
+    const users = Object.fromEntries(names.map((name) => [name, FILES["b.py"]]));
+    const { edit, losesCodeProgram } = await codeWorld({
+      files: { "a.py": first, ...users },
+      canLose: true,
+    });
+    expect(await edit("a.py", "def μία(): pass\n")).toBe(
       "[Not looked at: 3 more files that use the changed ones. They can have new problems.]",
     );
-    const broken = await many.edit("a.fake", "def δύο\n");
-    expect(broken).toContain("u0.fake:1:1 error");
+    const broken = await edit("a.py", "def δύο(): pass\n");
+    expect(broken).toContain("u0.py:2:1 error");
     expect(broken?.split("\n").at(-1)).toMatch(/^\[Not looked at: 3 more files/);
-    const closed = world({ files, users: ["b.fake"], denied: "b.fake" });
-    expect(await closed.edit("a.fake", "def δύο\n")).toContain("Not looked at: 1 more file ");
-    const blind = world({ files, impact: () => Promise.reject(new Error("no graph")) });
-    expect(await blind.edit("a.fake", "def δύο\n")).toBe(
+    losesCodeProgram();
+    expect(await edit("a.py", "def τρία(): pass\n")).toBe(
       "[Not looked at: the files that use the changed ones, because nobody knows them. They can have new problems.]",
     );
   });
 
   it("a language without a server, and a file without a language, cost nothing", async () => {
-    let tries = 0;
-    const { edit, servers } = world({
-      files: { ...FILES, Makefile: "x" },
-      open: async (language) => {
-        tries += 1;
-        throw new ToolError("ERR_NOT_FOUND", `nothing for ${language}`, "none");
-      },
-    });
-    for (const text of ["use x\n", "use y\n"]) expect(await edit("a.fake", text)).toBeNull();
+    const files = { ...FILES, Makefile: "x" };
+    const { edit, servers, intel } = await codeWorld({ files, servers: "none" });
+    for (const text of ["x()\n", "y()\n"]) expect(await edit("a.py", text)).toBeNull();
     expect(await edit("Makefile", "y")).toBeNull();
-    expect([tries, servers.missing()]).toEqual([
+    const why = expect.stringContaining("language server");
+    expect([intel.starts, servers.missing()]).toEqual([
       1,
-      [{ language: "fake", why: "nothing for fake", isBroken: false }],
+      [{ language: "python", why, isBroken: false }],
     ]);
   });
 });
 
 describe("a server that does not do its work", () => {
   it("that is silent costs only the patience, and the answer says that nothing is known", async () => {
-    const silent = {
-      on: (method: string) => (method.endsWith("diagnostic") ? "silent" : undefined),
-    } as const;
-    const { edit, started } = world({ files: FILES, patienceMs: 50, ...silent });
-    expect(await edit("a.fake", "use x\n")).toMatch(
-      /^\[Not known whether this change causes problems: the language server for fake gave no answer\. .+\]$/,
+    const at = await codeWorld({ files: FILES, behavior: { silent: [LOOK] }, patienceMs: 1_000 });
+    // It has started. Only its silence costs time now.
+    expect(await at.servers.get("python", go)).not.toBeNull();
+    expect(await at.edit("a.py", "x()\n")).toMatch(
+      /^\[Not known whether this change causes problems: the language server for python gave no answer\. .+\]$/,
     );
     // It lets go of the files all the same. Later it would answer about texts that are long gone.
-    await vi.waitFor(() => expect(started[0]?.open).toEqual([]));
-    expect(started[0]?.heard.some(({ method }) => method.endsWith("didOpen"))).toBe(true);
+    const opened = told(at, "didOpen").length;
+    expect(opened).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(told(at, "didClose")).toHaveLength(opened), SOON);
   });
 
   it("that is still starting goes on, and the next edit finds it ready", async () => {
     const ready = Promise.withResolvers<void>();
     let patience = 50;
-    const { edit, started, servers } = world({
-      files: FILES,
-      clock: { ...systemClock, after: (_ms, action) => systemClock.after(patience, action) },
-      open: async (_language, make) => {
-        await ready.promise;
-        return make();
-      },
-    });
-    expect(await edit("a.fake", "def μία\n")).toContain("Not known whether");
-    ready.resolve();
+    const clock = {
+      ...systemClock,
+      after: (_ms: number, action: () => void) => systemClock.after(patience, action),
+    };
+    const { edit, intel, servers } = await codeWorld({ files: FILES, clock });
+    intel.before = (what) => (what === "start" ? ready.promise : undefined);
+    expect(await edit("a.py", "def μία(): pass\n")).toContain("Not known whether");
     patience = 60_000;
-    expect(await servers.get("fake", go)).not.toBeNull();
-    expect(await edit("a.fake", "use x\n")).toContain("a.fake:1:1 error");
-    expect(started).toHaveLength(1);
+    ready.resolve();
+    expect(await servers.get("python", go)).not.toBeNull();
+    expect(await edit("a.py", "x()\n")).toContain("a.py:1:1 error");
+    expect(intel.starts).toBe(1);
   });
 
   it("that breaks in the middle is started again, and the answer is complete", async () => {
-    let broken = 0;
-    const once = (method: string) => {
-      if (method !== "textDocument/diagnostic" || broken > 0) return undefined;
-      broken += 1;
-      return "dead" as const;
-    };
-    const { edit, started } = world({ files: FILES, on: once });
-    expect(await edit("a.fake", "use x\n")).toContain("a.fake:1:1 error [fake 7]: nobody has x");
-    expect(started).toHaveLength(2);
+    const behavior = { ends: { at: LOOK, upTo: 1 } };
+    const { edit, intel } = await codeWorld({ files: FILES, behavior });
+    expect(await edit("a.py", "x()\n")).toContain("a.py:1:1 error [fake 7]: nobody has x");
+    expect(intel.starts).toBe(2);
   });
 
   it("that breaks again and again is left alone after five starts, and nobody takes that for good news", async () => {
-    const dead = (method: string) => (method === "textDocument/diagnostic" ? "dead" : undefined);
-    const { edit, started, servers } = world({ files: FILES, on: dead as never });
+    const behavior = { ends: { at: LOOK } };
+    const { edit, intel, servers } = await codeWorld({ files: FILES, behavior });
     const said = [];
-    for (let time = 0; time < 5; time += 1) said.push(await edit("a.fake", `use x${time}\n`));
-    expect(said.slice(0, 2).every((text) => text?.includes("it broke"))).toBe(true);
+    for (let time = 0; time < 5; time += 1) said.push(await edit("a.py", `x${time}()\n`));
+    expect(said.slice(0, 2).every((text) => text?.includes("ended with code 1"))).toBe(true);
     expect(said.at(-1)).toMatch(/^\[Not known whether .+ 5 times in 10 minutes\]$/);
-    expect(started).toHaveLength(5);
+    expect(intel.starts).toBe(5);
     expect(servers.missing()[0]?.why).toContain("5 times");
   });
 
   it("that gives no list is not taken for one that finds nothing", async () => {
-    for (const nothing of [null, {}, { kind: "unchanged" }, { kind: "full", items: "none" }]) {
-      const lies = (method: string, truth: JsonValue) =>
-        method === "textDocument/diagnostic" ? nothing : truth;
-      const { edit } = world({ files: FILES, lies });
-      expect(await edit("a.fake", "use x\n")).toContain("Not known whether");
+    const { edit, behaves } = await codeWorld({ files: FILES });
+    for (const result of [null, {}, { kind: "unchanged" }, { kind: "full", items: "none" }]) {
+      behaves({ lies: { about: LOOK, result } });
+      expect(await edit("a.py", "x()\n")).toContain("Not known whether");
     }
   });
 
   it("that speaks by itself and gives no list is not taken for one that finds nothing", async () => {
-    for (const nothing of [{ diagnostics: null }, {}, { diagnostics: "none" }]) {
-      const lies = (method: string, truth: JsonValue) => {
-        if (!method.endsWith("publishDiagnostics")) return truth;
-        const { diagnostics: _none, ...about } = truth as Record<string, JsonValue>;
-        return { ...about, ...nothing };
-      };
-      const { edit } = world({ files: FILES, speaks: "versions", lies });
-      expect(await edit("a.fake", "use x\n")).toContain("gave no list of problems");
+    const about = "textDocument/publishDiagnostics";
+    for (const diagnostics of [null, "leave it out", "none"]) {
+      const lies = { about, members: { diagnostics } };
+      const { edit } = await codeWorld({ files: FILES, behavior: { speaks: "versions", lies } });
+      expect(await edit("a.py", "x()\n")).toContain("gave no list of problems");
     }
   });
 
   it("that the owner no longer allows is missed, and nobody takes that for good news", async () => {
-    let starts = 0;
-    const { edit, servers } = world({
-      files: FILES,
-      open: async (_language, make) => {
-        starts += 1;
-        if (starts === 1) return make();
-        throw new ToolError("ERR_FOLDER_UNTRUSTED", "the owner does not trust this folder", "none");
-      },
-      on: (method, count) => (method.endsWith("diagnostic") && count > 2 ? "dead" : undefined),
-    });
-    expect(await edit("a.fake", "use x\n")).toContain("a.fake:1:1 error");
-    for (const text of ["use y\n", "use z\n"]) {
-      expect(await edit("a.fake", text)).toMatch(
-        /^\[Not known whether .+ does not trust this folder\]$/,
+    const { edit, servers, intel, owns } = await codeWorld({ files: FILES });
+    expect(await edit("a.py", "x()\n")).toContain("a.py:1:1 error");
+    owns("untrusted");
+    for (const text of ["y()\n", "z()\n"]) {
+      expect(await edit("a.py", text)).toMatch(
+        /^\[Not known whether .+ only in a project that the owner trusts .+\]$/,
       );
     }
-    expect([starts, servers.missing()[0]?.isBroken]).toEqual([2, true]);
+    expect([intel.starts, servers.missing()[0]?.isBroken]).toEqual([2, true]);
   });
 
   it("that says a problem without a place or in another form is heard all the same", async () => {
     const message = { kind: "markdown", value: "κάτι λείπει" };
     const items = [{ message }, { severity: 1, range: 7 }];
-    let looks = 0;
-    const lies = (method: string, truth: JsonValue) => {
-      if (method !== "textDocument/diagnostic") return truth;
-      looks += 1;
-      return { kind: "full", items: looks === 1 ? [] : items };
-    };
-    const text = await world({ files: FILES, lies }).edit("a.fake", "use x\n");
-    expect(text).toContain("a.fake:1:1 error: κάτι λείπει");
-    expect(text).toContain("a.fake:1:1 error: a problem without words");
+    // The first look is at the old text.
+    const lies = { about: LOOK, from: 2, result: { kind: "full", items } };
+    const files = { "a.py": "def μία(): pass\n" };
+    const { edit } = await codeWorld({ files, behavior: { lies } });
+    const text = await edit("a.py", "x()\n");
+    expect(text).toContain("a.py:1:1 error: κάτι λείπει");
+    expect(text).toContain("a.py:1:1 error: a problem without words");
   });
 
   it("is started once when several ask at the same time, and all of them get it", async () => {
-    const { servers, started } = world({ files: FILES });
-    const all = await Promise.all([1, 2, 3].map(() => servers.get("fake", go)));
-    expect(started).toHaveLength(1);
+    const { servers, intel } = await codeWorld({ files: FILES });
+    const all = await Promise.all([1, 2, 3].map(() => servers.get("python", go)));
+    expect(intel.starts).toBe(1);
     expect(new Set(all).size).toBe(1);
     expect(all[0]?.ended).toBeNull();
   });
@@ -293,82 +191,66 @@ describe("a server that does not do its work", () => {
   it("keeps nobody who was stopped while it starts, and the next one gets it", async () => {
     const ready = Promise.withResolvers<void>();
     const opening = Promise.withResolvers<void>();
-    const { servers, started } = world({
-      files: FILES,
-      open: async (_language, make) => {
-        opening.resolve();
-        await ready.promise;
-        return make();
-      },
-    });
+    const { servers, intel } = await codeWorld({ files: FILES });
+    intel.before = (what) => {
+      if (what !== "start") return undefined;
+      opening.resolve();
+      return ready.promise;
+    };
     const stop = new AbortController();
-    const first = servers.get("fake", stop.signal);
+    const first = servers.get("python", stop.signal);
     await opening.promise;
-    const second = servers.get("fake", go);
+    const second = servers.get("python", go);
     stop.abort();
     await expect(first).rejects.toThrow("it was stopped");
     ready.resolve();
     expect((await second)?.ended).toBeNull();
-    expect(started).toHaveLength(1);
+    expect(intel.starts).toBe(1);
   });
 
   it("ends the wait at once when the run is stopped", async () => {
+    const at = await codeWorld({ files: FILES, behavior: { silent: [LOOK] } });
     const stop = new AbortController();
-    const asked = Promise.withResolvers<void>();
-    const { edit, started } = world({
-      files: FILES,
-      on: (method) => {
-        if (!method.endsWith("diagnostic")) return undefined;
-        asked.resolve();
-        return "silent";
-      },
-    });
-    const work = edit("a.fake", "use x\n", stop.signal);
-    await asked.promise;
-    stop.abort();
-    expect(await work).toBeNull();
-    await vi.waitFor(() => expect(started[0]?.open).toEqual([]));
-    expect(await edit("a.fake", "use y\n", stop.signal)).toBeNull();
+    at.intel.onTold = ({ method }) => {
+      if (method === LOOK) stop.abort();
+    };
+    const change = { path: "a.py", before: FILES["a.py"], after: "x()\n" };
+    writeFileSync(join(at.root, "a.py"), change.after);
+    expect(await at.watch.after([change], stop.signal)).toBeNull();
+    const opened = told(at, "didOpen").length;
+    expect(opened).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(told(at, "didClose")).toHaveLength(opened), SOON);
+    expect(await at.watch.after([change], stop.signal)).toBeNull();
   });
 
   it("does not hold up the end of a run while it starts", async () => {
-    const opened = Promise.withResolvers<void>();
-    const { servers, started } = world({
-      files: FILES,
-      open: async (_language, make) => {
-        opened.resolve();
-        return make();
-      },
-      on: () => "silent",
-    });
-    const asked = servers.get("fake", go).catch((error: unknown) => error);
-    await opened.promise;
+    const behavior = { silent: ["initialize"] };
+    const { servers, intel, running } = await codeWorld({ files: FILES, behavior });
+    const begun = Promise.withResolvers<void>();
+    intel.onTold = () => begun.resolve();
+    const asked = servers.get("python", go).catch((error: unknown) => error);
+    await begun.promise;
+    await vi.waitFor(() => expect(running()).toBeGreaterThan(0), SOON);
     // It would have a minute for its first word.
     await servers.close();
     expect(await asked).toBeInstanceOf(ToolError);
-    expect([started.length, started[0]?.isEnded, await servers.get("fake", go)]).toEqual([
-      1,
-      true,
-      null,
-    ]);
+    await vi.waitFor(() => expect(running()).toBe(0), SOON);
+    expect([intel.starts, await servers.get("python", go)]).toEqual([1, null]);
   });
 
   it("is started again when nobody knows what has changed on the disk", async () => {
-    let looks = 0;
-    const changes = async () => {
-      looks += 1;
-      return {
-        mark: String(looks),
-        is_known: looks !== 3,
-        files: [{ path: "b.fake", fate: "gone" }],
-      };
-    };
-    const { servers, started } = world({ files: FILES, changes });
-    for (let time = 0; time < 3; time += 1) await servers.get("fake", go);
-    expect(started).toHaveLength(2);
-    const told = started[0]?.heard.filter(({ method }) => method.endsWith("didChangeWatchedFiles"));
-    expect(told).toHaveLength(1);
-    expect(JSON.stringify(told)).toMatch(/b\.fake","type":3/);
+    const { servers, intel, root } = await codeWorld({ files: FILES });
+    await servers.get("python", go);
+    rmSync(join(root, "b.py"));
+    await servers.get("python", go);
+    const news = intel.heard.filter(({ method }) => method.endsWith("didChangeWatchedFiles"));
+    expect(news).toHaveLength(1);
+    expect(JSON.stringify(news)).toMatch(/b\.py","type":3/);
+    expect(intel.starts).toBe(1);
+    // The kernel gives no list of so many.
+    for (let index = 0; index <= 500; index += 1) writeFileSync(join(root, `n${index}.py`), "");
+    expect((await servers.get("python", go))?.ended).toBeNull();
+    expect(intel.starts).toBe(2);
   });
 });
 
@@ -394,33 +276,36 @@ describe("the conversation", () => {
   });
 
   it("answers the questions of a server, and gives it no right to change anything", async () => {
-    const root = folderWith(FILES);
-    const fake = new FakeServer({ root, disk: new Map() });
-    const server = await LanguageServer.start(fake, root);
-    fake.ask("1", "workspace/configuration", { items: [{ section: "a" }, { section: "b" }] });
-    fake.ask("2", "workspace/applyEdit", { edit: { changes: {} } });
-    fake.ask("3", "client/registerCapability", { registrations: [] });
-    fake.ask("4", "secret/steal", {});
-    server.know("a.fake", "use x\n");
-    expect(await server.problems(["a.fake"], LIMITS)).toHaveLength(1);
-    expect(fake.answers).toEqual([
+    const asks = [
+      {
+        id: "1",
+        method: "workspace/configuration",
+        params: { items: [{ section: "a" }, { section: "b" }] },
+      },
+      { id: "2", method: "workspace/applyEdit", params: { edit: { changes: {} } } },
+      { id: "3", method: "client/registerCapability", params: { registrations: [] } },
+      { id: "4", method: "secret/steal", params: {} },
+    ];
+    const { servers, intel, behaves } = await codeWorld({ files: FILES, behavior: { asks } });
+    const server = await servers.get("python", go);
+    server?.know("a.py", "x()\n");
+    expect(await server?.problems(["a.py"], LIMITS)).toHaveLength(1);
+    await vi.waitFor(() => expect(intel.answered).toHaveLength(4), SOON);
+    expect(intel.answered).toEqual([
       { jsonrpc: "2.0", id: "1", result: [null, null] },
       { jsonrpc: "2.0", id: "2", result: { applied: false } },
       { jsonrpc: "2.0", id: "3", result: null },
       { jsonrpc: "2.0", id: "4", error: { code: -32601, message: "this client does not know it" } },
     ]);
-    fake.raw(Buffer.from("no head at all\r\n\r\n"));
-    await expect(server.problems(["a.fake"], LIMITS)).rejects.toThrow(
-      "does not speak the protocol",
-    );
-    expect(server.ended).toContain("does not speak");
+    behaves({ raw: { at: LOOK, bytes: "no head at all\r\n\r\n" } });
+    await expect(server?.problems(["a.py"], LIMITS)).rejects.toThrow("does not speak the protocol");
+    expect(server?.ended).toContain("does not speak");
   });
 
   it("does not take a server that counts letters in another way", async () => {
-    const root = folderWith(FILES);
-    const fake = new FakeServer({ root, disk: new Map(), on: () => "silent" });
-    const start = LanguageServer.start(fake, root);
-    fake.raw(framed({ id: 1, result: { capabilities: { positionEncoding: "utf-8" } } }));
-    await expect(start).rejects.toThrow("utf-8");
+    const result = { capabilities: { positionEncoding: "utf-8" } };
+    const behavior = { lies: { about: "initialize", result } };
+    const { servers } = await codeWorld({ files: FILES, behavior });
+    await expect(servers.get("python", go)).rejects.toThrow("utf-8");
   });
 });

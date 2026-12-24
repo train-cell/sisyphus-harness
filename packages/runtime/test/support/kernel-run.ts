@@ -1,6 +1,8 @@
 /** A run in the real kernel: its session, its contract, its worker. */
-import { KernelClient } from "@harness/protocol";
+import { join } from "node:path";
+import { type ContractTypes, KernelClient } from "@harness/protocol";
 import {
+  linkedKernel,
   makeHome,
   type RunningKernel,
   startKernel,
@@ -9,6 +11,8 @@ import type { RunGrant } from "../../src/kernel/kernel-store.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
 import { contractOf } from "./task.ts";
 
+type RunEvent = ContractTypes["RunEvent"];
+
 export interface KernelHome {
   readonly home: string;
   readonly kernel: RunningKernel;
@@ -16,9 +20,11 @@ export interface KernelHome {
   readonly owner: KernelClient;
 }
 
-export async function kernelHome(): Promise<KernelHome> {
+/** With `isLinked` the programs of this kernel are links in the folder `programs` beside the home, and a test can take one away. */
+export async function kernelHome({ isLinked = false } = {}): Promise<KernelHome> {
   const home = await makeHome();
-  const kernel = await startKernel(home);
+  const program = isLinked ? await linkedKernel(join(home, "..", "programs")) : undefined;
+  const kernel = await startKernel(home, undefined, program);
   const system = await KernelClient.connect({ appHome: home, as: "system" });
   const owner = await KernelClient.connect({ appHome: home, as: "owner" });
   return { home, kernel, system, owner };
@@ -38,6 +44,21 @@ export async function submit(
   });
   const contract = contractOf({ run_id: runId, session_id: session.session_id, ...extra });
   return { contract, grant: await system.call("run.submit", { contract }) };
+}
+
+/** Every event of a run, from the record of the kernel. */
+export async function eventsOf(system: KernelClient, run_id: string): Promise<RunEvent[]> {
+  const all: RunEvent[] = [];
+  for (let after_seq = 0; ; ) {
+    const { events, last_seq, head_seq } = await system.call("run.events", {
+      run_id,
+      after_seq,
+      limit: 500,
+    });
+    all.push(...events);
+    if (last_seq >= head_seq || events.length === 0) return all;
+    after_seq = last_seq;
+  }
 }
 
 /** The run of a lost worker. The kernel first waits a while for the old one to come back. */

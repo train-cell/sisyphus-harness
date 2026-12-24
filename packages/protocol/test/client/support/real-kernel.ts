@@ -4,7 +4,7 @@
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -26,6 +26,19 @@ export function kernelBinary(): string {
     );
   }
   return path;
+}
+
+/**
+ * A folder with links to the kernel and to the programs that it looks for beside itself, and the way to the kernel in it. A test can take
+ * one of them away there. A link is no new program, so the system does not check it again.
+ */
+export async function linkedKernel(folder: string): Promise<string> {
+  await mkdir(folder);
+  const own = dirname(kernelBinary());
+  for (const name of ["harness-kernel", "harness-code"]) {
+    await symlink(join(own, name), join(folder, name));
+  }
+  return join(folder, "harness-kernel");
 }
 
 const made: string[] = [];
@@ -84,11 +97,15 @@ export interface RunningKernel {
  * kernel stops when the pipe closes, which happens when this program exits, however it dies (a killed process runs no
  * exit handler, but the system closes its pipes). So no kernel outlives the test program that started it.
  */
-export async function startKernel(appHome: string, fault?: string): Promise<RunningKernel> {
+export async function startKernel(
+  appHome: string,
+  fault?: string,
+  program = kernelBinary(),
+): Promise<RunningKernel> {
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.HARNESS_FAULT;
   if (fault !== undefined) env.HARNESS_FAULT = fault;
-  const child = spawn(kernelBinary(), ["--app-home", appHome, "--stop-when-stdin-closes"], {
+  const child = spawn(program, ["--app-home", appHome, "--stop-when-stdin-closes"], {
     env,
     stdio: ["pipe", "ignore", "ignore"],
   });

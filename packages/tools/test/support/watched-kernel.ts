@@ -1,0 +1,50 @@
+/**
+ * The real kernel with somebody who listens at its door. Every question goes to it and every answer comes from it. A test reads what was
+ * asked, and can let something happen outside right before an answer is looked for or right after it was given: that is the moment in which
+ * another program changes a file or the owner a rule.
+ */
+import type { CommandAsk, CommandEnd, KernelAccess, KernelTools } from "../../src/kernel/access.ts";
+import type { PermissionAnswer } from "../../src/run/approver.ts";
+import type { ActionRequest } from "../../src/tool.ts";
+
+/** `count` begins with one. */
+type Moment = (request: ActionRequest, count: number) => void;
+
+export class WatchedKernel implements KernelAccess {
+  readonly asked: ActionRequest[] = [];
+  readonly answers: PermissionAnswer[] = [];
+  readonly commands: CommandAsk[] = [];
+  beforeAnswer: Moment = () => undefined;
+  afterAnswer: Moment = () => undefined;
+  readonly #kernel: KernelTools;
+
+  constructor(kernel: KernelTools) {
+    this.#kernel = kernel;
+  }
+
+  async check(request: ActionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
+    const count = this.asked.push(request);
+    this.beforeAnswer(request, count);
+    const answer = await this.#kernel.check(request, signal);
+    this.answers.push(answer);
+    this.afterAnswer(request, count);
+    return answer;
+  }
+
+  command(ask: CommandAsk, signal: AbortSignal): Promise<CommandEnd> {
+    this.commands.push(ask);
+    return this.#kernel.command(ask, signal);
+  }
+
+  blob(sha256: string, offset: number, length: number) {
+    return this.#kernel.blob(sha256, offset, length);
+  }
+
+  status() {
+    return this.#kernel.status();
+  }
+
+  close(): void {
+    this.#kernel.close();
+  }
+}

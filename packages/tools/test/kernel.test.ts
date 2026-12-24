@@ -15,6 +15,7 @@ import {
 import { shortDigest } from "../src/files/edit-format.ts";
 import { sha256Of } from "../src/files/text-file.ts";
 import { systemPrompt } from "../src/prompt/system.ts";
+import { checksOf, commandCheck } from "./support/checks.ts";
 import { closeKernelWorlds, kernelWorld } from "./support/kernel-world.ts";
 import { read } from "./support/world.ts";
 
@@ -23,13 +24,6 @@ afterEach(async () => {
   await closeKernelWorlds();
 });
 const digest = (content: string) => shortDigest(sha256Of(content));
-const passes = {
-  run: async (check: { check_id: string }) => ({
-    check_id: check.check_id,
-    outcome: "passed" as const,
-    detail: "ok",
-  }),
-};
 
 describe("a call inside a script and the same call of the model", () => {
   it("get the same answer of the kernel", { timeout: 60_000 }, async () => {
@@ -173,7 +167,9 @@ describe("a command", () => {
 describe("a whole task", () => {
   it("reads, edits, runs a script and ends with a receipt", { timeout: 60_000 }, async () => {
     const before = "export const sum = (a, b) => a - b;\n";
-    const at = await kernelWorld({ "src/sum.js": before, "σημείωση.md": "παλιό\n" });
+    const check = commandCheck('grep -q "a + b" src/sum.js');
+    const files = { "src/sum.js": before, "σημείωση.md": "παλιό\n" };
+    const at = await kernelWorld(files, { acceptance_checks: [check] });
     const { contract, store, tools } = at;
     const { adapter } = await replay("openai", [
       calls(text("Κοιτάζω. "), callPart("r", "read"), args({ path: "src/sum.js" })),
@@ -202,7 +198,7 @@ describe("a whole task", () => {
       systemPrompt: systemPrompt({ contract, deferred: tools.shelf.deferred() }),
       host: tools,
       gate: tools,
-      checks: passes,
+      checks: checksOf(contract, at.kernel),
       store,
     });
     expect([receipt.terminal_state, answer]).toEqual(["succeeded", "Έτοιμο."]);
@@ -231,7 +227,7 @@ describe("a whole task", () => {
   }, async () => {
     const at = await kernelWorld(
       { "a.txt": "old\n" },
-      {},
+      { acceptance_checks: [commandCheck('grep -q "somebody else" a.txt')] },
       {
         // Somebody else changes the file after the call was planned and written down, right before the write.
         record: (store) => ({
@@ -262,10 +258,13 @@ describe("a whole task", () => {
       systemPrompt: "-",
       host: tools,
       gate: tools,
-      checks: passes,
+      checks: checksOf(contract, at.kernel),
       store,
     });
-    expect(receipt.terminal_state).toBe("succeeded");
+    expect([receipt.terminal_state, receipt.checks]).toMatchObject([
+      "succeeded",
+      [{ outcome: "passed" }],
+    ]);
     expect(read(at.root, "a.txt")).toBe("of somebody else\n");
     expect(existsSync(join(at.root, "b.txt"))).toBe(false);
     expect(bodies[1]).toContain("- a.txt: it did not happen");

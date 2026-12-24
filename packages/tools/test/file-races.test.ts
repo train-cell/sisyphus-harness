@@ -18,7 +18,7 @@ import { versionOf as changedText, written } from "../src/core/file-tools.ts";
 import { shortDigest } from "../src/files/edit-format.ts";
 import { type NewVersion, removeParts, replaceFile } from "../src/files/replace.ts";
 import { readTextFile, sha256Of } from "../src/files/text-file.ts";
-import { ALLOWS, asks, denies, folderWith, read, removeFolders, world } from "./support/world.ts";
+import { folderWith, read, removeFolders, world } from "./support/world.ts";
 
 afterEach(removeFolders);
 const go = new AbortController().signal;
@@ -39,19 +39,19 @@ describe("a link that turns after the kernel was asked", () => {
     ["write", { path: "link", digest: digest("same\n"), text: "changed\n" }],
   ];
   it.each(calls)("does not lead %s to a place that nobody judged", async (name, values) => {
-    const { call, root, kernel } = await world({
+    const { call, root, kernel, rules } = await world({
       files: { "open.txt": "same\n", "locked.txt": "same\n" },
     });
+    rules.path("deny", "locked.txt");
     symlinkSync("open.txt", join(root, "link"));
     const last = name === "read" ? 1 : 2;
-    kernel.rule = ({ paths }) => {
-      if (kernel.asked.length === last) {
-        unlinkSync(join(root, "link"));
-        symlinkSync("locked.txt", join(root, "link"));
-      }
-      return paths?.[0]?.endsWith("locked.txt") ? denies() : ALLOWS;
+    kernel.afterAnswer = (_request, count) => {
+      if (count !== last) return;
+      unlinkSync(join(root, "link"));
+      symlinkSync("locked.txt", join(root, "link"));
     };
     const { text } = await call(name, values);
+    expect(kernel.answers.at(last - 1)?.verdict).toBe("allow");
     expect(text).not.toContain("locked");
     expect(read(root, "locked.txt")).toBe("same\n");
     expect(kernel.asked.map(({ paths }) => paths)).not.toContainEqual([join(root, "locked.txt")]);
@@ -68,12 +68,10 @@ describe("a folder that becomes a link after the kernel was asked", () => {
       files: { "src/a.txt": "same\n", "locked/a.txt": "same\n" },
     });
     const last = name === "read" ? 1 : 2;
-    kernel.rule = () => {
-      if (kernel.asked.length === last) {
-        renameSync(join(root, "src"), join(root, "old"));
-        symlinkSync("locked", join(root, "src"));
-      }
-      return ALLOWS;
+    kernel.afterAnswer = (_request, count) => {
+      if (count !== last) return;
+      renameSync(join(root, "src"), join(root, "old"));
+      symlinkSync("locked", join(root, "src"));
     };
     expect(await call(name, values)).toMatchObject({ ok: false, code: "ERR_PATH_CHANGED" });
     expect(read(root, "locked/a.txt")).toBe("same\n");
@@ -221,38 +219,33 @@ describe("two that write one file", () => {
 
 describe("the rules of now", () => {
   it("count after a long question too", async () => {
-    let isClosed = false;
-    const { call, kernel, root } = await world({
+    const at = await world({
+      contract: { mode: "ask" },
       approver: {
         ask: async () => {
-          isClosed = true;
+          at.rules.path("deny", "x.txt", { reason: "closed meanwhile" });
           return { yes: true };
         },
       },
     });
-    kernel.rule = ({ permission }) => {
-      if (permission !== "fs_write") return ALLOWS;
-      return isClosed ? denies("closed meanwhile") : asks();
-    };
+    const { call, root } = at;
     const outcome = await call("write", { path: "x.txt", text: "x" });
     expect(outcome).toMatchObject({ ok: false, code: "ERR_DENIED" });
     expect(readdirSync(root)).toEqual([]);
   });
 
   it("do not turn an old yes into the answer of a question that nobody was asked", async () => {
-    let isStricter = false;
-    const { call, kernel, root } = await world({
+    const at = await world({
+      contract: { mode: "ask" },
       approver: {
-        ask: async () => {
-          isStricter = true;
+        ask: async ({ answeredBy }) => {
+          expect(answeredBy).toBe("review");
+          at.rules.path("ask", "x.txt", { isForPerson: true });
           return { yes: true };
         },
       },
     });
-    kernel.rule = ({ permission }) => {
-      if (permission === "fs_write") return asks(isStricter ? "person" : "review");
-      return ALLOWS;
-    };
+    const { call, root } = at;
     const outcome = await call("write", { path: "x.txt", text: "x" });
     expect(outcome).toMatchObject({ ok: false, code: "ERR_APPROVAL_REQUIRED" });
     expect(readdirSync(root)).toEqual([]);
