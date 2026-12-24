@@ -82,11 +82,19 @@ written down is a no (`REJECT_EVIDENCE_CHANGED`).
 - **A saving** shows on the open tasks that it is larger than the difference between two runs of the old version. It is proven on the
   private ones, because the change could not be chosen by them. About a fifth less can be proven with 80 families. Less than that stays
   undecided.
-- **Not worse** means that a loss of ten points or more is excluded, that no protected task is lost, and that a solved task does not need
-  more money, tokens or time than a tenth on top. With 30 open families one solved attempt fewer than before on the whole is already too
-  much to exclude such a loss. Then the change stays undecided.
+- **Not worse** means that a loss of ten points or more is excluded, and that no protected task is lost. With 30 open families one solved
+  attempt fewer than before on the whole is already too much to exclude such a loss. Then the change stays undecided.
+- **Not dearer** has two sides. When it is proven that a solved task needs more money, tokens or time, and it seems to be more than a tenth, that
+  is a no. When a saving only seems to need more money or more time, and nothing is proven, it passes, and the decision does not say so: the
+  report of the run has the numbers. A repair is held more strictly, because it saves nothing. It stays open (`DEFER_COST_UNCLEAR`) when a
+  solved task only seems to need a tenth more tokens, and when nobody knows the price. A trial with a model on this computer declares
+  before it begins that it has no price, and then tokens and time stand for it.
+- **An attempt that runs away.** An attempt that uses more than four times what the task usually takes counts as four times in every proof,
+  for the old and for the new version. So one loop does not end a trial. All attempts together have to show the saving too, with what they
+  really used, so a change that runs away often shows none.
 - **Faults of ours** (a killed attempt, a grader that gives no verdict) count neither for nor against a change. When they could hide a
-  loss, the check stays open.
+  loss, the check stays open. Nobody can say what a killed attempt has used. When it was made again it stays in the report, and the numbers
+  of the next one count. When it was not, the number is missing and the check stays open.
 
 ## Protected tasks
 

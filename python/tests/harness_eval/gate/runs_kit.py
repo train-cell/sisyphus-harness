@@ -5,15 +5,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import multiprocessing
 import os
 import re
 import signal
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +80,41 @@ def unsteady(calls: Path, wrong: Sequence[int]) -> str:
         "sys.stdin = io.StringIO(asked)\n"
         f"exec({bad!r} if count in {tuple(wrong)!r} else {right!r})\n"
     )
+
+
+def hangs_once(flag: Path, then: str) -> str:
+    """Hangs as soon as the flag lies there, once, and otherwise does the work."""
+    gone = f"{flag}.gone"
+    return (
+        "import os, time\n"
+        f"if os.path.exists({str(flag)!r}):\n    os.rename({str(flag)!r}, {gone!r})\n"
+        f"    time.sleep(600)\n{then}"
+    )
+
+
+def _tell(place: str, header: Mapping[str, Any]) -> None:
+    with Path(place).open("a", encoding="utf-8") as file:
+        file.write(json.dumps([header, utc_now()]) + "\n")
+
+
+def killed_in_an_attempt(bench: Bench, stage: str, flag: Path) -> None:
+    """A stage in a process of its own, and SIGKILL for it while a version hangs at its work."""
+    heard = bench.root / "heard"
+    runner = multiprocessing.get_context("spawn").Process(
+        target=run_stage,
+        args=(bench.ground, bench.trial, bench.arms, stage, partial(_tell, str(heard))),
+    )
+    flag.touch()
+    runner.start()
+    end = time.monotonic() + 600
+    while flag.exists():
+        assert time.monotonic() < end and runner.is_alive()
+        time.sleep(0.05)
+    runner.kill()
+    runner.join()
+    for line in heard.read_text("utf-8").splitlines():
+        header, told = json.loads(line)
+        bench.began.append((header, told))
 
 
 def arms_for(folder: Path, scripts: Mapping[str, str]) -> list[Arm]:

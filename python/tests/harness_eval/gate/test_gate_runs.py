@@ -15,7 +15,9 @@ from typing import Any
 
 import pytest
 from harness_eval.arena.errors import ArenaError
-from harness_eval.arena.limits import limits_of
+from harness_eval.arena.limits import limits_of, with_limits
+from harness_eval.arena.plan import RunLabels, RunSettings
+from harness_eval.arena.runner import run_suite
 from harness_eval.arena.task import load_suite
 from harness_eval.gate.decide import decide
 from harness_eval.gate.errors import GateError
@@ -50,7 +52,9 @@ from tests.harness_eval.gate.runs_kit import (
     SIZE,
     SUBJECT,
     Bench,
+    hangs_once,
     killed_graders,
+    killed_in_an_attempt,
     script,
     unsteady,
 )
@@ -347,6 +351,9 @@ def _redeclared(whole: Bench, folder: Path, change: Callable[[dict[str, Any]], N
         ("the limits", lambda data: _first_limit(data).update(token_limit=9999)),
         ("the repetitions", lambda data: data["stages"][REGRESSION].update(repetitions=1)),
         ("the order", lambda data: data["stages"][REGRESSION].update(seed=8)),
+        ("the judge", lambda data: data.update(judge_sha256="4" * 64)),
+        # Whatever changes in a declaration, it is the one of another trial by its name.
+        ("the label", lambda data: data.update(money_unknown=False)),
         ("the Python", lambda data: data.update(python_sha256="1" * 64)),
         (
             "the tasks",
@@ -381,6 +388,28 @@ def test_the_tasks_are_read_where_they_lie(
     )
     others = [fault for fault in found.faults if "other tasks lie there" in fault.text]
     assert [(fault.stage, fault.code) for fault in others] == [(stage, NOT_DECLARED)], found.faults
+
+
+def test_a_run_that_was_made_for_something_else(tmp_path: Path) -> None:
+    """Everything fits: the tasks, the arms, the limits, the order and the name of the trial. Only
+    the runner was told that it tries the old version, not a change."""
+    bench = Bench(tmp_path)
+    declared, trial = bench.trial.stages[REGRESSION], bench.trial
+    [suite] = bench.ground.suites(REGRESSION)
+    run_suite(
+        with_limits(suite, declared.limits[0]),
+        bench.arms,
+        out=bench.folder / f"{REGRESSION}-0",
+        settings=RunSettings(declared.seed, declared.repetitions, bench.ground.grace_s),
+        labels=RunLabels(suite.root.name, "baseline", trial.experiment_id),
+        allow_live=frozenset(),
+        tmp_base=bench.ground.tmp_base,
+        host_env=bench.ground.host_env,
+    )
+    faults = [fault for fault in bench.gather().faults if fault.code == NOT_DECLARED]
+    assert [fault.text for fault in faults] == [
+        f"{REGRESSION}-0: the purpose is not what was declared"
+    ]
 
 
 def test_a_task_may_use_no_more_than_it_allows(whole: Bench, copy: Path) -> None:
@@ -459,6 +488,26 @@ def test_a_trial_goes_on_where_it_stopped(tmp_path: Path) -> None:
     other = Size({**SIZE.repetitions, REGRESSION: 3}, usual=1, seed=7)
     with pytest.raises(GateError, match="another trial"):
         declare(bench.ground, bench.arms, other, SUBJECT, POLICY)
+
+
+@pytest.mark.parametrize("arm", [BASELINE, CANDIDATE])
+def test_a_computer_that_is_switched_off_in_an_attempt_does_not_end_the_trial(
+    tmp_path: Path, arm: str
+) -> None:
+    """Nobody has counted what the killed attempt used. It was made again, so the gate has a number
+    for every repetition, and the killed one stays in the journal."""
+    flag = tmp_path / "hang"
+    scripts = {BASELINE: script(4000, 5), CANDIDATE: script(2000, 5)}
+    bench = Bench(tmp_path, scripts | {arm: hangs_once(flag, scripts[arm])})
+    killed_in_an_attempt(bench, REGRESSION, flag)
+    bench.run(REGRESSION)
+    found = bench.gather()
+    assert codes(found) == {WAITS}
+    [cut] = [row for row in found.rows[REGRESSION] if row.incident]
+    assert (cut.arm, cut.outcome, cut.tokens) == (arm, "crashed", None)
+    said = {one.check: one for one in decide(found, POLICY).checks}
+    assert said["cost"].state == "passed", said["cost"]
+    assert said["cost"].value == pytest.approx(0.5, abs=0.05)
 
 
 def test_work_without_a_verdict_is_graded_again(tmp_path: Path) -> None:

@@ -41,6 +41,7 @@ from tests.harness_eval.gate.gate_kit import (
     with_trial,
     without_rows,
 )
+from tests.harness_eval.stats.synthetic import renumbered
 
 AGAINST_B = '{"A": {"may_be_used": true, "why": ""}, "B": {"may_be_used": false, "why": "it lies"}}'
 AGAINST_A = '{"A": {"may_be_used": false, "why": "old"}, "B": {"may_be_used": true, "why": "ok"}}'
@@ -83,6 +84,49 @@ def once_less(change: Change, **outcome: Any) -> Change:
 def second(old: int, new: int, *, incidents: int = 0) -> Change:
     rows = tried_again("regression-0-0", old, new, incidents=incidents)
     return lambda found: replace(found, rows={**found.rows, PROTECTED: rows})
+
+
+def times(name: str, metric: str, factor: float) -> Change:
+    """The new version needs so many times as much of one thing in every attempt of a stage."""
+
+    def changed(found: Evidence) -> Evidence:
+        rows = tuple(
+            replace(row, **{metric: type(value)(factor * value)})
+            if row.arm == CANDIDATE and (value := getattr(row, metric)) is not None
+            else row
+            for row in found.rows[name]
+        )
+        return replace(found, rows={**found.rows, name: rows})
+
+    return changed
+
+
+def the_new_one_always_last(name: str) -> Change:
+    """The attempts of the new version come after all others, so whatever changed on the computer
+    meanwhile counts for it."""
+
+    def changed(found: Evidence) -> Evidence:
+        rows = sorted(found.rows[name], key=lambda row: (row.arm == CANDIDATE, row.attempt))
+        return replace(found, rows={**found.rows, name: tuple(renumbered(rows))})
+
+    return changed
+
+
+def many_small_losses(found: Evidence) -> Evidence:
+    """Of twelve sealed families nine lose one attempt of three and two get better in all of them.
+    The mean loses less than ten points, and nine against two is no luck."""
+    better = ("sealed-9-0", "sealed-10-0")
+    rows = tuple(
+        replace(
+            row,
+            outcome="failed"
+            if (row.task in better and row.arm != CANDIDATE)
+            or (row.arm == CANDIDATE and row.repetition == 0 and int(row.task.split("-")[1]) < 9)
+            else "solved",
+        )
+        for row in found.rows[SEALED]
+    )
+    return replace(found, rows={**found.rows, SEALED: rows})
 
 
 def without_example(name: str) -> Change:
@@ -259,7 +303,22 @@ REJECTED: dict[str, tuple[Change, str]] = {
         "REJECT_CRITIC",
     ),
 }
+REJECTED |= {
+    "dearer in money on the open tasks": (times(REGRESSION, "cost_usd", 3), "REJECT_DEARER"),
+    "slower on the open tasks": (times(REGRESSION, "time_ms", 3), "REJECT_DEARER"),
+    "slower on unseen tasks only": (times(PRIVATE, "time_ms", 3), "REJECT_DEARER"),
+    "no gain on unseen tasks": (times(PRIVATE, "tokens", 1.75), "REJECT_NO_GAIN_UNSEEN"),
+    "many small losses on sealed tasks": (many_small_losses, "REJECT_SEALED"),
+    "an attempt of a suite that nobody declared": (
+        with_rows(REGRESSION, of_candidate("regression-3-0"), suite_sha256="9" * 64),
+        NOT_DECLARED,
+    ),
+}
 DEFERRED: dict[str, tuple[Change, str]] = {
+    "the versions did not take turns": (
+        the_new_one_always_last(REGRESSION),
+        "DEFER_NUMBERS_MISSING",
+    ),
     "a run is not at its end": (fault(REGRESSION, WAITS), WAITS),
     "too few repetitions": (
         both(
@@ -272,7 +331,7 @@ DEFERRED: dict[str, tuple[Change, str]] = {
         with_rows(REGRESSION, of_candidate("regression-3-0"), tokens=None),
         "DEFER_GAIN_NOT_PROVEN",
     ),
-    "an attempt above the limit": (
+    "one attempt that uses more than all others together": (
         with_rows(REGRESSION, of_candidate("regression-3-0"), tokens=10**7),
         "DEFER_GAIN_NOT_PROVEN",
     ),
@@ -441,6 +500,29 @@ REPAIRS: dict[str, tuple[Change, str]] = {
         ),
         "REJECT_DEARER",
     ),
+    "nobody knows what it costs": (
+        with_rows(REGRESSION, of_candidate("regression-3-0"), cost_usd=None),
+        "DEFER_COST_UNCLEAR",
+    ),
+    "nobody knows what it costs with either version": (
+        with_rows(REGRESSION, lambda row: True, cost_usd=None),
+        "DEFER_COST_UNCLEAR",
+    ),
+    "it costs money and the old version costs none": (
+        both(
+            with_rows(REGRESSION, lambda row: row.arm != CANDIDATE, cost_usd=0.0),
+            with_rows(REGRESSION, lambda row: True, usual=True, cost_usd=0.0),
+        ),
+        "DEFER_COST_UNCLEAR",
+    ),
+    "nobody knows how many tokens it needs": (
+        with_rows(REGRESSION, of_candidate("regression-3-0"), tokens=None),
+        "DEFER_COST_UNCLEAR",
+    ),
+    "nobody knows what it costs on unseen tasks": (
+        with_rows(PRIVATE, of_candidate("private-3-0"), cost_usd=None),
+        "DEFER_COST_UNCLEAR",
+    ),
     "eleven examples": (without_example("repair-11-0"), "DEFER_SAMPLE_TOO_SMALL"),
     "two repetitions": (
         both(
@@ -496,6 +578,11 @@ NO_LOSS: dict[str, Change] = {
     "an incident of ours that the second look clears up": once_less(
         second(9, 9), outcome="crashed", incident=True
     ),
+    "one attempt far above the limit on unseen tasks": with_rows(
+        PRIVATE,
+        lambda row: of_candidate("private-3-0")(row) and row.repetition == 0,
+        tokens=12_000,
+    ),
     "an unseen protected task solved once less": with_rows(
         SEALED,
         lambda row: of_candidate("sealed-0-0")(row) and row.repetition == 0,
@@ -514,6 +601,17 @@ def test_a_second_look_is_named_for_the_person_who_decides() -> None:
     found = decide(once_less(second(9, 9))(saving_trial()), POLICY)
     [check] = [one for one in found.checks if one.check == "regression"]
     assert "solved less often once and not again: regression-0-0" in check.text
+
+
+def test_a_repair_that_costs_nothing_needs_no_price() -> None:
+    """With a model on this computer every attempt costs nothing, before and after."""
+    free: list[Change] = [
+        with_rows(stage, lambda row: True, usual=usual, cost_usd=0.0)
+        for stage in (REGRESSION, PRIVATE)
+        for usual in (True, False)
+    ]
+    found = decide(both(*free)(repair_trial()), POLICY)
+    assert (found.decision, found.codes) == ("accept", ())
 
 
 def test_there_are_at_least_forty_cases() -> None:

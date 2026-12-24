@@ -30,6 +30,7 @@ from harness_eval.gate.trial import (
     Stage,
 )
 from harness_eval.stats import AttemptRow, Comparison, Metric, StatsError, evaluate
+from harness_eval.stats.verdict import UNKNOWN
 
 LOST: Final = "REJECT_PROTECTED_CASE"
 # A protected task was solved less often, and nobody has tried it a second time yet.
@@ -42,6 +43,7 @@ NO_NUMBERS: Final = "DEFER_NUMBERS_MISSING"
 INCIDENTS: Final = "DEFER_INCIDENTS"
 NO_GAIN: Final = "DEFER_GAIN_NOT_PROVEN"
 # The attempts of the arms do not alternate, or do not come from one run.
+UNCLEAR: Final = "DEFER_COST_UNCLEAR"
 _ORDER: Final = frozenset(
     f"ERR_STATS_{name}" for name in ("OTHER_RUN", "GAP", "CHOSEN_RUNS", "ROUND_SPLIT", "ORDER")
 )
@@ -49,9 +51,9 @@ _PROVEN_DEARER: Final = frozenset({"cost-proven-higher", "other-cost-higher"})
 # What speaks for a saving, what another check judges, and the proof.
 _ELSEWHERE: Final = frozenset(
     {"not-worse-proven", "loss-not-excluded", "loss-proven", "gain-proven", "gain-not-proven"}
-    | {"protected-lost"}
+    | {"protected-lost", "attempts-above-limit"}
     | _PROVEN_DEARER
-    | {"ERR_STATS_UNKNOWN_VALUE"}
+    | {UNKNOWN}
 )
 
 
@@ -78,7 +80,7 @@ def on_open_tasks(evidence: Evidence, policy: Policy) -> OnOpenTasks:
     return OnOpenTasks(
         _not_worse(evidence, REGRESSION, found, needed, policy),
         _saving(found, policy.benefit.target),
-        _cost(evidence, found, rules.most_growth),
+        _cost(evidence, REGRESSION, found, rules.most_growth),
     )
 
 
@@ -92,7 +94,7 @@ def on_private_tasks(evidence: Evidence, policy: Policy) -> Check:
     if isinstance(found, Check):
         return replace(found, check=PRIVATE, text="the run on unseen tasks cannot be compared")
     not_worse = _not_worse(evidence, PRIVATE, found, needed, policy)
-    checks = [not_worse, _cost(evidence, found, policy.regression.most_growth)]
+    checks = [not_worse, _cost(evidence, PRIVATE, found, policy.regression.most_growth)]
     value = not_worse.value
     if evidence.trial.benefit != FIX:
         effect = found.ratios[found.primary].per_solved
@@ -207,7 +209,7 @@ def _comparison(evidence: Evidence, policy: Policy, stage: str) -> Comparison | 
         plan = evidence.trial.plan(stage, evidence.usual[stage], policy)
         return evaluate(evidence.rows[stage], plan).of(CANDIDATE)
     except StatsError as error:
-        if error.code == "ERR_STATS_UNKNOWN_VALUE":
+        if error.code == UNKNOWN:
             text = "the runs do not say what a task has cost"
             return left_open(stage, NO_NUMBERS, text)
         # The rows contradict the declaration or each other.
@@ -295,8 +297,9 @@ def _saving(found: Comparison, target: float) -> Check:
     return passed("benefit", text, value, target)
 
 
-def _cost(evidence: Evidence, found: Comparison, most: float) -> Check:
-    """Nothing may become dearer on the side: neither money, nor tokens, nor time."""
+def _cost(evidence: Evidence, stage: str, found: Comparison, most: float) -> Check:
+    """Nothing may become dearer on the side: neither money, nor tokens, nor time. A growth is a no
+    when it is proven. A repair saves nothing, so its price has to be known."""
     proven = {
         reason.text.partition(":")[0] for reason in found.reasons if reason.code in _PROVEN_DEARER
     }
@@ -306,10 +309,25 @@ def _cost(evidence: Evidence, found: Comparison, most: float) -> Check:
             text = f"a solved task needs more {metric}"
             return failed("cost", DEARER, text, effect.estimate, most)
     primary = found.ratios[found.primary].per_solved
+    if evidence.trial.benefit == FIX and (what := _unpriced(evidence, stage, found)):
+        text = f"nobody can say how much {what} a solved task needs"
+        return left_open("cost", UNCLEAR, text)
     if primary is None:
         text = f"nobody can say how much {found.primary} a solved task needs"
         return left_open("cost", NO_NUMBERS, text)
     if evidence.trial.benefit == FIX and primary.estimate > most:
         text = f"a solved task seems to need more {found.primary}"
-        return left_open("cost", "DEFER_COST_UNCLEAR", text, primary.estimate, most)
+        return left_open("cost", UNCLEAR, text, primary.estimate, most)
     return passed("cost", "a solved task needs no more than allowed", primary.estimate, most)
+
+
+def _unpriced(evidence: Evidence, stage: str, found: Comparison) -> Metric | None:
+    """What nobody can compare: the tokens, or the money unless the declaration says that nobody
+    knows it. An arm that costs nothing at all needs no comparison."""
+    problem = found.ratios[Metric.TOKENS].problem
+    if problem is not None and problem.code == UNKNOWN:
+        return Metric.TOKENS
+    if evidence.trial.money_unknown or found.ratios[Metric.COST].per_solved is not None:
+        return None
+    costs = [row.cost_usd for row in evidence.rows[stage] if row.arm == CANDIDATE]
+    return None if all(cost == 0 for cost in costs) else Metric.COST
