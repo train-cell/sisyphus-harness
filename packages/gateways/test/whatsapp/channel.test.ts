@@ -56,6 +56,7 @@ async function start(
     clock,
     url: over.url ?? channel.url,
     account: ASSISTANT,
+    ownerChat: CHAT,
     rules: over.rules ?? RULES,
     answer: async () => "unused",
     note: over.note ?? (() => undefined),

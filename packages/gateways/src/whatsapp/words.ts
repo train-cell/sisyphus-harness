@@ -30,6 +30,8 @@ export const WORDS = {
       "A new destination, a screenshot, publishing or a changed permission needs your decision on the computer.",
     card:
       "[{id}] {summary}. Reply `approve {id} {code}`, `diff {id}` or `reject {id} <reason>`.",
+    diff_line: "[{id}] {summary}. Expires {expires}.",
+    approval_done: "Answer received. The kernel decides what it means.",
     approval_kernel_refused:
       "The kernel did not take this answer ({reason}). Nothing was approved. Look at it on the computer.",
     refused_group: "An answer in a group is not taken. Answer in your own chat.",
@@ -40,7 +42,7 @@ export const WORDS = {
     refused_code: "This code is not the one of that question. Check the card and try again.",
     refused_short_only: "A code alone is not an answer. Send the whole command from the card.",
     refused_unknown: "There is no open question with that number.",
-    refused_expired: "This question has run out of time. Ask again on the computer.",
+    refused_closed: "This question is closed: answered, or out of time. Ask again on the computer.",
     refused_used: "This answer was used already, and it works once.",
     refused_foreign: "This question is for another person or project.",
     refused_changed: "The content of this question has changed since the card. Look at it again.",
@@ -53,6 +55,7 @@ export const WORDS = {
     disk_unknown: "not measured",
     models_line: "Models set up: {models}.",
     no_models: "No model is set up yet.",
+    answer_failed: "Something went wrong on the computer. Nothing was changed. Send the command again.",
     not_built: "This command is not connected in this build yet.",
     help:
       "Commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Anything else is a task.",
@@ -81,6 +84,8 @@ export const WORDS = {
       "Νέος προορισμός, στιγμιότυπο οθόνης, δημοσίευση ή αλλαγμένο δικαίωμα θέλει την απόφασή σου στον υπολογιστή.",
     card:
       "[{id}] {summary}. Απάντησε `approve {id} {code}`, `diff {id}` ή `reject {id} <αιτία>`.",
+    diff_line: "[{id}] {summary}. Λήγει {expires}.",
+    approval_done: "Η απάντηση ελήφθη. Ο πυρήνας αποφασίζει τι σημαίνει.",
     approval_kernel_refused:
       "Ο πυρήνας δεν δέχτηκε αυτή την απάντηση ({reason}). Δεν εγκρίθηκε τίποτα. Κοίταξέ το στον υπολογιστή.",
     refused_group: "Μια απάντηση σε ομάδα δεν γίνεται δεκτή. Απάντησε στη δική σου συζήτηση.",
@@ -94,7 +99,7 @@ export const WORDS = {
     refused_code: "Αυτός ο κωδικός δεν είναι της ερώτησης. Κοίταξε την κάρτα και ξαναδοκίμασε.",
     refused_short_only: "Ένας κωδικός μόνος του δεν είναι απάντηση. Στείλε όλη την εντολή της κάρτας.",
     refused_unknown: "Δεν υπάρχει ανοιχτή ερώτηση με αυτόν τον αριθμό.",
-    refused_expired: "Η ερώτηση αυτή έχει λήξει. Ρώτα ξανά στον υπολογιστή.",
+    refused_closed: "Η ερώτηση αυτή είναι κλειστή: απαντήθηκε, ή έληξε. Ρώτα ξανά στον υπολογιστή.",
     refused_used: "Αυτή η απάντηση έχει ήδη χρησιμοποιηθεί, και ισχύει μία φορά.",
     refused_foreign: "Αυτή η ερώτηση είναι για άλλο πρόσωπο ή έργο.",
     refused_changed: "Το περιεχόμενο της ερώτησης άλλαξε από την κάρτα. Κοίταξέ το ξανά.",
@@ -107,6 +112,7 @@ export const WORDS = {
     disk_unknown: "δεν μετράται",
     models_line: "Μοντέλα που έχεις ρυθμίσει: {models}.",
     no_models: "Δεν έχει ρυθμιστεί ακόμη μοντέλο.",
+    answer_failed: "Κάτι πήγε στραβά στον υπολογιστή. Τίποτα δεν άλλαξε. Στείλε ξανά την εντολή.",
     not_built: "Αυτή η εντολή δεν είναι συνδεδεμένη σε αυτή την έκδοση ακόμη.",
     help:
       "Εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Ό,τι άλλο είναι εργασία.",

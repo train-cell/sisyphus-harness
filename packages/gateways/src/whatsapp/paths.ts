@@ -3,7 +3,8 @@
  * cards, the temporary voice files and the logs. No other path is opened by this code, and `inside` refuses one that leaves the folder.
  */
 import { mkdirSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { GatewayError } from "../core/errors.ts";
 
 const FOLDER_MODE = 0o700;
 
@@ -24,7 +25,7 @@ export function inside(appHome: string, name: string): string {
   const folder = pluginFolder(appHome);
   const path = resolve(folder, name);
   const rest = relative(folder, path);
-  if (isAbsolute(name) || rest === "" || rest.startsWith("..") || isAbsolute(rest))
-    throw new Error(`ERR_PLUGIN_PATH: ${name} is not a path inside the folder of the plugin`);
+  if (isAbsolute(name) || rest === "" || rest === ".." || rest.startsWith(`..${sep}`) || isAbsolute(rest))
+    throw new GatewayError("ERR_PLUGIN_PATH", `${name} is not a path inside the folder of the plugin`);
   return path;
 }

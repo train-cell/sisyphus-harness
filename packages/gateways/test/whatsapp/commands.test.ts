@@ -40,12 +40,17 @@ describe("commands", () => {
     expect(commandOf("")).toBeUndefined();
   });
 
-  it("a command with a wrong shape is not run: it is a slash that is not known, or free text", () => {
+  it("a slash that is not known is an unknown command, not a task", () => {
     expect(commandOf("/unknown")).toEqual({ kind: "unknown_slash" });
     expect(commandOf("/away maybe")).toEqual({ kind: "unknown_slash" });
     expect(commandOf("/recall")).toEqual({ kind: "unknown_slash" });
-    expect(commandOf("approve SIS-42 WRONG")).toBeUndefined();
-    expect(commandOf("approve SIS-42")).toBeUndefined();
-    expect(commandOf("reject SIS-42")).toBeUndefined();
+  });
+
+  it("an approve or a reject that names a card is a command, even a wrong one: it is refused, never run as a task", () => {
+    expect(commandOf("approve SIS-42 WRONG")).toEqual({ kind: "approve", id: "SIS-42", code: "WRONG" });
+    expect(commandOf("approve SIS-42")).toEqual({ kind: "approve", id: "SIS-42", code: "" });
+    expect(commandOf("reject SIS-42 later")).toEqual({ kind: "reject", id: "SIS-42", reason: "later" });
+    expect(commandOf("approve ABCD-1234")).toBeUndefined();
+    expect(commandOf("ενέκρινε SIS-42 ABCD-1234")).toEqual({ kind: "approve", id: "SIS-42", code: "ABCD-1234" });
   });
 });

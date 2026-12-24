@@ -21,7 +21,6 @@ export type Command =
 /** The card number the owner sees: `SIS-42`. */
 const CARD = /^SIS-(\d{1,9})$/i;
 /** The short code of a card, as the kernel shows it: eight signs in two groups of four. */
-const CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/i;
 const ARTIFACT = /^[A-Za-z0-9._-]{1,120}$/;
 
 /** The number of the card, without its prefix, or undefined when the word is no card. */
@@ -30,22 +29,23 @@ export function cardNumber(word: string): string | undefined {
 }
 
 /** The command of a text, or undefined when the text is free text. */
+/** The Greek words of the commands that answer a card. The English words are the same commands. */
+const VERBS: Readonly<Record<string, string>> = { ενέκρινε: "approve", απέρριψε: "reject", δες: "diff" };
+
 export function commandOf(text: string): Command | undefined {
   const value = text.normalize("NFC").trim();
   if (value === "") return undefined;
   const [first = "", ...rest] = value.split(/\s+/);
   const word = first.toLowerCase();
   if (word.startsWith("/")) return slashCommand(word, rest, value);
-  if (word === "diff" && rest.length === 1 && cardNumber(rest[0] ?? "") !== undefined)
+  const verb = VERBS[word] ?? word;
+  if (verb === "diff" && rest.length === 1 && cardNumber(rest[0] ?? "") !== undefined)
     return { kind: "diff", id: rest[0] ?? "" };
-  if (word === "approve" && rest.length === 2 && cardNumber(rest[0] ?? "") !== undefined) {
-    const code = (rest[1] ?? "").toUpperCase();
-    return CODE.test(code) ? { kind: "approve", id: rest[0] ?? "", code } : undefined;
-  }
-  if (word === "reject" && rest.length >= 2 && cardNumber(rest[0] ?? "") !== undefined) {
-    const reason = value.slice(value.indexOf(rest[0] ?? "") + (rest[0] ?? "").length).trim();
-    return { kind: "reject", id: rest[0] ?? "", reason };
-  }
+  // An approve or a reject that names a card is always a command, even a wrong one: it is refused, and never runs as a task.
+  // Any other message is free text. Free text cannot approve anything: only the kernel decides.
+  const names = cardNumber(rest[0] ?? "") !== undefined;
+  if (verb === "approve" && names) return { kind: "approve", id: rest[0] ?? "", code: (rest[1] ?? "").toUpperCase() };
+  if (verb === "reject" && names) return { kind: "reject", id: rest[0] ?? "", reason: rest.slice(1).join(" ") };
   if (word === "rollback" && rest.length === 1 && ARTIFACT.test(rest[0] ?? ""))
     return { kind: "rollback", artifact: rest[0] ?? "" };
   return undefined;

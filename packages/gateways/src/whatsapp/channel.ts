@@ -6,20 +6,20 @@
  */
 import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
-import { type AnswerRequest, Gateway, type GatewayEvent } from "../core/gateway.ts";
 import { Allowlist, checkRules } from "../core/allow.ts";
-import { type ProjectEntry, type Binding } from "../core/router.ts";
 import { startChannel, type RunningChannel } from "../core/channel.ts";
 import { isOwnEcho, REPLY_PREFIX } from "../core/echo.ts";
 import { GatewayError } from "../core/errors.ts";
+import { type AnswerRequest, Gateway, type GatewayEvent } from "../core/gateway.ts";
 import { messageKey } from "../core/inbound.ts";
 import { Lease } from "../core/lease.ts";
 import { ReplyLimit } from "../core/limits.ts";
 import { gatewayModeOf } from "../core/mode.ts";
 import { MockTransport } from "../core/mock-transport.ts";
 import { enqueueReply, replyKey } from "../core/outbox.ts";
-import { isOn } from "../core/switch.ts";
+import type { Binding, ProjectEntry } from "../core/router.ts";
 import { lengthOf, opensCode, splitAnswer } from "../core/split.ts";
+import { isOn } from "../core/switch.ts";
 import {
   type ChannelTraits,
   type ChannelTransport,
@@ -30,12 +30,13 @@ import {
   parseInbound,
 } from "../core/types.ts";
 import { OutboxWorker } from "../core/worker.ts";
+import { answerCard, CardBook, sendNewCards } from "./approvals.ts";
 import { answerCommand } from "./answer.ts";
-import { commandOf } from "./commands.ts";
+import { type Command, commandOf } from "./commands.ts";
 import { canonicalId } from "./identity.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
 import { ensurePluginFolder } from "./paths.ts";
-import { languageOf } from "./words.ts";
+import { languageOf, say } from "./words.ts";
 
 /** The name of this channel in the outbox, the lock and the rules. */
 export const CHANNEL = "whatsapp";
@@ -52,6 +53,8 @@ export interface WhatsAppOptions {
   readonly url: string;
   /** The account of the harness on WhatsApp, in any spelling that `canonicalId` takes. */
   readonly account: string;
+  /** The owner's own chat with the account. The cards of the kernel's questions go there, and nowhere else. */
+  readonly ownerChat: string;
   /** The owner's rules, as the owner wrote them: the senders, the groups, the mention and the limit. */
   readonly rules: unknown;
   /** Owner-written aliases for `@lid` identifiers, as `lid:NUMBER` to the phone number of the person. */
@@ -64,6 +67,9 @@ export interface WhatsAppOptions {
   /** The pause between two looks at what waits. A test makes it short. */
   readonly pauseMs?: number;
 }
+
+/** A bare short code, as on a card: the owner typed the code and nothing else. It is never an answer on its own. */
+const CODE_ALONE = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 
 export type WhatsAppChannel = RunningChannel;
 
@@ -154,6 +160,10 @@ class CommandTransport implements ChannelTransport {
   }
 }
 
+const codeOf = (error: unknown): string =>
+  error instanceof KernelError || error instanceof GatewayError ? error.code : "ERR_UNKNOWN";
+const detailOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 /** Starts the channel. Throws when it is off, when the mode is not the mock mode, or when the channel is not on this computer. */
 export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppChannel> {
   const { kernel, appHome, clock, note } = options;
@@ -163,9 +173,11 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   ensurePluginFolder(appHome);
   const aliases = options.aliases ?? new Map<string, string>();
   const account = canonicalId(options.account, aliases) ?? options.account;
+  const ownerChat = canonicalId(options.ownerChat, aliases) ?? options.ownerChat;
   const rules = checkRules(CHANNEL, canonicalRules(options.rules, aliases));
   const allow = new Allowlist({ [CHANNEL]: rules });
   const limit = new ReplyLimit(rules.max_replies_per_minute, clock);
+  const book = CardBook.open(appHome);
   const transport = new MockTransport({ url: options.url, timeoutMs: 5_000, pollMs: 200, traits: TRAITS });
   const lease = (): Lease => new Lease({ kernel, channel: CHANNEL, owner: "whatsapp-channel" });
   const gateway = new Gateway({
@@ -185,21 +197,44 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   const worker = new OutboxWorker({ kernel, transport, channel: CHANNEL, lease: lease(), clock });
   let isFull = false;
 
+  // The cards of the open questions. One sweep runs at a time, so that a card is made once even when two sweeps meet.
+  let sweeping: Promise<void> = Promise.resolve();
+  const sweep = (): Promise<void> => {
+    sweeping = sweeping.then(async () => {
+      try {
+        await sendNewCards(kernel, book, ownerChat, CHANNEL, clock);
+      } catch (error) {
+        note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
+      }
+    });
+    return sweeping;
+  };
+
+  const answerFor = (
+    message: InboundMessage,
+    command: Command,
+    language: ReturnType<typeof languageOf>,
+  ): Promise<string> =>
+    command.kind === "diff" || command.kind === "approve" || command.kind === "reject"
+      ? answerCard(kernel, book, message, command, language, clock)
+      : answerCommand(kernel, language, command);
+
   /** Answers one command of the owner. False when the message is not one for this function, and the core takes it. */
   const answerCommandOf = async (spelled: unknown): Promise<boolean> => {
     let message: InboundMessage;
     try {
       message = parseInbound(spelled);
     } catch (error) {
-      // intentionally ignored: a message that cannot be read is the core's to refuse and count.
+      // A message that cannot be read is the core's to refuse and count.
       if (error instanceof GatewayError) return false;
       throw error;
     }
     if (message.channel !== CHANNEL || message.account !== account) return false;
     if (message.chat_kind !== "private" || message.kind !== "text" || isOwnEcho(message)) return false;
     if (!allow.decide(message).answer) return false;
-    const command = commandOf(message.text ?? "");
-    if (command === undefined) return false;
+    const text = (message.text ?? "").trim();
+    const command = commandOf(text);
+    if (command === undefined && !CODE_ALONE.test(text.toUpperCase())) return false;
     if (!limit.take(CHANNEL)) {
       const detail = "the replies of this minute are used up, and what came after them waits";
       if (!isFull) note({ what: "limit_reached", code: "ERR_REPLY_LIMIT", detail });
@@ -208,47 +243,52 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       throw new GatewayError("ERR_REPLY_LIMIT", detail);
     }
     isFull = false;
-    const language = languageOf(message.text ?? "");
-    let text: string;
+    const language = languageOf(text);
+    let answer: string;
     try {
-      text = await answerCommand(kernel, language, command);
+      await sweep();
+      answer =
+        command === undefined
+          ? say("refused_short_only", language)
+          : await answerFor(message, command, language);
     } catch (error) {
-      const code = error instanceof Error && "code" in error ? String(error.code) : "ERR_ANSWER";
-      const detail = error instanceof Error ? error.message : String(error);
-      note({ what: "answer_failed", code, detail });
-      throw error;
+      note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
+      answer = say("answer_failed", language);
     }
     // The kernel takes the stored secrets out of the text before it is written down, as for any reply.
-    const { text: clean } = await kernel.call("trust.redact", { text });
-    try {
-      await enqueueReply(
-        kernel,
-        {
-          channel: CHANNEL,
-          chat_id: message.chat_id,
-          reply_to: message.message_id,
-          parts: partsOf(clean),
-          idempotency_key: replyKey(`c${messageKey(message)}`),
-        },
-        clock,
-      );
-    } catch (error) {
-      // intentionally ignored: the reply to this message is in the outbox already, from before a stop. That one is sent.
-      if (!(error instanceof KernelError) || error.code !== "ERR_COMMAND_CONFLICT") throw error;
-    }
+    const { text: clean } = await kernel.call("trust.redact", { text: answer });
+    await enqueueReply(
+      kernel,
+      {
+        channel: CHANNEL,
+        chat_id: message.chat_id,
+        reply_to: message.message_id,
+        parts: partsOf(clean),
+        idempotency_key: replyKey(`c${messageKey(message)}`),
+      },
+      clock,
+    );
     return true;
   };
 
-  const wrapped = new CommandTransport(
-    transport,
-    (raw) => spelledAs(raw, aliases),
-    answerCommandOf,
-  );
-  return startChannel({
+  const wrapped = new CommandTransport(transport, (raw) => spelledAs(raw, aliases), answerCommandOf);
+  await sweep();
+  const running = await startChannel({
     transport: wrapped,
     gateway,
     worker,
     note,
     ...(options.pauseMs === undefined ? {} : { pauseMs: options.pauseMs }),
   });
+  const timer = setInterval(() => {
+    void sweep();
+  }, 1_000);
+  timer.unref();
+  return {
+    close: async () => {
+      clearInterval(timer);
+      await sweeping;
+      await running.close();
+    },
+  };
 }
