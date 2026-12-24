@@ -112,6 +112,10 @@ whose changes there are, so all of them count until they are back or you open th
 When no file of the project says how it is tested, "the tests pass" cannot be measured, and the run does not begin. Name the command in
 place of these words, in backquotes: ``--until '`sh check.sh` passes'``.
 
+Watched are the tests, the settings that say how they run, and the scripts that they start. Nobody watches the tests of a submodule or what
+lies in `node_modules`: whoever changes the test program itself there is not seen. When the model that judges gives no answer that can be
+read, the condition is not met and the task does not succeed, but nobody is sent to work for that.
+
 **Budget.** A run ends when one limit is reached. The money counts only for a model with a price.
 
 | `--budget` | Tokens | Turns | Minutes | USD |
