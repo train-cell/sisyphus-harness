@@ -1,0 +1,323 @@
+"""From a gap that stays to one new plugin in the store, or to the reason why there is none (plan
+§10.7, §12, H3, H10).
+
+The order is fixed, and the first no ends it: the killswitch of growth, the switch of proposals,
+the look for what already exists, the least powerful kind, the leftovers of a stop, the trial and
+its money, the text of the model, the kit, the store, and at last the kernel's proposal. A growth
+changes nothing that is in use: it stages one version and waits for a person.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+from harness_memory.distill.author import NOT_STARTED, Written
+from harness_memory.errors import MemoryFailure
+from harness_protocol.client import KernelClient, KernelError
+
+from harness_evolve.clock import Clock
+from harness_evolve.economics.amounts import Amount, number_of
+from harness_evolve.errors import EvolveFailure
+from harness_evolve.grow.kinds import ARTIFACT_OF, TOOL, least_kind, protected_in
+from harness_evolve.grow.look import Inventory, Looked, look_first
+from harness_evolve.grow.plugin import (
+    Judged,
+    ToolWish,
+    ToolWriter,
+    files_of,
+    folder_for,
+    judge,
+    organ_id_of,
+)
+from harness_evolve.grow.trigger import Trigger
+from harness_evolve.observe.cases import GROW, Case
+from harness_evolve.observe.diagnose import CAPABILITY_GAP
+from harness_evolve.observe.record import Json
+from harness_evolve.propose.answer import LostAnswer, answer_of
+from harness_evolve.propose.operators import Draft, Say, say
+from harness_evolve.propose.part import Part
+from harness_evolve.propose.proposal import Proposer
+from harness_evolve.propose.runs import NOBODY, tidy, writes_of
+from harness_evolve.propose.stage import stage
+from harness_evolve.propose.trial import Refused, Trial, Writing
+from harness_evolve.propose.words import SOLVED, undo
+from harness_evolve.propose.writer import UNFIT
+from harness_evolve.switches import PROPOSE, is_on
+
+# The most that the answer of the model may use, in tokens. The money is the owner's limit.
+MOST_TOKENS: Final = 30_000
+# The comparison of the gate is not budgeted here: it is run and paid for by the gate (M4.3).
+COMPARISON: Final = Amount.of(0.0, 0, 0.0)
+EMPTY: Final = Inventory(tools=(), commands=(), flags=(), guides=())
+# What is missing, for a person. The words of the owner are never written into the contract: a
+# wish says only that a tool was asked for.
+_MISSING: Final[Say] = (
+    "In {independent} independent tasks of the last 30 days a tool was missing: {at}.",
+    "Σε {independent} ανεξάρτητες δουλειές των τελευταίων 30 ημερών έλειπε ένα εργαλείο: {at}.",
+)
+_ASKED: Final[Say] = (
+    "In {independent} independent requests the owner asked for a tool that does not exist yet.",
+    "Σε {independent} ανεξάρτητα αιτήματα ο κάτοχος ζήτησε ένα εργαλείο που δεν υπάρχει ακόμα.",
+)
+STOPPED: Final = "ERR_STOPPED"
+PROTECTED: Final = "ERR_PROTECTED"
+# A plugin's program is the only file that runs; the rest is read.
+_EXECUTABLE: Final = frozenset({"entry.mjs"})
+_WHAT: Final[Say] = (
+    "A new tool for {capability}, which the kit has judged",
+    "Νέο εργαλείο για {capability}, που το έκρινε το kit",
+)
+# The kit's judgement is reported by its failed checks, and the kernel's by its codes: the words of
+# a person are never a reason.
+KIT_REFUSED: Final = "ERR_KIT_REFUSED"
+OFF: Final = "off"
+
+
+@dataclass(frozen=True, slots=True)
+class Grown:
+    """One change in the kernel, staged and waiting for a person. Nothing is in use."""
+
+    candidate_id: str
+    artifact_id: str
+    sha256: str
+    trial_id: str
+    judged: Judged
+    kept: dict[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class NoGrowth:
+    """No change comes of it. `code` is the reason, and `why` is what the kernel or the kit said."""
+
+    code: str
+    why: str
+    looked: Looked | None = None
+
+
+Outcome = Grown | NoGrowth
+
+
+def growth_is_on(system: KernelClient) -> bool:
+    """Both switches must say yes. A status that cannot be read says no (fails closed)."""
+    status = system.call("guards.killswitch_status")
+    return status.get("evolution_enabled") is True and status.get("growth_enabled") is True
+
+
+def grow_for(
+    system: KernelClient,
+    app_home: Path,
+    clock: Clock,
+    case: Case,
+    *,
+    writer: ToolWriter,
+    kernel_bin: Path,
+    wish: str = "",
+    inventory: Inventory = EMPTY,
+) -> Outcome:
+    """One plugin for the case, or the reason why there is none. `wish` is what the owner said, and
+    it is their words: it goes to the model and to no other place."""
+    if not growth_is_on(system):
+        return NoGrowth(OFF, "growth is switched off, so nothing is grown")
+    if not is_on(system, PROPOSE):
+        return NoGrowth(OFF, "evolve.propose is switched off, so nothing is grown")
+    capability = wish.strip() or case.at or case.case_id
+    if (named := protected_in(capability)) is not None:
+        return NoGrowth(PROTECTED, f"the wish names {named}, which only a person changes")
+    looked = look_first(system, app_home, capability, inventory)
+    if looked.hit is not None:
+        return NoGrowth("found", looked.hit.reason, looked)
+    choice = least_kind(TOOL)
+    if choice is None or choice.refused:
+        return NoGrowth("not_built", choice.refused if choice else "no kind does it", looked)
+    artifact_id = organ_id_of(case.case_id)
+    proposer = Proposer(system, app_home, clock)
+
+    def candidates() -> list[Json]:
+        return list(proposer.candidates_of(artifact_id))
+
+    tidy(system, app_home, clock, candidates)
+    part = Part(artifact_id, ARTIFACT_OF[choice.kind], "1.0.0", None, {}, executable=_EXECUTABLE)
+    most = Amount.of(writer.most_usd, MOST_TOKENS, 0.0)
+    model = writer.model
+    writing = Writing(model.provider_id, model.model_id, most)
+    ask = ToolWish(
+        capability=capability, language=case.language or "en", cause=case.cause, kind=choice.kind
+    )
+    try:
+        with Trial(
+            system, app_home, clock, case, part, NOBODY, candidates, writing=writing
+        ) as trial:
+            return _grow(system, app_home, case, part, trial, writer, ask, kernel_bin, looked)
+    except Refused as refused:
+        return NoGrowth(refused.code, refused.why, looked)
+
+
+def _grow(
+    system: KernelClient,
+    app_home: Path,
+    case: Case,
+    part: Part,
+    trial: Trial,
+    writer: ToolWriter,
+    ask: ToolWish,
+    kernel_bin: Path,
+    looked: Looked,
+) -> Outcome:
+    try:
+        trial.begin(COMPARISON)
+    except Refused as refused:
+        return NoGrowth(refused.code, refused.why, looked)
+    try:
+        files = _written(app_home, trial, writer, ask)
+        folder = folder_for(app_home, part.artifact_id, ask, files)
+        scratch = app_home / "grow" / part.artifact_id
+        scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
+        judged = judge(folder, scratch, kernel_bin)
+        if not judged.passed:
+            trial.end(KIT_REFUSED)
+            return NoGrowth(KIT_REFUSED, ", ".join(judged.failed) or "the kit refused", looked)
+        what = say(_WHAT, case.language).format(capability=ask.capability)
+        draft = Draft(part, _folder_files(folder), what)
+        stage(system, app_home, draft, case.case_id)
+        return _propose(system, case, part, draft, trial, writer, judged, looked)
+    except EvolveFailure as problem:
+        trial.end(problem.code)
+        return NoGrowth(problem.code, problem.message, looked)
+    except Refused as refused:
+        trial.end(refused.code)
+        return NoGrowth(refused.code, refused.why, looked)
+    except KeyboardInterrupt:
+        # The owner stopped it: the trial ends with its reason, and `with` lets the lock go.
+        trial.end(STOPPED)
+        raise
+
+
+def _weakness_of(case: Case) -> str:
+    if case.at is None:
+        return say(_ASKED, case.language).format(independent=case.independent)
+    return say(_MISSING, case.language).format(independent=case.independent, at=case.at)
+
+
+def case_of_wish(found: Trigger) -> Case:
+    """The case of the owner's wish: one independent request with no example. The kit and the
+    kernel judge the plugin itself; the wish is never written into what the kernel keeps."""
+    digest = hashlib.sha256(found.capability.encode()).hexdigest()[:24]
+    return Case(
+        case_id=f"wish-{digest}",
+        kind="wish",
+        cause=CAPABILITY_GAP,
+        at=None,
+        model_id=None,
+        project_type=None,
+        language=found.language,
+        next_step=GROW,
+        occasions=(),
+        independent=1,
+        of_tasks=0,
+        slowed=0,
+    )
+
+
+def _written(app_home: Path, trial: Trial, writer: ToolWriter, ask: ToolWish) -> dict[str, bytes]:
+    """The answer of the model, kept under the name of its run, so that a stop does not ask twice.
+    What it used is charged also when its text is of no use."""
+    name = writes_of(trial.asks)
+    purse, why = trial.purse_of_writer()
+    if purse is None or why:
+        raise Refused("queued", why)
+    try:
+        written: Written = answer_of(app_home, name, lambda: writer.write(ask))
+    except LostAnswer:
+        purse.settle(name, None, None)
+        raise EvolveFailure(UNFIT, "the answer was lost when the program stopped") from None
+    except MemoryFailure as problem:
+        used = (0, 0.0) if problem.code == NOT_STARTED else (None, None)
+        purse.settle(name, *used)
+        raise EvolveFailure(UNFIT, problem.message) from None
+    purse.settle(name, written.tokens, written.cost_usd)
+    trial.wrote(Amount.of(written.cost_usd, written.tokens, 0.0))
+    return files_of(written.text)
+
+
+def _folder_files(folder: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes()
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+    }
+
+
+def _propose(
+    system: KernelClient,
+    case: Case,
+    part: Part,
+    draft: Draft,
+    trial: Trial,
+    writer: ToolWriter,
+    judged: Judged,
+    looked: Looked,
+) -> Outcome:
+    """The kernel's proposal: refused, or kept as one candidate that waits for a person."""
+    candidate_id = trial.candidate_id
+    model = writer.model
+    spent = trial.spent
+    wish: Json = {
+        "trial_id": trial.trial_id,
+        "cluster_id": case.case_id,
+        "artifact_id": part.artifact_id,
+        "sha256": draft.sha256,
+        "baseline_sha256": None,
+        "authors": [
+            {
+                "provider_id": model.provider_id,
+                "model_id": model.model_id,
+                "version": model.version,
+                "quantization": model.quantization,
+            }
+        ],
+        "contract": {
+            "candidate_id": candidate_id,
+            "mode": "organic_growth",
+            "weakness": _weakness_of(case),
+            "change": draft.what,
+            "expected_fixes": [
+                {"task_id": one.task_id, "outcome": say(SOLVED, case.language)}
+                for one in case.occasions
+            ],
+            "expected_risks": [],
+            # Nobody has measured the change yet, and a guess would look like a number.
+            "expected_cost_delta": None,
+            "expected_time_delta": None,
+            "undo": undo(part, case.language),
+        },
+        "economics": {
+            "candidate_id": candidate_id,
+            "trial_cost_usd": number_of(spent.dollars),
+            "trial_cost_tokens": number_of(spent.tokens),
+            "trial_cost_minutes": number_of(spent.minutes),
+            "expected_saving_30d_usd": None,
+            "expected_saving_30d_tokens": None,
+            "expected_saving_30d_minutes": None,
+            "measured_saving_30d_usd": None,
+            "measured_saving_30d_tokens": None,
+            "measured_saving_30d_minutes": None,
+            # A missing tool makes the work fail: the reason is correctness, not a saving.
+            "exempt_reason": "correctness",
+        },
+    }
+    try:
+        kept = system.call("promotion.propose", wish)
+    except KernelError as problem:
+        trial.end(problem.code)
+        return NoGrowth(problem.code, problem.message, looked)
+    return Grown(
+        candidate_id=candidate_id,
+        artifact_id=part.artifact_id,
+        sha256=draft.sha256,
+        trial_id=trial.trial_id,
+        judged=judged,
+        kept=kept,
+    )
