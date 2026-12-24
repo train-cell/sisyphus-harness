@@ -1240,7 +1240,9 @@ fn nobody_makes_the_yes_of_a_review_pass_for_the_yes_of_a_person() {
 /// Work that a review and a person can be asked about, with this content of its file.
 fn started(text: &str, content: &str) -> Action {
     let request = json!({"command": {"shell": text}, "tool_class": "shell"});
-    let payload = json!({"request": request, "files": {"φτιάξε.sh": content}, "wall_ms": 1000});
+    let file = text.split(' ').next_back();
+    let steps = json!([{"program": "sh", "kind": "starts", "names": [file]}]);
+    let payload = json!({"request": request, "steps": steps, "files": {"φτιάξε.sh": content}, "wall_ms": 1000});
     Action {
         payload: payload.as_object().unwrap().clone(),
         ..ordinary()
@@ -1335,8 +1337,18 @@ fn a_no_is_about_the_command_and_not_about_its_files() {
     longer.payload["wall_ms"] = json!(2000);
     longer.payload["request"]["tool_class"] = json!("test");
     assert!(approvals.has_no(&now).unwrap() && approvals.has_no(&longer).unwrap());
+    // Other words for the same thing, and one more thing beside it.
+    let mut worded = started("cd . && bash ./φτιάξε.sh; mkdir a", "one");
+    let same = json!({"program": "bash", "kind": "starts", "names": ["φτιάξε.sh"]});
+    worded.payload["steps"] = json!([{"program": "mkdir", "kind": "mkdir", "names": ["a"]}, same]);
+    assert!(approvals.has_no(&worded).unwrap());
+    // Nobody knows what a command without its steps does.
+    let mut unknown = now.clone();
+    unknown.payload.remove("steps");
+    assert!(approvals.has_no(&unknown).unwrap());
     let mut below = now.clone();
     below.payload["request"]["folder"] = json!("sub");
+    below.payload["steps"][0]["names"] = json!(["sub/φτιάξε.sh"]);
     let other_run = Action {
         run_id: Some(id("r2")),
         ..now

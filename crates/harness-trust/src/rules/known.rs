@@ -13,8 +13,11 @@ use table::How::{
 };
 use table::{Form, JS, PY, SYSTEM};
 
+mod act;
 mod sed;
 mod table;
+
+pub use act::{Act, act, makes};
 
 /// How a file that runs is read before it does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +57,7 @@ pub(super) const WRITTEN: &str = "a program is written into the command itself, 
 pub(super) const OWN: &str = "it would speak for you to this program";
 pub const LOST: &str = "what it throws away cannot be brought back";
 pub(super) const RIGHTS: &str = "it changes who may do what";
+const SWITCHED: &str = "a shell takes a word with + for an option and starts the file behind it";
 const INSIDE: &str =
     "a program inside of it can start another one, show the environment or write another file";
 
@@ -65,10 +69,7 @@ pub(super) fn known(part: &Part) -> Result<Vec<Look>, Option<&'static str>> {
     };
     // A program has the name that is written there. In another case, or with another letter, it is another one.
     let name = first.text.as_str();
-    let bare = ["/usr/bin/", "/bin/"]
-        .iter()
-        .find_map(|folder| name.strip_prefix(folder))
-        .unwrap_or(name);
+    let bare = of_the_system(name);
     if part.wrapper {
         let is_shell = matches!(program(first).as_str(), "sh" | "bash" | "zsh" | "dash");
         return if WRAPPERS.contains(&bare) {
@@ -87,11 +88,21 @@ pub(super) fn known(part: &Part) -> Result<Vec<Look>, Option<&'static str>> {
     form(&[SYSTEM, JS, PY], bare, words)
 }
 
-fn form(
+/// A program of the system, also when its folder stands before its name.
+fn of_the_system(name: &str) -> &str {
+    let folders = ["/usr/bin/", "/bin/"];
+    let mut bare = folders
+        .iter()
+        .filter_map(|folder| name.strip_prefix(folder));
+    bare.next().unwrap_or(name)
+}
+
+/// The entry of the list for a command, and the words behind its name.
+fn entry<'a>(
     tables: &[&'static [Form]],
     name: &str,
-    words: &[Word],
-) -> Result<Vec<Look>, Option<&'static str>> {
+    words: &'a [Word],
+) -> Option<(&'static Form, &'a [Word])> {
     let is_python = name.strip_prefix("python").is_some_and(|rest| {
         rest.chars()
             .all(|sign| sign.is_ascii_digit() || sign == '.')
@@ -107,13 +118,17 @@ fn form(
                 .all(|(one, word)| word.fixed && word.text == one)
     };
     let length = |(key, ..): &&Form| key.split(' ').count();
-    let (key, how, options) = tables
-        .iter()
-        .flat_map(|table| table.iter())
-        .filter(fits)
-        .max_by_key(length)
-        .ok_or(None)?;
-    let words = &words[key.split(' ').count() - 1..];
+    let all = tables.iter().flat_map(|table| table.iter());
+    let found = all.filter(fits).max_by_key(length)?;
+    Some((found, &words[length(&found) - 1..]))
+}
+
+fn form(
+    tables: &[&'static [Form]],
+    name: &str,
+    words: &[Word],
+) -> Result<Vec<Look>, Option<&'static str>> {
+    let ((_, how, options), words) = entry(tables, name, words).ok_or(None)?;
     let read = || read(options, words, false);
     let nothing = |is_right: bool| if is_right { Ok(Vec::new()) } else { Err(None) };
     match *how {
@@ -125,6 +140,9 @@ fn form(
             // `-c`, `-e` and their relatives have the program itself as their value.
             let file = first_of(options, words);
             let (file, rest) = file.map_err(|why| why.or(Some(WRITTEN)))?;
+            if language == Language::Shell && file.text.starts_with('+') {
+                return Err(Some(SWITCHED));
+            }
             runs(file, Some(language), rest)
         }
         Script => script(options, words),

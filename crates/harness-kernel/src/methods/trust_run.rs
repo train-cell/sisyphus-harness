@@ -7,7 +7,7 @@
 use super::guarded::at_once;
 use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, wrong};
-use super::trust_approvals::check_review_is_on;
+use super::trust_approvals::{SWITCH, review_switch};
 use super::{Context, command_key, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::fault;
@@ -88,14 +88,15 @@ fn prepare(
             let stored = sealed_approvals::load(&app.ledger, approval_id)?
                 .ok_or_else(|| harness_ledger::LedgerError::NotFound("approval".into()))?;
             let to = Addressee::of(&stored.row.record);
-            let action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
+            let mut action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
             // Whether it is a yes, and to this, is decided when it is used, before the command starts. The yes of a review counts only
             // while the rules leave the action to a review.
-            let approval = (Id(approval_id.clone()), action);
             let by = answerer_of(stored.row)?;
             if by == Answerer::Review {
-                check_review_is_on(&app.ledger)?;
+                let switch = review_switch(&app.ledger)?;
+                action.payload.insert(SWITCH.into(), json!(switch));
             }
+            let approval = (Id(approval_id.clone()), action);
             (Some(approval), decision.answered(by, true).into_result()?)
         }
         (Verdict::Allow, Some(_)) => {

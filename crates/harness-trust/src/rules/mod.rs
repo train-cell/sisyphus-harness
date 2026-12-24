@@ -10,7 +10,7 @@ mod ring3;
 mod set;
 
 pub use disguise::hidden_ring3;
-pub use known::{LOST, Language, Look};
+pub use known::{Act, LOST, Language, Look, act, makes};
 pub use review::{
     has_hidden_signs, is_made_again, loads_beside, reaches_beyond, reviewed, unreadable,
 };

@@ -13,7 +13,7 @@ mod devices;
 mod seal;
 mod store;
 
-pub use action::{Action, Answers, Bound, Decider, Pending, Question, Review, Sealed};
+pub use action::{Action, Answers, Bound, Decider, Pending, Question, Review, STEPS, Sealed};
 pub use devices::{Device, DeviceStore, DeviceToken, Devices, Invitation, MemoryDevices};
 pub use seal::ApprovalKey;
 pub use store::{ApprovalStore, Effect, MemoryApprovals, Rows};

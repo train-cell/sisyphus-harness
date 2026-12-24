@@ -9,6 +9,7 @@ mod harmless;
 mod sandbox;
 mod target;
 
+pub use command::Step;
 pub use engine::Engine;
 
 use crate::error::{Code, Result, TrustError};
@@ -55,6 +56,9 @@ pub struct Decision {
     /// The files of the project that the command starts, as they were judged. A yes is a yes to this content.
     #[serde(skip)]
     pub started: Vec<Started>,
+    /// What a command that is asked about does, for `approvals::Action::is_same_command`.
+    #[serde(skip)]
+    pub steps: Vec<Step>,
 }
 
 /// A file of the project that runs.
@@ -74,6 +78,7 @@ impl Decision {
             answered_by: None,
             by_owner: false,
             started: Vec::new(),
+            steps: Vec::new(),
         }
     }
 

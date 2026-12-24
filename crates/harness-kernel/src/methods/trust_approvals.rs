@@ -182,7 +182,7 @@ pub fn review_allow(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     let app = context.app;
     let judge = Judge::of(context, &ask.command.run_id)?;
     ask.command.check(context, &judge.run)?;
-    check_review_is_on(&app.ledger)?;
+    let switch = review_switch(&app.ledger)?;
     if !matches!(
         judge.run.contract.mode,
         RunMode::Worktree | RunMode::AcceptEdits
@@ -247,15 +247,20 @@ pub fn review_allow(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         || Ok(json!({})),
         || {
             let to = Addressee::owner();
-            let action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
+            let mut action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
             check_files(&ask.files, action.payload.get("files"))?;
+            let of_a_person = action.payload.clone();
+            action.payload.insert(SWITCH.into(), json!(switch));
             let approvals = app.trust.approvals()?;
             let now_ms = app.ledger.now_ms();
             let is_same = |record: &ApprovalRecord| {
-                record.run_id == action.run_id && record.payload == action.payload
+                record.run_id == action.run_id
+                    && [&action.payload, &of_a_person].contains(&&record.payload)
             };
+            // Their answer counts for the command in every state of its files, so a review that finds another state does not overtake them.
             let waiting = call(|| approvals.pending(now_ms))?;
-            if waiting.questions.iter().any(|open| is_same(&open.record)) {
+            let mut waiting = waiting.questions.iter();
+            if waiting.any(|open| action.is_same_command(&open.record)) {
                 return Err(taken("a person is asked about this already"));
             }
             if call(|| approvals.has_no(&action))? {
@@ -279,13 +284,16 @@ fn only_a_person(why: &str) -> KernelError {
     TrustError::new(harness_trust::Code::ApprovalRequired, why).into()
 }
 
-/// The yes of a review counts as long as the switch is on. Whoever turns it off has taken back what was not used yet.
-pub(super) fn check_review_is_on(ledger: &Ledger) -> Result<(), KernelError> {
-    if flags::enabled(ledger, AUTO_REVIEW, flags::ANY_MODEL)? {
-        Ok(())
-    } else {
-        Err(only_a_person("the automatic review is off"))
+/// The member of a payload that a yes of a review has and the yes of a person has not.
+pub(super) const SWITCH: &str = "review_switch";
+
+/// The yes of a review counts as long as the switch is on, and it is bound to this revision of the switch. Whoever turns it off has taken back
+/// what was not used yet, also when they turn it on again.
+pub(super) fn review_switch(ledger: &Ledger) -> Result<String, KernelError> {
+    if !flags::enabled(ledger, AUTO_REVIEW, flags::ANY_MODEL)? {
+        return Err(only_a_person("the automatic review is off"));
     }
+    Ok(flags::get(ledger, AUTO_REVIEW, flags::ANY_MODEL)?.updated_at)
 }
 
 fn taken(why: &str) -> KernelError {
