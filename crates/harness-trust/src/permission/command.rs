@@ -6,7 +6,9 @@ use super::{CommandLine, Decision, Engine, Ring};
 use crate::error::Code;
 use crate::paths::Access;
 use crate::rules::command::{Folders, Part, Script, Word, program, read_argv, read_shell};
-use crate::rules::{DELETERS, Verdict, hidden_ring3, ring3_reason, strictest as strictest_rule};
+use crate::rules::{
+    DELETERS, Verdict, hidden_ring3, only_a_person, ring3_reason, strictest as strictest_rule,
+};
 use harness_protocol::contracts_generated::run_generated::RunMode;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -52,12 +54,20 @@ pub(super) fn judge(
     let parts = script.parts.iter().map(|part| judge.part(part));
     let decision = strictest(parts.chain(judge.doubts(&script)))
         .unwrap_or_else(|| Decision::ask("core:unclear", "there is no command in it"));
-    if decision.review_may_answer()
-        && let Some(why) = hidden_ring3(&script.parts)
-    {
+    if !decision.review_may_answer() {
+        return decision;
+    }
+    if let Some(why) = hidden_ring3(&script.parts) {
         return Decision::ask_person("core:ring-3", why, Some(Ring::Ring3));
     }
-    decision
+    let text = match line {
+        CommandLine::Argv(argv) => argv.join(" "),
+        CommandLine::Shell(text) => text.clone(),
+    };
+    match only_a_person(&text, &script) {
+        Some(why) => Decision::ask_person("core:person", why, None),
+        None => decision,
+    }
 }
 
 struct Judge<'a> {
@@ -138,6 +148,14 @@ impl Judge<'_> {
             return Engine::plan_refusal();
         }
         Decision::ask(rule, reason)
+    }
+
+    /// A place that is not of the project. The sandbox closes most of them, and which of them a run may see is not for a model to say.
+    fn outside(&self, reason: &str) -> Decision {
+        if self.plans() {
+            return Engine::plan_refusal();
+        }
+        Decision::ask_person("core:outside", reason, None)
     }
 
     /// What could not be read may be anything, also Ring 3. So it is for a person, and the reason says how it can be read.
@@ -246,7 +264,7 @@ impl Judge<'_> {
                         .is_ok()
                 }),
             };
-            (!is_inside).then(|| self.question("core:outside", "it does not run in the project"))
+            (!is_inside).then(|| self.outside("it does not run in the project"))
         })
     }
 

@@ -63,7 +63,7 @@ impl Judge<'_> {
                 continue;
             }
             if word.home {
-                all.push(self.question("core:outside", "it names a place outside the project"));
+                all.push(self.outside("it names a place outside the project"));
             }
             if !word.fixed || word.home {
                 continue;
@@ -156,9 +156,9 @@ impl Judge<'_> {
                         Code::PathProtected | Code::Ring0 | Code::PathHardLink => {
                             Some(refused(&error))
                         }
-                        Code::PathOutside => Some(
-                            self.question("core:outside", "it names a place outside the project"),
-                        ),
+                        Code::PathOutside => {
+                            Some(self.outside("it names a place outside the project"))
+                        }
                         // It is no name of a file here, so the program cannot open it.
                         _ => None,
                     },
