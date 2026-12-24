@@ -1,7 +1,7 @@
 /** A run turn by turn, in words. */
 import type { ContractTypes } from "@harness/protocol";
 import { visible } from "@harness/tools/text";
-import type { Call, Turn } from "../work/story.ts";
+import type { Agent, Call, Turn } from "../work/story.ts";
 import type { Told, TurnContext } from "../work/turns.ts";
 import { count, duration, fit, type Look, localTime, table, wrapped } from "./look.ts";
 import { receiptText, usageText } from "./receipt.ts";
@@ -31,7 +31,11 @@ export function storyText({ run, story, forked_from, next_run_id }: Told, look: 
   if (story.takeovers > 0)
     head.push(look.warn(`taken over by another worker ${count(story.takeovers, "time")}`));
   const parts = [head.join("\n")];
-  if (story.turns.length > 0)
+  if (story.agents.length > 0)
+    parts.push(
+      [look.strong("Agents"), ...story.agents.map((agent) => agentText(agent, look))].join("\n"),
+    );
+  else if (story.turns.length > 0)
     parts.push(story.turns.map((turn) => turnText(turn, look)).join("\n"));
   parts.push(
     run.receipt === undefined
@@ -44,6 +48,19 @@ export function storyText({ run, story, forked_from, next_run_id }: Told, look: 
     );
   return parts.join("\n\n");
 }
+
+function agentText({ run_id, what, outcome, why }: Agent, look: Look): string {
+  const line = fit(`${what}${why === null ? "" : `: ${why}`}`, look.width - 4);
+  const [sign, paint] = SIGNS[outcome];
+  return `  ${look[paint](sign)} ${line}\n    ${look.quiet(fit(`run ${run_id}`, look.width - 4))}`;
+}
+
+const SIGNS = {
+  working: ["·", "quiet"],
+  done: ["✓", "good"],
+  failed: ["✗", "bad"],
+  unknown: ["?", "warn"],
+} as const;
 
 export function turnText(turn: Turn, look: Look): string {
   const lines = [`${look.strong(`Turn ${turn.number}`)}  ${look.quiet(localTime(turn.at))}`];

@@ -10,6 +10,8 @@ import { hasPerson, readAll } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { shortId } from "../runs.ts";
 import { beginText } from "../show/contract.ts";
+import { castFor } from "../team/cast.ts";
+import { needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
 import { attend } from "../work/attend.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
@@ -18,13 +20,14 @@ import { chooseProject } from "../work/choose.ts";
 import { goalIn, MODE_HELP, type Mode, modeOf } from "../work/contract.ts";
 import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
+import { storedFlags } from "../work/flags.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
-import { heldBy, storyOf } from "../work/story.ts";
+import { heldIn, storyOf } from "../work/story.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -44,6 +47,7 @@ export const run: Command = {
     continue: { type: "boolean", short: "c" },
     session: { type: "string" },
     "no-servers": { type: "boolean" },
+    ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
     ...BUDGET_OPTIONS,
   },
@@ -62,7 +66,8 @@ ${BUDGET_HELP}
   -c, --continue      go on with the last conversation of the project, within the same limits
   --session ID        go on with this one
 ${WORKING_HELP}
-  --no-servers        without the MCP servers of the project`,
+  --no-servers        without the MCP servers of the project
+${WAY_HELP}`,
   run: start,
 };
 
@@ -120,7 +125,12 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ));
   const byName = wanted ?? (isAgreed ? before.model : undefined);
   const kind = textOf(given, "kind");
-  const chosen = await chooseForRun({
+  // What a conversation holds stays on this computer until the person names another place for it.
+  const localOnly =
+    given.options["local-only"] === true ||
+    (byName === undefined && before?.contract.privacy.local_only === true);
+  const note = (text: string) => output.note(look.quiet(`· ${text}`));
+  const one = await chooseForRun({
     system,
     appHome: kernel.appHome,
     file,
@@ -132,26 +142,35 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     preference,
     ...(kind === undefined ? {} : { kind }),
     ...(byName === undefined ? {} : { named: byName }),
-    ...(before === null ? {} : { before: { model: before.model, tokens: heldBy(story) } }),
-    // What a conversation holds stays on this computer until the person names another place for it.
-    localOnly:
-      given.options["local-only"] === true ||
-      (byName === undefined && before?.contract.privacy.local_only === true),
+    ...(before === null || story === null
+      ? {}
+      : {
+          before: { model: before.model, tokens: await heldIn(system, before.contract, story) },
+        }),
+    ...{ localOnly, note, signal: io.interrupted },
     wordBytes: bytesOf([...own.instructions, ...setup.instructions]),
-    note: (text) => output.note(look.quiet(`· ${text}`)),
-    signal: io.interrupted,
   });
-  const { model } = chosen;
+  const { model } = one;
   mustBeUsable(model);
+  const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
+  const { chosen, way, planner } = await castFor({
+    ...{ chosen: one, file, given, localOnly, note, goesOn, goal, cwd: io.cwd },
+    isCommitted: kept.base !== null && kept.changed.length === 0,
+    ...{ caps, signal: io.interrupted },
+    ...{ rows: await storedFlags(system), changes: mode !== "plan" },
+    contract: { project: kept.ref, editable_scope: [...places] },
+  });
   if (io.interrupted.aborted) throw new Interrupted("nothing was begun");
   // At a terminal the limits stand in the next line, with the rest of what the run may do.
   const atTerminal = io.stderr.isTTY === true;
   output.note(look.quiet(`· ${announced(chosen, atTerminal ? null : caps)}`));
+  if (way.plan !== null) note(wayText(way.choice, planner, model.name));
 
   const run_id = newRunId();
   // Two conversations never share a copy, so a fork gets its own.
   const needsCopy =
-    mode === "worktree" && (before === null || before.isFork || modeIn(before) !== "worktree");
+    needsParts(way.choice.way) ||
+    (mode === "worktree" && (before === null || before.isFork || modeIn(before) !== "worktree"));
   const home = before?.home ?? found.ref.root;
   const copy = needsCopy ? await copyFor(kept, shortId({ run_id }), io.env, home) : null;
   const project = copy?.project ?? kept;
@@ -194,7 +213,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     hasServers,
     patienceMs,
     preference,
-    route: { routed: routedOf(chosen), tried: [chosen.choice.selected.route.routeId] },
+    route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },
+    ...(planner === null ? {} : { planner }),
+    ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
   };
   if (atTerminal) output.note(beginText(grant.run.contract, project.branch, look));
   if (copy !== null)

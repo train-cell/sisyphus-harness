@@ -32,8 +32,8 @@ const blocks = (language: string) =>
     .filter(([, found]) => found === language)
     .map(([, , name = "", body = ""]) => ({ name: name.trim(), body }));
 
-const block = (name: string): string => {
-  const found = blocks("json").find((one) => one.name === name);
+const block = (name: string, language = "json"): string => {
+  const found = blocks(language).find((one) => one.name === name);
   if (found === undefined) throw new Error(`the guide shows no ${name}`);
   return found.body;
 };
@@ -94,7 +94,9 @@ describe("the guide of the commands", () => {
     const models = modelsIn(block("config/models.json"));
     expect(models.default).not.toBeNull();
     const { routing } = modelsIn(block("config/models.json routing"));
-    expect(routing).toMatchObject({ local_only: true, prefer: "balanced" });
+    expect(routing).toMatchObject({
+      ...{ local_only: true, prefer: "balanced", planner: "local/large" },
+    });
     const { rules } = rulesIn(block("config/router.json"), "the guide");
     expect(rules.map(({ id }) => id)).toEqual(["risky", "everything-else"]);
     await mkdir(join(folder, "config"), { recursive: true });
@@ -106,8 +108,7 @@ describe("the guide of the commands", () => {
     const hook = join(folder, "hooks/no-lock-files");
     await mkdir(hook, { recursive: true });
     await writeFile(join(hook, "hook.json"), block("hook.json"));
-    const [script] = blocks("js");
-    await writeFile(join(hook, "guard.mjs"), script?.body ?? "");
+    await writeFile(join(hook, "guard.mjs"), block("guard.mjs", "js"));
     const [listed] = await listHooks({ appHome: folder, folders: [join(folder, "hooks")] });
     expect(listed).toMatchObject({ state: "off", problem: null });
     const input = decode("HookInput", JSON.parse(block("input")));

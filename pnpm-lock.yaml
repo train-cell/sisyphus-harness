@@ -276,6 +276,9 @@ importers:
       '@harness/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@harness/orchestrator':
+        specifier: workspace:*
+        version: link:../orchestrator
       '@harness/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -361,6 +364,28 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.3
         version: 1.32.3
+
+  packages/orchestrator:
+    dependencies:
+      '@harness/context':
+        specifier: workspace:*
+        version: link:../context
+      '@harness/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@harness/router':
+        specifier: workspace:*
+        version: link:../router
+      '@harness/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@harness/tools':
+        specifier: workspace:*
+        version: link:../tools
+    devDependencies:
+      '@harness/testkit':
+        specifier: workspace:*
+        version: link:../testkit
 
   packages/protocol:
     dependencies:

@@ -2,10 +2,30 @@
 
 use super::plan::{real_folder, refuse};
 use crate::error::Result;
+use nix::fcntl::OFlag;
+use std::fs::OpenOptions;
+use std::io::{self, Read};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+/// The longest such file. It holds one path.
+const MOST: u64 = 64 * 1024;
+
+/// Somebody else may have made the file: a pipe with its name must not hold the kernel, and an endless one must not fill it.
+fn read(file: &Path) -> io::Result<String> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(OFlag::O_NONBLOCK.bits())
+        .open(file)?;
+    let mut text = String::new();
+    if !file.metadata()?.is_file() || file.take(MOST + 1).read_to_string(&mut text)? as u64 > MOST {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(text)
+}
+
 fn line_of(file: &Path) -> Result<String> {
-    let text = std::fs::read_to_string(file).map_err(|error| {
+    let text = read(file).map_err(|error| {
         refuse(format!(
             "the git data of the worktree cannot be read: {}",
             error.kind()

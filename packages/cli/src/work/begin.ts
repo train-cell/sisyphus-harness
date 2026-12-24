@@ -1,10 +1,11 @@
 /** The beginning of a run: its session, its contract and the right to work on it. */
 import { randomUUID } from "node:crypto";
+import type { Plan, WayChoice } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient, MethodResults } from "@harness/protocol";
 import type { Preference } from "@harness/router";
 import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
-import { limitsOf } from "../runs.ts";
+import { limitsOf, taskOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
@@ -22,6 +23,10 @@ export interface Job {
   readonly goalMessage?: string;
   /** How much is spent on the task and how widely it is checked. */
   readonly preference?: Preference;
+  /** `provider/model` of whoever plans, and looks at a change a second time. Absent when it is the one that does the work. */
+  readonly planner?: string;
+  /** Several agents do it. `null` when they have begun already, and then the record says how. */
+  readonly team?: { readonly plan: Plan; readonly choice: WayChoice } | null;
   /** What the choice of the model was made from, when another model may take the task over. */
   readonly route?: Relayed;
 }
@@ -123,7 +128,8 @@ export async function earlier(
   const last = runs[0]?.run_id ?? (await runBefore(system, session));
   if (last === null)
     throw new UsageError("this conversation has no run, so there is nothing to go on with");
-  const run = await system.call("run.get", { run_id: last });
+  // An agent of the task may have worked in this conversation after the run that led it.
+  const run = await taskOf(system, last);
   const contract = { ...run.contract, caps: await limitsOf(system, run) };
   return {
     tree,

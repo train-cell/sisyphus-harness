@@ -47,6 +47,11 @@ export interface ModelCall {
   readonly patience: Patience;
   readonly clock: Clock;
   readonly random: () => number;
+  /**
+   * Before every attempt, when nobody's patience has begun yet: waits until the model has room for this run. First the place and then the
+   * budget, so that nobody holds back money while others work. False when the run is over meanwhile.
+   */
+  readonly mayBegin: () => Promise<boolean>;
   /** For every attempt, when its body is written: takes the budget for it. Null when a limit leaves none, and then the run is over. */
   readonly admit: ModelRequest["admit"];
   /** Gives each attempt somebody who reads along. True: nobody wants the rest of the answer, and what came of it is taken back. */
@@ -75,7 +80,8 @@ export function streamAnswer(
   const work = async () => {
     let started = false;
     for (let made = 1; ; made += 1) {
-      if (signal.aborted) return end(out, last ?? emptyMessage(call), "aborted");
+      const hasPlace = !signal.aborted && (await call.mayBegin());
+      if (!hasPlace || signal.aborted) return end(out, last ?? emptyMessage(call), "aborted");
       const quiet = new AbortController();
       let isRefused = false;
       const broken: unknown[] = [];

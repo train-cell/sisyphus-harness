@@ -45,7 +45,9 @@ describe("the list of models for the choice", () => {
       models: ["one/a", "one/b"],
       local_only: true,
       prefer: "balanced",
+      planner: null,
     });
+    expect(modelsIn(file({ models: ["one/a"], planner: "one/b" })).routing?.planner).toBe("one/b");
     expect(modelsIn(file(undefined)).routing).toBeNull();
   });
 
@@ -57,6 +59,8 @@ describe("the list of models for the choice", () => {
     [{ models: ["one/a", 7] }, '"7", which is not in the file'],
     [{ models: ["one/a"], local_only: "no" }, "local_only is true or false"],
     [{ models: ["one/a"], prefer: "φθηνά" }, "prefer is economy, balanced, thorough"],
+    [{ models: ["one/a"], planner: "one/c" }, 'planner has "one/c", which is not in the file'],
+    [{ models: ["one/a"], planner: 7 }, 'planner has "7"'],
     [{ models: ["one/a"], modles: [] }, "modles"],
     ["one/a", "routing"],
   ])("%j is refused with its reason", (routing, why) => {

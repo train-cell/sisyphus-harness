@@ -1,4 +1,5 @@
 /** What a run did, turn by turn, read back from its record. Nothing here is guessed: what the record does not say stays null. */
+import type { BoardChange, WayChoice } from "@harness/orchestrator";
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
 import type { Added } from "./adds.ts";
@@ -16,6 +17,8 @@ export interface Setup {
   /** The profile that the run worked with, and who made it. */
   readonly profile?: { readonly id: string; readonly source: string; readonly status: string };
   readonly is_local: boolean;
+  /** `provider/model` of whoever plans and reviews, in the record of a run that leads others. */
+  readonly planner?: string;
   /** Files whose words the model gets, below the project. The ones of the person have no path here. */
   readonly instructions: readonly string[];
   readonly own_instructions: number;
@@ -65,6 +68,19 @@ export interface Story {
   readonly limit: string | null;
   /** The run from which this one took the task over, and why. */
   readonly took_over: TookOver | null;
+  /** How the task was worked on, when several agents did it, and why. */
+  readonly way: WayChoice | null;
+  /** The runs below this one that did a part of the task, in the order in which they began. */
+  readonly agents: readonly Agent[];
+}
+
+export interface Agent {
+  readonly run_id: string;
+  /** Its part, or what else it was for. */
+  readonly what: string;
+  readonly outcome: "working" | "done" | "failed" | "unknown";
+  /** Why it is not done. */
+  readonly why: string | null;
 }
 
 export interface TookOver {
@@ -98,11 +114,26 @@ export async function storyOf(kernel: Pick<KernelClient, "call">, run_id: string
 }
 
 /** Tokens of a conversation: what its last answer was asked with, and the answer itself. */
-export function heldBy(story: Story | null): number {
-  const usage = story?.turns.findLast((turn) => turn.usage !== null)?.usage;
+function heldBy(story: Story): number {
+  const usage = story.turns.findLast((turn) => turn.usage !== null)?.usage;
   if (usage === undefined || usage === null) return 0;
   const { input_uncached_tokens: fresh, input_cached_tokens: cached, output_tokens: out } = usage;
   return (fresh ?? 0) + (cached ?? 0) + (out ?? 0);
+}
+
+/** The same for the conversation of a run, whoever has worked in it last. */
+export async function heldIn(
+  kernel: Pick<KernelClient, "call">,
+  { run_id, session_id }: { readonly run_id: string; readonly session_id: string },
+  story: Story,
+): Promise<number> {
+  if (story.way === null) return heldBy(story);
+  // Who led the task asked no model. The last one who worked in this conversation did.
+  const { runs } = await kernel.call("run.list", { session_id, limit: 1 });
+  const [last] = runs;
+  return last === undefined || last.run_id === run_id
+    ? 0
+    : heldBy(await storyOf(kernel, last.run_id));
 }
 
 type Open<T> = { -readonly [K in keyof T]: T[K] extends readonly (infer I)[] ? I[] : T[K] };
@@ -114,10 +145,12 @@ function tell(events: readonly RunEvent[]): Story {
   let follows: Story["follows"] = null;
   let limit: string | null = null;
   let took_over: TookOver | null = null;
+  let way: WayChoice | null = null;
   let takeovers = 0;
   let repairs = 0;
   let isShortened = false;
   const questions: string[] = [];
+  const board: BoardChange[] = [];
   const turnAt = (number: number, at: string): Open<Turn> => {
     const known = turns.get(number);
     if (known !== undefined) return known;
@@ -183,7 +216,11 @@ function tell(events: readonly RunEvent[]): Story {
         kind: wordOf(payload.kind),
         notice: wordOf(payload.notice),
       };
-    else if (payload.phase === "resumed") takeovers += 1;
+    else if (payload.phase === "board") {
+      const change = payload as unknown as BoardChange;
+      if (change.change === "way") way = { way: change.way, by: change.by, why: change.why };
+      else board.push(change);
+    } else if (payload.phase === "resumed") takeovers += 1;
     else if (payload.phase === "repair") repairs += 1;
   }
   return {
@@ -195,7 +232,40 @@ function tell(events: readonly RunEvent[]): Story {
     follows,
     limit,
     took_over,
+    way,
+    agents: agentsOn(board),
   };
+}
+
+function agentsOn(changes: readonly BoardChange[]): Agent[] {
+  const titles = new Map<string, string>();
+  const agents: Open<Agent>[] = [];
+  /** The last one of each part or step. */
+  const newest = new Map<string, Open<Agent>>();
+  const begins = (key: string, run_id: string, what: string) => {
+    const agent: Open<Agent> = { run_id, what, outcome: "working", why: null };
+    newest.set(key, agent);
+    agents.push(agent);
+  };
+  const ends = (key: string, outcome: Agent["outcome"], why: string | null) => {
+    const agent = newest.get(key);
+    if (agent !== undefined) Object.assign(agent, { outcome, why });
+  };
+  for (const change of changes) {
+    if (change.change === "card") titles.set(change.card.id, change.card.title);
+    else if (change.change === "take")
+      begins(change.card, change.run_id, `${change.card}: ${titles.get(change.card) ?? ""}`);
+    else if (change.change === "accept") ends(change.card, "done", null);
+    else if (change.change === "return" || change.change === "give_up")
+      ends(change.card, "failed", change.why);
+    else if (change.change === "uncertain") ends(change.card, "unknown", change.why);
+    else if (change.change === "step") begins(change.key, change.run_id, change.key);
+    else if (change.change === "step_end") {
+      const { ok, text } = change.result;
+      ends(change.key, ok ? "done" : "failed", ok ? null : text);
+    }
+  }
+  return agents;
 }
 
 const wordOf = (value: JsonValue | undefined): string => (typeof value === "string" ? value : "");

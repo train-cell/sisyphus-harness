@@ -7,7 +7,7 @@ export const down = (status = 529) => ({
   chunks: [],
   finish: { error: { status, retry_after_ms: 1 } },
 });
-export const many = (turn: unknown, times: number) => Array.from({ length: times }, () => turn);
+export const many = <T>(turn: T, times: number): T[] => Array.from({ length: times }, () => turn);
 
 /** For a model that nobody should ask. The number of its requests shows whether somebody did. */
 export const UNASKED = [says(text("Nobody should have asked me."))];

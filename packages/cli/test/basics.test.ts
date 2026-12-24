@@ -99,9 +99,11 @@ it("the last run is the last one of the person, however many the clock has start
     ...Array.from({ length: 600 }, (_, n) => run(`run-cron-${n}`, "cron_run")),
     run("run-mine", "user"),
   ];
-  const call = async (_method: string, asked: { limit: number; origin_id: string }) => ({
-    runs: all.filter(({ origin_id }) => origin_id === asked.origin_id).slice(0, asked.limit),
-  });
+  type Asked = { limit: number; origin_id: string; run_id: string };
+  const call = async (method: string, asked: Asked) =>
+    method === "run.get"
+      ? all.find(({ run_id }) => run_id === asked.run_id)
+      : { runs: all.filter((one) => one.origin_id === asked.origin_id).slice(0, asked.limit) };
   expect(await findRun({ call } as unknown as KernelClient, "last")).toBe("run-mine");
 });
 

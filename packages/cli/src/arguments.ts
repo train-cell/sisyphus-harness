@@ -93,7 +93,7 @@ export function formIn(words: readonly string[]): Form {
 }
 
 /** A text option. */
-export function textOf(given: Given, name: string): string | undefined {
+export function textOf(given: Pick<Given, "options">, name: string): string | undefined {
   const value = given.options[name];
   return typeof value === "string" ? value : undefined;
 }

@@ -3,6 +3,7 @@ import { BRAND, type KernelClient, type MethodResults, type RouteRecord } from "
 import { type CostRow, costReport } from "@harness/router";
 import type { Command } from "../command.ts";
 import { EXIT } from "../exit.ts";
+import { leaderOf } from "../runs.ts";
 import { type CostsTold, costsText } from "../show/costs.ts";
 import { setupOfRun } from "../work/story.ts";
 
@@ -44,8 +45,7 @@ export async function costsOf(system: Pick<KernelClient, "call">): Promise<Costs
   const since = `${new Date().toISOString().slice(0, 7)}-01`;
   const { records, isWhole } = await monthOf(system, since);
   const budget = await system.call("guards.owner_budget", NO_WISH);
-  const rows = [];
-  for (const record of records) rows.push(await rowOf(system, record));
+  const rows = await rowsOf(system, records);
   const { month } = budget;
   const tasks = records.map(({ charged }) => charged);
   // What belongs to no single task: trials, indexes and work in the background. After a clock that was wrong the kernel counts more
@@ -110,20 +110,39 @@ async function monthOf(system: Pick<KernelClient, "call">, since: string) {
   return { records, isWhole: cursor === null };
 }
 
-async function rowOf(
+async function rowsOf(
   system: Pick<KernelClient, "call">,
-  { decision, is_verified, wall_ms, charged }: RouteRecord,
-): Promise<CostRow> {
-  // A run that still works has no receipt, and until then nobody knows what it read.
-  const { receipt } = await system.call("run.receipt", { run_id: decision.run_id });
-  const usage = receipt?.usage;
-  return {
-    taskClass: decision.task_class,
-    isVerified: is_verified,
-    inputFresh: usage?.input_uncached_tokens ?? null,
-    inputCached: usage?.input_cached_tokens ?? null,
-    output: usage?.output_tokens ?? null,
-    wallMs: wall_ms,
-    usd: charged.cost_usd,
-  };
+  records: readonly RouteRecord[],
+): Promise<CostRow[]> {
+  const rows = new Map<string, Open>();
+  const leaders = new Map<string, string>();
+  for (const { decision, is_verified, wall_ms, charged } of records) {
+    const run = await system.call("run.get", { run_id: decision.run_id });
+    // A run that still works has no receipt, and until then nobody knows what it read.
+    const usage = run.receipt?.usage;
+    rows.set(run.run_id, {
+      taskClass: decision.task_class,
+      isVerified: is_verified,
+      inputFresh: usage?.input_uncached_tokens ?? null,
+      inputCached: usage?.input_cached_tokens ?? null,
+      output: usage?.output_tokens ?? null,
+      wallMs: wall_ms,
+      usd: charged.cost_usd,
+    });
+    const leader = await leaderOf(system, run);
+    if (leader !== null) leaders.set(run.run_id, leader);
+  }
+  // The receipt of a run that leads others has what all of them have used. Whoever has a row of its own is counted there.
+  for (const [run_id, leader] of leaders) {
+    const [own, all] = [rows.get(run_id), rows.get(leader)];
+    if (own === undefined || all === undefined) continue;
+    for (const name of ["inputFresh", "inputCached", "output"] as const)
+      all[name] = less(all[name], own[name]);
+  }
+  return [...rows.values()];
 }
+
+type Open = { -readonly [K in keyof CostRow]: CostRow[K] };
+
+const less = (all: number | null, part: number | null): number | null =>
+  all === null || part === null ? null : Math.max(0, all - part);

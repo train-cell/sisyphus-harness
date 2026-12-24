@@ -1,5 +1,6 @@
 /** Why a run went as it did: who did the work, what it had, what it used of its limits, and what it did not do. */
 import { BRAND, type ContractTypes, type RouteRecord } from "@harness/protocol";
+import { wayText } from "../team/ways.ts";
 import type { Added } from "../work/adds.ts";
 import type { Story } from "../work/story.ts";
 import type { Told, TurnContext } from "../work/turns.ts";
@@ -43,6 +44,9 @@ function modelLines({ run, story, routes, next_run_id }: Told): string[] {
             : `${story.setup.model}. The reason is in no record`,
         ]),
     ...(next_run_id === null ? [] : [`another model went on with the task in run ${next_run_id}`]),
+    ...(story.way === null
+      ? []
+      : [wayText(story.way, story.setup?.planner ?? null, story.setup?.model ?? "its model")]),
     local_only
       ? "nothing left this computer"
       : `what the run read could go to: ${allowed_providers.join(", ")}`,
@@ -125,7 +129,9 @@ function givenLines({ setup, follows }: Story): string[] {
     ...(setup.skills.length > 0
       ? [`the names of ${count(setup.skills.length, "skill")}: ${setup.skills.join(", ")}`]
       : []),
-    `${count(setup.tools.length, "tool")}: ${setup.tools.join(", ")}`,
+    ...(setup.tools.length === 0
+      ? []
+      : [`${count(setup.tools.length, "tool")}: ${setup.tools.join(", ")}`]),
     ...(setup.on_the_shelf.length > 0
       ? [
           `only the names of ${count(setup.on_the_shelf.length, "more tool")}, to save tokens: ${setup.on_the_shelf.join(", ")}`,
@@ -154,7 +160,9 @@ function useLines({ run, story }: Told): string[] {
   const tokens = usage === null ? null : tokensOf(usage);
   const of = (limit: string | null) => (limit === null ? ", no limit" : ` of ${limit}`);
   return [
-    `${count(story.turns.length, "turn")}${of(caps.max_turns === undefined ? null : `${caps.max_turns}`)}`,
+    story.agents.length > 0
+      ? `${count(story.agents.length, "agent")}, each with a contract of its own inside of these limits: inspect names them`
+      : `${count(story.turns.length, "turn")}${of(caps.max_turns === undefined ? null : `${caps.max_turns}`)}`,
     `${tokens === null ? "tokens unknown" : count(tokens, "token")}${of(caps.max_tokens === undefined ? null : caps.max_tokens.toLocaleString("en-US"))}`,
     ...(usage === null ? [] : cacheLine(usage)),
     `${duration(time)}${of(caps.max_wall_ms === undefined ? null : duration(caps.max_wall_ms))}`,

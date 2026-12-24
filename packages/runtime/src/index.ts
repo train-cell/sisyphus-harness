@@ -27,6 +27,7 @@ export { MemoryRunStore } from "./kernel/memory-store.ts";
 export type {
   EffectRef,
   Interruption,
+  JsonRecord,
   NewEvent,
   ResultReceipt,
   RunStore,
@@ -49,6 +50,14 @@ export { type MemoryCommand, MemoryProgram, type SkillDesk } from "./learning/sk
 export { type Replayer, type ReplayPlace, type Room, replayIn } from "./learning/trial.ts";
 export { Cancelled } from "./loop/control.ts";
 export type { Observer } from "./loop/journal.ts";
+export {
+  type LastWords,
+  type Lead,
+  type LeadDeps,
+  type Leading,
+  leadTask,
+  TaskOver,
+} from "./loop/lead-task.ts";
 export type {
   AcceptanceCheck,
   AnswerWatcher,
@@ -72,8 +81,9 @@ export type {
   WaitingMessage,
 } from "./loop/ports.ts";
 export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
-export { type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
+export { type Line, type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";
+export { NO_USE, totalUse, type Usage } from "./loop/spend.ts";
 export {
   type AdapterOptions,
   anthropicCompatible,

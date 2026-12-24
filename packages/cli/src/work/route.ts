@@ -128,6 +128,17 @@ export const routedOf = ({ choice, rules, shadow, policies }: Routed): Routed =>
   ...{ choice, rules, shadow, policies },
 });
 
+/** Outcomes of tasks that several agents did say nothing about one agent, so they are counted apart. */
+export const inWay = (chosen: Chosen, way: string): Chosen =>
+  way === "single"
+    ? chosen
+    : {
+        ...chosen,
+        policies: Object.fromEntries(
+          Object.entries(chosen.policies).map(([route, policy]) => [route, digest([policy, way])]),
+        ),
+      };
+
 /** The decision for the record of a run. `step` counts the decisions of one run. */
 export const recordOfChoice = (
   { choice, policies, shadow }: Routed,

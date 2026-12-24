@@ -107,12 +107,17 @@ pub fn get(ledger: &Ledger, session_id: &str) -> Result<SessionRecord> {
     ledger.read(|connection| load_on(connection, session_id))
 }
 
-/// Lists sessions, newest change first, optionally for one project.
+/// Lists sessions, newest change first, optionally for one project. The talk of a helper with its model is left out: a person has begun
+/// the task above it, and goes on with that one. A session in which a task has begun is no such talk, whoever works in it later.
 pub fn list(ledger: &Ledger, project_id: Option<&str>, limit: u32) -> Result<Vec<SessionRecord>> {
     ledger.read(|connection| {
         let mut statement = connection.prepare(
-            "SELECT session_id FROM sessions
+            "SELECT session_id FROM sessions s
              WHERE (?1 IS NULL OR project_id = ?1)
+               AND NOT EXISTS (SELECT 1 FROM runs r JOIN runs above ON r.parent_run_id = above.run_id
+                               WHERE r.session_id = s.session_id AND above.session_id <> s.session_id
+                                 AND NOT EXISTS (SELECT 1 FROM runs own WHERE own.session_id = s.session_id
+                                                                          AND own.parent_run_id IS NULL))
              ORDER BY updated_at DESC, session_id LIMIT ?2",
         )?;
         let ids: Vec<String> = statement

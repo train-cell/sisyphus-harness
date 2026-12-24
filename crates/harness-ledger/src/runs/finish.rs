@@ -102,6 +102,7 @@ pub fn finish(ledger: &Ledger, request: &FinishRun) -> Result<Answer<RunRecord>>
         check_epoch(&record, request.lease_epoch)?;
         let to: RunState = enum_of(&text_of(&request.receipt.terminal_state)?)?;
         end_run(tx, &record, to, &request.receipt, &now)?;
+        super::below::end_below(tx, &run_id, &now)?;
         check_account(tx, &record, &request.receipt)?;
         let ended = load(tx, &run_id)?;
         commands::store(tx, &request.key, "run.finish", &digest, &ended, &now)?;
@@ -159,9 +160,21 @@ pub fn cancel(ledger: &Ledger, request: &CancelRun) -> Result<Answer<RunRecord>>
     })
 }
 
-/// Ends a run with a receipt that the kernel writes itself: nothing was checked, the use is unknown, and the open
-/// effects are listed so that somebody can reconcile them.
+/// Ends a run with a receipt that the kernel writes itself, and what still works below it.
 pub(crate) fn end_by_kernel(
+    tx: &Transaction<'_>,
+    run_id: &str,
+    to: RunState,
+    reason: &str,
+    now: &str,
+) -> Result<()> {
+    end_alone(tx, run_id, to, reason, now)?;
+    super::below::end_below(tx, run_id, now)
+}
+
+/// Ends this run and no other one, with a receipt of the kernel: nothing was checked, the use is unknown, and the open
+/// effects are listed so that somebody can reconcile them.
+pub(super) fn end_alone(
     tx: &Transaction<'_>,
     run_id: &str,
     to: RunState,
@@ -285,7 +298,8 @@ fn check_account(tx: &Transaction<'_>, record: &RunRecord, receipt: &ResultRecei
     Ok(())
 }
 
-/// The rules of success: every required check passed, no effect open and no approval pending.
+/// The rules of success: every required check passed, no effect open and no approval pending. What a run below did counts too, because
+/// it is a part of the task that is called done here.
 fn check_success(
     tx: &Transaction<'_>,
     record: &RunRecord,
@@ -309,10 +323,14 @@ fn check_success(
             });
         }
     }
-    if open_effects(tx, &record.run_id)? > 0 {
+    let with_open_effect = if open_effects(tx, &record.run_id)? > 0 {
+        Some(record.run_id.clone())
+    } else {
+        super::below::with_open_effect(tx, &record.run_id)?
+    };
+    if let Some(run_id) = with_open_effect {
         return Err(LedgerError::ReconcileRequired(format!(
-            "run {} has effects that are not confirmed or reconciled",
-            record.run_id
+            "run {run_id} has effects that are not confirmed or reconciled"
         )));
     }
     // An approval whose time has passed waits for nobody, also before anything has marked it as expired.

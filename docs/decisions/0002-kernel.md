@@ -167,7 +167,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 |---|---|---|
 | -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_CODE_QUESTION`, `ERR_EDIT_INVALID`, `ERR_EDIT_OVERLAP`, `ERR_EDIT_ENCODING`, `ERR_INTERNAL` |
 | -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED`, `ERR_NOT_RESERVED` |
-| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER` |
+| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE` |
 | -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
@@ -666,6 +666,55 @@ and each of them has its own turns. A month is one of the calendar in UTC. A clo
 time, and neither does one that is put right again: only a month that is later than every one in which something was reserved gives a new
 budget (`guards.md`, "A day and a month when the clock changes").
 
+## A run below another one
+
+A run can name the run above it (`parent_run_id`). It is a helper of that task, or it goes on for a run that failed. M2.3 (decision D32) gives
+such runs three rules. The ledger holds them in the transaction that makes or ends a run, so no caller can forget them, and two helpers that
+begin in the same moment cannot both pass.
+
+A follow-up of the person is no such run: it begins a task of its own, and only the conversation joins it to the one before. Whoever reads a
+conversation, like the learning from corrections (§9.2), finds what was asked before by its session. The goal of a run below another one was
+written by the harness when it is not the goal of its task, so nobody learns from it what a person said.
+
+1. **It may do nothing that the run above it may not.** It asks at least as often (`plan` least of all, then `ask`, `worktree`,
+   `accept_edits`), changes no other places, has no other kinds of tools, sends its words to nobody else, and has no more turns, no more time
+   and no later deadline when the run above it has a limit for them. Below a `sandbox_eval` begins only another one: nobody is asked there, so a
+   `plan` would get a question where the run above it gets a no. The refusal is `ERR_CONTRACT_RULE` with the member. A run above that belongs to
+   another project is `ERR_NOT_FOUND`, like one that is not there.
+2. **Two runs of one task that work at once never may change the same place.** Asked are all runs of the task that work, but the ones above the
+   new one. The later one is refused with `ERR_WRITE_TAKEN` (-32002) and the ID of the run that has the place.
+   - *A place* is compared by its name in the project, without case and in one form of Unicode, so another spelling is no other place. A link is
+     no way around it, because the permissions change nothing behind a link. A `plan` changes nothing and takes no place.
+   - *The folder* of the lower run has to be the one of the run above it, by its real path and its numbers, or a worktree of the same repository
+     in which it is the same part. So one name always means one place. A `.git` file is believed only when the data that it names point
+     back to it, and the main checkout is no worktree. Which worktree it is, says whoever submits the run. All copies come together
+     in the end, so a place is taken in all of them.
+   - *A run works* until it has ended and none of its effects is on its way any more. The command of a run that has ended needs a moment to
+     stop, and until then its place is taken, also for the run that takes over from it, and whatever ended it (`run.finish`, `run.cancel`,
+     `run.close`). Whoever wants the place asks again.
+   - *The run above* is no such pair with the lower one, whose places are a part of its own. The two take turns instead: while somebody below it
+     works in its own folder, the upper one begins no effect (`ERR_WRITE_TAKEN`), and while something that it has begun there is prepared or on
+     its way, nobody below it gets a place there (`ERR_WRITE_TAKEN` too). In a copy the lower one disturbs nobody.
+   - *What the run above may not do now, nobody begins to do for it.* Below a run that waits for a person, is paused or reconciles begins only
+     a run that changes nothing. The refusal is the one that the run above gets for an effect of its own (`ERR_INVALID_TRANSITION`,
+     `ERR_RECONCILE_REQUIRED`). Asked is the nearest run above that has not ended. A helper that works already goes on.
+3. **It does not outlive the run above it.** Whatever ends a run (its worker, a cancel, a close, the kernel itself) ends every open run below
+   it in the same transaction, as `cancelled` with the reason `above_ended`, the lowest one first. The kernel then stops the commands of each of
+   them and of the run itself, with all their processes. All are told before anybody waits for one. `run.finish` and `run.close` are answered
+   when these commands have ended, `run.cancel` at once. A repeat of the call waits for the same commands and stops nobody who has begun
+   below the run since then. An effect that
+   a helper had begun stays in its receipt as an open one, and no run succeeds while the outcome of a run below it is open.
+   - Nothing begins below a run that has ended, with two exceptions. Below a *failed* run begins the one that takes its task over. There is one of
+     them (`runs.takes_over`), and it has the place of the failed one: when that one was a helper, its lead has to work still. Below a run that has
+     *succeeded* somebody may look at the work, in a run that may change no place, like the critic of §8.3.
+
+What each helper really writes is held by the permissions of its own run, as for every run: this section only makes sure that these rights do not
+meet. The limits of the run above count for all of them together (see above).
+
+`ledger.session_list` leaves out the session of a helper that has one of its own: whoever goes on with the last conversation of a project
+means the task, and not the talk of a part of it. A session in which a task has begun stays in the list, also when a helper works in it later.
+`ledger.session_get` reads all of them.
+
 ## What a worker writes
 
 Appendix B names no method with which the runtime writes about its run. M1.3 adds six (the table test lists them by name, and refuses
@@ -761,8 +810,13 @@ them in the transaction of the event. The body of an entry stays the text for pe
   and the open effects. The reason is `crashed` for a run whose worker is lost, and `closed_by_reconcile` for a run that reconciles and has no
   open effect any more. It works on low disk.
 - **A command of the lost worker** can still run in the sandbox, because somebody else may have asked for it. `run.take_over`, `run.resume` and
-  `run.close` stop it as `run.cancel` does: it would write beside the next worker, or in a run that has ended. Its effect stays `unknown`,
-  because its lease has ended. A repeat of the call stops nothing: the commands are those of the next worker by then.
+  `run.close` stop it as `run.cancel` does: it would write beside the next worker, or in a run that has ended. A repeat of the call stops
+  nothing: the commands are those of the next worker by then. An effect is `unknown` only when nothing of it runs any more: that of a command
+  at work stays `dispatched` until the command has ended, and the places of its run are taken until then, also when somebody cancels the run
+  in between. The kernel then marks it `unknown`, whoever has the lease by that time, so the next worker looks at it before it goes on.
+- **A command that the kernel runs** is settled by the kernel. `run.settle_effect` for its effect is refused with `ERR_PAUSED` while it runs:
+  a worker that says "confirmed" would free a place in which its command still writes. When the kernel could not write the outcome down, the
+  worker can say it afterwards.
 - **A run that has ended** has no worker to give it to, but its effects can be open: a cancel does not undo what was dispatched, and the
   worker may still say what came of it. Once it is lost, the kernel marks what is still prepared or dispatched as `unknown` by itself and
   ends the lease, so that `run.reconcile` works without a new start. The run keeps its end, its receipt and its last event. A command of the

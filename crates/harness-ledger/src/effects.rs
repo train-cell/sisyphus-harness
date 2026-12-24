@@ -94,6 +94,7 @@ pub(crate) fn insert_prepared(
     effect: &NewEffect,
     now: &str,
 ) -> Result<String> {
+    runs::check_waits(transaction, run_id)?;
     if runs::open_effects(transaction, run_id)? >= MAX_OPEN_EFFECTS {
         return Err(LedgerError::ContractRule {
             path: "/effects".into(),
@@ -181,6 +182,22 @@ pub fn mark_unknown(ledger: &Ledger, effect_id: &str, lease_epoch: i64) -> Resul
     })
 }
 
+/// Marks an effect as `unknown` when its command has ended after the lease of its run. The lease of whoever ran it says nothing any more, but
+/// that it runs no longer is known, and the places of its run are taken until then. What the ledger knows already stays.
+pub fn give_up(ledger: &Ledger, effect_id: &str) -> Result<()> {
+    ledger.write_with(Space::Reserve, |tx| {
+        let record = get_in(tx, effect_id)?;
+        if matches!(
+            record.state,
+            EffectState::Prepared | EffectState::Dispatched
+        ) {
+            let run = runs::load(tx, &record.run_id)?;
+            set_unknown(tx, &run, effect_id, &ledger.now())?;
+        }
+        Ok(())
+    })
+}
+
 /// Records the outcome of an effect in a transaction of the caller. With a run, the effect must belong to it. The run
 /// may have ended in between: what happened is recorded all the same.
 pub fn settle_in(
@@ -201,15 +218,30 @@ pub fn settle_in(
     if !allowed(record.state, to) {
         return Err(transition_error(record.state, to)?);
     }
-    set_state(tx, effect_id, to, &now)?;
-    if to == EffectState::Unknown && !is_terminal(run.state) && run.state != RunState::Reconciling {
-        tx.execute(
-            "UPDATE runs SET state = 'reconciling', state_reason = 'effect_unknown', updated_at = ?2 WHERE run_id = ?1",
-            params![record.run_id, now],
-        )?;
-        runs::insert_state_event(tx, &record.run_id, None, &now)?;
+    if to == EffectState::Unknown {
+        set_unknown(tx, &run, effect_id, &now)?;
+    } else {
+        set_state(tx, effect_id, to, &now)?;
     }
     get_in(tx, effect_id)
+}
+
+/// Nobody knows what became of this effect. Its run waits until somebody has looked, when it has not ended.
+fn set_unknown(
+    tx: &Transaction<'_>,
+    run: &runs::RunRecord,
+    effect_id: &str,
+    now: &str,
+) -> Result<()> {
+    set_state(tx, effect_id, EffectState::Unknown, now)?;
+    if !is_terminal(run.state) && run.state != RunState::Reconciling {
+        tx.execute(
+            "UPDATE runs SET state = 'reconciling', state_reason = 'effect_unknown', updated_at = ?2 WHERE run_id = ?1",
+            params![run.run_id, now],
+        )?;
+        runs::insert_state_event(tx, &run.run_id, None, now)?;
+    }
+    Ok(())
 }
 
 /// The effect with this ID. With a run, the effect must belong to it: the effect of another run is as unknown to the

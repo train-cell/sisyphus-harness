@@ -7,6 +7,7 @@ import { oneLine, visible } from "@harness/tools/text";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
 import { duration } from "../show/look.ts";
 import type { Receipt } from "../show/receipt.ts";
+import { boardLine } from "../show/team.ts";
 import type { FileChange } from "./changes.ts";
 
 export type Tone = "quiet" | "good" | "bad" | "warn";
@@ -284,6 +285,11 @@ export class View {
         if (this.#notice !== payload.notice) this.#say("warn", textOf(payload.notice));
         this.#notice = null;
         break;
+      case "board": {
+        const line = boardLine(payload);
+        if (line !== null) this.#say(line.tone, line.text);
+        break;
+      }
       case "no_budget":
         this.#say("bad", limitText(textOf(payload.limit)));
         break;

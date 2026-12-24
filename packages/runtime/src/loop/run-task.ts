@@ -70,6 +70,8 @@ export interface RunDeps {
   readonly history?: History;
   /** The door for compaction. */
   readonly context?: ContextDoor;
+  /** Where the requests of several runs wait for one model. Without it nobody waits. */
+  readonly line?: Line;
   /** Reads along while the model answers. */
   readonly watch?: StreamWatch;
   /** Cancels the run. Abort it with `Cancelled` to say why. */
@@ -81,6 +83,12 @@ export interface RunDeps {
   readonly clock?: Clock;
   readonly random?: () => number;
   readonly projectExists?: (root: string) => Promise<boolean>;
+}
+
+/** Gives a place for one request, and gets it back when the attempt has ended. */
+export interface Line {
+  /** Waits. It rejects when the signal comes first, and then no place is taken. */
+  enter(signal: AbortSignal): Promise<() => void>;
 }
 
 export interface RunResult {
@@ -149,6 +157,8 @@ class TaskRun {
   #checksFrom: ReturnType<typeof endOfTime> = null;
   readonly #stopped: StoppedAnswers;
   #results: CheckResult[] = [];
+  /** Gives back the place in the line. */
+  #leaveLine: () => void = () => undefined;
   #answer = "";
   #answerHandles: readonly string[] = [];
 
@@ -195,6 +205,7 @@ class TaskRun {
       if (stands !== null) return this.#resultOf(stands);
       throw error;
     } finally {
+      this.#leaveLine();
       stopTimer?.();
       this.#control.dispose();
     }
@@ -465,13 +476,17 @@ class TaskRun {
       patience: this.#settings.patience,
       clock: this.#clock,
       random: this.#deps.random ?? Math.random,
+      mayBegin: () => this.#hasPlace(),
       reader: () => this.#stopped.reader(turn),
       onStopped: () => this.#stopped.stopped(turn, this.#use),
       admit: async (weight) => {
         paid = await this.#reserve(turn, model, weight, wanted);
+        // The run is over, and its checks can take long.
+        if (paid === null) this.#leaveLine();
         return paid;
       },
       onAttempt: async (done) => {
+        this.#leaveLine();
         const before = paid;
         paid = null;
         this.#use = this.#measured(done, before);
@@ -487,6 +502,20 @@ class TaskRun {
       onFailure: (failure) => this.#control.end("failed", failure.reason),
       onBroken: (error) => this.#control.broken(error),
     };
+  }
+
+  /** False when the run ended while it waited. */
+  async #hasPlace(): Promise<boolean> {
+    const { line } = this.#deps;
+    if (line === undefined) return true;
+    const { signal } = this.#control;
+    try {
+      this.#leaveLine = await line.enter(signal);
+      return true;
+    } catch (error) {
+      if (signal.aborted) return false;
+      throw error;
+    }
   }
 
   /**

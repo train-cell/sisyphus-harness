@@ -2,7 +2,8 @@
 import type { ContractTypes, JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
-import { duration, fit, type Look } from "./look.ts";
+import { duration, fit, type Look, wrapped } from "./look.ts";
+import { boardLine } from "./team.ts";
 
 export type RunEvent = ContractTypes["RunEvent"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
@@ -85,6 +86,15 @@ export class EventLines {
       }
       case "takeover":
         return this.#saysTakeover ? warn(fit(`→ ${textOf(payload.notice)}`, width)) : null;
+      case "board": {
+        const line = boardLine(payload);
+        if (line === null) return null;
+        const paint = { quiet, good, warn }[line.tone];
+        // Why something did not work out is read to its end.
+        return paint(
+          line.tone === "warn" ? hung(`· ${line.text}`, width) : fit(`· ${line.text}`, width),
+        );
+      }
       case "no_budget":
         return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));
       case "answer":
@@ -125,6 +135,9 @@ export class EventLines {
     }
   }
 }
+
+const hung = (text: string, width: number): string =>
+  wrapped(text, width - 2).replaceAll("\n", "\n  ");
 
 /** The kernel names the limit. A person has to know where it stands, when the kernel has not said it already. */
 export const limitText = (limit: string): string =>
