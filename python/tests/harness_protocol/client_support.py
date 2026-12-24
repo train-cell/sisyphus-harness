@@ -117,6 +117,18 @@ def accepts(socket_path: Path) -> bool:
     return True
 
 
+def keep_secrets(home: Path) -> None:
+    """From its next start on the kernel of this home has a vault on the disk, as a release build.
+    Without it a debug build forgets its keys, and with them the yes of the owner, at each start."""
+    passphrase = _passphrase_of(home)
+    passphrase.touch(mode=0o600)
+    passphrase.write_text("μόνο για δοκιμή, 24 letters", encoding="utf-8")
+
+
+def _passphrase_of(home: Path) -> Path:
+    return home.with_name(f"{home.name}-machine") / "passphrase"
+
+
 def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes]:
     """Starts the kernel and waits until its socket accepts connections. `fault` is a HARNESS_FAULT
     value.
@@ -129,8 +141,13 @@ def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes
     env.pop("HARNESS_FAULT", None)
     if fault is not None:
         env["HARNESS_FAULT"] = fault
+    passphrase = _passphrase_of(home)
+    vault = ["--secret-store", "vault", "--vault-passphrase-file", str(passphrase)]
     child = subprocess.Popen(
-        [str(kernel_binary()), "--app-home", str(home), "--stop-when-stdin-closes"],
+        [
+            *(str(kernel_binary()), "--app-home", str(home), "--stop-when-stdin-closes"),
+            *(vault if passphrase.exists() else ()),
+        ],
         env=env,
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,

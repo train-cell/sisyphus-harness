@@ -40,6 +40,7 @@ TRIED = 20
 @dataclass
 class Road:
     desk: Desk
+    requests: int = 0
 
     def way(self) -> list[Step]:
         return Way(self.desk.system, self.desk.home, self.desk.clock).go()
@@ -104,7 +105,9 @@ class Road:
         """A new conversation with one task. `task` says how it goes with the versions that it has:
         `old`, `new` or `shadow` for each change."""
         work = self.desk.work
-        run_id = work.begin("Διόρθωσε το αρχείο", project=project)
+        # Who asks for the same thing twice did not get it the first time: another weakness.
+        self.requests += 1
+        run_id = work.begin(f"Διόρθωσε το αρχείο {self.requests}", project=project)
         served = self.desk.system.call("promotion.versions", {"run_id": run_id})["versions"]
         arms = {one["candidate_id"]: one["arm"] for one in served}
         for name, arm in arms.items():
