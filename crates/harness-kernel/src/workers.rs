@@ -103,7 +103,8 @@ impl Workers {
 }
 
 /// What the lost workers of ended runs left open becomes `unknown`, so that a person can say what came of it (`run.reconcile`) without
-/// a new start of the kernel. The loop of the server calls this again and again, and it asks the ledger only when a worker is lost.
+/// a new start of the kernel. The thread that writes beside the callers calls this again and again, and it asks the ledger only when a worker
+/// is lost.
 pub fn abandon_ended(app: &App) {
     let now = Instant::now();
     let is_over = |run_id: &str, epoch: i64| {
@@ -112,7 +113,7 @@ pub fn abandon_ended(app: &App) {
     };
     let (over, refused) = {
         let ended = app.workers.ended_leases();
-        // An attempt waits for a busy ledger, and this loop also accepts connections. So there is some time between two attempts.
+        // While an attempt waits for a busy ledger, nobody else in the kernel can write. So there is some time between two attempts.
         if ended
             .refused
             .is_some_and(|at| now.saturating_duration_since(at) < GRACE)
