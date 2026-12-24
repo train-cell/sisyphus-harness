@@ -8,10 +8,18 @@ from __future__ import annotations
 
 from typing import Final
 
-MAX_BODY_BYTES: Final = 2 * 1024 * 1024
+# The largest feed of the list had 1.76 MB on 2026-12-24, and it grows with every release.
+MAX_BODY_BYTES: Final = 8 * 1024 * 1024
+# The newest entries stand first in every feed of the list.
 MAX_ITEMS: Final = 200
+# So many cards come out of one feed at most: a person has to be able to read them.
+MAX_CARDS: Final = 5
+# So much of the text of one item is read. A card shows far less.
+MAX_TEXT_CHARS: Final = 20_000
 MAX_TITLE_CHARS: Final = 120
 MAX_SUMMARY_CHARS: Final = 600
 MAX_VERSION_CHARS: Final = 40
+MAX_DEPTH: Final = 100
 MAX_REDIRECTS: Final = 2
-READ_DEADLINE_S: Final = 10.0
+# For one feed, with all its redirects.
+READ_DEADLINE_S: Final = 30.0

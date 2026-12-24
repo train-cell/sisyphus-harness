@@ -146,7 +146,8 @@ class Proposal:
 
 
 class Proposer:
-    """`writer` is asked only when the fixed rules have nothing left."""
+    """`writer` is asked only when the fixed rules have nothing left. `idea_id`: the card that made
+    a person ask. The contract names it, and nothing else of the card comes in here."""
 
     def __init__(
         self,
@@ -156,12 +157,14 @@ class Proposer:
         *,
         writer: Writer | None = None,
         open_suite: Path = OPEN_SUITE,
+        idea_id: str | None = None,
     ) -> None:
         self._system = system
         self._home = app_home
         self._clock = clock
         self._writer = writer
         self._suite = open_suite
+        self._idea = idea_id
         self._routes: dict[str, Json | None] = {}
 
     def propose(
@@ -418,7 +421,7 @@ class Proposer:
             "contract": {
                 "candidate_id": candidate_id,
                 "mode": mode,
-                "weakness": _weakness(case),
+                "weakness": _weakness(case) + ("" if self._idea is None else f" ({self._idea})"),
                 "change": draft.what,
                 "expected_fixes": [
                     {"task_id": task, "outcome": say(_SOLVED, case.language)}

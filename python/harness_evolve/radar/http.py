@@ -8,16 +8,22 @@ is on (plan §16.3)."""
 
 from __future__ import annotations
 
+import contextlib
 import http.client
+import socket
+import ssl
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Final, Protocol
-from urllib.parse import urlsplit
 
+from harness_evolve.radar.address import Address
 from harness_evolve.radar.item import refuse
 
 _CHUNK: Final = 65536
+_TIMEOUT: Final = "the feed did not finish within the deadline"
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,13 +39,13 @@ class Reply:
 class Transport(Protocol):
     def get(
         self,
-        url: str,
+        address: Address,
         headers: Mapping[str, str],
         *,
         deadline_s: float,
         max_bytes: int,
     ) -> Reply:
-        """One GET. Refuses with an EvolveFailure on a timeout or a cut-off answer."""
+        """One GET. Refuses with an EvolveFailure when the feed does not answer as it should."""
         ...
 
 
@@ -48,59 +54,86 @@ class NetworkTransport:
 
     def get(
         self,
-        url: str,
+        address: Address,
         headers: Mapping[str, str],
         *,
         deadline_s: float,
         max_bytes: int,
     ) -> Reply:
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise refuse("ERR_FEED_SCHEME", "only http and https addresses can be read")
-        connect = (
-            http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
-        )
-        connection = connect(parts.hostname, parts.port, timeout=deadline_s)
-        target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-        started = time.monotonic()
-        response: http.client.HTTPResponse | None = None
+        ends = time.monotonic() + deadline_s
+        connection = _connection(address, deadline_s)
         try:
-            connection.request("GET", target, headers=dict(headers))
-            response = connection.getresponse()
-            body = _read_body(response, started, deadline_s, max_bytes)
-            declared = response.getheader("Content-Length")
-            if declared is not None and len(body) <= max_bytes and len(body) < int(declared):
-                raise refuse("ERR_FEED_CUT_OFF", "the feed stopped before its declared end")
-            names = {name.lower(): value for name, value in response.getheaders()}
-            return Reply(status=response.status, headers=names, body=body)
+            connection.connect()
+            with _ended_at(connection.sock, ends) as late:
+                try:
+                    return _answer(connection, address, headers, max_bytes)
+                except (OSError, http.client.HTTPException):
+                    if late.is_set():
+                        raise TimeoutError from None
+                    raise
         except TimeoutError:
-            raise refuse(
-                "ERR_FEED_TIMEOUT", "the feed did not answer within the deadline"
-            ) from None
+            raise refuse("ERR_FEED_TIMEOUT", _TIMEOUT) from None
         except http.client.IncompleteRead:
             raise refuse("ERR_FEED_CUT_OFF", "the feed stopped before its declared end") from None
-        except (http.client.HTTPException, ConnectionError) as problem:
-            raise refuse("ERR_FEED_UNREACHABLE", f"the feed could not be read: {problem}") from None
+        except (http.client.HTTPException, OSError) as problem:
+            # Also a name that nobody knows, and a certificate that is not good.
+            what = type(problem).__name__
+            raise refuse("ERR_FEED_UNREACHABLE", f"the feed could not be read ({what})") from None
         finally:
-            # The response holds its own file of the socket. Closing only the connection would
-            # leave the socket open, and the feed would go on sending into it.
-            if response is not None:
-                response.close()
             connection.close()
 
 
-def _read_body(
-    response: http.client.HTTPResponse, started: float, deadline_s: float, max_bytes: int
-) -> bytes:
-    """Reads until the end, the size limit or the deadline. A read returns what has come so far."""
-    chunks: list[bytes] = []
-    size = 0
-    while size <= max_bytes:
-        if time.monotonic() - started >= deadline_s:
-            raise refuse("ERR_FEED_TIMEOUT", "the feed did not finish within the deadline")
-        chunk = response.read1(_CHUNK)
-        if not chunk:
-            break
-        chunks.append(chunk)
-        size += len(chunk)
-    return b"".join(chunks)
+def _connection(address: Address, deadline_s: float) -> http.client.HTTPConnection:
+    if address.scheme == "https":
+        safe = ssl.create_default_context()
+        return http.client.HTTPSConnection(
+            address.host, address.port, timeout=deadline_s, context=safe
+        )
+    return http.client.HTTPConnection(address.host, address.port, timeout=deadline_s)
+
+
+@contextmanager
+def _ended_at(connected: socket.socket, ends: float) -> Iterator[threading.Event]:
+    """Ends the connection at this moment. The timeout of a socket is only about one read of it, so
+    a server that sends one byte now and then would be waited for without an end."""
+    late = threading.Event()
+
+    def end() -> None:
+        late.set()
+        # The shutdown of the plain socket: the one of TLS changes the object that is being read.
+        with contextlib.suppress(OSError):
+            socket.socket.shutdown(connected, socket.SHUT_RDWR)
+
+    timer = threading.Timer(max(0.0, ends - time.monotonic()), end)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield late
+    finally:
+        timer.cancel()
+    if late.is_set():
+        raise TimeoutError
+
+
+def _answer(
+    connection: http.client.HTTPConnection,
+    address: Address,
+    headers: Mapping[str, str],
+    max_bytes: int,
+) -> Reply:
+    connection.request("GET", address.target, headers=dict(headers))
+    # The response holds its own file of the socket. Closing only the connection would leave the
+    # socket open, and the feed would go on sending into it.
+    with contextlib.closing(connection.getresponse()) as response:
+        chunks: list[bytes] = []
+        size = 0
+        while size <= max_bytes:
+            chunk = response.read1(_CHUNK)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        if size <= max_bytes and response.length:
+            raise http.client.IncompleteRead(b"", response.length)
+        names = {name.lower(): value for name, value in response.getheaders()}
+        return Reply(status=response.status, headers=names, body=b"".join(chunks))

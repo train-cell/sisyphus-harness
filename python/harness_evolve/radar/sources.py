@@ -1,14 +1,17 @@
-"""The feeds that the radar reads, and the one policy for where it may connect (plan §10.2, §16.3).
+"""The feeds that the radar reads (plan §10.2, Appendix F), and what is known about each of them.
 
-Only an address that the docs write down is in the list. The docs are docs/PLAN.md, Appendix F. The
-other feeds of the plan have no address written down, so they are named here with the reason, and
-they are not read until an address is known (see the trace, row R30).
+The list is the one policy for where the radar may connect (plan §16.3). Nothing that a feed says
+adds an address to it. The licence is the one of the project, as the plan has noted it from the
+project's own files (§3.1), because whoever writes a release may write any words into it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Final
+
+from harness_evolve.radar.address import HostPolicy, address_of
+from harness_evolve.radar.license import UNKNOWN
 
 # The name that the reader sends to a feed. It says what the reader is and nothing about the owner.
 CLIENT_NAME: Final = "harness-radar"
@@ -21,19 +24,23 @@ class Feed:
     url: str
     # One of: atom, rss, json, markdown.
     kind: str
-    # Where the address is written down.
+    # How and when somebody has looked at the address.
     noted: str
+    # The licence of the project whose news it has. `unknown` allows ideas and no code.
+    licence: str = UNKNOWN
+    # The source of each card begins with this path, on the host of the feed.
+    below: str = "/"
 
 
-@dataclass(frozen=True, slots=True)
-class HostPolicy:
-    """Where a reader may connect: these schemes and these host names, and no others."""
-
-    schemes: tuple[str, ...]
-    hosts: frozenset[str]
+_READ: Final = "docs/PLAN.md Appendix F; a person looked at the page on 2026-12-24"
+_RULE: Final = "docs/PLAN.md Appendix F; the address follows the rule of GitHub, nobody has read it"
 
 
-_NOTED: Final = "docs/PLAN.md Appendix F, public release feeds; read 2026-12-24, not fetched"
+def _github(feed_id: str, name: str, project: str, licence: str, noted: str) -> Feed:
+    below = f"/{project}/releases/"
+    address = f"https://github.com/{project}/releases.atom"
+    return Feed(feed_id, name, address, "atom", noted, licence, below)
+
 
 FEEDS: Final[tuple[Feed, ...]] = (
     Feed(
@@ -41,33 +48,28 @@ FEEDS: Final[tuple[Feed, ...]] = (
         "Claude Code",
         "https://code.claude.com/docs/en/changelog.md",
         "markdown",
-        _NOTED,
+        _READ,
+        below="/docs/en/changelog",
     ),
     Feed(
         "antigravity",
         "Antigravity",
         "https://antigravity.google/api/releases.json",
         "json",
-        _NOTED,
+        _READ,
+        below="/docs/changelog/",
     ),
+    _github("codex", "Codex", "openai/codex", "Apache-2.0", _READ),
+    _github("pi", "Pi", "earendil-works/pi", "MIT", _RULE),
+    _github("oh-my-pi", "oh-my-pi", "can1357/oh-my-pi", "MIT", _READ),
+    _github("hermes", "Hermes", "NousResearch/hermes-agent", "MIT", _READ),
 )
-
-# Feeds of the plan without a written address: name, and why they are not read.
-WITHOUT_ADDRESS: Final[tuple[tuple[str, str, str], ...]] = (
-    ("codex", "Codex", "the plan names its GitHub releases, but no address is written down"),
-    ("pi", "Pi", "the plan names its GitHub releases, but neither the repository nor an address"),
-    ("oh-my-pi", "oh-my-pi", "the repository is written down (can1357/oh-my-pi), not a feed"),
-    ("hermes", "Hermes", "the repository is written down (NousResearch/hermes-agent), not a feed"),
-)
+_HTTPS_ANYWHERE: Final = ("code.claude.com", "antigravity.google", "github.com")
 
 
 def production_policy() -> HostPolicy:
     """The policy of a live read: https, and the hosts of the feeds in the list."""
-    hosts = frozenset(host_of(feed.url) for feed in FEEDS)
-    return HostPolicy(schemes=("https",), hosts=hosts)
-
-
-def host_of(url: str) -> str:
-    """The host name of an address, in lower case, without a port."""
-    rest = url.split("://", 1)[-1]
-    return rest.split("/", 1)[0].split("@")[-1].split(":", 1)[0].lower()
+    policy = HostPolicy(schemes=("https",), hosts=frozenset(_HTTPS_ANYWHERE))
+    for feed in FEEDS:
+        address_of(feed.url, policy)
+    return policy

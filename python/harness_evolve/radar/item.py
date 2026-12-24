@@ -13,7 +13,9 @@ from harness_evolve.radar.limits import MAX_BODY_BYTES, MAX_VERSION_CHARS
 # release number.
 _VERSION: Final = re.compile(r"(?<![\w.])v?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.]+)?)(?![\w.])")
 # A line that states a licence: "License: MIT", or the Greek word for it.
-_STATEMENT: Final = re.compile(r"^\s*(?:license|licence|άδεια)\s*:\s*(.+?)\s*$", re.I | re.M)
+_STATEMENT: Final = re.compile(
+    r"^[ \t]{0,20}(?:license|licence|άδεια)[ \t]{0,20}:([^\n]{1,200})", re.I | re.M
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +29,8 @@ class Item:
     body: str
     # The licence statements that the feed makes about itself, as written.
     statements: tuple[str, ...] = ()
+    # The name of the version in its repository, when the feed says it: `rust-v0.9.0-alpha.1`.
+    tag: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,4 +61,5 @@ def version_of(text: str) -> str | None:
 
 def statements_of(text: str) -> tuple[str, ...]:
     """The licence lines of a text, in the order they stand, as written."""
-    return tuple(found.group(1) for found in _STATEMENT.finditer(text))
+    found = (one.group(1).strip() for one in _STATEMENT.finditer(text))
+    return tuple(statement for statement in found if statement)

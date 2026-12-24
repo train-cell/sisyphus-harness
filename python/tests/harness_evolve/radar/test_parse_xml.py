@@ -6,7 +6,7 @@ import pytest
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.radar.limits import MAX_ITEMS
 from harness_evolve.radar.parse_xml import parse_xml
-from tests.harness_evolve.radar.radar_support import sample
+from tests.harness_evolve.radar.saved import sample
 
 BASE = "https://feed.example.com"
 
@@ -91,3 +91,41 @@ def test_more_items_than_the_count_limit_keep_only_the_limit() -> None:
     parsed = parse_xml(body, BASE)
     assert len(parsed.items) == MAX_ITEMS
     assert parsed.dropped == 50
+
+
+def test_a_release_of_a_project_on_github_keeps_its_tag() -> None:
+    early, night, real = parse_xml(sample("github.synthetic.xml", BASE), BASE).items
+    assert (early.version, early.tag) == ("0.31.0-alpha.4", "rust-v0.31.0-alpha.4")
+    assert (night.version, night.tag) == ("0.30.1", "canary.20261223T075256Z-v0.30.1")
+    assert (real.version, real.tag) == ("0.30.0", "rust-v0.30.0")
+    assert real.link == f"{BASE}/maker/agent/releases/tag/rust-v0.30.0"
+    assert "before a tool writes outside of <project>" in real.body
+    assert "δεξιότητες" in real.body
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-16-be", "utf-32", "utf-7"])
+def test_a_doctype_does_not_hide_in_another_encoding(encoding: str) -> None:
+    hidden = (
+        f'<?xml version="1.0" encoding="{encoding}"?><!DOCTYPE rss [<!ENTITY a "boom">]>'
+        '<rss version="2.0"><channel><item><title>v1.2.3 &a; tool</title></item></channel></rss>'
+    )
+    with pytest.raises(EvolveFailure) as refused:
+        parse_xml(hidden.encode(encoding), BASE)
+    assert refused.value.code in ("ERR_FEED_DAMAGED", "ERR_FEED_DTD")
+
+
+def test_the_word_doctype_in_a_text_is_only_a_word() -> None:
+    body = (
+        '<rss version="2.0"><channel><item><title>v1.2.3 tools</title>'
+        "<description><![CDATA[A page begins with <code>&lt;!DOCTYPE html&gt;</code>]]>"
+        "</description></item></channel></rss>"
+    )
+    [item] = parse_xml(body.encode(), BASE).items
+    assert item.body == "A page begins with <!DOCTYPE html>"
+
+
+def test_a_document_with_very_many_levels_is_refused() -> None:
+    deep = b"<a>" * 100_000 + b"</a>" * 100_000
+    with pytest.raises(EvolveFailure) as refused:
+        parse_xml(deep, BASE)
+    assert refused.value.code == "ERR_FEED_SHAPE"

@@ -1,54 +1,46 @@
-"""Helpers for the radar tests: the synthetic samples of each feed format, and the real kernel in a
-temporary home. A sample names its own address as `FEED_BASE`; the tests put the address of the
-feed in its place, so that every link of an item stays on the feed's own host."""
+"""Helpers for the radar tests: the real kernel in a temporary home, and what stands in it."""
 
 from __future__ import annotations
 
 import hashlib
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
+from harness_evolve.clock import SimClock
+from harness_evolve.radar.address import HostPolicy
+from harness_evolve.radar.cards import record
+from harness_evolve.radar.http import NetworkTransport
+from harness_evolve.radar.item import Item, Parsed
+from harness_evolve.radar.schedule import RADAR_SWITCH, PassReport, Radar
+from harness_evolve.radar.sources import Feed
 from harness_protocol.client import KernelClient
-from tests.harness_protocol.client_support import kill_kernel, make_home, remove_homes, start_kernel
+from tests.harness_evolve.radar.feed_site import FeedSite
+from tests.harness_memory.memory_support import Lab, a_lab
 
-SAMPLES: Final[Path] = Path(__file__).resolve().parent / "samples"
-FEED_BASE_TOKEN: Final = "FEED_BASE"
-
-
-def sample(name: str, base: str) -> bytes:
-    """A saved sample of a feed, with its own address filled in."""
-    text = (SAMPLES / name).read_text(encoding="utf-8")
-    return text.replace(FEED_BASE_TOKEN, base.rstrip("/")).encode("utf-8")
+# The real kernel in a fresh home. It ends with the test.
+a_kernel = contextmanager(a_lab)
 
 
-def sample_names() -> list[str]:
-    """The names of all saved samples, in order."""
-    return sorted(path.name for path in SAMPLES.iterdir() if path.is_file())
+def read_from(
+    site: FeedSite, home: Path, system: KernelClient, clock: SimClock, feeds: Sequence[Feed]
+) -> PassReport:
+    """One pass of a radar that has just been started, as each night has one."""
+    return Radar(system, home, clock, NetworkTransport(), feeds, site.policy).run_pass()
 
 
-@dataclass(frozen=True)
-class Kernel:
-    """A real kernel in a temporary home, and a client of it as the system."""
-
-    home: Path
-    system: KernelClient
-
-
-@contextmanager
-def a_kernel() -> Iterator[Kernel]:
-    """Starts the real kernel in a fresh home, and stops it when the test ends."""
-    home = make_home()
-    child = start_kernel(home)
-    try:
-        with KernelClient.connect(home, "system") as system:
-            yield Kernel(home, system)
-    finally:
-        kill_kernel(child)
-        remove_homes()
+def card_of(lab: Lab, body: str) -> str:
+    """One item of a feed as a card. The same item is the same card."""
+    base = "https://feed.example.com"
+    feed = Feed("test", "Test feed", f"{base}/feed", "json", "test", "MIT")
+    item = Item("2.1.0", "Release 2.1.0 with hooks", f"{base}/notes/2.1.0", None, body)
+    policy = HostPolicy(("https",), frozenset({"feed.example.com"}))
+    done = record(lab.system, Parsed((item,)), feed, policy, datetime.now(UTC))
+    [idea_id] = done.cards or done.known
+    return idea_id
 
 
 def all_cards(system: KernelClient) -> list[dict[str, Any]]:
@@ -63,6 +55,12 @@ def all_cards(system: KernelClient) -> list[dict[str, Any]]:
             return cards
 
 
+def switched_on(lab: Lab) -> None:
+    """Both words of the owner: the switch of the radar, and that evolution may run at all."""
+    lab.owner.call("guards.set_killswitch", {"evolution_enabled": True, "growth_enabled": False})
+    set_switch(lab.system, RADAR_SWITCH, True)
+
+
 def set_switch(system: KernelClient, flag_id: str, is_on: bool) -> None:
     """Sets a switch for every model, as the owner does. Its benefit is not proven."""
     value: dict[str, Any] = {"kind": "switch", "value": is_on}
@@ -74,7 +72,9 @@ def set_switch(system: KernelClient, flag_id: str, is_on: bool) -> None:
         "default_value": off,
         "proven_benefit": False,
     }
-    system.call("flags.set", params)
+    known = system.call("flags.list", {})["items"]
+    before = next((row["updated_at"] for row in known if row["flag_id"] == flag_id), None)
+    system.call("flags.set", params if before is None else {**params, "expected": before})
 
 
 LEDGER: Final = "state/ledger.sqlite"

@@ -6,7 +6,7 @@ from __future__ import annotations
 from harness_evolve.radar.parse_json import parse_json
 from harness_evolve.radar.parse_markdown import parse_markdown
 from harness_evolve.radar.parse_xml import parse_xml
-from tests.harness_evolve.radar.radar_support import SAMPLES, sample, sample_names
+from tests.harness_evolve.radar.saved import SAMPLES, sample, sample_names
 
 BASE = "https://feed.example.com"
 READERS = {

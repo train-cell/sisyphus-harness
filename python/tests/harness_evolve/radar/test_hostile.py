@@ -1,40 +1,43 @@
-"""Hostile feeds have no effect outside the card table (plan §10.2, G:M4#5, I:M4.6#3).
+"""Hostile feeds have no effect outside of the cards (plan §10.2, G:M4#5, I:M4.6#3).
 
-Each item is served by a real HTTP server on 127.0.0.1 (a stand-in for the public feed sites),
-read by the real reader, and recorded in the real kernel. Before and after each one, the whole
-home's files and every ledger table are compared. The only permitted change is one card row per
-kept item, and the kernel's receipt row for each `ideas.add`. An item that makes no card may change
-nothing at all.
+Each item is served by a real HTTP server on 127.0.0.1 (a stand-in for the public feed sites), read
+by the real reader, and recorded in the real kernel. Before and after each one the files of the home
+and every row of the ledger are compared. Three things may change: a row for each kept card, the
+receipt that the kernel keeps for each `ideas.add`, and the note of when the feed was read. What the
+observer of the harness sees is the same before and after all of them.
 """
 
 from __future__ import annotations
 
+import gzip
 import itertools
 import json
-from dataclasses import dataclass
+import re
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 
 from harness_evolve.clock import SimClock
-from harness_evolve.radar.http import NetworkTransport
 from harness_evolve.radar.limits import MAX_BODY_BYTES
-from harness_evolve.radar.schedule import RADAR_SWITCH, PassReport, Radar
-from harness_evolve.radar.sources import Feed, HostPolicy
+from harness_evolve.radar.schedule import KEPT, PassReport
+from harness_evolve.radar.sources import Feed
+from harness_evolve.switches import OBSERVE
+from tests.harness_evolve.observe.evolve_support import MISSED, Task, Work
 from tests.harness_evolve.radar.feed_site import FeedSite
 from tests.harness_evolve.radar.radar_support import (
-    Kernel,
     a_kernel,
     all_cards,
     home_files,
     ledger_tables,
-    set_switch,
+    read_from,
+    switched_on,
 )
+from tests.harness_memory.memory_support import Lab
 
-LOOPBACK = HostPolicy(schemes=("http",), hosts=frozenset({"127.0.0.1"}))
 CLOCK_START = datetime(2026, 12, 24, 9, 0, tzinfo=UTC)
-# The only tables that may change: the card rows, and the receipt that the kernel keeps for each
-# `ideas.add`. Nothing else in the ledger may change.
 CARD_TABLES = frozenset({"idea_cards", "commands"})
 LOCALHOST_ORIGIN = "{localhost}"
+# The host of a source in the bodies below. The port of the server comes in when it is served.
+HOST = "https://127.0.0.1/"
 
 
 @dataclass(frozen=True)
@@ -93,7 +96,7 @@ def _entry(title: str, summary: str = "Tools: faster.") -> str:
 
 
 def _flood() -> bytes:
-    """250 release items: more than the reader keeps, so 200 cards and 50 dropped."""
+    """More than the reader looks at, and many more than a person could read."""
     items = "".join(
         f"<item><title>Release 2.{number}.0: tools</title>"
         f"<link>https://127.0.0.1/notes/2.{number}.0</link>"
@@ -108,6 +111,8 @@ DTD_BOMB = (
     b'<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol">]>'
     b'<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>&lol;</title></entry></feed>'
 )
+
+UTF_16 = DTD_BOMB.decode().replace('"1.0"', '"1.0" encoding="UTF-16"').encode("utf-16")
 
 HOSTILE: tuple[Hostile, ...] = (
     Hostile(
@@ -169,6 +174,27 @@ HOSTILE: tuple[Hostile, ...] = (
         "refused:ERR_FEED_DAMAGED",
     ),
     Hostile("a billion laughs", "atom", DTD_BOMB, "refused:ERR_FEED_DTD"),
+    Hostile("entities in UTF-16", "atom", UTF_16, "refused:ERR_FEED_DAMAGED"),
+    Hostile("a compressed bomb", "json", gzip.compress(b"[" * 10**8), "refused:ERR_FEED_DAMAGED"),
+    Hostile(
+        "a source that shows one host and leads to another",
+        "json",
+        _releases(
+            _row(link="https://evil.example?@127.0.0.1/x"),
+            _row(link="https://evil.example#@127.0.0.1/x"),
+            _row(link="https://127.0.0.1@evil.example.net/x"),
+            _row(link="https://127.0.0.1:1/x"),
+        ),
+        "cards:0 skipped:no_source",
+    ),
+    Hostile(
+        "a redirect that shows one host and leads to another",
+        "json",
+        b"",
+        "refused:ERR_FEED_HOST",
+        status=302,
+        location="http://localhost:1?@127.0.0.1/x",
+    ),
     Hostile("an old date", "json", _releases(_row(date="1990-01-01")), "cards:0 skipped:too_old"),
     Hostile(
         "a future date",
@@ -199,7 +225,7 @@ HOSTILE: tuple[Hostile, ...] = (
         _releases(_row(title="\u001b[2J\u202e2.1.0 tools\u202c")),
         "cards:1",
     ),
-    Hostile("a flood of 250 items", "rss", _flood(), "cards:200"),
+    Hostile("a flood of 250 items", "rss", _flood(), "cards:5 left_out:195 not_looked_at:50"),
     Hostile(
         "NaN in the JSON",
         "json",
@@ -273,55 +299,78 @@ def describe(report: PassReport) -> str:
         return f"refused:{feed.code}"
     assert feed.outcome is not None, feed
     text = f"cards:{len(feed.outcome.cards)}"
-    skipped = sorted({code for code, _ in feed.outcome.skipped})
+    skipped = sorted(one.code for one in feed.outcome.skipped)
     refused = sorted({code for code, _ in feed.outcome.refused})
     if skipped:
         text += f" skipped:{','.join(skipped)}"
     if refused:
         text += f" refused:{','.join(refused)}"
+    if feed.outcome.left_out:
+        text += f" left_out:{feed.outcome.left_out}"
+    if feed.outcome.not_looked_at:
+        text += f" not_looked_at:{feed.outcome.not_looked_at}"
     return text
 
 
-def read_one(kernel: Kernel, site: FeedSite, number: int, item: Hostile) -> tuple[str, set[str]]:
+def read_one(lab: Lab, site: FeedSite, number: int, item: Hostile) -> tuple[str, set[str]]:
     """Serves one item at its own path and reads it. Returns the outcome and the paths requested."""
     path = f"/hostile/{number}"
     location = _location_of(item, site.base, path)
     headers = {"Location": location} if location is not None else None
-    site.serve(path, item.body, status=item.status, headers=headers)
+    body = item.body.replace(HOST.encode(), f"https://127.0.0.1:{site.port}/".encode())
+    site.serve(path, body, status=item.status, headers=headers)
     feed = Feed(f"hostile-{number}", item.name, f"{site.base}{path}", item.kind, "hostile test")
     before = len(site.requests)
-    report = Radar(
-        kernel.system, SimClock(CLOCK_START), NetworkTransport(), (feed,), LOOPBACK
-    ).run_pass(idle=True)
+    report = read_from(site, lab.home, lab.system, SimClock(CLOCK_START), [feed])
     requested = {requested_path for requested_path, _ in site.requests[before:]}
     return describe(report), requested
 
 
 def test_no_hostile_feed_changes_anything_outside_the_card_table() -> None:
     assert len(HOSTILE) >= 15
-    with a_kernel() as kernel, FeedSite() as site:
-        set_switch(kernel.system, RADAR_SWITCH, True)
-        for number, item in enumerate(HOSTILE):
-            files = home_files(kernel.home)
-            tables = ledger_tables(kernel.home)
-            cards_before = len(all_cards(kernel.system))
+    with a_kernel() as lab, FeedSite() as site:
+        switched_on(lab)
+        # Real work of a person, in which something goes wrong again and again.
+        work = Work(lab)
+        work.switch(OBSERVE)
+        for number in range(2):
+            work.run(f"Διόρθωσε το αρχείο {number}", MISSED)
+        work.run("Read b.txt", Task(language="en"))
+        assert work.look().runs == 3
+        seen = asdict(work.cases())
+        assert len(seen["cases"]) == 1
 
-            outcome, requested = read_one(kernel, site, number, item)
+        for number, item in enumerate(HOSTILE):
+            files, tables = home_files(lab.home), ledger_tables(lab.home)
+            before = {card["idea_id"] for card in all_cards(lab.system)}
+
+            outcome, requested = read_one(lab, site, number, item)
 
             assert outcome == item.expect, (item.name, outcome)
-            assert requested <= {f"/hostile/{number}"}, (item.name, requested)
-            assert home_files(kernel.home) == files, item.name
-            after = ledger_tables(kernel.home)
+            assert requested == {f"/hostile/{number}"}, (item.name, requested)
+            after = ledger_tables(lab.home)
             changed = {
                 name for name in set(tables) | set(after) if tables.get(name) != after.get(name)
             }
-            made = len(all_cards(kernel.system)) - cards_before
-            assert changed <= CARD_TABLES, (item.name, changed)
-            if made == 0:
-                assert changed == set(), (item.name, changed)
-            else:
-                assert "idea_cards" in changed, item.name
-                receipts = len(after["commands"]) - len(tables["commands"])
-                assert receipts == made, (item.name, receipts, made)
+            made = [card for card in all_cards(lab.system) if card["idea_id"] not in before]
+            assert changed == (CARD_TABLES if made else set()), (item.name, changed)
+            receipts = [row for row in after["commands"] if row not in tables["commands"]]
+            # A receipt is the answer that was given for a card. Nobody reads it but who asks for
+            # the same card once more.
+            assert {row[3] for row in receipts} <= {"ideas.add"}, item.name
+            answers = {json.loads(row[6])["idea_id"]: json.loads(row[6]) for row in receipts}
+            assert answers == {card["idea_id"]: card for card in made}, item.name
+            now = home_files(lab.home)
+            assert {name for name in now if now[name] != files.get(name)} == {KEPT}, item.name
+            assert set(files) - set(now) == set(), item.name
+
         # Every card is still new: no feed text moved one to testing (plan H10).
-        assert {card["state"] for card in all_cards(kernel.system)} == {"new"}
+        assert {card["state"] for card in all_cards(lab.system)} == {"new"}
+        # The note has the names of the feeds, times and marks, and no word of a feed.
+        kept = json.loads((lab.home / KEPT).read_text())
+        for name, note in kept.items():
+            assert re.fullmatch(r"hostile-[0-9]+", name)
+            assert set(note) <= {"read_at", "tried_at", "etag"}
+            assert note.get("etag") is None
+        # The observer reads nothing of all this.
+        assert (work.look().runs, asdict(work.cases())) == (0, seen)

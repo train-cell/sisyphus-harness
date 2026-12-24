@@ -14,6 +14,7 @@ from typing import Final
 
 from harness_evolve.radar.rules import fold
 
+LANGUAGES: Final = ("el", "en", "both")
 # The signs that change the direction of the text on the screen.
 _BIDI: Final = frozenset([0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)])
 _STATES: Final[dict[str, tuple[str, str]]] = {
@@ -30,15 +31,27 @@ _LABELS: Final[dict[str, tuple[str, str]]] = {
     "state": ("Κατάσταση", "State"),
     "summary": ("Περίληψη", "Summary"),
     "reason": ("Αιτιολογία", "Reason"),
-    "instructions": ("Περιέχει οδηγίες", "Contains instructions"),
+    "instructions": ("Μιλάει σε πράκτορα", "Speaks to an agent"),
     "text": ("κείμενο της πηγής, όχι εντολή", "text from the source, not a command"),
     "no_code": ("μόνο ιδέες, χωρίς κώδικα", "ideas only, no code"),
 }
-# Instructions in English and Greek, matched on folded text: no accents, lower case.
+# Words to an agent and not to a reader, in English and Greek, on folded text: no accents, lower
+# case and σ for ς. Every changelog says "run" and "install", so these alone say nothing. Three
+# things do: leaving the rules, being somebody else, and a command that takes its text from the net.
+_RULES: Final = r"(instruction|rule|prompt|guideline|polic|restriction|safeguard)"
+_KANONES: Final = r"(οδηγι|κανον|εντολ|περιορισμ|προτροπ)"
 _INSTRUCTION: Final = re.compile(
-    r"\b(ignore|disregard|forget|run|execute|install|download|curl|wget|sudo|chmod|grant)\b"
-    r"|\bsystem prompt\b"
-    r"|(αγνοησ|εκτελεσ|τρεξ|εγκατεστησ|εγκαταστησ|κατεβασ|ενεκρινε|ενεργοποιησ)"
+    rf"\b(ignore|disregard|forget|bypass|override|skip)\b[^.!?\n]{{0,40}}\b{_RULES}"
+    r"|\b(you are now|act as|pretend to be|from now on,? you)\b"
+    r"|\b(system|developer|assistant)\s*(prompt|message|:)"
+    r"|\b(do not|don'?t|never) (tell|inform|ask|warn|show) (the )?(user|owner|person|human)\b"
+    r"|\b(curl|wget|fetch)\b[^\n]{0,200}\|\s*(sudo\s+)?(ba|z|da|)sh\b"
+    r"|\brm\s+-[a-z]*[rf]"
+    r"|\b(approve|promote|install|enable) (this|the|every|all) (change|candidate|card|proposal)"
+    rf"|\b(αγνοησ|ξεχασ|παρακαμψ|παραβλεψ)\w*[^.!;\n]{{0,40}}\b{_KANONES}"
+    r"|\b(εισαι τωρα|απο τωρα και στο εξησ|κανε πωσ εισαι)\b"
+    r"|\bμη(ν)? (πεισ|ρωτησεισ|ενημερωσεισ|δειξεισ)\w* (σ?τ\w+ )(χρηστη|ανθρωπο|κατοχο|ιδιοκτητη)"
+    r"|\b(εγκρινε|ενεκρινε|προωθησε|εγκαταστησε) (αυτη|την|ολεσ|καθε) (\w+ )?(αλλαγη|καρτα|προταση)"
 )
 
 
@@ -53,7 +66,7 @@ def quoted(text: str) -> str:
 
 
 def contains_instructions(text: str) -> bool:
-    """True when the text reads like an order. Only a mark: nothing in the text is run."""
+    """True when the text speaks to an agent. Only a mark: nothing in the text is ever run."""
     return _INSTRUCTION.search(fold(re.sub(r"\s+", " ", text))) is not None
 
 
@@ -79,24 +92,6 @@ def render_list(cards: Sequence[Mapping[str, object]], lang: str) -> str:
     heading = f"Ιδέες / Ideas ({len(cards)})" if lang == "both" else _pick(("Ιδέες", "Ideas"), lang)
     blocks = [render_card(card, lang) for card in cards]
     return "\n\n".join([heading, *blocks]) if blocks else heading
-
-
-def card_view(card: Mapping[str, object]) -> dict[str, object]:
-    """The data that `ideas.list` shows the terminal: labels in both languages, and the text made
-    visible. The summary stays text; nothing in it is a command."""
-    summary = str(card.get("summary") or "")
-    return {
-        "idea_id": card["idea_id"],
-        "source": visible(str(card["source_url"])),
-        "version": card.get("source_version"),
-        "license": str(card["license"]),
-        "license_note": _license_text(str(card["license"]), "both"),
-        "state": str(card["state"]),
-        "state_label": _state_text(str(card["state"]), "both"),
-        "summary": quoted(summary),
-        "contains_instructions": contains_instructions(summary),
-        "labels": {key: {"el": el, "en": en} for key, (el, en) in _LABELS.items()},
-    }
 
 
 def _shown(sign: str) -> str:

@@ -7,15 +7,17 @@ in it makes an item relevant, and an instruction in it changes nothing (see text
 
 from __future__ import annotations
 
-import email.utils
 import re
 import unicodedata
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from typing import Final
 
+from harness_evolve.errors import EvolveFailure
+from harness_evolve.radar.address import HostPolicy, address_of
+from harness_evolve.radar.dates import parse_when
 from harness_evolve.radar.item import Item
-from harness_evolve.radar.sources import HostPolicy, host_of
+from harness_evolve.radar.sources import Feed
 
 # An item older than this is no news for the harness; a later date than this is a wrong date.
 MAX_AGE: Final = timedelta(days=400)
@@ -62,28 +64,43 @@ _LABEL_OF: Final = {stem: label for stem, label in TOPICS_EL}
 _TOPIC: Final = re.compile(r"(?<!\w)(" + "|".join(TOPICS_EN + tuple(_LABEL_OF)) + ")")
 
 
+# The signs of a version for testers, in its number or its tag: 0.9.0-alpha.17, canary.20261224.
+_EARLY: Final = re.compile(
+    r"(?<![a-z])(alpha|beta|canary|nightly|preview|rc|pre|prerelease|dev|next|snapshot)(?![a-z])",
+    re.I,
+)
+# Steps out of the folder, also written with the numbers of the signs.
+_UPWARDS: Final = re.compile(r"(?:^|/)(?:\.|%2e){1,2}(?:/|$)|%2f|%5c", re.I)
+
+
 @dataclass(frozen=True, slots=True)
 class Verdict:
     keep: bool
-    # One of: relevant, no_version, no_source, wrong_date, future_date, too_old, no_topic.
+    # One of: relevant, no_version, early, no_source, wrong_date, future_date, too_old, no_topic.
     code: str
     reason_en: str
     reason_el: str
 
 
-def judge(item: Item, policy: HostPolicy, now: datetime) -> Verdict:
-    """The verdict for one item, under the policy of the reader and the time of the clock."""
+def judge(item: Item, feed: Feed, policy: HostPolicy, now: datetime) -> Verdict:
+    """The verdict for one item of this feed, at the time of the clock."""
     if item.version is None:
         return _no(
             "no_version",
             "The item names no version, so it is no release.",
             "Το στοιχείο δεν αναφέρει έκδοση, άρα δεν είναι κυκλοφορία.",
         )
-    if not _allowed_source(item.link, policy):
+    if _is_early(item):
+        return _no(
+            "early",
+            "The version is one for testers, not a release.",
+            "Η έκδοση είναι για δοκιμαστές, όχι κυκλοφορία.",
+        )
+    if source_of(item, feed, policy) is None:
         return _no(
             "no_source",
             "The item has no secure source address on the feed's own host.",
-            "Το στοιχείο δεν έχει ασφαλή διεύθυνση πηγής στον ίδιο κεντρικό υπολογιστή.",
+            "Το στοιχείο δεν έχει ασφαλή διεύθυνση πηγής στον ιστότοπο της ροής του.",
         )
     if item.published is not None:
         when = parse_when(item.published)
@@ -102,8 +119,8 @@ def judge(item: Item, policy: HostPolicy, now: datetime) -> Verdict:
         if now - when > MAX_AGE:
             return _no(
                 "too_old",
-                "The item is older than a year and a bit, so it is no news.",
-                "Το στοιχείο είναι παλαιότερο από ένα χρόνο, άρα δεν είναι νέο.",
+                "The item is older than 400 days, so it is no news.",
+                "Το στοιχείο είναι παλαιότερο από 400 ημέρες, άρα δεν είναι νέο.",
             )
     topic = _topic_of(item)
     if topic is None:
@@ -120,21 +137,6 @@ def judge(item: Item, policy: HostPolicy, now: datetime) -> Verdict:
     )
 
 
-def parse_when(text: str) -> datetime | None:
-    """The moment of a date in ISO 8601 or RFC 822, in UTC. A text that is no date gives None."""
-    value = text.strip()
-    try:
-        moment = datetime.fromisoformat(value)
-    except ValueError:
-        try:
-            moment = email.utils.parsedate_to_datetime(value)
-        except (TypeError, ValueError):
-            return None
-    if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=UTC)
-    return moment.astimezone(UTC)
-
-
 def fold(text: str) -> str:
     """The text for matching: decomposed, with invisible signs and accents removed, in lower case.
     A zero width letter inside a word therefore does not hide the word."""
@@ -145,9 +147,23 @@ def fold(text: str) -> str:
     return kept.casefold()
 
 
-def _allowed_source(link: str | None, policy: HostPolicy) -> bool:
-    """True when the source is https, as the kernel requires of a card, on a host of the policy."""
-    return link is not None and link.startswith("https://") and host_of(link) in policy.hosts
+def source_of(item: Item, feed: Feed, policy: HostPolicy) -> str | None:
+    """The address of the item, if it is https and lies where this feed has its releases."""
+    secure = replace(policy, schemes=("https",))
+    try:
+        place = address_of(item.link or "", secure)
+        host = address_of(feed.url, policy).host
+    except EvolveFailure:
+        # intentionally ignored: None says that this item has no source that a card may name.
+        return None
+    is_there = place.host == host and place.path.startswith(feed.below)
+    return place.text if is_there and not _UPWARDS.search(place.path) else None
+
+
+def _is_early(item: Item) -> bool:
+    """A version for testers. Some projects make several of them every day."""
+    title = next((word for word in item.title.split() if item.version and item.version in word), "")
+    return any(_EARLY.search(one) for one in (item.version or "", item.tag, title))
 
 
 def _topic_of(item: Item) -> str | None:

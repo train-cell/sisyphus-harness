@@ -1,16 +1,18 @@
 """JSON release lists. A list of objects, or an object with `releases`, `items` or `entries`,
 is read. Any other shape is refused: the reader never guesses what a field means (plan
-§10.2)."""
+§10.2). The text of a release may stand in `body`, `summary` or `description`, and its address in
+`link` or `url`, also as one that is relative to the feed."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping
 from typing import Any, Final
+from urllib.parse import urljoin
 
 from harness_evolve.radar.decode import text_of
 from harness_evolve.radar.item import Item, Parsed, check_size, refuse, version_of
-from harness_evolve.radar.limits import MAX_ITEMS
+from harness_evolve.radar.limits import MAX_ITEMS, MAX_TEXT_CHARS
 
 _LISTS: Final = ("releases", "items", "entries")
 
@@ -42,20 +44,31 @@ def _rows_of(data: Any) -> list[Mapping[str, Any]]:
 
 
 def _item(row: Mapping[str, Any], base: str) -> Item:
-    title = _field(row, "title")
-    body = _field(row, "body")
     version = _field(row, "version")
-    link = _field(row, "link")
-    published = _field(row, "date")
-    license_value = _field(row, "license")
+    title = _field(row, "title") or f"{_field(row, 'product')} {version}".strip()
+    licence = _field(row, "license")
     return Item(
-        version=version_of(version) or version_of(title) if version or title else None,
+        version=version_of(version) or version_of(title),
         title=title,
-        link=link or None,
-        published=published or None,
-        body=body,
-        statements=(license_value,) if license_value else (),
+        link=_joined(base, _field(row, "link") or _field(row, "url")),
+        published=_field(row, "date") or None,
+        body="\n".join(dict.fromkeys(filter(None, (_field(row, one) for one in _TEXTS))))[
+            :MAX_TEXT_CHARS
+        ],
+        statements=(licence,) if licence else (),
+        tag=version,
     )
+
+
+_TEXTS: Final = ("body", "summary", "description")
+
+
+def _joined(base: str, link: str) -> str | None:
+    try:
+        return urljoin(base, link) if link else None
+    except ValueError:
+        # intentionally ignored: an address that cannot be read is no source, and the rules say so.
+        return None
 
 
 def _field(row: Mapping[str, Any], name: str) -> str:
