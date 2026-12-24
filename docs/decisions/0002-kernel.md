@@ -1011,7 +1011,7 @@ has a letter or a digit that a person can see, and no task and no step of the wa
 
 **The same change** is known by its content as a person reads it: without capitals, accents, spaces, signs that nobody sees, the order of JSON members, the names of the files and of the part, and with
 one letter for Greek, Cyrillic and Latin ones that look alike. When it was rejected, taken back or left undecided,
-it is refused with the reason of then (`ERR_CHANGE_KNOWN`), and a new part also under another ID. It may come again only when its trial said nothing about it: its time was over,
+it is refused with the reason of then (`ERR_CHANGE_KNOWN`), and a new part also under another ID. While a new part is on its way, the same content under another ID is refused too. It may come again only when its trial said nothing about it: its time was over,
 or the harness, the live version or the level of its model had changed. A trial with damaged runs, or with one that was kept back, gives no second try.
 What a sign of punctuation says stays, because `-n` and `- n` are two commands. Two
 things are not found. Other words around the same idea are another change. And the same edit on top of a newer version is one too, because the base has moved: for that there are
