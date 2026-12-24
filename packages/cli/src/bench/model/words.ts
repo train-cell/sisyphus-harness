@@ -23,19 +23,20 @@ const LEVELS: readonly string[] = [
   "level 2: it may propose changes of the harness, also of its own code",
 ];
 
-export const familyText = (name: AbilityFamily): string => FAMILIES[name];
+export const familyText = (name: string): string => FAMILIES[name as AbilityFamily] ?? name;
 
 /** Why a model has its level, in one sentence. */
 export function levelText({ level, reason, held_by, text }: ModelLevel): string {
   const what = LEVELS[level] ?? `level ${level}`;
   if (reason !== "measured") return `${what}. The reason: ${text}`;
-  const names = held_by.map((name) => familyText(name as AbilityFamily).toLowerCase());
+  const names = held_by.map((name) => familyText(name).toLowerCase());
   return names.length === 0 ? what : `${what}. For more it has to pass: ${names.join(" and ")}`;
 }
 
 /** For lists: `level 1`, or that nobody has measured it. */
 export const shortLevel = ({ level, reason }: ModelLevel): string => {
   if (reason === "measured" || reason === "lowered") return `level ${level}`;
+  if (reason === "unfinished") return "without a result";
   return reason === "not_measured" ? "not measured" : "measured no more";
 };
 

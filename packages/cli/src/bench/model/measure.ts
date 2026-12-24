@@ -2,37 +2,35 @@
  * The measurement of one model, from its first exercise to its receipt (plan Appendix J2). A measurement that breaks off has no receipt.
  */
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ContractTypes, ModelLevel } from "@harness/protocol";
+import type { ContractTypes, ExamFamily, Exercise, ExerciseAgain } from "@harness/protocol";
 import {
-  type AbilityResult,
   type EditFormat,
   type FormatTrial,
-  isStillOpen,
   type ModelFacts,
-  mayGoLarge,
   mostReserved,
   otherFormats,
-  resultOf,
-  type Step,
 } from "@harness/router";
 import type { ProviderAdapter } from "@harness/runtime";
 import { count } from "../../show/look.ts";
-import { VERSION } from "../../version.ts";
-import { type Attempted, attempt, type Bench, BrokenOff, type Limits } from "./attempt.ts";
-import type { Examiner, Exercise } from "./examiner.ts";
+import {
+  type Attempted,
+  attempt,
+  type Bench,
+  BrokenOff,
+  type Limits,
+  NO_MONEY,
+  type Task,
+} from "./attempt.ts";
+import type { Exam } from "./exam.ts";
 import { Meeting } from "./meeting.ts";
 import { Meter, type Speed } from "./meter.ts";
 import { familyText } from "./words.ts";
 
 export type Receipt = ContractTypes["AbilityReceipt"];
-type Rules = NonNullable<ModelLevel["rules"]>;
-type Usage = Receipt["usage"];
-
 export interface Measurement extends Bench {
-  readonly examiner: Examiner;
-  readonly seed: string;
-  readonly steps: readonly Step[];
-  readonly rules: Rules;
+  readonly exam: Exam;
+  /** The kinds of exercises that the kernel can ask, in its order. */
+  readonly families: readonly ExamFamily[];
   /** The edit format that the model works with now. */
   readonly editFormat: EditFormat;
   /** How many requests at the same time are tried. */
@@ -50,11 +48,10 @@ export interface Measured {
 }
 
 /** Text of a length that any model can write, so that its speed can be seen. */
-const SPEED: Exercise = {
+const SPEED: Task = {
   prompt:
     "Write the numbers from one to sixty in words, one in each line, and nothing else. Use no tool.",
-  files: { "README.md": "This project is empty.\n" },
-  language: "en",
+  files: [{ path: "README.md", text: "This project is empty.\n" }],
 };
 const SPEED_LIMITS = { time_limit_s: 180, token_limit: 40_000 };
 
@@ -62,68 +59,56 @@ export async function measureModel(given: Measurement): Promise<Measured> {
   const purse = new Purse(given);
   const meter = new Meter();
   const at_once = await speedAtOnce(given, purse, meter);
-  const attempts: Receipt["attempts"] = [];
-  const results: AbilityResult[] = [];
-  for (const step of given.steps) {
-    if (step.decides === 2 && !mayGoLarge(results, given.rules)) {
-      given.say(
-        `· ${familyText(step.family.name)}: not asked, because the small ones did not pass`,
-      );
-      continue;
-    }
-    const passed: boolean[] = [];
-    while (isStillOpen(step, passed, given.rules)) {
-      const exercise = passed.length;
-      const done = await one(given, step, exercise, purse, { around: meter.around });
-      attempts.push({
-        run_id: done.runId,
-        task_family: step.family.name,
-        exercise,
-        ...done.verdict,
-      });
-      passed.push(done.verdict.passed);
-    }
-    const result = resultOf(step.family.name, passed);
-    results.push(result);
-    given.say(`· ${familyText(step.family.name)}: ${result.passed} of ${result.attempts} right`);
-  }
-  const trials = await formatTrials(given, results, purse);
-  const { facts, provider, info } = given.model;
-  const { suite } = given.examiner;
-  const receipt: Receipt = {
-    format: "ability_receipt/1",
-    model: {
-      provider_id: provider.id,
-      model_id: info.id,
-      version: facts.version,
-      revision: facts.revision,
-      quantization: facts.quantization,
-    },
-    suite: { version: suite.version, sha256: suite.sha256, seed: given.seed },
-    measured_utc: new Date().toISOString(),
-    harness_version: VERSION,
-    speed: { ...meter.speed(), at_once },
-    results,
-    attempts,
-    usage: purse.usage,
-  };
+  const tally = await counted(given, purse, meter);
+  const trials = await formatTrials(given, tally.get("exact_edit"), purse);
+  const { receipt } = await given.exam.end({ ...meter.speed(), at_once });
   return { receipt, trials };
 }
 
-/** One exercise with its verdict. */
+type Tally = Pick<FormatTrial, "attempts" | "passed">;
+
+/** Every exercise that counts. The kernel says which one comes, and when there are enough. */
+async function counted(
+  given: Measurement,
+  purse: Purse,
+  meter: Meter,
+): Promise<ReadonlyMap<string, Tally>> {
+  const tally = new Map<string, Tally>();
+  for (;;) {
+    const done = await one(given, purse, { around: meter.around });
+    const now = done?.exercise.task_family;
+    const [last, result] = [...tally].at(-1) ?? [];
+    if (last !== undefined && last !== now && result !== undefined)
+      given.say(`· ${familyText(last)}: ${result.passed} of ${result.attempts} right`);
+    if (done === null || now === undefined) break;
+    const { attempts, passed } = tally.get(now) ?? { attempts: 0, passed: 0 };
+    tally.set(now, { attempts: attempts + 1, passed: passed + (done.isRight ? 1 : 0) });
+  }
+  for (const { name } of given.families)
+    if (!tally.has(name))
+      given.say(`· ${familyText(name)}: not asked, because the small ones did not pass`);
+  return tally;
+}
+
+/** One exercise with its verdict, or null when none is left. */
 async function one(
   given: Measurement,
-  { family }: Step,
-  index: number,
   purse: Purse,
   options: Parameters<typeof attempt>[3],
-) {
-  const exercise = await given.examiner.exercise(family.name, index);
-  const done = await attempt(given, exercise, purse.limitsFor(family), options);
+  again?: ExerciseAgain,
+): Promise<{ readonly exercise: Exercise; readonly isRight: boolean } | null> {
+  const exercise = await given.exam.next(again);
+  if (exercise === null) return null;
+  const done = await attempt(given, exercise, purse.limitsFor(exercise), options);
   purse.pay(done);
   await isTheSame(given);
-  const verdict = await given.examiner.grade(family.name, index, done.work);
-  return { runId: done.runId, verdict };
+  try {
+    const { passed: isRight } = await given.exam.judge(done.runId);
+    return { exercise, isRight };
+  } catch (error) {
+    // The kernel does not count this run. The person hears of the limit that ended it.
+    throw done.stoppedBy === null ? error : new BrokenOff(done.stoppedBy, { cause: error });
+  }
 }
 
 /** A server that has much to do says nothing for a moment, and that is no other model. So it is asked again. */
@@ -145,21 +130,20 @@ async function isTheSame({ model, factsNow, signal }: Measurement): Promise<void
 /** The other ways to write an edit, when the one in use was not always right. They propose a profile and give no right. */
 async function formatTrials(
   given: Measurement,
-  results: readonly AbilityResult[],
+  plain: Tally | undefined,
   purse: Purse,
 ): Promise<FormatTrial[]> {
-  const step = given.steps.find(({ family }) => family.name === "exact_edit");
-  const plain = results.find(({ task_family }) => task_family === "exact_edit");
-  if (step === undefined) return [];
+  if (plain === undefined) return [];
   const trials: FormatTrial[] = [];
   for (const format of otherFormats(given.editFormat, plain)) {
     let passed = 0;
     let attempts = 0;
     // The exercises of before, so that both formats had the same ones. One that is wrong is reason enough to stop.
-    while (attempts < step.attempts && passed === attempts) {
-      const { verdict } = await one(given, step, attempts, purse, { editFormat: format });
+    while (attempts < plain.attempts && passed === attempts) {
+      const again = { task_family: "exact_edit", exercise: attempts } as const;
+      const done = await one(given, purse, { editFormat: format }, again);
       attempts += 1;
-      passed += verdict.passed ? 1 : 0;
+      passed += done?.isRight === true ? 1 : 0;
     }
     trials.push({ format, attempts, passed });
     given.say(`· exact edits with the format ${format}: ${passed} of ${attempts} right`);
@@ -186,8 +170,10 @@ async function speedAtOnce(
     // Every run has its end before the first failure is told: none of them works on without anybody.
     const ends = await Promise.allSettled(runs);
     for (const end of ends) if (end.status === "fulfilled") purse.pay(end.value);
-    const failed = ends.find((end) => end.status === "rejected");
-    if (failed !== undefined) throw failed.reason;
+    for (const end of ends) {
+      if (end.status === "rejected") throw end.reason;
+      if (end.value.stoppedBy !== null) throw new BrokenOff(end.value.stoppedBy);
+    }
     await isTheSame(given);
     const speed: Speed = meeting.isComplete ? meter.speed() : UNKNOWN;
     looks.push({ requests, ...speed });
@@ -201,24 +187,12 @@ async function speedAtOnce(
   return looks;
 }
 
-const COUNTED = [
-  "input_uncached_tokens",
-  "input_cached_tokens",
-  "output_tokens",
-  "cost_usd",
-] as const;
-type Used = Record<(typeof COUNTED)[number], number | null>;
-
-/** What is used, and what may still be used. */
+/** What was paid, and what may still be used. The numbers of the receipt are counted by the kernel. */
 class Purse {
   readonly #price: Measurement["model"]["info"]["price"];
   readonly #most: number | null;
-  readonly #used: Used = {
-    input_uncached_tokens: 0,
-    input_cached_tokens: 0,
-    output_tokens: 0,
-    cost_usd: 0,
-  };
+  /** Dollars, or null when one run does not know what it cost: then nobody knows it for all of them. */
+  #paid: number | null = 0;
 
   constructor({ model, mostDollars }: Measurement) {
     this.#price = model.info.price;
@@ -229,41 +203,36 @@ class Purse {
   limitsFor({ time_limit_s, token_limit }: Omit<Limits, "cost">, together = 1): Limits {
     const cost = this.#price === null ? null : mostReserved(token_limit, this.#price);
     if (cost === null || this.#most === null) return { time_limit_s, token_limit, cost };
-    if (this.#used.cost_usd === null)
+    if (this.#paid === null)
       throw new BrokenOff(
         "the server does not say enough about what it used, so nobody knows how much is left of the money that you have allowed. Without --max-cost each exercise still has its own limit",
       );
-    const left = this.#most - this.#used.cost_usd;
-    if (left <= 0) throw new BrokenOff("the money that you have allowed is used up");
+    const left = this.#most - this.#paid;
+    if (left <= 0) throw new BrokenOff(NO_MONEY);
     return { time_limit_s, token_limit, cost: Math.min(cost, left / together) };
   }
 
-  /** A number that one run does not know is not known for all of them either. */
-  pay({ usage }: Attempted): void {
-    for (const name of COUNTED) {
-      const [before, more] = [this.#used[name], usage[name]];
-      this.#used[name] = before === null || more === null ? null : before + more;
-    }
-  }
-
-  get usage(): Usage {
-    return this.#used;
+  pay({ usage: { cost_usd } }: Attempted): void {
+    this.#paid = this.#paid === null || cost_usd === null ? null : this.#paid + cost_usd;
   }
 }
 
 /** The most that all of it can use, if every exercise is asked and every one goes to its limit. */
 export function mostOf(
-  steps: readonly Step[],
+  families: readonly ExamFamily[],
   atOnce: readonly number[],
 ): { readonly tokens: number; readonly seconds: number; readonly exercises: number } {
-  const [edit] = steps.filter(({ family }) => family.name === "exact_edit");
-  const all = [...steps, ...(edit === undefined ? [] : [{ ...edit, attempts: 2 * edit.attempts }])];
-  const sum = (value: (step: Step) => number) =>
-    all.reduce((total, step) => total + step.attempts * value(step), 0);
+  const [edit] = families.filter(({ name }) => name === "exact_edit");
+  const all = [
+    ...families,
+    ...(edit === undefined ? [] : [{ ...edit, attempts: 2 * edit.attempts }]),
+  ];
+  const sum = (value: (family: ExamFamily) => number) =>
+    all.reduce((total, family) => total + family.attempts * value(family), 0);
   const speedRuns = atOnce.reduce((total, requests) => total + requests, 0);
   return {
-    tokens: sum(({ family }) => family.token_limit) + speedRuns * SPEED_LIMITS.token_limit,
-    seconds: sum(({ family }) => family.time_limit_s) + atOnce.length * SPEED_LIMITS.time_limit_s,
-    exercises: steps.reduce((total, { attempts }) => total + attempts, 0),
+    tokens: sum(({ token_limit }) => token_limit) + speedRuns * SPEED_LIMITS.token_limit,
+    seconds: sum(({ time_limit_s }) => time_limit_s) + atOnce.length * SPEED_LIMITS.time_limit_s,
+    exercises: families.reduce((total, { attempts }) => total + attempts, 0),
   };
 }

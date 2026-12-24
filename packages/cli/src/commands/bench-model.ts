@@ -1,15 +1,14 @@
 /** `bench model`: what a model can do in this harness, and which changes of the harness it may propose with that (plan Appendix J2, J3). */
-import { randomBytes, randomUUID } from "node:crypto";
-import { validate } from "@harness/protocol";
-import { type ModelFacts, mostCost, proposedProfile, readFacts, stepsOf } from "@harness/router";
+import { randomUUID } from "node:crypto";
+import { type ModelFacts, mostCost, proposedProfile, readFacts } from "@harness/router";
 import { Person } from "../ask.ts";
 import { waitForRoom } from "../bench/hardware/wait.ts";
 import { Workshop } from "../bench/hardware/workshop.ts";
-import { Examiner } from "../bench/model/examiner.ts";
+import { Exam } from "../bench/model/exam.ts";
 import { measureModel, mostOf } from "../bench/model/measure.ts";
 import { dollars, mostTime, receiptText } from "../bench/model/words.ts";
 import type { Command, Invocation } from "../command.ts";
-import { NotAvailable, PersonNeeded, UsageError } from "../errors.ts";
+import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { levelOf } from "../models/levels.ts";
@@ -20,17 +19,10 @@ import { runProfile } from "../work/profile.ts";
 import { chooseModel, type KnownModel, meet, mustBeUsable } from "../work/provider.ts";
 import { alone } from "./bench.ts";
 
-/** With more of them a local model shows how it gets slower, and nothing new. */
-const MOST_AT_ONCE = [1, 2, 4];
+/** Requests at the same time that are tried, as far as the computer has room. More of them would show nothing new. */
+const AT_ONCE = [1, 2, 4];
 
-/** What a test makes smaller or knows before. */
-export interface Pace {
-  readonly seed: () => string;
-  /** Requests at the same time that are tried, as far as the computer has room. */
-  readonly atOnce: readonly number[];
-}
-
-export const modelBench = (pace: Pace): Command => ({
+export const benchModel: Command = {
   name: "bench model",
   places: ["PROVIDER/MODEL"],
   options: {
@@ -48,17 +40,13 @@ limits the work on your own projects.
   --max-cost USD   stop when so much is used up. Then there is no result
   --now            do not wait until the computer has room
 
-The most that it can cost is shown first. A result counts for exactly this version of the model. Ctrl-C stops it, and then nothing is
-kept. No model is loaded, stopped or changed by this.`,
-  run: (invocation) => bench(invocation, pace),
-});
+The most that it can cost is shown first. A result counts for exactly this version of the model. A measurement that has begun and has no
+result, for example after Ctrl-C, is level 0 until the next one: nobody can drop one that goes badly. No model is loaded, stopped or
+changed by this.`,
+  run: bench,
+};
 
-export const benchModel: Command = modelBench({
-  seed: () => randomBytes(32).toString("hex"),
-  atOnce: MOST_AT_ONCE,
-});
-
-async function bench(invocation: Invocation, pace: Pace): Promise<ExitCode> {
+async function bench(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const signal = io.interrupted;
   const say = (text: string) => output.note(text);
@@ -67,21 +55,14 @@ async function bench(invocation: Invocation, pace: Pace): Promise<ExitCode> {
   mustBeUsable(chosen);
   const model = await meet(chosen, signal);
   const system = await kernel.system();
-  const { rules } = await levelOf(system, model.facts);
-  if (rules === null) throw new NotAvailable("the rules for the levels are damaged in this build");
   await alone(system);
   const workshop = Workshop.open(io.env, "mbench");
   try {
-    const seed = pace.seed();
-    const examiner = await Examiner.open(workshop, seed);
-    if (examiner.suite.sha256 !== rules.suite.sha256)
-      throw new NotAvailable(
-        "the exercises are not the ones that the kernel knows. Build it again",
-      );
-    const steps = stepsOf(examiner.suite.families, rules);
+    // Before anybody may have to pay: whether work can be judged here at all.
+    const { families } = await system.call("ability.exam_plan", {});
     const { at_once } = await system.call("ability.hardware", {});
-    const atOnce = pace.atOnce.filter((one) => one <= Math.max(1, at_once.runs));
-    await consent(invocation, model, { ...mostOf(steps, atOnce), mostDollars });
+    const atOnce = AT_ONCE.filter((one) => one <= Math.max(1, at_once.runs));
+    await consent(invocation, model, { ...mostOf(families, atOnce), mostDollars });
     if (model.isLocal && given.options.now !== true) {
       const ask = async () =>
         (await system.call("kernel.resource_status", {})).machine.background_waits_for;
@@ -94,6 +75,9 @@ async function bench(invocation: Invocation, pace: Pace): Promise<ExitCode> {
       facts: model.facts,
       note: say,
     });
+    const { version, revision, quantization } = model.facts;
+    const named = { provider_id: model.provider.id, model_id: model.info.id };
+    const exam = await Exam.begin(system, { ...named, version, revision, quantization }, signal);
     const { receipt, trials } = await measureModel({
       appHome: kernel.appHome,
       system,
@@ -101,19 +85,14 @@ async function bench(invocation: Invocation, pace: Pace): Promise<ExitCode> {
       workshop,
       signal,
       look,
-      examiner,
-      seed,
-      steps,
-      rules,
+      exam,
+      families,
       editFormat: profile.settings.edit_format,
       atOnce,
       mostDollars,
       say,
       factsNow: () => factsOf(model, signal),
     });
-    const wrong = validate("AbilityReceipt", receipt);
-    if (wrong !== null) throw wrong;
-    await system.call("ability.record_model", { ...receipt, command_id: randomUUID() });
     const level = await levelOf(system, model.facts);
     const now = new Date().toISOString();
     const proposal = proposedProfile(model.facts, receipt.results, trials, now);

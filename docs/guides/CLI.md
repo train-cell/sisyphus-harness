@@ -425,6 +425,12 @@ It gets up to 71 new exercises as real runs in small projects that go away after
 model. A model on this computer begins at once, when the computer has room. For one that costs money, or that works on another
 computer, the command first shows the most that it can cost and asks. `--max-cost` ends it at that amount, and then there is no result.
 
+The kernel holds the measurement. It draws the exercises, says which one comes, has the work judged and writes the result: the command
+only lets the model work. From the first exercise on, the measurement counts as the newest one of this model. If it has no result, because you stopped it,
+the server broke or the money was used up, the model is at level 0 until it is measured again, also when it had a level before. Otherwise somebody
+could drop every measurement that goes badly. Measurements from versions before this rule count no more, and `models` says so. One
+measurement works at a time.
+
 | Level | What it may propose |
 | --- | --- |
 | 0 | nothing. So does each model that nobody has measured |
