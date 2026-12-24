@@ -273,11 +273,18 @@ async function factsOf(
   const ownerLimit = allowed.refusal?.message ?? null;
   if (!hasChoice) return { route: { ...base, ownerLimit }, policy };
   const [measured, queue] = await Promise.all([measuredOf(system, model), queueOf(system, base)]);
-  return {
-    route: { ...base, ...measured, queue, ownerLimit, closed: await whyClosed(model, signal) },
-    policy,
-  };
+  const closed = await whyClosed(model, signal);
+  // The careful guess at its window is no reason against a model that cannot say its window now. With one, a long task would leave this
+  // computer only because the server is away.
+  const isGuess = closed !== null && isLocal && !hasWindow(model);
+  const contextWindow = isGuess ? Number.MAX_SAFE_INTEGER : base.contextWindow;
+  return { route: { ...base, ...measured, contextWindow, queue, ownerLimit, closed }, policy };
 }
+
+/** Its owner or its server has said how much it reads at once. */
+const hasWindow = ({ provider, info, facts }: KnownModel): boolean =>
+  facts.context_window !== null ||
+  provider.models.some(({ id, context_window }) => id === info.id && context_window !== null);
 
 /** The same model works in another way on another computer. */
 const COMPUTER = `${cpus()[0]?.model ?? "unknown"} ${cpus().length} ${totalmem()}`;

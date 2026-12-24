@@ -79,6 +79,26 @@ export function recordOf(
   return null;
 }
 
+/**
+ * The same for a route whose server does not answer. Nobody says then which version it has now, and an outage must not make a model look
+ * weaker than it is. So the best that any version of it has shown stands for it.
+ */
+export function bestRecordOf(
+  route: Route,
+  errand: Errand,
+  rows: readonly OutcomeRow[],
+  minTries: number,
+): TrackRecord | null {
+  const mine = rows.filter(
+    (row) => row.provider_id === route.providerId && row.model_id === route.modelId,
+  );
+  return mine
+    .map(({ model_revision, policy }) =>
+      recordOf({ ...route, revision: model_revision }, policy, errand, mine, minTries),
+    )
+    .reduce((best, one) => (one !== null && one.bound > (best?.bound ?? -1) ? one : best), null);
+}
+
 const sum = (values: readonly number[]): number => values.reduce((all, one) => all + one, 0);
 
 /** One unknown part makes the sum unknown. It is not zero. */

@@ -173,6 +173,18 @@ describe("a model of this computer that does not answer", () => {
     expect(nameIn(chosen({}, { routes: [small, down, strong], outcomes }))).toBe("strong");
   });
 
+  it("is judged by the best that it has shown, because nobody says now which version it is", () => {
+    const outcomes = [
+      row(middle, 0, 50, { model_revision: "0" }),
+      row(middle, 100, 100, { wall_ms: 1_000 }),
+      row(strong, 100, 100, { wall_ms: 900_000 }),
+    ];
+    const unknown = { ...down, revision: "unreported-1" };
+    const policyOf = ({ routeId }: Route) => (routeId === down.routeId ? "another" : "p");
+    const choice = nobody({}, { routes: [unknown, strong], outcomes, policyOf });
+    expect(choice.reason).toContain("no reason to send the work to another computer");
+  });
+
   it("does not hide another reason that it has", () => {
     const routes = [{ ...down, abilities: { tools: false } }, strong];
     expect(nameIn(chosen({}, { routes }))).toBe("strong");

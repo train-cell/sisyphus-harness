@@ -8,7 +8,7 @@
  */
 import type { ContractTypes } from "@harness/protocol";
 import { isAwayLocal, type Refusal, refusalsOf } from "./eligible.ts";
-import { type OutcomeRow, recordOf, type TrackRecord } from "./outcomes.ts";
+import { bestRecordOf, type OutcomeRow, recordOf, type TrackRecord } from "./outcomes.ts";
 import {
   type Errand,
   nameOf,
@@ -66,7 +66,10 @@ export interface RouterInput {
 export function chooseRoute(errand: Errand, input: RouterInput): RouteChoice | NoRoute {
   const { routes, rules, outcomes, policyOf } = input;
   const judged = routes.map((route): Judged => {
-    const record = recordOf(route, policyOf(route), errand, outcomes, rules.min_tries);
+    const isAway = route.isLocal && route.closed !== null;
+    const record = isAway
+      ? bestRecordOf(route, errand, outcomes, rules.min_tries)
+      : recordOf(route, policyOf(route), errand, outcomes, rules.min_tries);
     const candidate = { route, record, option: optionOf(route, errand) };
     return { candidate, refusals: refusalsOf(route, errand) };
   });

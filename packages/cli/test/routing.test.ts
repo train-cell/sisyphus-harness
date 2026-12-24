@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { modelsIn } from "../src/models/settings.ts";
+import { chooseForRun } from "../src/work/route.ts";
 import { RULES_FILE, TRIAL_FILE } from "../src/work/rules-file.ts";
 import { Workshop } from "./support/workshop.ts";
 
@@ -143,6 +144,24 @@ describe("work that stays on this computer", () => {
     expect((await shop.cli(["run", "Τι κάνει;"])).err).toContain(stays);
     const named = await shop.cli(["run", "Τι κάνει;", "--model", "far/big"]);
     expect([named.exit, named.err]).toEqual([5, expect.not.stringContaining(stays)]);
+  });
+
+  it("stays here when its model is away, also when nobody knows how much that one reads", async () => {
+    await shop.scene([says(text("Nobody should have asked me."))]);
+    shop.limits({ day: { max_cost_usd: 5 } });
+    const here = { id: "here", dialect: "openai", base_url: "http://127.0.0.1:9/v1" };
+    const routing = { models: ["here/a", "far/big"], local_only: false };
+    const large = { ...far, models: [{ id: "big", price: PRICE, context_window: 1_000_000 }] };
+    const providers = [{ ...here, models: [{ id: "a" }] }, large];
+    // Only the choice, so that nothing is sent whatever it is.
+    const choice = chooseForRun({
+      ...{ system: shop.at.system, appHome: shop.at.home, root: shop.root, changes: true },
+      ...{ file: modelsIn(JSON.stringify({ default: "here/a", providers, routing })) },
+      ...{ goal: "Διάβασε το. ".repeat(4_000), places: [], caps: {}, preference: "balanced" },
+      ...{ localOnly: false, wordBytes: 0, note: () => undefined },
+      signal: new AbortController().signal,
+    });
+    await expect(choice).rejects.toThrow("no reason to send the work to another computer");
   });
 });
 
