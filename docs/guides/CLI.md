@@ -272,7 +272,7 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 | `context.compaction` | makes room when the window of the model fills up. Without it a full window ends the run |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
-| `context.model_summary` | lets a model write the summary of a compaction, instead of the rules |
+| `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
 | `context.output_filters` | shortens test logs, builds, stack traces, diffs, JSON and logs by what they are. The whole output stays behind a handle |
 | `context.read_cache` | gives the result of a read again while nothing has changed |
 | `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
