@@ -178,7 +178,16 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const provider = options.around?.(plain) ?? plain;
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
-  const rows = await storedFlags(system);
+  const counter = new KernelCounter(system, model.info.id);
+  const parts = opened.add(
+    await RunParts.open({
+      ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
+      flags: await storedFlags(system),
+      count: (text) => sizeOf(counter, text),
+    }),
+    close,
+  );
+  const rows = parts.flags;
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
@@ -205,14 +214,6 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   for (const [source, more] of Map.groupBy(options.tools ?? [], (tool) => tool.source))
     registry.replace(source, more);
   const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
-  const counter = new KernelCounter(system, model.info.id);
-  const parts = opened.add(
-    await RunParts.open({
-      ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
-      count: (text) => sizeOf(counter, text),
-    }),
-    close,
-  );
   const profile = fitted(parts.settle(profiled), model.info);
   const effort = EFFORTS[options.preference ?? "balanced"];
   const usual = toolSettings(model.info.id, rows, profile.settings);

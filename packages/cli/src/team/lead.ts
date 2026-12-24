@@ -17,6 +17,8 @@ import { hasRecipes } from "@harness/router";
 import { type JsonRecord, KernelRunStore, totalUse } from "@harness/runtime";
 import { KernelTools } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
+import { shelfFor } from "../parts/run-parts.ts";
+import { measuredFor } from "../parts/switches.ts";
 import { reviewedBy } from "../review/desk.ts";
 import { goalFor } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
@@ -68,7 +70,12 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const { contract } = run;
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
-  const rows = await storedFlags(system);
+  const shelf = await shelfFor({
+    ...{ system, appHome, folder: parts, runId: run.run_id, note },
+  });
+  const { rows } = await measuredFor({
+    ...{ shelf, modelId: model.info.id, rows: await storedFlags(system), note },
+  });
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
   const tell = (event: Parameters<typeof store.append>[0]) => store.append(event);
