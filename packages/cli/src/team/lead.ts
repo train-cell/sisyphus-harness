@@ -3,6 +3,7 @@
  * of the task over the whole, and has one receipt for all of them.
  */
 import {
+  MixedHands,
   ORCHESTRATION_FLAGS,
   orchestrate,
   type Plan,
@@ -25,9 +26,11 @@ import { CommandChecks } from "../work/checks.ts";
 import { storedFlags } from "../work/flags.ts";
 import type { Setup } from "../work/story.ts";
 import { Triage } from "../work/triage.ts";
+import { ExternalHands } from "./external-hands.ts";
 import { HelperGuard } from "./guard.ts";
 import { KernelHands } from "./hands.ts";
 import { agentsFor, placesAt, Rooms } from "./room-for.ts";
+import { inTurn } from "./sitting.ts";
 import { needsParts } from "./ways.ts";
 
 type Run = ContractTypes["Run"];
@@ -54,7 +57,9 @@ export async function lead(options: LeadOptions): Promise<WorkResult> {
 
 async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult> {
   const { work, env, given, planner, route } = options;
-  const { appHome, own, hookFolders, asking, preference, history } = work;
+  const { appHome, own, hookFolders, preference, history } = work;
+  // Everybody who asks for this task shares one person.
+  const asking = { ...work.asking, sitting: inTurn(work.asking.sitting) };
   const { grant, model, note, signal, reviewer, goal } = work;
   const { run } = grant;
   const { contract } = run;
@@ -90,6 +95,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const setup: JsonRecord = { ...setupOf(work, planner), phase: "setup" };
   await store.append({ type: "status", payload: setup });
   let hands: KernelHands | null = null;
+  let outside: ExternalHands | null = null;
   const result = await orchestrate(given, {
     ...{ contract, store, checks, changes, width, note, signal },
     command: (target, stop) =>
@@ -111,19 +117,24 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
         talk: history?.entry ?? null,
         ...(route === undefined ? {} : { route }),
       });
-      return hands;
+      outside = new ExternalHands({
+        ...{ around: { appHome, asking, note }, env, system, lead: run, until, guard, tell },
+        ...{ modelId: model.info.id, own: hands },
+      });
+      return new MixedHands(hands, outside);
     },
     usage: async () => totalUse(await usesBelow(system, run, hands?.receipts)),
   });
   // TypeScript does not see that `orchestrate` has called the function above.
-  const crew = hands as KernelHands | null;
+  const [crew, others] = [hands as KernelHands | null, outside as ExternalHands | null];
   const flagsFired = {
     ...crew?.flagsFired,
+    ...others?.flagsFired,
     ...(given === null || given.choice.way === "single"
       ? {}
       : { [ORCHESTRATION_FLAGS[given.choice.way].flag_id]: 1 }),
   };
-  const unanswered = person.unanswered + (crew?.unanswered ?? 0);
+  const unanswered = person.unanswered + (crew?.unanswered ?? 0) + (others?.unanswered ?? 0);
   return { ...result, flagsFired, unanswered, refused: null };
 }
 

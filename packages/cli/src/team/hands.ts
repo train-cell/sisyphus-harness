@@ -63,7 +63,7 @@ export interface HandsOptions {
 }
 
 /** The run that leads the task has stopped this one. When only the program was gone, somebody goes on with the work. */
-const LEAD_STOPPED = "lead_stopped";
+export const LEAD_STOPPED = "lead_stopped";
 const STOPPED_FROM_ABOVE = new Set([LEAD_STOPPED, "above_ended"]);
 const SHORTEST_MS = 1_000;
 
@@ -139,7 +139,7 @@ export class KernelHands implements Hands {
     }
     const story = await storyOf(system, run_id);
     const after = await placeAfter(system, run, story);
-    const grant = await this.#takeAgain(run, signal);
+    const grant = await takeBack(system, run, this.#options.around.note, signal);
     const model = story.setup?.model ?? this.#nameFor(errand);
     return this.#toEnd(this.#jobOf(grant, model, after), errand, listening, signal);
   }
@@ -170,7 +170,7 @@ export class KernelHands implements Hands {
     const sessionId = session_id ?? (await this.#newSession(errand, name, project));
     const before = await new SessionTrees(system).read(sessionId);
     const contract = this.#contractOf(errand, sessionId, project);
-    const grant = await this.#submit(contract, signal);
+    const grant = await submitBelow(system, lead.run_id, contract, signal);
     // A model of its own has a decision of its own. All others count with the task, as they were chosen with it.
     if (chosen !== null) await system.call("route.record", recordOfChoice(chosen, run_id, 0));
     return this.#jobOf(grant, name, before.last?.entry.entry_id ?? null);
@@ -246,19 +246,6 @@ export class KernelHands implements Hands {
       ...(preference === undefined ? {} : { preference }),
       ...(route === undefined || model !== worker ? {} : { route }),
     };
-  }
-
-  /** The place of an agent that was stopped is free when its last command has ended, a moment later. Two parts at once never have one. */
-  #submit(contract: TaskContract, signal: AbortSignal): Promise<RunGrant> {
-    const { system, lead } = this.#options;
-    const wish = { contract, command_id: contract.run_id, parent_run_id: lead.run_id };
-    return whenGone(WRITE_TAKEN, () => system.call("run.submit", wish), signal);
-  }
-
-  /** The kernel gives the run away only when its last worker is surely gone. */
-  #takeAgain(run: Run, signal: AbortSignal): Promise<RunGrant> {
-    const { system, around } = this.#options;
-    return whenGone("ERR_WORKER_ALIVE", () => takeAgain(system, run, around.note), signal);
   }
 
   /** Works until the run has its end, also when another model takes it over. */
@@ -358,7 +345,26 @@ export class KernelHands implements Hands {
   }
 }
 
-const notDone = (why: string): Ended => ({
+/** The place of an agent that was stopped is free when its last command has ended, a moment later. Two parts at once never have one. */
+export function submitBelow(
+  system: Pick<KernelClient, "call">,
+  lead: string,
+  contract: TaskContract,
+  signal: AbortSignal,
+): Promise<RunGrant> {
+  const wish = { contract, command_id: contract.run_id, parent_run_id: lead };
+  return whenGone(WRITE_TAKEN, () => system.call("run.submit", wish), signal);
+}
+
+/** The kernel gives the run away only when its last worker is surely gone. */
+export const takeBack = (
+  system: Pick<KernelClient, "call">,
+  run: Run,
+  note: (text: string) => void,
+  signal: AbortSignal,
+): Promise<RunGrant> => whenGone("ERR_WORKER_ALIVE", () => takeAgain(system, run, note), signal);
+
+export const notDone = (why: string): Ended => ({
   ...{ outcome: "failed", why, answer: "", session_id: null },
 });
 

@@ -15,6 +15,7 @@ import { goalUntil, UNTIL_HELP, untilChecks, untilIn, untilText } from "../revie
 import { shortId } from "../runs.ts";
 import { beginText } from "../show/contract.ts";
 import { castFor } from "../team/cast.ts";
+import { withOutside } from "../team/external-ready.ts";
 import { needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
 import { attend } from "../work/attend.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
@@ -31,7 +32,7 @@ import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
-import { heldIn, storyOf } from "../work/story.ts";
+import { heldIn, staysHere, storyOf } from "../work/story.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -136,7 +137,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   // What a conversation holds stays on this computer until the person names another place for it.
   const localOnly =
     given.options["local-only"] === true ||
-    (byName === undefined && before?.contract.privacy.local_only === true);
+    (byName === undefined &&
+      before !== null &&
+      story !== null &&
+      staysHere(before.contract, story));
   const note = (text: string) => output.note(look.quiet(`· ${text}`));
   const one = await chooseForRun({
     system,
@@ -169,7 +173,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...{ rows, preference, changes: mode !== "plan" },
     contract: { project: kept.ref, editable_scope: [...places] },
   });
-  const { way, planner } = cast;
   const named = wordsOf(given.options.check);
   const wider = EFFORTS[preference].widerChecks;
   const checksIn = async (root: string): Promise<AcceptanceCheck[]> => {
@@ -179,12 +182,18 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       return before.contract.acceptance_checks;
     return checksFor(mode, named, tests, wider);
   };
-  const { chosen, reviewer } = needsJudge(
-    { mode, acceptance_checks: await checksIn(kept.ref.root) },
-    rows,
-  )
-    ? await withReviewer({ ...cast, file, localOnly, caps, note, signal: io.interrupted })
-    : { ...cast, reviewer: null };
+  const foreseen = await checksIn(kept.ref.root);
+  const all = await withOutside(cast, {
+    ...{ appHome: kernel.appHome, rows, modelId: model.info.id, localOnly, note },
+    // In the mode `ask` the tests of the project decide nothing.
+    hasCheck: foreseen.some(
+      ({ kind, required }) => required && (kind === "command" || kind === "test"),
+    ),
+  });
+  const { way, planner } = all;
+  const { chosen, reviewer } = needsJudge({ mode, acceptance_checks: foreseen }, rows)
+    ? await withReviewer({ ...all, file, localOnly, caps, note, signal: io.interrupted })
+    : { ...all, reviewer: null };
   if (io.interrupted.aborted) throw new Interrupted("nothing was begun");
   // At a terminal the limits stand in the next line, with the rest of what the run may do.
   const atTerminal = io.stderr.isTTY === true;

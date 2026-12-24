@@ -1,5 +1,6 @@
 /** One part of a task, as the board has it (plan §8.3: owner, scope and definition of done). */
 import { OrchestratorError } from "../errors.ts";
+import type { ExternalName } from "../external/workers.ts";
 import { sharedPlace } from "./scope.ts";
 
 export interface Card {
@@ -15,6 +16,8 @@ export interface Card {
   readonly after: readonly string[];
   /** Parts that may change the same places. This one begins when they have ended, however they did. */
   readonly behind: readonly string[];
+  /** The program of somebody else that does it. Only a person can name one, and without a name one of our own agents does the part. */
+  readonly by?: ExternalName;
 }
 
 export type NewCard = Omit<Card, "behind">;

@@ -39,9 +39,11 @@ function modelLines({ run, story, routes, next_run_id }: Told): string[] {
     ...(routes.length > 0
       ? routes.flatMap(routeLines)
       : [
-          story.setup === null
-            ? "this run did not write down its model"
-            : `${story.setup.model}. The reason is in no record`,
+          story.outside !== null
+            ? `${story.outside.worker} was to do this, a program of somebody else. You have given it this part`
+            : story.setup === null
+              ? "this run did not write down its model"
+              : `${story.setup.model}. The reason is in no record`,
         ]),
     ...(next_run_id === null ? [] : [`another model went on with the task in run ${next_run_id}`]),
     ...(story.way === null
