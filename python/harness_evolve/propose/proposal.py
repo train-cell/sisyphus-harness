@@ -9,7 +9,7 @@ Everything that is refused here is refused by the kernel again, from the files.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final
@@ -34,7 +34,7 @@ from harness_evolve.observe.reproduce import Reproduction
 from harness_evolve.propose.answer import LostAnswer, answer_of, forget, forget_others
 from harness_evolve.propose.effect import why_useless
 from harness_evolve.propose.one import the_one_change
-from harness_evolve.propose.operators import Draft, drafts_for, parts_for, say
+from harness_evolve.propose.operators import Draft, Say, drafts_for, parts_for, say
 from harness_evolve.propose.part import EDITED, RULE, SKILL, Part, part_of
 from harness_evolve.propose.rank import (
     SAVING,
@@ -44,11 +44,12 @@ from harness_evolve.propose.rank import (
     weigh,
     with_upkeep,
 )
-from harness_evolve.propose.runs import GONE, NOBODY, tidy, writes_of
+from harness_evolve.propose.runs import GONE, NOBODY, settle_search, tidy, writes_of
 from harness_evolve.propose.stage import stage
 from harness_evolve.propose.trial import Refused, Trial, Writing
 from harness_evolve.propose.words import (
     BY_HAND,
+    CHEAPER,
     LESSON,
     LOST,
     REASONS,
@@ -70,6 +71,8 @@ REVIEW: Final = Amount.of(0.0, 0, 2.0)
 # The most that one answer of a writing model may use.
 WRITING_TOKENS: Final = 20_000
 AT_RISK: Final = 3
+# The contract names no more of them.
+MOST_FIXES: Final = 64
 PAGE: Final = 100
 
 # What the kernel answers to a change, and what it means here.
@@ -108,6 +111,18 @@ class Proposal:
     run_id: str
     # The whole answer of the kernel.
     kept: Json
+
+
+@dataclass(frozen=True, slots=True)
+class Searched:
+    """What a search has come to. Without a draft there is nothing to propose, and `why` says it."""
+
+    draft: Draft | None
+    why: str
+    # What one task saves, carefully estimated.
+    saving_each: Amount
+    # The tasks that needed less, or that were solved only with the change.
+    better: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,6 +273,47 @@ class Proposer:
             except Refused as refused:
                 return none_for(case, refused.code, refused.why, worth)
             return self._keep(case, shown, draft, worth, trial, authors, is_staged=is_staged)
+
+    def search(
+        self,
+        case: Case,
+        part: Part,
+        most: Amount,
+        find: Callable[[str], Searched],
+        *,
+        is_free: bool,
+        is_only_told: bool = False,
+    ) -> Proposal | NoProposal:
+        """A change that is found by trying. The search has money of its own, set aside together
+        with the comparison of what it finds, and `find` gets the name of the trial. As long as
+        `find` raises, the trial stays open and the same call goes on with it. `is_only_told`: the
+        person wants to know and nothing is proposed, so no comparison is paid."""
+        if not is_on(self._system, PROPOSE):
+            raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is tried")
+        self._tidy()
+        nothing = Amount.of(0.0, 0, 0.0)
+        comparison = nothing if is_only_told else self._comparison(case)
+        if is_free:
+            comparison, most = (replace(one, dollars=nothing.dollars) for one in (comparison, most))
+        writing = Writing(self._provider_of(case), None, most)
+        with self._trial(case, part, writing) as trial:
+            try:
+                trial.begin(comparison)
+            except Refused as refused:
+                return none_for(case, refused.code, refused.why)
+            found = find(trial.asks)
+            trial.wrote(settle_search(self._system, self._home, trial.asks))
+            expected = replace(self._expected(case), dollars=comparison.dollars)
+            costs = Costs(expected.plus(trial.spent), REVIEW)
+            worth = Worth(SAVING, len(case.occasions), found.saving_each, costs)
+            if found.draft is None or is_only_told:
+                trial.end("the search has ended without a change")
+                return none_for(case, "nothing_found", found.why)
+            if not worth.goes:
+                trial.end("what was found does not pay")
+                return none_for(case, "waits", worth.why(case.language or "en"), worth)
+            expects = [(task, CHEAPER) for task in found.better]
+            return self._keep(case, expects, found.draft, worth, trial, [])
 
     def worth_of(self, case: Case, tokens_each: int = 0, trial: Amount | None = None) -> Worth:
         """What the change is expected to bring, against the whole comparison, the time of the
@@ -424,11 +480,17 @@ class Proposer:
     # ---------- the candidate ----------
 
     def _keep(
-        self, case: Case, shown: Reproduction, draft: Draft, worth: Worth, trial: Trial,
-        authors: list[Json], *, is_staged: bool = False,
+        self, case: Case, shown: Reproduction | list[tuple[str, Say]], draft: Draft, worth: Worth,
+        trial: Trial, authors: list[Json], *, is_staged: bool = False,
     ) -> Proposal | NoProposal:  # fmt: skip
+        """`shown` is the case as it goes wrong now, or the tasks with what is expected of each."""
         part = draft.part
         candidate_id = trial.candidate_id
+        if isinstance(shown, Reproduction):
+            near = [one.task for one in shown.tries if not one.goes_wrong]
+            shown = [(task, SOLVED) for task in shown.shown_by]
+        else:
+            near = []
         # An answer can have used more than anybody expected of the whole trial.
         trial_costs = worth.costs.trial.at_least(trial.spent)
         worth = replace(worth, costs=replace(worth.costs, trial=trial_costs))
@@ -447,12 +509,12 @@ class Proposer:
                 "weakness": weakness(case),
                 "change": draft.what,
                 "expected_fixes": [
-                    {"task_id": task, "outcome": say(SOLVED, case.language)}
-                    for task in shown.shown_by
+                    {"task_id": task, "outcome": say(outcome, case.language)}
+                    for task, outcome in shown[:MOST_FIXES]
                 ],
                 "expected_risks": [
                     {"task_id": task, "risk": say(RISK, case.language)}
-                    for task in self._at_risk(case, shown)
+                    for task in self._at_risk(case, near, {task for task, _ in shown})
                 ],
                 # Nobody has measured it yet, and a guess would look like a number.
                 "expected_cost_delta": None,
@@ -482,15 +544,14 @@ class Proposer:
             kept=kept,
         )
 
-    def _at_risk(self, case: Case, shown: Reproduction) -> list[str]:
+    def _at_risk(self, case: Case, near: list[str], better: set[str]) -> list[str]:
         """What goes right now and could go wrong: the other examples of the case, and tasks of the
         open suite for the same kind of project."""
         code = CODE_OF.get(case.project_type or "none")
-        near = [one.task for one in shown.tries if not one.goes_wrong]
         suite = [task.spec for task in load_suite(self._suite).tasks]
         alike = [spec.id for spec in suite if spec.code_language == code]
         found = [*near, *alike, *(spec.id for spec in suite)]
-        return [task for task in dict.fromkeys(found) if task not in shown.shown_by][:AT_RISK]
+        return [task for task in dict.fromkeys(found) if task not in better][:AT_RISK]
 
 
 def none_for(case: Case, code: str, more: str = "", worth: Worth | None = None) -> NoProposal:

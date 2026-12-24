@@ -26,6 +26,9 @@ RULE: Final = "prompt_module"
 SKILL: Final = "skill"
 FILE_OF: Final = {POLICY: "compaction.json", RULE: "RULE.md", SKILL: "SKILL.md"}
 EDITED: Final = "ERR_EDITED_BY_HAND"
+# What a measurement has found for one model (`harness_evolve.flaglab`). Nothing of it comes with
+# the program.
+SWITCHES: Final = "flags.for-"
 PAGE: Final = 200
 
 # What a model without a measured profile gets (`packages/router/src/profiles/careful.ts`).
@@ -136,7 +139,7 @@ def version_files(app_home: Path, manifest: Json) -> dict[str, bytes]:
 def built_in(artifact_id: str, kind: str) -> Part:
     """What comes with the program, or a part without files when it has none of this name."""
     files: dict[str, bytes] = {}
-    if kind == POLICY:
+    if kind == POLICY and not artifact_id.startswith(SWITCHES):
         files = {FILE_OF[POLICY]: f"{canonical_json(CAREFUL)}\n".encode()}
     elif kind == SKILL:
         folder = DEFAULTS / artifact_id.removeprefix("skill.")

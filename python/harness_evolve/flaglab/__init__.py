@@ -1,3 +1,7 @@
-"""The flag lab: which existing flags help a model, searched from all off.
+"""Which switches of the program help a model, found by trying (plan §10.2, D43)."""
 
-Plan §10.2, card M4.5."""
+from harness_evolve.flaglab.bench import Budget
+from harness_evolve.flaglab.lab import Lab
+from harness_evolve.flaglab.report import Report
+
+__all__ = ["Budget", "Lab", "Report"]

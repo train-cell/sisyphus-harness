@@ -86,9 +86,7 @@ class Places:
         root.chmod(0o700)
         Path(self.attempts).mkdir(mode=0o700, exist_ok=True)
         for place, files in ((self.old, old), (self.new, new)):
-            if not Path(place).exists():
-                _write(root / "next", files)
-                (root / "next").rename(place)
+            lay(Path(place), files)
         self.check(old, new)
         # Who knows a name can go through. Nobody can ask which names there are.
         root.chmod(0o100)
@@ -96,19 +94,28 @@ class Places:
     def check(self, old: Mapping[str, bytes], new: Mapping[str, bytes]) -> None:
         """A program that writes into its part writes for the attempts after it."""
         for place, files in ((self.old, old), (self.new, new)):
-            root = Path(place)
-            there = {
-                str(path.relative_to(root)): path.read_bytes() if path.is_file() else None
-                for path in root.rglob("*")
-                if path.is_symlink() or not path.is_dir()
-            }
-            if there != dict(files):
-                raise EvolveFailure(
-                    "ERR_ARM_WROTE", "the arm has changed the part that it was tried with"
-                )
+            check_laid(Path(place), files)
 
     def close(self) -> None:
         remove_tree(Path(self.root))
+
+
+def lay(place: Path, files: Mapping[str, bytes]) -> None:
+    """The whole folder or nothing of it. One that is there already stays."""
+    if not place.exists():
+        _write(place.parent / "next", files)
+        (place.parent / "next").rename(place)
+
+
+def check_laid(place: Path, files: Mapping[str, bytes]) -> None:
+    there = {
+        str(path.relative_to(place)): path.read_bytes() if path.is_file() else None
+        for path in place.rglob("*")
+        if path.is_symlink() or not path.is_dir()
+    }
+    if there != dict(files):
+        text = "the arm has changed the part that it was tried with"
+        raise EvolveFailure("ERR_ARM_WROTE", text)
 
 
 def _write(folder: Path, files: Mapping[str, bytes]) -> None:

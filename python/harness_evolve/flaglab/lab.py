@@ -1,368 +1,211 @@
-"""The flag lab: the search for one model, from all flags off (plan §10.2, §10.6, card M4.5).
+"""The flag lab: which switches of the program help a model (plan §10.2, §4 rules 6 and 7, D43).
 
-The steps, one batch of comparisons each:
-  0  what is usual: the arm of all off, alone, for the limits of the batches
-  1  each searched flag alone against all off
-  2  every pair of the flags that ran without hurting, against all off
-  3  the flags of the best set taken away one at a time: a flag stays only when its removal
-     is proven worse than what is left (`search.eliminate`)
-  4  the set that is kept, against the state the product has stored for the model, once more
-
-A batch is one run of the arena. A stop comes between batches, or when the arena stops a run; the
-batches that ended are read again and never run twice. A stop that is not the end (the owner has
-switched the engine off, the arena stopped a run) keeps the money set aside. An end (the search is
-done, its runs or its time are used up) settles the money and ends the runs. The verdicts are the
-statistics' own.
+One search for one model. It is a trial like every other one: the kernel admits it, its money is
+set aside before the first run, and it ends with one proposed change or with none. The change is
+the whole set of switches for this model, because the set is what was measured. The gate decides
+about it, and until then nothing in use is another one.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+import secrets
+import tempfile
+from collections.abc import Collection
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from harness_eval.arena.runner import RunStoppedError
+from harness_eval.arena.cleanup import remove_tree
 from harness_eval.arena.task import load_suite
-from harness_eval.gate.trial import BASELINE
-from harness_eval.stats import Evaluation, Metric, Typical
+from harness_eval.gate.policy import load as load_policy
+from harness_eval.usage import PriceTable
+from harness_memory.distill.place import keep
+from harness_protocol.canonical import canonical_sha256
 from harness_protocol.client import KernelClient
 
 from harness_evolve.clock import Clock
+from harness_evolve.economics.amounts import NOTHING, Amount
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.flaglab import search
-from harness_evolve.flaglab.arm import FLAGS_SLOT
-from harness_evolve.flaglab.budget import Budget, has_ended, is_over, reserve, trial_folder
-from harness_evolve.flaglab.catalogue import Catalogue
-from harness_evolve.flaglab.catalogue import read as read_catalogue
-from harness_evolve.flaglab.compare import (
-    AGAIN,
-    REPEAT,
-    Ground,
-    batch_key,
-    compare,
-    name_of,
-    usual,
-    usual_name,
+from harness_evolve.flaglab.bench import ArenaBench, Budget
+from harness_evolve.flaglab.catalogue import (
+    FILE,
+    TRIED,
+    Standing,
+    file_of,
+    rows_of,
+    standing_of,
+    switches_id,
+    why_left_out,
 )
-from harness_evolve.flaglab.fires import fired_in
+from harness_evolve.flaglab.report import Report, change_text, why_none
+from harness_evolve.flaglab.search import HELPS, Found, NoRoom, search
+from harness_evolve.observe.cases import CHANGE, Case, tasks_of
 from harness_evolve.observe.record import Json
-from harness_evolve.propose.runs import close, run_of, works_of
-from harness_evolve.propose.used import used_in
+from harness_evolve.propose.operators import Draft
+from harness_evolve.propose.part import POLICY, Part, part_of
+from harness_evolve.propose.proposal import Proposal, Proposer, Searched
+from harness_evolve.propose.rank import saving_of
+from harness_evolve.propose.runs import LAST_STATES, is_late, run_of, search_folder
+from harness_evolve.propose.trial import OWNER
+from harness_evolve.propose.words import UNMEASURED
+from harness_evolve.prove.arm import Tried
+from harness_evolve.prove.told import Told, read_json
+from harness_evolve.suites import OPEN_SUITE
 from harness_evolve.switches import PROPOSE, is_on
 
-ARM_ERROR: Final = "ERR_ARM"
-ORDER_ERROR: Final = "ERR_ORDER"
-ENDED: Final = "ERR_SEARCH_ENDED"
-# The set of the comparison that is kept, against the state that is stored.
-KEPT: Final = "set-kept"
-# The set without the flag that is judged in a removal.
-WITHOUT: Final = "without"
-DONE: Final = "the search is done"
+KIND: Final = "search"
+PLACE: Final = "place.json"
+REPORT: Final = "report.json"
 
 
-class Stop(Exception):
-    """The search stops here. `final` is true when nothing more can run: the search is then ended
-    and
-    its money settled. Otherwise it is paused, and its money stays set aside for the next call."""
-
-    def __init__(self, why: str, *, final: bool) -> None:
-        super().__init__(why)
-        self.why = why
-        self.final = final
-
-
-@dataclass
-class Known:
-    """What the search has learned. A phase that did not end is not in it."""
-
-    typical: Mapping[Metric, Typical] | None = None
-    alone: dict[str, search.Result] = field(default_factory=dict)
-    alone_counts: dict[str, int] = field(default_factory=dict)
-    pairs: dict[str, search.Result] = field(default_factory=dict)
-    best: search.Result | None = None
-    kept: frozenset[str] | None = None
-    candidate: frozenset[str] | None = None
-    said: list[Json] = field(default_factory=list)
-
-
-def check_arm(arm: Json) -> Json:
-    """The arm of one model: a model name, a command with `{flags}` once in it, the usage dialect, a
-    version, and whether the model is local. Anything else is refused before a run."""
-    command = arm.get("command")
-    if not isinstance(arm.get("model_id"), str) or not arm["model_id"]:
-        raise EvolveFailure(ARM_ERROR, "the arm names its model")
-    if not isinstance(command, list) or not command or not all(isinstance(w, str) for w in command):
-        raise EvolveFailure(ARM_ERROR, "the command of the arm is a list of words")
-    if sum(word.count(FLAGS_SLOT) for word in command) != 1:
-        raise EvolveFailure(ARM_ERROR, f"the command of the arm has {FLAGS_SLOT} exactly once")
-    if not isinstance(arm.get("usage_dialect"), str) or not isinstance(arm.get("version"), str):
-        raise EvolveFailure(ARM_ERROR, "the arm has a usage dialect and a version")
-    if not isinstance(arm.get("local"), bool):
-        raise EvolveFailure(ARM_ERROR, "the arm says whether its model is local")
-    return arm
-
-
+@dataclass(frozen=True)
 class Lab:
-    """One search per model. Its batches are kept in the trial folder of the search, and the kernel
-    holds the runs that hold its money."""
+    """`only` limits the search to these switches. `is_only_told`: the person wants to know, and
+    nothing is proposed."""
 
-    def __init__(
-        self,
-        system: KernelClient,
-        app_home: Path,
-        clock: Clock,
-        budget: Budget,
-        *,
-        seed: int,
-        suite_root: Path,
-        allow_live: bool = False,
-    ) -> None:
-        self._system = system
-        self._home = app_home
-        self._clock = clock
-        self._budget = budget
-        self._seed = seed
-        self._suite_root = suite_root
-        self._allow_live = allow_live
-        self._asks = ""
+    system: KernelClient
+    app_home: Path
+    clock: Clock
+    tried: Tried
+    budget: Budget
+    prices: PriceTable | None = None
+    suite: Path = OPEN_SUITE
+    seed: int = 0
+    only: tuple[str, ...] = ()
+    language: str = "en"
+    is_only_told: bool = False
 
-    def search(self, arm: Json) -> Json:
-        """The whole search for one model, as far as its budget goes, and the report of it."""
-        arm = check_arm(arm)
-        model = str(arm["model_id"])
-        if not is_on(self._system, PROPOSE):
-            raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so no flag is searched")
-        with _locked(self._system, f"flag-lab-{name_of(model)}"):
-            return self._search(arm, model)
-
-    def _search(self, arm: Json, model: str) -> Json:
-        suite = load_suite(self._suite_root)
-        catalogue = read_catalogue(self._system, model)
-        asks = _run_id(model, self._seed, self._budget, suite.digest)
-        self._asks = asks
-        if has_ended(run_of(self._system, asks)):
-            raise EvolveFailure(ENDED, "this search has ended and its money is settled")
-        trial = trial_folder(self._home, asks)
-        reserve(
-            self._system,
-            self._clock,
-            self._budget,
-            asks=asks,
-            home=self._home,
-            provider=str(arm.get("provider_id", "local")),
-            model_id=model,
-            local=bool(arm["local"]),
-            folder=trial,
+    def search(self) -> Report:
+        """After a stop the same call goes on where it was, and makes no run twice."""
+        model_id = self.tried.arm.get("model_id")
+        if not isinstance(model_id, str) or not model_id:
+            raise EvolveFailure("ERR_ARM", "the arm does not say which model it works with")
+        for flag in self.only:
+            if flag not in TRIED:
+                why = why_left_out(flag) or ("no switch has this name", "")
+                raise EvolveFailure("ERR_FLAG", f"{flag} is not tried: {why[0]}")
+        if not is_on(self.system, PROPOSE):
+            raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is tried")
+        part = part_of(self.system, self.app_home, switches_id(model_id), POLICY)
+        standing = standing_of(rows_of(self.system), part.files, model_id)
+        free = [flag for flag in standing.free if not self.only or flag in self.only]
+        if not free:
+            raise EvolveFailure("ERR_FLAG", "you have decided about all of these for this model")
+        report = Report(model_id=model_id, standing=standing, asked=tuple(free))
+        case = self._case(model_id, free, standing)
+        made = Proposer(self.system, self.app_home, self.clock).search(
+            case,
+            part,
+            self.budget.amount,
+            lambda asks: self._find(asks, case, part, free, report),
+            is_free=not self.tried.is_paid,
+            is_only_told=self.is_only_told,
         )
-        ground = Ground(
-            system=self._system,
-            folder=trial,
-            clock=self._clock,
-            model_id=model,
-            arm=arm,
-            suite=suite,
-            seed=self._seed,
-            repeat=REPEAT,
-            allow_live=self._allow_live,
-            tokens_each=None,
-            stops=self._paused_reason,
-        )
-        known = Known()
-        try:
-            self._phases(ground, catalogue, known)
-            why, final = DONE, True
-        except Stop as stop:
-            why, final = stop.why, stop.final
-        except RunStoppedError as stop:
-            why, final = f"the arena stopped a run: {stop}", False
-        if final:
-            close(self._system, self._home, asks, why)
-        return _report(catalogue, known, why, final, self._budget, trial, asks)
-
-    def _phases(self, ground: Ground, catalogue: Catalogue, known: Known) -> None:
-        if not catalogue.searched:
-            known.kept = frozenset()
-            return
-        share = self._share(ground, 1)
-        known.typical = usual(replace(ground, tokens_each=share))
-        order = search.seeded(catalogue.searched, self._seed)
-        singles = {f"set-{rank:02d}": frozenset({flag}) for rank, flag in enumerate(order)}
-        ev, counts = self._batch(
-            ground, known, {BASELINE: frozenset(), AGAIN: frozenset(), **singles}
-        )
-        known.alone_counts = counts
-        known.alone = {next(iter(on)): _found(ev, name, on, counts) for name, on in singles.items()}
-        pool = search.pool_after_alone(known.alone.values(), self._seed)
-        if len(pool) >= search.GROUP:
-            pairs = {f"pair-{rank:02d}": group for rank, group in enumerate(search.together(pool))}
-            ev, counts = self._batch(
-                ground, known, {BASELINE: frozenset(), AGAIN: frozenset(), **pairs}
-            )
-            known.pairs = {name: _found(ev, name, group, counts) for name, group in pairs.items()}
-        best = search.best_of([*known.alone.values(), *known.pairs.values()], self._seed)
-        known.best = best
-        if best is None:
-            known.kept = frozenset()
+        if isinstance(made, Proposal):
+            report.candidate_id = made.candidate_id
         else:
-            known.kept = search.eliminate(best.flags, self._seed, self._judge(ground, known))
-        reference = catalogue.stored_on
-        if known.kept != reference:
-            sets = {BASELINE: reference, AGAIN: reference, KEPT: known.kept}
-            ev, _counts = self._batch(ground, known, sets)
-            if ev.of(KEPT).verdict == "better":
-                known.candidate = known.kept
+            report.code, report.why_none = made.code, made.reason
+        if report.folder is not None:
+            keep(report.folder / REPORT, report.as_json())
+        return report
 
-    def _judge(
-        self, ground: Ground, known: Known
-    ) -> Callable[[frozenset[str], frozenset[str]], str]:
-        """A removal is one batch: the set that is left against the set without the flag."""
-
-        def judge(current: frozenset[str], without: frozenset[str]) -> str:
-            sets = {BASELINE: current, AGAIN: current, WITHOUT: without}
-            ev, _counts = self._batch(ground, known, sets)
-            return ev.of(WITHOUT).verdict
-
-        return judge
-
-    def _share(self, ground: Ground, arms: int) -> int:
-        """What one attempt of a batch of `arms` sets may use: the budget shared equally by the
-        runs,
-        and then by the attempts of the batch, so that the batches together cannot spend more."""
-        attempts = arms * len(ground.suite.tasks) * REPEAT
-        share = self._budget.per_run_tokens() // attempts
-        if share < 1:
-            raise EvolveFailure(
-                "ERR_NO_MONEY", f"{attempts} attempts share too few tokens to run the search"
-            )
-        return share
-
-    def _batch(
-        self, ground: Ground, known: Known, sets: Mapping[str, frozenset[str]]
-    ) -> tuple[Evaluation, dict[str, int]]:
-        """One comparison of the sets, all against the first set. Its fires are read from its own
-        folder, so they are the same after a stop as before it."""
-        if known.typical is None:
-            raise EvolveFailure(ORDER_ERROR, "the usual run comes before every comparison")
-        key = batch_key(ground, sets, usual_name(ground))
-        self._before_batch(ground, ground.folder / key)
-        candidates = [name for name in sets if name not in (BASELINE, AGAIN)]
-        ev = compare(
-            replace(ground, tokens_each=self._share(ground, len(sets))),
-            sets,
-            candidates,
-            known.typical,
-            usual_name(ground),
+    def _case(self, model_id: str, free: Collection[str], standing: Standing) -> Case:
+        """The question of this search. Asked again it is the same one, so the kernel counts how
+        often it was tried. Other switches, other tasks or another state make a new question."""
+        about = {
+            "model_id": model_id,
+            "free": sorted(free),
+            "suite": load_suite(self.suite).digest,
+            "own": dict(sorted(standing.own.items())),
+            "seed": self.seed,
+        }
+        tasks = tasks_of(self.system, self.clock, model_id)
+        return Case(
+            case_id=f"flags-{canonical_sha256(about)[:32]}",
+            kind=KIND,
+            cause=UNMEASURED,
+            at=None,
+            model_id=model_id,
+            project_type=None,
+            language=self.language,
+            next_step=CHANGE,
+            occasions=tasks,
+            independent=len({one.conversation for one in tasks}),
+            of_tasks=len(tasks),
+            slowed=0,
         )
-        counts = fired_in(ground.folder / key)
-        for name in candidates:
-            known.said.append({"flags": sorted(sets[name]), **_said(ev, name)})
-        return ev, counts
 
-    def _before_batch(self, ground: Ground, folder: Path) -> None:
-        """Asked before each batch: a batch that has no folder yet needs a run of the budget."""
-        if not folder.exists() and _runs_started(ground.folder) >= self._budget.runs:
-            raise Stop("the budget of runs is used up", final=True)
-        run = run_of(self._system, works_of(self._asks))
-        if is_over(self._clock, run):
-            raise Stop("the time of the search is over", final=True)
-        why = self._paused_reason()
-        if why is not None:
-            raise Stop(why, final=False)
+    def _find(
+        self, asks: str, case: Case, part: Part, free: Collection[str], report: Report
+    ) -> Searched:
+        folder = search_folder(self.app_home, asks)
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        report.folder = folder
+        places = _places(folder)
+        model_id, standing = report.model_id, report.standing
+        bench = ArenaBench(
+            told=Told(self.system, self.clock),
+            folder=folder,
+            places=places,
+            tried=self.tried,
+            model_id=model_id,
+            suite_root=self.suite,
+            budget=self.budget,
+            policy=load_policy(),
+            seed=self.seed,
+            stops=lambda: self._stops(asks, part),
+            prices=self.prices,
+        )
+        fixed = frozenset(flag for flag, is_on in standing.own.items() if is_on)
+        found = report.found
+        try:
+            bench.measure()
+            search(bench, free, standing.now - fixed, self.seed, found, fixed=fixed)
+        except NoRoom as problem:
+            report.ended_early = str(problem) or "the budget has no room for the next comparison"
+        report.listen(bench)
+        remove_tree(places)
+        return self._searched(case, part, found, report)
 
-    def _paused_reason(self) -> str | None:
-        """Asked before each attempt: why nobody goes on with this search now."""
-        if not self._system.call("guards.killswitch_status")["evolution_enabled"]:
+    def _searched(self, case: Case, part: Part, found: Found, report: Report) -> Searched:
+        last = found.last
+        if last is None or last.word != HELPS or last.upper is None:
+            return Searched(None, why_none(report, self.language), NOTHING)
+        # A switch that nobody has tried stays as it is, because this set was not measured with it.
+        now = report.standing.now
+        tried = set(found.tried)
+        on = frozenset(flag for flag in TRIED if flag in (last.on if flag in tried else now))
+        files = {FILE: file_of(report.model_id, on)}
+        what = change_text(on, now, self.language)
+        usual = saving_of(case)
+        # What the bound of the measurement leaves, and not its best guess.
+        saved = None if usual.tokens is None else int(usual.tokens.number * (1 - last.upper))
+        dollars = None if usual.dollars is None else usual.dollars.number * (1 - last.upper)
+        better = tuple(sorted(task.spec.id for task in load_suite(self.suite).tasks))
+        return Searched(Draft(part, files, what), "", Amount.of(dollars, saved, 0.0), better)
+
+    def _stops(self, asks: str, part: Part) -> str | None:
+        """Asked before each attempt: why nobody goes on now."""
+        switch = "growth" if part.sha256 is None else "evolution"
+        if not self.system.call("guards.killswitch_status")[f"{switch}_enabled"]:
             return "the owner has switched changes off"
-        if not is_on(self._system, PROPOSE):
+        if not is_on(self.system, PROPOSE):
             return f"{PROPOSE} is off"
+        run = run_of(self.system, asks)
+        if run is None or run["state"] in LAST_STATES or is_late(self.system, self.clock, asks):
+            return "the time of this search is over"
         return None
 
 
-def _found(
-    ev: Evaluation, name: str, on: frozenset[str], counts: Mapping[str, int]
-) -> search.Result:
-    """What one set says, with the flags of it whose code ran in the trials of its batch."""
-    found = ev.of(name)
-    ran = frozenset(flag for flag in on if counts.get(flag, 0) > 0)
-    score = 0.0 if found.success is None else found.success.estimate
-    return search.Result(on, found.verdict, ran, score)
+def _places(folder: Path) -> Path:
+    """Below the temporary folder of the system, with a name that nobody can guess. After a stop it
+    is the same one, because the arena goes on only with the same commands."""
+    kept = folder / PLACE
+    if not kept.is_file():
+        root = Path(tempfile.gettempdir()).resolve() / f"harness-{secrets.token_hex(16)}"
+        keep(kept, {"root": str(root)})
+    told: Json = read_json(kept)
+    return Path(told["root"])
 
 
-def _said(ev: Evaluation, name: str) -> Json:
-    found = ev.of(name)
-    return {
-        "verdict": found.verdict,
-        "pairs": found.pairs,
-        "tasks": found.tasks,
-        "families": found.families,
-        "p_corrected": found.p_corrected,
-    }
-
-
-def _runs_started(folder: Path) -> int:
-    """Each batch and the usual run is one run of the budget, and each has a folder."""
-    if not folder.is_dir():
-        return 0
-    return sum(1 for child in folder.iterdir() if child.is_dir())
-
-
-def _report(
-    catalogue: Catalogue,
-    known: Known,
-    why: str,
-    final: bool,
-    budget: Budget,
-    trial: Path,
-    asks: str,
-) -> Json:
-    used = used_in(trial) if trial.is_dir() else None
-    return {
-        "model_id": catalogue.model_id,
-        "status": "done" if why == DONE else "stopped",
-        "why": why,
-        "settled": final,
-        "searched": list(catalogue.searched),
-        "stored_on": sorted(catalogue.stored_on),
-        "kept_out": dict(catalogue.kept_out),
-        "not_switches": list(catalogue.not_switches),
-        "unknown": list(catalogue.unknown),
-        "flags": {
-            flag: {
-                "alone": known.alone[flag].verdict if flag in known.alone else None,
-                "fired_outputs": known.alone_counts.get(flag, 0),
-            }
-            for flag in catalogue.searched
-        },
-        "dead": sorted(flag for flag in known.alone if known.alone_counts.get(flag, 0) == 0),
-        "best": None if known.best is None else sorted(known.best.flags),
-        "kept": None if known.kept is None else sorted(known.kept),
-        "candidate": None if known.candidate is None else sorted(known.candidate),
-        "comparisons": known.said,
-        "budget": {"runs": budget.runs, "tokens": budget.tokens, "minutes": budget.minutes},
-        "used": None if used is None else {"tokens": used.tokens, "usd": used.cost_usd},
-        "asks": asks,
-    }
-
-
-@contextmanager
-def _locked(system: KernelClient, name: str) -> Iterator[None]:
-    """One search per model at a time: the same lock that a trial takes on its part."""
-    wish: Json = {"locks": [{"kind": "artifact", "name": name}], "owner": "evolve"}
-    system.call("guards.acquire_lock", wish)
-    try:
-        yield
-    finally:
-        system.call("guards.release_lock", wish)
-
-
-def _run_id(model: str, seed: int, budget: Budget, suite_sha: str) -> str:
-    """The name of the search: the model, the seed, the budget and the suite. Another budget is
-    another search, with money of its own."""
-    text = json.dumps(
-        [model, seed, budget.runs, budget.tokens, budget.minutes, suite_sha], sort_keys=True
-    )
-    return "flags-" + hashlib.sha256(text.encode()).hexdigest()[:24]
+__all__ = ["OWNER", "Lab"]

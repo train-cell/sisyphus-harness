@@ -18,6 +18,9 @@ from harness_eval.gate.trial import FILE, LABEL, read
 
 # The folder of a trial that has no declaration yet.
 OPEN: Final = "open-"
+# The folder of a search that comes before a trial (`harness_evolve.flaglab`), with the name of the
+# run that has its money.
+SEARCH: Final = "search-"
 # How many tokens one attempt may use. It is written down before the first one.
 ROOM: Final = "room.json"
 

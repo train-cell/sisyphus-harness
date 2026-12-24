@@ -70,10 +70,11 @@ class Refused(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Writing:
-    """A model that writes the change, and the most that its answer may use."""
+    """A model that writes the change, and the most that its answer may use. Without a model it is a
+    search, which finds the change by trying (`harness_evolve.flaglab`)."""
 
     provider_id: str
-    model_id: str
+    model_id: str | None
     most: Amount
 
 
