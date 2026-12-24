@@ -50,7 +50,7 @@ export async function secondLook(options: SecondLookOptions): Promise<SecondLook
   if (receipt.terminal_state !== "succeeded" || contract.mode === "plan") return null;
   if (!isOn(ORCHESTRATION_FLAGS.critic, model.info.id, await storedFlags(system))) return null;
   const changes = await changedIn(contract);
-  if (changes === null || changes.diff === "") return null;
+  if (changes === null) return null;
   const { goal, acceptance_checks: checks, caps } = contract;
   const reasons = reasonsForCritic({ goal, files: changes.files, checks });
   if (reasons.length === 0) return null;
