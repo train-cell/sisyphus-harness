@@ -1,7 +1,6 @@
 /**
- * Own messages and echoes are never answered (plan H15). An echo is recognized in three ways: the sender is our own account,
- * the message ID carries the marker of our own keys, or the text starts with the reply marker that the harness puts in front of
- * its answers.
+ * What the harness has sent comes back from many channels, and is never answered (plan H15: "own messages are recognized by message ID and by
+ * a reply prefix"). The account says nothing: the owner can use the one that the harness is connected to, and writes to themself there.
  */
 import type { InboundMessage } from "./types.ts";
 
@@ -10,10 +9,8 @@ export const OWN_ID_PREFIX = "hx-";
 /** Every answer of the harness starts with this text. */
 export const REPLY_PREFIX = "🤖 ";
 
-export function isOwnEcho(message: InboundMessage, account: string): boolean {
+export function isOwnEcho(message: InboundMessage): boolean {
   return (
-    message.sender_id === account ||
-    message.message_id.startsWith(OWN_ID_PREFIX) ||
-    (message.text ?? "").startsWith(REPLY_PREFIX)
+    message.message_id.startsWith(OWN_ID_PREFIX) || (message.text ?? "").startsWith(REPLY_PREFIX)
   );
 }

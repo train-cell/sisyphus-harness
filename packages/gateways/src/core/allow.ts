@@ -18,7 +18,7 @@ export interface ChannelRules {
   readonly allowed_groups: readonly string[];
   /** The word that a group message needs, to be answered. */
   readonly mention: string;
-  /** More replies than this in one minute are refused. */
+  /** So many messages are answered in one minute. The others wait for the next one. */
   readonly max_replies_per_minute: number;
 }
 
@@ -28,7 +28,7 @@ export type Refusal =
   | "group_not_enabled"
   | "group_not_opted_in"
   | "group_needs_mention"
-  | "reply_limit"
+  | "own_message_to_others"
   | "malformed";
 
 export type Decision =
@@ -43,8 +43,6 @@ const FIELDS = [
 ];
 const ONE_WORD = /^[^\s\p{Cc}\p{Cf}]{1,200}$/u;
 const MOST_REPLIES = 600;
-
-const folded = (text: string): string => text.normalize("NFC").toLowerCase();
 
 /** Checks the rules of one channel. The errors name the field and never its value: it may be the number of a person. */
 export function checkRules(channel: string, value: unknown): ChannelRules {
@@ -77,10 +75,21 @@ export function checkRules(channel: string, value: unknown): ChannelRules {
 }
 
 /** The mention as a word of its own. `@bot` is in "ask @Bot, please" and neither in `@bottle` nor in a mail address. */
-function mentions(text: string, mention: string): boolean {
-  const word = folded(mention).replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
-  const alone = `(?<![\\p{L}\\p{N}\\p{M}_@.-])${word}(?![\\p{L}\\p{N}\\p{M}_]|[.-][\\p{L}\\p{N}_])`;
-  return new RegExp(alone, "u").test(folded(text));
+function alone(mention: string): string {
+  const word = mention.normalize("NFC").replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+  return `(?<![\\p{L}\\p{N}\\p{M}_@.-])${word}(?![\\p{L}\\p{N}\\p{M}_]|[.-][\\p{L}\\p{N}_])`;
+}
+
+const mentions = (text: string, mention: string): boolean =>
+  new RegExp(alone(mention), "iu").test(text.normalize("NFC"));
+
+/** Between a mention and what is said: spaces, marks that nobody sees, and the signs of a salutation. */
+const BETWEEN = "[\\s\\p{Cf},:;·!-]*";
+
+/** The text without the mention that it begins with, however often it stands there. It calls the assistant and is no part of the wish. */
+export function withoutMention(text: string, mention: string): string {
+  const first = new RegExp(`^(?:${BETWEEN}${alone(mention)}${BETWEEN})+`, "iu");
+  return text.normalize("NFC").replace(first, "");
 }
 
 export class Allowlist {
@@ -102,7 +111,12 @@ export class Allowlist {
     if (rule === undefined) return { answer: false, reason: "unknown_channel" };
     if (!rule.allowed_senders.includes(message.sender_id))
       return { answer: false, reason: "unknown_sender" };
-    if (message.chat_kind === "private") return { answer: true };
+    if (message.chat_kind === "private") {
+      // The harness can be connected to the account of the owner. Then it sees what they write to others, and has nothing to say there.
+      if (message.sender_id === message.account && message.chat_id !== message.account)
+        return { answer: false, reason: "own_message_to_others" };
+      return { answer: true };
+    }
     if (!rule.groups_enabled) return { answer: false, reason: "group_not_enabled" };
     if (!rule.allowed_groups.includes(message.chat_id))
       return { answer: false, reason: "group_not_opted_in" };

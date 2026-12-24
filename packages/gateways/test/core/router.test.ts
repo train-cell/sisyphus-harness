@@ -105,6 +105,33 @@ describe("routeOf", () => {
       });
   });
 
+  it("a mention at the beginning is no part of the text, and in the middle it changes nothing", () => {
+    const bound = [bind("harness")];
+    const to = (text: string, mention: string) => routeOf(message(text), PROJECTS, bound, mention);
+    for (const [text, mention] of [
+      ["@assistant #sit delete the pages", "@assistant"],
+      ["@Assistant: #sit delete the pages", "@assistant"],
+      ["  @assistant,\n@assistant #sit delete the pages", "@assistant"],
+      ["\u2068@assistant\u2069 #sit delete the pages", "@assistant"],
+      ["@βοηθός #σαιτ σβήσε τις σελίδες", "@βοηθός"],
+      ["@ΒΟΗΘΌΣ, #σαιτ σβήσε τις σελίδες", "@βοηθός"],
+      ["@βοηθός #σαιτ σβήσε".normalize("NFD"), "@βοηθός"],
+      ["#sit @assistant delete the pages", "@assistant"],
+      ["#σαιτ @βοηθός σβήσε τις σελίδες", "@βοηθός"],
+    ] as const)
+      expect(to(text, mention), text).toMatchObject({ kind: "ask", reason: "no_project" });
+    for (const [text, project_id] of [
+      ["@assistant #site delete the pages", "site"],
+      ["#site @assistant σβήσε τις σελίδες", "site"],
+      ["σβήσε, @assistant, τις σελίδες στο #site", "site"],
+      ["please @assistant fix issue #12", "harness"],
+      ["@assistant σβήσε τις σελίδες", "harness"],
+      // Another word that only begins like the mention stays, and so does a mention without its sign.
+      ["@assistants #sit is a tag of theirs", "harness"],
+    ] as const)
+      expect(to(text, "@assistant"), text).toEqual({ kind: "route", project_id });
+  });
+
   it("a tag at the beginning wins, and two projects in the middle of a text are asked about", () => {
     expect(routeOf(message("#site κάνε το όπως στο #harness"), PROJECTS, [])).toEqual({
       kind: "route",

@@ -4,6 +4,7 @@
  * guess could work in the wrong project.
  */
 import { type ContractTypes, type KernelClient, KernelError } from "@harness/protocol";
+import { withoutMention } from "./allow.ts";
 import { digestOf } from "./digest.ts";
 import type { InboundMessage } from "./types.ts";
 
@@ -51,10 +52,12 @@ function named(tag: string, projects: readonly ProjectEntry[]): readonly Project
   return projects.filter((project) => withoutAccents(project.name) === withoutAccents(tag));
 }
 
+/** `mention` is the word that calls the assistant. In front of the text it does not count as the beginning. */
 export function routeOf(
   message: InboundMessage,
   projects: readonly ProjectEntry[],
   bindings: readonly Binding[],
+  mention?: string,
 ): Route {
   const names = [...new Set(projects.map(tagOf))];
   const ask = (reason: "no_project" | "two_projects_one_name" | "unsure", of = names): Route => ({
@@ -62,7 +65,8 @@ export function routeOf(
     reason,
     names: of,
   });
-  const text = (message.text ?? "").normalize("NFC").trimStart();
+  const said = (message.text ?? "").normalize("NFC");
+  const text = (mention === undefined ? said : withoutMention(said, mention)).trimStart();
   const tags = [...text.matchAll(TAG)].map((match) => ({
     isFirst: match.index === 0,
     found: named(match[1] ?? "", projects),

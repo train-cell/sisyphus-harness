@@ -1,5 +1,5 @@
 /**
- * Replies per minute, per channel (plan H15 `max_replies_per_minute`). A loop of two bots stops here. The window counts on the
+ * Replies per minute, per channel (plan H15 `max_replies_per_minute`). A loop of two bots gets no faster than this. The window counts on the
  * monotonic clock, so setting the wall clock back cannot give a channel more replies.
  */
 import type { Clock } from "@harness/cron";
@@ -19,7 +19,7 @@ export class ReplyLimit {
     this.#clock = clock;
   }
 
-  /** Takes one reply for the channel. False means the reply must not be sent. */
+  /** Takes one reply for the channel. False means that the message has to wait. */
   take(channel: string): boolean {
     const now = this.#clock.monotonicMs();
     const recent = (this.#sent.get(channel) ?? []).filter((at) => now - at < WINDOW_MS);

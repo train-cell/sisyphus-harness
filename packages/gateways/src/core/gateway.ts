@@ -1,8 +1,8 @@
 /**
  * The path of a message through the core (plan §13, H15). `receive` looks at who wrote and writes the message down. `start` takes what waits:
- * the messages of one chat one after the other, those of other chats beside them. It finds the project or asks for it, keeps the limit of
- * the minute, lets the harness answer and puts the answer into the outbox in parts. Nothing here sends: the outbox worker does that. Text of
- * a message is data and is never run.
+ * the oldest message of each chat, those of several chats beside each other. It finds the project or asks for it, keeps the limit of the
+ * minute, lets the harness answer and puts the answer into the outbox in parts. Nothing here sends: the outbox worker does that. A message
+ * over the limit waits, and none is closed without an answer or a note. Text of a message is data and is never run.
  */
 import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
@@ -28,7 +28,13 @@ export interface AnswerRequest {
 }
 
 export interface GatewayEvent {
-  readonly what: "answer_failed" | "message_given_up" | "message_unreadable" | "loop_failed";
+  readonly what:
+    | "answer_failed"
+    | "message_given_up"
+    | "message_unreadable"
+    | "message_refused"
+    | "limit_reached"
+    | "loop_failed";
   readonly code: string;
   readonly detail: string;
 }
@@ -71,16 +77,21 @@ export class Gateway {
   readonly #options: GatewayOptions;
   readonly #limit: ReplyLimit;
   readonly #refusals: RefusalCount;
-  /** The messages that have begun to be answered and are not done, with the number of tries that failed. */
+  readonly #mention: string;
+  /** The messages that have their place in the limit and are not done, with the number of tries that failed. */
   readonly #failures = new Map<string, number>();
   readonly #unreadable = new Set<string>();
   readonly #busy = new Map<string, Promise<void>>();
+  /** The chats in the order in which they had their last turn. */
+  readonly #turns = new Set<string>();
+  #isFull = false;
 
   constructor(options: GatewayOptions) {
     const rules = options.allow.rulesOf(options.channel);
     if (rules === undefined)
       throw new GatewayError("ERR_CHANNEL_RULES", `there are no rules for ${options.channel}`);
     this.#options = options;
+    this.#mention = rules.mention;
     this.#limit = new ReplyLimit(rules.max_replies_per_minute, options.clock);
     this.#refusals = new RefusalCount(options.kernel, options.clock);
   }
@@ -98,7 +109,7 @@ export class Gateway {
       // intentionally ignored: it is counted. Bringing it again would not make it better, so it counts as taken.
       return this.#refuse("malformed", digestOf(JSON.stringify(raw) ?? ""));
     }
-    if (isOwnEcho(message, account)) return { kind: "echo" };
+    if (isOwnEcho(message)) return { kind: "echo" };
     const decision = this.#options.allow.decide(message);
     if (!decision.answer) return this.#refuse(decision.reason, messageKey(message));
     this.#at("gateway.receive.before-keep");
@@ -107,24 +118,31 @@ export class Gateway {
     return { kind: isNew ? "kept" : "duplicate" };
   }
 
-  /** Begins to answer what waits, as far as there is room. It does not wait for the answers: `answered` hears when a chat is done. */
+  /**
+   * Begins to answer the oldest message of each chat, as far as there is room. It does not wait for the answers: `answered` hears when one
+   * is done, and then the next message of that chat can have its turn. The chat whose last turn is the longest ago comes first, so whoever
+   * writes a hundred messages waits for a hundred turns, and nobody else does.
+   */
   async start(answered: () => void = () => undefined): Promise<void> {
     const { kernel, channel, lease } = this.#options;
     if ((await lease.take()) === null) return;
-    const chats = new Map<string, WaitingMessage[]>();
+    const chats = new Map<string, WaitingMessage>();
     const unreadable = (row: string, { code, message }: GatewayError): void => {
       if (this.#unreadable.has(row)) return;
       this.#unreadable.add(row);
       this.#options.note({ what: "message_unreadable", code, detail: `${row}: ${message}` });
     };
-    for (const waiting of await waitingMessages(kernel, channel, unreadable)) {
-      const chat = waiting.message.chat_id;
-      chats.set(chat, [...(chats.get(chat) ?? []), waiting]);
-    }
-    for (const [chat, waiting] of chats) {
+    for (const waiting of await waitingMessages(kernel, channel, unreadable))
+      if (!chats.has(waiting.message.chat_id)) chats.set(waiting.message.chat_id, waiting);
+    for (const chat of this.#turns) if (!chats.has(chat)) this.#turns.delete(chat);
+    const neverYet = [...chats.keys()].filter((chat) => !this.#turns.has(chat));
+    for (const chat of [...neverYet, ...this.#turns]) {
       if (this.#busy.size >= MOST_CHATS) return;
-      if (this.#busy.has(chat)) continue;
-      const work = this.#chat(waiting).then((isDone) => {
+      const oldest = chats.get(chat);
+      if (oldest === undefined || this.#busy.has(chat) || !this.#hasPlace(oldest)) continue;
+      this.#turns.delete(chat);
+      this.#turns.add(chat);
+      const work = this.#answerOne(oldest).then((isDone) => {
         this.#busy.delete(chat);
         if (isDone) answered();
       });
@@ -132,34 +150,48 @@ export class Gateway {
     }
   }
 
+  /**
+   * The limit is taken before the answer is made, so a loop of two programs costs no more than its minutes. It is taken once for a message:
+   * one whose answer has failed gets one reply at the end, like any other. Without a place the message stays where it is.
+   */
+  #hasPlace({ message }: WaitingMessage): boolean {
+    const { allow, channel, note } = this.#options;
+    const key = messageKey(message);
+    if (this.#failures.has(key) || !allow.decide(message).answer) return true;
+    if (this.#limit.take(channel)) {
+      this.#failures.set(key, 0);
+      this.#isFull = false;
+      return true;
+    }
+    const detail = "the replies of this minute are used up, and what came after them waits";
+    if (!this.#isFull) note({ what: "limit_reached", code: "ERR_REPLY_LIMIT", detail });
+    this.#isFull = true;
+    return false;
+  }
+
   /** Waits until no answer is being made. */
   async idle(): Promise<void> {
     while (this.#busy.size > 0) await Promise.all(this.#busy.values());
   }
 
-  /**
-   * The messages of one chat in their order. When one fails, the ones behind it wait: an answer may rest on the one before. True when all of
-   * them are done.
-   */
-  async #chat(waiting: readonly WaitingMessage[]): Promise<boolean> {
-    for (const one of waiting) {
-      const key = messageKey(one.message);
-      try {
-        if ((await this.#options.lease.take()) === null) return false;
-        await this.#handle(one, key);
-        this.#failures.delete(key);
-      } catch (error) {
-        const code = error instanceof Error && "code" in error ? String(error.code) : "ERR_ANSWER";
-        const detail = error instanceof Error ? error.message : String(error);
-        // A kernel that is away says nothing about the message.
-        const isKernel = error instanceof KernelError && error.outcome !== "answered";
-        const failures = (this.#failures.get(key) ?? 0) + (isKernel ? 0 : 1);
-        this.#failures.set(key, failures);
-        this.#options.note({ what: "answer_failed", code, detail });
-        return false;
-      }
+  /** True when the message is done. When it fails, the ones behind it in its chat wait: an answer may rest on the one before. */
+  async #answerOne(one: WaitingMessage): Promise<boolean> {
+    const key = messageKey(one.message);
+    try {
+      if ((await this.#options.lease.take()) === null) return false;
+      await this.#handle(one, key);
+      this.#failures.delete(key);
+      return true;
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? String(error.code) : "ERR_ANSWER";
+      const detail = error instanceof Error ? error.message : String(error);
+      // A kernel that is away says nothing about the message.
+      const isKernel = error instanceof KernelError && error.outcome !== "answered";
+      const failures = (this.#failures.get(key) ?? 0) + (isKernel ? 0 : 1);
+      this.#failures.set(key, failures);
+      this.#options.note({ what: "answer_failed", code, detail });
+      return false;
     }
-    return true;
   }
 
   async #handle({ outbox_id, message }: WaitingMessage, key: string): Promise<void> {
@@ -168,12 +200,7 @@ export class Gateway {
     const decision = allow.decide(message);
     if (!decision.answer) {
       await this.#refuse(decision.reason, key);
-      return closeRow(kernel, outbox_id);
-    }
-    // The limit is taken before the answer is made, so a loop of two programs stops before it costs anything. It is taken once for a
-    // message: one whose answer has failed gets one reply at the end, like any other.
-    if (!this.#failures.has(key) && !this.#limit.take(message.channel)) {
-      await this.#refuse("reply_limit", key);
+      this.#options.note({ what: "message_refused", code: decision.reason, detail: key });
       return closeRow(kernel, outbox_id);
     }
     if ((this.#failures.get(key) ?? 0) >= MOST_FAILURES) {
@@ -187,7 +214,7 @@ export class Gateway {
   async #answer(message: InboundMessage, key: string): Promise<string> {
     const { kernel, projects, bindings, session } = this.#options;
     if (message.kind === "voice") return say({ kind: "cannot_hear" }, message);
-    const route = routeOf(message, await projects(), bindings);
+    const route = routeOf(message, await projects(), bindings, this.#mention);
     if (route.kind === "ask") {
       if (route.reason === "no_project" && route.names.length === 0)
         return say({ kind: "no_project" }, message);
@@ -210,6 +237,8 @@ export class Gateway {
   async #reply(message: InboundMessage, key: string, text: string): Promise<void> {
     const { kernel, clock, traits } = this.#options;
     this.#at("gateway.answer.before-reply");
+    // The kernel takes the stored secrets out of every row. Here it does that before the cut: a part could have one half of a secret.
+    const { text: clean } = await kernel.call("trust.redact", { text });
     try {
       await enqueueReply(
         kernel,
@@ -217,7 +246,7 @@ export class Gateway {
           channel: message.channel,
           chat_id: message.chat_id,
           reply_to: message.message_id,
-          parts: partsOf(text, traits),
+          parts: partsOf(clean, traits),
           idempotency_key: replyKey(key),
         },
         clock,

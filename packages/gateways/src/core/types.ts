@@ -12,11 +12,18 @@ export type DeliveryResult = "delivered" | "refused" | "uncertain";
 /** `unknown` means the channel cannot tell whether a part arrived. Then nobody sends it again on a guess. */
 export type LookupResult = "present" | "absent" | "unknown";
 
+/**
+ * One message as a channel brings it. The harness can be connected to the account of the owner, so a channel brings what this account has
+ * sent, too. What the harness itself has sent is known again by `message_id`, when the channel lets us choose it (`partKey`), or by the prefix
+ * of its text. A channel that does neither for a message without text has to leave that message out.
+ */
 export interface InboundMessage {
   readonly channel: string;
+  /** Written like `sender_id`: the two are compared. */
   readonly account: string;
   readonly message_id: string;
   readonly sender_id: string;
+  /** Of the chat that an account has with itself, the account. */
   readonly chat_id: string;
   readonly chat_kind: ChatKind;
   readonly reply_to?: string;

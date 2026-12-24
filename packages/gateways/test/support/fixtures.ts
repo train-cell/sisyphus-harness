@@ -104,10 +104,15 @@ export function gatewayOn(
   return Object.assign(gateway, { events });
 }
 
-/** Lets the gateway answer all that can be answered now. */
+/** Lets the gateway answer all that can be answered now, and looks again after each answer, as the loop of a channel does. */
 export async function answerAll(gateway: Gateway): Promise<void> {
-  await gateway.start();
-  await gateway.idle();
+  for (let hasMore = true; hasMore; ) {
+    hasMore = false;
+    await gateway.start(() => {
+      hasMore = true;
+    });
+    await gateway.idle();
+  }
 }
 
 export function programEnv(

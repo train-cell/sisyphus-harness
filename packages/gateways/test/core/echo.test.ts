@@ -17,24 +17,20 @@ const base: InboundMessage = {
 
 describe("isOwnEcho", () => {
   it("does not take a message of the owner for an echo", () => {
-    expect(isOwnEcho(base, "assistant-1")).toBe(false);
+    expect(isOwnEcho(base)).toBe(false);
   });
 
-  it("recognizes our own account as the sender", () => {
-    expect(isOwnEcho({ ...base, sender_id: "assistant-1" }, "assistant-1")).toBe(true);
+  it("does not take the account for an echo: the owner can write to themself from it", () => {
+    expect(isOwnEcho({ ...base, sender_id: "assistant-1", chat_id: "assistant-1" })).toBe(false);
   });
 
   it("recognizes a message ID that carries our marker, in English and in mixed text", () => {
-    expect(isOwnEcho({ ...base, message_id: `${OWN_ID_PREFIX}reply-7/0` }, "assistant-1")).toBe(
-      true,
-    );
-    expect(isOwnEcho({ ...base, message_id: "hx-μήνυμα-2" }, "assistant-1")).toBe(true);
+    expect(isOwnEcho({ ...base, message_id: `${OWN_ID_PREFIX}reply-7/0` })).toBe(true);
+    expect(isOwnEcho({ ...base, message_id: "hx-μήνυμα-2" })).toBe(true);
   });
 
   it("recognizes the reply marker in the text, and only at its start", () => {
-    expect(isOwnEcho({ ...base, text: `${REPLY_PREFIX}Τα tests πέρασαν` }, "assistant-1")).toBe(
-      true,
-    );
-    expect(isOwnEcho({ ...base, text: `Είπα: ${REPLY_PREFIX}όχι` }, "assistant-1")).toBe(false);
+    expect(isOwnEcho({ ...base, text: `${REPLY_PREFIX}Τα tests πέρασαν` })).toBe(true);
+    expect(isOwnEcho({ ...base, text: `Είπα: ${REPLY_PREFIX}όχι` })).toBe(false);
   });
 });

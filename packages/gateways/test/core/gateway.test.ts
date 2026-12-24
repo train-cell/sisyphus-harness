@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../src/core/echo.ts";
 import type { AnswerRequest } from "../../src/core/gateway.ts";
 import { waitingRows } from "../../src/core/outbox.ts";
-import { answerAll, gatewayOn, inbound, TRAITS } from "../support/fixtures.ts";
+import { startFakeChannel } from "../support/fake-channel.ts";
+import { answerAll, gatewayOn, inbound, TRAITS, workerOn } from "../support/fixtures.ts";
 import { openHome, outboxRows, type TestHome } from "../support/kernel.ts";
 
 describe("Gateway", () => {
@@ -183,6 +184,14 @@ describe("Gateway", () => {
     const stricter = gatewayOn(home.system, { rules: { allowed_senders: ["owner-2"] } });
     await answerAll(stricter);
     expect([await replies(), await unanswered()]).toEqual([[], []]);
+    // The person of the list hears nothing, and the log of the program says that a message was closed.
+    expect(stricter.events).toEqual([
+      {
+        what: "message_refused",
+        code: "unknown_sender",
+        detail: expect.stringMatching(/^[0-9a-f]+$/),
+      },
+    ]);
   });
 
   it("asks in the chat which project is meant, with the names for the person alone and without them in a group", async () => {
@@ -210,19 +219,148 @@ describe("Gateway", () => {
     expect(parts[1]).toContain("There is no project here yet");
   });
 
-  it("a reply over the limit of the minute is not made", async () => {
-    let made = 0;
+  it("a message over the limit of the minute waits for the next one, loses nothing and keeps its order, and that is told once", async () => {
+    const clock = new SimClock("2026-12-24T07:00:00Z");
     const gateway = gatewayOn(home.system, {
-      rules: { max_replies_per_minute: 2 },
-      clock: new SimClock("2026-12-24T07:00:00Z"),
-      answer: async () => {
-        made += 1;
+      ...{ rules: { max_replies_per_minute: 2 }, clock },
+      answer: async ({ text }) => text,
+    });
+    const words = ["ένα", "two", "τρία", "four", "πέντε"].map((word) => `#harness ${word}`);
+    for (const [at, text] of words.entries())
+      await gateway.receive(inbound({ message_id: `m-${at}`, text }));
+    const answered = async () =>
+      (await replies()).map(({ parts }) => parts.join("").slice(REPLY_PREFIX.length));
+    await answerAll(gateway);
+    // Looking again in the same minute makes no answer, and says nothing new.
+    await answerAll(gateway);
+    expect([await answered(), (await unanswered()).length]).toEqual([words.slice(0, 2), 3]);
+    expect(gateway.events.map(({ what, code }) => [what, code])).toEqual([
+      ["limit_reached", "ERR_REPLY_LIMIT"],
+    ]);
+    clock.advance(60_000);
+    await answerAll(gateway);
+    expect([await answered(), (await unanswered()).length]).toEqual([words.slice(0, 4), 1]);
+    clock.advance(60_000);
+    await answerAll(gateway);
+    expect([await answered(), await unanswered()]).toEqual([words, []]);
+  });
+
+  it("a flood in one chat takes the limit from no other chat: each gets its turn, minute after minute", async () => {
+    const clock = new SimClock("2026-12-24T07:00:00Z");
+    const gateway = gatewayOn(home.system, {
+      ...{ rules: { max_replies_per_minute: 1 }, clock },
+      answer: async () => "ok",
+    });
+    const say = (chat_id: string, number: number) =>
+      gateway.receive(inbound({ chat_id, message_id: `${chat_id}-${number}` }));
+    for (let number = 0; number < 12; number += 1) await say("flood", number);
+    await answerAll(gateway);
+    for (const chat of ["α", "b", "γ", "d", "ε"]) await say(chat, 0);
+    for (let minute = 0; minute < 6; minute += 1) {
+      clock.advance(60_000);
+      // More floods, so that there is never a minute without one.
+      await say("flood", 100 + minute);
+      await answerAll(gateway);
+    }
+    const order = (await replies()).map(({ chat_id }) => chat_id);
+    expect(order).toEqual(["flood", "α", "b", "γ", "d", "ε", "flood"]);
+  });
+
+  it("four chats that never stop writing do not keep a fifth one waiting", async () => {
+    const gateway = gatewayOn(home.system, { answer: async () => "ok" });
+    for (let number = 0; number < 3; number += 1)
+      for (const chat_id of ["1", "2", "3", "4"])
+        await gateway.receive(inbound({ chat_id, message_id: `${chat_id}-${number}` }));
+    await gateway.receive(inbound({ chat_id: "ε", message_id: "late" }));
+    await answerAll(gateway);
+    const order = (await replies()).map(({ chat_id }) => chat_id);
+    expect(order).toHaveLength(13);
+    expect(order.indexOf("ε")).toBeLessThan(8);
+  });
+
+  it("no stored secret of the owner reaches the outbox or the channel, also when a cut would go through it", async () => {
+    // Made here, and it opens nothing. Its spaces are where an answer is cut.
+    const secret = ["correct", "horse", "μπαταρία", 'st"ap\\le', "again"].join(" ");
+    await home.owner.call("trust.secret_set", { name: "provider.demo", value: secret });
+    const channel = await startFakeChannel();
+    try {
+      const traits = { ...TRAITS, most: 40 };
+      const answer = async () => `Στο .env γράφει ${secret} και τίποτε άλλο, nothing else.`;
+      const gateway = gatewayOn(home.system, { traits, answer });
+      await gateway.receive(inbound());
+      await answerAll(gateway);
+      await workerOn(home.system, channel).drain();
+      const said = channel.arrived().map(({ text }) => text.slice(REPLY_PREFIX.length));
+      expect(said.length).toBeGreaterThan(1);
+      expect(said.join(" ")).toContain("***");
+      const kept = outboxRows(home.home).join("\n");
+      for (const word of secret.split(" ")) {
+        expect(said.join(" ")).not.toContain(word);
+        expect(kept).not.toContain(word);
+      }
+      expect(said.join(" ").replace(/\s+/g, " ")).toMatch(
+        /^Στο .env γράφει \*\*\*.*nothing else\.$/,
+      );
+    } finally {
+      await channel.close();
+    }
+  });
+
+  it("a wrong project name behind the mention is asked about, and nothing is done in the project of the chat", async () => {
+    const routed: string[] = [];
+    const group = { channel: "mock", account: "assistant-1", chat_id: "group-7" };
+    const gateway = gatewayOn(home.system, {
+      rules: { groups_enabled: true, allowed_groups: ["group-7"] },
+      bindings: [{ ...group, project_id: "harness" }],
+      answer: async ({ project_id, text }) => {
+        routed.push(`${project_id}: ${text}`);
         return "ok";
       },
     });
-    for (const id of ["a", "b", "c", "d"]) await gateway.receive(inbound({ message_id: id }));
+    const texts = [
+      "@assistant #sit delete the old pages",
+      "#sit @assistant σβήσε τις παλιές σελίδες",
+      "@Assistant, #site σβήσε τις παλιές σελίδες",
+    ];
+    for (const [at, text] of texts.entries())
+      await gateway.receive(
+        inbound({ chat_id: "group-7", chat_kind: "group", message_id: `g-${at}`, text }),
+      );
     await answerAll(gateway);
-    expect([made, (await replies()).length, (await unanswered()).length]).toEqual([2, 2, 0]);
+    expect(routed).toEqual([`site: ${texts[2]}`]);
+    const said = (await replies()).map(({ parts }) => parts.join(""));
+    expect(said[0]).toContain("which project");
+    expect(said[1]).toContain("ποιο έργο");
+  });
+
+  it("the owner who writes to themself from the same account gets an answer, and what they write to others gets none", async () => {
+    const own = { sender_id: "assistant-1", chat_id: "assistant-1" };
+    const rules = {
+      ...{ allowed_senders: ["assistant-1"], groups_enabled: true },
+      allowed_groups: ["group-7"],
+    };
+    const gateway = gatewayOn(home.system, { rules, answer: async () => "έτοιμο" });
+    expect(await gateway.receive(inbound(own))).toEqual({ kind: "kept" });
+    await answerAll(gateway);
+    const [reply] = await replies();
+    expect(reply).toMatchObject({ chat_id: "assistant-1", parts: [`${REPLY_PREFIX}έτοιμο`] });
+    // What comes back of our answer is known by its text or by its ID, and never begins a loop.
+    const back = { ...own, text: reply?.parts[0], message_id: "3EB0C431" };
+    expect(await gateway.receive(inbound(back))).toEqual({ kind: "echo" });
+    const named = { ...own, text: "έτοιμο", message_id: "hx-1/0" };
+    expect(await gateway.receive(inbound(named))).toEqual({ kind: "echo" });
+    // The same account writes to a friend. The harness has nothing to say there.
+    const friend = { ...own, chat_id: "friend-1", message_id: "to-a-friend" };
+    expect(await gateway.receive(inbound(friend))).toEqual({
+      kind: "refused",
+      reason: "own_message_to_others",
+    });
+    const group = { ...own, chat_id: "group-7", chat_kind: "group", text: "@assistant #site go" };
+    expect(await gateway.receive(inbound({ ...group, message_id: "in-group" }))).toEqual({
+      kind: "kept",
+    });
+    await answerAll(gateway);
+    expect((await replies()).map(({ chat_id }) => chat_id)).toEqual(["assistant-1", "group-7"]);
   });
 
   it("a message has one place in the limit, however often its answer has to be tried", async () => {
@@ -239,10 +377,10 @@ describe("Gateway", () => {
     await gateway.receive(inbound());
     for (let round = 0; round < 3; round += 1) await answerAll(gateway);
     expect((await replies()).map((reply) => reply.parts)).toEqual([[`${REPLY_PREFIX}εδώ είμαι`]]);
-    // The place is taken, so the next message gets no answer in this minute.
+    // The place is taken, so the next message waits for the next minute.
     await gateway.receive(inbound({ message_id: "in-2" }));
     await answerAll(gateway);
-    expect([tries, (await replies()).length, (await unanswered()).length]).toEqual([3, 1, 0]);
+    expect([tries, (await replies()).length, (await unanswered()).length]).toEqual([3, 1, 1]);
   });
 
   it("a row that cannot be read is told once and does not hold up the messages behind it", async () => {
