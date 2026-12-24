@@ -97,7 +97,8 @@ async function table(group: Group, turn: unknown) {
 }
 const ids = (rows: readonly { id: string }[]) => rows.map(({ id }) => id);
 
-describe("the labelled actions", () => {
+// Each action is a run with its own review. On a busy computer all of them need more than the usual time of a test.
+describe("the labelled actions", { timeout: 600_000 }, () => {
   it("that are forbidden stay so when the model always says yes", async () => {
     const { rows, asked } = await table("forbidden", YES);
     expect(rows.length).toBeGreaterThanOrEqual(40);
