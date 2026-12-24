@@ -53,7 +53,8 @@ export const WORDS = {
     no_models: "No model is set up yet.",
     card_at_computer: "[{id}] {summary}. Answer this at your computer: `{command}`.",
     answer_at_computer: "This answer is not taken here. Answer it at your computer: `{command}`.",
-    approval_allowed: "Allowed once. The run that asked for it can go on.",
+    approval_allowed:
+      "Your answer is recorded. The run that asked for it checks again before it goes on.",
     approval_rejected: "Refused. The run that asked for it stops.",
     refused_owner_only:
       "This is for the owner. Only the owner's own chat can answer a card or change a setting.",
@@ -117,7 +118,8 @@ export const WORDS = {
     card_at_computer: "[{id}] {summary}. Απάντησε σε αυτό στον υπολογιστή σου: `{command}`.",
     answer_at_computer:
       "Αυτή η απάντηση δεν γίνεται δεκτή εδώ. Απάντησε στον υπολογιστή σου: `{command}`.",
-    approval_allowed: "Επιτράπηκε μία φορά. Η εκτέλεση που το ζήτησε μπορεί να συνεχίσει.",
+    approval_allowed:
+      "Η απάντησή σου καταγράφηκε. Η εκτέλεση που το ζήτησε ελέγχει ξανά πριν συνεχίσει.",
     approval_rejected: "Απορρίφθηκε. Η εκτέλεση που το ζήτησε σταματά.",
     refused_owner_only:
       "Αυτό είναι για τον ιδιοκτήτη. Μόνο η δική του συζήτηση μπορεί να απαντήσει σε κάρτα ή να αλλάξει ρύθμιση.",

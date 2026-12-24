@@ -2,6 +2,7 @@
  * Real approval cards for the tests: a run in the real kernel, and the question that the kernel asks a person about one shell command. The
  * run is the one that `run.submit` makes from a contract; nothing of the kernel is replaced (plan §19.5). The project is a folder of the test.
  */
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { submit } from "../../../runtime/test/support/kernel-run.ts";
@@ -20,16 +21,31 @@ export interface MadeCard {
 
 let made = 0;
 
-/** A new run in a project of its own, and the question of the kernel about one command of it. `lifeMs` makes the question short-lived. */
+/** Commits everything of a folder with the real git: the base revision of the project is then this commit. */
+export function commitAll(root: string, message: string): void {
+  const identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
+  execFileSync("git", ["-C", root, "add", "-A"]);
+  execFileSync("git", ["-C", root, ...identity, "commit", "-q", "-m", message]);
+}
+
+/**
+ * A new run in a project of its own, and the question of the kernel about one command of it. `lifeMs` makes the question short-lived. With
+ * `git`, the project is a git repository with one commit, so that the question is bound to a base revision.
+ */
 export async function makeCard(
   home: TestHome,
   command = "cp a b",
   lifeMs?: number,
+  options: { readonly git?: boolean } = {},
 ): Promise<MadeCard> {
   made += 1;
   const root = join(dirname(home.home), `project-${made}`);
   mkdirSync(root, { recursive: true });
   writeFileSync(join(root, "a"), "κείμενο");
+  if (options.git === true) {
+    execFileSync("git", ["-C", root, "init", "-q"]);
+    commitAll(root, "the project");
+  }
   const run_id = `run-card-${made}`;
   // The session that `submit` makes is in the project `demo`, so the run is in that project too.
   const { grant } = await submit(home.system, run_id, {

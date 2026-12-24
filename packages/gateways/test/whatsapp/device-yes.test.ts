@@ -3,7 +3,7 @@
  * owner. The kernel decides a yes only from such a device, so the layer answers over the connection of that device, and only for that. Each
  * case here runs against a real kernel: the device is paired through the kernel's own invitation, and the yes is the kernel's decision.
  */
-import { chmodSync, existsSync } from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SimClock } from "@harness/cron";
 import { BRAND } from "@harness/protocol";
@@ -13,7 +13,7 @@ import { allowApprovals, denyApprovals, deviceFileOf } from "../../src/whatsapp/
 import { say } from "../../src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
-import { type MadeCard, makeCard } from "./cards.ts";
+import { commitAll, type MadeCard, makeCard } from "./cards.ts";
 import { setWhatsApp } from "./support.ts";
 
 const ASSISTANT = "15555550199";
@@ -117,6 +117,56 @@ describe("the owner's yes through the paired device", () => {
       approval_id: card.approval_id,
     });
     expect(existsSync(join(card.root, "b"))).toBe(true);
+  });
+
+  it("a file that changed between the card and the yes is refused by the run, and the command does not run", async () => {
+    await allowApprovals(home.owner, home.system, home.home);
+    const card = await makeCard(home);
+    await cardOut(card);
+    // The file is what the card asked about; it changes before the owner answers.
+    writeFileSync(join(card.root, "a"), "άλλο κείμενο");
+    channel.push(from(OWNER_ID, `approve SIS-1 ${card.short_code}`));
+    await waitForText(say("approval_allowed", "en"));
+    // The kernel recorded the yes. The run builds the command again before it runs, and the file is not what was approved.
+    await expect(
+      home.system.call("trust.run_sandboxed", {
+        command_id: `cmd-${card.approval_id}`,
+        run_id: card.run_id,
+        lease_epoch: card.lease_epoch,
+        request: {
+          permission: "process_exec",
+          tool_class: "shell",
+          command: { shell: card.command },
+        },
+        approval_id: card.approval_id,
+      }),
+    ).rejects.toMatchObject({ code: "ERR_APPROVAL_DRIFT" });
+    expect(existsSync(join(card.root, "b"))).toBe(false);
+  });
+
+  it("a commit of the project between the card and the yes is refused by the run: the base has moved", async () => {
+    await allowApprovals(home.owner, home.system, home.home);
+    const card = await makeCard(home, "cp a b", undefined, { git: true });
+    await cardOut(card);
+    // Another file of the project changes: the file of the command is the same, but the base revision has moved.
+    writeFileSync(join(card.root, "other.txt"), "άλλο");
+    commitAll(card.root, "after the card");
+    channel.push(from(OWNER_ID, `approve SIS-1 ${card.short_code}`));
+    await waitForText(say("approval_allowed", "en"));
+    await expect(
+      home.system.call("trust.run_sandboxed", {
+        command_id: `cmd-${card.approval_id}`,
+        run_id: card.run_id,
+        lease_epoch: card.lease_epoch,
+        request: {
+          permission: "process_exec",
+          tool_class: "shell",
+          command: { shell: card.command },
+        },
+        approval_id: card.approval_id,
+      }),
+    ).rejects.toMatchObject({ code: "ERR_STALE_BASE" });
+    expect(existsSync(join(card.root, "b"))).toBe(false);
   });
 
   it("without a paired device the yes is not sent to the kernel, and the owner is told to answer at the computer", async () => {
