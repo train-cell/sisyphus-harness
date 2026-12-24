@@ -6,12 +6,13 @@ Whether it is better is decided later, by the arena and the gate (`docs/guides/P
 
 ## Switches
 
-Both are off in a new profile. While one is off, nothing of it is asked and nothing is written.
+All are off in a new profile. While one is off, nothing of it is asked and nothing is written.
 
 | Flag | What it allows |
 |---|---|
 | `evolve.observe` | to read codes and numbers of tasks that have ended. No word of a conversation, a prompt or a file |
 | `evolve.propose` | to try the examples of a weakness, and to propose a change |
+| `evolve.radar` | to read the public release pages of six other agent programs once a day |
 
 The kill switch has two more, one for changes of what is there and one for new parts. When its file is damaged, both are off.
 
@@ -29,6 +30,9 @@ python -m harness_evolve <command> --app-home <folder>
 | `reproduce --case C --arm FILE` | tries the examples of a case in the arena |
 | `propose --case C --arm FILE` | shows the case again, and proposes one change for it |
 | `learned` | proposes the lessons that you have taught with your corrections and that wait |
+| `radar` | reads the release pages that are due today, and keeps idea cards of their news |
+| `ideas [--lang el]` | shows the idea cards |
+| `no-idea --idea I --reason TEXT` | closes a card with your reason, so that it does not come again |
 | `prove --candidate C --arm FILE` | tries a proposed change and says what the gate has decided (`docs/guides/PROMOTION.md`) |
 | `flags --arm FILE` | tries which switches of the program help one model, and proposes them together (below) |
 | `rollout` | takes every accepted change the next step that is due (`docs/guides/PROMOTION.md`) |
@@ -170,6 +174,24 @@ they cost. `evolve go-on CASE` lets one trial through. The first look comes 30 d
 later than its trial.
 
 Before a trial the engine asks whether it can pay. The cost that it expects is what an attempt of the last trials with the same model has
-used; the first time it takes the most that an attempt may use. It leaves out what nobody could notice: more room for learned rules when all
-of them have room already, or other words in a skill while `skills.fitting` is off. In the engine dollars, tokens and minutes have a type of
-their own each, and only two amounts of the same kind have a sum.
+used; the first time it takes the largest task in which the weakness was seen. What is set aside is more: room for an ordinary task in each
+attempt. It leaves out what nobody could notice: more room for learned rules when all of them have room already, or other words in a skill
+while `skills.fitting` is off. In the engine dollars, tokens and minutes have a type of their own each, and only two amounts of the same
+kind have a sum.
+
+## Ideas from outside
+
+With `evolve.radar` on, the command `radar` reads the release pages of Claude Code, Codex, Antigravity, Pi, oh-my-pi and Hermes. Each page
+is read once a day, and only while the computer has nothing better to do. A page that did not answer is tried again after an hour. The
+list of the pages stands in `python/harness_evolve/radar/sources.py`. Nothing that a page says adds an address to it, a redirect to
+another site is refused, and the only thing that is sent is the name `harness-radar`.
+
+A release that names a part that the harness has too becomes an **idea card**: the address, the version, the licence and the first lines
+of the text. You get the five newest of each page at most, no versions for testers, and the number of what was left out.
+
+- **A card is text of a stranger.** It is shown in quotes, with every hidden sign made visible. Nothing in it is ever run, and it changes
+  no file, no switch and no right.
+- **The licence is the one of the project**, as a person has noted it from the project's own files. A line in the text of a release
+  gives none. `unknown` means: ideas only, no code.
+- **You decide what comes of it.** `propose --case C --arm FILE --idea I` tries a change for a weakness that your own work has shown. The
+  change comes from the case and never from the card. The card and the proposal name each other, and the card gets the same end.

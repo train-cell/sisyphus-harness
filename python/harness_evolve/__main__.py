@@ -10,8 +10,11 @@ learned    makes proposals of the lessons that a person has taught and that wait
 flags      tries which switches of the program help a model, and proposes them together
 rollout    asks for the next step of every accepted change: shadow, canary, in use, or back
 drift      compares all live parts together with the last good state, when the kernel says it is due
+radar      reads the public release feeds that are due today, and keeps idea cards of their news
+ideas      shows the idea cards. They are text of strangers, and nothing in them is ever run
+no-idea    closes a card with your reason, so that the idea does not come again
 
-Both switches are off until the owner switches them on, and then nothing is asked of the kernel.
+Every switch is off until the owner switches it on, and then nothing is asked of the kernel.
 After Ctrl-C, SIGTERM or SIGHUP the arm is ended too, the exit code is 130, and the same command
 goes on where it was.
 """
@@ -48,6 +51,12 @@ from harness_evolve.propose import (
     rank,
 )
 from harness_evolve.prove import CommandCritic, Prover, Tried
+from harness_evolve.radar.cards import list_cards
+from harness_evolve.radar.http import NetworkTransport
+from harness_evolve.radar.schedule import Radar
+from harness_evolve.radar.sources import FEEDS, production_policy
+from harness_evolve.radar.text import LANGUAGES, render_list
+from harness_evolve.radar.trial import close, new_card, now_tested, settle
 from harness_evolve.rollout import Drift, Way
 from harness_evolve.suites import OPEN_SUITE
 
@@ -59,7 +68,8 @@ OF_A_CASE: Final = ("reproduce", "propose")
 def _options(arguments: list[str] | None) -> argparse.Namespace:
     options = argparse.ArgumentParser(prog="harness_evolve", description=__doc__)
     commands = options.add_subparsers(dest="command", required=True)
-    for name in ("observe", "cases", "rank", "learned", "rollout", *TRIES):
+    others = ("observe", "cases", "rank", "learned", "rollout", "radar", "ideas", "no-idea")
+    for name in (*others, *TRIES):
         command = commands.add_parser(name)
         command.add_argument("--app-home", type=Path, required=True)
         if name == "prove":
@@ -72,6 +82,11 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
             )
         elif name in OF_A_CASE:
             command.add_argument("--case", required=True)
+        elif name == "ideas":
+            command.add_argument("--lang", choices=LANGUAGES, help="as text, and not as JSON")
+        elif name == "no-idea":
+            command.add_argument("--idea", required=True)
+            command.add_argument("--reason", required=True)
         if name in TRIES:
             command.add_argument(
                 "--arm",
@@ -86,6 +101,10 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
             _of_the_lab(command)
         if name == "propose":
             command.add_argument("--artifact", help="it has to be a change of this part")
+            command.add_argument(
+                "--idea",
+                help="the idea card that made you ask. The change still comes from the case",
+            )
             command.add_argument(
                 "--writer",
                 type=Path,
@@ -147,6 +166,13 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
         return Drift(system, given.app_home, clock, tried, prices=prices).check()
     if given.command == "flags":
         return _flags(system, given)
+    if given.command == "radar":
+        return _read_feeds(system, given.app_home, clock)
+    if given.command == "ideas":
+        cards = list_cards(system)
+        return cards if given.lang is None else render_list(cards, given.lang)
+    if given.command == "no-idea":
+        return close(system, given.idea, given.reason)
     overview = open_cases(system, clock)
     if given.command == "cases":
         return asdict(overview)
@@ -158,14 +184,24 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
     if given.command == "reproduce":
         done = _shown(system, given, case)
         return {**asdict(done), "shown_by": done.shown_by}
+    if given.idea is not None:
+        new_card(system, given.idea)
     writer = None if given.writer is None else _writer(given.writer)
     # What a change cannot cure is not tried again.
     is_tried = case.next_step == CHANGE
     shown = _shown(system, given, case) if is_tried else Reproduction(case.case_id, False, None, ())
-    made = Proposer(system, given.app_home, clock, writer=writer).propose(
+    made = Proposer(system, given.app_home, clock, writer=writer, idea_id=given.idea).propose(
         case, shown, artifact_id=given.artifact
     )
+    if given.idea is not None and isinstance(made, Proposal):
+        now_tested(system, given.idea, case.case_id, made)
     return _said(made)
+
+
+def _read_feeds(system: KernelClient, app_home: Path, clock: SystemClock) -> object:
+    radar = Radar(system, app_home, clock, NetworkTransport(), FEEDS, production_policy())
+    ended = settle(system, Proposer(system, app_home, clock).candidates_of())
+    return {**asdict(radar.run_pass()), "ended": [asdict(one) for one in ended]}
 
 
 def _proved(system: KernelClient, given: argparse.Namespace) -> object:
