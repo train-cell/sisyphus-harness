@@ -54,7 +54,10 @@ describe("a run from its beginning to its end", () => {
 
   it("comes whole, also with more events than the kernel holds for a reader that is behind", async () => {
     const worker = await lab.run("run-long");
-    await Promise.all(count(1_300).map((text) => worker.says(text)));
+    // Some at a time. Each call has ten seconds from the moment it is sent, also while it waits behind the others.
+    const texts = count(1_300);
+    while (texts.length > 0)
+      await Promise.all(texts.splice(0, 50).map((text) => worker.says(text)));
     const browser = await Browser.signIn(await lab.serve());
     const seen = await until(browser.follow("run-long"), isType("live"));
     expect(seen.filter(isType("reset"))).toEqual([]);
