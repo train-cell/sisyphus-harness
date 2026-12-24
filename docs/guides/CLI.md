@@ -118,6 +118,85 @@ Only what you type after a question answers it. What was typed before is thrown 
 
 An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
 
+## Several agents on one task
+
+One agent does most work, and that is what you get when you say nothing. There are three other ways. Each one has a flag, and all flags
+are off:
+
+```bash
+sisyphus flags set orchestration.planned on
+sisyphus run --plan-first "Rewrite the parser without a change of what it accepts"
+sisyphus flags set orchestration.parallel on
+sisyphus run --part "docs, README.md: explain --quick" --part "src/cli: add the option --quick" "Add the option --quick"
+sisyphus run --split "Add the option --quick, with its page in the guide"
+sisyphus flags set orchestration.scripted on
+sisyphus run --script lead.js "Write --quick in place of --fast"
+```
+
+| Way | What happens | When |
+|---|---|---|
+| `--plan-first` | a strong model plans and reviews, and the model of the task does the work. What the review finds goes back to it once | when you ask for it, and for each task while its flag is on for the model. `--single` leaves it out |
+| `--part`, `--split` | up to four agents work at the same time, each on places that no other one has. With `--split` a model finds the parts | when you ask for it, and by itself when the task lists its parts |
+| `--script` | a script of yours says who does what, and keeps what they have found | when you ask for it |
+
+**Parts.** `--part "PATH: WHAT"` names the files and folders of a part, with a comma between them. Parts that share a place are worked on
+one after the other. A task has parts of its own when it lists two to four of them, each with places that no other one has, and when
+everything in the project is committed:
+
+```text
+Add the option --quick:
+- src/cli: read it
+- docs, README.md: explain it
+```
+
+**Where they work.** Parts and scripts work in copies of the project, which begin with your last commit. A part that was tested joins the
+others on one branch, `sisyphus/` with a short name, and your own files stay as they are. When the task has ended, look at the branch and take it over
+with git as usual. A copy has nothing that git does not know, so also no `node_modules`: a test that needs them has to install them first,
+and a run has no network. With `--plan-first` everybody works in your project, one after the other.
+
+**When something goes wrong.** An agent can write only in the places of its part, and the kernel holds it to that. A part whose test
+fails, or that does not fit to the others, goes to a second agent with the reason. When that does not help either, one agent does the
+rest by itself, and nothing that was accepted is lost. The checks of the task decide at the end, as always. A task that was cut off goes
+on with `resume`: what an agent has finished is not done again.
+
+**What it costs.** Tokens, money and time are limits of the whole task, whoever uses them, and each agent has the number of turns
+for itself. An agent that waits asks no model. A model on this computer gets as many requests at once as `bench model` has found to be good for it, and one without a measurement.
+
+**Who plans.** `--planner PROVIDER/MODEL` names the model that plans, splits and reviews, for one task. `"planner"` in `routing`
+(`config/models.json`) does it for all of them. Without both it is the last one of your list of models that may do the task. Work of this
+computer goes to a planner on another one only when you name it.
+
+**A script** is JavaScript with three calls. It reaches no file, no program and no network by itself:
+
+| Call | What it gives |
+|---|---|
+| `tools.agent(task)` | an agent that only reads. `{ ok, text, files }`, where `text` is its answer |
+| `tools.agent({ task, scope, done, title })` | one that may change the places in `scope`, and whose work counts when the commands in `done` pass |
+| `tools.check(command)` | `{ ok, text }` of a command in the project, with everything that was accepted so far |
+| `tools.say(text)` | shows you a line |
+
+```js lead.js
+const found = await tools.agent("Which files in docs name --fast? Answer with one path in each line.");
+const files = found.text.split("\n").filter((line) => line.endsWith(".md"));
+const done = await Promise.all(
+  files.map((file) =>
+    tools.agent({ task: `Write --quick in place of --fast in ${file}`, scope: [file] }),
+  ),
+);
+const { ok } = await tools.check("grep -rq -- --quick docs");
+return `${done.filter((one) => one.ok).length} of ${files.length} files. Is it there? ${ok}`;
+```
+
+The value that it returns is the answer of the task. After a stop it runs again from its first line, and each call that had its answer
+gets the same one, so the same script has to make the same calls.
+
+**A second look.** While `orchestration.critic` is on, another agent reads the change of a task that has succeeded, when it touches
+security, money, data or what others rely on, when it changes eight files or more, or when no test covers it. It has seen nothing of the
+work, and may change nothing. You read what it has found, and the result of the checks stays as it is.
+
+`inspect` shows every agent of a task with its own run, and `inspect RUN` what that one did. `explain` says why it was worked on in this
+way.
+
 ## The interface
 
 ```bash
@@ -141,7 +220,7 @@ questions and receipts as `run`.
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
 `/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/project FOLDER`, `/review`, `/fork` and `/diff`. A command or a
-skill of the project is sent by `/NAME` too. A task that works here ends when you leave. After `/background on` the next ones work on, and
+skill of the project is sent by `/NAME` too. Each message is planned first while `orchestration.planned` is on; `--part`, `--split` and `--script` belong to `run`. A task that works here ends when you leave. After `/background on` the next ones work on, and
 `/watch` comes back to them. The first line says `background` then.
 
 `--plain` takes a whole word and Enter for each answer. The words of the model begin with `agent:` there, or are set in by two columns.
@@ -255,7 +334,12 @@ With one model there is no choice. With more of them, name in `config/models.jso
       "models": [{ "id": "small", "context_window": 65536 }, { "id": "large", "context_window": 131072 }]
     }
   ],
-  "routing": { "models": ["local/small", "local/large"], "local_only": true, "prefer": "balanced" }
+  "routing": {
+    "models": ["local/small", "local/large"],
+    "local_only": true,
+    "prefer": "balanced",
+    "planner": "local/large"
+  }
 }
 ```
 
@@ -446,6 +530,10 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 | `context.model_summary` | lets a model write the summary of a compaction, instead of the rules |
 | `context.read_cache` | gives the result of a read again while nothing has changed |
 | `hooks.enabled` | runs the hooks that you have approved |
+| `orchestration.critic` | another agent reads a change that touches security, data, public interfaces or many files, or that no test covers |
+| `orchestration.parallel` | independent parts of a task are worked on at the same time |
+| `orchestration.planned` | a strong model plans and reviews, and another one does the work |
+| `orchestration.scripted` | a script of yours leads the agents |
 | `router.recipes` | finds the first failure in the output of pytest, vitest, node, or cargo, instead of showing its last lines |
 | `runtime.check_repair` | how many times a failed check goes back to the model (0 to 10) |
 | `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
@@ -494,7 +582,7 @@ It answers with one JSON object on standard output, and `action` and `reason` ar
 
 The whole script for that:
 
-```js
+```js guard.mjs
 import { readFileSync } from "node:fs";
 
 const { arguments: given } = JSON.parse(readFileSync(0, "utf8"));
@@ -507,7 +595,9 @@ process.stdout.write(JSON.stringify(answer));
 
 - `action` is `allow`, `deny`, `ask` or `modify`. `modify` needs `changed_arguments` and is only for `PreToolUse` and `SubagentStart`.
 - No hook can allow more than the permissions do. It can only make less of it.
-- A hook of `PreToolUse` that crashes, answers late or answers something else counts as `deny`.
+- A hook of `PreToolUse` or `SubagentStart` that crashes, answers late or answers something else counts as `deny`.
+- `SubagentStart` comes before an agent of a task begins. Its `arguments` are `run_id`, `role`, `title`, `goal`, `scope` (the places that it may change)
+  and `done` (the commands that have to pass). A hook can take places away, add a command and write another goal. `SubagentStop` tells it how the agent has ended.
 - It runs in the sandbox, without network. It is approved for exactly its text: after a change it is asked for again.
 
 ```bash

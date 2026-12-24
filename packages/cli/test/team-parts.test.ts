@@ -5,7 +5,7 @@ import { lookOf } from "../src/show/look.ts";
 import { boardLine, secondLookText } from "../src/show/team.ts";
 import { misfitOfErrand, requestsOfErrand } from "../src/team/guard.ts";
 import { endedOf } from "../src/team/hands.ts";
-import { agentsFor, bestOf } from "../src/team/room-for.ts";
+import { agentsFor, bestOf, placesAt } from "../src/team/room-for.ts";
 import { inTurn } from "../src/team/sitting.ts";
 import type { Asked } from "../src/work/approver.ts";
 
@@ -75,6 +75,30 @@ describe("how many work at once", () => {
     expect(bestOf(speed(40, [16, 30]))).toBe(4);
     expect(bestOf(speed(40))).toBe(1);
     expect(bestOf(speed(null, [2, null]))).toBe(1);
+  });
+
+  it.each<[string, boolean, object, number]>([
+    ["is far away", false, {}, 4],
+    ["was never measured", true, { newest: null, reason: "not_measured" }, 1],
+    ["was measured in another version", true, { reason: "another_version" }, 1],
+    ["has a damaged measurement", true, { reason: "damaged" }, 1],
+    ["was measured", true, { reason: "fits" }, 2],
+  ])("follows the measurement when the model %s", async (_what, isLocal, answer, places) => {
+    const newest = { receipt: { speed: speed(40, [2, 30], [4, 10]) } };
+    const asks: unknown[] = [];
+    const system = {
+      call: async (method: string, params: unknown) => {
+        asks.push([method, params]);
+        return { newest, ...answer };
+      },
+    } as unknown as Parameters<typeof placesAt>[0];
+    const model = {
+      ...{ isLocal, provider: { id: "here" }, info: { id: "small" } },
+      facts: { version: "v1", quantization: "Q4" },
+    } as unknown as Parameters<typeof placesAt>[1];
+    expect(await placesAt(system, model)).toBe(places);
+    const params = { provider_id: "here", model_id: "small", version: "v1", quantization: "Q4" };
+    expect(asks).toEqual(isLocal ? [["ability.level", params]] : []);
   });
 
   it("is two agents for each place at the model, and never more than four", () => {

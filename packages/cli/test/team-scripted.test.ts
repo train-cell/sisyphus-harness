@@ -1,5 +1,5 @@
 /** A script of the person leads the agents (plan §8.3), with the real program and a real kernel. */
-import { writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { at, flat, runsIn, switchOn } from "./support/team.ts";
@@ -57,6 +57,24 @@ describe("a script", () => {
     expect(shop.git("status", "--porcelain").trim()).toBe("?? lead.js");
     const [lead, ...agents] = await runsIn(shop);
     expect([lead?.state, agents.length]).toEqual(["succeeded", 3]);
+  });
+
+  it("does what the guide shows", async () => {
+    const guide = new URL("../../../docs/guides/CLI.md", import.meta.url);
+    const [, lines = ""] =
+      /^```js lead\.js\n([\s\S]*?)^```$/m.exec(readFileSync(guide, "utf8")) ?? [];
+    await shop.scene([
+      at("nothing changed", says(text("docs/a.md\ndocs/β.md\n"))),
+      at("in docs/a.md", writes("docs/a.md", "--quick\n", "w1")),
+      at("in docs/β.md", writes("docs/β.md", "--quick\n", "w2")),
+      at("docs/a.md", says(text("Το α."))),
+      at("docs/β.md", says(text("Το β."))),
+    ]);
+    mkdirSync(shop.inProject("docs"));
+    script(lines);
+    const ran = await shop.cli(RUN);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(flat(ran)).toContain("2 of 2 files. Is it there? true");
   });
 
   it("that breaks ends the task, says where, and keeps what was taken", async () => {
