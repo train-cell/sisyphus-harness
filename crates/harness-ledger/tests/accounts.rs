@@ -297,7 +297,7 @@ fn a_change_that_was_taken_back_saves_nothing_from_then_on() {
     world.clock.advance(1_000);
     let old = world.candidate("cand").baseline_sha256.unwrap();
     world
-        .write(|tx| rollout::intend_undo_in(tx, "cand", "OWNER_UNDO", None))
+        .write(|tx| rollout::intend_undo_in(tx, "cand", "OWNER_UNDO", Some(&old), None))
         .unwrap();
     let sha256 = world.candidate("cand").candidate_sha256;
     world.switch(TEXT, None, Some(&sha256), &old).unwrap();

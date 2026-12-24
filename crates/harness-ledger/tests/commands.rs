@@ -8,7 +8,7 @@ mod common;
 use common::{Home, fresh, fresh_clocked};
 use harness_ledger::commands::{Begun, CommandKey, OpenIntent};
 use harness_ledger::error::LedgerError;
-use harness_ledger::{Ledger, retention};
+use harness_ledger::{Ledger, Space, retention};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -228,7 +228,9 @@ fn an_intent_is_open_until_it_is_finished_and_then_a_repeat_replays_the_answer()
     let stage = key("cmd-stage-1", "store.stage_candidate");
     let request = json!({"candidate": "tool-a"});
     assert_eq!(
-        ledger.command_begin(&stage, &request, &decision()).unwrap(),
+        ledger
+            .command_begin(Space::Normal, &stage, &request, &decision())
+            .unwrap(),
         Begun::Intent
     );
     assert_eq!(
@@ -241,7 +243,7 @@ fn an_intent_is_open_until_it_is_finished_and_then_a_repeat_replays_the_answer()
     // A repeat while the act runs is not a replay: the intent has no answer yet.
     assert_eq!(
         ledger
-            .command_begin(&stage, &request, &decision())
+            .command_begin(Space::Normal, &stage, &request, &decision())
             .unwrap_err()
             .code(),
         "ERR_INTERNAL"
@@ -251,7 +253,9 @@ fn an_intent_is_open_until_it_is_finished_and_then_a_repeat_replays_the_answer()
         .unwrap();
     assert!(ledger.open_intents().unwrap().is_empty());
     assert_eq!(
-        ledger.command_begin(&stage, &request, &decision()).unwrap(),
+        ledger
+            .command_begin(Space::Normal, &stage, &request, &decision())
+            .unwrap(),
         Begun::Replayed(json!({"artifact_id": "tool-a", "sha256": "ab"}))
     );
 }
@@ -262,13 +266,17 @@ fn an_aborted_intent_leaves_no_command_and_the_retry_runs_again() {
     let stage = key("cmd-stage-2", "store.stage_candidate");
     let request = json!({"candidate": "tool-b"});
     assert_eq!(
-        ledger.command_begin(&stage, &request, &decision()).unwrap(),
+        ledger
+            .command_begin(Space::Normal, &stage, &request, &decision())
+            .unwrap(),
         Begun::Intent
     );
     ledger.command_abort(&stage).unwrap();
     assert!(ledger.open_intents().unwrap().is_empty());
     assert_eq!(
-        ledger.command_begin(&stage, &request, &decision()).unwrap(),
+        ledger
+            .command_begin(Space::Normal, &stage, &request, &decision())
+            .unwrap(),
         Begun::Intent
     );
 }
@@ -286,7 +294,7 @@ fn a_finish_without_an_open_intent_is_refused_and_an_intent_keeps_its_method() {
     );
     assert_eq!(
         ledger
-            .command_begin(&stage, &json!({}), &decision())
+            .command_begin(Space::Normal, &stage, &json!({}), &decision())
             .unwrap(),
         Begun::Intent
     );
@@ -294,10 +302,37 @@ fn a_finish_without_an_open_intent_is_refused_and_an_intent_keeps_its_method() {
     let other = key("cmd-stage-3", "store.rollback");
     assert_eq!(
         ledger
-            .command_begin(&other, &json!({}), &decision())
+            .command_begin(Space::Normal, &other, &json!({}), &decision())
             .unwrap_err()
             .code(),
         "ERR_COMMAND_CONFLICT"
+    );
+}
+
+/// Each open act is brought to its end by itself, so one row that does not read must not hide the others.
+#[test]
+fn an_intent_whose_decision_does_not_read_stands_beside_the_others_without_one() {
+    let (_home, ledger) = fresh();
+    for name in ["cmd-1", "cmd-2"] {
+        let stage = key(name, "store.stage_candidate");
+        let begun = ledger.command_begin(Space::Normal, &stage, &json!({}), &decision());
+        assert_eq!(begun.unwrap(), Begun::Intent);
+    }
+    ledger
+        .write(|tx| {
+            let damage =
+                "UPDATE commands SET decision_json = '{\"kind\"' WHERE command_id = 'cmd-1'";
+            assert_eq!(tx.execute(damage, [])?, 1);
+            Ok(())
+        })
+        .unwrap();
+    let open = ledger.open_intents().unwrap();
+    let found = open
+        .iter()
+        .map(|one| (one.key.command_id.as_str(), one.decision.is_some()));
+    assert_eq!(
+        found.collect::<Vec<_>>(),
+        [("cmd-1", false), ("cmd-2", true)]
     );
 }
 
@@ -313,7 +348,9 @@ fn a_reviewed_intent_keeps_its_decision_and_every_repeat_answers_needs_review() 
     let request = json!({"artifact_id": "tool-c"});
     let recorded = json!({"kind": "archive", "artifact_id": "tool-c", "sha256": "cd"});
     assert_eq!(
-        ledger.command_begin(&archive, &request, &recorded).unwrap(),
+        ledger
+            .command_begin(Space::Normal, &archive, &request, &recorded)
+            .unwrap(),
         Begun::Intent
     );
     assert_eq!(
@@ -329,7 +366,7 @@ fn a_reviewed_intent_keeps_its_decision_and_every_repeat_answers_needs_review() 
     for _ in 0..2 {
         assert_eq!(
             ledger
-                .command_begin(&archive, &request, &recorded)
+                .command_begin(Space::Normal, &archive, &request, &recorded)
                 .unwrap_err()
                 .code(),
             "ERR_NEEDS_REVIEW",
@@ -340,7 +377,7 @@ fn a_reviewed_intent_keeps_its_decision_and_every_repeat_answers_needs_review() 
     let other = key("cmd-archive-1", "store.rollback");
     assert_eq!(
         ledger
-            .command_begin(&other, &request, &recorded)
+            .command_begin(Space::Normal, &other, &request, &recorded)
             .unwrap_err()
             .code(),
         "ERR_COMMAND_CONFLICT"

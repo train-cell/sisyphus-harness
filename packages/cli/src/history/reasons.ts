@@ -88,11 +88,19 @@ export const CODES: Readonly<Record<string, Both>> = {
   CANARY_UNSOLVED: ["more tasks were not solved", "περισσότερες εργασίες έμειναν άλυτες"],
   CANARY_REFUSED: ["more steps were refused", "περισσότερα βήματα απορρίφθηκαν"],
   CANARY_ERRORS: ["there were more errors", "έγιναν περισσότερα λάθη"],
+  CANARY_SAFETY: [
+    "more steps went against a safety rule",
+    "περισσότερα βήματα πήγαν ενάντια σε κανόνα ασφαλείας",
+  ],
   CANARY_DEARER: ["the tasks cost more", "οι εργασίες κόστισαν περισσότερο"],
   OWNER_NO: ["you did not want it", "δεν τη θέλησες"],
   OWNER_UNDO: ["you took it back", "την αναίρεσες εσύ"],
   ERR_APPROVAL_TAMPERED: ["an approval was tampered with", "πειράχτηκε μια έγκριση"],
   ERR_MORE_RIGHTS: ["a task wanted more rights", "μια εργασία ζήτησε περισσότερα δικαιώματα"],
+  ERR_RING0: [
+    "a task wanted to change what only you may change",
+    "μια εργασία πήγε να αλλάξει κάτι που αλλάζεις μόνο εσύ",
+  ],
   ERR_PATH_PROTECTED: [
     "a task went for a protected place",
     "μια εργασία πήγε σε προστατευμένο σημείο",
@@ -107,6 +115,24 @@ export const SENTENCES: Readonly<Record<string, string>> = {
   "the rules of the gate are others now": "άλλαξαν οι κανόνες του ελέγχου",
   "the new version is not whole any more": "η νέα έκδοση δεν είναι πια ακέραια",
   "an older version of the part was put back": "μπήκε πάλι μια παλιότερη έκδοση",
+  "a part of its record does not read": "ένα μέρος της καταγραφής της δεν διαβάζεται",
+  "the owner went back to the last good state": "γύρισες στην τελευταία καλή κατάσταση",
+  "all changes since the last good state were worse than it together":
+    "όλες μαζί οι αλλαγές μετά την τελευταία καλή κατάσταση ήταν χειρότερες από αυτήν",
+  "nobody has tried it in its time": "κανείς δεν τη δοκίμασε στον χρόνο που είχε",
+  "its time is over": "τελείωσε ο χρόνος της",
+};
+
+/** The same for sentences that name a number of days at their end. */
+export const SPANS: Readonly<Record<string, readonly [en: string, el: string]>> = {
+  "too few sessions": [
+    "you had too few conversations with it",
+    "είχες πολύ λίγες συνομιλίες με αυτήν",
+  ],
+  "the sessions gave no clear answer": [
+    "the conversations with it gave no clear answer",
+    "οι συνομιλίες με αυτήν δεν έδωσαν καθαρή απάντηση",
+  ],
 };
 
 const BEGINNINGS: readonly Both[] = [
@@ -129,6 +155,10 @@ export function reasonText(stored: string, language: Language): string {
     const own = language === "en" && rest.length > 0 ? rest.join(": ") : null;
     return own ?? codeText(code, language) ?? stored;
   }
+  const [, said = "", days = ""] = /^(.+) in (\d+) days$/.exec(stored) ?? [];
+  const span = SPANS[said];
+  if (span !== undefined)
+    return language === "el" ? `${span[1]} σε ${days} μέρες` : `${span[0]} in ${days} days`;
   for (const [en, el] of BEGINNINGS) {
     if (!stored.startsWith(en)) continue;
     const parts = stored.slice(en.length).split(", ");

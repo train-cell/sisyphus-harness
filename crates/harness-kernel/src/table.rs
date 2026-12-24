@@ -1509,12 +1509,14 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("candidate_id", "string"),
             ("artifact_id", "string"),
+            ("artifact_type", "string"),
             ("status", "CandidateStatus"),
             ("reason", "string|null"),
             ("way", "RolloutWay|null"),
             ("watched", "ShadowSeen"),
             ("before_sha256", "string|null"),
             ("later", "[string]"),
+            ("is_damaged", "boolean"),
             ("waits_for", "string|null"),
         ],
     },
@@ -2264,6 +2266,16 @@ pub const SHAPES: &[Shape] = &[
             ("instance_id", "string"),
             ("server_version", "string"),
             ("clients", "integer"),
+            ("troubles", "[Trouble]"),
+        ],
+    },
+    Shape {
+        name: "Trouble",
+        fields: &[
+            ("code", "string"),
+            ("artifact_id", "string|null"),
+            ("candidate_id", "string|null"),
+            ("detail", "string"),
         ],
     },
     Shape {

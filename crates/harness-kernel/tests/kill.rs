@@ -131,6 +131,10 @@ const DRIVEN: &[(&str, &str)] = &[
         "kernel.restore.after_part",
         "harness-kernel/tests/rollout_kill.rs::a_way_back_that_is_cut_off_goes_on_with_the_next_kernel",
     ),
+    (
+        "kernel.settle_drift.before_compare",
+        "harness-kernel/tests/last_good.rs::an_undo_does_not_wait_for_a_comparison",
+    ),
 ];
 
 /// The points that no test in this crate kills, with the test that does, and the reason.

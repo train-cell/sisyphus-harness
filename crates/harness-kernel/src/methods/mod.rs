@@ -94,6 +94,7 @@ pub fn command_key(
 /// the act again. `plan` runs only for a new command, so a repeat never needs the store to be in the state before
 /// the act. Without a command ID the act runs once and nothing is recorded.
 pub fn act<P, F>(
+    space: Space,
     context: &Context<'_>,
     method: &str,
     params: &Value,
@@ -131,7 +132,7 @@ where
     }
     let decision = plan()?;
     if let Begun::Replayed(answer) = ledger
-        .command_begin(&key, params, &decision)
+        .command_begin(space, &key, params, &decision)
         .map_err(KernelError::from)?
     {
         return Ok(answer);

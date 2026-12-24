@@ -3,6 +3,7 @@
 
 use super::{Client, Home, Kernel, fault_proof, spawn_with_env, wait_for_socket};
 use harness_kernel::store_ports::{LedgerBlobIndex, LedgerJournal};
+use harness_kernel::troubles::Troubles;
 use harness_protocol::canonical::canonical_sha256;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -138,7 +139,10 @@ pub fn promote(home: &Home, artifact_id: &str, digest: &str) {
         harness_store::Deps {
             clock: Arc::new(harness_store::SystemClock),
             ids: Arc::new(harness_store::RandomIds),
-            journal: Arc::new(LedgerJournal::new(Arc::clone(&ledger))),
+            journal: Arc::new(LedgerJournal::new(
+                Arc::clone(&ledger),
+                Arc::new(Troubles::untold()),
+            )),
             blob_index: Arc::new(LedgerBlobIndex::new(ledger)),
         },
     )

@@ -30,6 +30,8 @@ python -m harness_evolve <command> --app-home <folder>
 | `propose --case C --arm FILE` | shows the case again, and proposes one change for it |
 | `learned` | proposes the lessons that you have taught with your corrections and that wait |
 | `prove --candidate C --arm FILE` | tries a proposed change and says what the gate has decided (`docs/guides/PROMOTION.md`) |
+| `rollout` | takes every accepted change the next step that is due (`docs/guides/PROMOTION.md`) |
+| `drift --arm FILE` | compares all live versions with the last good state when that is due |
 
 Every answer is JSON. A command that was stopped goes on where it was when it is started again.
 

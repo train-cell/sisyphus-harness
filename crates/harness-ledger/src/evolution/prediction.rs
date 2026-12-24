@@ -4,7 +4,6 @@
 use crate::arena::registration_on;
 use crate::codec::{canonical, check_contract};
 use crate::error::Result;
-use crate::evolution::candidates::CandidateRecord;
 use crate::evolution::contracts;
 use crate::evolution::gate::{checks, latest_on, word};
 use crate::evolution::look::Look;
@@ -18,8 +17,7 @@ const MOST: f64 = 1000.0;
 
 /// Writes the result beside the prediction. A change that was in use and is taken back later has the result of its last end. Without a word of
 /// the gate nothing was measured.
-pub(super) fn compare_in(tx: &Transaction<'_>, candidate: &CandidateRecord) -> Result<()> {
-    let id = &candidate.candidate_id;
+pub(super) fn compare_in(tx: &Transaction<'_>, id: &str) -> Result<()> {
     let Some(decision) = latest_on(tx, id)? else {
         return Ok(());
     };

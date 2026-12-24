@@ -43,7 +43,12 @@ export type {
   Spent,
 } from "./table/accounts.ts";
 export type { EntryNode, EntryRecord, OutboxRecord } from "./table/ledger.ts";
-export type { Evaluated, Proposal } from "./table/promotion.ts";
+export type {
+  Evaluated,
+  Proposal,
+  ProposalPage,
+  UnreadableProposal,
+} from "./table/promotion.ts";
 export type {
   CanaryLook,
   Compared,
