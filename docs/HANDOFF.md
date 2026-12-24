@@ -90,11 +90,10 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-24, evening. Build gate M0 has passed (tag `m0-build`), 30 of 61 chunks are on main, M2.4 is the last one.
-The order of landing is M2.8, then M4.2, M4.3 and M4.4 (by decision D27 where a card names a chunk that is not on main yet), then M4.5,
+State of 2026-12-24, evening. Build gate M0 has passed (tag `m0-build`), 31 of 61 chunks are on main, M2.8 is the last one. All chunks of
+M2 and M3 are on main, so their build gates can be built. The order of landing is M4.2, then M4.3 and M4.4 (by decision D27 where a card names a chunk that is not on main yet), then M4.5,
 M4.6 and M4.7. Before each landing the branch gets main merged in.
 
-- M2.8 (`build/M2.8`, first experiments E1 to E5): reviewed, repaired and joined with main. Its landing is next.
 - Real tests (`build/real-tests`): the owner wants no test that replaces a function of ours. All finished chunks are gone through, and a
   check (`test-doubles`) turns red when a new stand-in has no reason beside it. A reviewer-fixer works on it. It is joined into the next
   branch that lands after that.
@@ -106,8 +105,10 @@ M4.6 and M4.7. Before each landing the branch gets main merged in.
 - M4.4 (`build/M4.4`, stacked on it): shadow, canary, promotion, way back, brake, last good state, drift check, command line and a month on the
   moved clock are built (migration 16, D40). Missing: a comparison of full size by hand, the full check and two reviews.
 - M4.7 (`build/M4.7`, stacked on M4.4): the accounts of the kernel, the pause after a month that did not pay and the two commands are built
-  (migration 17, D41). Missing: the measures of the engine without a common sum, the trace, the full check and two reviews.
-- M4.6 (`build/M4.6`, radar) and M6.2 (`build/M6.2`, channels) are being built. M4.5 (`build/M4.5`, flag lab) has its folder and no code yet.
+  (migration 17, D41). Missing: the trace, the full check and two reviews.
+- M4.6 (`build/M4.6`, radar) and M6.2 (`build/M6.2`, channels): the first builder has finished. A reviewer-fixer has to complete the open rows
+  of their traces (`.cache/briefs/review-M4.6.md`, `review-M6.2.md`).
+- M4.5 (`build/M4.5`, flag lab) and M5.1 (`build/M5.1`, plugins), both stacked on M4.4, are being built.
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
 
