@@ -12,9 +12,11 @@ export async function cutOff(
   shop: Workshop,
   goal: string,
   whileItWorks: (runId: string) => Promise<void> = async () => undefined,
+  words: readonly string[] = [],
 ): Promise<string> {
   const { PATH = "", TMPDIR = "" } = process.env;
-  const child = spawn(process.execPath, [PROGRAM, "run", goal, "--wait-minutes", "5"], {
+  const all = [PROGRAM, "run", goal, "--wait-minutes", "5", ...words];
+  const child = spawn(process.execPath, all, {
     env: { PATH, TMPDIR, ...shop.env },
     cwd: shop.root,
     stdio: "ignore",
@@ -22,8 +24,8 @@ export async function cutOff(
   const gone = new Promise((done) => child.once("close", done));
   try {
     await shop.questionCode();
-    const { runs } = await shop.at.system.call("run.list", { limit: 1 });
-    const runId = runs[0]?.run_id ?? "";
+    const { runs } = await shop.at.system.call("run.list", { limit: 500 });
+    const runId = runs.find((run) => run.parent_run_id === null)?.run_id ?? "";
     await whileItWorks(runId);
     return runId;
   } finally {
