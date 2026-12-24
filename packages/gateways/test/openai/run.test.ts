@@ -218,7 +218,8 @@ describe("the end of a chat request", () => {
   });
 
   it("a caller that goes away before its run has begun leaves nothing that works", async () => {
-    lab = await ApiLab.open(slow(new Thinking()));
+    // On a busy computer all six are still being stopped at the same time.
+    lab = await ApiLab.open(slow(new Thinking()), { options: { atOnce: 6 } });
     for (const ms of [0, 20, 60, 120, 250, 400]) {
       const gone = new AbortController();
       const asked = lab.chatRequest(ask(`Μετά από ${ms}`), { signal: gone.signal });
