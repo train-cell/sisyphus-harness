@@ -169,10 +169,10 @@ The `run.event` example:
 `harness-kernel --methods` prints the table as JSON: one object per registered method, sorted by name, with
 `principals`, `writes`, `repeat`, `params` and `result`, then `shapes` (each object type that has no contract type,
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
-`[T]` for a list. `params` is `null` only for the twelve methods that take nothing; `result` is `none` for
+`[T]` for a list. `params` is `null` only for the thirteen methods that take nothing; `result` is `none` for
 `store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 70
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 71
 methods are reads, 63 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
 `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
@@ -318,9 +318,11 @@ A client may send a write again, for example after a lost connection. Each regis
 ## Cleanup
 
 - `blobs.reclaim` removes the content that no record names after its grace period. Content of the classes `evidence` and
-  `permanent` stays. It runs at start, and once a
-  day while no client is connected. The daily run takes its clock as a parameter and is tested by `maintenance::tests`
-  without waiting a day; the start run is tested in `tests/reclaim.rs`.
+  `permanent` stays. It runs at start, and once a day when no run is at work and nobody has asked anything for ten seconds.
+  A gateway asks every second, so after a second day the first condition is enough. A connected client does not hold it up. While
+  runs are at work without a break it waits, and then only a start does it. The daily run takes its clock as a parameter and is
+  tested by `maintenance::tests` without waiting a day; `tests/reclaim.rs` tests the start run, and the loop of the kernel with a
+  client that asks all the time.
 - The same daily run prunes the command log (`commands`) of rows older than 30 days. It writes nothing when no row is due.
 - Start, before the socket opens: the store's recovery (open journal rows, temporary files), then the decision on every command
   intent that a crash left open (finished, reverted or reviewed; see above). The log line

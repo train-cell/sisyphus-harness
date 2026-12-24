@@ -221,14 +221,19 @@ A client may send a write again, for example after a lost connection. The method
 - Store writes that act on files (`store.stage_candidate`, `store.rollback`, `store.archive_organ`, `store.restore_organ`) record an
   intent before the act and the answer after it (see "Store intents"). `store.approve_and_promote` never answers.
 
-The `commands` table is pruned after 30 days by the daily cleanup, which runs only while no client is connected, by
-`maintenance::Schedule` with its clock passed in. A repeat after that is a new command. The table replaces `run_commands`
+The `commands` table is pruned after 30 days by the daily cleanup, which runs when no run is at work and nobody has asked anything for
+a moment, by `maintenance::Schedule` with its clock passed in. A repeat after that is a new command. The table replaces `run_commands`
 (run-only) and `request_keys` (migration 2, removed); nothing had landed on a user's machine, so the first migration carries the table.
+
+The cleanup does not wait until no client is connected: a gateway and the calendar stay connected for weeks, and then only a start of the
+kernel would clean up. Nothing is at risk beside them, because the store and the ledger do each step of it under their own lock, and content
+that was just stored has its grace. It only makes others wait, so it looks for a quiet moment for one day more, and always leaves a run alone.
 
 The same cleanup removes the messages of the outbox that were delivered or given up 30 days ago, with the content that only they held: they
 carry the words of people, and so long the same message is known when it comes again. The days count from the moment when the message was done,
 which then stands in `next_retry_utc`: one can wait for weeks before that, and the calendar writes its messages with a time of long ago. A message that waits, or of which nobody knows whether
-it arrived, stays until somebody has decided about it.
+it arrived, stays until somebody has decided about it. A clock that is wrong by 30 days or more lets a message that is done be forgotten
+early, and when the same one then comes again, it counts as new.
 
 ## Store intents and start recovery
 
