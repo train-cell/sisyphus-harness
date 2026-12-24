@@ -309,6 +309,8 @@ const LANGUAGES = [
     ask: "Να μπει σε χρήση;",
     undo: "Να αναιρεθεί;",
     env: { LANG: "el_GR.UTF-8" },
+    budget:
+      "Ο προϋπολογισμός της ημέρας ή του μήνα έχει εξαντληθεί, οπότε η δοκιμή δεν έτρεξε και δεν προτάθηκε τίποτα.",
     didNotHelp: "Ο κανόνας δεν βοήθησε σε δεύτερη δοκιμή",
   },
   {
@@ -318,6 +320,8 @@ const LANGUAGES = [
     ask: "Use this from now on?",
     undo: "Take this back?",
     env: { LANG: "en_US.UTF-8" },
+    budget:
+      "The budget of the day or of the month is used up, so the trial did not run and nothing was proposed.",
     didNotHelp: "The rule did not help in a second try",
   },
 ] as const;
@@ -413,5 +417,35 @@ describe("a lesson whose second try does not help is not proposed", () => {
       expect(told).not.toMatch(/learn yes/);
       expect(await learningNotes()).toEqual(["does_not_help"]);
     });
+  }
+});
+
+describe("a learn that cannot try says why, and proposes nothing", () => {
+  // Each test has a kernel of its own, started with the sensors and the limits that the test needs.
+  let original = shop;
+  beforeEach(async () => {
+    original = shop;
+    shop = await Workshop.open();
+  });
+  afterEach(async () => {
+    await shop.close();
+    shop = original;
+  });
+
+  for (const { name, correction, budget } of LANGUAGES) {
+    it(`${name}: a budget that is used up makes no try, says so, and proposes nothing`, async () => {
+      // The correction is made while the budget still allows it, and the learn command asks for the try afterwards.
+      expect((await shop.cli(["learn", "on"])).exit).toBe(0);
+      await shop.scene([bash("npm install"), says(text("Έγινε."))]);
+      expect((await runWithYes(["run", "Εγκατάστησε τις εξαρτήσεις.", "--json"])).exit).toBe(0);
+      await shop.modelSays([says(text("Εντάξει."))]);
+      expect((await runWithYes(["run", correction, "--continue"])).exit).toBe(0);
+      shop.limits({ day: { max_tokens: 0 }, month: { max_tokens: 0 } });
+      const learned = await shop.cli(["learn", correction]);
+      expect(learned.exit).not.toBe(0);
+      expect(`${learned.out}${learned.err}`).toContain(budget);
+      expect(`${learned.out}${learned.err}`).not.toMatch(/learn yes/);
+      expect(await learningNotes()).toContain("budget_is_out");
+    }, 120_000);
   }
 });
