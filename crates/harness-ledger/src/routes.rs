@@ -215,8 +215,13 @@ fn load(connection: &Connection, run_id: &str, step: i64) -> Result<RouteRecord>
     })
 }
 
+/// What a run and its helpers have cost, or `None` when nobody knows it.
+pub(crate) fn cost_of(connection: &Connection, run_id: &str) -> Result<Option<f64>> {
+    Ok(charged(connection, run_id)?.cost_usd)
+}
+
 /// The time between two moments of a receipt. When the clock was set back in between, nobody knows it, and it is not zero.
-fn wall_ms(begin: &str, end: &str) -> Option<i64> {
+pub(crate) fn wall_ms(begin: &str, end: &str) -> Option<i64> {
     let taken = contract_millis(end)?.checked_sub(contract_millis(begin)?)?;
     (taken >= 0).then_some(taken)
 }

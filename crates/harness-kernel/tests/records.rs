@@ -37,6 +37,8 @@ fn every_ledger_method_is_for_the_system_only() {
         "ledger.session_update",
         "ledger.record_telemetry",
         "ledger.query_telemetry",
+        "ledger.observe",
+        "ledger.keep_findings",
         "ledger.query_gaps",
         "ledger.write_span",
         "ledger.query_trace",

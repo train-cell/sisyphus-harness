@@ -59,12 +59,92 @@ export interface SessionRecord {
 export interface TelemetryRecord {
   readonly event_id: string;
   readonly ts_utc: string;
+  /** Where it came from. What a trial or a test has caused says nothing about the work of a person. */
+  readonly origin_id: ContractTypes["OriginId"];
+  readonly session_hash: string;
+  readonly project_id: string | null;
   readonly model_id: string;
   readonly kind: EventKind;
   readonly failure_class: string | null;
   readonly gap_signature: string | null;
   readonly completion_tokens: number | null;
   readonly wall_ms: number | null;
+  readonly provider_id: string;
+  readonly metadata: JsonValue;
+}
+export interface NewTelemetry {
+  readonly origin_id: string;
+  readonly session_hash: string;
+  readonly project_id?: string | null;
+  readonly model_id: string;
+  readonly provider_id: string;
+  readonly kind: EventKind;
+  readonly failure_class?: string | null;
+  readonly gap_signature?: string | null;
+  readonly artifact_versions: JsonValue;
+  readonly prompt_tokens?: number | null;
+  readonly cached_tokens?: number | null;
+  readonly completion_tokens?: number | null;
+  readonly predicted_tokens?: number | null;
+  readonly wall_ms?: number | null;
+  readonly ttft_ms?: number | null;
+  readonly decode_tps?: number | null;
+  readonly metadata: JsonValue;
+}
+export interface CountedCode {
+  readonly code: string;
+  readonly times: number;
+}
+/** The calls of one tool that ended in the same way. */
+export interface ObservedStep {
+  readonly tool: string;
+  /** Null: they worked. */
+  readonly code: string | null;
+  readonly times: number;
+  /** The last call of the tool ended like this, so nothing repaired it. */
+  readonly is_last: boolean;
+  readonly total_ms: number;
+  readonly longest_ms: number;
+}
+/** A run that has ended, in codes and numbers and without a word of it (observe.rs says what each member means). */
+export interface ObservedRun {
+  readonly seq: number;
+  readonly run_id: string;
+  readonly task_id: string;
+  readonly went_on_as: string | null;
+  readonly is_helper: boolean;
+  readonly conversation_id: string;
+  readonly project_id: string | null;
+  readonly mode: string;
+  /** The origins of everything that it came from. `unknown` stands for one that nobody wrote down. */
+  readonly came_from: string[];
+  readonly state: string;
+  readonly state_reason: string | null;
+  readonly ended_utc: string;
+  readonly wall_ms: number | null;
+  readonly provider_id: string | null;
+  readonly model_id: string | null;
+  readonly task_class: string | null;
+  readonly language: string | null;
+  readonly project_type: string | null;
+  readonly prompt_tokens: number | null;
+  readonly cached_tokens: number | null;
+  readonly completion_tokens: number | null;
+  readonly cost_usd: number | null;
+  readonly turns: number;
+  readonly compactions: number;
+  readonly repairs: number;
+  readonly checks: readonly {
+    readonly kind: string;
+    readonly is_required: boolean;
+    readonly outcome: string;
+    readonly times: number;
+  }[];
+  readonly retries: CountedCode[];
+  readonly refused_answers: CountedCode[];
+  readonly steps: ObservedStep[];
+  readonly same_request_as: string | null;
+  readonly same_work_as: string | null;
 }
 export interface GapCount {
   readonly gap_signature: string;
@@ -170,31 +250,20 @@ export interface LedgerMethods {
     params: { session_id: string; status: SessionStatus; expected?: string | null };
     result: SessionRecord;
   };
-  "ledger.record_telemetry": {
-    params: {
-      origin_id: string;
-      session_hash: string;
-      project_id?: string | null;
-      model_id: string;
-      provider_id: string;
-      kind: EventKind;
-      failure_class?: string | null;
-      gap_signature?: string | null;
-      artifact_versions: JsonValue;
-      prompt_tokens?: number | null;
-      cached_tokens?: number | null;
-      completion_tokens?: number | null;
-      predicted_tokens?: number | null;
-      wall_ms?: number | null;
-      ttft_ms?: number | null;
-      decode_tps?: number | null;
-      metadata: JsonValue;
-    };
-    result: string | null;
-  };
+  "ledger.record_telemetry": { params: NewTelemetry; result: string | null };
   "ledger.query_telemetry": {
     params: { kind?: EventKind | null; since_utc: string; limit: number };
     result: TelemetryRecord[];
+  };
+  /** The runs that have ended and that the observer has not looked at, the oldest first. */
+  "ledger.observe": {
+    params: { limit: number };
+    result: { after: number; runs: ObservedRun[]; through: number };
+  };
+  /** Keeps the findings of such a page and goes on behind it. On low disk neither happens. */
+  "ledger.keep_findings": {
+    params: { after: number; through: number; events: NewTelemetry[] };
+    result: { is_kept: boolean };
   };
   "ledger.query_gaps": { params: { since_utc: string }; result: GapCount[] };
   "ledger.write_span": {
@@ -310,6 +379,75 @@ const statusCode = oneOf<StatusCode>("OK", "ERROR", "UNSET");
 const outboxState = oneOf<OutboxState>("pending", "acked", "unknown", "dead_letter");
 const id = contract("Id");
 const json = anyJson;
+const newTelemetry = object<NewTelemetry>({
+  origin_id: str,
+  session_hash: str,
+  project_id: optional(nullable(str)),
+  model_id: str,
+  provider_id: str,
+  kind,
+  failure_class: optional(nullable(str)),
+  gap_signature: optional(nullable(str)),
+  artifact_versions: json,
+  prompt_tokens: optional(nullable(int)),
+  cached_tokens: optional(nullable(int)),
+  completion_tokens: optional(nullable(int)),
+  predicted_tokens: optional(nullable(int)),
+  wall_ms: optional(nullable(int)),
+  ttft_ms: optional(nullable(int)),
+  decode_tps: optional(nullable(num)),
+  metadata: json,
+});
+const counted = record<CountedCode>({ code: str, times: int });
+const observedRun = record<ObservedRun>({
+  seq: int,
+  run_id: str,
+  task_id: str,
+  went_on_as: nullable(str),
+  is_helper: bool,
+  conversation_id: str,
+  project_id: nullable(str),
+  mode: str,
+  came_from: list(str),
+  state: str,
+  state_reason: nullable(str),
+  ended_utc: str,
+  wall_ms: nullable(int),
+  provider_id: nullable(str),
+  model_id: nullable(str),
+  task_class: nullable(str),
+  language: nullable(str),
+  project_type: nullable(str),
+  prompt_tokens: nullable(int),
+  cached_tokens: nullable(int),
+  completion_tokens: nullable(int),
+  cost_usd: nullable(num),
+  turns: int,
+  compactions: int,
+  repairs: int,
+  checks: list(
+    record<ObservedRun["checks"][number]>({
+      kind: str,
+      is_required: bool,
+      outcome: str,
+      times: int,
+    }),
+  ),
+  retries: list(counted),
+  refused_answers: list(counted),
+  steps: list(
+    record<ObservedStep>({
+      tool: str,
+      code: nullable(str),
+      times: int,
+      is_last: bool,
+      total_ms: int,
+      longest_ms: int,
+    }),
+  ),
+  same_request_as: nullable(str),
+  same_work_as: nullable(str),
+});
 const jsonOrNull = optional(nullable(anyJson));
 const surface = contract("Surface");
 const mode = contract("RunMode");
@@ -438,25 +576,7 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
     writes: true,
     repeat: "command_id",
     types: { params: "NewTelemetry", result: "string|null" },
-    params: object<LedgerMethods["ledger.record_telemetry"]["params"]>({
-      origin_id: str,
-      session_hash: str,
-      project_id: optional(nullable(str)),
-      model_id: str,
-      provider_id: str,
-      kind,
-      failure_class: optional(nullable(str)),
-      gap_signature: optional(nullable(str)),
-      artifact_versions: json,
-      prompt_tokens: optional(nullable(int)),
-      cached_tokens: optional(nullable(int)),
-      completion_tokens: optional(nullable(int)),
-      predicted_tokens: optional(nullable(int)),
-      wall_ms: optional(nullable(int)),
-      ttft_ms: optional(nullable(int)),
-      decode_tps: optional(nullable(num)),
-      metadata: json,
-    }),
+    params: newTelemetry,
     result: nullable(str),
   },
   "ledger.query_telemetry": {
@@ -473,14 +593,43 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
       record<TelemetryRecord>({
         event_id: str,
         ts_utc: str,
+        origin_id: contract("OriginId"),
+        session_hash: str,
+        project_id: nullable(str),
         model_id: str,
         kind,
         failure_class: nullable(str),
         gap_signature: nullable(str),
         completion_tokens: nullable(int),
         wall_ms: nullable(int),
+        provider_id: str,
+        metadata: json,
       }),
     ),
+  },
+  "ledger.observe": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "ObserveRequest", result: "UnreadRuns" },
+    params: object<{ limit: number }>({ limit: int }),
+    result: object<LedgerMethods["ledger.observe"]["result"]>({
+      after: int,
+      runs: list(observedRun),
+      through: int,
+    }),
+  },
+  "ledger.keep_findings": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "Findings", result: "FindingsKept" },
+    params: object<LedgerMethods["ledger.keep_findings"]["params"]>({
+      after: int,
+      through: int,
+      events: list(newTelemetry),
+    }),
+    result: object<{ is_kept: boolean }>({ is_kept: bool }),
   },
   "ledger.query_gaps": {
     principals: SYSTEM,

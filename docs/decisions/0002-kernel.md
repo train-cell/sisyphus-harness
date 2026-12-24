@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 64 reads, 60 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 65 reads, 61 writes with a
 `command_id`, one same-key write and seven `not_safe` methods.
 
-- `command_id` (60 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (61 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -368,8 +368,8 @@ cannot be read. Whatever would start such a job is refused at `/job_id` with tha
 Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "Storage limits"):
 
 - Diagnostics are shed first: telemetry, spans and stream frames. A wrapper checks for low disk before it opens the write, so a shed
-  diagnostic is not refused: `ledger.record_telemetry` and `ledger.write_span` answer `null`, and `ledger.append_stream_event` answers
-  `{"written": 0}`.
+  diagnostic is not refused: `ledger.record_telemetry` and `ledger.write_span` answer `null`, `ledger.append_stream_event` answers
+  `{"written": 0}`, and `ledger.keep_findings` answers `{"is_kept": false}` and leaves the observer where it was.
 - Nothing new begins: every other write is refused with `ERR_LOW_DISK` before it starts.
 - What has begun can end, because the reserve is kept for it (`Space::Reserve` in `harness-ledger`): the receipt of a run (`run.cancel`, a
   finish), the outcome of an effect (`run.reconcile`), the outcome of a delivery (`ledger.outbox_ack`: a lost one would be delivered
@@ -708,6 +708,35 @@ meet. The limits of the run above count for all of them together (see above).
 means the task, and not the talk of a part of it. A session in which a task has begun stays in the list, also when a helper works in it later.
 `ledger.session_get` reads all of them.
 
+## What the observer of the self-upgrade engine sees
+
+Step 1 of the cycle (plan §10.1) looks at failures, repeats, slow steps, costs and missing abilities, by numbers only and without a word of a
+conversation. `run.list`, `run.get` and `run.events` all give words. M4.1 adds two methods for the system, so nobody has to be trusted with leaving
+the words out.
+
+| Method | What it does |
+|---|---|
+| `ledger.observe` | The oldest runs that have ended and that the observer has not looked at (at most 50), in codes and numbers: the state and its reason, times, tokens, cost, the kind of task and the model, how the checks ended, which tools ended with which code and how long they took, repeats, refused answers, shortenings, and what the run came from |
+| `ledger.keep_findings` | Writes the telemetry events of such a page and the place where it ended, in one transaction. A page that begins anywhere but at the place where the last one ended is `ERR_STALE_BASE`, so of two observers one keeps its findings, a stop loses nothing, and nothing is counted twice |
+
+**A name has to look like one.** A model can ask for a tool that does not exist, so the name of a tool can be any text. A name, code or reason that has another
+form than those of the harness is told as `other`. Words that the kernel compares itself (whether two runs were asked for the same thing, whether they
+took the same steps) come out as the ID of the first run that was like it. No digest leaves the kernel either, because a short word can be guessed
+from one. A name that looks like a name is passed on: it is how a missing ability is known.
+
+**Whose work it was.** `came_from` has the origins of the run, of every run above it and of everything that was said in its conversations, also before a
+fork, with `eval_run` and `cron_run` for the sessions without a person and `unknown` for an origin that nobody wrote down. The learning asks the
+same question in `packages/runtime/src/learning/origin.ts`, and a test compares both answers. There is one difference: the learning sees at most 500 runs of
+a conversation and calls a longer one not known.
+
+**The place** is that of the event with which a run ended. It is no time, so a clock that is set back hides nothing. The table `observed_runs` keeps for
+each run that was looked at which earlier run asked for the same thing and which one took the same steps. The same request is looked for among the
+newest 200 of the project. The same steps are at least three calls that did something, with the same arguments and in the same order. What a change writes into a
+file is left out of that, because it differs each time.
+
+`ledger.query_telemetry` answers now also with the origin, the hashed session, the project, the provider and the metadata of an event. Without the origin nobody could leave out what
+a trial has caused.
+
 ## What a worker writes
 
 Appendix B names no method with which the runtime writes about its run. M1.3 adds six (the table test lists them by name, and refuses
@@ -859,7 +888,7 @@ Nothing had landed when these changes were made, so the first migration carries 
 The fourth one (`0004_memory.sql`) and the fifth one (`0005_organs.sql`) belong to the memory and to the accounts of the skills.
 The sixth one (`0006_cron.sql`) adds `cron_jobs.asked_utc` and an index over the executions that run. The seventh one
 (`0007_interaction.sql`) adds the run and the exact message of an entry and the folder of a run, and the eighth one (`0008_hardware.sql`) the
-measurements of the computer.
+measurements of the computer. The twelfth one (`0012_observed.sql`) adds the runs that the observer has read.
 
 Changes to the schema of Appendix A:
 

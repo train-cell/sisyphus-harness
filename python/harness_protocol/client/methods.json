@@ -3615,6 +3615,414 @@
         }
       }
     },
+    "ledger.keep_findings": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "Findings",
+        "result": "FindingsKept"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "after": {
+              "t": "int"
+            },
+            "through": {
+              "t": "int"
+            },
+            "events": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "origin_id": {
+                    "t": "str"
+                  },
+                  "session_hash": {
+                    "t": "str"
+                  },
+                  "project_id": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "str"
+                      }
+                    }
+                  },
+                  "model_id": {
+                    "t": "str"
+                  },
+                  "provider_id": {
+                    "t": "str"
+                  },
+                  "kind": {
+                    "t": "enum",
+                    "v": [
+                      "task_done",
+                      "task_fail",
+                      "user_correction",
+                      "retry",
+                      "compaction",
+                      "tool_error",
+                      "capability_gap",
+                      "tokenizer_drift",
+                      "cost_spike"
+                    ]
+                  },
+                  "failure_class": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "str"
+                      }
+                    }
+                  },
+                  "gap_signature": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "str"
+                      }
+                    }
+                  },
+                  "artifact_versions": {
+                    "t": "json"
+                  },
+                  "prompt_tokens": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "int"
+                      }
+                    }
+                  },
+                  "cached_tokens": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "int"
+                      }
+                    }
+                  },
+                  "completion_tokens": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "int"
+                      }
+                    }
+                  },
+                  "predicted_tokens": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "int"
+                      }
+                    }
+                  },
+                  "wall_ms": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "int"
+                      }
+                    }
+                  },
+                  "ttft_ms": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "int"
+                      }
+                    }
+                  },
+                  "decode_tps": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "num"
+                      }
+                    }
+                  },
+                  "metadata": {
+                    "t": "json"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "is_kept": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "ledger.observe": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ObserveRequest",
+        "result": "UnreadRuns"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "after": {
+            "t": "int"
+          },
+          "runs": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "seq": {
+                  "t": "int"
+                },
+                "run_id": {
+                  "t": "str"
+                },
+                "task_id": {
+                  "t": "str"
+                },
+                "went_on_as": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "is_helper": {
+                  "t": "bool"
+                },
+                "conversation_id": {
+                  "t": "str"
+                },
+                "project_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "mode": {
+                  "t": "str"
+                },
+                "came_from": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "state": {
+                  "t": "str"
+                },
+                "state_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "ended_utc": {
+                  "t": "str"
+                },
+                "wall_ms": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "provider_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "model_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "task_class": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "language": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "project_type": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "prompt_tokens": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "cached_tokens": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "completion_tokens": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "cost_usd": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "num"
+                  }
+                },
+                "turns": {
+                  "t": "int"
+                },
+                "compactions": {
+                  "t": "int"
+                },
+                "repairs": {
+                  "t": "int"
+                },
+                "checks": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "kind": {
+                        "t": "str"
+                      },
+                      "is_required": {
+                        "t": "bool"
+                      },
+                      "outcome": {
+                        "t": "str"
+                      },
+                      "times": {
+                        "t": "int"
+                      }
+                    }
+                  }
+                },
+                "retries": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "code": {
+                        "t": "str"
+                      },
+                      "times": {
+                        "t": "int"
+                      }
+                    }
+                  }
+                },
+                "refused_answers": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "code": {
+                        "t": "str"
+                      },
+                      "times": {
+                        "t": "int"
+                      }
+                    }
+                  }
+                },
+                "steps": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "tool": {
+                        "t": "str"
+                      },
+                      "code": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "times": {
+                        "t": "int"
+                      },
+                      "is_last": {
+                        "t": "bool"
+                      },
+                      "total_ms": {
+                        "t": "int"
+                      },
+                      "longest_ms": {
+                        "t": "int"
+                      }
+                    }
+                  }
+                },
+                "same_request_as": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "same_work_as": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          },
+          "through": {
+            "t": "int"
+          }
+        }
+      }
+    },
     "ledger.organ_accounts": {
       "principals": [
         "owner",
@@ -4087,6 +4495,19 @@
             "ts_utc": {
               "t": "str"
             },
+            "origin_id": {
+              "t": "contract",
+              "name": "OriginId"
+            },
+            "session_hash": {
+              "t": "str"
+            },
+            "project_id": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            },
             "model_id": {
               "t": "str"
             },
@@ -4127,6 +4548,12 @@
               "of": {
                 "t": "int"
               }
+            },
+            "provider_id": {
+              "t": "str"
+            },
+            "metadata": {
+              "t": "json"
             }
           }
         }

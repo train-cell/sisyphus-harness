@@ -538,6 +538,13 @@ pub const METHODS: &[Spec] = &[
     row("ledger.query_telemetry", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("TelemetryQuery"))
         .answers(Answer::Shape("[TelemetryRecord]")),
+    row("ledger.observe", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("ObserveRequest"))
+        .answers(Answer::Shape("UnreadRuns")),
+    row("ledger.keep_findings", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("Findings"))
+        .answers(Answer::Shape("FindingsKept"))
+        .repeats(Repeat::CommandId),
     row("ledger.query_gaps", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("SinceRequest"))
         .answers(Answer::Shape("[GapCount]")),
@@ -1285,6 +1292,10 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("argv", "?[string]"), ("shell", "?string")],
     },
     Shape {
+        name: "CountedCode",
+        fields: &[("code", "string"), ("times", "integer")],
+    },
+    Shape {
         name: "CountRequest",
         fields: &[
             ("profile_id", "?string|null"),
@@ -1299,6 +1310,15 @@ pub const SHAPES: &[Shape] = &[
             ("items", "[CronJob]"),
             ("unreadable", "[UnreadableJob]"),
             ("next_cursor", "string|null"),
+        ],
+    },
+    Shape {
+        name: "DecidedChecks",
+        fields: &[
+            ("kind", "string"),
+            ("is_required", "boolean"),
+            ("outcome", "string"),
+            ("times", "integer"),
         ],
     },
     Shape {
@@ -1544,6 +1564,18 @@ pub const SHAPES: &[Shape] = &[
             ("evidence_run_id", "?string"),
             ("expected", "?string"),
         ],
+    },
+    Shape {
+        name: "Findings",
+        fields: &[
+            ("after", "integer"),
+            ("through", "integer"),
+            ("events", "[NewTelemetry]"),
+        ],
+    },
+    Shape {
+        name: "FindingsKept",
+        fields: &[("is_kept", "boolean")],
     },
     Shape {
         name: "ForkRequest",
@@ -1988,6 +2020,57 @@ pub const SHAPES: &[Shape] = &[
             ("limit", "integer"),
             ("among", "?[string]|null"),
             ("rules", "?SearchRules|null"),
+        ],
+    },
+    Shape {
+        name: "ObserveRequest",
+        fields: &[("limit", "integer")],
+    },
+    Shape {
+        name: "ObservedRun",
+        fields: &[
+            ("seq", "integer"),
+            ("run_id", "string"),
+            ("task_id", "string"),
+            ("went_on_as", "string|null"),
+            ("is_helper", "boolean"),
+            ("conversation_id", "string"),
+            ("project_id", "string|null"),
+            ("mode", "string"),
+            ("came_from", "[string]"),
+            ("state", "string"),
+            ("state_reason", "string|null"),
+            ("ended_utc", "string"),
+            ("wall_ms", "integer|null"),
+            ("provider_id", "string|null"),
+            ("model_id", "string|null"),
+            ("task_class", "string|null"),
+            ("language", "string|null"),
+            ("project_type", "string|null"),
+            ("prompt_tokens", "integer|null"),
+            ("cached_tokens", "integer|null"),
+            ("completion_tokens", "integer|null"),
+            ("cost_usd", "number|null"),
+            ("turns", "integer"),
+            ("compactions", "integer"),
+            ("repairs", "integer"),
+            ("checks", "[DecidedChecks]"),
+            ("retries", "[CountedCode]"),
+            ("refused_answers", "[CountedCode]"),
+            ("steps", "[ObservedStep]"),
+            ("same_request_as", "string|null"),
+            ("same_work_as", "string|null"),
+        ],
+    },
+    Shape {
+        name: "ObservedStep",
+        fields: &[
+            ("tool", "string"),
+            ("code", "string|null"),
+            ("times", "integer"),
+            ("is_last", "boolean"),
+            ("total_ms", "integer"),
+            ("longest_ms", "integer"),
         ],
     },
     Shape {
@@ -2719,12 +2802,17 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("event_id", "string"),
             ("ts_utc", "string"),
+            ("origin_id", "string"),
+            ("session_hash", "string"),
+            ("project_id", "string|null"),
             ("model_id", "string"),
             ("kind", "string"),
             ("failure_class", "string|null"),
             ("gap_signature", "string|null"),
             ("completion_tokens", "integer|null"),
             ("wall_ms", "integer|null"),
+            ("provider_id", "string"),
+            ("metadata", "any"),
         ],
     },
     Shape {
@@ -2766,6 +2854,14 @@ pub const SHAPES: &[Shape] = &[
             ("artifact_id", "string"),
             ("part", "string"),
             ("run_id", "string"),
+        ],
+    },
+    Shape {
+        name: "UnreadRuns",
+        fields: &[
+            ("after", "integer"),
+            ("runs", "[ObservedRun]"),
+            ("through", "integer"),
         ],
     },
     Shape {
