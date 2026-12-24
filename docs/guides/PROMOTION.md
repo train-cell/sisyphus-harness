@@ -197,7 +197,7 @@ to task, and the head of a column is the average of the old version. A number sa
 | saves 20% of the tokens | 52 | 32 | 21 | 18 | 7 |
 | cures the weakness | 89 | 53 | 33 | 31 | 19 |
 | changes nothing | 0 | 0 | 0 | 0 | 0 |
-| loses 12 of 100 tasks | 0 | | 0 | 0 | 0 |
+| loses 12 of 100 tasks | 0 | not played | 0 | 0 | 0 |
 
 - **A wrong accept** did not happen in 6,400 trials of versions that change nothing, lose 12 points or cure nothing.
 - **A good change** that does not pass mostly stays undecided, because 30 open families cannot exclude a loss of ten points when luck takes a few
@@ -219,7 +219,7 @@ A trial that goes to its end has 2,178 attempts, and 2,286 when it is about a re
   any case.
 - **What is set aside** before the first attempt: every attempt at least 30,000 tokens, an ordinary task, also when the weakness was seen in
   small ones. The tasks of the open suites are larger than many tasks of a person, and an old version that runs into the limit would look
-  bad for no reason. No attempt gets more than its part. What was not used goes back.
+  bad for no reason. An attempt that uses more than its part does not count as solved. What was not used goes back.
 
 Before each attempt the money that is gone is compared with what was set aside. A program says only at its end what it has used, so one attempt
 can go over its part. When the others have used less, the trial goes on. When the rest is not enough any more for all attempts that are
