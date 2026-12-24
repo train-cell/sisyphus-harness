@@ -58,6 +58,8 @@ describe("whose work a run was", () => {
     await begin("try-child", "trial", { below: "try", origin_id: "user" });
     // It says that a person wanted it, and works in another conversation. It still comes from a trial.
     await begin("try-grandchild", "other", { below: "try-child", origin_id: "user" });
+    // Nothing stands above it, and nothing in its conversation says so. It still was said next to the helper of a trial.
+    await begin("beside-grandchild", "other");
     await begin("job", "night");
     await begin("job-says-user", "night", { origin_id: "user" });
     await begin("exam-says-user", "exam", { origin_id: "user" });
@@ -96,6 +98,7 @@ describe("whose work a run was", () => {
       try: no,
       "try-child": no,
       "try-grandchild": no,
+      "beside-grandchild": no,
       job: no,
       "job-says-user": no,
       "exam-says-user": no,
