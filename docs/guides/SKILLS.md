@@ -111,4 +111,5 @@ person trusts; without it there are no project skills.
 `model_id` names the model that reads the text. `tokens` is the most that the text can cost it, and `counted_with` in the list is the
 profile that counted: `estimate-without-tokenizer` when no tokenizer of this model was found.
 
-A run tells what it used in the event that ends it (`metadata.organs`): `{"used": {"<id>": <tokens>}, "wrong": [], "missed": []}`.
+A run says with its end which parts it used (`run.finish`), and the observer keeps it in the event of the task (`metadata.organs`):
+`{"used": [{"part_id": "<id>", "tokens": <tokens>}], "offered": ["<id>"], "wrong": [], "missed": []}`.
