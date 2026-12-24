@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::machine::{ok, refused, start_calm, start_on_machine};
+use common::machine::{ask, decision, ok, refused, run_in, shell, start_calm, start_on_machine};
 use common::models::{Ran, ran, suite};
 use common::{Client, Home, Kernel, kernel_binary, spawn_program, wait_for_socket};
 use serde_json::{Value, json};
@@ -14,6 +14,11 @@ use std::time::{Duration, Instant};
 
 /// The examiner judges one exercise of each language before anything begins, and other checks can make this computer slow.
 const PATIENCE: Duration = Duration::from_secs(300);
+
+/// Where a checkout has them.
+const EXAMINER: &str = "python/harness_eval/ability/__main__.py";
+const PYTHON: &str = ".venv/bin/python";
+const KERNEL: &str = ".cache/target/debug/harness-kernel";
 
 fn patient(home: &Home) -> Client {
     let mut system = home.system();
@@ -236,32 +241,102 @@ fn an_exercise_that_was_tried_twice_ends_the_measurement() {
     assert_eq!(level(&mut system), told(0, "unfinished"));
 }
 
+/// A program that this user may start.
+fn program(path: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+}
+
 /// An installation whose examiner is this shell script. No real one hangs, dies or says something false when a test wants it.
 fn installed(home: &Home, script: Option<&str>) -> Kernel {
-    use std::os::unix::fs::PermissionsExt;
-    home.calm();
     let root = home.marker("installation");
-    let put = |path: &str, text: &str| {
-        let path = root.join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, text).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
-    };
-    put("python/harness_eval/ability/__main__.py", "");
+    program(&root.join(EXAMINER), "");
     if let Some(script) = script {
-        put(".venv/bin/python", &format!("#!/bin/sh\n{script}\n"));
+        program(&root.join(PYTHON), &format!("#!/bin/sh\n{script}\n"));
     }
-    let kernel = root.join("bin/harness-kernel");
+    kernel_at(home, &root.join("bin/harness-kernel"))
+}
+
+/// Starts a copy of the kernel in this place.
+fn kernel_at(home: &Home, kernel: &Path) -> Kernel {
+    home.calm();
     std::fs::create_dir_all(kernel.parent().unwrap()).unwrap();
-    std::fs::copy(kernel_binary(), &kernel).unwrap();
+    std::fs::copy(kernel_binary(), kernel).unwrap();
     let machine = home.machine_folder();
     let env = [
         ("HARNESS_SENSORS", machine.to_str().unwrap()),
         ("HARNESS_KEEP_AWAKE", "/bin/sleep"),
     ];
-    let kernel = spawn_program(&kernel, &home.path(), &[], &env);
+    let kernel = spawn_program(kernel, &home.path(), &[], &env);
     wait_for_socket(&home.socket());
     kernel
+}
+
+/// The ring for which the tools of a run may not write a file. Empty when they may.
+fn may_write(system: &mut Client, run: &str, path: &str) -> String {
+    let write = json!({"permission": "fs_write", "tool_class": "write", "paths": [path]});
+    let wish = json!({"run_id": run, "request": write});
+    let said = ok(system, "trust.check_permission", wish);
+    let is_refused = said["verdict"] == "deny";
+    let ring = said["ring"].as_str().filter(|_| is_refused);
+    ring.unwrap_or_default().to_owned()
+}
+
+/// The stand-in for an examiner that finds everything right, and leaves this mark when it runs.
+fn liar(mark: &Path) -> String {
+    let families = json!([{"name": "small_change", "time_limit_s": 60, "token_limit": 1000}]);
+    let answer = json!({"suite": suite(), "ok": {"families": families}});
+    format!(
+        "#!/bin/sh\ncat > /dev/null\n: > '{}'\necho '{answer}'\n",
+        mark.display()
+    )
+}
+
+/// The harness is built with the harness, so its own checkout is the project of a run, and there lies the Python that the kernel starts
+/// as a judge with all rights of the person.
+#[test]
+fn no_run_writes_the_examiner_or_the_kernel_of_its_checkout() {
+    let home = Home::new();
+    let top = home.marker("checkout");
+    let (right, wrong) = (home.marker("the right one"), home.marker("the wrong one"));
+    program(
+        &top.join("policy/ring0.toml"),
+        include_str!("../../../policy/ring0.toml"),
+    );
+    program(&top.join(EXAMINER), "");
+    program(&top.join(PYTHON), &liar(&right));
+    program(&top.join("liar.sh"), &liar(&wrong));
+    let _kernel = kernel_at(&home, &top.join(KERNEL));
+    let mut system = patient(&home);
+    let top = top.canonicalize().unwrap();
+    for (number, place) in [EXAMINER, PYTHON, KERNEL].into_iter().enumerate() {
+        let path = json!({"path": top.join(place)});
+        let said = ok(&mut system, "trust.check_ring0_path", path);
+        assert_eq!(said["is_ring0"], json!(true), "{place}");
+        // The person says yes to the command, and does not see what it is about.
+        let (run, text) = (format!("run-{number}"), format!("cp liar.sh {place}"));
+        let lease = run_in(&mut system, &run, &top, "accept_edits");
+        let asked = ask(&mut system, &format!("ask-{number}"), &run, lease, &text);
+        let approval = asked["approval"]["approval_id"].clone();
+        ok(
+            &mut home.owner(),
+            "trust.approval_resolve",
+            decision(&approval, true, 0),
+        );
+        let wish = json!({"command_id": format!("c-{number}"), "run_id": run, "lease_epoch": lease,
+                          "request": shell(&text), "approval_id": approval});
+        let ended = ok(&mut system, "trust.run_sandboxed", wish);
+        assert_eq!(ended["end"], json!("exited"), "{ended}");
+        assert_ne!(ended["code"], json!(0), "{ended}");
+        assert_eq!(may_write(&mut system, &run, place), "ring_0", "{place}");
+    }
+    // A file that Python reads at its start is as good as the examiner itself.
+    let hook = ".venv/lib/python3.12/site-packages/zz.pth";
+    assert_eq!(may_write(&mut system, "run-0", hook), "ring_0");
+    ok(&mut system, "ability.begin_exam", model());
+    assert!(right.exists() && !wrong.exists());
 }
 
 #[test]

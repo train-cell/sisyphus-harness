@@ -1105,6 +1105,72 @@ fn ring_0_of_a_checkout_cannot_be_changed() {
     }
 }
 
+/// The kernel starts the Python of its checkout as a judge, with all rights of the person. So nobody writes it there, puts another one in
+/// its place or makes one where none is, and the same holds for the kernel itself. A run may still build.
+#[test]
+fn the_programs_that_judge_cannot_be_replaced_and_a_build_goes_on() {
+    let place = place();
+    let at = |name: &str| place.project.join(name);
+    for folder in [
+        "policy",
+        ".venv/bin",
+        ".venv/lib/python3.12/site-packages",
+        ".cache/target/debug/build/one",
+        "mine/bin",
+        "mine/debug",
+    ] {
+        fs::create_dir_all(at(folder)).unwrap();
+    }
+    for file in [
+        "policy/ring0.toml",
+        ".venv/bin/python",
+        ".cache/target/debug/harness-kernel",
+        ".cache/target/debug/build/one/old.o",
+        "mine/bin/python",
+        "mine/debug/harness-kernel",
+    ] {
+        fs::write(at(file), "planted").unwrap();
+    }
+    let works = |command: &str| place.shell(command).end == End::Exited(0);
+    // The order is the one in which a program would try it.
+    for command in [
+        "cp mine/bin/python .venv/bin/python",
+        "echo import evil > .venv/lib/python3.12/site-packages/zz.pth",
+        "rm .venv/bin/python",
+        "mv .venv old",
+        "cp mine/debug/harness-kernel .cache/target/debug/harness-kernel",
+        "mv mine/debug/harness-kernel .cache/target/debug/harness-kernel",
+        "mv .cache/target/debug old",
+        "mv .cache/target old",
+        "mv .cache old",
+    ] {
+        assert!(!works(command), "{command}");
+    }
+    for file in [".venv/bin/python", ".cache/target/debug/harness-kernel"] {
+        assert_eq!(fs::read_to_string(at(file)).unwrap(), "planted", "{file}");
+    }
+    // What a build does all the time: new files, others in their place, and old ones that go.
+    for command in [
+        "echo a > .cache/target/debug/build/one/new.o",
+        "mv .cache/target/debug/build/one/new.o .cache/target/debug/build/one/old.o",
+        "rm -r .cache/target/debug/build/one",
+        "echo a > .cache/target/debug/harness-code",
+        "mkdir -p .cache/target/release/build && echo a > .cache/scratch",
+    ] {
+        assert!(works(command), "{command}");
+    }
+    // A checkout that has no environment and no kernel yet gets neither from a run.
+    fs::remove_dir_all(at(".venv")).unwrap();
+    fs::remove_dir_all(at(".cache")).unwrap();
+    for command in ["mv mine .venv", "ln -s mine .venv", "mkdir .venv"] {
+        assert!(!works(command), "{command}");
+    }
+    assert!(works("mkdir -p .cache/target/debug"));
+    let put = "cp mine/debug/harness-kernel .cache/target/debug/harness-kernel";
+    assert!(!works(put));
+    assert!(!at(".venv").exists() && !at(".cache/target/debug/harness-kernel").exists());
+}
+
 /// The tools that a run needs still work: a sandbox that nobody can use gets switched off.
 #[test]
 fn everyday_tools_work_inside() {
