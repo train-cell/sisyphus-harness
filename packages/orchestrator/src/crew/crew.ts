@@ -5,9 +5,10 @@
  *
  * Nobody waits with a model or with a timer. The one loop that gives out the work sleeps until the board changes.
  */
+import { existsSync } from "node:fs";
 import type { Board } from "../board/board.ts";
 import type { Card } from "../board/card.ts";
-import { outside, sharedPlace } from "../board/scope.ts";
+import { asOnDisk, outside, sharedPlace } from "../board/scope.ts";
 import {
   type BoardState,
   type CardNow,
@@ -26,15 +27,12 @@ import {
   unlock,
   type Work,
 } from "../stage/stage.ts";
-import { endOf } from "../text.ts";
 import type { Ended, Errand, Hands, Judge } from "./hands.ts";
 import { errandText } from "./words.ts";
 
 /** After so many failures of a part nobody tries it again by itself (plan H4, "2 failed tries"). */
 export const MOST_TRIES = 2;
 export const MOST_WORKERS = 4;
-/** Of a longer answer the record of the board has the end. All of it is in the conversation of the worker. */
-const MOST_LETTERS = 20_000;
 
 export interface CrewOptions {
   /** The whole task in the words of the person. */
@@ -83,6 +81,8 @@ export class Crew {
       for (const one of board.state.cards) {
         if (one.state === "working") begin(this.#goOn(one, stop));
         if (one.state === "handed_in") begin(this.#judge(one.card.id, stop));
+        // It was gone before it could clear up.
+        if (one.state === "accepted") begin(this.inStage(() => this.#clear(one)));
       }
       const waiting = more === undefined ? stop : AbortSignal.any([stop, more]);
       for (;;) {
@@ -129,7 +129,7 @@ export class Crew {
       const earlier =
         now.commit === null ? "none" : (await carryOver(copy, now.commit)) ? "there" : "gone";
       const text = errandText(goal, board.state, now, earlier);
-      const errand = this.#errand(now, copy, text);
+      const errand = await this.#errand(now, copy, text);
       // Whoever goes on with the task finds a part that somebody took and never began.
       stop.throwIfAborted();
       const ended = await hands.work(errand, this.#listening(now, answered.resolve), stop);
@@ -142,7 +142,7 @@ export class Crew {
   async #goOn(now: CardNow, stop: AbortSignal): Promise<void> {
     const { board, stage, hands, goal } = this.#options;
     const copy = copyOf(now);
-    const errand = this.#errand(now, copy, errandText(goal, board.state, now, "none"));
+    const errand = await this.#errand(now, copy, errandText(goal, board.state, now, "none"));
     const ended = await hands.goOn(
       errand,
       this.#listening(now, () => undefined),
@@ -156,13 +156,15 @@ export class Crew {
     await board.write({ change: "return", card: id, why: "its run never began", failed: false });
   }
 
-  #errand({ card }: CardNow, { folder }: Copy, goal: string): Errand {
+  async #errand({ card }: CardNow, { folder }: Copy, goal: string): Promise<Errand> {
     const { board } = this.#options;
+    // The part before this one may have made the file, so nobody can know its spelling any earlier.
+    const scope = await Promise.all(card.scope.map((place) => asOnDisk(folder, place)));
     const { owner } = cardOn(board.state, card.id);
     return {
       ...{ run_id: owner?.run_id ?? "", role: "worker", title: `${card.id}: ${card.title}` },
       ...{ goal, folder },
-      ...{ scope: card.scope, done: card.done, session_id: null },
+      ...{ scope, done: card.done, session_id: null },
       tools: [boardTool(board, card.id)],
     };
   }
@@ -184,7 +186,7 @@ export class Crew {
     const now = cardOn(board.state, card.id);
     const copy = copyOf(now);
     const { outcome, over } = ended;
-    const answer = endOf(ended.answer, MOST_LETTERS);
+    const { answer } = ended;
     const why = outcome === "done" ? null : (ended.why ?? "it has not done its part");
     if (outcome === "uncertain" && over === undefined) {
       // What it has written stays where it is, for whoever looks.
@@ -229,14 +231,15 @@ export class Crew {
   /** Tries the work together with everything that was accepted before. */
   async #decide(now: CardNow, stop: AbortSignal): Promise<void> {
     const { board, stage, judge } = this.#options;
-    const { card, commit, files, why } = now;
+    const { card, commit, why } = now;
     const copy = copyOf(now);
     const work = workOf(now);
     const accept = async (accepted: string | null) => {
       await board.write({ change: "accept", card: card.id, commit: accepted });
-      if (await this.#drop(now)) await stage.forget(card.id, takesOf(now));
+      await this.#clear(now);
     };
     if (why !== null) return this.#back(now, why);
+    const files = commit === null ? [] : await stage.filesOf(commit, copy.base);
     const strange = outside(files, card.scope);
     if (strange.length > 0)
       return this.#back(
@@ -285,6 +288,28 @@ export class Crew {
       note(`what was done of ${card} is on the branch ${copyOf(now).branch}`);
     // Its commit is what counts, and the next worker gets it from there.
     await this.#drop(now);
+  }
+
+  /** An accepted part needs no copy and no branch any more. */
+  async #clear(now: CardNow): Promise<void> {
+    for (const at of takesOf(now))
+      if (await this.#isGone(now, at)) await this.#options.stage.forget(now.card.id, [at]);
+  }
+
+  /**
+   * Whether the copy of this try is not there any more, or can go now. The one of an earlier try can still be there: with work that is in no
+   * commit, or because the program was killed before it could take it away. Git keeps the branch of a copy that is there.
+   */
+  async #isGone(now: CardNow, at: number): Promise<boolean> {
+    const { stage } = this.#options;
+    const { folder, branch } = stage.placeFor(now.card.id, at);
+    if (!existsSync(folder)) {
+      // The program can have been killed while git took it away.
+      await stage.undo({ folder });
+      return true;
+    }
+    const { owner } = now;
+    return owner !== null && this.#drop({ ...now, owner: { ...owner, folder, branch } });
   }
 
   /** Takes the copy of a worker away. It stays when something of the work is in no commit, and then the person reads where it is. */
