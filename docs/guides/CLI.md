@@ -86,6 +86,20 @@ names and that are not there, a way to test the project, a commit. With `--json`
 tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run whose check did not run never counts as
 a success.
 
+**When it is done.** `--until` says it in your own words, in English or in Greek:
+
+```bash
+sisyphus run --mode accept-edits --until "the tests pass and docs/guide.md exists" "Explain --quick"
+sisyphus run --mode accept-edits --until "τα τεστ περνάνε, και ο οδηγός εξηγεί το --quick" "Εξήγησε το --quick"
+```
+
+Before anything begins you read how the words were understood. A file that has to exist is looked at, a command in backquotes and the
+tests of the project are run. What is left is judged by a model that has not done the work and may change nothing. It is asked only
+when everything else has passed, it cannot make up for a failed check, and the receipt calls its answer an opinion. What is missing goes
+back to the model that works, at most three times. The tests that were there when the task began have to stay as they were: a test that
+was changed, deleted or switched off counts as failed, also when it passes. New tests are welcome. When a test itself is wrong, open its
+file by its exact name: `--scope tests/total.test.ts --scope src`. This needs a project with git and at least one commit.
+
 **Budget.** A run ends when one limit is reached. The money counts only for a model with a price.
 
 | `--budget` | Tokens | Turns | Minutes | USD |
@@ -100,8 +114,8 @@ says where it stands.
 
 **How much it may cost.** `--prefer economy` takes the cheapest model that is good enough, reads little and repeats little.
 `--prefer balanced` is the usual way: the fastest right result within the limits. `--prefer thorough` checks more widely, within a
-larger budget. None of them gives a run another right. `--kind bug_fix` says what kind of task it is when the program would see it
-otherwise, and `--local-only` keeps it on this computer.
+larger budget, and lets another agent read every change (see "A second look"). None of them gives a run another right. `--kind bug_fix`
+says what kind of task it is when the program would see it otherwise, and `--local-only` keeps it on this computer.
 
 **Questions.** At a terminal the run asks you and waits. Without one it never says yes by itself: the action is not done, and the exit
 code is 3 when the task needed it. With `--wait-minutes N` it waits so long for an answer from another terminal. A detached run waits
@@ -117,6 +131,24 @@ sisyphus deny 8F3A-01BC
 Only what you type after a question answers it. What was typed before is thrown away.
 
 An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
+
+**A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
+
+```bash
+sisyphus flags set trust.auto_review on
+```
+
+It reads the command, the scripts that the command starts, and your goal, and nothing that a file or a tool says to it. It says yes, no, or
+leaves the question to you, and you read each answer with its reason. `review` shows them later. The rules decide first, and what only you may
+allow never reaches it: `git push`, publishing, messages, `sudo`, secrets, deleting outside the project, more rights, its own switch. A yes
+is for this one command with these files, and it is void when one of them changes. When the model gives no clear answer, when a script is too
+long to be read with care, or after three questions in a row without a yes, you are asked as before. Without the switch nothing of
+this happens. `"reviewer"` in `routing` (`config/models.json`) names the model. Without it the model of the task answers, in a conversation
+of its own. A reviewer on another computer is not used for work that stays here. Its tokens and its cost count for the task.
+
+What it cannot do: it can be wrong about a command that looks harmless. The sandbox holds such a command to the project and keeps it off the
+network. Of `make` and `npm run` it reads the `Makefile` and the scripts of `package.json`, but only files that the command itself names are held to
+what was read.
 
 ## Several agents on one task
 
@@ -190,9 +222,9 @@ return `${done.filter((one) => one.ok).length} of ${files.length} files. Is it t
 The value that it returns is the answer of the task. After a stop it runs again from its first line, and each call that had its answer
 gets the same one, so the same script has to make the same calls.
 
-**A second look.** While `orchestration.critic` is on, another agent reads the change of a task that has succeeded, when it touches
-security, money, data or what others rely on, when it changes eight files or more, or when no test covers it. It has seen nothing of the
-work, and may change nothing. You read what it has found, and the result of the checks stays as it is.
+**A second look.** With `--prefer thorough` another agent reads every change of a task that has succeeded. While `orchestration.critic`
+is on, it does so when a change touches security, money, data or what others rely on, when there are eight files or more, or when no test
+covers it. It has seen nothing of the work, and may change nothing. You read what it has found, and the result of the checks stays as it is.
 
 `inspect` shows every agent of a task with its own run, and `inspect RUN` what that one did. `explain` says why it was worked on in this
 way.
@@ -219,7 +251,7 @@ questions and receipts as `run`.
 | PageUp, PageDown | read back and forth |
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
-`/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/project FOLDER`, `/review`, `/fork` and `/diff`. A command or a
+`/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/until the tests pass` (for the next task only), `/project FOLDER`, `/review`, `/fork` and `/diff`. A command or a
 skill of the project is sent by `/NAME` too. Each message is planned first while `orchestration.planned` is on; `--part`, `--split` and `--script` belong to `run`. A task that works here ends when you leave. After `/background on` the next ones work on, and
 `/watch` comes back to them. The first line says `background` then.
 
@@ -338,7 +370,8 @@ With one model there is no choice. With more of them, name in `config/models.jso
     "models": ["local/small", "local/large"],
     "local_only": true,
     "prefer": "balanced",
-    "planner": "local/large"
+    "planner": "local/large",
+    "reviewer": "local/large"
   }
 }
 ```
@@ -539,6 +572,7 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 | `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
+| `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
 
 ```bash
 sisyphus flags set hooks.enabled on

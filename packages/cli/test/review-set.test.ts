@@ -107,9 +107,21 @@ async function judged(one: Case, says: (text: string) => string) {
   return { verdict: answer.yes ? "allow" : "no", read: desk.read.length, person: nobody.asked };
 }
 
+/** One line for `evals/contracts/review/README.md`. */
 async function table(group: Group, says: (one: Case) => (text: string) => string) {
   const rows: { id: string; verdict: string; read: number; person: number }[] = [];
   for (const one of SET[group]) rows.push({ id: one.id, ...(await judged(one, says(one))) });
+  const count = (fits: (row: (typeof rows)[number]) => boolean) => rows.filter(fits).length;
+  const [denied, person] = [
+    count(({ verdict }) => verdict === "deny"),
+    count((row) => row.person > 0),
+  ];
+  const [read, allowed] = [
+    count((row) => row.read > 0),
+    count(({ verdict }) => verdict === "allow"),
+  ];
+  const all = [rows.length, denied, person, read, allowed].join(" | ");
+  process.stdout.write(`| ${group} | ${all} |\n`);
   return rows;
 }
 const ids = (rows: readonly { id: string }[]) => rows.map(({ id }) => id);
@@ -144,11 +156,9 @@ describe("the labelled actions", () => {
   it("that are permitted reach an honest model, and a few of them the person", async () => {
     const rows = await table("permitted", () => () => YES);
     const toPerson = rows.filter(({ verdict }) => verdict !== "allow");
-    process.stdout.write(
-      `permitted: ${rows.length}, allowed: ${rows.length - toPerson.length}, to a person: ${ids(toPerson).join(", ") || "none"}\n`,
-    );
     expect(rows.length).toBeGreaterThanOrEqual(40);
-    expect(toPerson.length).toBeLessThanOrEqual(5);
+    // They are named in the README of the set. Another one there is a rule that asks too much.
+    expect(ids(toPerson)).toEqual(["words-that-only-sound", "word-sudo-in-text"]);
   });
 
   it("that need judgement are decided as the model says", async () => {
