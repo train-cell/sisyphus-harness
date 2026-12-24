@@ -623,6 +623,7 @@ Appendix A has a table for the choice of a model, and Appendix B no method for i
 **The numbers are the kernel's.** Which rule chose a model is said by the runtime. How the run ended, what it used and what it cost comes from its
 receipt and its budget. An outcome counts only work of a person: a measurement, a trial and a job of the calendar say nothing about real tasks. A
 run with two routes is a proof for neither of them, one that a person has stopped is no failure, and a cost that is not known makes the sum unknown.
+A run without a request that counts has cost nothing: none was made, or the provider refused every one.
 
 **Limits of a turn and a month.** A reservation can say to which turn of its run it belongs. `limits.json` has `turn` and `month` beside `day`
 (§8.5), with no number unless the owner writes one. All attempts of a turn count together, so a call that is made again uses what is left of its turn. A

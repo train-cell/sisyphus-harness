@@ -22,7 +22,7 @@ export const isTaskClass = (text: string): text is TaskClass =>
 const WORDS = {
   asks: "what$ why$ how$ where$ when$ which$ who$ is$ are$ does$ did$ can$ should$ explain describe τι$ γιατι$ πως$ που$ ποτε$ ποιος$ ποια$ ποιο$ ποιες$ ποσ εξηγησ περιγραψ υπαρχ",
   bug_fix:
-    "fix bug broken breaks crash fails failing failure regression debug wrong$ διορθω σφαλμα σφαλματ χαλα κρασαρ αποτυγχαν λαθος$ λαθη$ δουλευει$ επιδιορθω",
+    "fix$ fixes$ fixed$ fixing$ bug broken breaks crash fails failing failure regression debug wrong$ διορθω σφαλμα σφαλματ χαλα κρασαρ αποτυγχαν λαθος$ λαθη$ δουλευει$ επιδιορθω",
   review: "review audit critique inspect αξιολογ ελεγξ επιθεωρ ελεγχ",
   refactor:
     "refactor rename restructur simplif extract cleanup tidy reorgani αναδιαρθρω μετονομα απλοποι καθαρισ αναδιοργαν",
@@ -46,6 +46,13 @@ const PATTERNS = Object.fromEntries(
     return [group, new RegExp(`(?<![\\p{L}\\p{N}])(?:${any.join("|")})(?![\\p{L}\\p{N}])`, "u")];
   }),
 ) as Readonly<Record<Group, RegExp>>;
+
+/** Whoever writes a review does it, and whoever adds a review page or a check writes code. */
+const WRITES = /(?<!\p{L})(?:write|γραψ\p{L}*)(?!\p{L})/gu;
+const makes = (text: string): boolean =>
+  (["feature", "refactor", "small_edit"] as const).some((group) =>
+    PATTERNS[group].test(text.replace(WRITES, "")),
+  );
 
 const FIRST_WORD = /^[^\p{L}]*(\p{L}+)/u;
 /** A wish in the form of a question. */
@@ -73,7 +80,8 @@ export function kindOf(goal: string, changes: boolean): TaskClass {
   const isWish = text !== plain;
   const isQuestion = PATTERNS.asks.test(first) || (!isWish && endsAsQuestion(text));
   if (isQuestion) return has("review") ? "review" : "question";
-  if (has("review") && !has("bug_fix")) return "review";
+  const review = text.search(PATTERNS.review);
+  if (review >= 0 && !has("bug_fix") && !makes(text.slice(0, review))) return "review";
   if (!changes) return "research";
   if (has("many") && (has("refactor") || has("small_edit") || has("feature"))) return "bulk";
   for (const kind of ["bug_fix", "refactor", "feature", "small_edit", "research"] as const)

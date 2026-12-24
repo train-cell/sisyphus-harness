@@ -23,6 +23,12 @@ afterAll(() => shop.close());
 const two = (first: unknown[], second: unknown[], choices?: Choices) =>
   twoModels(shop, first, second, choices);
 const run = (...words: string[]) => shop.cli(["run", ...words]);
+/** The second model costs money from now on. */
+function costs(): void {
+  const file = JSON.parse(readFileSync(`${shop.at.home}/config/models.json`, "utf8"));
+  file.providers[1].models[0].price = PRICE;
+  shop.models(file);
+}
 /** With a person who says yes to the check. */
 const runWithYes = (...words: string[]) =>
   shop.cli(["run", ...words], { isTerminal: true, replies: [["Allow this once?", "y"]] });
@@ -111,6 +117,15 @@ describe("a provider that is down", () => {
     expect((await shop.cli(["explain", "last"])).out).toContain("it took over from run ");
     const why = await shop.cli(["explain", first.run_id]);
     expect(why.out).toContain(`another model went on with the task in run ${next.run_id}`);
+    const shown = async (id: string) =>
+      (await shop.cli(["inspect", id])).out.replaceAll(/\s+/g, " ");
+    expect(await shown(first.run_id)).toContain(`went on with the task in run ${next.run_id}`);
+    const second = await shown(next.run_id);
+    expect(second).toContain(
+      `took over from run ${first.run_id}: small/replay-model is overloaded`,
+    );
+    // Nobody asked for it as for the work of a helper.
+    expect(second).not.toContain("asked for by run");
     const seen = await shop.cli(["watch", first.run_id]);
     expect([seen.exit, seen.out]).toEqual([0, expect.stringContaining("Το b.txt υπάρχει.")]);
   });
@@ -150,6 +165,17 @@ describe("a provider that is down", () => {
     const { run_id } = await told("last");
     const { contract } = await shop.at.system.call("run.get", { run_id });
     expect([contract.goal, contract.caps.max_tokens]).toEqual(["Δεύτερο;", 40_000]);
+  });
+
+  it("is left for a model that costs money too: requests that were refused have cost nothing", async () => {
+    const { large } = await two(many(down(), 12), [says(text("Ναι."))]);
+    costs();
+    shop.limits({ day: { max_cost_usd: 5 } });
+    const done = await run("Τι κάνει;", "--prefer", "economy");
+    expect([done.exit, asked(large)]).toEqual([0, 1]);
+    const { run_id } = await told("last");
+    const { contract } = await shop.at.system.call("run.get", { run_id });
+    expect(contract.caps.max_cost_usd).toBe(0.25);
   });
 
   it("asks nobody else when the limit is too small for one more request", async () => {
@@ -221,10 +247,8 @@ describe("a model of this computer that is away", () => {
   it("sends nothing to another computer, also when a key for it is there", async () => {
     await two([], [], { routing: { local_only: false }, more: away });
     shop.limits({ day: { max_cost_usd: 5 } });
-    const file = JSON.parse(readFileSync(`${shop.at.home}/config/models.json`, "utf8"));
-    file.providers[1].models[0].price = PRICE;
+    costs();
     await closeReplays();
-    shop.models(file);
     const done = await run("Τι κάνει;");
     expect(done.exit).not.toBe(0);
     expect(done.err).toContain("no reason to send the work to another computer");

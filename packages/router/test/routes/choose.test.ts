@@ -82,6 +82,25 @@ describe("the choice of a model", () => {
     );
   });
 
+  it("says what has decided, and nothing that nobody knows", () => {
+    const why = (outcomes: OutcomeRow[], preference: Errand["preference"] = "economy") =>
+      chosen({ preference }, { outcomes }).reason.split("which proves")[1];
+    const [unknown, slow] = [{ cost_usd: null }, { cost_usd: null, wall_ms: 900_000 }];
+    // Nobody knows a cost, so the time has decided.
+    const byTime = why([row(small, 100, 100, slow), row(middle, 100, 100, unknown)]);
+    expect(byTime).toMatch(/Of the models that reach it, it finishes one soonest$/);
+    expect(byTime).not.toContain("costs least");
+    // Nothing is known that could tell them apart.
+    const nothing = { cost_usd: null, wall_ms: null };
+    const byUse = why([row(small, 100, 100, nothing), row(middle, 100, 100, nothing)], "balanced");
+    expect(byUse).toMatch(/Nothing that is known tells .* apart, and it is the one that you use$/);
+    // One that is known is only the least of the known ones.
+    expect(why([row(small, 100, 100, unknown), row(strong, 100, 100, { cost_usd: 50 })])).toMatch(
+      /it costs least for a finished one, as far as anybody knows$/,
+    );
+    expect(why([row(small, 100, 100, unknown)])).toMatch(/It is the only one that reaches it$/);
+  });
+
   it("never lets a price win that nobody knows", () => {
     const outcomes = [
       row(small, 100, 100, { cost_usd: null }),
@@ -152,6 +171,18 @@ describe("a model of this computer that does not answer", () => {
   it("changes nothing when another one was the better choice anyway", () => {
     const outcomes = [row(strong, 100, 100)];
     expect(nameIn(chosen({}, { routes: [small, down, strong], outcomes }))).toBe("strong");
+  });
+
+  it("is judged by the best that it has shown, because nobody says now which version it is", () => {
+    const outcomes = [
+      row(middle, 0, 50, { model_revision: "0" }),
+      row(middle, 100, 100, { wall_ms: 1_000 }),
+      row(strong, 100, 100, { wall_ms: 900_000 }),
+    ];
+    const unknown = { ...down, revision: "unreported-1" };
+    const policyOf = ({ routeId }: Route) => (routeId === down.routeId ? "another" : "p");
+    const choice = nobody({}, { routes: [unknown, strong], outcomes, policyOf });
+    expect(choice.reason).toContain("no reason to send the work to another computer");
   });
 
   it("does not hide another reason that it has", () => {

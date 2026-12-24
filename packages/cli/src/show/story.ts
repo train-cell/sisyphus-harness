@@ -8,13 +8,18 @@ import { receiptText, usageText } from "./receipt.ts";
 
 type HookExecution = ContractTypes["HookExecution"];
 
-export function storyText({ run, story, forked_from }: Told, look: Look): string {
+export function storyText({ run, story, forked_from, next_run_id }: Told, look: Look): string {
   const head = [
     look.strong(fit(run.contract.goal, look.width)),
     look.quiet(fit(`run ${run.run_id}`, look.width)),
     look.quiet(fit(`session ${run.session_id}`, look.width)),
   ];
-  if (run.parent_run_id !== null && run.parent_run_id !== undefined)
+  const { took_over } = story;
+  if (took_over !== null)
+    head.push(
+      look.warn(wrapped(`took over from run ${took_over.run_id}: ${took_over.notice}`, look.width)),
+    );
+  else if (run.parent_run_id !== null && run.parent_run_id !== undefined)
     head.push(look.quiet(fit(`asked for by run ${run.parent_run_id}`, look.width)));
   if (forked_from !== null)
     head.push(
@@ -33,6 +38,10 @@ export function storyText({ run, story, forked_from }: Told, look: Look): string
       ? `State: ${run.state.replaceAll("_", " ")}`
       : receiptText(run.receipt, look),
   );
+  if (next_run_id !== null)
+    parts.push(
+      look.warn(wrapped(`→ another model went on with the task in run ${next_run_id}`, look.width)),
+    );
   return parts.join("\n\n");
 }
 

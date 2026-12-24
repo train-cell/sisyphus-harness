@@ -100,6 +100,8 @@ describe("a model that fails again and again", () => {
       escalationFrom(known(bound) as RouteChoice, TIMES, [large.routeId], rules).to;
     expect(after(0.9)?.route.modelId).toBe("small");
     expect(after(0)).toBeNull();
+    // A smaller one that finishes half of such tasks is not stronger than one that nobody has measured.
+    expect(after(0.5)).toBeNull();
   });
 });
 
@@ -128,9 +130,18 @@ describe("the short handoff", () => {
     );
   });
 
-  it("stays short, and cuts no letter in two", () => {
+  it("has the whole task, however long it is: a part of it would be another task", () => {
+    const goal = `${"Πρώτα διάβασε το σχέδιο. ".repeat(1_000)}Και μην αλλάξεις το API.`;
+    expect(relayText({ ...relay, goal })).toContain(`Task: ${goal}\n`);
+    // A contract holds 100,000 letters. What cannot stand in it is said to be missing.
+    const text = relayText({ ...relay, goal: "ώ".repeat(100_000), failure: "x".repeat(9_000) });
+    expect([...text].length).toBeLessThanOrEqual(100_000);
+    expect(text).toMatch(/ώ…\n\[The last [\d,]+ letters of the task are missing here\.\]\n/);
+  });
+
+  it("stays short beside the task, and cuts no letter in two", () => {
     const text = relayText({
-      ...{ goal: "ώ".repeat(50_000), failure: "🙂".repeat(50_000), times: 3 },
+      ...{ goal: "ώ".repeat(1_000), failure: "🙂".repeat(50_000), times: 3 },
       tried: Array.from({ length: 300 }, (_, at) => `step ${at} ${"x".repeat(900)}`),
       changed: [],
     });

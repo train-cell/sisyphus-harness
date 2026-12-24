@@ -30,6 +30,7 @@ const NOTHING: CostsTold = {
   report: costReport([], 0),
   isWhole: true,
   shared: { tokens: 0, usd: 0 },
+  at_most_tokens: 0,
   limits: [],
   adds: null,
 };
@@ -63,6 +64,7 @@ export async function costsOf(system: Pick<KernelClient, "call">): Promise<Costs
     report: costReport(rows, shared.usd),
     isWhole,
     shared,
+    at_most_tokens: month.uncertain_tokens,
     limits: budget.limits,
     adds: setup?.adds ?? null,
   };

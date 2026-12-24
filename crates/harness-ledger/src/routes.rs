@@ -24,7 +24,8 @@ pub const LOOKED_AT: u32 = 5_000;
 pub struct Charged {
     pub attempts: i64,
     pub tokens: i64,
-    /// `None`: the cost of at least one attempt is not known, or nobody has reserved anything.
+    /// `None`: the cost of at least one attempt is not known, or the run has an answer for which nobody has reserved a request. Without a
+    /// request that counts it is zero: none was made, or the provider refused every one.
     pub cost_usd: Option<f64>,
 }
 
@@ -301,11 +302,11 @@ fn load(connection: &Connection, run_id: &str, step: i64) -> Result<RouteRecord>
         state_reason: run.state_reason,
         is_verified,
         wall_ms,
-        charged: charged(connection, run_id)?,
+        charged: charged(connection, run_id, run.state == RunState::Succeeded)?,
     })
 }
 
-fn charged(connection: &Connection, run_id: &str) -> Result<Charged> {
+fn charged(connection: &Connection, run_id: &str, has_answer: bool) -> Result<Charged> {
     let row = connection.query_row(
         "WITH RECURSIVE tree(run_id) AS (
            SELECT ?1 UNION ALL
@@ -324,10 +325,11 @@ fn charged(connection: &Connection, run_id: &str) -> Result<Charged> {
         },
     )?;
     let (attempts, tokens, cost_usd, with_a_cost) = row;
+    let is_known = with_a_cost == attempts && (attempts > 0 || !has_answer);
     Ok(Charged {
         attempts,
         tokens,
-        cost_usd: cost_usd.filter(|_| with_a_cost == attempts),
+        cost_usd: is_known.then(|| cost_usd.unwrap_or(0.0)),
     })
 }
 

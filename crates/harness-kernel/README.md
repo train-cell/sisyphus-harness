@@ -169,7 +169,7 @@ The `run.event` example:
 `harness-kernel --methods` prints the table as JSON: one object per registered method, sorted by name, with
 `principals`, `writes`, `repeat`, `params` and `result`, then `shapes` (each object type that has no contract type,
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
-`[T]` for a list. `params` is `null` only for the ten methods that take nothing; `result` is `none` for
+`[T]` for a list. `params` is `null` only for the eleven methods that take nothing; `result` is `none` for
 `store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
 this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 63

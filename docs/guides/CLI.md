@@ -265,11 +265,12 @@ With one model there is no choice. With more of them, name in `config/models.jso
 - A model that you name with `--model` does the task, and no other one does.
 - First every model is left out that may not or cannot do it: privacy, abilities that the exam of `bench model` has not found, a window
   that is too small, time, and money. Then a table of rules says how well a model has to do on such tasks: the lower end of the 95 % range
-  of its finished ones. The cheapest one that reaches it is taken. While fewer than 20 tasks say anything, the default model does it.
+  of its finished ones. Of the ones that reach it the fastest is taken, with `economy` the cheapest, and with `thorough` the surest. While
+  fewer than 20 tasks say anything, the default model does it.
 - The choice is made before a task and not in the middle of it. A conversation keeps its model.
 - When a model is overloaded or does not answer, it is asked again a few times. Then the next one of the list goes on with the same task,
   and you read who and why. When a model fails three times in the same way, a stronger one takes over with a short handoff. Both stay
-  within the limits of the task.
+  within the limits of the task. A run that you go on with by `resume` keeps its model, and no other one takes it over.
 - `explain` shows the choice, its reason, the others that were possible, and why the rest was not.
 
 Your own table lies in `config/router.json`. It is used as a whole or not at all. The one of the program is `defaults/router/rules.json`:

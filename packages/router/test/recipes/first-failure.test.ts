@@ -58,6 +58,24 @@ describe("the first failure", () => {
     expect((await cooked(logOf("cargo").replaceAll("\n", "\r\n"))).isDone).toBe(true);
   });
 
+  it("is the error with which the test has ended, and not one that was caught before it", async () => {
+    const source = 'raise ValueError("λείπει το μέγεθος")';
+    const result = await cooked(logOf("pytest-chain"), { read: async () => filled(5, source) });
+    expect(result).toMatchObject({
+      isDone: true,
+      output: { message: "ValueError: λείπει το μέγεθος", file: "config.py", line: 5, source },
+    });
+  });
+
+  it("is not looked for in what the test itself has printed", async () => {
+    const read = async (path: string) =>
+      path === "tests/test_print.py" ? filled(4, "assert 1 == 2") : filled(3, "c = 3");
+    expect(await cooked(logOf("pytest-printed"), { read })).toMatchObject({
+      isDone: true,
+      output: { message: "assert 1 == 2", file: "tests/test_print.py", line: 4 },
+    });
+  });
+
   it("is a small part of what the program has written", async () => {
     for (const program of Object.keys(FOUND)) {
       const result = await cooked(logOf(program));
@@ -72,6 +90,12 @@ describe("the first failure", () => {
     ["all is well", "12 passed in 0.03s\n", {}, "no test program that it knows"],
     ["nothing was said", "", {}, "no test program that it knows"],
     ["two programs have failed", `${logOf("cargo")}\n${logOf("pytest")}`, {}, "are both in it"],
+    [
+      "a test has panicked twice, because one of them can have been caught",
+      logOf("cargo-caught"),
+      { read: async () => filled(5, "panic!()") },
+      "more than one panic",
+    ],
     [
       "the file is not there",
       logOf("cargo"),

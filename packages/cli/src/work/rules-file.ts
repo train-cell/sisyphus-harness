@@ -19,10 +19,9 @@ export interface FoundRules {
 export async function readRules(appHome: string): Promise<FoundRules> {
   const own = await textIn(appHome, RULES_FILE);
   const rules = own === null ? defaultRules() : rulesIn(own, RULES_FILE);
-  const text = await textIn(appHome, TRIAL_FILE);
-  if (text === null) return { rules, trial: null, problem: null };
   try {
-    return { rules, trial: rulesIn(text, TRIAL_FILE), problem: null };
+    const text = await textIn(appHome, TRIAL_FILE);
+    return { rules, trial: text === null ? null : rulesIn(text, TRIAL_FILE), problem: null };
   } catch (error) {
     if (!(error instanceof RouterError)) throw error;
     return { rules, trial: null, problem: `the rules on trial are not used: ${error.message}` };
@@ -33,7 +32,8 @@ async function textIn(appHome: string, name: string): Promise<string | null> {
   try {
     return await readFile(join(appHome, name), "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT") return null;
+    throw new RouterError("ERR_ROUTER_RULES", `${name} cannot be read (${code ?? "no reason"})`);
   }
 }

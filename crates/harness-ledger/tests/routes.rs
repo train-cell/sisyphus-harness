@@ -302,9 +302,10 @@ fn a_decision_carries_what_its_run_and_its_helpers_were_charged() {
         world.run(run, parent, &open());
     }
     let nothing = world.record(&decision("root", "small")).charged;
+    // No request was made, or every one was given back. That has cost nothing, and it is known.
     assert_eq!(
         (nothing.attempts, nothing.tokens, nothing.cost_usd),
-        (0, 0, None)
+        (0, 0, Some(0.0))
     );
     // This helper chose its own model, so it has its own record.
     world.record(&decision("other", "large"));
@@ -457,9 +458,21 @@ fn outcomes_count_finished_work_of_a_person_and_nothing_else() {
     let counted = routes::outcomes(&world.ledger).unwrap();
     let tries: i64 = counted.iter().map(|one| one.tries).sum();
     assert_eq!((counted.len(), tries), (5, 8));
-    // Nobody has charged these: their cost is not known, and not zero.
+    // They have an answer, and nobody has reserved a request for it: their cost is not known, and not zero.
     assert_eq!(
         counted.iter().filter(|one| one.cost_usd.is_none()).count(),
         4
     );
+
+    // A task whose requests were all refused has cost nothing. It does not take the cost of the others away.
+    world.run("refused", None, &open());
+    world.record(&with(decision("refused", "large"), "language", json!("el")));
+    world.end("refused", "failed", "failed");
+    world.run("paid", None, &open());
+    world.record(&with(decision("paid", "large"), "language", json!("el")));
+    world.charge("paid", 1, 100, Some(0.5));
+    world.end("paid", "succeeded", "passed");
+    let counted = routes::outcomes(&world.ledger).unwrap();
+    let both = counted.iter().find(|one| one.tries == 2).unwrap();
+    assert_eq!(both.cost_usd, Some(0.5));
 }

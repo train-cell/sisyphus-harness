@@ -8,7 +8,7 @@
  */
 import type { ContractTypes } from "@harness/protocol";
 import { isAwayLocal, type Refusal, refusalsOf } from "./eligible.ts";
-import { type OutcomeRow, recordOf, type TrackRecord } from "./outcomes.ts";
+import { bestRecordOf, type OutcomeRow, recordOf, type TrackRecord } from "./outcomes.ts";
 import {
   type Errand,
   nameOf,
@@ -66,7 +66,10 @@ export interface RouterInput {
 export function chooseRoute(errand: Errand, input: RouterInput): RouteChoice | NoRoute {
   const { routes, rules, outcomes, policyOf } = input;
   const judged = routes.map((route): Judged => {
-    const record = recordOf(route, policyOf(route), errand, outcomes, rules.min_tries);
+    const isAway = route.isLocal && route.closed !== null;
+    const record = isAway
+      ? bestRecordOf(route, errand, outcomes, rules.min_tries)
+      : recordOf(route, policyOf(route), errand, outcomes, rules.min_tries);
     const candidate = { route, record, option: optionOf(route, errand) };
     return { candidate, refusals: refusalsOf(route, errand) };
   });
@@ -133,8 +136,11 @@ function pick(
   const rule = ruleFor(errand, rules);
   const percent = `${Math.round(rule.floor * 100)} %`;
   const proven = eligible.filter(({ record }) => record !== null && record.bound >= rule.floor);
-  const [best] = [...proven].sort(BY[preference](usual));
-  if (best !== undefined) return take(best, "proven", whyProven(best, rule, percent, preference));
+  const [best] = [...proven].sort(inOrder(preference, usual));
+  if (best !== undefined) {
+    const told = tellsApart(best, proven, preference, usual);
+    return take(best, "proven", whyProven(best, rule, percent, told));
+  }
   const lack = `no model has proven yet that it finishes ${percent} of such tasks (rule ${rule.id})`;
   if (known !== undefined) return take(known, "usual", `it is the one that you use, and ${lack}`);
   // The usual one may not do it. What stays on this computer comes first then, because it costs nothing and tells nobody.
@@ -161,29 +167,64 @@ const usd = by(({ record }) => record?.usdPerSuccess ?? LAST);
 const ms = by(({ record }) => record?.msPerSuccess ?? LAST);
 const sure = by(({ record }) => -(record?.bound ?? 0));
 
+interface Aim {
+  readonly order: Order;
+  readonly isKnown: (one: Candidate) => boolean;
+  /** What is true of the one that is ahead in this order. */
+  readonly words: string;
+}
+
+const CHEAPEST: Aim = {
+  order: usd,
+  isKnown: ({ record }) => record !== null && record.usdPerSuccess !== null,
+  words: "costs least for a finished one",
+};
+const SOONEST: Aim = {
+  order: ms,
+  isKnown: ({ record }) => record !== null && record.msPerSuccess !== null,
+  words: "finishes one soonest",
+};
+const SUREST: Aim = { order: sure, isKnown: () => true, words: "is the surest" };
+
+const AIMS: Readonly<Record<Preference, readonly Aim[]>> = {
+  economy: [CHEAPEST, SOONEST],
+  balanced: [SOONEST, CHEAPEST],
+  thorough: [SUREST, CHEAPEST],
+};
+
 /** The first difference decides. When all is equal the usual one stays, and then the order of the owner. */
 const inOrder =
-  (orders: readonly Order[]) =>
-  (usual: string): Order =>
+  (preference: Preference, usual: string): Order =>
   (one, other) => {
-    for (const order of [...orders, by(({ route }) => (route.routeId === usual ? 0 : 1))]) {
+    const stays = by(({ route }) => (route.routeId === usual ? 0 : 1));
+    for (const order of [...AIMS[preference].map(({ order }) => order), stays]) {
       const difference = order(one, other);
       if (difference !== 0) return difference;
     }
     return 0;
   };
 
-const BY: Readonly<Record<Preference, (usual: string) => Order>> = {
-  economy: inOrder([usd, ms]),
-  balanced: inOrder([ms, usd]),
-  thorough: inOrder([sure, usd]),
-};
-
-const WORDS: Readonly<Record<Preference, string>> = {
-  economy: "costs least for a finished one",
-  balanced: "finishes one soonest",
-  thorough: "is the surest",
-};
+/** What has decided between the best one and the others, as a sentence for the person. */
+function tellsApart(
+  best: Candidate,
+  proven: readonly Candidate[],
+  preference: Preference,
+  usual: string,
+): string {
+  let level = proven.filter((one) => one !== best);
+  if (level.length === 0) return "It is the only one that reaches it";
+  const said: string[] = [];
+  for (const { order, isKnown, words } of AIMS[preference]) {
+    const behind = level.filter((one) => order(best, one) !== 0);
+    if (behind.length === 0) continue;
+    said.push(behind.every(isKnown) ? words : `${words}, as far as anybody knows`);
+    level = level.filter((one) => !behind.includes(one));
+  }
+  if (said.length > 0) return `Of the models that reach it, it ${said.join(", and ")}`;
+  const place =
+    best.route.routeId === usual ? "is the one that you use" : "comes first in your list";
+  return `Nothing that is known tells the models that reach it apart, and it ${place}`;
+}
 
 const LIKE = {
   same: "tasks of this kind, language and sort of project",
@@ -195,13 +236,14 @@ function whyProven(
   { record }: Candidate,
   rule: RouterRule,
   percent: string,
-  preference: Preference,
+  /** What has decided between the ones that have proven it. */
+  told: string,
 ): string {
   if (record === null) throw new TypeError("a proven route has a record");
   const { tries, verified, bound, like } = record;
   return (
     `it finished ${verified} of ${tries} ${LIKE[like]}, which proves at least ${Math.floor(bound * 100)} %. ` +
-    `${percent} are asked for, because ${rule.why} (rule ${rule.id}). Of the models that reach it, it ${WORDS[preference]}`
+    `${percent} are asked for, because ${rule.why} (rule ${rule.id}). ${told}`
   );
 }
 

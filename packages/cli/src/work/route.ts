@@ -86,9 +86,10 @@ export interface Chosen extends Routed {
 export async function chooseForRun(wish: RouteWish): Promise<Chosen> {
   const { file, named, before, system } = wish;
   const usual = before?.model ?? file.default;
-  const names = namesFor(wish, usual);
+  const { names, isList } = namesFor(wish, usual);
   const hasChoice = names.length > 1;
-  const localOnly = wish.localOnly || (hasChoice && file.routing?.local_only === true);
+  // What the owner has said about the list holds also for a list with one model.
+  const localOnly = wish.localOnly || (isList && file.routing?.local_only === true);
   const models = await Promise.all(names.map((name) => meet(chooseModel(file, name), wish.signal)));
   const privacy = {
     local_only: localOnly || models.every((model) => model.isLocal),
@@ -158,11 +159,19 @@ export function announced({ choice, model }: Chosen, limits: Caps | null): strin
   return `${choice.reason}.${most.length === 0 ? "" : ` At most ${most.join(", ")}.`}${cost}`;
 }
 
-function namesFor({ file, named, before }: RouteWish, usual: string | null): readonly string[] {
-  if (named !== undefined) return [named];
-  const listed = file.routing?.models ?? [];
-  if (usual === null || (before !== undefined && !listed.includes(usual))) return [usual ?? ""];
-  return listed.length === 0 ? [usual] : listed;
+interface Names {
+  readonly names: readonly string[];
+  /** They are the list of the owner, and not a model that somebody has named or a conversation has begun with. */
+  readonly isList: boolean;
+}
+
+function namesFor({ file, named, before }: RouteWish, usual: string | null): Names {
+  const one = (name: string): Names => ({ names: [name], isList: false });
+  if (named !== undefined) return one(named);
+  const names = file.routing?.models ?? [];
+  if (usual === null || names.length === 0 || (before !== undefined && !names.includes(usual)))
+    return one(usual ?? "");
+  return { names, isList: true };
 }
 
 const idOf = (name: string): string => {
@@ -264,11 +273,18 @@ async function factsOf(
   const ownerLimit = allowed.refusal?.message ?? null;
   if (!hasChoice) return { route: { ...base, ownerLimit }, policy };
   const [measured, queue] = await Promise.all([measuredOf(system, model), queueOf(system, base)]);
-  return {
-    route: { ...base, ...measured, queue, ownerLimit, closed: await whyClosed(model, signal) },
-    policy,
-  };
+  const closed = await whyClosed(model, signal);
+  // The careful guess at its window is no reason against a model that cannot say its window now. With one, a long task would leave this
+  // computer only because the server is away.
+  const isGuess = closed !== null && isLocal && !hasWindow(model);
+  const contextWindow = isGuess ? Number.MAX_SAFE_INTEGER : base.contextWindow;
+  return { route: { ...base, ...measured, contextWindow, queue, ownerLimit, closed }, policy };
 }
+
+/** Its owner or its server has said how much it reads at once. */
+const hasWindow = ({ provider, info, facts }: KnownModel): boolean =>
+  facts.context_window !== null ||
+  provider.models.some(({ id, context_window }) => id === info.id && context_window !== null);
 
 /** The same model works in another way on another computer. */
 const COMPUTER = `${cpus()[0]?.model ?? "unknown"} ${cpus().length} ${totalmem()}`;

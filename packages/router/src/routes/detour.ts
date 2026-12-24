@@ -62,12 +62,15 @@ export function escalationFrom(
   const open = openAfter(choice, tried, rules.escalation.most);
   if (typeof open === "string") return no(open);
   const from = choice.eligible.findIndex(({ route }) => route.routeId === tried.at(-1));
-  const weak = choice.eligible[from]?.record?.bound ?? 0;
+  const weak = choice.eligible[from]?.record ?? null;
+  const isStronger = (one: Candidate, place: number): boolean => {
+    if (one.record === null) return place > from;
+    if (weak !== null) return one.record.bound > weak.bound;
+    // Nobody has measured the one that failed. A later one has done something at least, and an earlier one has proven that it can do it.
+    return place > from ? one.record.bound > 0 : isProven(choice)(one);
+  };
   // The order of the owner says who is stronger, unless the finished tasks say otherwise.
-  const [to] = choice.eligible.filter(
-    (one, place) =>
-      open.includes(one) && (one.record === null ? place > from : one.record.bound > weak),
-  );
+  const [to] = choice.eligible.filter((one, place) => open.includes(one) && isStronger(one, place));
   if (to === undefined) return no("no stronger model that you allow may do this work");
   return {
     kind: "escalation",
@@ -118,11 +121,15 @@ export interface Relay {
   readonly changed: readonly string[];
 }
 
-const MOST_GOAL = 1_500;
+/** A contract holds no longer goal. */
+const MOST_TEXT = 100_000;
 const MOST_FAILURE = 1_500;
 const MOST_LINES = 12;
 
-/** What the stronger model hears in place of the whole conversation. It is short on purpose: the long way led nowhere. */
+/**
+ * What the stronger model hears in place of the whole conversation. It is short on purpose, because the long way led nowhere. Only the task
+ * is there as a whole: a part of it would be another task.
+ */
 export function relayText({ goal, failure, times, tried, changed }: Relay): string {
   const list = (lead: string, lines: readonly string[]) =>
     lines.length === 0
@@ -132,8 +139,7 @@ export function relayText({ goal, failure, times, tried, changed }: Relay): stri
           ...lines.slice(-MOST_LINES).map((line) => `- ${cut(line, 200)}`),
           ...(lines.length > MOST_LINES ? [`- and ${lines.length - MOST_LINES} before them`] : []),
         ];
-  return [
-    `Task: ${cut(goal, MOST_GOAL)}`,
+  const about = [
     "",
     `Another model worked on it and failed ${times} times in the same way:`,
     cut(failure, MOST_FAILURE),
@@ -142,6 +148,16 @@ export function relayText({ goal, failure, times, tried, changed }: Relay): stri
     "",
     "Look at the files as they are now, find the cause, and do not repeat what was tried.",
   ].join("\n");
+  return `Task: ${taskIn(goal, MOST_TEXT - [...about].length)}\n${about}`;
+}
+
+/** For the words around the task and the ones that say what is missing. */
+const FRAME = 100;
+
+function taskIn(goal: string, most: number): string {
+  const missing = [...goal.trim()].length - (most - FRAME);
+  if (missing <= 0) return goal.trim();
+  return `${cut(goal, most - FRAME)}\n[The last ${missing.toLocaleString("en-US")} letters of the task are missing here.]`;
 }
 
 const cut = (text: string, most: number): string => {

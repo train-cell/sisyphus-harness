@@ -1,9 +1,10 @@
 /** What the owner can set about the choice of a model, and what is said when a file or a limit is in the way (plan §8.2, §8.5, H8). */
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { modelsIn } from "../src/models/settings.ts";
+import { chooseForRun } from "../src/work/route.ts";
 import { RULES_FILE, TRIAL_FILE } from "../src/work/rules-file.ts";
 import { Workshop } from "./support/workshop.ts";
 
@@ -16,7 +17,8 @@ beforeAll(async () => {
 });
 afterEach(async () => {
   shop.limits({});
-  for (const name of [RULES_FILE, TRIAL_FILE]) rmSync(join(shop.at.home, name), { force: true });
+  for (const name of [RULES_FILE, TRIAL_FILE])
+    rmSync(join(shop.at.home, name), { recursive: true, force: true });
   await closeReplays();
 });
 afterAll(() => shop.close());
@@ -110,6 +112,56 @@ describe("rules on trial", () => {
       expect.stringContaining(`the rules on trial are not used: ${TRIAL_FILE}`),
     ]);
     expect(await routeOf()).not.toHaveProperty("shadow_choice");
+  });
+
+  it("that nobody can read stop no task either", async () => {
+    await shop.scene([says(text("Ναι."))]);
+    mkdirSync(join(shop.at.home, TRIAL_FILE));
+    const done = await shop.cli(["run", "Τι κάνει;"]);
+    expect([done.exit, done.err]).toEqual([
+      0,
+      expect.stringContaining(`the rules on trial are not used: ${TRIAL_FILE} cannot be read`),
+    ]);
+    expect(done.err).not.toContain(shop.at.home);
+  });
+});
+
+describe("work that stays on this computer", () => {
+  const PRICE = {
+    ...{ input_per_mtok: 3, cached_input_per_mtok: 0.3, output_per_mtok: 15 },
+    as_of: "2026-12-01",
+  };
+  const far = {
+    ...{ id: "far", dialect: "openai", base_url: "https://models.example/v1", secret: "far.key" },
+    models: [{ id: "big", price: PRICE }],
+  };
+
+  it("is not sent away by a list with one model either, unless the person has named it", async () => {
+    await shop.scene([says(text("Nobody should have asked me."))]);
+    // No money is allowed, so nothing can be sent in either case.
+    shop.models({ default: "far/big", providers: [far], routing: { models: ["far/big"] } });
+    const stays = "it is not on this computer, and this work stays here";
+    expect((await shop.cli(["run", "Τι κάνει;"])).err).toContain(stays);
+    const named = await shop.cli(["run", "Τι κάνει;", "--model", "far/big"]);
+    expect([named.exit, named.err]).toEqual([5, expect.not.stringContaining(stays)]);
+  });
+
+  it("stays here when its model is away, also when nobody knows how much that one reads", async () => {
+    await shop.scene([says(text("Nobody should have asked me."))]);
+    shop.limits({ day: { max_cost_usd: 5 } });
+    const here = { id: "here", dialect: "openai", base_url: "http://127.0.0.1:9/v1" };
+    const routing = { models: ["here/a", "far/big"], local_only: false };
+    const large = { ...far, models: [{ id: "big", price: PRICE, context_window: 1_000_000 }] };
+    const providers = [{ ...here, models: [{ id: "a" }] }, large];
+    // Only the choice, so that nothing is sent whatever it is.
+    const choice = chooseForRun({
+      ...{ system: shop.at.system, appHome: shop.at.home, root: shop.root, changes: true },
+      ...{ file: modelsIn(JSON.stringify({ default: "here/a", providers, routing })) },
+      ...{ goal: "Διάβασε το. ".repeat(4_000), places: [], caps: {}, preference: "balanced" },
+      ...{ localOnly: false, wordBytes: 0, note: () => undefined },
+      signal: new AbortController().signal,
+    });
+    await expect(choice).rejects.toThrow("no reason to send the work to another computer");
   });
 });
 
