@@ -7,3 +7,4 @@ pub mod contracts;
 pub mod economics;
 pub mod ideas;
 pub mod organs;
+pub mod proposals;

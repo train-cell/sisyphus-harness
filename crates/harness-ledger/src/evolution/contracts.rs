@@ -2,73 +2,84 @@
 //! result is written once, so the prediction can be compared with what happened (plan §10.1 and Appendix A).
 
 use crate::blobs;
-use crate::codec::{canonical, parse_stored};
+use crate::codec::{canonical, check_contract, from_stored, parse_stored, to_json};
 use crate::error::{LedgerError, Result};
+use crate::evolution::candidates::{self, Mode};
 use crate::ledger::Ledger;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
-/// A contract to write for a candidate.
+/// The contract of one candidate, which is the contract type `ChangeContract`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct NewContract {
-    /// The candidate it belongs to.
+pub struct ChangeContract {
     pub candidate_id: String,
-    /// The weakness it addresses.
+    pub mode: Mode,
     pub weakness: String,
-    /// What it is expected to fix.
-    pub expected_fixes: Vec<String>,
-    /// What it is expected to risk.
-    pub expected_risks: Vec<String>,
-    /// The expected change in cost in US dollars.
+    /// The one change, in plain words.
+    pub change: String,
+    /// The tasks that it should fix, each with the outcome.
+    pub expected_fixes: Vec<Value>,
+    /// The tasks that it might harm, each with the risk.
+    pub expected_risks: Vec<Value>,
+    /// The expected change of cost and of time, as a fraction. `None` is unknown.
     pub expected_cost_delta: Option<f64>,
-    /// The expected change in time, in seconds.
     pub expected_time_delta: Option<f64>,
-    /// How to undo it, as JSON.
-    pub undo: Value,
+    /// How to undo it, step by step.
+    pub undo: Vec<Value>,
+    /// What really happened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
 }
 
-/// Writes the contract of a candidate. Only one per candidate.
-pub fn write(ledger: &Ledger, input: &NewContract) -> Result<()> {
-    ledger.write(|tx| {
-        let exists = tx
-            .query_row(
-                "SELECT candidate_id FROM evolution_candidates WHERE candidate_id = ?1",
-                [&input.candidate_id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?;
-        if exists.is_none() {
-            return Err(LedgerError::NotFound(format!("candidate {}", input.candidate_id)));
-        }
-        let taken: i64 = tx.query_row(
-            "SELECT count(*) FROM change_contracts WHERE candidate_id = ?1",
-            [&input.candidate_id],
-            |row| row.get(0),
-        )?;
-        if taken > 0 {
-            return Err(LedgerError::CommandConflict);
-        }
-        tx.execute(
-            "INSERT INTO change_contracts (candidate_id, weakness, expected_fixes_json, expected_risks_json,
-                 expected_cost_delta, expected_time_delta, undo_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                input.candidate_id,
-                input.weakness,
-                canonical(&json!(input.expected_fixes)),
-                canonical(&json!(input.expected_risks)),
-                input.expected_cost_delta,
-                input.expected_time_delta,
-                canonical(&input.undo)
-            ],
-        )?;
-        blobs::refer_in(tx, "evidence", &input.candidate_id, [&input.undo])
-    })
+/// Writes the contract of a candidate. Only one per candidate, and it has no result yet.
+pub fn write(ledger: &Ledger, input: &ChangeContract) -> Result<()> {
+    ledger.write(|tx| write_in(tx, input))
 }
 
-/// Writes the measured result next to the prediction, once.
+/// The change of `write`, inside a transaction that the caller holds.
+pub fn write_in(tx: &Transaction<'_>, input: &ChangeContract) -> Result<()> {
+    check_contract("ChangeContract", &to_json(input)?)?;
+    let refused = |path: &str, message: &str| LedgerError::ContractRule {
+        path: path.into(),
+        message: message.into(),
+    };
+    if input.result.is_some() {
+        return Err(refused("/result", "nothing has happened yet"));
+    }
+    if candidates::load(tx, &input.candidate_id)?.mode != input.mode {
+        return Err(refused("/mode", "the candidate has another mode"));
+    }
+    let is_taken: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM change_contracts WHERE candidate_id = ?1)",
+        [&input.candidate_id],
+        |row| row.get(0),
+    )?;
+    if is_taken {
+        return Err(LedgerError::CommandConflict);
+    }
+    let list = |values: &[Value]| canonical(&Value::Array(values.to_vec()));
+    tx.execute(
+        "INSERT INTO change_contracts (candidate_id, weakness, change_text, expected_fixes_json, expected_risks_json,
+             expected_cost_delta, expected_time_delta, undo_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            input.candidate_id,
+            input.weakness,
+            input.change,
+            list(&input.expected_fixes),
+            list(&input.expected_risks),
+            input.expected_cost_delta,
+            input.expected_time_delta,
+            list(&input.undo)
+        ],
+    )?;
+    blobs::refer_in(tx, "evidence", &input.candidate_id, &input.undo)
+}
+
+/// Writes the measured result next to the prediction, once. It is a `PredictionResult`.
 pub fn record_result(ledger: &Ledger, candidate_id: &str, result: &Value) -> Result<()> {
+    check_contract("PredictionResult", result)?;
     ledger.write(|tx| {
         let changed = tx.execute(
             "UPDATE change_contracts SET result_json = ?2 WHERE candidate_id = ?1 AND result_json IS NULL",
@@ -77,49 +88,42 @@ pub fn record_result(ledger: &Ledger, candidate_id: &str, result: &Value) -> Res
         if changed == 1 {
             return blobs::refer_in(tx, "evidence", candidate_id, [result]);
         }
-        let exists: i64 = tx.query_row(
-            "SELECT count(*) FROM change_contracts WHERE candidate_id = ?1",
-            [candidate_id],
-            |row| row.get(0),
-        )?;
-        if exists == 0 {
-            Err(LedgerError::NotFound(format!("contract of {candidate_id}")))
-        } else {
-            Err(LedgerError::CommandConflict)
-        }
+        get_on(tx, candidate_id)?;
+        Err(LedgerError::CommandConflict)
     })
 }
 
-/// Reads the stored contract of a candidate as JSON, with its result if written.
-pub fn read(ledger: &Ledger, candidate_id: &str) -> Result<Value> {
-    ledger.read(|connection| {
-        let row = connection
-            .query_row(
-                "SELECT weakness, expected_fixes_json, expected_risks_json, expected_cost_delta, expected_time_delta,
-                        undo_json, result_json FROM change_contracts WHERE candidate_id = ?1",
-                [candidate_id],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, Option<f64>>(3)?,
-                        row.get::<_, Option<f64>>(4)?,
-                        row.get::<_, String>(5)?,
-                        row.get::<_, Option<String>>(6)?,
-                    ))
-                },
-            )
-            .optional()?
-            .ok_or_else(|| LedgerError::NotFound(format!("contract of {candidate_id}")))?;
-        Ok(json!({
-            "weakness": row.0,
-            "expected_fixes": parse_stored(&row.1)?,
-            "expected_risks": parse_stored(&row.2)?,
-            "expected_cost_delta": row.3,
-            "expected_time_delta": row.4,
-            "undo": parse_stored(&row.5)?,
-            "result": row.6.as_deref().map(parse_stored).transpose()?,
-        }))
+/// Reads the contract of a candidate, with its result if written.
+pub fn get(ledger: &Ledger, candidate_id: &str) -> Result<ChangeContract> {
+    ledger.read(|connection| get_on(connection, candidate_id))
+}
+
+/// `get`, on a connection that the caller holds.
+pub(super) fn get_on(connection: &Connection, candidate_id: &str) -> Result<ChangeContract> {
+    let mode = candidates::load(connection, candidate_id)?.mode;
+    let row = connection.query_row(
+        "SELECT weakness, coalesce(change_text, ''), expected_fixes_json, expected_risks_json, expected_cost_delta,
+                expected_time_delta, undo_json, result_json FROM change_contracts WHERE candidate_id = ?1",
+        [candidate_id],
+        |row| Ok(read(row, candidate_id, mode)),
+    );
+    row.optional()?
+        .unwrap_or_else(|| Err(LedgerError::NotFound(format!("contract of {candidate_id}"))))
+}
+
+fn read(row: &Row<'_>, candidate_id: &str, mode: Mode) -> Result<ChangeContract> {
+    let text = |at: usize| row.get::<_, String>(at);
+    let result: Option<String> = row.get(7)?;
+    Ok(ChangeContract {
+        candidate_id: candidate_id.to_owned(),
+        mode,
+        weakness: text(0)?,
+        change: text(1)?,
+        expected_fixes: from_stored(&text(2)?)?,
+        expected_risks: from_stored(&text(3)?)?,
+        expected_cost_delta: row.get(4)?,
+        expected_time_delta: row.get(5)?,
+        undo: from_stored(&text(6)?)?,
+        result: result.as_deref().map(parse_stored).transpose()?,
     })
 }

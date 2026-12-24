@@ -1,0 +1,303 @@
+//! Proposals: a candidate together with the trial that the limits have admitted for it, its change contract, its costs and the exact models
+//! that wrote a part of it (plan §10.1 steps 3, 4 and 11, §10.6, J3). All of it is written in one transaction, or nothing. What was
+//! rejected stays with its reason, so the same change is known when it comes again.
+
+use crate::codec::{check_id, check_word, from_stored, text_of, to_json};
+use crate::error::{LedgerError, Result};
+use crate::evolution::candidates::{
+    self, CandidateRecord, CandidateStatus, Evidence, Mode, NewCandidate,
+};
+use crate::evolution::contracts::{self, ChangeContract};
+use crate::evolution::economics::{self, Economics};
+use crate::ledger::Ledger;
+use crate::lists::{Page, check_limit};
+use crate::runs::{self, is_terminal};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde::{Deserialize, Serialize};
+
+/// The longest reason of a rejection, in letters. The contract `IdeaCard` allows as much.
+const LONGEST_REASON: usize = 1000;
+/// More models than this have not written one small change.
+const MOST_AUTHORS: usize = 16;
+
+/// One exact model that wrote a part of a change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Author {
+    pub provider_id: String,
+    pub model_id: String,
+    pub version: String,
+    #[serde(default)]
+    pub quantization: Option<String>,
+}
+
+/// A proposal to write down.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewProposal {
+    pub trial_id: String,
+    pub candidate: NewCandidate,
+    /// The digest of the new content by which the same change is known again.
+    pub change_key: String,
+    /// Empty when no model wrote any of it.
+    pub authors: Vec<Author>,
+    pub contract: ChangeContract,
+    pub economics: Economics,
+}
+
+/// A proposal as it stands now.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Proposal {
+    pub candidate: CandidateRecord,
+    pub contract: ChangeContract,
+    pub economics: Economics,
+    pub trial_id: String,
+    pub change_key: String,
+    pub authors: Vec<Author>,
+    /// Why it was rejected.
+    pub reason: Option<String>,
+}
+
+/// Which proposals somebody wants to see. An absent member takes all.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Filter {
+    #[serde(default)]
+    pub artifact_id: Option<String>,
+    #[serde(default)]
+    pub cluster_id: Option<String>,
+    #[serde(default)]
+    pub status: Option<CandidateStatus>,
+}
+
+fn rule(path: &str, message: impl Into<String>) -> LedgerError {
+    LedgerError::ContractRule {
+        path: path.into(),
+        message: message.into(),
+    }
+}
+
+/// Writes a proposal in the transaction of a command.
+pub fn propose_in(ledger: &Ledger, tx: &Transaction<'_>, new: &NewProposal) -> Result<Proposal> {
+    let run_id = check_trial(tx, new)?;
+    check_authors(tx, new, &run_id)?;
+    check_known(tx, new)?;
+    check_open(tx, &new.candidate.artifact_id)?;
+    let made = candidates::propose_in(ledger, tx, &new.candidate)?;
+    tx.execute(
+        "UPDATE evolution_candidates SET trial_id = ?2, change_key = ?3, authors_json = ?4 WHERE candidate_id = ?1",
+        params![
+            made.candidate_id,
+            new.trial_id,
+            new.change_key,
+            to_json(&new.authors)?.to_string()
+        ],
+    )?;
+    contracts::write_in(tx, &new.contract)?;
+    economics::set_in(tx, &new.economics)?;
+    load(tx, &made.candidate_id)
+}
+
+/// The trial was admitted for this case, this artifact and this kind of change, and the run that asked for it still goes on. The answer is
+/// that run.
+fn check_trial(tx: &Transaction<'_>, new: &NewProposal) -> Result<String> {
+    let found: Option<(String, String, String, String)> = tx
+        .query_row(
+            "SELECT cluster_id, artifact_id, part, run_id FROM trials WHERE trial_id = ?1",
+            [&new.trial_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    let (cluster_id, artifact_id, part, run_id) =
+        found.ok_or_else(|| LedgerError::NotFound(format!("trial {}", new.trial_id)))?;
+    let wanted = match new.candidate.mode {
+        Mode::OrganicGrowth => "growth",
+        Mode::RepairOptimize | Mode::HomeostasisPrune => "evolution",
+    };
+    let is_for_this = cluster_id == new.candidate.cluster_id
+        && artifact_id.eq_ignore_ascii_case(&new.candidate.artifact_id)
+        && part == wanted;
+    if !is_for_this {
+        return Err(rule(
+            "/trial_id",
+            "the trial was admitted for another case, artifact or kind of change",
+        ));
+    }
+    let state = runs::load(tx, &run_id)?.state;
+    if is_terminal(state) {
+        return Err(LedgerError::InvalidTransition {
+            from: text_of(&state)?,
+            to: "proposed".into(),
+        });
+    }
+    Ok(run_id)
+}
+
+/// Every model that was asked in the run of the trial, or in one below it, is named as an author. Whoever leaves one out is refused.
+fn check_authors(tx: &Transaction<'_>, new: &NewProposal, run_id: &str) -> Result<()> {
+    let authors = &new.authors;
+    if authors.len() > MOST_AUTHORS {
+        return Err(rule("/authors", format!("at most {MOST_AUTHORS} models")));
+    }
+    for (at, author) in authors.iter().enumerate() {
+        check_id("/authors/provider_id", &author.provider_id)?;
+        check_word("ModelId", "/authors/model_id", &author.model_id)?;
+        if authors[..at].contains(author) {
+            return Err(rule("/authors", "the same model stands there twice"));
+        }
+    }
+    let mut statement = tx.prepare(
+        "WITH RECURSIVE below(run_id) AS (
+             SELECT ?1 UNION SELECT r.run_id FROM runs r JOIN below b ON r.parent_run_id = b.run_id)
+         SELECT DISTINCT e.provider_id, e.model_id FROM budget_entries e JOIN below USING (run_id)
+         WHERE e.model_id IS NOT NULL AND e.kind != 'refunded' ORDER BY 1, 2",
+    )?;
+    let asked = statement.query_map([run_id], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    for one in asked {
+        let (provider_id, model_id) = one?;
+        let is_named = authors
+            .iter()
+            .any(|author| author.provider_id == provider_id && author.model_id == model_id);
+        if !is_named {
+            return Err(rule(
+                "/authors",
+                format!(
+                    "the model {model_id} of {provider_id} was asked in this trial and is not named"
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The same content was tried before and did not become the live version.
+fn check_known(tx: &Transaction<'_>, new: &NewProposal) -> Result<()> {
+    let known: Option<(String, String, Option<String>)> = tx
+        .query_row(
+            "SELECT candidate_id, status, reason FROM evolution_candidates
+             WHERE artifact_id = ?1 COLLATE NOCASE AND change_key = ?2
+               AND status IN ('rejected', 'rolled_back', 'undecided')
+             ORDER BY updated_at DESC LIMIT 1",
+            params![new.candidate.artifact_id, new.change_key],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let Some((candidate_id, status, reason)) = known else {
+        return Ok(());
+    };
+    let why = reason.unwrap_or_else(|| "no reason was written down".into());
+    Err(LedgerError::Refused {
+        code: "ERR_CHANGE_KNOWN",
+        rpc: -32002,
+        message: format!("this change is {candidate_id}, which is {status}: {why}"),
+    })
+}
+
+fn check_open(tx: &Transaction<'_>, artifact_id: &str) -> Result<()> {
+    let open: Option<String> = tx
+        .query_row(
+            "SELECT candidate_id FROM evolution_candidates WHERE artifact_id = ?1 COLLATE NOCASE
+               AND status IN ('staged', 'evaluating', 'shadow', 'canary', 'awaiting_approval', 'approved')",
+            [artifact_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    open.map_or(Ok(()), |candidate_id| {
+        Err(LedgerError::Refused {
+            code: "ERR_CANDIDATE_OPEN",
+            rpc: -32002,
+            message: format!("{candidate_id} is an open change of this artifact"),
+        })
+    })
+}
+
+/// Rejects a candidate for good, with the reason that whoever proposes the same again will read.
+pub fn reject_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    reason: &str,
+) -> Result<Proposal> {
+    if reason.trim().is_empty() || reason.chars().count() > LONGEST_REASON {
+        return Err(rule(
+            "/reason",
+            format!("a reason has between 1 and {LONGEST_REASON} letters"),
+        ));
+    }
+    let none = Evidence::default();
+    candidates::move_to_in(ledger, tx, candidate_id, CandidateStatus::Rejected, &none)?;
+    tx.execute(
+        "UPDATE evolution_candidates SET reason = ?2 WHERE candidate_id = ?1",
+        [candidate_id, reason],
+    )?;
+    load(tx, candidate_id)
+}
+
+/// One page of proposals, the newest first. The cursor is the last candidate of the page before.
+pub fn page(
+    ledger: &Ledger,
+    filter: &Filter,
+    limit: u32,
+    after: Option<&str>,
+) -> Result<Page<Proposal>> {
+    let limit = check_limit(limit)?;
+    let status = filter.status.as_ref().map(text_of).transpose()?;
+    ledger.read(|connection| {
+        let from: Option<(String, String)> = match after {
+            Some(id) => Some((candidates::load(connection, id)?.created_at, id.to_owned())),
+            None => None,
+        };
+        let (from_time, from_id) = from.unzip();
+        let mut statement = connection.prepare(
+            "SELECT candidate_id FROM evolution_candidates
+             WHERE trial_id IS NOT NULL
+               AND (?1 IS NULL OR artifact_id = ?1 COLLATE NOCASE)
+               AND (?2 IS NULL OR cluster_id = ?2)
+               AND (?3 IS NULL OR status = ?3)
+               AND (?4 IS NULL OR (created_at, candidate_id) < (?4, ?5))
+             ORDER BY created_at DESC, candidate_id DESC LIMIT ?6",
+        )?;
+        let given = params![
+            filter.artifact_id,
+            filter.cluster_id,
+            status,
+            from_time,
+            from_id,
+            i64::try_from(limit + 1).unwrap_or(i64::MAX)
+        ];
+        let ids = statement.query_map(given, |row| row.get::<_, String>(0))?;
+        let mut ids = ids.collect::<rusqlite::Result<Vec<_>>>()?;
+        let has_more = ids.len() > limit;
+        ids.truncate(limit);
+        Ok(Page {
+            next_cursor: ids.last().filter(|_| has_more).cloned(),
+            items: ids
+                .iter()
+                .map(|id| load(connection, id))
+                .collect::<Result<_>>()?,
+        })
+    })
+}
+
+fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
+    let candidate = candidates::load(connection, candidate_id)?;
+    let missing = |what: &str| LedgerError::Corrupt(format!("{candidate_id} has no {what}"));
+    let (trial_id, change_key, authors, reason): (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = connection.query_row(
+        "SELECT trial_id, change_key, authors_json, reason FROM evolution_candidates WHERE candidate_id = ?1",
+        [candidate_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?;
+    Ok(Proposal {
+        candidate,
+        contract: contracts::get_on(connection, candidate_id)?,
+        economics: economics::get_on(connection, candidate_id)?.ok_or_else(|| missing("costs"))?,
+        trial_id: trial_id.ok_or_else(|| missing("trial"))?,
+        change_key: change_key.ok_or_else(|| missing("digest of its content"))?,
+        authors: from_stored(&authors.ok_or_else(|| missing("authors"))?)?,
+        reason,
+    })
+}
