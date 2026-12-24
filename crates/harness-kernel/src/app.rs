@@ -14,7 +14,7 @@ use crate::troubles::{Trouble, Troubles};
 use crate::trust::Trust;
 use crate::workers::Workers;
 use harness_ledger::sealed_approvals::{self, Mark};
-use harness_ledger::{Clock, Ledger, RandomIds};
+use harness_ledger::{Clock, Ledger, RandomIds, journal};
 use harness_protocol::version::PROTOCOL_VERSION;
 use harness_store::{Deps, RecoveryAction, RecoveryReport, Store};
 use harness_tokenizer::count::Book;
@@ -109,6 +109,20 @@ impl App {
             },
         )
         .map_err(|error| io::Error::other(error.message().to_owned()))?;
+        for row in
+            journal::mend_open(&ledger).map_err(|error| io::Error::other(error.to_string()))?
+        {
+            troubles.tell(Trouble {
+                code: "ERR_LEDGER_CORRUPT",
+                artifact_id: row.artifact_id,
+                candidate_id: row.candidate_id,
+                detail: if row.is_whole_again {
+                    "the record of a switch did not read and was written anew from its change"
+                } else {
+                    "the record of a switch does not read; what is live now stays live"
+                },
+            });
+        }
         // Crash leftovers are finished or reverted before the first request: the store's open journal rows
         // (`Store::recover`), then the command intents that a crash left open (decision 0002, "Store intents").
         let recovery = store

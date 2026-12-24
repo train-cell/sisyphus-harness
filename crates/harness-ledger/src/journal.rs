@@ -2,8 +2,8 @@
 //! is compared with the disk by digest: the new digest means switched, the old one means reverted, anything
 //! else means it needs a person (plan Appendix A "Durable rules", recovery protocol).
 
-use crate::codec::{enum_of, text_of};
-use crate::error::{LedgerError, Result};
+use crate::codec::{check_id, enum_of, is_sha256_hex, text_of};
+use crate::error::{LedgerError, Result, is_unreadable};
 use crate::evolution::rollout;
 use crate::ledger::{Ledger, Space};
 use crate::migrate::sha256_hex;
@@ -171,8 +171,13 @@ pub struct Live {
 
 /// The digest of an empty list of files. A switch to it takes the part away (`harness_store::artifacts::nothing_digest`).
 #[must_use]
+pub fn nothing() -> String {
+    sha256_hex("[]")
+}
+
+#[must_use]
 pub fn is_nothing(sha256: &str) -> bool {
-    sha256 == sha256_hex("[]")
+    sha256 == nothing()
 }
 
 /// The versions that lead to the live one, the oldest first and the live one last. Who goes back to a version leaves what came after it,
@@ -262,6 +267,86 @@ pub fn open_rows(ledger: &Ledger) -> Result<Vec<JournalRow>> {
             .collect::<rusqlite::Result<_>>()?;
         ids.iter().map(|id| load_on(connection, id)).collect()
     })
+}
+
+/// An open row that did not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mended {
+    pub artifact_id: Option<String>,
+    pub candidate_id: Option<String>,
+    /// Its change says from which version to which one the switch went. Without that the row is closed, and what is live stays live.
+    pub is_whole_again: bool,
+}
+
+/// Puts the open rows in order that do not read, before anybody goes on with them. A row that stayed as it is would close its part for ever,
+/// also for the way back.
+pub fn mend_open(ledger: &Ledger) -> Result<Vec<Mended>> {
+    let now = ledger.now();
+    ledger.write_with(Space::Reserve, |tx| {
+        let mut statement = tx.prepare(
+            "SELECT rowid, journal_id FROM promotion_journal WHERE state NOT IN ('finalized', 'reverted') ORDER BY rowid",
+        )?;
+        let rows: Vec<(i64, Option<String>)> = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1).ok())))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut mended = Vec::new();
+        for (number, id) in rows {
+            let is_well = match id.map(|id| load_on(tx, &id)) {
+                Some(Ok(row)) => is_whole(&row),
+                Some(Err(error)) if !is_unreadable(&error) => return Err(error),
+                _ => false,
+            };
+            if !is_well {
+                let id = ledger.new_id("journal");
+                mended.push(mend_in(tx, number, &id, &now)?);
+            }
+        }
+        Ok(mended)
+    })
+}
+
+fn mend_in(tx: &rusqlite::Transaction<'_>, number: i64, id: &str, now: &str) -> Result<Mended> {
+    let sql = "SELECT artifact_id, candidate_id FROM promotion_journal WHERE rowid = ?1";
+    // A name that does not read is told as none.
+    let (artifact_id, candidate_id): (Option<String>, Option<String>) =
+        tx.query_row(sql, [number], |row| Ok((row.get(0).ok(), row.get(1).ok())))?;
+    let sql = "SELECT artifact_id, baseline_sha256, candidate_sha256 FROM evolution_candidates WHERE candidate_id = ?1";
+    let of_the_change = tx.query_row(sql, [&candidate_id], |row| {
+        Ok(JournalRow {
+            journal_id: id.to_owned(),
+            artifact_id: row.get(0)?,
+            candidate_id: candidate_id.clone(),
+            old_sha256: row.get(1)?,
+            new_sha256: row.get(2)?,
+            state: JournalState::Prepared,
+        })
+    });
+    // intentionally ignored: a change that does not read either is the same as none.
+    let row = of_the_change.ok().filter(is_whole);
+    if let Some(row) = &row {
+        tx.execute(
+            "UPDATE promotion_journal SET journal_id = ?2, artifact_id = ?3, old_sha256 = ?4, new_sha256 = ?5, updated_at = ?6 WHERE rowid = ?1",
+            params![number, id, row.artifact_id, row.old_sha256, row.new_sha256, now],
+        )?;
+    } else {
+        tx.execute(
+            "UPDATE promotion_journal SET state = 'reverted', updated_at = ?2 WHERE rowid = ?1",
+            params![number, now],
+        )?;
+    }
+    Ok(Mended {
+        artifact_id: row
+            .as_ref()
+            .map_or(artifact_id, |row| Some(row.artifact_id.clone())),
+        candidate_id,
+        is_whole_again: row.is_some(),
+    })
+}
+
+fn is_whole(row: &JournalRow) -> bool {
+    check_id("/artifact_id", &row.artifact_id).is_ok()
+        && is_sha256_hex(&row.new_sha256)
+        && row.old_sha256.as_deref().is_none_or(is_sha256_hex)
 }
 
 fn load(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<JournalRow> {

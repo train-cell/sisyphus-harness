@@ -20,12 +20,19 @@ CREATE TABLE rollouts (
   promoted_at TEXT,
   -- The sessions that were there when it came into use. They go on with the version that they have (plan §4 rule 1).
   sessions_there INTEGER,
-  -- Why somebody takes it back, written before the version from before is put back.
-  undo_reason TEXT,
-  -- It goes only because that change goes, which came before it.
-  undone_with TEXT REFERENCES evolution_candidates(candidate_id),
   -- What the last look at the sessions has shown, as numbers.
   look_json TEXT
+);
+
+-- Why somebody takes a change back, written before another version is put in its place. It belongs to that one switch: when the program is
+-- stopped in between, the change stays in use, and whoever takes it back later has a reason of their own.
+CREATE TABLE undos (
+  candidate_id TEXT PRIMARY KEY REFERENCES evolution_candidates(candidate_id),
+  -- The version that comes back. The digest of an empty list when the part goes away.
+  to_sha256 TEXT NOT NULL CHECK (length(to_sha256) = 64),
+  reason TEXT NOT NULL,
+  -- It goes only because that change goes, which came before it.
+  goes_with TEXT REFERENCES evolution_candidates(candidate_id)
 );
 
 -- Which version a session has while a change is in its canary. It is decided once for each session and does not change.

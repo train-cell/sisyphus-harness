@@ -75,14 +75,18 @@ export interface ShadowSeen {
 export interface RolloutStory {
   readonly candidate_id: string;
   readonly artifact_id: string;
+  readonly artifact_type: string;
   readonly status: ContractTypes["CandidateStatus"];
   readonly reason: string | null;
+  /** Null when its way has not begun, and when the record of its way does not read. */
   readonly way: RolloutWay | null;
   readonly watched: ShadowSeen;
   /** The version that was live before it. Null when it is not in use, and when the part was not there. */
   readonly before_sha256: string | null;
   /** The changes of the same part that came after it. They stand on it, so an undo takes them along. */
   readonly later: string[];
+  /** A part of its record does not read. It goes on nowhere, and it can be taken back. */
+  readonly is_damaged: boolean;
   readonly waits_for: "owner" | "choices" | "sessions" | null;
 }
 
@@ -262,6 +266,7 @@ const look = object<CanaryLook>({
 export const rolloutStory: Check<RolloutStory> = object<RolloutStory>({
   candidate_id: str,
   artifact_id: str,
+  artifact_type: str,
   status: contract("CandidateStatus"),
   reason: nullable(str),
   way: nullable(
@@ -282,6 +287,7 @@ export const rolloutStory: Check<RolloutStory> = object<RolloutStory>({
   watched: seen,
   before_sha256: nullable(str),
   later: list(str),
+  is_damaged: bool,
   waits_for: nullable(oneOf("owner", "choices", "sessions")),
 });
 

@@ -7241,6 +7241,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -7442,6 +7445,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -7987,6 +7993,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -8188,6 +8197,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -8422,6 +8434,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -8623,6 +8638,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -8666,6 +8684,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -8867,6 +8888,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -9068,6 +9092,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -9269,6 +9296,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -9318,6 +9348,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -9519,6 +9552,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -11106,6 +11142,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -11307,6 +11346,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",

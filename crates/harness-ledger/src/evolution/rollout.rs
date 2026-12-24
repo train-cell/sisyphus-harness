@@ -8,13 +8,14 @@
 //! The kernel looks at what the ledger cannot know: the switches, the seal, the live files, the levels of the models of this moment.
 
 use crate::clock::{contract_millis, utc_text};
-use crate::codec::{canonical, digest, parse_stored, to_json};
+use crate::codec::{canonical, digest, from_stored, to_json};
 use crate::error::{LedgerError, Result, is_unreadable};
 use crate::evolution::brake::{self, Outcome, is_lesson};
 use crate::evolution::canary::Verdict;
 use crate::evolution::candidates::{self, CandidateRecord, CandidateStatus as Status, Evidence};
+use crate::evolution::gate;
 use crate::evolution::look::{self, Look, Rules};
-use crate::evolution::{gate, proposals};
+use crate::evolution::proposals::{self, Proposal};
 use crate::journal::{self, JournalRow};
 use crate::ledger::Ledger;
 use crate::runs::origins_in;
@@ -28,6 +29,8 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// A run writes down at most so many choices of a version that is only watched.
 const MOST_CHOICES: i64 = 50;
 const LONGEST_CHOICE: usize = 128;
+/// Why a change ends of which nobody can say any more what it is.
+const DOES_NOT_READ: &str = "a part of its record does not read";
 /// The new version could not choose at all.
 pub const NO_CHOICE: &str = "error";
 
@@ -444,6 +447,14 @@ pub struct Served {
     pub arm: String,
 }
 
+/// What a run gets.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Versions {
+    pub served: Vec<Served>,
+    /// Changes that ended here, because a part of their record does not read.
+    pub unreadable: Vec<String>,
+}
+
 /// Which versions a run has to use. What is not named here has its live version. A session keeps what it got first, also when a change comes
 /// into use meanwhile: nothing that a model was told is another text a moment later. Only a version that was taken back goes at once.
 /// `may_serve` says for a candidate whether new sessions may get it: a switch that is off, or a brake that holds, takes the new version away
@@ -452,38 +463,54 @@ pub fn versions_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     run_id: &str,
-    may_serve: impl Fn(&CandidateRecord) -> bool,
-) -> Result<Vec<Served>> {
+    may_serve: impl Fn(&Proposal) -> bool,
+) -> Result<Versions> {
+    let mut found = Versions::default();
     let Some(place) = place_of(tx, run_id)? else {
-        return Ok(Vec::new());
+        return Ok(found);
     };
     let mut statement = tx.prepare_cached(
-        "SELECT c.candidate_id, r.pilot_project_id, coalesce(r.sessions_before, 0), coalesce(s.share, 0.0)
-         FROM evolution_candidates c JOIN rollouts r USING (candidate_id) LEFT JOIN canary_state s USING (candidate_id)
-         WHERE c.status IN ('shadow', 'canary') ORDER BY c.candidate_id",
+        "SELECT candidate_id FROM evolution_candidates WHERE status IN ('shadow', 'canary') ORDER BY candidate_id",
     )?;
-    let open = statement.query_map([], |row| {
-        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-    })?;
-    let open: Vec<(String, Option<String>, i64, f64)> = open.collect::<rusqlite::Result<_>>()?;
-    let mut served = Vec::new();
-    for (candidate_id, pilot, before, share) in open {
-        if !place.is_in(pilot.as_deref()) {
+    let open = statement.query_map([], |row| row.get(0))?;
+    let open: Vec<String> = open.collect::<rusqlite::Result<_>>()?;
+    for candidate_id in open {
+        let read = unless_damaged(tried_on(tx, &candidate_id).and_then(|tried| {
+            let is_here = place.is_in(tried.pilot.as_deref());
+            let proposal = is_here.then(|| proposals::load(tx, &candidate_id));
+            Ok((tried, proposal.transpose()?))
+        }))?;
+        let Some((tried, proposal)) = read else {
+            // Nobody can say any more what it is, so nobody gets it, and no session waits for it.
+            if journal::open_for(tx, &candidate_id)?.is_none() {
+                give_up_in(ledger, tx, &candidate_id, DOES_NOT_READ)?;
+                found.unreadable.push(candidate_id);
+            }
             continue;
-        }
-        let candidate = candidates::load(tx, &candidate_id)?;
-        let arm = if candidate.status == Status::Shadow {
-            if !may_serve(&candidate) {
+        };
+        let Some(proposal) = proposal else {
+            continue;
+        };
+        let arm = if proposal.candidate.status == Status::Shadow {
+            if !may_serve(&proposal) {
                 continue;
             }
             "shadow".to_owned()
         } else {
-            if place.session_number <= before {
+            if place.session_number <= tried.sessions_before {
                 continue;
             }
-            arm_of(ledger, tx, &candidate, &place.session_id, share, &may_serve)?
+            arm_of(
+                ledger,
+                tx,
+                &proposal,
+                &place.session_id,
+                tried.share,
+                &may_serve,
+            )?
         };
-        served.push(Served {
+        let candidate = proposal.candidate;
+        found.served.push(Served {
             sha256: if arm == "old" {
                 candidate.baseline_sha256
             } else {
@@ -494,8 +521,31 @@ pub fn versions_in(
             arm,
         });
     }
-    served.extend(kept_in(tx, &place)?);
-    Ok(served)
+    found.served.extend(kept_in(tx, &place)?);
+    Ok(found)
+}
+
+/// Where a change is tried, and by how many.
+struct Tried {
+    pilot: Option<String>,
+    sessions_before: i64,
+    share: f64,
+}
+
+fn tried_on(connection: &Connection, candidate_id: &str) -> Result<Tried> {
+    let sql = "SELECT r.pilot_project_id, coalesce(r.sessions_before, 0), coalesce(s.share, 0.0)
+               FROM rollouts r LEFT JOIN canary_state s USING (candidate_id) WHERE r.candidate_id = ?1";
+    let read = |row: &Row<'_>| {
+        Ok(Tried {
+            pilot: row.get(0)?,
+            sessions_before: row.get(1)?,
+            share: row.get(2)?,
+        })
+    };
+    connection
+        .query_row(sql, [candidate_id], read)
+        .optional()?
+        .ok_or_else(|| LedgerError::NotFound(format!("the way of {candidate_id}")))
 }
 
 /// The parts of which another version came into use after the session had begun, with the version that it had then.
@@ -529,11 +579,12 @@ fn kept_in(tx: &Transaction<'_>, place: &Place) -> Result<Vec<Served>> {
 fn arm_of(
     ledger: &Ledger,
     tx: &Transaction<'_>,
-    candidate: &CandidateRecord,
+    proposal: &Proposal,
     session_id: &str,
     share: f64,
-    may_serve: impl Fn(&CandidateRecord) -> bool,
+    may_serve: impl Fn(&Proposal) -> bool,
 ) -> Result<String> {
+    let candidate = &proposal.candidate;
     let kept: Option<String> = tx
         .query_row(
             "SELECT arm FROM session_versions WHERE session_id = ?1 AND candidate_id = ?2",
@@ -544,7 +595,7 @@ fn arm_of(
     if let Some(arm) = kept {
         return Ok(arm);
     }
-    let is_new = is_chosen(&candidate.candidate_id, session_id, share) && may_serve(candidate);
+    let is_new = is_chosen(&candidate.candidate_id, session_id, share) && may_serve(proposal);
     let arm = if is_new { "new" } else { "old" };
     tx.execute(
         "INSERT INTO session_versions (session_id, candidate_id, arm, decided_at) VALUES (?1, ?2, ?3, ?4)",
@@ -627,22 +678,21 @@ pub fn give_up_in(
     proposals::may_come_again(tx, candidate_id)
 }
 
-/// Writes down why a change that is in use is taken back, before the version from before is put back. `with` is the change because of
-/// which this one goes too: nothing is known against this one then.
+/// Writes down why a change that is in use is taken back, before the version `to` is put in its place. `None` takes the part away. `with` is
+/// the change because of which this one goes too: nothing is known against this one then.
 pub fn intend_undo_in(
     tx: &Transaction<'_>,
     candidate_id: &str,
     reason: &str,
+    to: Option<&str>,
     with: Option<&str>,
 ) -> Result<()> {
     proposals::check_reason(reason)?;
-    let changed = tx.execute(
-        "UPDATE rollouts SET undo_reason = ?2, undone_with = ?3 WHERE candidate_id = ?1",
-        params![candidate_id, reason, with],
+    let to = to.map_or_else(journal::nothing, str::to_owned);
+    tx.execute(
+        "INSERT OR REPLACE INTO undos (candidate_id, to_sha256, reason, goes_with) VALUES (?1, ?2, ?3, ?4)",
+        params![candidate_id, to, reason, with],
     )?;
-    if changed == 0 {
-        return Err(LedgerError::NotFound(format!("the way of {candidate_id}")));
-    }
     Ok(())
 }
 
@@ -668,23 +718,21 @@ pub(crate) fn switched_in(
         moved.push(id.clone());
     } else {
         for id in brought_since(tx, row)? {
-            take_away_in(ledger, tx, &id)?;
+            take_away_in(ledger, tx, &id, &row.new_sha256)?;
             moved.push(id);
         }
     }
     let mut unreadable = Vec::new();
     for id in moved {
-        match proposals::load(tx, &id) {
-            Ok(_) => {}
-            Err(error) if is_unreadable(&error) => unreadable.push(id),
-            Err(error) => return Err(error),
+        if unless_damaged(proposals::load(tx, &id))?.is_none() {
+            unreadable.push(id);
         }
     }
     Ok(unreadable)
 }
 
-/// A change that was in use and is not any more, with the reason that was written down before the switch.
-fn take_away_in(ledger: &Ledger, tx: &Transaction<'_>, id: &str) -> Result<()> {
+/// A change that was in use and is not any more, with the reason that was written down before this switch.
+fn take_away_in(ledger: &Ledger, tx: &Transaction<'_>, id: &str, now_live: &str) -> Result<()> {
     let Some(candidate) = candidates::columns_on(tx, id)? else {
         return Ok(());
     };
@@ -692,12 +740,12 @@ fn take_away_in(ledger: &Ledger, tx: &Transaction<'_>, id: &str) -> Result<()> {
         return Ok(());
     }
     candidates::settle_in(ledger, tx, &candidate, Status::RolledBack)?;
-    let sql = "SELECT undo_reason, undone_with IS NOT NULL FROM rollouts WHERE candidate_id = ?1";
-    let intended: Option<(Option<String>, bool)> = tx
-        .query_row(sql, [id], |row| Ok((row.get(0)?, row.get(1)?)))
+    let sql = "SELECT reason, goes_with IS NOT NULL FROM undos WHERE candidate_id = ?1 AND to_sha256 = ?2";
+    let intended: Option<(String, bool)> = tx
+        .query_row(sql, [id, now_live], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
-    let (reason, goes_with) = intended.unwrap_or((None, false));
-    let reason = reason.unwrap_or_else(|| "an older version of the part was put back".into());
+    let (reason, goes_with) =
+        intended.unwrap_or_else(|| ("an older version of the part was put back".into(), false));
     proposals::keep_reason(tx, id, &reason)?;
     let outcome = if goes_with {
         Outcome::Undone
@@ -781,8 +829,9 @@ pub fn get(ledger: &Ledger, candidate_id: &str) -> Result<Option<Rollout>> {
 pub fn find_on(connection: &Connection, candidate_id: &str) -> Result<Option<Rollout>> {
     connection
         .query_row(
-            "SELECT decided_by, decision_sha256, level, pilot_project_id, approved_at, shadow_at, canary_at, promoted_at, undo_reason, look_json
-             FROM rollouts WHERE candidate_id = ?1",
+            "SELECT r.decided_by, r.decision_sha256, r.level, r.pilot_project_id, r.approved_at, r.shadow_at, r.canary_at, r.promoted_at,
+                    u.reason, r.look_json
+             FROM rollouts r LEFT JOIN undos u USING (candidate_id) WHERE r.candidate_id = ?1",
             [candidate_id],
             |row| Ok(read(row, candidate_id)),
         )
@@ -800,6 +849,7 @@ pub fn load_on(connection: &Connection, candidate_id: &str) -> Result<Rollout> {
 pub struct Story {
     pub candidate_id: String,
     pub artifact_id: String,
+    pub artifact_type: String,
     pub status: Status,
     pub reason: Option<String>,
     pub way: Option<Rollout>,
@@ -808,24 +858,48 @@ pub struct Story {
     pub before_sha256: Option<String>,
     /// The changes that go with this one when it is taken back, the newest first.
     pub later: Vec<String>,
+    /// A part of its record does not read. It goes on nowhere, and it can be taken back.
+    pub is_damaged: bool,
 }
 
+/// Works from the columns of the candidate, so whoever takes a change back sees where it stands also when the rest does not read.
 pub fn story_on(connection: &Connection, candidate_id: &str) -> Result<Story> {
-    let candidate = candidates::load(connection, candidate_id)?;
-    let sql = "SELECT reason FROM evolution_candidates WHERE candidate_id = ?1";
-    let reason = connection.query_row(sql, [candidate_id], |row| row.get(0))?;
+    let candidate = candidates::must_have(connection, candidate_id)?;
     let before = before_on(connection, &candidate.artifact_id, candidate_id)?;
     let (before_sha256, later) = before.map_or((None, Vec::new()), |it| (it.sha256, it.later));
+    let way = unless_damaged(find_on(connection, candidate_id))?;
+    let proposal = unless_damaged(proposals::load(connection, candidate_id))?;
+    let word = unless_damaged(gate::latest_on(connection, candidate_id))?;
+    let has_begun = matches!(
+        candidate.status,
+        Status::AwaitingApproval
+            | Status::Approved
+            | Status::Shadow
+            | Status::Canary
+            | Status::Promoted
+    );
+    let way = way.flatten();
     Ok(Story {
         candidate_id: candidate.candidate_id,
         artifact_id: candidate.artifact_id,
+        artifact_type: candidate.artifact_type,
         status: candidate.status,
-        reason,
-        way: find_on(connection, candidate_id)?,
+        reason: candidate.reason,
+        is_damaged: proposal.is_none() || word.is_none() || (has_begun && way.is_none()),
+        way,
         watched: watched_on(connection, candidate_id)?,
         before_sha256,
         later,
     })
+}
+
+/// `None` for a record that does not read. Every other failure stays one.
+fn unless_damaged<T>(read: Result<T>) -> Result<Option<T>> {
+    match read {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if is_unreadable(&error) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// `story_on`, for whoever holds no connection.
@@ -842,7 +916,6 @@ pub fn is_any_served(ledger: &Ledger) -> Result<bool> {
 fn read(row: &Row<'_>, candidate_id: &str) -> Result<Rollout> {
     let decided_by: String = row.get(0)?;
     let look: Option<String> = row.get(9)?;
-    let look = look.map(|text| parse_stored(&text)).transpose()?;
     Ok(Rollout {
         candidate_id: candidate_id.to_owned(),
         decided_by: if decided_by == "automatic" {
@@ -858,12 +931,9 @@ fn read(row: &Row<'_>, candidate_id: &str) -> Result<Rollout> {
         canary_at: row.get(6)?,
         promoted_at: row.get(7)?,
         undo_reason: row.get(8)?,
-        look: look.map(look_of).transpose()?,
+        // A look that does not read counts as none. No step forward goes without one, and the next look writes it anew.
+        look: look.and_then(|text| from_stored(&text).ok()),
     })
-}
-
-fn look_of(value: Value) -> Result<Look> {
-    serde_json::from_value(value).map_err(|error| LedgerError::Corrupt(error.to_string()))
 }
 
 /// The moment so many days ago.

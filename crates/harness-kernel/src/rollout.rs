@@ -16,10 +16,11 @@ use harness_ledger::evolution::canary::Verdict;
 use harness_ledger::evolution::candidates::{
     self, CandidateRecord, CandidateStatus as Status, Mode, TrustRing,
 };
+use harness_ledger::evolution::gate as kept;
 use harness_ledger::evolution::goods::{self, Items};
 use harness_ledger::evolution::look::Look;
+use harness_ledger::evolution::proposals::{self, Proposal};
 use harness_ledger::evolution::rollout::{self, DecidedBy, Rollout, Story};
-use harness_ledger::evolution::{gate as kept, proposals};
 use harness_ledger::{LedgerError, Transaction, journal};
 use harness_store::ErrorCode;
 
@@ -64,12 +65,12 @@ pub fn part_of(candidate: &CandidateRecord) -> Part {
 
 /// Whether new sessions may get a version that is only tried. What cannot be read is a no.
 #[must_use]
-pub fn may_serve(app: &App, tx: &Transaction<'_>, candidate: &CandidateRecord) -> bool {
+pub fn may_serve(app: &App, tx: &Transaction<'_>, proposal: &Proposal) -> bool {
+    let candidate = &proposal.candidate;
     let is_let_on = || -> harness_ledger::Result<()> {
         check_brake(tx)?;
-        let authors = proposals::load(tx, &candidate.candidate_id)?.authors;
         let needed = needed_level(candidate.trust_ring);
-        lowest_in(tx, &authors, needed, app.ledger.now_ms()).map(drop)
+        lowest_in(tx, &proposal.authors, needed, app.ledger.now_ms()).map(drop)
     };
     app.guards.kill_switch.allows(part_of(candidate)).is_ok() && is_let_on().is_ok()
 }
@@ -178,15 +179,6 @@ impl<'a> Way<'a> {
         Ok(())
     }
 
-    fn wrong_step(&self, to: &str) -> KernelError {
-        let from = serde_json::to_value(self.status()).unwrap_or_default();
-        LedgerError::InvalidTransition {
-            from: from.as_str().unwrap_or_default().to_owned(),
-            to: to.to_owned(),
-        }
-        .into()
-    }
-
     /// The yes of the owner to exactly this version. An owner decides after they have read it, so they name it.
     pub fn approve(&self, seen_sha256: &str) -> Result<(), KernelError> {
         if seen_sha256 != self.candidate.candidate_sha256 {
@@ -196,7 +188,7 @@ impl<'a> Way<'a> {
             Status::Approved | Status::Shadow | Status::Canary | Status::Promoted => return Ok(()),
             Status::Evaluating | Status::Staged | Status::AwaitingApproval => {}
             Status::Rejected | Status::RolledBack | Status::Undecided => {
-                return Err(self.wrong_step("approved"));
+                return Err(wrong_step(self.status(), "approved"));
             }
         }
         self.app
@@ -455,47 +447,55 @@ impl<'a> Way<'a> {
             ),
         ))
     }
+}
 
-    /// Takes a change back. No switch is asked: going back makes the harness older and never newer. The later changes of the same part
-    /// stand on this one, so they go with it, and only when the caller has said so.
-    pub fn roll_back(&self, reason: &str, with_later: bool) -> Result<(), KernelError> {
-        let app = self.app;
-        let (ledger, id) = (&app.ledger, &self.candidate.candidate_id);
-        match self.status() {
-            Status::RolledBack | Status::Rejected => return Ok(()),
-            Status::Promoted => {}
-            Status::Undecided => return Err(self.wrong_step("rolled_back")),
-            _ => return self.write(|tx| rollout::take_back_in(ledger, tx, id, reason)),
-        }
-        let story = rollout::story(ledger, id)?;
-        if !story.later.is_empty() && !with_later {
-            return Err(KernelError::new(
-                -32002,
-                "ERR_LATER_CHANGES",
-                crate::errors::short(&format!(
-                    "these changes came after it and go with it: {}",
-                    story.later.join(", ")
-                )),
-            ));
-        }
-        let part = &self.candidate.artifact_id;
-        let before = story.before_sha256.as_deref();
-        // A file that a person has edited stays, and nothing is written down.
-        app.store.artifacts.check_change(part, before)?;
-        self.write(|tx| {
-            for later in &story.later {
-                let why = format!("taken back together with {id}");
-                rollout::intend_undo_in(tx, later, &why, Some(id))?;
-            }
-            rollout::intend_undo_in(tx, id, reason, None)
-        })?;
-        crate::fault::point("kernel.roll_back.before_switch");
-        match before {
-            Some(version) => app.store.artifacts.rollback(part, version).map(drop)?,
-            None => app.store.artifacts.withdraw(part).map(drop)?,
-        }
-        Ok(())
+/// Takes a change back. No switch is asked: going back makes the harness older and never newer. The later changes of the same part stand on
+/// this one, so they go with it, and only when the caller has said so. It works from what the ledger knows in plain columns, because a record
+/// that does not read any more is one more reason to take a change back. The caller holds `App::store_acts`.
+pub fn roll_back(app: &App, id: &str, reason: &str, with_later: bool) -> Result<(), KernelError> {
+    let ledger = &app.ledger;
+    let story = rollout::story(ledger, id)?;
+    match story.status {
+        Status::RolledBack | Status::Rejected => return Ok(()),
+        Status::Promoted => {}
+        Status::Undecided => return Err(wrong_step(story.status, "rolled_back")),
+        _ => return Ok(ledger.write(|tx| rollout::take_back_in(ledger, tx, id, reason))?),
     }
+    if !story.later.is_empty() && !with_later {
+        return Err(KernelError::new(
+            -32002,
+            "ERR_LATER_CHANGES",
+            crate::errors::short(&format!(
+                "these changes came after it and go with it: {}",
+                story.later.join(", ")
+            )),
+        ));
+    }
+    let (part, before) = (&story.artifact_id, story.before_sha256.as_deref());
+    // A file that a person has edited stays, and nothing is written down.
+    app.store.artifacts.check_change(part, before)?;
+    ledger.write(|tx| {
+        for later in &story.later {
+            let why = format!("taken back together with {id}");
+            rollout::intend_undo_in(tx, later, &why, before, Some(id))?;
+        }
+        rollout::intend_undo_in(tx, id, reason, before, None)
+    })?;
+    crate::fault::point("kernel.roll_back.before_switch");
+    match before {
+        Some(version) => app.store.artifacts.rollback(part, version).map(drop)?,
+        None => app.store.artifacts.withdraw(part).map(drop)?,
+    }
+    Ok(())
+}
+
+fn wrong_step(from: Status, to: &str) -> KernelError {
+    let from = serde_json::to_value(from).unwrap_or_default();
+    LedgerError::InvalidTransition {
+        from: from.as_str().unwrap_or_default().to_owned(),
+        to: to.to_owned(),
+    }
+    .into()
 }
 
 /// The level that every author of a change of this ring needs.
@@ -547,12 +547,12 @@ pub fn look_in(
 
 /// What a change waits for, for whoever shows it.
 #[must_use]
-pub fn waits_for(story: &Story, artifact_type: &str, rules: &Rules) -> Option<&'static str> {
+pub fn waits_for(story: &Story, rules: &Rules) -> Option<&'static str> {
     let look = story.way.as_ref().and_then(|way| way.look.as_ref());
     match story.status {
         Status::AwaitingApproval => Some("owner"),
         Status::Shadow
-            if CHOOSES.contains(&artifact_type)
+            if CHOOSES.contains(&story.artifact_type.as_str())
                 && story.watched.sessions < rules.watch.shadow_sessions =>
         {
             Some("choices")

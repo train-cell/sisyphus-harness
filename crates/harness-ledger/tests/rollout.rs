@@ -602,12 +602,15 @@ fn an_older_version_that_comes_back_takes_all_later_changes_with_it() {
     assert_eq!(way.later, ["cand-3", "cand-2"]);
     assert_eq!(way.sha256, Some(hash_of("v1")));
     assert!(later("cand-3").unwrap().later.is_empty());
-    world
-        .write(|tx| rollout::intend_undo_in(tx, "cand-2", "Δεν μου άρεσε", None))
-        .unwrap();
-    world
-        .write(|tx| rollout::intend_undo_in(tx, "cand-3", "Μαζί με το άλλο", Some("cand-2")))
-        .unwrap();
+    let to = hash_of("cand-1");
+    for (id, why, with) in [
+        ("cand-2", "Δεν μου άρεσε", None),
+        ("cand-3", "Μαζί με το άλλο", Some("cand-2")),
+    ] {
+        world
+            .write(|tx| rollout::intend_undo_in(tx, id, why, Some(&to), with))
+            .unwrap();
+    }
     world
         .switch(PART, None, Some(&hash_of("cand-3")), &hash_of("cand-1"))
         .unwrap();
@@ -703,6 +706,52 @@ fn nobody_ends_a_change_while_its_files_are_switched() {
         .write(|tx| proposals::reject_in(ledger, tx, id, why, true))
         .unwrap();
     assert_eq!(world.status(id), S::Rejected);
+}
+
+/// Nobody can go on with an open row that does not read. Its change says what it was about, and without one it is closed.
+#[test]
+fn an_open_switch_that_does_not_read_is_written_anew_or_closed() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    world.well("cand-1");
+    let (ledger, old, new) = (&world.ledger, hash_of("v1"), hash_of("cand-1"));
+    let row = journal::prepare(ledger, PART, Some("cand-1"), Some(&old), &new).unwrap();
+    let lost = journal::prepare(ledger, "rule.other", None, Some(&old), &new).unwrap();
+    let whole = journal::prepare(ledger, "rule.third", None, Some(&old), &new).unwrap();
+    let not_whole = [&row.journal_id, &lost.journal_id];
+    let damage = |set: &str| {
+        for id in not_whole {
+            world.raw(&format!(
+                "UPDATE promotion_journal SET {set} WHERE journal_id = '{id}'"
+            ));
+        }
+    };
+    damage("new_sha256 = x'00', old_sha256 = 'zz'");
+    let mended = journal::mend_open(ledger).unwrap();
+    let told: Vec<_> = mended
+        .iter()
+        .map(|one| {
+            (
+                one.artifact_id.as_deref(),
+                one.candidate_id.as_deref(),
+                one.is_whole_again,
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (Some(PART), Some("cand-1"), true),
+            (Some("rule.other"), None, false)
+        ]
+    );
+    let mut open = journal::open_rows(ledger).unwrap();
+    open.sort_by(|one, other| one.artifact_id.cmp(&other.artifact_id));
+    assert_eq!(open.len(), 2);
+    let again = (&open[0].old_sha256, &open[0].new_sha256, open[0].state);
+    assert_eq!(again, (&Some(old), &new, State::Prepared));
+    assert_eq!(open[1], whole);
+    assert_eq!(journal::mend_open(ledger).unwrap(), [], "once is enough");
 }
 
 /// Another program can have written the no. Then the switch does not end well, and the store puts the old version back.

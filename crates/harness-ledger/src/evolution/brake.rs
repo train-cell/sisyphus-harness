@@ -93,7 +93,8 @@ pub(super) fn newest_end(connection: &Connection) -> Result<i64> {
     Ok(connection.query_row(sql, [], |row| row.get(0))?)
 }
 
-/// The failures in a row of one model, or of everybody when none is named.
+/// The failures in a row of one model, or of everybody when none is named. A failure whose authors do not read counts for every model, and a
+/// success of nobody knows whom ends no row.
 pub fn in_a_row(connection: &Connection, model: Option<(&str, &str)>) -> Result<Row> {
     let (provider_id, model_id) = model.unzip();
     // A change counts once, with its last end. One that was in use for a while and was taken back is a failure.
@@ -102,8 +103,9 @@ pub fn in_a_row(connection: &Connection, model: Option<(&str, &str)>) -> Result<
          WHERE e.end_number > coalesce((SELECT max(through) FROM brake_releases WHERE provider_id IS ?1 AND model_id IS ?2), 0)
            AND e.outcome IN ('promoted', 'failed')
            AND NOT EXISTS (SELECT 1 FROM change_ends later WHERE later.candidate_id = e.candidate_id AND later.end_number > e.end_number)
-           AND (?1 IS NULL OR EXISTS (
-             SELECT 1 FROM json_each(c.authors_json) a WHERE a.value ->> '$.provider_id' = ?1 AND a.value ->> '$.model_id' = ?2))
+           AND (?1 IS NULL OR (e.outcome = 'failed' AND NOT json_valid(coalesce(c.authors_json, '[]'))) OR EXISTS (
+             SELECT 1 FROM json_each(iif(json_valid(c.authors_json), c.authors_json, '[]')) a
+             WHERE a.value ->> '$.provider_id' = ?1 AND a.value ->> '$.model_id' = ?2))
          ORDER BY e.end_number DESC LIMIT ?3",
     )?;
     let mut rows = statement.query(params![provider_id, model_id, FAR_BACK])?;
@@ -128,9 +130,11 @@ pub fn failures(ledger: &Ledger, model: Option<(&str, &str)>) -> Result<Row> {
 pub fn of_models(ledger: &Ledger) -> Result<Vec<(String, String, Row)>> {
     ledger.read(|connection| {
         let mut statement = connection.prepare_cached(
-            "SELECT DISTINCT a.value ->> '$.provider_id' AS provider, a.value ->> '$.model_id' AS model
+            "SELECT DISTINCT CAST(a.value ->> '$.provider_id' AS TEXT) AS provider, CAST(a.value ->> '$.model_id' AS TEXT) AS model
              FROM (SELECT candidate_id FROM change_ends ORDER BY end_number DESC LIMIT ?1) e
-             JOIN evolution_candidates c USING (candidate_id) JOIN json_each(c.authors_json) a ORDER BY provider, model",
+             JOIN evolution_candidates c USING (candidate_id)
+             JOIN json_each(iif(json_valid(c.authors_json), c.authors_json, '[]')) a
+             WHERE provider IS NOT NULL AND model IS NOT NULL ORDER BY provider, model",
         )?;
         let names = statement.query_map([FAR_BACK], |row| Ok((row.get(0)?, row.get(1)?)))?;
         let names: Vec<(String, String)> = names.collect::<rusqlite::Result<_>>()?;
