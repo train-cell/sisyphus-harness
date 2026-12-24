@@ -225,3 +225,71 @@ fn a_rollback_with_nothing_promoted_is_refused_and_promotes_nothing() {
     );
     assert!(!live_dir(&env.root, "tool-a").exists(), "nothing went live");
 }
+
+#[test]
+fn a_part_that_was_not_there_before_goes_away_and_keeps_its_versions() {
+    let env = Env::new();
+    let (v1, v2) = stage_pair(&env, "tool-a");
+    let artifacts = &env.store().artifacts;
+    let early = artifacts.withdraw("tool-a").expect_err("nothing is there");
+    assert_eq!(early.code(), ErrorCode::InvalidTransition);
+    artifacts.promote("tool-a", &v1).expect("v1");
+    assert_eq!(artifacts.withdraw("tool-a").expect("gone"), v1);
+    assert_eq!(artifacts.current("tool-a").expect("the pointer"), None);
+    assert!(!live_dir(&env.root, "tool-a").exists());
+    assert!(!artifacts.check_drift("tool-a").expect("drift").drifted);
+    let mut versions = vec![v1.clone(), v2.clone()];
+    versions.sort();
+    assert_eq!(artifacts.versions("tool-a").expect("versions"), versions);
+    let steps = journal_states(&env);
+    assert_eq!(
+        steps[steps.len() - 3..],
+        ["prepared", "switched", "finalized"]
+    );
+    artifacts.promote("tool-a", &v2).expect("it can come back");
+    assert!(live_dir(&env.root, "tool-a").exists());
+}
+
+#[test]
+fn a_file_of_a_person_is_not_taken_away_with_the_part() {
+    let env = Env::new();
+    let (v1, _) = stage_pair(&env, "tool-a");
+    let artifacts = &env.store().artifacts;
+    artifacts.promote("tool-a", &v1).expect("v1");
+    let file = live_dir(&env.root, "tool-a").join("a.txt");
+    fs::write(&file, "δικό μου").expect("a person writes");
+    let refused = artifacts.withdraw("tool-a").expect_err("refused");
+    assert_eq!(refused.code(), ErrorCode::HumanDriftDetected);
+    assert_eq!(fs::read_to_string(&file).expect("still there"), "δικό μου");
+    assert_eq!(artifacts.current("tool-a").expect("the pointer"), Some(v1));
+}
+
+#[test]
+fn the_row_of_a_switch_names_the_change_that_brought_it() {
+    let env = Env::new();
+    let (v1, v2) = stage_pair(&env, "tool-a");
+    let artifacts = &env.store().artifacts;
+    assert_eq!(
+        artifacts.check_change("tool-a", Some(&v1)).expect("it may"),
+        None
+    );
+    let candidate = |digest: &str| {
+        let rows = fs::read_to_string(env.journal_path()).expect("journal file");
+        let rows = rows
+            .lines()
+            .filter_map(|line| serde_json::from_str(line).ok());
+        let mut rows = rows.filter(|row: &serde_json::Value| row["new_sha256"] == digest);
+        rows.next().expect("its row")["candidate_id"].clone()
+    };
+    artifacts
+        .promote_for("tool-a", &v1, Some("cand-1"))
+        .expect("v1");
+    assert_eq!(candidate(&v1), "cand-1");
+    artifacts.promote("tool-a", &v2).expect("v2");
+    assert!(candidate(&v2).is_null());
+    assert_eq!(
+        artifacts.check_change("tool-a", None).expect("it may go"),
+        Some(v2),
+        "and asking has changed nothing"
+    );
+}

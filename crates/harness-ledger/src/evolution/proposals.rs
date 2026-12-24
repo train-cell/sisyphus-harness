@@ -4,6 +4,7 @@
 
 use crate::codec::{check_id, check_word, from_stored, text_of, to_json};
 use crate::error::{LedgerError, Result};
+use crate::evolution::brake::{self, Outcome};
 use crate::evolution::candidates::{
     self, CandidateRecord, CandidateStatus, Evidence, Mode, NewCandidate,
 };
@@ -227,17 +228,23 @@ pub(super) fn check_open(connection: &Connection, artifact_id: &str, own: &str) 
     })
 }
 
-/// Rejects a candidate for good, with the reason that whoever proposes the same again will read.
+/// Rejects a candidate for good, with the reason that whoever proposes the same again will read. The no of a person is a failure of the
+/// change. When the engine gives up on one, because it cannot pay for the trial for example, that says nothing about who wrote it.
 pub fn reject_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     candidate_id: &str,
     reason: &str,
+    is_the_owner: bool,
 ) -> Result<Proposal> {
     check_reason(reason)?;
     let (to, none) = (CandidateStatus::Rejected, Evidence::default());
     end_in(ledger, tx, candidate_id, to, reason, &none)?;
-    load(tx, candidate_id)
+    let ended = load(tx, candidate_id)?;
+    if is_the_owner {
+        brake::note_in(ledger, tx, &ended.candidate, Outcome::Failed)?;
+    }
+    Ok(ended)
 }
 
 /// Makes room for the next change of the artifact when the trial of this one is over for a reason that is not about it: its time is over,
@@ -270,7 +277,7 @@ pub(super) fn may_come_again(tx: &Transaction<'_>, candidate_id: &str) -> Result
     Ok(())
 }
 
-fn check_reason(reason: &str) -> Result<()> {
+pub(super) fn check_reason(reason: &str) -> Result<()> {
     if reason.trim().is_empty() || reason.chars().count() > LONGEST_REASON {
         return Err(rule(
             "/reason",

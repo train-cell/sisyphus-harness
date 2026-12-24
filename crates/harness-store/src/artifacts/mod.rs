@@ -39,7 +39,7 @@ pub use change::Change;
 pub use drift::DriftReport;
 pub use recover::{RecoveryAction, RecoveryEntry, RecoveryReport};
 pub use ring::{effective_ring, rank, stricter};
-pub use swap::{PromotionReceipt, RollbackPlan};
+pub use swap::{PromotionReceipt, RollbackPlan, nothing_digest};
 
 /// Whether a version is stored (see `ArtifactStore::staged_state`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -462,6 +462,12 @@ impl ArtifactStore {
             format!("{digest}\n").as_bytes(),
             PRIVATE_FILE,
         )
+    }
+
+    /// The artifact has no active version from here on.
+    pub(crate) fn remove_pointer(&self, id: &str) -> Result<(), StoreError> {
+        fsx::remove_file_if_exists(&self.pointer_path(id))?;
+        fsx::fsync_dir(&self.artifact_dir(id))
     }
 
     /// Journal rows of one artifact that are not finished yet.

@@ -1,11 +1,12 @@
 //! Candidates: a proposed change to an artifact, moving through the states of plan §10.1. Each move has an
-//! explicit table, and promotion has gates: an approved decision, an eval receipt, a conformance receipt for
-//! the riskier rings, and proven economics (plan §10.3 and §10.5).
+//! explicit table, and each step towards use has gates: the newest word of the gate, a conformance receipt for the riskier rings, the
+//! yes of the owner or a change that is worth its trial, and a canary that ended well (`rollout`).
 
 use crate::blobs;
 use crate::codec::{canonical, enum_of, fitting, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
-use crate::evolution::economics;
+use crate::evolution::rollout::{self, DecidedBy};
+use crate::evolution::{brake, canary};
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -91,8 +92,6 @@ pub struct NewCandidate {
 /// The evidence that a move may need.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evidence {
-    /// The approval that allowed it.
-    pub approval_id: Option<String>,
     /// The eval receipt.
     pub eval_receipt_sha256: Option<String>,
     /// The conformance receipt.
@@ -133,12 +132,14 @@ pub fn allowed(from: CandidateStatus, to: CandidateStatus) -> bool {
     };
     matches!(
         (from, to),
-        (Staged, Evaluating | Rejected | Undecided)
-            | (Evaluating, Shadow | Rejected | Undecided)
-            | (Shadow, Canary | AwaitingApproval | Rejected | Undecided)
-            | (Canary, AwaitingApproval | RolledBack | Rejected | Undecided)
+        // Only a lesson of a person goes from here to its owner.
+        (Staged, Evaluating | AwaitingApproval | Rejected | Undecided)
+            | (Evaluating, Shadow | AwaitingApproval | Rejected | Undecided)
             | (AwaitingApproval, Approved | Rejected | Undecided)
-            | (Approved, Promoted | RolledBack)
+            // And only a lesson goes from here into use at once.
+            | (Approved, Shadow | Promoted | RolledBack | Rejected | Undecided)
+            | (Shadow, Canary | RolledBack | Rejected | Undecided)
+            | (Canary, Promoted | RolledBack | Rejected | Undecided)
             | (Promoted, RolledBack)
             | (Undecided, Evaluating | Rejected)
     )
@@ -207,48 +208,65 @@ pub fn move_to_in(
     to: CandidateStatus,
     evidence: &Evidence,
 ) -> Result<CandidateRecord> {
-    let current = load(tx, candidate_id)?;
-    if !allowed(current.status, to) {
-        return Err(LedgerError::InvalidTransition {
-            from: text_of(&current.status)?,
-            to: text_of(&to)?,
-        });
+    check_step(tx, candidate_id, to)?;
+    write_move(ledger, tx, candidate_id, to, evidence)
+}
+
+/// Whether the candidate may take this step now. It changes nothing.
+pub(super) fn check_step(
+    connection: &Connection,
+    candidate_id: &str,
+    to: CandidateStatus,
+) -> Result<CandidateRecord> {
+    let current = load(connection, candidate_id)?;
+    check_move(&current, to)?;
+    check_gates(connection, &current, to)?;
+    Ok(current)
+}
+
+/// Follows what has happened already: the live version is another one now. Nothing can refuse that any more, so the gates are asked before.
+pub(super) fn settle_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    to: CandidateStatus,
+) -> Result<CandidateRecord> {
+    check_move(&load(tx, candidate_id)?, to)?;
+    write_move(ledger, tx, candidate_id, to, &Evidence::default())
+}
+
+fn check_move(current: &CandidateRecord, to: CandidateStatus) -> Result<()> {
+    if allowed(current.status, to) {
+        return Ok(());
     }
-    if matches!(to, CandidateStatus::Approved | CandidateStatus::Promoted) {
-        gate_approval(tx, evidence)?;
-        if evidence.eval_receipt_sha256.is_none() {
-            return Err(LedgerError::ContractRule {
-                path: "/eval_receipt_sha256".into(),
-                message: "a change needs an eval receipt before it is approved".into(),
-            });
-        }
-    }
-    if to == CandidateStatus::Promoted {
-        if current.trust_ring != TrustRing::Ring2a && evidence.conformance_receipt_sha256.is_none()
-        {
-            return Err(LedgerError::ContractRule {
-                path: "/conformance_receipt_sha256".into(),
-                message: "this ring needs a conformance receipt".into(),
-            });
-        }
-        gate_economics(tx, candidate_id)?;
-    }
+    Err(LedgerError::InvalidTransition {
+        from: text_of(&current.status)?,
+        to: text_of(&to)?,
+    })
+}
+
+fn write_move(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    to: CandidateStatus,
+    evidence: &Evidence,
+) -> Result<CandidateRecord> {
     tx.execute(
-            "UPDATE evolution_candidates SET status = ?2, updated_at = ?3, approval_id = COALESCE(?4, approval_id),
-                 eval_receipt_sha256 = COALESCE(?5, eval_receipt_sha256),
-                 conformance_receipt_sha256 = COALESCE(?6, conformance_receipt_sha256),
-                 critic_verdict = COALESCE(?7, critic_verdict)
-             WHERE candidate_id = ?1",
-            params![
-                candidate_id,
-                text_of(&to)?,
-                ledger.now(),
-                evidence.approval_id,
-                evidence.eval_receipt_sha256,
-                evidence.conformance_receipt_sha256,
-                evidence.critic_verdict
-            ],
-        )?;
+        "UPDATE evolution_candidates SET status = ?2, updated_at = ?3,
+             eval_receipt_sha256 = COALESCE(?4, eval_receipt_sha256),
+             conformance_receipt_sha256 = COALESCE(?5, conformance_receipt_sha256),
+             critic_verdict = COALESCE(?6, critic_verdict)
+         WHERE candidate_id = ?1",
+        params![
+            candidate_id,
+            text_of(&to)?,
+            ledger.now(),
+            evidence.eval_receipt_sha256,
+            evidence.conformance_receipt_sha256,
+            evidence.critic_verdict
+        ],
+    )?;
     let receipts = [
         &evidence.eval_receipt_sha256,
         &evidence.conformance_receipt_sha256,
@@ -263,42 +281,57 @@ pub fn get(ledger: &Ledger, candidate_id: &str) -> Result<CandidateRecord> {
     ledger.read(|connection| load(connection, candidate_id))
 }
 
-/// The approval must exist and be approved by a person, and it is not consumed by a change yet.
-fn gate_approval(tx: &Transaction<'_>, evidence: &Evidence) -> Result<()> {
-    let approval = evidence.approval_id.as_deref().ok_or_else(|| {
-        LedgerError::ApprovalRequired("a change needs a person's approval".into())
-    })?;
-    let status: Option<String> = tx
-        .query_row(
-            "SELECT status FROM pending_approvals WHERE approval_id = ?1",
-            [approval],
-            |row| row.get(0),
-        )
-        .optional()?;
-    match status.as_deref() {
-        Some("approved") => Ok(()),
-        Some(_) => Err(LedgerError::ApprovalRequired(
-            "the approval is not approved".into(),
-        )),
-        None => Err(LedgerError::NotFound(format!("approval {approval}"))),
-    }
-}
-
-/// Promotion needs proven economics: either a safety or correctness reason that exempts it, or measured
-/// savings over 30 days that are more than the trial cost.
-fn gate_economics(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
-    let refused = |message: &str| LedgerError::ContractRule {
-        path: "/economics".into(),
-        message: message.into(),
-    };
-    let economics = economics::get_on(tx, candidate_id)?
-        .ok_or_else(|| refused("promotion needs an economics record"))?;
-    if economics.exempt_reason.is_some() || economics.has_paid_back() {
+/// Everything that a step towards use stands on, looked at again at each of them. A step away from it needs nothing.
+fn check_gates(
+    connection: &Connection,
+    current: &CandidateRecord,
+    to: CandidateStatus,
+) -> Result<()> {
+    use CandidateStatus::{Approved, AwaitingApproval, Canary, Promoted, Shadow};
+    if !matches!(to, AwaitingApproval | Approved | Shadow | Canary | Promoted) {
         return Ok(());
     }
-    Err(refused(
-        "the measured savings are not more than the trial cost yet",
-    ))
+    let is_lesson = brake::is_lesson(&current.cluster_id);
+    let is_short = matches!(
+        (current.status, to),
+        (CandidateStatus::Staged, AwaitingApproval) | (Approved, Promoted)
+    );
+    if is_short && !is_lesson {
+        return Err(LedgerError::InvalidTransition {
+            from: text_of(&current.status)?,
+            to: text_of(&to)?,
+        });
+    }
+    let way = rollout::load_on(connection, &current.candidate_id)?;
+    if !is_lesson {
+        let accepted = rollout::accepted_on(connection, current)?;
+        if accepted.is_none() || accepted != way.decision_sha256 {
+            return Err(LedgerError::ApprovalRequired(
+                "the gate has not accepted this version, or has said something new since".into(),
+            ));
+        }
+        if current.trust_ring != TrustRing::Ring2a && current.conformance_receipt_sha256.is_none() {
+            return Err(LedgerError::ContractRule {
+                path: "/conformance_receipt_sha256".into(),
+                message: "this ring needs a conformance receipt".into(),
+            });
+        }
+    }
+    let is_past_the_owner = to != AwaitingApproval;
+    if way.decided_by == DecidedBy::Owner && is_past_the_owner && way.approved_at.is_none() {
+        return Err(LedgerError::ApprovalRequired(
+            "a change needs the approval of the owner".into(),
+        ));
+    }
+    let has_ended_well = way
+        .look
+        .is_some_and(|look| look.verdict == canary::Verdict::Keep);
+    if to == Promoted && !is_lesson && !has_ended_well {
+        return Err(LedgerError::ApprovalRequired(
+            "the canary of this change has not ended well".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Reads one candidate on a connection that the caller holds.

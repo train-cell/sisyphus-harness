@@ -252,17 +252,18 @@ struct RejectRequest {
 /// `promotion.reject`: ends a candidate for good. Its reason stays, so the same change is not tried again. With `is_untried` it only
 /// makes room, and the same change may come again.
 pub fn reject(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let is_the_owner = *context.principal == Principal::Owner;
     write(
         context,
         "promotion.reject",
         params,
         |ledger, tx, ask: RejectRequest| {
-            let end = if ask.is_untried {
-                proposals::lapse_in
+            let (id, why) = (&ask.candidate_id, &ask.reason);
+            to_value(&if ask.is_untried {
+                proposals::lapse_in(ledger, tx, id, why)?
             } else {
-                proposals::reject_in
-            };
-            to_value(&end(ledger, tx, &ask.candidate_id, &ask.reason)?)
+                proposals::reject_in(ledger, tx, id, why, is_the_owner)?
+            })
         },
     )
 }

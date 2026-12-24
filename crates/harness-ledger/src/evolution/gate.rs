@@ -1,6 +1,7 @@
 //! What the gate of a change gets from the ledger, and what it has said (plan §10.3, §11.3, H11). Whoever asks for a decision names a
 //! candidate and an experiment. The runs, the looks, the authors and the answer of the critic come from here, and nobody can send them.
 
+use super::brake::{self, Outcome};
 use super::candidates::{self, CandidateStatus as Status, Evidence};
 use super::proposals::{self, Proposal};
 use crate::ability::runs::{newest_run_in, told_by};
@@ -280,6 +281,9 @@ pub fn decide_in(
         keep(tx, ledger, id, &evidence)?;
     } else {
         proposals::end_in(ledger, tx, id, to, &reason(decision), &evidence)?;
+        if to == Status::Rejected {
+            brake::note_in(ledger, tx, &before, Outcome::Failed)?;
+        }
         let failed = codes(decision, "failed");
         if !failed.is_empty() && failed.iter().all(|code| OF_THE_WORLD.contains(code)) {
             proposals::may_come_again(tx, id)?;

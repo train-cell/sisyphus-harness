@@ -5,6 +5,7 @@
 pub mod candidates;
 pub mod exams;
 pub mod notes;
+pub mod rollouts;
 pub mod routes;
 pub mod runs;
 pub mod talks;
