@@ -59,7 +59,10 @@ fn a_small_change_is_kept_whole_and_a_repeat_changes_nothing() {
     assert_eq!(call(&mut desk.system, "promotion.propose", wish), made);
     let mut owner = desk.world.session("owner.token");
     let page = call(&mut owner, "promotion.candidates", json!({"limit": 10}));
-    assert_eq!(page, json!({"items": [made], "next_cursor": null}));
+    assert_eq!(
+        page,
+        json!({"items": [made], "unreadable": [], "next_cursor": null})
+    );
 }
 
 #[test]
@@ -85,7 +88,9 @@ fn what_was_rejected_is_known_again_in_other_letters() {
     assert_eq!(refused, "ERR_CHANGE_KNOWN");
     let status = json!({"limit": 10, "status": "rejected", "artifact_id": "rule.follow-up", "cluster_id": "case-1"});
     let page = call(&mut desk.system, "promotion.candidates", status);
-    assert_eq!(page["items"], json!([rejected]));
+    let kept = &page["items"][0];
+    assert_eq!(kept["candidate"]["status"], rejected["status"]);
+    assert_eq!(kept["reason"], rejected["reason"]);
 }
 
 #[test]

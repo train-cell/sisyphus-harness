@@ -898,7 +898,7 @@ pub const METHODS: &[Spec] = &[
     .answers(Answer::Shape("ProposalPage")),
     row("promotion.reject", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("CandidateRejection"))
-        .answers(Answer::Shape("Proposal"))
+        .answers(Answer::Shape("EndedCandidate"))
         .repeats(Repeat::CommandId),
     row("promotion.evaluate", SYSTEM, Global, false, Missing("M4.3")).answers(Answer::Unset),
     row("promotion.promote", SYSTEM, Global, true, Missing("M4.4"))
@@ -1467,6 +1467,14 @@ pub const SHAPES: &[Shape] = &[
             ("after_sha256", "string|null"),
             ("state", "string"),
             ("updated_at", "string"),
+        ],
+    },
+    Shape {
+        name: "EndedCandidate",
+        fields: &[
+            ("candidate_id", "string"),
+            ("status", "CandidateStatus"),
+            ("reason", "string"),
         ],
     },
     Shape {
@@ -2461,7 +2469,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "ProposalPage",
-        fields: &[("items", "[Proposal]"), ("next_cursor", "string|null")],
+        fields: &[
+            ("items", "[Proposal]"),
+            ("unreadable", "[UnreadableProposal]"),
+            ("next_cursor", "string|null"),
+        ],
     },
     Shape {
         name: "ProposeRequest",
@@ -3051,6 +3063,17 @@ pub const SHAPES: &[Shape] = &[
             ("name", "string"),
             ("enabled", "boolean"),
             ("delivery_channel", "string|null"),
+            ("problem", "string"),
+        ],
+    },
+    Shape {
+        name: "UnreadableProposal",
+        fields: &[
+            ("candidate_id", "string"),
+            ("artifact_id", "string"),
+            ("cluster_id", "string"),
+            ("candidate_sha256", "string"),
+            ("status", "string"),
             ("problem", "string"),
         ],
     },

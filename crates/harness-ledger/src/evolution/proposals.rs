@@ -1,16 +1,16 @@
 //! Proposals: a candidate together with the trial that the limits have admitted for it, its change contract, its costs and the exact models
 //! that wrote a part of it (plan §10.1 steps 3, 4 and 11, §10.6, J3). All of it is written in one transaction, or nothing. What was
-//! rejected stays with its reason, so the same change is known when it comes again.
+//! rejected stays with its reason, so the same change is known when it comes again. Pages of them stand in `pages.rs`.
 
-use crate::codec::{check_id, check_word, from_stored, text_of, to_json};
+use crate::budget;
+use crate::codec::{check_id, check_word, enum_of, from_stored, text_of, to_json};
 use crate::error::{LedgerError, Result};
 use crate::evolution::candidates::{
     self, CandidateRecord, CandidateStatus, Evidence, Mode, NewCandidate,
 };
-use crate::evolution::contracts::{self, ChangeContract};
+use crate::evolution::contracts::{self, ChangeContract, says_something};
 use crate::evolution::economics::{self, Economics};
 use crate::ledger::Ledger;
-use crate::lists::{Page, check_limit};
 use crate::runs::{self, is_terminal};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -56,15 +56,12 @@ pub struct Proposal {
     pub reason: Option<String>,
 }
 
-/// Which proposals somebody wants to see. An absent member takes all.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Filter {
-    #[serde(default)]
-    pub artifact_id: Option<String>,
-    #[serde(default)]
-    pub cluster_id: Option<String>,
-    #[serde(default)]
-    pub status: Option<CandidateStatus>,
+/// A candidate that has ended for good.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Ended {
+    pub candidate_id: String,
+    pub status: CandidateStatus,
+    pub reason: String,
 }
 
 fn rule(path: &str, message: impl Into<String>) -> LedgerError {
@@ -78,6 +75,7 @@ fn rule(path: &str, message: impl Into<String>) -> LedgerError {
 pub fn propose_in(ledger: &Ledger, tx: &Transaction<'_>, new: &NewProposal) -> Result<Proposal> {
     check_fixes(new)?;
     let run_id = check_trial(tx, new)?;
+    check_costs(tx, new, &run_id)?;
     check_authors(tx, new, &run_id)?;
     check_known(tx, new)?;
     check_open(tx, &new.candidate.artifact_id)?;
@@ -108,6 +106,46 @@ fn check_fixes(new: &NewProposal) -> Result<()> {
     Ok(())
 }
 
+/// What a change has saved is worked out by the kernel when it was in use (plan §10.5, M4.7), so nobody states it here. What its trial costs is at
+/// least what was set aside and used for it. The expected saving and the reason for which a change need not pay stay claims of the engine.
+fn check_costs(tx: &Transaction<'_>, new: &NewProposal, run_id: &str) -> Result<()> {
+    let told = &new.economics;
+    if told.candidate_id != new.contract.candidate_id {
+        return Err(rule(
+            "/economics/candidate_id",
+            "these are the costs of another candidate",
+        ));
+    }
+    let is_measured = told.measured_saving_30d_usd.is_some()
+        || told.measured_saving_30d_tokens.is_some()
+        || told.measured_saving_30d_minutes.is_some();
+    if is_measured {
+        return Err(rule(
+            "/economics",
+            "nobody has measured a saving before the change was in use",
+        ));
+    }
+    let used = budget::totals_for_tree_on(tx, run_id)?;
+    let tokens = used.tokens();
+    if told.trial_cost_tokens.is_some_and(|told| told < tokens) {
+        return Err(rule(
+            "/economics/trial_cost_tokens",
+            format!("{tokens} tokens are set aside or used for this trial"),
+        ));
+    }
+    let dollars = used.cost_known_usd;
+    if told
+        .trial_cost_usd
+        .is_some_and(|told| budget::cost_is_over(told, dollars))
+    {
+        return Err(rule(
+            "/economics/trial_cost_usd",
+            format!("{dollars} dollars are set aside or used for this trial"),
+        ));
+    }
+    Ok(())
+}
+
 /// The trial was admitted for this case, this artifact and this kind of change, and the run that asked for it still goes on. The answer is
 /// that run.
 fn check_trial(tx: &Transaction<'_>, new: &NewProposal) -> Result<String> {
@@ -124,7 +162,7 @@ fn check_trial(tx: &Transaction<'_>, new: &NewProposal) -> Result<String> {
         Mode::OrganicGrowth => "growth",
         Mode::RepairOptimize | Mode::HomeostasisPrune => "evolution",
     };
-    let is_for_this = cluster_id == new.candidate.cluster_id
+    let is_for_this = cluster_id.eq_ignore_ascii_case(&new.candidate.cluster_id)
         && artifact_id.eq_ignore_ascii_case(&new.candidate.artifact_id)
         && part == wanted;
     if !is_for_this {
@@ -182,15 +220,19 @@ fn check_authors(tx: &Transaction<'_>, new: &NewProposal, run_id: &str) -> Resul
     Ok(())
 }
 
-/// The same content was tried before and did not become the live version.
+/// The same content was tried before and did not stay. For a new part it does not matter under which name.
 fn check_known(tx: &Transaction<'_>, new: &NewProposal) -> Result<()> {
     let known: Option<(String, String, Option<String>)> = tx
         .query_row(
             "SELECT candidate_id, status, reason FROM evolution_candidates
-             WHERE artifact_id = ?1 COLLATE NOCASE AND change_key = ?2
+             WHERE change_key = ?2 AND (?3 OR artifact_id = ?1 COLLATE NOCASE)
                AND status IN ('rejected', 'rolled_back', 'undecided')
              ORDER BY updated_at DESC LIMIT 1",
-            params![new.candidate.artifact_id, new.change_key],
+            params![
+                new.candidate.artifact_id,
+                new.change_key,
+                new.candidate.mode == Mode::OrganicGrowth
+            ],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
@@ -223,75 +265,62 @@ fn check_open(tx: &Transaction<'_>, artifact_id: &str) -> Result<()> {
     })
 }
 
-/// Rejects a candidate for good, with the reason that whoever proposes the same again will read.
+/// Rejects a candidate for good, with the reason that whoever proposes the same again will read. One that nobody can read any more is
+/// rejected too, or its artifact would be closed for ever.
 pub fn reject_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     candidate_id: &str,
     reason: &str,
-) -> Result<Proposal> {
-    if reason.trim().is_empty() || reason.chars().count() > LONGEST_REASON {
+) -> Result<Ended> {
+    if !says_something(reason) || reason.chars().count() > LONGEST_REASON {
         return Err(rule(
             "/reason",
             format!("a reason has between 1 and {LONGEST_REASON} letters"),
         ));
     }
     let none = Evidence::default();
-    candidates::move_to_in(ledger, tx, candidate_id, CandidateStatus::Rejected, &none)?;
+    let status = CandidateStatus::Rejected;
+    match candidates::move_to_in(ledger, tx, candidate_id, status, &none) {
+        Ok(_) => {}
+        Err(LedgerError::Corrupt(_)) => end_unreadable(ledger, tx, candidate_id)?,
+        Err(error) => return Err(error),
+    }
     tx.execute(
         "UPDATE evolution_candidates SET reason = ?2 WHERE candidate_id = ?1",
         [candidate_id, reason],
     )?;
-    load(tx, candidate_id)
-}
-
-/// One page of proposals, the newest first. The cursor is the last candidate of the page before.
-pub fn page(
-    ledger: &Ledger,
-    filter: &Filter,
-    limit: u32,
-    after: Option<&str>,
-) -> Result<Page<Proposal>> {
-    let limit = check_limit(limit)?;
-    let status = filter.status.as_ref().map(text_of).transpose()?;
-    ledger.read(|connection| {
-        let from: Option<(String, String)> = match after {
-            Some(id) => Some((candidates::load(connection, id)?.created_at, id.to_owned())),
-            None => None,
-        };
-        let (from_time, from_id) = from.unzip();
-        let mut statement = connection.prepare(
-            "SELECT candidate_id FROM evolution_candidates
-             WHERE trial_id IS NOT NULL
-               AND (?1 IS NULL OR artifact_id = ?1 COLLATE NOCASE)
-               AND (?2 IS NULL OR cluster_id = ?2)
-               AND (?3 IS NULL OR status = ?3)
-               AND (?4 IS NULL OR (created_at, candidate_id) < (?4, ?5))
-             ORDER BY created_at DESC, candidate_id DESC LIMIT ?6",
-        )?;
-        let given = params![
-            filter.artifact_id,
-            filter.cluster_id,
-            status,
-            from_time,
-            from_id,
-            i64::try_from(limit + 1).unwrap_or(i64::MAX)
-        ];
-        let ids = statement.query_map(given, |row| row.get::<_, String>(0))?;
-        let mut ids = ids.collect::<rusqlite::Result<Vec<_>>>()?;
-        let has_more = ids.len() > limit;
-        ids.truncate(limit);
-        Ok(Page {
-            next_cursor: ids.last().filter(|_| has_more).cloned(),
-            items: ids
-                .iter()
-                .map(|id| load(connection, id))
-                .collect::<Result<_>>()?,
-        })
+    Ok(Ended {
+        candidate_id: candidate_id.to_owned(),
+        status,
+        reason: reason.to_owned(),
     })
 }
 
-fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
+/// The same move for a row in which something else does not read. Its state decides as always, when that reads.
+fn end_unreadable(ledger: &Ledger, tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
+    let status: String = tx.query_row(
+        "SELECT status FROM evolution_candidates WHERE candidate_id = ?1",
+        [candidate_id],
+        |row| row.get(0),
+    )?;
+    let is_final =
+        enum_of(&status).is_ok_and(|from| !candidates::allowed(from, CandidateStatus::Rejected));
+    if is_final {
+        return Err(LedgerError::InvalidTransition {
+            from: status,
+            to: text_of(&CandidateStatus::Rejected)?,
+        });
+    }
+    tx.execute(
+        "UPDATE evolution_candidates SET status = 'rejected', updated_at = ?2 WHERE candidate_id = ?1",
+        params![candidate_id, ledger.now()],
+    )?;
+    Ok(())
+}
+
+/// One proposal with everything that belongs to it.
+pub(super) fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
     let candidate = candidates::load(connection, candidate_id)?;
     let missing = |what: &str| LedgerError::Corrupt(format!("{candidate_id} has no {what}"));
     let (trial_id, change_key, authors, reason): (

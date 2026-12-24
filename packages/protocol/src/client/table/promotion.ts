@@ -1,7 +1,7 @@
 /** The `promotion.*` methods: what the self-upgrade engine wants to change, and why something was rejected (plan §10.1, H10). */
 import type { ContractTypes } from "../../contracts.generated.ts";
 import { contract, int, list, nullable, object, optional, str } from "../checks.ts";
-import { type Page, page } from "./page.ts";
+import type { Page } from "./page.ts";
 import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 
 /** One exact model that wrote a part of a change. */
@@ -32,11 +32,27 @@ export interface Proposal {
   readonly contract: ContractTypes["ChangeContract"];
   readonly economics: ContractTypes["EvolutionEconomics"];
   readonly trial_id: string;
-  /** The digest of the new content without capitals and spaces, by which the same change is known again. */
+  /** The digest of the new content as a person reads it, by which the same change is known again. */
   readonly change_key: string;
   readonly authors: ChangeAuthor[];
   /** Why it was rejected. */
   readonly reason: string | null;
+}
+
+/** A proposal whose rows cannot be read. It can only be rejected. */
+export interface UnreadableProposal {
+  readonly candidate_id: string;
+  readonly artifact_id: string;
+  readonly cluster_id: string;
+  readonly candidate_sha256: string;
+  /** While it is open, no other change of the artifact is taken. */
+  readonly status: string;
+  readonly problem: string;
+}
+
+/** Every proposal of a page is in one of the two lists. A page can end before its limit, and the cursor goes on. */
+export interface ProposalPage extends Page<Proposal> {
+  readonly unreadable: UnreadableProposal[];
 }
 
 export interface CandidatesRequest {
@@ -52,10 +68,17 @@ export interface CandidateRejection {
   readonly reason: string;
 }
 
+/** A candidate that has ended for good. */
+export interface EndedCandidate {
+  readonly candidate_id: string;
+  readonly status: ContractTypes["CandidateStatus"];
+  readonly reason: string;
+}
+
 export interface PromotionMethods {
   "promotion.propose": { params: ProposeRequest; result: Proposal };
-  "promotion.candidates": { params: CandidatesRequest; result: Page<Proposal> };
-  "promotion.reject": { params: CandidateRejection; result: Proposal };
+  "promotion.candidates": { params: CandidatesRequest; result: ProposalPage };
+  "promotion.reject": { params: CandidateRejection; result: EndedCandidate };
 }
 
 const author = object<ChangeAuthor>({
@@ -105,14 +128,31 @@ export const promotionSpecs: Specs<PromotionMethods> = {
       cluster_id: optional(nullable(str)),
       status: optional(nullable(contract("CandidateStatus"))),
     }),
-    result: page(proposal),
+    result: object<ProposalPage>({
+      items: list(proposal),
+      unreadable: list(
+        object<UnreadableProposal>({
+          candidate_id: str,
+          artifact_id: str,
+          cluster_id: str,
+          candidate_sha256: str,
+          status: str,
+          problem: str,
+        }),
+      ),
+      next_cursor: nullable(str),
+    }),
   },
   "promotion.reject": {
     principals: OWNER_SYSTEM,
     writes: true,
     repeat: "command_id",
-    types: { params: "CandidateRejection", result: "Proposal" },
+    types: { params: "CandidateRejection", result: "EndedCandidate" },
     params: object<CandidateRejection>({ candidate_id: str, reason: str }),
-    result: proposal,
+    result: object<EndedCandidate>({
+      candidate_id: str,
+      status: contract("CandidateStatus"),
+      reason: str,
+    }),
   },
 };

@@ -423,16 +423,19 @@ pub fn mark_uncertain_in(
 
 /// Totals over a run and every run below it.
 pub fn totals_for_tree(ledger: &Ledger, run_id: &str) -> Result<Totals> {
-    ledger.read(|connection| {
-        let mut statement = connection.prepare(
-            "WITH RECURSIVE tree(run_id) AS (
-               SELECT ?1 UNION ALL
-               SELECT r.run_id FROM runs r JOIN tree t ON r.parent_run_id = t.run_id)
-             SELECT b.kind, b.tokens, b.cost_usd FROM budget_entries b
-             WHERE b.run_id IN (SELECT run_id FROM tree)",
-        )?;
-        totals_of(&mut statement, [run_id])
-    })
+    ledger.read(|connection| totals_for_tree_on(connection, run_id))
+}
+
+/// `totals_for_tree`, on a connection that the caller holds.
+pub fn totals_for_tree_on(connection: &Connection, run_id: &str) -> Result<Totals> {
+    let mut statement = connection.prepare(
+        "WITH RECURSIVE tree(run_id) AS (
+           SELECT ?1 UNION ALL
+           SELECT r.run_id FROM runs r JOIN tree t ON r.parent_run_id = t.run_id)
+         SELECT b.kind, b.tokens, b.cost_usd FROM budget_entries b
+         WHERE b.run_id IN (SELECT run_id FROM tree)",
+    )?;
+    totals_of(&mut statement, [run_id])
 }
 
 /// Totals of one provider on one UTC day.

@@ -86,6 +86,20 @@ pub fn measured_with(
     passed: [u32; 3],
     each: u32,
 ) -> Value {
+    let suite = suite();
+    let digest = suite["sha256"].as_str().unwrap();
+    measured_as(home, system, prefix, passed, each, ("rev-1", digest))
+}
+
+/// The same for another version of the model, or with other exercises.
+pub fn measured_as(
+    home: &Home,
+    system: &mut Client,
+    prefix: &str,
+    passed: [u32; 3],
+    each: u32,
+    (version, suite_sha256): (&str, &str),
+) -> Value {
     let mut attempts = Vec::new();
     for (family, good) in FAMILIES.into_iter().zip(passed) {
         for exercise in 0..each {
@@ -113,10 +127,10 @@ pub fn measured_with(
         exam_id: &format!("exam-{prefix}"),
         provider_id: "local",
         model_id: "qwen:27b",
-        version: "rev-1",
-        revision: Some("rev-1"),
+        version,
+        revision: Some(version),
         quantization: Some("Q4"),
-        suite_sha256: suite["sha256"].as_str().unwrap(),
+        suite_sha256,
     };
     let digits: String = prefix.bytes().map(|byte| format!("{byte:02x}")).collect();
     let recorded = ledger

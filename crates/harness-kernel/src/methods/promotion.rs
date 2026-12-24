@@ -9,7 +9,8 @@ use harness_ledger::LedgerError;
 use harness_ledger::evolution::candidates::{CandidateStatus, NewCandidate};
 use harness_ledger::evolution::contracts::ChangeContract;
 use harness_ledger::evolution::economics::Economics;
-use harness_ledger::evolution::proposals::{self, Author, Filter, NewProposal};
+use harness_ledger::evolution::pages::{self, Filter};
+use harness_ledger::evolution::proposals::{self, Author, NewProposal};
 use harness_protocol::contracts_generated::artifact_generated::ArtifactKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -115,7 +116,7 @@ pub fn candidates(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
         cluster_id: ask.cluster_id,
         status: ask.status,
     };
-    let page = proposals::page(
+    let page = pages::page(
         &context.app.ledger,
         &filter,
         ask.limit,

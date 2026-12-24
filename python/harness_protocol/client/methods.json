@@ -6920,6 +6920,32 @@
               }
             }
           },
+          "unreadable": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "candidate_id": {
+                  "t": "str"
+                },
+                "artifact_id": {
+                  "t": "str"
+                },
+                "cluster_id": {
+                  "t": "str"
+                },
+                "candidate_sha256": {
+                  "t": "str"
+                },
+                "status": {
+                  "t": "str"
+                },
+                "problem": {
+                  "t": "str"
+                }
+              }
+            }
+          },
           "next_cursor": {
             "t": "nullable",
             "of": {
@@ -7065,7 +7091,7 @@
       "repeat": "command_id",
       "types": {
         "params": "CandidateRejection",
-        "result": "Proposal"
+        "result": "EndedCandidate"
       },
       "params": {
         "t": "command",
@@ -7085,55 +7111,15 @@
       "result": {
         "t": "object",
         "fields": {
-          "candidate": {
-            "t": "contract",
-            "name": "EvolutionCandidate"
-          },
-          "contract": {
-            "t": "contract",
-            "name": "ChangeContract"
-          },
-          "economics": {
-            "t": "contract",
-            "name": "EvolutionEconomics"
-          },
-          "trial_id": {
+          "candidate_id": {
             "t": "str"
           },
-          "change_key": {
-            "t": "str"
-          },
-          "authors": {
-            "t": "list",
-            "of": {
-              "t": "object",
-              "fields": {
-                "provider_id": {
-                  "t": "str"
-                },
-                "model_id": {
-                  "t": "str"
-                },
-                "version": {
-                  "t": "str"
-                },
-                "quantization": {
-                  "t": "optional",
-                  "of": {
-                    "t": "nullable",
-                    "of": {
-                      "t": "str"
-                    }
-                  }
-                }
-              }
-            }
+          "status": {
+            "t": "contract",
+            "name": "CandidateStatus"
           },
           "reason": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
+            "t": "str"
           }
         }
       }
