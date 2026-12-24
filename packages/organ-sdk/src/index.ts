@@ -33,3 +33,12 @@ export {
   type RingResult,
   type RingRule,
 } from "./ring.ts";
+export {
+  commandWords,
+  hasRight,
+  modeOf,
+  type PluginAnswer,
+  PluginRun,
+  type RunOptions,
+  writeRules,
+} from "./run.ts";

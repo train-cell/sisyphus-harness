@@ -4,6 +4,7 @@ export type OrganErrorCode =
   | "ERR_KIND"
   | "ERR_RING_TOO_LOW"
   | "ERR_RIGHT_UNKNOWN"
+  | "ERR_RIGHT_NOT_DECLARED"
   | "ERR_LINK"
   | "ERR_NOT_A_FILE"
   | "ERR_NOT_A_FOLDER"
