@@ -215,14 +215,18 @@ impl CountProcess {
         Running::start(&self.program)?.ask(line, most)
     }
 
-    /// Shortens one output. A reason that lies in the output is kept, and it is not tried again.
-    fn shorten(&self, question: &Question, sha256: &str) -> Result<Reply, String> {
-        let line = line_of(question)?;
+    /// Shortens one output. A reason that lies in the output is kept, and it is not tried again. The question comes after the turn,
+    /// because it can have six times the size of the output, and many may wait.
+    fn shorten(&self, sha256: &str, output: &str, room: usize) -> Result<Reply, String> {
         let began = Instant::now();
         let _turn = turn(&self.shortening, TURN).ok_or("another output is being shortened now")?;
         if let Some(reason) = self.refused_outputs().get(sha256) {
             return Err(reason.clone());
         }
+        let line = line_of(&Question::Filter {
+            output: output.to_owned(),
+            room,
+        })?;
         let most = ANSWER_TIME.saturating_sub(began.elapsed());
         self.ask_once(&line, most).map_err(|ended| {
             let reason = ended.reason(OUTPUT);
@@ -293,11 +297,8 @@ impl Reader for CountProcess {
     }
 
     fn filter(&self, sha256: &str, output: &str, room: usize) -> Result<Filtered, ReadError> {
-        let question = Question::Filter {
-            output: output.to_owned(),
-            room,
-        };
-        match self.shorten(&question, sha256).map_err(ReadError::Failed)? {
+        let reply = self.shorten(sha256, output, room);
+        match reply.map_err(ReadError::Failed)? {
             Reply::Filtered(filtered) => Ok(filtered),
             Reply::Failed(reason) => Err(ReadError::Failed(reason)),
             _ => Err(ReadError::Failed("a filter gave no output".to_owned())),

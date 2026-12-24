@@ -8,6 +8,7 @@ use common::{Client, Home};
 use harness_kernel::counting::CountProcess;
 use harness_tokenizer::count::{ReadError, Reader};
 use harness_tokenizer::filters::filter;
+use nix::sys::resource::{UsageWho, getrusage};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::fs;
@@ -185,4 +186,50 @@ fn an_output_at_which_the_process_breaks_is_not_tried_again() {
     }
     let times = fs::read_to_string(&tried).expect("a mark");
     assert_eq!(times.lines().count(), 1);
+}
+
+/// The most memory that this process ever had, in megabytes.
+fn most_memory() -> i64 {
+    let usage = getrusage(UsageWho::RUSAGE_SELF).expect("a look");
+    let unit = if cfg!(target_vendor = "apple") {
+        1 << 20
+    } else {
+        1 << 10
+    };
+    usage.max_rss() / unit
+}
+
+#[test]
+fn outputs_that_wait_for_their_turn_take_no_memory_for_their_question() {
+    const WAITING: usize = 12;
+    let folder = TempDir::new().expect("a folder");
+    let (begun, end) = (folder.path().join("begun"), folder.path().join("end"));
+    let apart = acting(
+        &folder,
+        &format!(
+            ": > '{}'; while [ ! -e '{}' ]; do sleep 0.05; done; exit 71",
+            begun.display(),
+            end.display()
+        ),
+    );
+    // In the question each of these signs has six letters, so one question has 48 MB.
+    let output = "\u{1}".repeat(8 << 20);
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| apart.filter("a", "x", 2_000));
+        while !begun.exists() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let before = most_memory();
+        let waiting: Vec<_> = (0..WAITING)
+            .map(|_| scope.spawn(|| apart.filter("b", &output, 2_000)))
+            .collect();
+        // Long enough for all of them to come to the place where they wait.
+        std::thread::sleep(Duration::from_secs(2));
+        let grown = most_memory() - before;
+        fs::write(&end, "").expect("the end");
+        for asked in std::iter::once(first).chain(waiting) {
+            assert!(asked.join().expect("an answer").is_err());
+        }
+        assert!(grown < 48, "{grown} MB for {WAITING} outputs that wait");
+    });
 }
