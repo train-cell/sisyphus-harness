@@ -1,0 +1,201 @@
+//! Measurements of a model in a real ledger: real runs that end, a beginning and a result.
+
+use super::runs::{event, key};
+use super::{contract, receipt};
+use harness_ledger::ability::runs::newest_run;
+use harness_ledger::ability::{
+    self, Attempt, ModelRef, NewExam, Newest, Outcome, PROJECT, Recorded, Standing,
+};
+use harness_ledger::runs::{self, FinishRun, SubmitRun, TransitionRun};
+use harness_ledger::sessions::{self, NewSession};
+use harness_ledger::{Ledger, Result};
+use harness_protocol::contracts_generated::run_generated::{RunMode, RunState, Surface};
+use serde_json::{Value, json};
+
+pub const MODEL: &str = "local/qwen:27b";
+pub const NAMED: ModelRef<'static> = ModelRef {
+    provider_id: "local",
+    model_id: "qwen:27b",
+    version: "rev-1",
+    quantization: Some("Q4"),
+};
+/// Exercises of one kind.
+pub const EACH: u32 = 12;
+
+/// A run of a measurement. A test changes what it wants to be different.
+pub struct Work<'a> {
+    pub run: &'a str,
+    pub model: &'a str,
+    pub surface: Surface,
+    pub project: &'a str,
+    pub goal: String,
+    pub tokens: Option<i64>,
+    pub wall_ms: Option<i64>,
+    pub parent: Option<&'a str>,
+    /// What it writes down each time that it begins to work: the version and the quantization.
+    pub setups: Vec<(Value, Value)>,
+    /// The calls in each answer. The answers name the texts `evidence://answer-0`, `evidence://answer-1` and so on.
+    pub answers: Vec<u32>,
+    /// `succeeded`, `failed`, or nothing for a run that still works.
+    pub end: Option<&'a str>,
+    pub usage: Value,
+}
+
+pub fn work(run: &str) -> Work<'_> {
+    Work {
+        run,
+        model: MODEL,
+        surface: Surface::Eval,
+        project: PROJECT,
+        goal: format!("Άσκηση {run}"),
+        tokens: Some(1_000),
+        wall_ms: Some(60_000),
+        parent: None,
+        setups: vec![(json!("rev-1"), json!("Q4"))],
+        answers: vec![0],
+        end: Some("succeeded"),
+        usage: json!({"input_uncached_tokens": 10, "input_cached_tokens": 0, "output_tokens": 5, "cost_usd": 0.25}),
+    }
+}
+
+fn status(run: &str, payload: Value) -> harness_ledger::runs::RunEventRequest {
+    let mut status = event(0, None, None, vec![]);
+    status.run_id = run.into();
+    status.draft.payload = payload;
+    status
+}
+
+pub fn ran(ledger: &Ledger, work: &Work<'_>) {
+    let run = work.run;
+    let session = format!("s-{run}");
+    let new = NewSession {
+        session_id: Some(session.clone()),
+        surface: work.surface,
+        mode: RunMode::AcceptEdits,
+        model_profile: work.model.into(),
+        project_id: Some(work.project.into()),
+        repo_root: None,
+        worktree_path: None,
+        git_branch: None,
+    };
+    sessions::create(ledger, &new).unwrap();
+    let mut contract = contract(run, &session, &work.goal, &[("tests", true)]);
+    contract.project.project_id.0 = work.project.parse().unwrap();
+    contract.caps.max_tokens = work.tokens;
+    contract.caps.max_wall_ms = work.wall_ms;
+    let request = SubmitRun {
+        key: key(&format!("submit-{run}")),
+        contract,
+        parent_run_id: work.parent.map(str::to_owned),
+    };
+    runs::submit_from(ledger, request, None).unwrap();
+    for to in [RunState::Queued, RunState::Running, RunState::Verifying] {
+        let step = TransitionRun {
+            run_id: run.into(),
+            lease_epoch: 0,
+            to,
+            reason: None,
+        };
+        runs::transition(ledger, &step).unwrap();
+        if to != RunState::Running {
+            continue;
+        }
+        for (version, quantization) in &work.setups {
+            let setup = json!({"phase": "setup", "model": work.model, "model_version": version, "model_quantization": quantization});
+            runs::append_event(ledger, &status(run, setup)).unwrap();
+        }
+        for (turn, calls) in work.answers.iter().enumerate() {
+            let answer = json!({"phase": "answer", "turn": turn, "calls": calls, "message": [format!("evidence://answer-{turn}")]});
+            runs::append_event(ledger, &status(run, answer)).unwrap();
+        }
+    }
+    let Some(end) = work.end else { return };
+    let is_good = end == "succeeded";
+    let outcome = if is_good { "passed" } else { "failed" };
+    let reason = (!is_good).then_some("checks_failed");
+    let mut told = receipt(run, end, reason, &[("tests", outcome)]);
+    told["usage"] = work.usage.clone();
+    let finish = FinishRun {
+        key: key(&format!("finish-{run}")),
+        lease_epoch: 0,
+        receipt: serde_json::from_value(told).unwrap(),
+    };
+    runs::finish(ledger, &finish).unwrap();
+}
+
+/// Another seed for each measurement.
+pub fn seed_of(prefix: &str) -> String {
+    let digits: String = prefix.bytes().map(|byte| format!("{byte:02x}")).collect();
+    format!("{digits:0<64}")
+}
+
+pub const fn exam<'a>(exam_id: &'a str, version: &'a str) -> NewExam<'a> {
+    NewExam {
+        exam_id,
+        provider_id: "local",
+        model_id: "qwen:27b",
+        version,
+        revision: Some(version),
+        quantization: Some("Q4"),
+    }
+}
+
+pub fn begin(ledger: &Ledger, exam: &NewExam<'_>) -> ability::Began {
+    ledger
+        .write(|tx| ability::begin_in(ledger, tx, exam))
+        .unwrap()
+}
+
+pub fn finish(
+    ledger: &Ledger,
+    exam_id: &str,
+    seed: &str,
+    attempts: &[Attempt],
+    runs_before: i64,
+) -> Result<Recorded> {
+    let sha256 = "a".repeat(64);
+    let outcome = Outcome {
+        suite_version: "2",
+        suite_sha256: &sha256,
+        seed,
+        harness_version: "0.1.0",
+        speed: &json!({"ttft_ms": 12.5, "tokens_per_second": null, "at_once": []}),
+        attempts,
+        runs_before,
+    };
+    ledger.write(|tx| ability::finish_in(ledger, tx, exam_id, &outcome))
+}
+
+/// The runs of a measurement: `passed` of twelve small changes, and all of twelve without a solution.
+pub fn attempts(ledger: &Ledger, prefix: &str, passed: u32) -> Vec<Attempt> {
+    let mut attempts = Vec::new();
+    for (family, good) in [("small_change", passed), ("no_solution", EACH)] {
+        for exercise in 0..EACH {
+            let run_id = format!("{prefix}-{family}-{exercise}");
+            ran(ledger, &work(&run_id));
+            attempts.push(Attempt {
+                run_id,
+                family: family.into(),
+                exercise,
+                why: (exercise >= good)
+                    .then(|| "cases: 'μία' gave the value 2, which is not right".into()),
+            });
+        }
+    }
+    attempts
+}
+
+/// A whole measurement. The runs have this beginning in their names.
+pub fn measured(ledger: &Ledger, prefix: &str, passed: u32) -> Recorded {
+    let runs_before = newest_run(ledger).unwrap();
+    begin(ledger, &exam(prefix, "rev-1"));
+    let attempts = attempts(ledger, prefix, passed);
+    finish(ledger, prefix, &seed_of(prefix), &attempts, runs_before).unwrap()
+}
+
+pub fn newest(ledger: &Ledger) -> Newest {
+    match ability::standing(ledger, &NAMED).unwrap() {
+        Standing::Measured(newest) => *newest,
+        other => panic!("{other:?}"),
+    }
+}

@@ -1,18 +1,19 @@
-//! What a model can do, as it was measured (plan Appendix J2 and J3, decision D21). The ledger keeps the receipts of the
-//! measurements and what the owner has lowered.
+//! What a model can do, as it was measured (plan Appendix J2 and J3, decision D21). The ledger keeps the measurements from their first
+//! moment (`exams`), their receipts and what the owner has lowered.
 //!
-//! This module checks what a receipt says about itself against the runs that it names, and counts again. It never says what a
-//! model may do with it: that needs the policy, which the kernel has.
+//! Nobody brings a receipt. This module writes it from the verdicts of the kernel and from the runs, and checks it again each time that
+//! it reads it. It never says what a model may do with it: that needs the policy, which the kernel has.
+
+mod exams;
+pub mod runs;
 
 use crate::clock::utc_input;
 use crate::codec::{check_contract, digest, parse_stored};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
-use crate::measured::{age_seconds, time_of, unreadable};
-use crate::runs::{is_terminal, load};
-use crate::sessions;
+use crate::measured::{age_seconds, unreadable};
+pub use exams::{Began, NewExam, begin_in};
 use harness_protocol::contracts_generated::ability_generated::{AbilityFamily, AbilityReceipt};
-use harness_protocol::contracts_generated::run_generated::{RunState, Surface};
 use rusqlite::{Connection, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -42,9 +43,34 @@ pub struct ModelRef<'a> {
     pub quantization: Option<&'a str>,
 }
 
-/// What `ability.record_model` answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The verdict about one exercise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attempt {
+    pub run_id: String,
+    pub family: String,
+    pub exercise: u32,
+    /// What was wrong, or `None` when it passed.
+    pub why: Option<String>,
+}
+
+/// How a measurement went, as the kernel has seen it.
+#[derive(Debug, Clone, Copy)]
+pub struct Outcome<'a> {
+    pub suite_version: &'a str,
+    pub suite_sha256: &'a str,
+    pub seed: &'a str,
+    pub harness_version: &'a str,
+    /// An `AbilitySpeed`. It is what the command line has seen, and it gives no right.
+    pub speed: &'a Value,
+    pub attempts: &'a [Attempt],
+    /// The runs that were there when it began.
+    pub runs_before: i64,
+}
+
+/// What `ability.end_exam` answers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Recorded {
+    pub receipt: Value,
     /// SHA-256 of the canonical text of the receipt.
     pub receipt_sha256: String,
     pub recorded_at: String,
@@ -99,6 +125,10 @@ pub enum Standing {
     Never,
     /// Only another version or quantization of it was measured.
     Another,
+    /// Its newest measurement goes on, or it was broken off.
+    Unfinished,
+    /// Its newest measurement is from before the kernel held them, so nobody can say who made it.
+    Before,
     Measured(Box<Newest>),
 }
 
@@ -116,74 +146,111 @@ pub fn lower_bound(passed: u32, attempts: u32) -> f64 {
     ((share + square / 2.0 - spread) / (1.0 + square)).max(0.0)
 }
 
-/// Keeps a receipt as the newest one of its model.
-pub fn record(ledger: &Ledger, receipt: &Value) -> Result<Recorded> {
-    ledger.write(|tx| record_in(ledger, tx, receipt))
-}
-
-/// The change of `record`, in a transaction that the caller holds.
-pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>, receipt: &Value) -> Result<Recorded> {
-    check_contract("AbilityReceipt", receipt)?;
+/// Writes the receipt of a measurement that has begun and come to its end, as the newest one of its model.
+pub fn finish_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    exam_id: &str,
+    outcome: &Outcome<'_>,
+) -> Result<Recorded> {
+    let exam = exams::open_one(tx, exam_id)?;
+    runs::check_once(tx, outcome.attempts)?;
+    let recorded_at = ledger.now();
+    // Who sets the clock back during a measurement does not end it before it began.
+    let measured_utc = recorded_at.clone().max(exam.began_at.clone());
+    let profile = format!("{}/{}", exam.provider_id, exam.model_id);
+    let receipt = json!({
+        "format": "ability_receipt/1",
+        "model": {
+            "provider_id": exam.provider_id, "model_id": exam.model_id, "version": exam.version,
+            "revision": exam.revision, "quantization": exam.quantization,
+        },
+        "suite": {"version": outcome.suite_version, "sha256": outcome.suite_sha256, "seed": outcome.seed},
+        "measured_utc": measured_utc,
+        "harness_version": outcome.harness_version,
+        "speed": outcome.speed,
+        "results": results_of(outcome.attempts),
+        "attempts": outcome.attempts.iter().map(|one| json!({
+            "run_id": one.run_id, "task_family": one.family, "exercise": one.exercise,
+            "passed": one.why.is_none(), "why": one.why,
+        })).collect::<Vec<_>>(),
+        "usage": runs::usage_in(tx, &profile, outcome.runs_before)?,
+    });
+    check_contract("AbilityReceipt", &receipt)?;
     let typed: AbilityReceipt = serde_json::from_value(receipt.clone())
         .map_err(|error| LedgerError::Internal(error.to_string()))?;
-    check_version(&typed)?;
     check_counts(&typed)?;
     check_seed(tx, &typed)?;
-    let oldest = check_runs(tx, &typed)?;
-    let measured_utc = time_of(receipt, ledger.now_ms())?;
-    // Both are in the stored form, where the order of the letters is the order of the times.
-    if measured_utc < oldest {
-        return Err(rule(
-            "/measured_utc".into(),
-            "the first of its runs began later",
-        ));
-    }
-    let recorded_at = ledger.now();
-    let model = &typed.model;
-    let (provider_id, model_id) = (model.provider_id.0.as_str(), model.model_id.0.as_str());
     let number = next_number(tx)?;
+    let (provider_id, model_id) = (exam.provider_id.clone(), exam.model_id.clone());
     tx.execute(
         "INSERT INTO ability_receipts
-             (receipt_number, provider_id, model_id, model_version, quantization, receipt_json, measured_utc, recorded_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             (receipt_number, provider_id, model_id, model_version, quantization, receipt_json, measured_utc, recorded_at,
+              exam_number)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             number,
             provider_id,
             model_id,
-            model.version,
-            model.quantization,
+            exam.version,
+            exam.quantization,
             receipt.to_string(),
             measured_utc,
-            recorded_at
+            recorded_at,
+            exam.number
         ],
     )?;
-    for attempt in &typed.attempts {
+    for attempt in outcome.attempts {
         tx.execute(
             "INSERT INTO ability_runs (run_id, receipt_number) VALUES (?1, ?2)",
-            params![attempt.run_id.0.as_str(), number],
+            params![attempt.run_id, number],
         )?;
     }
     tx.execute(
         "INSERT INTO ability_seeds (provider_id, model_id, seed, receipt_number) VALUES (?1, ?2, ?3, ?4)",
-        params![provider_id, model_id, typed.suite.seed, number],
+        params![provider_id, model_id, outcome.seed, number],
     )?;
-    let of_model = params![provider_id, model_id, KEPT];
     tx.execute(
         "DELETE FROM ability_receipts WHERE provider_id = ?1 AND model_id = ?2 AND receipt_number NOT IN
              (SELECT receipt_number FROM ability_receipts WHERE provider_id = ?1 AND model_id = ?2
               ORDER BY receipt_number DESC LIMIT ?3)",
-        of_model,
+        params![provider_id, model_id, KEPT],
     )?;
+    exams::close(tx, exam, number)?;
     let kept = tx.query_row(
         "SELECT count(*) FROM ability_receipts WHERE provider_id = ?1 AND model_id = ?2",
         params![provider_id, model_id],
         |row| row.get(0),
     )?;
     Ok(Recorded {
-        receipt_sha256: digest(receipt),
+        receipt_sha256: digest(&receipt),
+        receipt,
         recorded_at,
         kept,
     })
+}
+
+/// How each kind of exercise went, in the order in which they were handed out.
+fn results_of(attempts: &[Attempt]) -> Vec<Value> {
+    let mut counted: Vec<(&str, u32, u32)> = Vec::new();
+    for attempt in attempts {
+        let passed = u32::from(attempt.why.is_none());
+        match counted
+            .iter_mut()
+            .find(|(name, ..)| *name == attempt.family)
+        {
+            Some((_, attempts, sum)) => {
+                *attempts += 1;
+                *sum += passed;
+            }
+            None => counted.push((&attempt.family, 1, passed)),
+        }
+    }
+    let told = |(name, attempts, passed)| {
+        json!({"task_family": name, "attempts": attempts, "passed": passed,
+               "lower_bound": lower_bound(passed, attempts)})
+    };
+    counted.into_iter().map(told).collect()
 }
 
 /// One more than every number that stands anywhere, also a wrong one: then the new measurement is the newest, whatever was damaged.
@@ -255,9 +322,15 @@ pub fn lower_in(
 /// only when all that is known twice says the same. A newer one that is damaged ends the search: it may have been the one that was
 /// asked for. An older one does not matter, so a new measurement always helps.
 fn standing_on(connection: &Connection, model: &ModelRef<'_>) -> Result<Standing> {
+    let (found, exam_number) = by_receipts(connection, model)?;
+    exams::with_exams(connection, model, found, exam_number)
+}
+
+/// What the receipts alone say, and the number of the measurement that the found one names.
+fn by_receipts(connection: &Connection, model: &ModelRef<'_>) -> Result<(Standing, Option<i64>)> {
     let mut statement = connection.prepare(
         "SELECT r.receipt_number, r.model_version, r.quantization, r.receipt_json, r.measured_utc, r.recorded_at,
-                r.lowered_sha256, l.level, l.reason, l.lowered_at
+                r.lowered_sha256, l.level, l.reason, l.lowered_at, r.exam_number
          FROM ability_receipts r LEFT JOIN ability_lowered l USING (receipt_number)
          WHERE r.provider_id = ?1 AND r.model_id = ?2 ORDER BY r.receipt_number DESC",
     )?;
@@ -279,18 +352,20 @@ fn standing_on(connection: &Connection, model: &ModelRef<'_>) -> Result<Standing
                 break;
             }
         }
+        let exam_number = kept.exam_number;
         if let Some(found) = kept.checked(model)? {
-            return Ok(Standing::Measured(Box::new(found)));
+            return Ok((Standing::Measured(Box::new(found)), exam_number));
         }
     }
     if last != newest {
         return Err(damaged("is not the newest one that there was"));
     }
-    Ok(if newest.is_some() {
+    let nothing = if newest.is_some() {
         Standing::Another
     } else {
         Standing::Never
-    })
+    };
+    Ok((nothing, None))
 }
 
 /// A row of `ability_receipts` with what was lowered.
@@ -303,6 +378,7 @@ struct Kept {
     recorded_at: String,
     mark: Option<String>,
     lowered: Option<Lowered>,
+    exam_number: Option<i64>,
 }
 
 impl Kept {
@@ -324,6 +400,7 @@ impl Kept {
             recorded_at: row.get(5)?,
             mark: row.get(6)?,
             lowered,
+            exam_number: row.get(10)?,
         })
     }
 
@@ -335,10 +412,12 @@ impl Kept {
         // One wrong bit in a number would give a right that nobody has earned.
         let typed: AbilityReceipt = serde_json::from_value(receipt.clone())
             .map_err(|error| damaged(&format!("does not fit: {error}")))?;
-        check_version(&typed)
-            .and_then(|()| check_counts(&typed))
-            .map_err(|error| damaged(&format!("does not agree with itself: {error}")))?;
         let named = &typed.model;
+        if !exams::is_named_right(&named.version, named.revision.as_deref()) {
+            return Err(damaged("does not agree with itself: /model/version"));
+        }
+        check_counts(&typed)
+            .map_err(|error| damaged(&format!("does not agree with itself: {error}")))?;
         let is_its_own = named.provider_id.0.as_str() == model.provider_id
             && named.model_id.0.as_str() == model.model_id
             && named.version == self.version
@@ -379,23 +458,7 @@ fn mark_of(receipt_number: i64, lowered: &Lowered) -> String {
     )
 }
 
-/// Only the server can name a revision. A version that the harness has made itself says so, because it proves less.
-fn check_version(receipt: &AbilityReceipt) -> Result<()> {
-    let model = &receipt.model;
-    let is_right = match &model.revision {
-        Some(revision) => *revision == model.version && !model.version.starts_with(UNREPORTED),
-        None => model.version.starts_with(UNREPORTED),
-    };
-    if is_right {
-        return Ok(());
-    }
-    Err(rule(
-        "/model/version".into(),
-        "it is the revision, or `unreported-` with a digest when the server names none",
-    ))
-}
-
-/// Counts the attempts again. What a receipt says about itself must be exactly that.
+/// Counts the attempts again. What a receipt says about itself must be exactly that, on every day that it is read.
 fn check_counts(receipt: &AbilityReceipt) -> Result<()> {
     let mut exercises = BTreeSet::new();
     // Of each family: attempts, those that passed, and the highest number of an exercise.
@@ -470,77 +533,6 @@ fn check_seed(connection: &Connection, receipt: &AbilityReceipt) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-/// Every attempt is a run of its own that has ended, that worked with this model for a measurement on an exercise of its own, and that
-/// proved nothing before. Gives the time when the first of them was made.
-fn check_runs(connection: &Connection, receipt: &AbilityReceipt) -> Result<String> {
-    let model = format!(
-        "{}/{}",
-        receipt.model.provider_id.0.as_str(),
-        receipt.model.model_id.0.as_str()
-    );
-    let (mut runs, mut goals) = (BTreeSet::new(), BTreeSet::new());
-    let mut oldest: Option<String> = None;
-    for (index, attempt) in receipt.attempts.iter().enumerate() {
-        let wrong = |message: &str| Err(rule(format!("/attempts/{index}/run_id"), message));
-        if !runs.insert(attempt.run_id.0.as_str()) {
-            return wrong("this run is there twice");
-        }
-        let run = match load(connection, attempt.run_id.0.as_str()) {
-            Err(LedgerError::NotFound(_)) => return wrong("there is no such run"),
-            found => found?,
-        };
-        if !is_terminal(run.state) {
-            return wrong("this run has not ended");
-        }
-        if attempt.passed && run.state != RunState::Succeeded {
-            return wrong("this run did not succeed, so its exercise cannot have passed");
-        }
-        let session = sessions::load_on(connection, &run.session_id)?;
-        if session.surface != Surface::Eval || session.project_id.as_deref() != Some(PROJECT) {
-            return wrong("this run was no measurement of a model");
-        }
-        if session.model_profile != model {
-            return wrong("this run worked with another model");
-        }
-        let versions = versions_of(connection, attempt.run_id.0.as_str())?;
-        if versions.is_empty() || versions.iter().any(|one| *one != receipt.model.version) {
-            return wrong("this run did not work with this version of the model");
-        }
-        let is_used: bool = connection.query_row(
-            "SELECT EXISTS (SELECT 1 FROM ability_runs WHERE run_id = ?1)",
-            [attempt.run_id.0.as_str()],
-            |row| row.get(0),
-        )?;
-        if is_used {
-            return wrong("this run belongs to an earlier measurement");
-        }
-        if !goals.insert(run.contract.goal) {
-            return wrong("another attempt had the same exercise");
-        }
-        if oldest.as_ref().is_none_or(|time| run.created_at < *time) {
-            oldest = Some(run.created_at);
-        }
-    }
-    oldest.ok_or_else(|| rule("/attempts".into(), "there is no attempt"))
-}
-
-/// The versions of the model that a run has written down, one each time that it began to work. Such an event is never thinned out.
-fn versions_of(connection: &Connection, run_id: &str) -> Result<Vec<Value>> {
-    let mut statement = connection.prepare(
-        "SELECT payload_json FROM stream_events WHERE run_id = ?1 AND event_type = 'status' ORDER BY run_seq",
-    )?;
-    let rows = statement.query_map([run_id], |row| row.get::<_, String>(0))?;
-    let mut versions = Vec::new();
-    for text in rows {
-        let event = parse_stored(&text?)?;
-        let payload = &event["payload"];
-        if payload["phase"] == "setup" {
-            versions.push(payload["model_version"].clone());
-        }
-    }
-    Ok(versions)
 }
 
 /// The name of a family as the contract writes it.
