@@ -92,7 +92,8 @@ describe("a rule that comes with the program", () => {
   });
 
   it("costs no token before, and the model reads the same bytes as without the feature", async () => {
-    const turns = [bash("ls", "c1"), honest];
+    // A command would say how long it took, and that is never the same.
+    const turns = [calls(call("c1", "read"), args({ path: "a.txt" })), honest];
     const seen: { bytes: string; tokens: number }[] = [];
     await shop.scene(turns);
     for (const value of ["off", "on"] as const) {

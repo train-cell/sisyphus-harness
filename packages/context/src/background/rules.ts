@@ -157,9 +157,9 @@ export function rulesIn(messages: readonly ContextMessage[]): AddedRule[] {
 export class RuleWatch implements StreamWatch {
   readonly #known: readonly { readonly rule: TriggeredRule; readonly phrase: string }[];
   readonly #triggers: Triggers;
-  readonly #onWake: (rule: TriggeredRule) => void;
+  readonly #onWake: ((rule: TriggeredRule) => void) | undefined;
 
-  constructor(rules: readonly TriggeredRule[], onWake: (rule: TriggeredRule) => void = () => {}) {
+  constructor(rules: readonly TriggeredRule[], onWake?: (rule: TriggeredRule) => void) {
     this.#known = rules.flatMap((rule) => rule.triggers.map((phrase) => ({ rule, phrase })));
     this.#triggers = new Triggers(this.#known.map(({ phrase }, id): Trigger => ({ id, phrase })));
     this.#onWake = onWake;
@@ -175,7 +175,7 @@ export class RuleWatch implements StreamWatch {
           const { rule, phrase } = this.#known[found.id] ?? {};
           if (rule === undefined || phrase === undefined || added.has(rule.name)) continue;
           if (!isMeant(rule, piece, found)) continue;
-          this.#onWake(rule);
+          this.#onWake?.(rule);
           return { name: rule.name, text: ruleMessage(rule, phrase) };
         }
         return null;

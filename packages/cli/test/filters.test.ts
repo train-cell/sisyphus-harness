@@ -24,7 +24,8 @@ async function read(value: "on" | "off") {
   const done = await shop.cli(["run", "Δες το log.txt"]);
   expect(done.exit).toBe(0);
   const bytes = JSON.stringify(server.player.requests.map(({ request }) => request));
-  return { bytes, err: done.err };
+  // How long the command took is no part of the comparison.
+  return { bytes: bytes.replace(/\[exit 0, [\d.]+ s\]/, "[exit 0]"), err: done.err };
 }
 
 it("cuts the middle out with a mark, and never gives nothing", async () => {
