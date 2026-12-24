@@ -187,7 +187,7 @@ def test_a_result_that_did_not_end_as_it_has_to_is_shown_as_it_is(tmp_path: Path
 
 
 def test_the_stored_run_ended_as_the_plan_wants_it() -> None:
-    """The page of the repository: whole trials with the real program, and each part as it had to end."""
+    """The page of the repository: whole trials with the real program, each with the right end."""
     shelf = Shelf()
     assert check_page(shelf) is None
     parts: dict[str, Json] = {}
