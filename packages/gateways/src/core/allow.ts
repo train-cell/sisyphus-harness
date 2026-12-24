@@ -83,8 +83,8 @@ function alone(mention: string): string {
 const mentions = (text: string, mention: string): boolean =>
   new RegExp(alone(mention), "iu").test(text.normalize("NFC"));
 
-/** Between a mention and what is said: spaces, marks that nobody sees, and the signs of a salutation. */
-const BETWEEN = "[\\s\\p{Cf},:;·!-]*";
+/** Around a mention stand spaces, signs, emoji and marks that nobody sees. What is said begins with a letter, a digit, a tag or a name. */
+const BETWEEN = "[^\\p{L}\\p{N}#@]*";
 
 /** The text without the mention that it begins with, however often it stands there. It calls the assistant and is no part of the wish. */
 export function withoutMention(text: string, mention: string): string {

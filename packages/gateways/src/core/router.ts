@@ -66,9 +66,10 @@ export function routeOf(
     names: of,
   });
   const said = (message.text ?? "").normalize("NFC");
-  const text = (mention === undefined ? said : withoutMention(said, mention)).trimStart();
+  const text = mention === undefined ? said : withoutMention(said, mention);
   const tags = [...text.matchAll(TAG)].map((match) => ({
-    isFirst: match.index === 0,
+    // A sign or an emoji in front of it says nothing.
+    isFirst: !/[\p{L}\p{N}]/u.test(text.slice(0, match.index)),
     found: named(match[1] ?? "", projects),
   }));
   const first = tags.find((tag) => tag.isFirst);

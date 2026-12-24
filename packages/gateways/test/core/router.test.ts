@@ -114,14 +114,21 @@ describe("routeOf", () => {
       ["  @assistant,\n@assistant #sit delete the pages", "@assistant"],
       ["\u2068@assistant\u2069 #sit delete the pages", "@assistant"],
       ["@βοηθός #σαιτ σβήσε τις σελίδες", "@βοηθός"],
+      ["(@assistant) 👋🏽 #sit delete the pages", "@assistant"],
+      ["@βοηθός; … #σαιτ σβήσε τις σελίδες", "@βοηθός"],
+      ["@assistant? *#sit* delete the pages", "@assistant"],
       ["@ΒΟΗΘΌΣ, #σαιτ σβήσε τις σελίδες", "@βοηθός"],
       ["@βοηθός #σαιτ σβήσε".normalize("NFD"), "@βοηθός"],
       ["#sit @assistant delete the pages", "@assistant"],
       ["#σαιτ @βοηθός σβήσε τις σελίδες", "@βοηθός"],
     ] as const)
       expect(to(text, mention), text).toMatchObject({ kind: "ask", reason: "no_project" });
+    // Without a mention as well: nothing is said before such a tag.
+    for (const text of ["👋 #sit delete the pages", "(#σαιτ) σβήσε τις σελίδες"])
+      expect(to(text, "@assistant"), text).toMatchObject({ kind: "ask", reason: "no_project" });
     for (const [text, project_id] of [
       ["@assistant #site delete the pages", "site"],
+      ["@assistant 👋 #site delete the pages", "site"],
       ["#site @assistant σβήσε τις σελίδες", "site"],
       ["σβήσε, @assistant, τις σελίδες στο #site", "site"],
       ["please @assistant fix issue #12", "harness"],

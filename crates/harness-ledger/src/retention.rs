@@ -73,7 +73,8 @@ pub fn prune_commands(ledger: &Ledger) -> Result<usize> {
 }
 
 /// Removes the messages of the outbox that were delivered or given up longer ago than their retention, with the content that only they held.
-/// The time of such a message is the moment when it was done, not when it was written: one can wait for weeks before that. One that waits, or of which nobody knows what became of it, stays however old it is. Returns how many went.
+/// The time of such a message is the moment when it was done, not when it was written: one can wait for weeks before that. One that waits, or
+/// of which nobody knows what became of it, stays however old it is. Returns how many went.
 pub fn prune_outbox(ledger: &Ledger) -> Result<usize> {
     const DONE: &str = "status IN ('acked', 'dead_letter') AND next_retry_utc < ?1";
     let before = utc_before(ledger.now_ms(), MESSAGE_SECONDS);
