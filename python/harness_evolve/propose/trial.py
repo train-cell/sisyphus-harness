@@ -197,6 +197,9 @@ class Trial:
         except KernelError as problem:
             if problem.code == "ERR_LOCKED":
                 raise Refused("busy", problem.message) from None
+            if problem.code == "ERR_COOLDOWN":
+                # The kernel's code is kept: a stopped attempt of the part counts as one.
+                raise Refused("cooldown", problem.message) from None
             if problem.code in _NOT_NOW:
                 raise Refused("rests", problem.message) from None
             if problem.code in ("ERR_EVOLUTION_OFF", "ERR_GROWTH_OFF"):

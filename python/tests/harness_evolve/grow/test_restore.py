@@ -9,7 +9,10 @@ plugin exists in a test. The model is the played one."""
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 from harness_evolve.grow.grow import Grown, NoGrowth, restore_organ
@@ -26,7 +29,7 @@ from tests.harness_evolve.grow.grow_support import (
 )
 from tests.harness_evolve.propose.propose_support import Desk, desk, measured
 from tests.harness_memory.memory_support import PATIENCE_S
-from tests.harness_protocol.client_support import kernel_binary
+from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
 
 __all__ = ["desk"]
 
@@ -92,3 +95,37 @@ def test_the_owners_yes_puts_the_plugin_back_through_the_kernels_store(
     assert outcome.artifact_id not in desk.system.call("store.list_organs", {"limit": 50})["items"]
     again = grow(desk, a_writer(folder_at(tmp_path, "back")), case)
     assert isinstance(again, NoGrowth) and again.code == "found", again
+
+
+def test_the_restore_command_that_the_proposal_names_puts_the_plugin_back(
+    desk: Desk, tmp_path: Path
+) -> None:
+    """The person types the command the proposal names; it is their own yes, through the owner's
+    connection, and the kernel's store does the restore. The same command as a person types it."""
+    outcome, _ = made_and_promoted(desk, tmp_path)
+    desk.system.call("store.archive_organ", {"artifact_id": outcome.artifact_id})
+    environment = {**os.environ, "PYTHONPATH": str(REPO_ROOT / "python")}
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "harness_evolve.grow",
+            "restore",
+            "--app-home",
+            str(desk.home),
+            outcome.artifact_id,
+        ],
+        capture_output=True,
+        text=True,
+        env=environment,
+        timeout=PATIENCE_S,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    said = json.loads(done.stdout)
+    assert said["outcome"] == "restored" and said["live"] is True, said
+    assert "restored" in said["text"] and "επαναφέρθηκε" in said["text"], said
+    live = desk.system.call("store.list_artifacts", {"limit": 50})["items"]
+    assert {one["artifact_id"]: one["current_sha256"] for one in live}[outcome.artifact_id] == (
+        outcome.sha256
+    )

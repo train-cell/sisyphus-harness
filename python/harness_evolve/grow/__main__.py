@@ -26,7 +26,7 @@ from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import SystemClock
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.grow.grow import Grown, NoGrowth, Outcome, case_of_wish, grow_for
+from harness_evolve.grow.grow import Grown, NoGrowth, Outcome, case_of_wish, grow_for, restore_organ
 from harness_evolve.grow.look import GUIDES, Inventory, Named, guides_in
 from harness_evolve.grow.plugin import ToolWriter
 from harness_evolve.grow.trigger import wish_of
@@ -35,6 +35,7 @@ from harness_evolve.observe.cases import GAP
 from harness_evolve.propose.writer import Model
 
 COMMAND: Final = "grow"
+RESTORE: Final = "restore"
 KERNEL_ENV: Final = "HARNESS_KERNEL_BIN"
 
 
@@ -47,14 +48,16 @@ def _options(arguments: Sequence[str] | None) -> argparse.Namespace:
     command.add_argument("--inventory", type=Path, help="the tools, commands and flags as JSON")
     command.add_argument("--kernel-bin", type=Path, help=f"the kernel, or set {KERNEL_ENV}")
     command.add_argument("words", nargs="*", help="what the owner asked for, if anything")
+    restore = commands.add_parser(RESTORE, help="the owner's yes to put an archived plugin back")
+    restore.add_argument("--app-home", type=Path, required=True)
+    restore.add_argument("artifact_id", help="the plugin that the proposal named")
     return options.parse_args(list(arguments) if arguments is not None else None)
 
 
 def main(arguments: list[str] | None = None) -> int:
     given = _options(arguments)
     try:
-        with KernelClient.connect(given.app_home, "system") as system:
-            found = _grown(system, given)
+        found = _restored(given) if given.command == RESTORE else _grown_by_command(given)
     except (EvolveFailure, KernelError) as failure:
         print(f"grow: {failure.code}: {failure.message}", file=sys.stderr)
         return 1
@@ -90,8 +93,35 @@ def _grown(system: KernelClient, given: argparse.Namespace) -> dict[str, Any]:
         kernel_bin=_kernel_bin(given.kernel_bin),
         wish=words,
         inventory=_inventory(given.inventory),
+        progress=_step,
     )
     return _said(outcome)
+
+
+def _step(text: str) -> None:
+    """One step, on standard error as it happens. The result on standard output stays one JSON."""
+    print(text, file=sys.stderr, flush=True)
+
+
+def _grown_by_command(given: argparse.Namespace) -> dict[str, Any]:
+    with KernelClient.connect(given.app_home, "system") as system:
+        return _grown(system, given)
+
+
+def _restored(given: argparse.Namespace) -> dict[str, Any]:
+    """The owner's yes: the kernel's store puts the archived plugin back (plan §12). The owner's
+    connection is the person's own; nothing of the program decides it."""
+    with KernelClient.connect(given.app_home, "owner") as owner:
+        answer = restore_organ(owner, given.artifact_id)
+    return {
+        "outcome": "restored",
+        "artifact_id": answer["artifact_id"],
+        "live": answer["restored"] is True,
+        "text": (
+            f"restored: {answer['artifact_id']} is live again · "
+            f"επαναφέρθηκε: {answer['artifact_id']} είναι ξανά σε χρήση"
+        ),
+    }
 
 
 def _said(outcome: Outcome) -> dict[str, Any]:

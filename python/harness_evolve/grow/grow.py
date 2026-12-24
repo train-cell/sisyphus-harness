@@ -10,6 +10,7 @@ changes nothing that is in use: it stages one version and waits for a person.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -70,6 +71,39 @@ _RESTORE: Final[Say] = (
 )
 STOPPED: Final = "ERR_STOPPED"
 RESTORE_CODE: Final = "restore"
+COOLDOWN_CODE: Final = "cooldown"
+# The kernel's cooldown (ERR_COOLDOWN, crates/harness-guards/src/loops.rs) counts every trial that
+# began, from its beginning: a stop of the person after the trial began counts, because the
+# kernel cannot tell it from a failure. A stop before the trial begins creates no trial.
+_COOLDOWN: Final[Say] = (
+    "This part had an attempt in the last 24 hours, and a stopped attempt counts as one. Try it "
+    "again 24 hours after that attempt began. Your own stop counts too: the kernel's code is "
+    "ERR_COOLDOWN.",
+    "Αυτό το κομμάτι είχε δοκιμή τις τελευταίες 24 ώρες, και μια δοκιμή που σταμάτησε μετράει "
+    "κι αυτή. Ξαναδοκίμασε 24 ώρες μετά την αρχή της. Και το δικό σου σταμάτημα μετράει: ο κωδικός "
+    "του πυρήνα είναι ERR_COOLDOWN.",
+)
+# The steps that a person sees while it works, in the language of the case.
+_STEP_FOUND: Final[Say] = (
+    "looked: {name} already does it",
+    "κοίταξα: το {name} το κάνει ήδη",
+)
+_STEP_LOOKED: Final[Say] = (
+    "looked: nothing the program has does it",
+    "κοίταξα: το πρόγραμμα δεν έχει τίποτα που να το κάνει",
+)
+_STEP_ASKED: Final[Say] = (
+    "asked the model for the plugin, and it answered",
+    "ζήτησα από το μοντέλο το πρόσθετο, και απάντησε",
+)
+_STEP_CHECKED: Final[Say] = (
+    "checked with {total} negative cases: {refused} refused, {positive} positive accepted",
+    "έλεγξα με {total} αρνητικές περιπτώσεις: απορρίφθηκαν {refused}, δέχτηκα {positive} θετικές",
+)
+_STEP_PROPOSED: Final[Say] = (
+    "proposed as {candidate}, not in use; a person decides",
+    "πρότεινα ως {candidate}, χωρίς χρήση· αποφασίζει ο κάτοχος",
+)
 PROTECTED: Final = "ERR_PROTECTED"
 # A plugin's program is the only file that runs; the rest is read.
 _EXECUTABLE: Final = frozenset({"entry.mjs"})
@@ -146,6 +180,7 @@ def grow_for(
     kernel_bin: Path,
     wish: str = "",
     inventory: Inventory = EMPTY,
+    progress: Callable[[str], None] | None = None,
 ) -> Outcome:
     """One plugin for the case, or the reason why there is none. `wish` is what the owner said, and
     it is their words: it goes to the model and to no other place."""
@@ -159,6 +194,11 @@ def grow_for(
     if (named := protected_in(capability)) is not None:
         return NoGrowth(PROTECTED, f"the wish names {named}, which only a person changes")
     looked = look_first(system, app_home, capability, inventory)
+    tell = progress or _quiet
+    if looked.hit is not None:
+        tell(say(_STEP_FOUND, case.language).format(name=looked.hit.name))
+    else:
+        tell(say(_STEP_LOOKED, case.language))
     if looked.hit is not None and looked.hit.action == RESTORE:
         why = say(_RESTORE, case.language).format(ref=looked.hit.ref)
         return NoGrowth(RESTORE_CODE, why, looked)
@@ -185,9 +225,11 @@ def grow_for(
         with Trial(
             system, app_home, clock, case, part, NOBODY, candidates, writing=writing
         ) as trial:
-            outcome = _grow(system, app_home, case, part, trial, writer, ask, kernel_bin, looked)
+            outcome = _grow(
+                system, app_home, case, part, trial, writer, ask, kernel_bin, looked, tell
+            )
     except Refused as refused:
-        return NoGrowth(refused.code, refused.why, looked)
+        return NoGrowth(refused.code, _refused_why(refused, case), looked)
     if isinstance(outcome, Grown):
         remember(app_home, outcome.artifact_id, capability, case.language)
     return outcome
@@ -203,30 +245,42 @@ def _grow(
     ask: ToolWish,
     kernel_bin: Path,
     looked: Looked,
+    tell: Callable[[str], None],
 ) -> Outcome:
     try:
         trial.begin(COMPARISON)
     except Refused as refused:
-        return NoGrowth(refused.code, refused.why, looked)
+        return NoGrowth(refused.code, _refused_why(refused, case), looked)
     try:
         files = _written(app_home, trial, writer, ask)
+        tell(say(_STEP_ASKED, case.language))
         folder = folder_for(app_home, part.artifact_id, ask, files)
         scratch = app_home / "grow" / part.artifact_id
         scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
         judged = judge(folder, scratch, kernel_bin)
+        tell(
+            say(_STEP_CHECKED, case.language).format(
+                total=judged.negative_total,
+                refused=judged.negative_refused,
+                positive=judged.positive_accepted,
+            )
+        )
         if not judged.passed:
             trial.end(KIT_REFUSED)
             return NoGrowth(KIT_REFUSED, ", ".join(judged.failed) or "the kit refused", looked)
         what = say(_WHAT, case.language).format(capability=_shown(ask.capability))
         draft = Draft(part, _folder_files(folder), what)
         stage(system, app_home, draft, case.case_id)
-        return _propose(system, case, part, draft, trial, writer, judged, looked)
+        outcome = _propose(system, case, part, draft, trial, writer, judged, looked)
+        if isinstance(outcome, Grown):
+            tell(say(_STEP_PROPOSED, case.language).format(candidate=outcome.candidate_id))
+        return outcome
     except EvolveFailure as problem:
         trial.end(problem.code)
         return NoGrowth(problem.code, problem.message, looked)
     except Refused as refused:
         trial.end(refused.code)
-        return NoGrowth(refused.code, refused.why, looked)
+        return NoGrowth(refused.code, _refused_why(refused, case), looked)
     except KeyboardInterrupt:
         # The owner stopped it: the trial ends with its reason, and `with` lets the lock go.
         trial.end(STOPPED)
@@ -237,6 +291,17 @@ def _shown(name: str) -> str:
     """The name of a gap or of a tool as a person reads it: the observer's `tool:` prefix is for the
     observer, and the model and the kernel get the name itself."""
     return name.removeprefix("tool:")
+
+
+def _refused_why(refused: Refused, case: Case) -> str:
+    """The reason for a person. A cooldown is said in the language of the case, with its code."""
+    if refused.code == COOLDOWN_CODE:
+        return say(_COOLDOWN, case.language)
+    return refused.why
+
+
+def _quiet(text: str) -> None:
+    """A step that nobody is shown (a library call that asked for no progress)."""
 
 
 def _weakness_of(case: Case) -> str:

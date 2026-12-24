@@ -203,7 +203,9 @@ def test_sigterm_while_the_model_writes_ends_the_model_and_the_trial(
     again = tmp_path / "again"
     again.mkdir()
     waiting = grow_now(made, again)
-    assert isinstance(waiting, NoGrowth) and waiting.code == "rests", waiting
+    # The stopped attempt is a trial of the part: the kernel's ERR_COOLDOWN, said to the person.
+    assert isinstance(waiting, NoGrowth) and waiting.code == "cooldown", waiting
+    assert "ERR_COOLDOWN" in waiting.why and "24 hours" in waiting.why, waiting
     assert not (again / "asked-1").exists()
     moved.days(1)
     outcome = grow_now(made, again)
