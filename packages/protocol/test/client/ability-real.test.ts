@@ -1,5 +1,5 @@
 /**
- * The typed `ability.*` calls against the real kernel (plan Appendix J1). The profile describes this computer as Node sees it,
+ * The typed `ability.*` calls against the real kernel (plan Appendix J). The profile describes this computer as Node sees it,
  * and the kernel compares it with what it sees itself: a computer that looks different to the two could never be measured.
  */
 import { availableParallelism, release, totalmem } from "node:os";
@@ -84,5 +84,53 @@ describe("the measured ability of this computer", () => {
     await expect(
       system.call("ability.record_hardware", { ...other, limits: { ...other.limits, runs: 0 } }),
     ).rejects.toMatchObject({ code: "ERR_SCHEMA_RANGE" });
+  });
+});
+
+describe("the measured ability of a model", () => {
+  const model = { provider_id: "local", model_id: "qwen:27b", version: "rev-1" };
+
+  it("is level 0 with its reason and the rules until somebody measures", async () => {
+    const home = await makeHome();
+    running.push(await startKernel(home));
+    const system = await KernelClient.connect({ appHome: home, as: "system" });
+    const owner = await KernelClient.connect({ appHome: home, as: "owner" });
+    clients.push(system, owner);
+    for (const quantization of [undefined, null, "Q4"]) {
+      const asked = { ...model, ...(quantization === undefined ? {} : { quantization }) };
+      const answer = await owner.call("ability.level", asked);
+      expect(answer).toMatchObject({ level: 0, reason: "not_measured", newest: null });
+      expect(answer.rules?.small).toEqual(["small_change", "no_solution"]);
+    }
+    await expect(
+      owner.call("ability.lower", { ...model, level: 0, reason: "όχι", command_id: "c-1" }),
+    ).rejects.toMatchObject({ code: "ERR_CONTRACT_RULE" });
+    const receipt: ContractTypes["AbilityReceipt"] = {
+      format: "ability_receipt/1",
+      model: {
+        ...model,
+        provider_id: "local" as ContractTypes["Id"],
+        revision: "rev-1",
+        quantization: null,
+      },
+      suite: { version: "1", sha256: "a".repeat(64), seed: "b".repeat(64) },
+      measured_utc: new Date().toISOString(),
+      harness_version: "0.1.0",
+      speed: { ttft_ms: null, tokens_per_second: null, at_once: [] },
+      results: [{ task_family: "small_change", attempts: 1, passed: 1, lower_bound: 0.2 }],
+      attempts: [
+        { run_id: "run-1", task_family: "small_change", exercise: 0, passed: true, why: null },
+      ],
+      usage: {
+        input_uncached_tokens: null,
+        input_cached_tokens: null,
+        output_tokens: null,
+        cost_usd: null,
+      },
+    };
+    await expect(system.call("ability.record_model", receipt)).rejects.toMatchObject({
+      code: "ERR_CONTRACT_RULE",
+      message: expect.stringContaining("exercises of this build"),
+    });
   });
 });

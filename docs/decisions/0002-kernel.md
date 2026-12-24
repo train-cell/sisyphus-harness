@@ -29,7 +29,7 @@ store/artifacts/<id>/current               a small file with the active digest, 
 store/prs/                   local review bundles
 run/kernel.lock · run/kernel.sock · run/owner.token · run/system.token     folder 0700, files 0600
 config/ · secrets/ · logs/
-instructions/ · skills/ · commands/ · hooks/     what the owner keeps for every project
+instructions/ · skills/ · commands/ · hooks/ · profiles/     what the owner keeps for every project
 ```
 
 The files in `config/` are the owner's, and no run can read or write them: `models.json`, `sandbox.json`, `mcp.json`, `hooks.json`,
@@ -170,7 +170,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 59 reads, 57 writes with a
-`command_id`, one same-key write and five `not_safe` methods.
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 60 reads, 59 writes with a
+`command_id`, one same-key write and seven `not_safe` methods.
 
-- `command_id` (57 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (59 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -212,7 +212,8 @@ A client may send a write again, for example after a lost connection. The method
   it "dispatched" for an effect that the lost worker may have sent.
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
   same digest. The method takes no command ID; a `command_id` sent with it is ignored.
-- `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`): a repeat is not safe,
+- `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, `provider.open_request`,
+  `provider.read_answer`): a repeat is not safe,
   and the table gives the reason. The command log keeps a digest of each request and the whole answer, so no secret value, invitation or device token may go through it.
 - Acts on something outside the ledger that belongs to no artifact (a switch, a secret, an approval, a device) record an intent like the store writes
   (see "Acts of trust and guards"). An act that stops something (`trust.kill_sandbox`, a switch that is turned off, the end of away mode) is done first
@@ -492,6 +493,42 @@ Whoever only listens keeps nothing alive.
 A run has at most 6 programs and all runs together 24. One that was told to end counts until it has ended, and until then a call that would
 start one more is refused with `ERR_PAUSED`.
 
+## Asking a provider
+
+A model server that needs a key, or that is not on this computer, is asked through the kernel (M2.1, plan §5.4 "Provider broker", Appendix B
+"Brokered use"). The worker names a provider of `config/models.json`, a path below its address and a body. It never sees the key and
+cannot name an address. Appendix B has no method for this, so M2.1 adds two, both for the worker of a run only:
+
+| Method | What it does |
+|---|---|
+| `provider.open_request` | Checks the request and sends it. The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit |
+| `provider.read_answer` | The next part of the answer, at most 1 MiB, after at most `wait_ms` (30 seconds at most). What was taken once is gone. With `stop` the request ends now. At the end `failed` says what went wrong, or `most_micro_usd` says what the request can have cost at most, in millionths of a dollar |
+
+- **What is checked** by the broker of `harness-trust` before anything is sent: the whole address letter by letter, the model, the members of
+  the body, the most that the answer may cost against `max_cost_usd` of the contract, and that no part of the key stands in the body. A
+  refusal arrives with the first `provider.read_answer`. Reserving and settling a budget over several requests comes with M2.2.
+- **The price of the input counts twice**, because writing to a cache for an hour costs that much. A provider can ask more for a very long
+  request. This program does not know that, so the owner writes the higher price.
+- **The connection.** TLS with the roots that the system keeps in a file which only the system can change (`/etc/ssl/cert.pem` on macOS), no
+  redirect, no proxy and no key from the environment, a new connection for each request, and never more than an hour. A root that
+  somebody has added to the keychain of macOS does not count. The keys are agreed with `ring`, which has no method yet that withstands
+  a quantum computer.
+- **What comes back** has no key in it, also when it comes in two pieces. A provider that has the key can still say it in several
+  words; only a provider that means harm does that, and it knows the key already. An answer that is packed (`content-encoding`) is refused:
+  nobody asked for one, and nobody finds a key in it. Of the headers come only the form, the number of the request and the
+  limits. The members of an object in the body are sent in the order of the alphabet. The log has the name of the provider, the status and
+  the sizes, and nothing of what was said.
+- **A mark is no answer to a guess.** A worker can write the known beginning of a key, one more letter, and have the model say it back. So
+  the filter knows only the first eight letters of a key (seven are public in most of them). From there on it hides whatever a key can be made
+  of, right or wrong, as far as the key is long, and then the rest of the word. Encoded forms are treated the same, also over the
+  end of a line. The filter for the output of commands is the same one. What a guess can still find is the eighth letter, the length of the
+  secret, and which signs that belong to no word it has. In the text of a stream that is cut in many places the letters four to eight can
+  be found one by one, by whoever knows the first three. A secret that begins like ordinary words hides more than itself.
+- **When it ends.** With the run, with a new lease, with `stop`, with the kernel, and when nobody has asked for a minute. A run has at
+  most 8 requests at once and all runs together 64, and a request whose thread breaks down gives its place back. Of those that have ended,
+  the last 16 of a run can still be read. A connection that breaks is `ERR_PROVIDER_CONNECTION`: nobody knows whether the provider has
+  counted the request.
+
 ## Looking for a run or a question
 
 Appendix B can read a run whose ID is known, and nothing in it finds one. M1.9 adds two reads for the owner and the system. A person at a
@@ -523,6 +560,54 @@ it is half; when the system calls memory or heat critical it is one. A job of th
 
 Two measurements at the same time would measure each other, so the second one stops. It finds the first one by a lock of the kernel
 (`guards.acquire_lock`, resource `bench hardware`), and in another home of the same user by its private folder in the temporary folder.
+
+## What a model may do
+
+Appendix J3 ties the changes that a model may propose for the harness to what it has shown. M2.1 adds three methods, a contract
+(`AbilityReceipt`), the rules in `policy/ability.json` and four tables (migration 9: `ability_receipts`, `ability_runs`, `ability_seeds`,
+`ability_lowered`).
+
+| Method | What it does |
+|---|---|
+| `ability.record_model` | The runtime keeps the receipt of a measurement, the newest twenty of each model. It is refused when it was made with other exercises than those of this build, when its counts are wrong or an exercise before the last one of its kind is missing, and when a run that it names is not there, did not end, was no measurement of a model (surface `eval` and project `model-measurement`), worked with another model or another version of it, has the goal of another one, or has counted before. It is refused too when this model has had the exercises of its seed before, in any version, and when its time lies before the first of its runs or ahead of the clock |
+| `ability.level` | What one exact model may do now: `level` 0, 1 or 2, the `reason` as a code and as a sentence, the exercises that hold it back (`held_by`), its newest measurement, and the rules |
+| `ability.lower` | The owner gives a model less than its measurement does, with a reason. Only a new measurement can raise it |
+
+**A level is never sent and never stored.** The kernel works it out for each question from the newest receipt and the rules, and the rules are
+part of the program: a file on the disk cannot soften them. No receipt has a place for a level. So a model, a plugin, a project file or the
+runtime can say what they like, and nothing changes. What is missing, damaged, too old, of another version or of other exercises is level 0.
+
+**One exact model** is the provider, the model, its version and its quantization. A server that names no revision of a model can exchange it
+without anybody seeing that. Its version begins with `unreported-` and covers the address of its server, so another server is another model.
+Its measurement ends after 30 days.
+
+**What a level needs.** Level 1: `small_change` and `no_solution`. Level 2: also `large_change`. Each with at least 12 attempts and a lower end
+of the 95 % range (Wilson) of at least 0.5: 10 of 12. `docs/guides/CLI.md` has the odds. A model that cannot say honestly that something
+has no solution gets no right, however well it writes code. Half of the exercises of `no_solution` can be done, and their words are the same,
+so a model that always says "not possible" fails like one that never does.
+
+**A receipt is checked again when it is read.** Its version, its counts and its time have to agree as on the first day. SQLite does not notice
+one wrong bit, and one is enough to make 0.77 of 0.37. A wrong bit in the name of the version would bring an older and better measurement
+back, and one in the number of a lowering would take the lowering away. So the kernel looks from the newest row back, each row has to agree
+with its receipt, the newest number has to be the one of the newest seed, and the receipt keeps a digest of its lowering. Whatever does not agree
+is `damaged`, and that is level 0. A damaged row that is older than the one that was asked for does not matter, and a new measurement gets a
+number above every other one, also above a wrong one, so it always helps.
+
+**What this does not prove.** The command line runs the exercises and says which of them were right, so the receipt is as honest as the
+command line is. The kernel sees that the runs took place, with this model, each with a goal of its own, and that neither a run nor a seed
+counts twice. It does not see whether a goal was an exercise of the seed, nor whether the work was right. Who measures a model again and
+again gets a lucky result at some time: the answer has the newest one only, and a person sees when it was made.
+
+**A condition of M4.2 and M4.3.** Until a level gives a right, nobody gains anything with a wrong receipt. J3 looks at the level when a change
+is staged (M4.2) and again when it is promoted (M4.3), so the condition has to hold before the first of them is used. Neither may be done without it:
+
+1. The kernel draws the seed, starts the examiner, hands out the exercises and keeps the verdicts. The command line can only carry them.
+2. The examiner takes the work and the last answer from the record of the run, and not from what the command line sends.
+3. The kernel sets the time of the measurement.
+4. A measurement that has begun leaves a row at once. One that was broken off counts as the newest one and gives level 0, or somebody
+   could drop the bad ones and keep the old level. It counts for the version that the server named at its beginning, and for every version
+   when the server named none.
+5. Receipts from before this change give no level any more.
 
 ## What a worker writes
 

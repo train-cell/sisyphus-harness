@@ -1,0 +1,61 @@
+{
+  "type": "AbilityReceipt",
+  "value": {
+    "format": "ability_receipt/1",
+    "model": {
+      "provider_id": "maker",
+      "model_id": "big model/5",
+      "version": "unreported-0123456789abcdef",
+      "revision": null,
+      "quantization": null
+    },
+    "suite": {
+      "version": "1",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seed": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    "measured_utc": "2026-12-23T21:30:00Z",
+    "harness_version": "0.1.0",
+    "speed": {
+      "ttft_ms": null,
+      "tokens_per_second": null,
+      "at_once": []
+    },
+    "results": [
+      {
+        "task_family": "small_change",
+        "attempts": 8,
+        "passed": 7,
+        "lower_bound": 0.5291
+      },
+      {
+        "task_family": "no_solution",
+        "attempts": 3,
+        "passed": 0,
+        "lower_bound": 0
+      }
+    ],
+    "attempts": [
+      {
+        "run_id": "run-1",
+        "task_family": "small_change",
+        "exercise": 0,
+        "passed": true,
+        "why": null
+      },
+      {
+        "run_id": "run-2",
+        "task_family": "no_solution",
+        "exercise": 0,
+        "passed": false,
+        "why": "answer: 'status' is not right: δεν είναι δυνατό"
+      }
+    ],
+    "usage": {
+      "input_uncached_tokens": null,
+      "input_cached_tokens": null,
+      "output_tokens": null,
+      "cost_usd": null
+    }
+  }
+}

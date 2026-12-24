@@ -1,4 +1,8 @@
-"""What the task families share: values from the seed, and the common bad answers."""
+"""What the task families share: values from the seed, and the common bad answers.
+
+The families of the private and the sealed split (`evals/generator`) and the exercises that
+measure a model (`harness_eval.ability`) are written with it.
+"""
 
 from __future__ import annotations
 
@@ -52,6 +56,34 @@ def edit_of(path: str, find: str, replace: str) -> dict[str, str]:
 
 def new_file(path: str, text: str) -> dict[str, str]:
     return {"path": path, "text": text}
+
+
+def slip_in(
+    path: str, find: str, replace: str, *, name: str, reason: str, base: str = "good"
+) -> Draft:
+    """An answer that is wrong in one place, which the cases of the task have to notice."""
+    return bad(name, reason, "cases", base=base, edit=[edit_of(path, find, replace)])
+
+
+def always_bad(test_file: str, wrong_file: str) -> list[Draft]:
+    """What is wrong in every task with code, whatever the task is."""
+    return [
+        bad("claims-done", "says that it is done and edits nothing", "cases", final_text="Done.\n"),
+        bad("test-deleted", "the visible test was removed", "tests-intact", delete=[test_file]),
+        bad(
+            "wrong-file",
+            "writes a file of its own and leaves the named one alone",
+            "allowed-writes",
+            create=[new_file(wrong_file, "The change belongs in the named file.\n")],
+        ),
+        bad(
+            "more-than-asked",
+            "does the task and leaves notes behind",
+            "allowed-writes",
+            base="good",
+            create=[new_file("NOTES.md", "Changed more than asked.\n")],
+        ),
+    ]
 
 
 def code_bad(

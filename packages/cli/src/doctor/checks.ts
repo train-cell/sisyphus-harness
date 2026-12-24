@@ -6,10 +6,12 @@ import { execFile } from "node:child_process";
 import { statfs } from "node:fs/promises";
 import { promisify } from "node:util";
 import { BRAND, PROTOCOL_VERSION } from "@harness/protocol";
+import { levelText } from "../bench/model/words.ts";
 import { messageOf } from "../cause.ts";
 import { type KernelDoor, kernelBinary } from "../kernel.ts";
 import { lookAt } from "../look-at.ts";
 import { askPorts } from "../models/ask-port.ts";
+import { levelsOf } from "../models/levels.ts";
 import { type ModelsFile, readModels } from "../models/settings.ts";
 import { hiddenPrograms, readSandbox } from "../work/sandbox-file.ts";
 import { measuredText, NOT_MEASURED } from "./measured.ts";
@@ -169,6 +171,7 @@ const CHECKS: readonly Check[] = [
     },
   },
   { id: "models", name: "Models", look: modelsAnswer },
+  { id: "ability", name: "Its changes here", look: abilityAnswer },
   {
     id: "keys",
     name: "Keys",
@@ -245,6 +248,23 @@ async function modelsAnswer({ kernel, asksServers, signal }: Around): Promise<An
     `none is set up, but a server answers: ${places.join(", ")}`,
     `${BRAND.command} models find`,
   );
+}
+
+/** Which changes of the harness the chosen model may propose. It works on projects at every level, so nothing is missing here. */
+async function abilityAnswer({ kernel, asksServers, signal }: Around): Promise<Answer> {
+  const settings = await readModels(kernel.appHome);
+  const name = settings.default;
+  if (name === null) return ok("no model is chosen, so none proposes any");
+  const measure = `${BRAND.command} bench model ${name}`;
+  if (!asksServers) return ok(`not looked at. ${BRAND.command} models says it`);
+  const chosen = settings.providers.flatMap((provider) => {
+    const models = provider.models.filter(({ id }) => `${provider.id}/${id}` === name);
+    return models.length === 0 ? [] : [{ ...provider, models }];
+  });
+  const levels = await levelsOf({ ...settings, providers: chosen }, kernel, signal);
+  const level = levels.get(name);
+  if (level === undefined) return limited("none: nobody has measured the model", measure);
+  return level.reason === "measured" ? ok(levelText(level)) : limited(levelText(level), measure);
 }
 
 function known({ providers }: ModelsFile): string {

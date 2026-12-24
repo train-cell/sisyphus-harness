@@ -226,7 +226,7 @@ fn load(tx: &Transaction<'_>, id: &str) -> Result<SessionRecord> {
     load_on(tx, id)
 }
 
-fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<SessionRecord> {
+pub(crate) fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<SessionRecord> {
     let row = connection
         .query_row(
             "SELECT parent_session_id, forked_from_turn, project_id, repo_root, worktree_path, git_branch,

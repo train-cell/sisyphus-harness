@@ -737,6 +737,43 @@ fn an_answer_that_leads_elsewhere_is_not_followed() {
     assert_eq!((error.code(), pieces), (Code::Denied, 0));
 }
 
+/// Nobody can look for a key in packed bytes, and what cannot be read is not handed on.
+#[test]
+fn a_packed_answer_is_refused_because_nobody_can_look_for_the_key_in_it() {
+    for (coding, is_plain) in [
+        ("content-encoding: gzip", false),
+        ("Content-Encoding: br", false),
+        (
+            "content-encoding: identity\r\ncontent-encoding: zstd",
+            false,
+        ),
+        ("content-encoding: identity, deflate", false),
+        ("content-encoding: something-new", false),
+        ("Content-Encoding: Identity", true),
+        ("content-encoding: ", true),
+    ] {
+        let head: &'static str = format!("HTTP/1.1 200 OK\r\n{coding}").leak();
+        let (origin, server) = echo(head);
+        let broker = Broker::new(store(), vec![grant(&origin)]).unwrap();
+        let mut pieces = 0;
+        let answer = broker.send(
+            &request(&format!("{origin}/v1/messages"), body()),
+            &Loopback,
+            &mut |_| {
+                pieces += 1;
+                Ok(())
+            },
+        );
+        server.join().unwrap();
+        if is_plain {
+            assert!(answer.is_ok() && pieces > 0, "{coding}");
+        } else {
+            assert_eq!(answer.unwrap_err().code(), Code::Internal, "{coding}");
+            assert_eq!(pieces, 0, "{coding}");
+        }
+    }
+}
+
 /// A transport that says too much, sends no head, or never stops.
 struct Wrong(u8);
 

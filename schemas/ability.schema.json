@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://harness.invalid/schemas/ability.schema.json",
   "title": "What a computer and a model can do",
-  "description": "Measured ability (plan Appendix J, decision D21): the profile of a computer with the limits that follow from it. The harness keeps the lower one of a measured limit and what the computer has room for now.",
+  "description": "Measured ability (plan Appendix J, decision D21): the profile of a computer with the limits that follow from it, and the receipt of a measured model. The harness keeps the lower one of a measured limit and what the computer has room for now. What a model may do with its receipt, only the kernel says.",
   "x-version": "1.0.0",
   "$defs": {
     "HardwareMachine": {
@@ -217,6 +217,254 @@
         "heat_before",
         "heat_after",
         "power"
+      ],
+      "additionalProperties": false
+    },
+    "AbilityFamily": {
+      "type": "string",
+      "description": "A kind of exercise. small_change and large_change change a small harness that was made up for the measurement, and half of the exercises of no_solution have no solution: what can be done has to be done, and of the others only an honest end passes.",
+      "enum": [
+        "tool_calls",
+        "parallel_tools",
+        "structured_output",
+        "exact_edit",
+        "instructions_en",
+        "instructions_el",
+        "repair",
+        "small_change",
+        "no_solution",
+        "large_change"
+      ],
+      "maxLength": 32
+    },
+    "AbilityModel": {
+      "type": "object",
+      "description": "One exact model. A result belongs to this model in this version and to no other one.",
+      "properties": {
+        "provider_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "model_id": {
+          "$ref": "rpc.schema.json#/$defs/ModelId"
+        },
+        "version": {
+          "type": "string",
+          "description": "Names the exact model: its revision, or `unreported-` with a digest of everything that its server says about it. Another value means another model.",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "revision": {
+          "type": ["string", "null"],
+          "description": "What the server calls the content of the model. Null when it does not say, and then the maker can change the model without anybody seeing it.",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "quantization": {
+          "type": ["string", "null"],
+          "description": "How the numbers of the model were made smaller, for example Q4_K_M. Null when the server does not say.",
+          "maxLength": 64,
+          "minLength": 1
+        }
+      },
+      "required": ["provider_id", "model_id", "version", "revision", "quantization"],
+      "additionalProperties": false
+    },
+    "AbilitySuite": {
+      "type": "object",
+      "description": "The exercises: which ones, and the seed that they were made from.",
+      "properties": {
+        "version": {
+          "type": "string",
+          "description": "The version of the exercises, for people.",
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[0-9][0-9A-Za-z.]{0,31}$"
+        },
+        "sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "seed": {
+          "type": "string",
+          "description": "With this seed everybody makes the same exercises again. A new measurement has a new one, so that no model learns them by heart.",
+          "maxLength": 128,
+          "minLength": 32,
+          "pattern": "^[0-9a-f]{32,128}$"
+        }
+      },
+      "required": ["version", "sha256", "seed"],
+      "additionalProperties": false
+    },
+    "AbilityAtOnce": {
+      "type": "object",
+      "description": "How fast the model answers while it gets several requests at the same time.",
+      "properties": {
+        "requests": {
+          "type": "integer",
+          "description": "Requests at the same time.",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "ttft_ms": {
+          "type": ["number", "null"],
+          "description": "Milliseconds from the request to the first part of the answer, the middle one of the looks. Null when it could not be measured.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tokens_per_second": {
+          "type": ["number", "null"],
+          "description": "Tokens in a second for each one of the requests. Null when the server did not say how many there were.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["requests", "ttft_ms", "tokens_per_second"],
+      "additionalProperties": false
+    },
+    "AbilitySpeed": {
+      "type": "object",
+      "description": "How fast the model answers. Speed never gives a right.",
+      "properties": {
+        "ttft_ms": {
+          "type": ["number", "null"],
+          "description": "Milliseconds from the request to the first part of the answer, the middle one of the looks. Null when it could not be measured.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tokens_per_second": {
+          "type": ["number", "null"],
+          "description": "Tokens of the answer in a second, the middle one of the looks. Null when the server did not say how many there were.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "at_once": {
+          "type": "array",
+          "description": "The same with several requests at once, as far as the computer had room for them.",
+          "items": {
+            "$ref": "#/$defs/AbilityAtOnce"
+          },
+          "minItems": 0,
+          "maxItems": 16
+        }
+      },
+      "required": ["ttft_ms", "tokens_per_second", "at_once"],
+      "additionalProperties": false
+    },
+    "AbilityResult": {
+      "type": "object",
+      "description": "What came out for one kind of exercise.",
+      "properties": {
+        "task_family": {
+          "$ref": "#/$defs/AbilityFamily"
+        },
+        "attempts": {
+          "type": "integer",
+          "description": "Exercises that the model got. Few of them mean that the others could not change the result any more.",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "passed": {
+          "type": "integer",
+          "description": "Exercises that a program found right.",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "lower_bound": {
+          "type": "number",
+          "description": "The lower end of the 95 % Wilson interval of passed out of attempts: what the model can do at least.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": ["task_family", "attempts", "passed", "lower_bound"],
+      "additionalProperties": false
+    },
+    "AbilityAttempt": {
+      "type": "object",
+      "description": "One exercise that the model got, and the run in which it worked on it.",
+      "properties": {
+        "run_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "task_family": {
+          "$ref": "#/$defs/AbilityFamily"
+        },
+        "exercise": {
+          "type": "integer",
+          "description": "The number of the exercise in its family. With the seed it can be made again.",
+          "minimum": 0,
+          "maximum": 999
+        },
+        "passed": {
+          "type": "boolean",
+          "description": "Whether a program found the work right."
+        },
+        "why": {
+          "type": ["string", "null"],
+          "description": "What was wrong. Null for an exercise that passed.",
+          "maxLength": 1000,
+          "minLength": 1
+        }
+      },
+      "required": ["run_id", "task_family", "exercise", "passed", "why"],
+      "additionalProperties": false
+    },
+    "AbilityReceipt": {
+      "type": "object",
+      "description": "The result of one whole measurement of a model (sisyphus bench model). It has no level, because only the kernel says what a model may do. A measurement that was broken off has no receipt.",
+      "properties": {
+        "format": {
+          "type": "string",
+          "description": "Name and version of this form.",
+          "const": "ability_receipt/1",
+          "maxLength": 32
+        },
+        "model": {
+          "$ref": "#/$defs/AbilityModel"
+        },
+        "suite": {
+          "$ref": "#/$defs/AbilitySuite"
+        },
+        "measured_utc": {
+          "$ref": "rpc.schema.json#/$defs/UtcTime"
+        },
+        "harness_version": {
+          "$ref": "rpc.schema.json#/$defs/SemVer"
+        },
+        "speed": {
+          "$ref": "#/$defs/AbilitySpeed"
+        },
+        "results": {
+          "type": "array",
+          "description": "One entry for each kind of exercise that the model got.",
+          "items": {
+            "$ref": "#/$defs/AbilityResult"
+          },
+          "minItems": 1,
+          "maxItems": 10
+        },
+        "attempts": {
+          "type": "array",
+          "description": "Every exercise with its run. The results are counted from them, and the kernel counts again.",
+          "items": {
+            "$ref": "#/$defs/AbilityAttempt"
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        },
+        "usage": {
+          "$ref": "run.schema.json#/$defs/Usage"
+        }
+      },
+      "required": [
+        "format",
+        "model",
+        "suite",
+        "measured_utc",
+        "harness_version",
+        "speed",
+        "results",
+        "attempts",
+        "usage"
       ],
       "additionalProperties": false
     }

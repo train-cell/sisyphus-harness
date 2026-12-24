@@ -1,0 +1,14 @@
+{
+  "format": "model_family/1",
+  "family": "llama-cpp",
+  "name": "llama.cpp",
+  "owned_by": ["llamacpp"],
+  "asks": "llama_cpp",
+  "unknown": [
+    {
+      "what": "quantization",
+      "why": "The server names the file and not how it was made. The name of the file often says it, and a name proves nothing."
+    }
+  ],
+  "source": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
+}

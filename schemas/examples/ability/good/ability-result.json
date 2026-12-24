@@ -1,0 +1,9 @@
+{
+  "type": "AbilityResult",
+  "value": {
+    "task_family": "small_change",
+    "attempts": 8,
+    "passed": 7,
+    "lower_bound": 0.5291
+  }
+}

@@ -3,6 +3,7 @@
 use crate::guards::Guards;
 use crate::home::Home;
 use crate::logs;
+use crate::provider::Flights;
 use crate::secret_place::{self, SecretPlace};
 use crate::servers::Servers;
 use crate::store_ports::{LedgerBlobIndex, LedgerJournal};
@@ -35,6 +36,7 @@ pub struct App {
     pub guards: Guards,
     /// The programs that answer questions about the code of a run.
     pub servers: Servers,
+    pub flights: Flights,
     pub instance_id: String,
     pub tokens: Tokens,
     /// Signs the run tokens of this start. Lost at exit, so a restart makes every run token useless.
@@ -109,6 +111,7 @@ impl App {
             trust,
             guards,
             servers: Servers::default(),
+            flights: Flights::default(),
             instance_id,
             tokens,
             runs: RunSecret::new(),

@@ -1,0 +1,14 @@
+{
+  "format": "model_family/1",
+  "family": "lm-studio",
+  "name": "LM Studio",
+  "owned_by": ["organization_owner", "organization-owner"],
+  "asks": "lm_studio",
+  "unknown": [
+    {
+      "what": "revision",
+      "why": "The server names no digest. Another file under the same name is noticed only when its size of window, its quantization or its architecture differs."
+    }
+  ],
+  "source": "https://lmstudio.ai/docs/developer/rest/endpoints"
+}

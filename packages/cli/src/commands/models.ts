@@ -1,9 +1,11 @@
 /** `models`, `models find` and `models use`: which models there are, and which one works. Nothing is chosen for the person (plan §8.1). */
-import { BRAND } from "@harness/protocol";
+import { BRAND, type ModelLevel } from "@harness/protocol";
+import { shortLevel } from "../bench/model/words.ts";
 import type { Command } from "../command.ts";
 import { NotAvailable, UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { askPorts, type FoundServer } from "../models/ask-port.ts";
+import { levelsOf } from "../models/levels.ts";
 import {
   findModel,
   isLoopback,
@@ -19,10 +21,14 @@ export const models: Command = {
   places: [],
   options: {},
   summary: "the models that are set up, and the one that works",
-  help: `The settings are in config/models.json of the app folder. Look for model servers: ${BRAND.command} models find`,
-  async run({ output, kernel, look }) {
+  help: `The settings are in config/models.json of the app folder. Look for model servers: ${BRAND.command} models find
+The level of a model says which changes of the harness it may propose: ${BRAND.command} bench model PROVIDER/MODEL`,
+  async run({ io, output, kernel, look }) {
     const settings = await readModels(kernel.appHome);
-    output.result(settings, () => settingsText(settings, look));
+    const levels = await levelsOf(settings, kernel, io.interrupted);
+    output.result({ ...settings, levels: Object.fromEntries(levels) }, () =>
+      settingsText(settings, levels, look),
+    );
     return EXIT.success;
   },
 };
@@ -41,7 +47,8 @@ No key is sent, no model is loaded, and none is chosen: ${BRAND.command} models 
     if (servers.length === 0)
       throw new NotAvailable(`no model server answers on port ${asked.join(", ")}`);
     const settings = await changeModels(kernel.appHome, (before) => withServers(before, servers));
-    output.result({ servers, settings }, () => settingsText(settings, look));
+    const levels = await levelsOf(settings, kernel, io.interrupted);
+    output.result({ servers, settings }, () => settingsText(settings, levels, look));
     return EXIT.success;
   },
 };
@@ -120,7 +127,11 @@ function freeName(wanted: string, providers: readonly ProviderSettings[]): strin
   return name;
 }
 
-function settingsText({ default: chosen, providers }: ModelsFile, look: Look): string {
+function settingsText(
+  { default: chosen, providers }: ModelsFile,
+  levels: ReadonlyMap<string, ModelLevel>,
+  look: Look,
+): string {
   if (providers.length === 0)
     return `No model is set up. Start a model server, then: ${BRAND.command} models find`;
   const rows = providers.flatMap((provider) =>
@@ -131,7 +142,9 @@ function settingsText({ default: chosen, providers }: ModelsFile, look: Look): s
       const place = isLoopback(new URL(provider.base_url))
         ? "on this computer"
         : new URL(provider.base_url).host;
-      return [name === chosen ? "✓" : " ", name, size, place];
+      const level = levels.get(name);
+      const may = level === undefined ? "not measured" : shortLevel(level);
+      return [name === chosen ? "✓" : " ", name, size, place, may];
     }),
   );
   const empty = providers.filter((one) => one.models.length === 0);

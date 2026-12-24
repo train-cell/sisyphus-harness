@@ -77,7 +77,7 @@ async function bench(invocation: Invocation, pace: Pace): Promise<ExitCode> {
 }
 
 /** Only one measurement at a time. The kernel holds the lock for this connection, so it is free again however this program ends. */
-async function alone(system: KernelClient): Promise<void> {
+export async function alone(system: Pick<KernelClient, "call">): Promise<void> {
   try {
     await system.call("guards.acquire_lock", {
       locks: [{ kind: "resource", name: "bench hardware" }],

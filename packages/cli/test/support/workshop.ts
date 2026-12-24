@@ -9,7 +9,14 @@ import {
   stopKernelAt,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome } from "../../../runtime/test/support/kernel-run.ts";
-import { args, call, calls, replay } from "../../../runtime/test/support/replay.ts";
+import {
+  args,
+  call,
+  calls,
+  cassetteOf,
+  isOpen,
+  replay,
+} from "../../../runtime/test/support/replay.ts";
 import { type Around, cli, type Said } from "./terminal.ts";
 
 export class Workshop {
@@ -18,6 +25,7 @@ export class Workshop {
   /** The project of the scene. */
   root = "";
   #count = 0;
+  #model: ReplayServer | null = null;
 
   private constructor(at: KernelHome) {
     this.at = at;
@@ -56,11 +64,15 @@ export class Workshop {
     this.git("init", "--quiet", "-b", "main");
     this.git("add", ".");
     this.git("commit", "--quiet", "-m", "first");
+    this.#model = null;
     return this.modelSays(turns);
   }
 
+  /** What the model says from now on. It stays at its address, because a model at another one is another model. */
   async modelSays(turns: unknown[]): Promise<ReplayServer> {
+    if (this.#model !== null && isOpen(this.#model)) return this.#model.goOn(cassetteOf(turns));
     const { server } = await replay("openai", turns);
+    this.#model = server;
     const model = { id: "replay-model", context_window: 128_000, max_output_tokens: 4_096 };
     const provider = {
       id: "replay",

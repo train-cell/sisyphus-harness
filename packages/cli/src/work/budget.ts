@@ -38,13 +38,17 @@ export function capsOf(given: Given): Caps {
   if (tokens !== undefined) caps.max_tokens = tokens;
   if (turns !== undefined) caps.max_turns = turns;
   if (minutes !== undefined) caps.max_wall_ms = minutes * MINUTE;
-  const cost = textOf(given, "max-cost");
-  if (cost !== undefined) {
-    if (!/^\d{1,5}(?:\.\d{1,4})?$/.test(cost))
-      throw new UsageError(`--max-cost takes dollars like 0.50, not "${cost}"`);
-    caps.max_cost_usd = Number(cost);
-  }
+  const cost = dollarsIn(given);
+  if (cost !== undefined) caps.max_cost_usd = cost;
   return caps;
+}
+
+/** What `--max-cost` allows. */
+export function dollarsIn(given: Given): number | undefined {
+  const cost = textOf(given, "max-cost");
+  if (cost !== undefined && !/^\d{1,5}(?:\.\d{1,4})?$/.test(cost))
+    throw new UsageError(`--max-cost takes dollars like 0.50, not "${cost}"`);
+  return cost === undefined ? undefined : Number(cost);
 }
 
 function positive(given: Given, name: string): number | undefined {
