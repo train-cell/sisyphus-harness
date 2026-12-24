@@ -4,7 +4,7 @@
 //! This module checks what a receipt says about itself against the runs that it names, and counts again. It never says what a
 //! model may do with it: that needs the policy, which the kernel has.
 
-use crate::clock::utc_millis;
+use crate::clock::utc_input;
 use crate::codec::{check_contract, digest, parse_stored};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -13,13 +13,16 @@ use crate::runs::{is_terminal, load};
 use crate::sessions;
 use harness_protocol::contracts_generated::ability_generated::{AbilityFamily, AbilityReceipt};
 use harness_protocol::contracts_generated::run_generated::{RunState, Surface};
-use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use rusqlite::{Connection, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How many receipts of one model stay, the newest among them. All its versions count together.
 pub const KEPT: u32 = 20;
+
+/// The project that every run of a measurement names. A run of a person or of another evaluation has another one.
+pub const PROJECT: &str = "model-measurement";
 
 /// 95 % of the possible results lie inside this many standard deviations.
 const Z: f64 = 1.96;
@@ -125,8 +128,16 @@ pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>, receipt: &Value) -> Resu
         .map_err(|error| LedgerError::Internal(error.to_string()))?;
     check_version(&typed)?;
     check_counts(&typed)?;
-    check_runs(tx, &typed)?;
+    check_seed(tx, &typed)?;
+    let oldest = check_runs(tx, &typed)?;
     let measured_utc = time_of(receipt, ledger.now_ms())?;
+    // Both are in the stored form, where the order of the letters is the order of the times.
+    if measured_utc < oldest {
+        return Err(rule(
+            "/measured_utc".into(),
+            "the first of its runs began later",
+        ));
+    }
     let recorded_at = ledger.now();
     let model = &typed.model;
     let (provider_id, model_id) = (model.provider_id.0.as_str(), model.model_id.0.as_str());
@@ -151,6 +162,10 @@ pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>, receipt: &Value) -> Resu
             params![attempt.run_id.0.as_str(), number],
         )?;
     }
+    tx.execute(
+        "INSERT INTO ability_seeds (provider_id, model_id, seed, receipt_number) VALUES (?1, ?2, ?3, ?4)",
+        params![provider_id, model_id, typed.suite.seed, number],
+    )?;
     let of_model = params![provider_id, model_id, KEPT];
     tx.execute(
         "DELETE FROM ability_receipts WHERE provider_id = ?1 AND model_id = ?2 AND receipt_number NOT IN
@@ -213,72 +228,139 @@ pub fn lower_in(
          ON CONFLICT (receipt_number) DO UPDATE SET level = ?2, reason = ?3, lowered_at = ?4",
         params![newest.number, lowered.level, lowered.reason, lowered.lowered_at],
     )?;
+    tx.execute(
+        "UPDATE ability_receipts SET lowered_sha256 = ?2 WHERE receipt_number = ?1",
+        params![newest.number, mark_of(newest.number, &lowered)],
+    )?;
     Ok(lowered)
 }
 
+/// Looks from the newest measurement of a model back to the one of this version. SQLite does not notice a wrong bit, so a row counts
+/// only when all that is known twice says the same. A newer one that is damaged ends the search: it may have been the one that was
+/// asked for. An older one does not matter, so a new measurement always helps.
 fn standing_on(connection: &Connection, model: &ModelRef<'_>) -> Result<Standing> {
-    let row = connection
+    let mut statement = connection.prepare(
+        "SELECT r.receipt_number, r.model_version, r.quantization, r.receipt_json, r.measured_utc, r.recorded_at,
+                r.lowered_sha256, l.level, l.reason, l.lowered_at
+         FROM ability_receipts r LEFT JOIN ability_lowered l USING (receipt_number)
+         WHERE r.provider_id = ?1 AND r.model_id = ?2 ORDER BY r.receipt_number DESC",
+    )?;
+    let mut rows = statement.query(params![model.provider_id, model.model_id])?;
+    // Each measurement has left its seed too.
+    let last: Option<i64> = connection
         .query_row(
-            "SELECT r.receipt_number, r.receipt_json, r.measured_utc, r.recorded_at, l.level, l.reason, l.lowered_at
-             FROM ability_receipts r LEFT JOIN ability_lowered l USING (receipt_number)
-             WHERE r.provider_id = ?1 AND r.model_id = ?2 AND r.model_version = ?3 AND r.quantization IS ?4
-             ORDER BY r.receipt_number DESC LIMIT 1",
-            params![
-                model.provider_id,
-                model.model_id,
-                model.version,
-                model.quantization
-            ],
-            newest_of,
-        )
-        .optional()
-        .map_err(unreadable)?;
-    let Some((text, newest)) = row else {
-        let is_known: bool = connection.query_row(
-            "SELECT EXISTS (SELECT 1 FROM ability_receipts WHERE provider_id = ?1 AND model_id = ?2)",
+            "SELECT max(receipt_number) FROM ability_seeds WHERE provider_id = ?1 AND model_id = ?2",
             params![model.provider_id, model.model_id],
             |row| row.get(0),
-        )?;
-        return Ok(if is_known {
-            Standing::Another
-        } else {
-            Standing::Never
-        });
-    };
-    let receipt = parse_stored(&text)?;
-    check_contract("AbilityReceipt", &receipt)
-        .map_err(|error| damaged(&format!("does not fit: {error}")))?;
-    let named = &receipt["model"];
-    let is_its_own = named["provider_id"] == model.provider_id
-        && named["model_id"] == model.model_id
-        && named["version"] == model.version
-        && named["quantization"].as_str() == model.quantization;
-    if !is_its_own {
-        return Err(damaged("belongs to another model"));
+        )
+        .map_err(unreadable)?;
+    let mut newest = None;
+    while let Some(row) = rows.next()? {
+        let kept = Kept::of(row).map_err(unreadable)?;
+        if newest.is_none() {
+            newest = Some(kept.number);
+            if last != newest {
+                break;
+            }
+        }
+        if let Some(found) = kept.checked(model)? {
+            return Ok(Standing::Measured(Box::new(found)));
+        }
     }
-    if utc_millis(&newest.measured_utc).is_none() {
-        return Err(damaged("has no time"));
+    if last != newest {
+        return Err(damaged("is not the newest one that there was"));
     }
-    Ok(Standing::Measured(Box::new(Newest { receipt, ..newest })))
+    Ok(if newest.is_some() {
+        Standing::Another
+    } else {
+        Standing::Never
+    })
 }
 
-fn newest_of(row: &Row<'_>) -> rusqlite::Result<(String, Newest)> {
-    let lowered = match row.get::<_, Option<u8>>(4)? {
-        None => None,
-        Some(level) => Some(Lowered {
-            level,
-            reason: row.get(5)?,
-            lowered_at: row.get(6)?,
-        }),
-    };
-    let newest = Newest {
-        receipt: Value::Null,
-        measured_utc: row.get(2)?,
-        recorded_at: row.get(3)?,
-        lowered,
-        number: row.get(0)?,
-    };
-    Ok((row.get(1)?, newest))
+/// A row of `ability_receipts` with what was lowered.
+struct Kept {
+    number: i64,
+    version: String,
+    quantization: Option<String>,
+    text: String,
+    measured_utc: String,
+    recorded_at: String,
+    mark: Option<String>,
+    lowered: Option<Lowered>,
+}
+
+impl Kept {
+    fn of(row: &Row<'_>) -> rusqlite::Result<Self> {
+        let lowered = match row.get::<_, Option<u8>>(7)? {
+            None => None,
+            Some(level) => Some(Lowered {
+                level,
+                reason: row.get(8)?,
+                lowered_at: row.get(9)?,
+            }),
+        };
+        Ok(Self {
+            number: row.get(0)?,
+            version: row.get(1)?,
+            quantization: row.get(2)?,
+            text: row.get(3)?,
+            measured_utc: row.get(4)?,
+            recorded_at: row.get(5)?,
+            mark: row.get(6)?,
+            lowered,
+        })
+    }
+
+    /// The measurement, or `None` when it belongs to another version of the model. It is an error when the row is damaged.
+    fn checked(self, model: &ModelRef<'_>) -> Result<Option<Newest>> {
+        let receipt = parse_stored(&self.text)?;
+        check_contract("AbilityReceipt", &receipt)
+            .map_err(|error| damaged(&format!("does not fit: {error}")))?;
+        // One wrong bit in a number would give a right that nobody has earned.
+        let typed: AbilityReceipt = serde_json::from_value(receipt.clone())
+            .map_err(|error| damaged(&format!("does not fit: {error}")))?;
+        check_version(&typed)
+            .and_then(|()| check_counts(&typed))
+            .map_err(|error| damaged(&format!("does not agree with itself: {error}")))?;
+        let named = &typed.model;
+        let is_its_own = named.provider_id.0.as_str() == model.provider_id
+            && named.model_id.0.as_str() == model.model_id
+            && named.version == self.version
+            && named.quantization == self.quantization;
+        if !is_its_own {
+            return Err(damaged("belongs to another model"));
+        }
+        let time = receipt["measured_utc"].as_str().unwrap_or_default();
+        if utc_input("/measured_utc", time).ok().as_ref() != Some(&self.measured_utc) {
+            return Err(damaged("has two times"));
+        }
+        let mark = self.lowered.as_ref().map(|one| mark_of(self.number, one));
+        if mark != self.mark {
+            return Err(damaged("was lowered, and nobody can say how far"));
+        }
+        if self.version != model.version || self.quantization.as_deref() != model.quantization {
+            return Ok(None);
+        }
+        Ok(Some(Newest {
+            receipt,
+            measured_utc: self.measured_utc,
+            recorded_at: self.recorded_at,
+            lowered: self.lowered,
+            number: self.number,
+        }))
+    }
+}
+
+/// What the receipt keeps of its lowering.
+fn mark_of(receipt_number: i64, lowered: &Lowered) -> String {
+    let Lowered {
+        level,
+        reason,
+        lowered_at,
+    } = lowered;
+    digest(
+        &json!({"receipt_number": receipt_number, "level": level, "reason": reason, "lowered_at": lowered_at}),
+    )
 }
 
 /// Only the server can name a revision. A version that the harness has made itself says so, because it proves less.
@@ -300,7 +382,8 @@ fn check_version(receipt: &AbilityReceipt) -> Result<()> {
 /// Counts the attempts again. What a receipt says about itself must be exactly that.
 fn check_counts(receipt: &AbilityReceipt) -> Result<()> {
     let mut exercises = BTreeSet::new();
-    let mut counted: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+    // Of each family: attempts, those that passed, and the highest number of an exercise.
+    let mut counted: BTreeMap<String, (u32, u32, i64)> = BTreeMap::new();
     for (index, attempt) in receipt.attempts.iter().enumerate() {
         let family = name_of(&attempt.task_family)?;
         if !exercises.insert((family.clone(), attempt.exercise)) {
@@ -315,12 +398,13 @@ fn check_counts(receipt: &AbilityReceipt) -> Result<()> {
                 "an exercise that did not pass needs a reason, and one that passed has none",
             ));
         }
-        let (attempts, passed) = counted.entry(family).or_default();
+        let (attempts, passed, last) = counted.entry(family).or_default();
         *attempts += 1;
         *passed += u32::from(attempt.passed);
+        *last = attempt.exercise.max(*last);
     }
     for (index, result) in receipt.results.iter().enumerate() {
-        let Some((attempts, passed)) = counted.remove(&name_of(&result.task_family)?) else {
+        let Some((attempts, passed, last)) = counted.remove(&name_of(&result.task_family)?) else {
             return Err(rule(
                 format!("/results/{index}/task_family"),
                 "there is no attempt of this kind, or it is there twice",
@@ -335,6 +419,12 @@ fn check_counts(receipt: &AbilityReceipt) -> Result<()> {
                 "the attempts say something else",
             ));
         }
+        if last + 1 != i64::from(attempts) {
+            return Err(rule(
+                format!("/results/{index}"),
+                "an exercise before the last one is missing, and nobody knows how it went",
+            ));
+        }
     }
     if let Some(family) = counted.keys().next() {
         return Err(rule(
@@ -345,14 +435,37 @@ fn check_counts(receipt: &AbilityReceipt) -> Result<()> {
     Ok(())
 }
 
-/// Every attempt is a run of its own that has ended, that worked with this model for a measurement, and that proved nothing before.
-fn check_runs(connection: &Connection, receipt: &AbilityReceipt) -> Result<()> {
+/// Exercises that a model has had before are no new ones.
+fn check_seed(connection: &Connection, receipt: &AbilityReceipt) -> Result<()> {
+    let model = &receipt.model;
+    let is_used: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM ability_seeds WHERE provider_id = ?1 AND model_id = ?2 AND seed = ?3)",
+        params![
+            model.provider_id.0.as_str(),
+            model.model_id.0.as_str(),
+            receipt.suite.seed
+        ],
+        |row| row.get(0),
+    )?;
+    if is_used {
+        return Err(rule(
+            "/suite/seed".into(),
+            "this model has had the exercises of this seed before",
+        ));
+    }
+    Ok(())
+}
+
+/// Every attempt is a run of its own that has ended, that worked with this model for a measurement on an exercise of its own, and that
+/// proved nothing before. Gives the time when the first of them was made.
+fn check_runs(connection: &Connection, receipt: &AbilityReceipt) -> Result<String> {
     let model = format!(
         "{}/{}",
         receipt.model.provider_id.0.as_str(),
         receipt.model.model_id.0.as_str()
     );
-    let mut runs = BTreeSet::new();
+    let (mut runs, mut goals) = (BTreeSet::new(), BTreeSet::new());
+    let mut oldest: Option<String> = None;
     for (index, attempt) in receipt.attempts.iter().enumerate() {
         let wrong = |message: &str| Err(rule(format!("/attempts/{index}/run_id"), message));
         if !runs.insert(attempt.run_id.0.as_str()) {
@@ -369,11 +482,15 @@ fn check_runs(connection: &Connection, receipt: &AbilityReceipt) -> Result<()> {
             return wrong("this run did not succeed, so its exercise cannot have passed");
         }
         let session = sessions::load_on(connection, &run.session_id)?;
-        if session.surface != Surface::Eval {
-            return wrong("this run was no measurement");
+        if session.surface != Surface::Eval || session.project_id.as_deref() != Some(PROJECT) {
+            return wrong("this run was no measurement of a model");
         }
         if session.model_profile != model {
             return wrong("this run worked with another model");
+        }
+        let versions = versions_of(connection, attempt.run_id.0.as_str())?;
+        if versions.is_empty() || versions.iter().any(|one| *one != receipt.model.version) {
+            return wrong("this run did not work with this version of the model");
         }
         let is_used: bool = connection.query_row(
             "SELECT EXISTS (SELECT 1 FROM ability_runs WHERE run_id = ?1)",
@@ -383,8 +500,31 @@ fn check_runs(connection: &Connection, receipt: &AbilityReceipt) -> Result<()> {
         if is_used {
             return wrong("this run belongs to an earlier measurement");
         }
+        if !goals.insert(run.contract.goal) {
+            return wrong("another attempt had the same exercise");
+        }
+        if oldest.as_ref().is_none_or(|time| run.created_at < *time) {
+            oldest = Some(run.created_at);
+        }
     }
-    Ok(())
+    oldest.ok_or_else(|| rule("/attempts".into(), "there is no attempt"))
+}
+
+/// The versions of the model that a run has written down, one each time that it began to work. Such an event is never thinned out.
+fn versions_of(connection: &Connection, run_id: &str) -> Result<Vec<Value>> {
+    let mut statement = connection.prepare(
+        "SELECT payload_json FROM stream_events WHERE run_id = ?1 AND event_type = 'status' ORDER BY run_seq",
+    )?;
+    let rows = statement.query_map([run_id], |row| row.get::<_, String>(0))?;
+    let mut versions = Vec::new();
+    for text in rows {
+        let event = parse_stored(&text?)?;
+        let payload = &event["payload"];
+        if payload["phase"] == "setup" {
+            versions.push(payload["model_version"].clone());
+        }
+    }
+    Ok(versions)
 }
 
 /// The name of a family as the contract writes it.

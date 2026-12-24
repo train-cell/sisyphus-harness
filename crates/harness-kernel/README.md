@@ -172,31 +172,34 @@ with its exact members) and the notifications with their `type`. `params` and `r
 `[T]` for a list. `params` is `null` only for the ten methods that take nothing; `result` is `none` for
 `store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 58
-methods are reads, 55 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set` and
-`trust.device_pair` are not safe to repeat.
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 63
+methods are reads, 60 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
+`trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server` and the two of `provider.*` are not safe to repeat.
 
-Registered now, by namespace (119 methods):
+Registered now, by namespace (131 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), `record_model` (system only).
 - `kernel.*`: `ping`, `version`, `health`, `resource_status`, `away_mode_set`, `away_mode_status`, `shutdown`. `kernel.handshake` is the protocol's own
   method and is not in the table.
-- `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_resolve` (the owner or a paired device),
+- `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device),
   `run_sandboxed` (system only), `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
   `device_revoke`.
-- `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`.
+- `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`.
 - `route.*`: `record` (system only), `list`, `outcomes`.
-- `run.*`: `submit`, `get`, `cancel`, `resume`, `receipt`, `events`, `review`, `reconcile`; for the worker of the run
+- `codeidx.*` (system only): `build_graph`, `changes`, `impact`, `search`, `read`, `propose_patch`, `open_server`, `talk_server`.
+- `run.*`: `submit`, `get`, `list`, `cancel`, `resume`, `receipt`, `events`, `review`, `reconcile`; for the worker of the run
   `append_event`, `dispatch_effect`, `settle_effect`, `finish`; for a run whose worker is lost `take_over`, `close`.
-- `ledger.*` (system only): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
+- `tokenizer.*` (system only): `count`, `discover_local`, `list_profiles`, `tokenize_search`.
+- `ledger.*` (system only, but the owner may also call `session_search`, `get_entry`, `organ_accounts` and `organ_usage`): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
   `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `write_span`, `query_trace`,
-  `save_turn_snapshot`, `get_turn_snapshots`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`,
-  `outbox_ack`, `save_handoff`, `get_latest_handoff`, `append_entry`, `get_branch`, `prune_expired`.
+  `save_turn_snapshot`, `get_turn_snapshots`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`, `outbox_pending`,
+  `outbox_ack`, `save_handoff`, `get_latest_handoff`, `append_entry`, `get_entry`, `get_branch`, `session_entries`, `prune_expired`,
+  `record_organ`, `organ_accounts`, `organ_usage`, `pin_organ` (owner only).
 - `store.*`: `put_blob`, `get_blob`, `stage_candidate`, `get_manifest`, `list_artifacts`, `list_organs`,
   `check_drift`, `rollback`, `approve_and_promote`, `archive_organ`, `restore_organ`.
-- `cron.*`: `register`, `pause`, `resume`, `history`, `list`, `record_execution`.
+- `cron.*`: `register`, `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
 - `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`. `ideas.*`: `add`, `resolve`, `list`.
-- `memory.*`: `get_note`, `fts_search`, `index_sync` (system only), `list_probation`.
+- `memory.*`: `get_note`, `fts_search`, `index_sync` (system only), `list_probation`, `approve_probation`, `reject_probation`.
 - `arena.*`: `register_experiment`, `record_run`, `record_result`, `report`.
 
 `store.approve_and_promote` needs the receipt of the promotion gate, which M4.4 brings: until then it is refused with
@@ -256,7 +259,8 @@ Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.se
 4. `trust.run_sandboxed` with the same request, `wall_ms` and `approval_id` uses the yes once. Anything that is different from what was asked is
    `ERR_APPROVAL_DRIFT`. Its `command_id` is required. The answer has `end` (`exited`, `signal`, `deadline`, `output_limit`, `stopped`), `code`, and the
    digests of the two outputs, which `store.get_blob` reads. The call lasts as long as the command: use a connection of its own.
-5. `trust.kill_sandbox` and `run.cancel` stop what runs. The call of the command still gets its answer.
+5. `trust.kill_sandbox` stops what runs, and so does everything that ends a run or gives it to another worker: `run.cancel`, `run.finish`,
+   `run.close`, `run.take_over` and `run.resume`. The call of the command still gets its answer.
 
 `trust.device_pair` has three forms: `{acts_for_owner?}` from the owner gives an invitation, `{invitation, name}` pairs the device and gives its token once,
 and `{device_id, acts_for_owner}` from the owner gives or takes the right to answer for the owner. Only the owner may use `acts_for_owner`.

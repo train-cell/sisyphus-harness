@@ -6,6 +6,7 @@
 
 use super::{Context, id_param, only_keys, write_with};
 use crate::errors::KernelError;
+use crate::project_folder;
 use crate::room;
 use crate::session::{MAX_LINE, Principal};
 use crate::tokens::RunClaims;
@@ -98,7 +99,9 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     {
         room::allow_run(context.app, parent_run_id.as_deref())?;
     }
-    let answer = runs::submit_from(
+    // A command that begins looks at the projects under the same lock, so of the two one sees the other.
+    let folder = project_folder::of_new_run(context.app, &contract.project.root)?;
+    let answer = runs::submit_in(
         &context.app.ledger,
         SubmitRun {
             key: CommandKey {
@@ -109,6 +112,7 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             parent_run_id,
         },
         origin,
+        folder.as_ref(),
     )
     .map_err(KernelError::from)?;
     with_token(context, &answer.value)

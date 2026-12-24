@@ -21,8 +21,8 @@ export interface Step {
   readonly decides: 1 | 2 | null;
 }
 
-/** One failure of eight is allowed where a right depends on it. */
-const DECIDING_ATTEMPTS = 8;
+/** What gives no right only has to show whether the model can do it at all. What decides has as many as the rules ask for. */
+const TELLING_ATTEMPTS = 5;
 /** 95 % of the possible results lie inside this many standard deviations. */
 const Z = 1.96;
 
@@ -41,7 +41,7 @@ export function stepsOf(families: readonly ExamFamily[], rules: Rules): Step[] {
       return {
         family,
         decides: level,
-        attempts: level === null ? rules.min_attempts : DECIDING_ATTEMPTS,
+        attempts: level === null ? TELLING_ATTEMPTS : rules.min_attempts,
       };
     })
     .sort((one, other) => rank[one.decides ?? 0] - rank[other.decides ?? 0]);

@@ -93,9 +93,13 @@ it("does not write over a change by hand", async () => {
 it("asks first, and goes back to the version before or to a named one", async () => {
   const alone = await run([ID]);
   expect([alone.exit, alone.err]).toEqual([3, expect.stringContaining("1.0.2")]);
-  const no = await run([ID], { isTerminal: true, input: "\n" });
+  const answered = (line: string): Around => ({
+    isTerminal: true,
+    replies: [["Bring this version back?", line]],
+  });
+  const no = await run([ID], answered(""));
   expect([no.exit, live()]).toEqual([3, "τρία\n"]);
-  const yes = await run([ID, "--json"], { isTerminal: true, input: "ναι\n" });
+  const yes = await run([ID, "--json"], answered("ναι"));
   expect([yes.exit, live()]).toEqual([0, "δύο\n"]);
   expect(yes.json()).toMatchObject({ outcome: "rolled_back", promoted_sha256: digests[2] });
   const first = await run([ID, "--yes", "--to", (digests[0] ?? "").slice(0, 8)]);

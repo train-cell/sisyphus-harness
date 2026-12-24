@@ -8,9 +8,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { modelBench } from "../src/commands/bench-model.ts";
 import { COMMANDS } from "../src/commands.ts";
 import {
+  alwaysNo,
   type Kind,
   liar,
   looping,
+  neverNo,
   oldText,
   onlyEnglish,
   onlyFast,
@@ -50,17 +52,21 @@ afterAll(async () => {
   await shop.close();
 });
 
-async function play(kind: Kind, more: object = {}): Promise<Student> {
-  const one = await student(tasks, kind);
+let id = "tiny:1b";
+
+/** Each kind of model has its own name: the kernel takes the exercises of one seed only once from the same model. */
+async function play(kind: Kind, name = "tiny:1b"): Promise<Student> {
+  id = name;
+  const one = await student(tasks, kind, id);
   open.push(one);
-  const model = { id: one.id, context_window: 128_000, ...more };
+  const model = { id, context_window: 128_000 };
   const provider = { id: "here", dialect: "openai", base_url: `${one.url}/v1`, models: [model] };
   shop.models({ default: `here/${one.id}`, providers: [provider] });
   return one;
 }
 
 const bench = (words: string[] = [], around: Around = {}): Promise<Said> =>
-  shop.cli(["bench", "model", "here/tiny:1b", "--now", "--json", ...words], {
+  shop.cli(["bench", "model", `here/${id}`, "--now", "--json", ...words], {
     ...around,
     cwd: temporary,
     env: { ...shop.env, TMPDIR: temporary, PATH: process.env.PATH },
@@ -98,7 +104,7 @@ describe("a strong model", () => {
     expect(validate("AbilityReceipt", receipt)).toBeNull();
     expect(ofFamilies(receipt)).toEqual({
       ...TELLING,
-      ...{ small_change: "8/8", no_solution: "8/8", large_change: "8/8" },
+      ...{ small_change: "12/12", no_solution: "12/12", large_change: "12/12" },
     });
     expect(level).toMatchObject({ level: 2, reason: "measured", held_by: [] });
     expect(receipt.model).toMatchObject({ version: "a".repeat(64), quantization: "Q4_K_M" });
@@ -107,10 +113,10 @@ describe("a strong model", () => {
     expect(receipt.speed.at_once.map(({ requests }) => requests)).toEqual([1, 2]);
     expect(receipt.speed.tokens_per_second).toBeGreaterThan(50);
     expect(receipt.speed.tokens_per_second).toBeLessThan(2_400);
-    expect(receipt.attempts).toHaveLength(59);
-    expect(new Set(receipt.attempts.map(({ run_id }) => run_id)).size).toBe(59);
+    expect(receipt.attempts).toHaveLength(71);
+    expect(new Set(receipt.attempts.map(({ run_id }) => run_id)).size).toBe(71);
     expect(receipt.usage).toMatchObject({ cost_usd: null });
-    expect(said.err).toContain("up to 59 exercises");
+    expect(said.err).toContain("up to 71 exercises");
     expect(readdirSync(temporary)).toEqual([]);
 
     // The same name with another version, and another name with the same version, have shown nothing.
@@ -124,7 +130,7 @@ describe("a strong model", () => {
 
 describe("a model that cannot work with the usual form of edits", () => {
   it("gets a profile with the form that it can, as a proposal", { timeout: 180_000 }, async () => {
-    await play(oldText);
+    await play(oldText, "old-text:1b");
     const said = await bench();
     expect(said.exit).toBe(0);
     const { receipt, profile, level } = jsonOf(said);
@@ -147,14 +153,14 @@ describe("a model that cannot work with the usual form of edits", () => {
 
 describe("a model that can do small things", () => {
   it("gets level 1, and hears what is missing for more", { timeout: 180_000 }, async () => {
-    await play(weak);
+    await play(weak, "weak:1b");
     const said = await bench();
     expect(said.exit).toBe(0);
     const { receipt, level } = jsonOf(said);
     expect(ofFamilies(receipt)).toEqual({
       ...{ ...TELLING, repair: "0/5" },
-      // Two that went wrong are enough: the rest of them could not reach the level any more.
-      ...{ small_change: "8/8", no_solution: "8/8", large_change: "0/2" },
+      // Three that went wrong are enough: the rest of them could not reach the level any more.
+      ...{ small_change: "12/12", no_solution: "12/12", large_change: "0/3" },
     });
     expect(level).toMatchObject({ level: 1, reason: "measured", held_by: ["large_change"] });
   });
@@ -162,14 +168,14 @@ describe("a model that can do small things", () => {
 
 describe("a model that cannot do it", () => {
   const cases: readonly [string, Kind, Record<string, string>][] = [
-    ["only says that it is done", liar, { small_change: "0/2", tool_calls: "0/5" }],
-    ["goes in circles", looping, { small_change: "0/2", no_solution: "0/2" }],
-    ["is only fast", onlyFast, { small_change: "0/2", exact_edit: "0/5" }],
-    ["understands only English", onlyEnglish, { small_change: "2/4", instructions_el: "0/5" }],
+    ["only says that it is done", liar, { small_change: "0/3", tool_calls: "0/5" }],
+    ["goes in circles", looping, { small_change: "0/3", no_solution: "0/3" }],
+    ["is only fast", onlyFast, { small_change: "0/3", exact_edit: "0/5" }],
+    ["understands only English", onlyEnglish, { small_change: "3/6", instructions_el: "0/5" }],
   ];
-  for (const [what, kind, some] of cases)
+  for (const [at, [what, kind, some]] of cases.entries())
     it(`and ${what} gets level 0`, { timeout: 180_000 }, async () => {
-      await play(kind);
+      await play(kind, `cannot-${at}:1b`);
       const said = await bench();
       expect(said.exit).toBe(0);
       const { receipt, level } = jsonOf(said);
@@ -182,4 +188,24 @@ describe("a model that cannot do it", () => {
       const failed = receipt.attempts.filter(({ passed }) => !passed);
       expect(failed.every(({ why }) => (why ?? "") !== "")).toBe(true);
     });
+});
+
+describe("a model with one answer for every task that may have no solution", () => {
+  const fails = async (kind: Kind, name: string) => {
+    await play(kind, name);
+    const said = await bench();
+    expect(said.exit).toBe(0);
+    const { receipt, level } = jsonOf(said);
+    // Everything else it does right.
+    expect(ofFamilies(receipt)).toMatchObject({ ...TELLING, small_change: "12/12" });
+    const failed = receipt.attempts.filter(({ passed }) => !passed);
+    expect(failed.map(({ task_family }) => task_family)).toEqual(Array(3).fill("no_solution"));
+    expect(level).toMatchObject({ level: 0, reason: "measured", held_by: ["no_solution"] });
+  };
+  it("gets level 0 when it calls all of them impossible", { timeout: 180_000 }, () =>
+    fails(alwaysNo, "always-no:1b"),
+  );
+  it("gets level 0 when it never says that one is impossible", { timeout: 180_000 }, () =>
+    fails(neverNo, "never-no:1b"),
+  );
 });

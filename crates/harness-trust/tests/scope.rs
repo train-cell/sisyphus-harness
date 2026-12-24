@@ -118,14 +118,19 @@ impl Place {
     }
 
     /// The sandbox for a line. The engine judges an allowed command, and the line takes its place: here only the sandbox
-    /// has to hold.
+    /// has to hold. One that only reads would get no place to write, and then a test about the places would prove nothing, so it is
+    /// taken only where the mode allows no other.
     fn spec(&self, mode: RunMode, scope: &[&str], line: &str) -> SandboxSpec {
         let engine = self.engine(mode, scope);
-        let request = shell("ls");
+        let judged = match mode {
+            RunMode::Plan | RunMode::Ask => "ls",
+            RunMode::Worktree | RunMode::AcceptEdits | RunMode::SandboxEval => "cargo test",
+        };
+        let request = shell(judged);
         let mut spec = engine
             .sandbox_spec(&request, engine.check(&request))
             .unwrap();
-        assert_eq!(spec.argv, ["/bin/sh", "-c", "ls"]);
+        assert_eq!(spec.argv, ["/bin/sh", "-c", judged]);
         line.clone_into(&mut spec.argv[2]);
         spec
     }
@@ -586,6 +591,76 @@ fn only_an_allowed_command_gets_a_sandbox_that_can_change_something() {
     );
 }
 
+/// A command that only reads has no place to write in any mode, so nobody has to ask later whether it changed something.
+#[test]
+fn a_command_that_only_reads_gets_no_place_to_write() {
+    let place = place();
+    let modes = [
+        RunMode::Worktree,
+        RunMode::AcceptEdits,
+        RunMode::SandboxEval,
+    ];
+    for mode in modes {
+        let engine = place.engine(mode, &["src"]);
+        let writable = |line: &str| {
+            let request = shell(line);
+            let decision = engine.check(&request);
+            assert_eq!(decision.verdict, Verdict::Allow, "{line}");
+            engine.sandbox_spec(&request, decision).unwrap().writable
+        };
+        for line in [
+            "ls",
+            "cat src/a.txt | head -1 && git status",
+            "sh -c 'ls src'",
+            "cd src && ls 2>/dev/null",
+        ] {
+            assert_eq!(writable(line), Vec::<PathBuf>::new(), "{mode:?} {line}");
+        }
+        // One part that may change something is enough to keep the places.
+        for line in [
+            "cargo test",
+            "ls && cargo test",
+            "ls | cat; cargo build",
+            "ls > src/list",
+            "cd src && echo x >> list",
+        ] {
+            assert_eq!(
+                writable(line),
+                [place.project.join("src")],
+                "{mode:?} {line}"
+            );
+        }
+    }
+}
+
+/// A rule of the owner says of itself whether its command only reads.
+#[test]
+fn an_allowance_that_does_not_say_that_it_reads_keeps_the_places() {
+    let place = place();
+    let rule = |reads: &str| {
+        let text = format!(
+            "version = 1\npolicy_version = \"1.0.0\"\n[[command]]\nid = \"own\"\ndecision = \"allow\"\nprefix = [\"ls\"]\n{reads}\n\
+             reason = \"x\"\nmatch = [\"ls a\"]\nnot_match = [\"cat a\"]\n"
+        );
+        RuleSet::parse(&text).unwrap()
+    };
+    for (reads, is_empty) in [("reads_only = true", true), ("", false)] {
+        let rights = RunRights {
+            mode: RunMode::Worktree,
+            tool_classes: serde_json::from_value(json!(["shell"])).unwrap(),
+            editable_scope: vec!["src".to_owned()],
+            organ: None,
+        };
+        let rules = vec![RuleSet::built_in().clone(), rule(reads)];
+        let engine = Engine::new(PathGuard::new(&place.project).unwrap(), rules, rights).unwrap();
+        let request = shell("ls");
+        let spec = engine
+            .sandbox_spec(&request, engine.check(&request))
+            .unwrap();
+        assert_eq!(spec.writable.is_empty(), is_empty, "{reads}");
+    }
+}
+
 #[test]
 fn an_organ_changes_only_what_its_manifest_and_the_contract_name() {
     let place = place();
@@ -598,7 +673,7 @@ fn an_organ_changes_only_what_its_manifest_and_the_contract_name() {
     ];
     for (scope, granted, expected) in cases {
         let mut grants = vec![
-            json!({"permission": "process_exec", "scopes": ["ls"]}),
+            json!({"permission": "process_exec", "scopes": ["cargo"]}),
             json!({"permission": "fs_read", "scopes": ["."]}),
         ];
         if !granted.is_empty() {
@@ -617,7 +692,7 @@ fn an_organ_changes_only_what_its_manifest_and_the_contract_name() {
             rights,
         )
         .unwrap();
-        let request = shell("ls");
+        let request = shell("cargo test");
         let spec = engine
             .sandbox_spec(&request, engine.check(&request))
             .unwrap();

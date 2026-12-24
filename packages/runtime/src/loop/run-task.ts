@@ -571,6 +571,8 @@ class TaskRun {
   async #take(): Promise<AgentMessage[]> {
     const { inbox } = this.#deps;
     if (inbox === undefined || this.#control.stop !== null) return [];
+    // At its limit the run asks no more, so nobody would read them. They go on waiting, and begin the next task.
+    if (this.#spent().reached() !== null) return [];
     const said: AgentMessage[] = [];
     for (const { id, text } of await inbox()) {
       try {

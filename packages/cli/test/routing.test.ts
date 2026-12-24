@@ -141,7 +141,7 @@ describe("the limits of the owner", () => {
   });
 
   it("are no model of another computer: the work stays here, whatever the list allows", async () => {
-    await shop.scene([says(text("Ναι."))]);
+    await shop.scene([says(text("Ναι.")), says(text("Και μετά."))]);
     const file = JSON.parse(readFileSync(join(shop.at.home, "config/models.json"), "utf8"));
     file.providers.push({
       ...{ id: "far", dialect: "openai", base_url: "https://models.example/v1", secret: "far.key" },
@@ -149,13 +149,18 @@ describe("the limits of the owner", () => {
     });
     file.routing = { models: [NAME, "far/big"], local_only: false };
     shop.models(file);
-    expect((await shop.cli(["run", "Τι κάνει;", "--local-only"])).exit).toBe(0);
-    const { runs } = await shop.at.system.call("run.list", { limit: 1 });
-    const { contract } = await shop.at.system.call("run.get", { run_id: runs[0]?.run_id ?? "" });
-    expect(contract.privacy.local_only).toBe(true);
-    expect((await routeOf())?.refused?.[0]?.reasons).toContain(
-      "it is not on this computer, and this work stays here",
-    );
+    const staysHere = async (...words: string[]) => {
+      expect((await shop.cli(["run", ...words])).exit).toBe(0);
+      const { runs } = await shop.at.system.call("run.list", { limit: 1 });
+      const { contract } = await shop.at.system.call("run.get", { run_id: runs[0]?.run_id ?? "" });
+      expect(contract.privacy).toEqual({ local_only: true, allowed_providers: ["replay", "far"] });
+      expect((await routeOf())?.refused?.[0]?.reasons).toContain(
+        "it is not on this computer, and this work stays here",
+      );
+    };
+    await staysHere("Τι κάνει;", "--local-only");
+    // What the conversation holds stays here too, also when nobody says it again.
+    await staysHere("Και μετά;", "--continue");
   });
 });
 

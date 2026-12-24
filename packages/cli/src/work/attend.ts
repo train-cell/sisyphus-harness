@@ -25,11 +25,27 @@ const NOTHING: ProjectSetup = {
   notes: [],
 };
 
-type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look">;
+type Lines = Pick<EventLines, "show" | "endText">;
+
+/** A surface that draws, such as the terminal interface. It shows the events itself and has its own way to ask. */
+export interface Stage extends Lines {
+  /** The run is there, and nothing of it has happened yet. */
+  begins(job: Job): Promise<void>;
+  /** The run has ended, and another model goes on with the task. */
+  goesOver(notice: string): Promise<void>;
+  readonly sitting: Sitting;
+}
+
+/** `run` and `resume` hand on what they were called with, so a stage reaches this place through them. */
+type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & {
+  readonly stage?: Stage;
+  /** What a program gets beside the receipt. */
+  readonly more?: object;
+};
 
 /** Works until the task has its end. When another model takes it over, that is said, and its run follows at once. */
 export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
-  const { io, output, kernel, look } = surface;
+  const { io, output, kernel, look, stage } = surface;
   const system = await kernel.system();
   for (let job = first; ; ) {
     const result = await oneRun(surface, job);
@@ -41,8 +57,11 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
       return tell(surface, job.grant.run.run_id, result);
     }
     // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
-    if (output.form === "human") output.text(receiptText(result.receipt, look));
-    output.note(look.warn(`→ ${next.notice}`));
+    if (stage !== undefined) await stage.goesOver(next.notice);
+    else {
+      if (output.form === "human") output.text(receiptText(result.receipt, look));
+      output.note(look.warn(`→ ${next.notice}`));
+    }
     await pause(next.waitMs, io.interrupted);
     job = next.job;
   }
@@ -55,14 +74,17 @@ const pause = (ms: number, signal: AbortSignal): Promise<void> =>
   });
 
 async function oneRun(surface: Surface, job: Job): Promise<WorkResult> {
-  const { io, output, kernel, look } = surface;
+  const { io, output, kernel, look, stage } = surface;
   const { run } = job.grant;
   const { run_id, contract } = run;
   const { appHome } = kernel;
   const system = await kernel.system();
   const note = (text: string) => output.note(look.quiet(`· ${text}`));
+  await stage?.begins(job);
 
-  const model = await meet(chooseModel(await readModels(appHome), job.model), io.interrupted);
+  // The run is there already. Whoever stops now waits for a moment, and then the run is cancelled and has its record.
+  const asked = new AbortController().signal;
+  const model = await meet(chooseModel(await readModels(appHome), job.model), asked);
   for (const text of model.notes) note(text);
   const setup = await readProject(contract.project.root);
   const own = await readOwn(appHome);
@@ -74,7 +96,7 @@ async function oneRun(surface: Surface, job: Job): Promise<WorkResult> {
   if (io.interrupted.aborted) cancel();
   io.interrupted.addEventListener("abort", cancel, { once: true });
 
-  const lines = new EventLines(output, look, false);
+  const lines = stage ?? new EventLines(output, look, false);
   const shown = new AbortController();
   const following = (async () => {
     for await (const event of system.follow(run_id, run.last_seq, { signal: shown.signal }))
@@ -95,7 +117,7 @@ async function oneRun(surface: Surface, job: Job): Promise<WorkResult> {
       hookFolders: hookFolders(appHome),
       asking: {
         owner: () => kernel.owner(),
-        sitting: hasPerson(io) ? sittingAt(surface, lines) : null,
+        sitting: stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, lines) : null),
         look,
         patienceMs: job.patienceMs,
       },
@@ -116,7 +138,7 @@ async function oneRun(surface: Surface, job: Job): Promise<WorkResult> {
 }
 
 /** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
-function sittingAt({ io, output }: Surface, lines: EventLines): Sitting {
+function sittingAt({ io, output }: Surface, lines: Lines): Sitting {
   return {
     async ask(text, signal) {
       const person = new Person(io);
@@ -142,7 +164,7 @@ async function historyOf(
 }
 
 async function tell(
-  { output, kernel, look, io }: Surface,
+  { output, kernel, look, io, more }: Surface,
   run_id: string,
   result: WorkResult,
 ): Promise<ExitCode> {
@@ -150,7 +172,7 @@ async function tell(
   const run = await (await kernel.system()).call("run.get", { run_id });
   if (output.form !== "jsonl") {
     // For a program the answer is in the same value. A person has read it while it came.
-    output.result({ ...receipt, answer }, () => receiptText(receipt, look));
+    output.result({ ...receipt, answer, ...more }, () => receiptText(receipt, look));
   }
   if (refused !== null) output.note(look.warn(`a hook refused this: ${refused}`));
   if (io.interrupted.aborted) return EXIT.interrupted;

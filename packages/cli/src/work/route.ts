@@ -119,6 +119,9 @@ export async function chooseForRun(wish: RouteWish): Promise<Chosen> {
   return { choice, rules, shadow, policies, model, privacy };
 }
 
+export const bytesOf = (files: readonly { readonly text: string }[]): number =>
+  files.reduce((sum, { text }) => sum + Buffer.byteLength(text), 0);
+
 /** The part of a choice that another process needs. */
 export const routedOf = ({ choice, rules, shadow, policies }: Routed): Routed => ({
   ...{ choice, rules, shadow, policies },
@@ -137,10 +140,11 @@ export const recordOfChoice = (
     ...(fallback === undefined ? {} : { fallback }),
   });
 
-/** What the person reads before the run begins: who does it and why, and what it may use at most. */
-export function announced({ choice, model }: Chosen, caps: Caps): string {
+/** What the person reads before the run begins: who does it and why, and what it may use at most, when that is not said beside it. */
+export function announced({ choice, model }: Chosen, limits: Caps | null): string {
   const { estimate } = choice.selected.option;
   const first = estimate?.cost_usd_high ?? null;
+  const caps = limits ?? {};
   const most = [
     ...(caps.max_tokens === undefined ? [] : [`${caps.max_tokens.toLocaleString("en-US")} tokens`]),
     ...(caps.max_turns === undefined ? [] : [`${caps.max_turns} turns`]),

@@ -25,6 +25,8 @@ const MOST_BYTES: u64 = 8 << 20;
 /// A question holds an edit at most.
 const MOST_LINE: u64 = 24 << 20;
 const MOST_LINES: usize = 2_000;
+/// The kernel gives an answer on one line of 4 MiB at most.
+const MOST_SAID: usize = (4 << 20) - (64 << 10);
 const MOST_FOUND: usize = 200;
 const MOST_GAPS: usize = 20;
 
@@ -129,18 +131,37 @@ impl Desk {
     pub fn answer(&mut self, line: &[u8]) -> Value {
         let question = serde_json::from_slice(line)
             .map_err(|error| Refusal::new("ERR_CODE_QUESTION", error.to_string()));
-        match question.and_then(|question| self.decide(question)) {
+        let answer = question.and_then(|question| self.decide(question));
+        let is_short = |value: &Value| value.to_string().len() <= MOST_SAID;
+        let answer = answer.and_then(|value| {
+            let text = "the answer is longer than one answer may be. Ask for less, or change one place at a time";
+            is_short(&value)
+                .then_some(value)
+                .ok_or_else(|| Refusal::new("ERR_EDIT_TOO_LARGE", text))
+        });
+        match answer {
             Ok(value) => json!({"ok": value}),
             Err(refusal) => json!({"error": {"code": refusal.code, "message": refusal.message}}),
         }
     }
 
+    /// Lines with their anchors, as many as fit into an answer. Whoever wants more asks for them from there on.
+    fn lines(&self, path: &str, from: usize, count: usize) -> Answer {
+        let mut found = harness_edit::read(&self.bytes(path)?, from, count.min(MOST_LINES))?;
+        let mut length = 0;
+        let fits = found.lines.iter().take_while(|line| {
+            length += serde_json::to_string(line).map_or(0, |text| text.len() + 1);
+            length < MOST_SAID - 1_000
+        });
+        // One line that is too long alone is refused with every other answer that is.
+        let count = fits.count().max(1);
+        found.lines.truncate(count);
+        value(&found)
+    }
+
     fn decide(&mut self, question: Question) -> Answer {
         match question {
-            Question::Lines { path, from, count } => {
-                let lines = harness_edit::read(&self.bytes(&path)?, from, count.min(MOST_LINES))?;
-                value(&lines)
-            }
+            Question::Lines { path, from, count } => self.lines(&path, from, count),
             Question::Edit {
                 path,
                 base_sha256,
@@ -229,17 +250,20 @@ impl Desk {
     fn edit(&self, path: &str, base: &str, edits: &[Edit]) -> Answer {
         let before = self.bytes(path)?;
         let made = harness_edit::apply(&before, base, edits)?;
-        // The one piece of the file that is another one now, so that whoever writes it does not need the whole file from here.
-        let at = same(before.iter(), made.bytes.iter());
-        let shorter = before.len().min(made.bytes.len()) - at;
-        let tail = same(before.iter().rev(), made.bytes.iter().rev()).min(shorter);
-        let new = &made.bytes[at..made.bytes.len() - tail];
+        // The one piece of the file that is another one now, so that whoever writes it does not need the whole file from here. It has whole
+        // lines: one that begins in the middle of a line could begin inside a secret, which the kernel would not know any more.
+        let [old, all] = [&before, &made.bytes].map(|bytes| lines_of(bytes));
+        let above = same(old.iter(), all.iter());
+        let below = same(old[above..].iter().rev(), all[above..].iter().rev());
+        let length = |lines: &[&[u8]]| lines.iter().map(|line| line.len()).sum::<usize>();
+        let at = length(&old[..above]);
+        let new = all[above..all.len() - below].concat();
         Ok(json!({
             "before_sha256": base,
             "after_sha256": made.sha256,
             "at": at,
-            "remove": before.len() - tail - at,
-            "insert_hex": hex(new),
+            "remove": length(&old[above..old.len() - below]),
+            "insert_hex": hex(&new),
             "diff": made.diff,
             "added": made.added,
             "removed": made.removed,
@@ -282,8 +306,16 @@ fn hit((path, symbol): &(String, Symbol)) -> Value {
     json!({"path": path, "symbol": symbol.whole_name(), "kind": symbol.kind, "line": symbol.first_line})
 }
 
-/// How many bytes are the same from here on.
-fn same<'a>(one: impl Iterator<Item = &'a u8>, other: impl Iterator<Item = &'a u8>) -> usize {
+/// Each line with its end.
+fn lines_of(bytes: &[u8]) -> Vec<&[u8]> {
+    bytes.split_inclusive(|byte| *byte == b'\n').collect()
+}
+
+/// How many lines are the same from here on.
+fn same<'a>(
+    one: impl Iterator<Item = &'a &'a [u8]>,
+    other: impl Iterator<Item = &'a &'a [u8]>,
+) -> usize {
     one.zip(other)
         .take_while(|(one, other)| one == other)
         .count()

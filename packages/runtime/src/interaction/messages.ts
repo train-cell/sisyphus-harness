@@ -64,27 +64,31 @@ export class SessionMessages {
     if (run.session_id !== this.sessionId) {
       throw new RuntimeError("ERR_NOT_FOUND", "this session has no such run");
     }
-    if (hasEnded(run.state)) return this.queue(text, key);
-    // The run may end in this moment. Then the message has become a queued one (`queued`).
-    return { id: await this.#send(key, { kind: "steer", run_id: runId, text }), kind: "steer" };
+    // It is the same message whether the run has ended or not: the run may end between two attempts. What a run did not read before
+    // its end is a queued message (`SessionQueue.waiting`).
+    const { outbox_id: id, state } = await this.#send(key, { kind: "steer", run_id: runId, text });
+    return { id, kind: hasEnded(run.state) && state === "pending" ? "queue" : "steer" };
   }
 
   /** Words for later: they begin the next task when this one has ended. */
   async queue(text: string, key: string = randomUUID()): Promise<Sent> {
     checked(text);
-    return { id: await this.#send(key, { kind: "queue", text }), kind: "queue" };
+    return { id: (await this.#send(key, { kind: "queue", text })).outbox_id, kind: "queue" };
   }
 
   /** Everything that waits, oldest first. */
   async waiting(): Promise<readonly SessionMessage[]> {
-    const target = targetOf(this.sessionId);
-    const rows = await this.#kernel.call("ledger.outbox_pending", { target, limit: MOST_WAITING });
-    return rows.map(messageOf);
+    return (await this.#rows()).map(messageOf);
   }
 
-  /** Takes a message back. False when it is not in the line any more. */
+  async #rows(): Promise<readonly OutboxRecord[]> {
+    const target = targetOf(this.sessionId);
+    return this.#kernel.call("ledger.outbox_pending", { target, limit: MOST_WAITING });
+  }
+
+  /** Takes a message back, also one that nobody can read. False when it is not in the line any more. */
   async withdraw(id: string): Promise<boolean> {
-    const mine = (await this.waiting()).some((message) => message.id === id);
+    const mine = (await this.#rows()).some((row) => row.outbox_id === id);
     if (!mine) return false;
     try {
       await this.#kernel.call("ledger.outbox_ack", { outbox_id: id });
@@ -107,14 +111,14 @@ export class SessionMessages {
     };
   }
 
-  async #send(key: string, payload: JsonValue): Promise<string> {
+  async #send(key: string, payload: JsonValue): Promise<OutboxRecord> {
     const { outbox } = await this.#kernel.call("ledger.outbox_enqueue", {
       target: targetOf(this.sessionId),
       key: `session/${this.sessionId}/${key}`,
       payload,
       next_retry_utc: new Date().toISOString(),
     });
-    return outbox.outbox_id;
+    return outbox;
   }
 }
 

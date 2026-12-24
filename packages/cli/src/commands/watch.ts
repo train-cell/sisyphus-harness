@@ -1,10 +1,10 @@
 /** `watch RUN`: follows a run that somebody else works on (plan H12). Leaving it changes nothing for the run. */
-import { setTimeout as sleep } from "node:timers/promises";
-import type { ContractTypes, KernelClient } from "@harness/protocol";
+import { BRAND, type ContractTypes } from "@harness/protocol";
 import { numberOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
+import { Interrupted } from "../errors.ts";
 import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
-import { findRun, followerOf } from "../runs.ts";
+import { findRun, takenOver } from "../runs.ts";
 import { EventLines } from "../show/events.ts";
 import { receiptText } from "../show/receipt.ts";
 
@@ -20,22 +20,6 @@ Ctrl-C leaves the run alone: it goes on.`,
 };
 
 type Run = ContractTypes["Run"];
-
-/** The next run begins a moment after the first one has ended, and only when there was somebody else to ask. */
-async function takenOver(system: Pick<KernelClient, "call">, run: Run): Promise<string | null> {
-  if (run.receipt?.terminal_state !== "failed") return null;
-  const { items } = await system.call("route.list", { run_id: run.run_id });
-  const hadChoice = items.some(({ decision }) => decision.eligible.length > 1);
-  const isJustOver = Date.now() - Date.parse(run.receipt.finished_utc) < WAIT_MS;
-  for (let left = hadChoice && isJustOver ? WAIT_MS : 0; ; left -= STEP_MS) {
-    const next = await followerOf(system, run);
-    if (next !== null || left <= 0) return next;
-    await sleep(STEP_MS);
-  }
-}
-
-const WAIT_MS = 3_000;
-const STEP_MS = 250;
 
 async function followToEnd(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
@@ -58,10 +42,9 @@ async function followToEnd(invocation: Invocation): Promise<ExitCode> {
       if (!signal.aborted) throw error;
     }
     lines.endText();
-    if (signal.aborted) {
-      output.note(`the run goes on. Come back with: watch ${at}`);
-      return output.closed.signal.aborted ? EXIT.success : EXIT.interrupted;
-    }
+    if (output.closed.signal.aborted) return EXIT.success;
+    if (signal.aborted)
+      throw new Interrupted(`the run goes on. Come back with: ${BRAND.command} watch ${at}`);
     run = await system.call("run.get", { run_id: at });
     // When another model took the task over, the task has not ended.
     const next = await takenOver(system, run);

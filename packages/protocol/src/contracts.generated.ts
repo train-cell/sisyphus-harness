@@ -17,7 +17,7 @@ import { SCHEMA_TEXT as reuse_manifestSchemaText, ReuseAsset, ReuseEntry, ReuseM
 import { SCHEMA_TEXT as rpcSchemaText, BudgetRef, CallerRef, CancelRequest, Handshake, HandshakeReply, Id, MethodName, ModelId, Principal, PrincipalKind, ProtocolVersion, RelPath, ReplayCursor, RetryClass, RpcError, RpcErrorData, RpcFailure, RpcNotification, RpcRequest, RpcSuccess, ScopePath, SemVer, Sha256, ToolName, UtcTime } from "./rpc.generated.ts";
 import { SCHEMA_TEXT as runSchemaText, AcceptanceCheck, BudgetCaps, BudgetEntry, BudgetEntryKind, CheckKind, CheckOutcome, CheckResult, EffectRef, EffectState, EvidenceHandle, GitRevision, OutboxEntry, OutboxStatus, PrivacyRule, ProjectRef, ResultReceipt, RouteDecision, RouteDecisionLanguage, RouteDecisionPreference, RouteOption, RouteRefusal, Run, RunCommand, RunEvent, RunEventType, RunMode, RunState, Session, SessionStatus, StateReason, Surface, TaskContract, TerminalState, ToolClass, Usage, UsageCostSource, UsageEstimate } from "./run.generated.ts";
 import { SCHEMA_TEXT as telemetrySchemaText, Lineage, MessageRef, OriginId, SpanEvent, SpanName, SpanStatus, TelemetryEvent, TelemetryKind, TraceSpan, TurnSnapshot } from "./telemetry.generated.ts";
-import { SCHEMA_TEXT as tokenizerSchemaText, Corrections, CountMethod, SearchAlias, SearchRules, SearchRulesNormalization, TextClass, TokenCount, TokenizerProfile } from "./tokenizer.generated.ts";
+import { SCHEMA_TEXT as tokenizerSchemaText, Corrections, CountMethod, EndingFamily, EndingFamilyScript, SearchAlias, SearchRules, SearchRulesNormalization, TextClass, TokenCount, TokenizerProfile } from "./tokenizer.generated.ts";
 
 export const SCHEMA_FILES: Readonly<Record<string, string>> = {
   "ability.schema.json": abilitySchemaText,
@@ -251,9 +251,11 @@ export interface ContractTypes {
   TextClass: TextClass;
   Corrections: Corrections;
   SearchAlias: SearchAlias;
+  EndingFamily: EndingFamily;
   SearchRules: SearchRules;
   TokenizerProfile: TokenizerProfile;
   TokenCount: TokenCount;
+  EndingFamilyScript: EndingFamilyScript;
   SearchRulesNormalization: SearchRulesNormalization;
 }
 
@@ -471,8 +473,10 @@ export const contractSchemas: {
   TextClass,
   Corrections,
   SearchAlias,
+  EndingFamily,
   SearchRules,
   TokenizerProfile,
   TokenCount,
+  EndingFamilyScript,
   SearchRulesNormalization,
 };

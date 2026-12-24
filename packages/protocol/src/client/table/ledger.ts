@@ -142,11 +142,6 @@ export interface EntryRecord {
   readonly content_sha256: string;
   readonly created_at: string;
 }
-export interface EntryHit {
-  readonly entry_id: string;
-  readonly session_id: string;
-  readonly exact: boolean;
-}
 export interface PruneReport {
   readonly frames_pruned: number;
   readonly spans: { readonly spans_moved: number; readonly day_rows_written: number };
@@ -302,10 +297,6 @@ export interface LedgerMethods {
   "ledger.session_entries": {
     params: { session_id: string; after: number; limit: number };
     result: EntryNodes;
-  };
-  "ledger.session_search": {
-    params: { session_id: string; query: string; limit: number };
-    result: EntryHit[];
   };
 }
 
@@ -718,17 +709,5 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
       limit: int,
     }),
     result: record<EntryNodes>({ nodes: list(entryNode), open_runs: list(str) }),
-  },
-  "ledger.session_search": {
-    principals: SYSTEM,
-    writes: false,
-    repeat: "none",
-    types: { params: "EntrySearch", result: "[EntryHit]" },
-    params: object<LedgerMethods["ledger.session_search"]["params"]>({
-      session_id: str,
-      query: str,
-      limit: int,
-    }),
-    result: list(record<EntryHit>({ entry_id: str, session_id: str, exact: bool })),
   },
 };

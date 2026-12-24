@@ -14,11 +14,7 @@ use std::path::Path;
 
 /// Methods of Appendix B that this build does not register, with the chunk that brings each one.
 const MISSING_UNTIL: &[(&str, &str)] = &[
-    ("cron.trigger_now", "M6.1"),
-    ("memory.approve_probation", "M3.1"),
-    ("memory.reject_probation", "M3.1"),
     ("tokenizer.calibrate_drift", "M5.6"),
-    ("tokenizer.tokenize_search", "M3.4"),
     ("tokenizer.compress_tool_output", "M2.5"),
     ("profiles.verify", "M4.3"),
     ("promotion.start_shadow", "M4.4"),
@@ -43,6 +39,11 @@ const ADDED: &[(&str, &str)] = &[
     ("codeidx.talk_server", "M1.6"),
     ("ledger.outbox_pending", "M1.8"),
     ("ledger.session_entries", "M1.8"),
+    ("ledger.get_entry", "M3.2"),
+    ("ledger.record_organ", "M3.4"),
+    ("ledger.organ_accounts", "M3.4"),
+    ("ledger.pin_organ", "M3.4"),
+    ("ledger.organ_usage", "M3.4"),
     ("provider.open_request", "M2.1"),
     ("provider.read_answer", "M2.1"),
     ("guards.owner_budget", "M2.2"),
@@ -197,7 +198,7 @@ fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     assert!(offered.contains(&"kernel"));
     assert!(
         !offered.contains(&"promotion"),
-        "promotion must not be offered"
+        "nobody has built one of its methods yet"
     );
     assert!(find("kernel.ping").is_some());
 }
@@ -239,7 +240,13 @@ fn every_method_names_its_types_and_every_named_type_exists() {
             );
         }
     }
+    let mut names = std::collections::BTreeSet::new();
     for shape in SHAPES {
+        assert!(
+            names.insert(shape.name),
+            "{} is described twice",
+            shape.name
+        );
         for (member, ty) in shape.fields {
             assert!(
                 known_type(ty, types),

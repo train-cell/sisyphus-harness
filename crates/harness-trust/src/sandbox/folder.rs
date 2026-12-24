@@ -4,16 +4,24 @@
 use super::members;
 use super::wall::unavailable;
 use crate::error::{Code, Result, TrustError, io_error};
-use std::fs::{self, File};
+use nix::fcntl::OFlag;
+use nix::unistd::getuid;
+use std::fs::{self, File, OpenOptions};
 use std::io::Read;
-use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 /// What the file inside says. The one outside says something else.
 pub(super) const SIGN: &str = "inside";
 
 const PREFIX: &str = "harness-box-";
+
+/// Made first, and locked by the program that makes the folder as long as it lives. The system frees the lock also when it is killed.
+const MAKER: &str = "maker";
+/// A program that has made this file and not locked it yet is not older than this.
+const FIRST_STEP: Duration = Duration::from_secs(60);
 
 /// Removed with everything in it when it is dropped.
 #[derive(Debug)]
@@ -29,6 +37,8 @@ pub struct PrivateFolder {
     /// Held by the one who looks after the run in place of its kernel. So no two do it, and nobody removes the folder while
     /// somebody else still looks: without its files a look proves nothing. The file says when the run began.
     held: Option<File>,
+    /// The lock of the program that made the folder. Nobody else has one.
+    _maker: Option<File>,
 }
 
 /// The number that the file system gives to a file, for the three that must stay as they were made.
@@ -43,7 +53,7 @@ impl Marks {
     fn of(top: &Path) -> std::io::Result<Self> {
         let of_file = |name: &str| {
             // Opened, because a file that nobody can read any more is as good as none.
-            let meta = File::open(top.join(name))?.metadata()?;
+            let meta = own_file(top, name)?.metadata()?;
             Ok::<_, std::io::Error>((meta.dev(), meta.ino()))
         };
         Ok(Self {
@@ -51,6 +61,22 @@ impl Marks {
             canary: of_file("canary")?,
             member: of_file("member")?,
         })
+    }
+}
+
+/// One of the files that a kernel has made beside the part of the run: an ordinary file of this user with one name. A link would
+/// let somebody choose another file, and with it who may write it, and so who is taken for a program of the run.
+fn own_file(top: &Path, name: &str) -> std::io::Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        // A pipe with this name must not keep anybody waiting.
+        .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits())
+        .open(top.join(name))?;
+    let meta = file.metadata()?;
+    if meta.is_file() && meta.nlink() == 1 && meta.uid() == getuid().as_raw() {
+        Ok(file)
+    } else {
+        Err(std::io::ErrorKind::InvalidData.into())
     }
 }
 
@@ -66,17 +92,65 @@ fn failed(error: &std::io::Error) -> TrustError {
     )
 }
 
+/// A folder with the name of one of a run, that nobody but this user can change.
+fn is_private(top: &Path) -> bool {
+    let is_named = top
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with(PREFIX));
+    let is_real = top.canonicalize().is_ok_and(|real| real == top);
+    let is_only_ours = fs::symlink_metadata(top).is_ok_and(|meta| {
+        meta.is_dir() && meta.uid() == getuid().as_raw() && meta.mode() & 0o022 == 0
+    });
+    is_named && is_real && is_only_ours
+}
+
+/// The lock of a program that was killed, taken over by whoever asks. Nothing while that program lives, and nothing when the folder does
+/// not say who made it: then it is from an older version, or from somebody else.
+pub(super) fn lock_of_killed(top: &Path) -> Option<File> {
+    if !is_private(top) {
+        return None;
+    }
+    let maker = own_file(top, MAKER).ok()?;
+    let age = maker.metadata().ok()?.modified().ok()?.elapsed().ok()?;
+    (age >= FIRST_STEP && maker.try_lock().is_ok()).then_some(maker)
+}
+
+/// Removes a folder in which nothing was ever started. True when that is so: the pipe is made before the first program. Without the pipe
+/// somebody can still look after the run, so the folder has to be free too, as far as it came to have the file for that.
+pub(super) fn remove_unused(top: &Path, _maker: &File) -> bool {
+    let is_missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    let life = fs::symlink_metadata(top.join("life"));
+    if !life.is_err_and(|error| is_missing(&error)) {
+        return false;
+    }
+    let held = own_file(top, "held");
+    let is_free = match &held {
+        Ok(file) => file.try_lock().is_ok(),
+        Err(error) => is_missing(error),
+    };
+    if is_free {
+        // intentionally ignored: what cannot be removed stays in the folder for temporary files, which the system clears.
+        let _ = fs::remove_dir_all(top);
+    }
+    is_free
+}
+
 impl PrivateFolder {
     pub(super) fn new() -> Result<Self> {
         let since = members::now().ok_or_else(|| unavailable("the system has no clock"))?;
         let folder = tempfile::Builder::new()
             .prefix(PREFIX)
+            // Without this others could look into it where the folder for temporary files is shared.
+            .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
             .map_err(|error| failed(&error))?;
         let top = folder
             .path()
             .canonicalize()
             .map_err(|error| failed(&error))?;
+        let maker = File::create_new(top.join(MAKER)).map_err(|error| failed(&error))?;
+        maker.try_lock().map_err(|error| failed(&error.into()))?;
         let inside = top.join("in");
         for name in ["in", "in/home", "in/tmp", "in/results"] {
             fs::create_dir(top.join(name)).map_err(|error| failed(&error))?;
@@ -100,26 +174,21 @@ impl PrivateFolder {
             marks,
             since,
             held: None,
+            _maker: Some(maker),
         })
     }
 
     /// The folder that a kernel has made for a run, for the warden. The warden removes the folder, so it must be one: its name
-    /// and its pipe say so, and it belongs to this user. Only one program at a time has it: while a warden works, the next
+    /// and its pipe say so, and nobody but this user can change it. Only one program at a time has it: while a warden works, the next
     /// kernel is refused here.
     pub(super) fn adopt(top: &Path) -> Result<Self> {
-        let is_named = top
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with(PREFIX));
-        let is_real = top.canonicalize().is_ok_and(|real| real == top);
-        let is_pipe = fs::symlink_metadata(top.join("life")).is_ok_and(|meta| {
-            meta.file_type().is_fifo() && meta.uid() == nix::unistd::getuid().as_raw()
-        });
+        let is_pipe = fs::symlink_metadata(top.join("life"))
+            .is_ok_and(|meta| meta.file_type().is_fifo() && meta.uid() == getuid().as_raw());
         let wrong = || TrustError::new(Code::SandboxSpec, "this is no private folder of a run");
-        if !(is_named && is_real && is_pipe) {
+        if !(is_private(top) && is_pipe) {
             return Err(wrong());
         }
-        let mut held = File::open(top.join("held")).map_err(|_| wrong())?;
+        let mut held = own_file(top, "held").map_err(|_| wrong())?;
         held.try_lock().map_err(|_| {
             TrustError::new(Code::SandboxSpec, "somebody else looks after this run")
         })?;
@@ -135,6 +204,7 @@ impl PrivateFolder {
             marks,
             since,
             held: Some(held),
+            _maker: None,
         })
     }
 
@@ -147,6 +217,13 @@ impl PrivateFolder {
     /// read. Without them the system gives the same answer about everybody, so nobody may be judged by them.
     pub(super) fn is_whole(&self) -> bool {
         Marks::of(&self.top).is_ok_and(|now| now == self.marks)
+    }
+
+    /// When somebody last moved the folder, or made or removed a name in it.
+    #[cfg(target_os = "macos")]
+    pub(super) fn changed(&self) -> Option<(i64, i64)> {
+        let meta = fs::symlink_metadata(&self.top).ok()?;
+        Some((meta.ctime(), meta.ctime_nsec()))
     }
 
     pub(super) fn since(&self) -> members::Moment {
@@ -224,7 +301,7 @@ impl Drop for PrivateFolder {
         }
         // Whoever looks after the run in place of this program removes the folder when nobody looks any more.
         let held = self.held.take().or_else(|| {
-            let file = File::open(self.top.join("held")).ok()?;
+            let file = own_file(&self.top, "held").ok()?;
             file.try_lock().is_ok().then_some(file)
         });
         if held.is_none() {
@@ -254,3 +331,7 @@ pub(super) fn open_folders(top: &Path) {
         );
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+mod tests;

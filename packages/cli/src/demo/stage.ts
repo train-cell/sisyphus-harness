@@ -36,6 +36,7 @@ export interface Around {
   readonly input?: string;
   readonly isTerminal?: boolean;
   readonly columns?: number;
+  /** Ctrl-C from outside. One that the person types in `replies` counts, too. */
   readonly interrupted?: AbortSignal;
   /** One after the other. */
   readonly replies?: readonly Reply[];
@@ -62,13 +63,18 @@ export async function cli(words: readonly string[], around: Around = {}): Promis
   const stderr = new Paper(isTerminal, columns, show);
   if (around.replies === undefined) stdin.end(input);
   else readsAndTypes(stderr, stdin, [...around.replies]);
+  const typed = new AbortController();
   const io: Io = {
     stdin,
     stdout,
     stderr,
     env,
     cwd: around.cwd ?? process.cwd(),
-    interrupted: around.interrupted ?? new AbortController().signal,
+    interrupted: AbortSignal.any([
+      typed.signal,
+      ...(around.interrupted ? [around.interrupted] : []),
+    ]),
+    interrupt: () => typed.abort(),
   };
   const exit = await main(words, io);
   return {

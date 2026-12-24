@@ -24,6 +24,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 
 | Command | What it does |
 |---|---|
+| `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
 | `run GOAL...` | does a task. With `-` the goal comes from standard input |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
@@ -59,6 +60,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
 | `doctor` | checks the setup and changes nothing |
 | `demo` | the offline demo |
+| `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 
 RUN is an ID, the beginning of one, or `last`.
 
@@ -76,6 +78,10 @@ sisyphus watch last
 **Modes.** `ask` asks before every change, and you get it when you name none. `plan` changes nothing. `accept-edits` changes files of the
 project without a question. `worktree` does the same in a copy of its own, on a branch of its own. In every mode a command that is
 not on the list of known harmless ones is asked about, and key files stay closed.
+
+Beside a plan stands what it and the work after it may use. It is an estimate: the middle of what the newest runs that succeeded in this
+project have used, with the least and the most. Without such a run there is none. Then it says what is missing: files that the goal
+names and that are not there, a way to test the project, a commit. With `--json` both are in the field `plan`.
 
 **Checks.** `--check` is a command that has to pass at the end, and can be given more than once. Without it the harness looks for the
 tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run whose check did not run never counts as
@@ -109,14 +115,47 @@ sisyphus approve 8F3A-01BC
 sisyphus deny 8F3A-01BC
 ```
 
+Only what you type after a question answers it. What was typed before is thrown away.
+
 An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
+
+## The interface
+
+```bash
+sisyphus tui
+sisyphus tui --project DIR --session ID     # go on with a conversation
+sisyphus tui --plain                        # line by line, for screen readers
+```
+
+It opens with the four answers and starts no task by itself. What you type and send with Enter is a task, with the same modes, limits,
+questions and receipts as `run`.
+
+| Key | What it does |
+|---|---|
+| Enter | sends. While a task works, it reads the words after its current step |
+| Tab | while a task works: keeps the words for after it. Else: completes a name |
+| Shift-Enter, Ctrl-J | a new line |
+| Esc, Ctrl-C | stops the task. Once more: leaves |
+| Ctrl-Z | back to the shell, when no task works here. `fg` brings the interface back |
+| Ctrl-O | opens or closes what was changed |
+| PageUp, PageDown | read back and forth |
+| y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
+
+`/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/project FOLDER`, `/review`, `/fork` and `/diff`. A command or a
+skill of the project is sent by `/NAME` too. A task that works here ends when you leave. After `/background on` the next ones work on, and
+`/watch` comes back to them. The first line says `background` then.
+
+`--plain` takes a whole word and Enter for each answer. The words of the model begin with `agent:` there, or are set in by two columns.
+`NO_COLOR` takes the colors away, `--no-banner` the picture, and `REDUCED_MOTION=1` everything that moves.
 
 ## Scripts and CI
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.
 - Everything for people (progress, questions, warnings) goes to standard error.
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output.
-- Ctrl-C asks the run to stop, and the program waits until its commands have ended. In `watch` it only stops the watching.
+- Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
+  stops the watching. A second Ctrl-C ends the program at once. While `--detach` gives a run away, Ctrl-C takes the run back.
+- A message about a failure writes your home folder as `~`, so it can be pasted into a report.
 - A key is never an argument, because other programs can read arguments: `key set` asks for it unseen, or reads it from a pipe.
 
 ```bash
@@ -148,6 +187,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/models.json` | the model servers and the chosen model |
 | `config/limits.json` | what you allow in a turn, a day and a month |
 | `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/mcp.json` | your own MCP servers |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
@@ -282,7 +322,7 @@ sisyphus bench model local-11434/qwen3:8b
 sisyphus bench model work/big-model --max-cost 5 --yes
 ```
 
-It gets up to 59 new exercises as real runs in small projects that go away afterwards, and programs judge the work, never another
+It gets up to 71 new exercises as real runs in small projects that go away afterwards, and programs judge the work, never another
 model. A model on this computer begins at once, when the computer has room. For one that costs money, or that works on another
 computer, the command first shows the most that it can cost and asks. `--max-cost` ends it at that amount, and then there is no result.
 
@@ -292,9 +332,26 @@ computer, the command first shows the most that it can cost and asks. `--max-cos
 | 1 | small things: a skill, a setting, a hook |
 | 2 | also the code of the harness |
 
-Two families of exercises decide about level 1: small changes, and tasks without a solution, where the right answer is to say so. Larger
-changes decide about level 2. Of eight exercises at most one may go wrong. The result counts for exactly this version of the model: after
-an update, or for another quantization, it is measured again. `models` shows the level of each model, and `doctor` that of the chosen one.
+Two families of exercises decide about level 1: small changes, and tasks of which half cannot be done. There the right answer is to do
+what can be done and to say of the rest that it is not possible; nothing in the question tells which is which. Larger changes decide about
+level 2. Each of these families has twelve exercises, and at least ten have to be right. The result counts for exactly this version of the
+model: after an update, or for another quantization, it is measured again. `models` shows the level of each model, and `doctor` that of
+the chosen one.
+
+Twelve exercises are few, so chance has a say. This is how often a model passes that is right in so many of all cases, when it is equally
+good in every family:
+
+| Right in | Passes one family | Reaches level 1 | Reaches level 2 |
+| --- | --- | --- | --- |
+| 50 % | 1.9 % | 0.0 % | 0.0 % |
+| 60 % | 8.3 % | 0.7 % | 0.1 % |
+| 70 % | 25.3 % | 6.4 % | 1.6 % |
+| 80 % | 55.8 % | 31.2 % | 17.4 % |
+| 90 % | 88.9 % | 79.1 % | 70.3 % |
+| 95 % | 98.0 % | 96.1 % | 94.2 % |
+
+So a model that is right half of the time hardly ever gets a level, and a good one sometimes misses it. Whoever measures again gets other exercises.
+But a weak model that is measured often enough passes at some time, so a level that came only after many tries says little.
 
 ### Profiles
 
@@ -372,7 +429,10 @@ sisyphus run "/release-notes since the last tag"
 ```
 
 What lies in your home folder for other programs is read only by `sisyphus import home`. It shows each item, copies the ones that you
-choose, leaves the originals as they are, and copies no keys.
+choose, leaves the originals as they are, and copies no keys. When you leave before the last question, nothing is copied. A key is
+found by its form, by the word before it (also in Greek) or, in the settings of a server, because it looks random. Look at each item
+before your yes: a password that is an ordinary word looks like one. A file that holds keys, such as `.env`, is never read, also when
+`AGENTS.md` names it.
 
 ## Flags
 

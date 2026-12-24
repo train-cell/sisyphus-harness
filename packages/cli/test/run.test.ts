@@ -7,6 +7,7 @@ import type { ContractTypes } from "@harness/protocol";
 import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { shortId } from "../src/runs.ts";
 import type { Around } from "./support/terminal.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
@@ -102,6 +103,20 @@ describe("run", () => {
     expect(shop.git("branch", "--list", `${BRAND.command}/*`)).toContain(`${BRAND.command}/`);
   });
 
+  it("tells a person at the terminal first which run it is, where it works and what it may do", async () => {
+    const task = ["Κοίτα", "-m", "accept-edits", "--scope", "μέσα"];
+    await shop.scene([says(text("Ναι."))]);
+    const { err } = await run(task, { isTerminal: true, replies: [] });
+    const { run_id = "" } = (await stateOf([])) ?? {};
+    const told = stripVTControlCharacters(err).replace(/\s+/g, " ");
+    const who = "· replay/replay-model: you have chosen it.";
+    expect(told).toMatch(new RegExp(`^${who} · run ${shortId({ run_id })} · έργο \\d+ on main · `));
+    expect(told).toContain("changes files in its scope without asking");
+    expect(told).toContain("may change μέσα · only on this computer");
+    // Nobody reads it in a pipe, and the receipt has it. Who does it and what it may use at most is said everywhere.
+    expect((await run(task)).err).toMatch(new RegExp(`^${who} At most [^\\n]*\\n$`));
+  });
+
   it("changes only the places of --scope", async () => {
     await shop.scene([
       writes("b.txt", "δύο\n"),
@@ -109,6 +124,23 @@ describe("run", () => {
       says(text("Ναι.")),
     ]);
     await run(["Γράψε", "-m", "accept-edits", "--scope", "μέσα"]);
+    expect(existsSync(shop.inProject("b.txt"))).toBe(false);
+    expect(existsSync(shop.inProject("μέσα/c.txt"))).toBe(true);
+  });
+});
+
+describe("a conversation that goes on", () => {
+  it("keeps the places of --scope also after a plan in between", async () => {
+    await shop.scene([says(text("Ναι."))]);
+    await run(["Κοίτα", "-m", "accept-edits", "--scope", "μέσα"]);
+    await shop.modelSays([says(text("Το σχέδιο."))]);
+    expect((await run(["Σχεδίασε", "-c", "-m", "plan"])).exit).toBe(0);
+    await shop.modelSays([
+      writes("b.txt", "δύο\n"),
+      writes("μέσα/c.txt", "τρία\n", "c2"),
+      says(text("Ναι.")),
+    ]);
+    await run(["Γράψε", "-c", "-m", "accept-edits"]);
     expect(existsSync(shop.inProject("b.txt"))).toBe(false);
     expect(existsSync(shop.inProject("μέσα/c.txt"))).toBe(true);
   });
@@ -288,6 +320,26 @@ describe("what is refused before anything begins", () => {
     expect(done.err).toContain(why);
     expect(done.exit).toBe(2);
     expect((await shop.at.system.call("run.list", { limit: 500 })).runs).toHaveLength(before);
+  });
+
+  it("takes its copy away again when the kernel refuses the run, and begins nothing after Ctrl-C", async () => {
+    await shop.scene([says(text("Κανείς δεν ρωτά."))]);
+    const before = (await shop.at.system.call("run.list", { limit: 500 })).runs.length;
+    for (const [words, why] of [
+      [["--scope", "../.."], "ERR_SCHEMA_PATTERN"],
+      [["--budget", "huge"], "--budget is"],
+    ] as const) {
+      const refused = await run(["Γράψε", "-m", "worktree", ...words]);
+      expect([refused.exit, refused.err]).toEqual([2, expect.stringContaining(why)]);
+    }
+    for (const words of [["-m", "worktree"], ["--detach"]]) {
+      const left = await run(["Γράψε", ...words, "--json"], { interrupted: AbortSignal.abort() });
+      expect([left.exit, left.json()]).toMatchObject([130, { error: { code: "ERR_INTERRUPTED" } }]);
+    }
+    expect((await shop.at.system.call("run.list", { limit: 500 })).runs).toHaveLength(before);
+    expect(existsSync(`${shop.root}-${BRAND.command}`)).toBe(false);
+    expect(shop.git("branch", "--list")).toBe("* main\n");
+    expect(shop.git("worktree", "list").trim().split("\n")).toHaveLength(1);
   });
 
   it("does not send words to a model elsewhere of which nobody has said the price", async () => {

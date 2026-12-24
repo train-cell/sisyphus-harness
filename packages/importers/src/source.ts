@@ -5,7 +5,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { type Place, placeOf, readTextFile, sha256Of } from "@harness/tools";
-import { withoutCredentials } from "./credentials.ts";
+import { isPrivateFile, withoutCredentials } from "./credentials.ts";
 
 export interface Note {
   /** Below the folder. */
@@ -52,6 +52,11 @@ export class Source {
   async text(path: string): Promise<Text | null> {
     try {
       const place = await placeOf(this.root, path);
+      // The words of a project may name any file, and what is read here goes to the model.
+      if (isPrivateFile(path) || isPrivateFile(place.relative)) {
+        this.note(path, "it holds credentials, so it was not read");
+        return null;
+      }
       if ((await sizeOf(place.absolute)) > MOST_BYTES) {
         this.note(path, `it is longer than ${MOST_BYTES >> 10} KiB and was left out`);
         return null;

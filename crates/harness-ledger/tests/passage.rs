@@ -6,31 +6,14 @@
 mod common;
 
 use common::fresh;
-use harness_ledger::memory::{self, Layer, NoteDraft};
-
-fn note(path: &str, title: &str, body: &str) -> NoteDraft {
-    NoteDraft {
-        rel_path: path.into(),
-        project_id: "project-one".into(),
-        layer: Layer::Semantic,
-        title: title.into(),
-        body: body.into(),
-        tags: vec![],
-        valid_from: "2026-12-23T18:00:00.000Z".into(),
-        pinned: false,
-        ai_visible: true,
-        probation: false,
-        origin_id: "user".into(),
-        evidence: vec![],
-        confidence: 0.8,
-    }
-}
+use common::notes::{confirmed, find, note};
+use harness_ledger::memory::{self, NoteDraft};
 
 /// Indexes one note with a title that no query below matches, then returns the passage of its only hit.
 fn passage_of(query: &str, body: &str) -> String {
     let (_home, ledger) = fresh();
-    memory::upsert(&ledger, &note("20_semantic/passage.md", "Τίτλος", body)).unwrap();
-    let hits = memory::search(&ledger, "project-one", query, true, 10).unwrap();
+    confirmed(&ledger, &note("20_semantic/passage.md", "Τίτλος", body));
+    let hits = find(&ledger, query, true);
     assert_eq!(hits.len(), 1, "one note matches {query:?}");
     hits[0].passage.clone()
 }
@@ -102,12 +85,11 @@ fn a_long_passage_is_cut_around_the_match_and_both_cut_ends_are_marked() {
 fn a_note_matched_by_its_title_shows_the_start_of_its_body() {
     let body = "Πρώτη πρόταση. Δεύτερη πρόταση.";
     let (_home, ledger) = fresh();
-    memory::upsert(
+    confirmed(
         &ledger,
         &note("20_semantic/title-only.md", "Σημείωση", body),
-    )
-    .unwrap();
-    let hits = memory::search(&ledger, "project-one", "σημειωση", true, 10).unwrap();
+    );
+    let hits = find(&ledger, "σημειωση", true);
     assert_eq!(hits.len(), 1, "the title matches");
     assert_eq!(
         hits[0].passage, body,
@@ -192,7 +174,7 @@ fn a_note_that_its_contract_refuses_is_refused_with_its_member() {
         ),
         (
             NoteDraft {
-                rel_path: "a\u{0}b.md".into(),
+                rel_path: "20_semantic/a\u{0}b.md".into(),
                 ..good.clone()
             },
             "/rel_path",
@@ -221,10 +203,6 @@ fn a_note_that_its_contract_refuses_is_refused_with_its_member() {
             other => panic!("{at}: {other}"),
         }
     }
-    assert!(
-        memory::search(&ledger, "project-one", "κειμενο", false, 10)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(find(&ledger, "κειμενο", false).is_empty());
     memory::upsert(&ledger, &good).unwrap();
 }

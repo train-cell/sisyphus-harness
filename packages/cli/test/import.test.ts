@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { folderWith, removeFolders } from "../../importers/test/support/folder.ts";
-import { type Around, cli } from "./support/terminal.ts";
+import { type Around, cli, type Reply } from "./support/terminal.ts";
 
 afterEach(removeFolders);
 
@@ -69,12 +69,15 @@ describe("import home", () => {
   });
 
   it("copies exactly what got a yes, and shows each before the question", async () => {
-    const { appHome, around: at } = around({ isTerminal: true, input: "ναι\nn\n\n" });
+    const { appHome, around: at } = around({
+      isTerminal: true,
+      replies: ["ναι", "n", ""].map((line): Reply => ["Copy this one?", line]),
+    });
     const { exit, out, err } = await cli(["import", "home"], at);
     expect(exit).toBe(0);
-    expect(out).toContain("Απάντα στα ελληνικά.");
-    expect(out).toContain("1 of 3");
-    expect(out).not.toContain(key);
+    expect(err).toContain("Απάντα στα ελληνικά.");
+    expect(err).toContain("1 of 3");
+    expect(out + err).not.toContain(key);
     expect(err.match(/Copy this one\?/g)?.length).toBeGreaterThanOrEqual(3);
     expect(out.match(/✓/g)).toHaveLength(1);
     const again = await cli(["import", "home", "--json"], at);
@@ -85,7 +88,10 @@ describe("import home", () => {
   });
 
   it("copies nothing when the person leaves in the middle", async () => {
-    const { appHome, around: at } = around({ isTerminal: true, input: "y\n" });
+    const { appHome, around: at } = around({
+      isTerminal: true,
+      replies: [["Copy this one?", "y\n\u0004"]],
+    });
     const { out } = await cli(["import", "home"], at);
     expect(out).toContain("Nothing was copied");
     expect(existsSync(join(appHome, "instructions"))).toBe(false);

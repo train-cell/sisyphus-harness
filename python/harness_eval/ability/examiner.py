@@ -16,11 +16,13 @@ from harness_eval.ability.suite import VERSION, suite_digest
 from harness_eval.arena.workspace import keep_work
 from harness_eval.graders.authoring import write_task
 from harness_eval.graders.grading import grade
-from harness_eval.graders.model import ERROR, PASS
+from harness_eval.graders.model import ERROR, PASS, GradeResult
 from harness_eval.graders.spec import load_task
 
 MAX_INDEX = 1_000
 MIN_SEED_BYTES = 16
+# No family has more kinds of exercises than this, counted once for each language.
+KINDS = 8
 COMPLETED = "completed"
 # The model is told to read two files with one answer. One after the other is another ability.
 CALLS_TOGETHER = {"parallel_tools": 2}
@@ -60,6 +62,22 @@ class Examiner:
             families.append({"name": name, **{cap: first[cap] for cap in CAPS}})
         return {"version": VERSION, "sha256": suite_digest(), "families": families}
 
+    def check(self) -> None:
+        """Whether work can be judged here at all. Asked before the first question to a model, which
+        somebody may have to pay: the judges need their programs, and a wall around strange code."""
+        languages: dict[str, dict[str, Any]] = {}
+        for name in FAMILIES:
+            for index in range(KINDS):
+                draft = exercise(self._seed, name, index)
+                languages.setdefault(draft["code_language"], draft)
+        languages.pop("none", None)
+        for draft in languages.values():
+            with tempfile.TemporaryDirectory(prefix="exam-") as made:
+                task = Path(made) / draft["id"]
+                write_task(task, draft)
+                # Nothing was done yet, so this does not pass. It only has to be judged.
+                _judged(grade(load_task(task), task / "repo", "", needs_wall=True))
+
     def exercise(self, family: str, index: int) -> dict[str, Any]:
         draft = self._draft(family, index)
         return {
@@ -83,11 +101,8 @@ class Examiner:
             kept = folder / "work"
             if problems := keep_work(attempt.work, kept):
                 return _said(False, "; ".join(problems))
-            result = grade(load_task(folder / draft["id"]), kept, attempt.final_text)
-        why = "; ".join(f"{one.name}: {one.detail}" for one in result.checks if one.status != PASS)
-        if result.verdict == ERROR:
-            raise ExamError("ERR_EXAM_JUDGE", why)
-        return _said(result.verdict == PASS, why)
+            task = load_task(folder / draft["id"])
+            return _judged(grade(task, kept, attempt.final_text, needs_wall=True))
 
     def _draft(self, family: str, index: int) -> dict[str, Any]:
         if family not in FAMILIES:
@@ -95,6 +110,13 @@ class Examiner:
         if not 0 <= index < MAX_INDEX:
             raise ExamError("ERR_EXAM_INDEX", f"an exercise has a number from 0 to {MAX_INDEX - 1}")
         return exercise(self._seed, family, index)
+
+
+def _judged(result: GradeResult) -> dict[str, Any]:
+    why = "; ".join(f"{one.name}: {one.detail}" for one in result.checks if one.status != PASS)
+    if result.verdict == ERROR:
+        raise ExamError("ERR_EXAM_JUDGE", why)
+    return _said(result.verdict == PASS, why)
 
 
 def _said(is_passed: bool, why: str) -> dict[str, Any]:

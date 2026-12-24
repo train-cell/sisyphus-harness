@@ -1,9 +1,10 @@
 /**
  * Asks the person at the terminal short questions, one after the other. A question goes to stderr, so a result on stdout stays clean.
- * There is one reader for all of them: a line that is typed early answers the next question and is not lost.
+ * Only what is typed after a question answers it: words that came earlier were meant for something else, and nobody had seen the question.
  */
 import { createInterface, type Interface } from "node:readline";
-import { setTimeout as pause } from "node:timers/promises";
+import { setImmediate as nextLook, setTimeout as pause } from "node:timers/promises";
+import { Interrupted } from "./errors.ts";
 import type { Io } from "./io.ts";
 
 /** So long after the first look everything that was typed before has come. */
@@ -20,17 +21,23 @@ export class Person {
     this.#io = io;
     this.#reader = createInterface({ input: io.stdin, output: io.stderr, terminal: true });
     this.#reader.on("line", (line) => {
-      this.#lines.push(line);
+      if (!this.#isGone) this.#lines.push(line);
       this.#wake();
     });
-    // A closed input and Ctrl-C are both an answer: nobody says yes any more.
-    this.#reader.once("SIGINT", this.#leave);
+    // The terminal gives the key to its reader and sends no signal, so without this the command would go on.
+    this.#reader.on("SIGINT", () => {
+      this.#lines.length = 0;
+      this.#leave();
+      io.interrupt?.();
+    });
+    // Nobody types into a closed input any more. A line that came before its end still counts.
     this.#reader.once("close", this.#leave);
     io.interrupted.addEventListener("abort", this.#leave, { once: true });
   }
 
   /** What was typed, or null when the person has gone or the signal says that nobody waits for the answer any more. */
   async line(question: string, signal?: AbortSignal): Promise<string | null> {
+    await this.#forgetEarlier();
     const wake = () => this.#wake();
     signal?.addEventListener("abort", wake, { once: true });
     try {
@@ -56,28 +63,24 @@ export class Person {
     return line ?? null;
   }
 
-  /** Only a clear word is a yes. "ν" and "ναι" are for a Greek keyboard. */
-  async yes(question: string): Promise<boolean> {
-    return isYes(await this.line(`${question} [y/N] `));
-  }
-
-  /**
-   * The same for something that the person has seen only now. What was typed before was meant for something else, so it is thrown
-   * away. Null: nobody has answered.
-   */
-  async yesToThis(question: string, signal: AbortSignal): Promise<boolean | null> {
-    // The terminal keeps what is typed while nobody reads. It comes as soon as somebody does.
-    await pause(EARLY_MS);
-    // A half line too. A reader that has been closed takes nothing.
-    if (!this.#isGone) this.#reader.write(null, { ctrl: true, name: "u" });
-    this.#lines.length = 0;
+  /** Only a clear word is a yes. "ν" and "ναι" are for a Greek keyboard. Null: nobody has answered. */
+  async yesToThis(question: string, signal?: AbortSignal): Promise<boolean | null> {
     const typed = await this.line(`${question} [y/N] `, signal);
-    return typed === null ? null : isYes(typed);
+    return typed === null ? null : /^(?:y|yes|ν|ναι)$/i.test(typed.trim());
   }
 
-  /** The person has closed the input or pressed Ctrl-C, and no line is left. */
-  get hasLeft(): boolean {
-    return this.#isGone && this.#lines.length === 0;
+  async #forgetEarlier(): Promise<void> {
+    // The terminal keeps what is typed while nobody reads. It comes as soon as somebody does, and on a busy computer the time can be over
+    // before anybody has looked: the second wait lets the reader take what is there.
+    await pause(EARLY_MS);
+    await nextLook();
+    // A half line too. The reader writes its line again then, and the question before this one must not stand there a second time. One that
+    // has been closed takes nothing.
+    if (!this.#isGone) {
+      this.#reader.setPrompt("");
+      this.#reader.write(null, { ctrl: true, name: "u" });
+    }
+    this.#lines.length = 0;
   }
 
   close(): void {
@@ -91,12 +94,13 @@ export class Person {
   };
 }
 
-const isYes = (typed: string | null): boolean => /^(?:y|yes|ν|ναι)$/i.test(typed?.trim() ?? "");
-
-export async function askYes(io: Io, question: string): Promise<boolean> {
+/** One question about something that is on the screen. Ctrl-C ends the command, and `unchanged` says what that means here. */
+export async function askYes(io: Io, question: string, unchanged: string): Promise<boolean> {
   const person = new Person(io);
   try {
-    return await person.yes(question);
+    const yes = await person.yesToThis(question);
+    if (io.interrupted.aborted) throw new Interrupted(unchanged);
+    return yes === true;
   } finally {
     person.close();
   }

@@ -35,7 +35,9 @@ def _open(request: Request) -> Examiner:
         seed = bytes.fromhex(_value(request, "seed", str))
     except ValueError as error:
         raise ExamError("ERR_EXAM_SEED", "the seed is no hexadecimal text") from error
-    return Examiner(seed)
+    examiner = Examiner(seed)
+    examiner.check()
+    return examiner
 
 
 def _exercise(examiner: Examiner, request: Request) -> Any:

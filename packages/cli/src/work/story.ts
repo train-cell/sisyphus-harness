@@ -97,6 +97,14 @@ export async function storyOf(kernel: Pick<KernelClient, "call">, run_id: string
   }
 }
 
+/** Tokens of a conversation: what its last answer was asked with, and the answer itself. */
+export function heldBy(story: Story | null): number {
+  const usage = story?.turns.findLast((turn) => turn.usage !== null)?.usage;
+  if (usage === undefined || usage === null) return 0;
+  const { input_uncached_tokens: fresh, input_cached_tokens: cached, output_tokens: out } = usage;
+  return (fresh ?? 0) + (cached ?? 0) + (out ?? 0);
+}
+
 type Open<T> = { -readonly [K in keyof T]: T[K] extends readonly (infer I)[] ? I[] : T[K] };
 
 function tell(events: readonly RunEvent[]): Story {

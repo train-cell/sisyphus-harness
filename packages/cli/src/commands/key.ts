@@ -4,7 +4,7 @@
  */
 import { BRAND } from "@harness/protocol";
 import type { Command } from "../command.ts";
-import { PersonNeeded, UsageError } from "../errors.ts";
+import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { hasPerson, type Io, readAll } from "../io.ts";
 import { readHidden } from "../read-hidden.ts";
@@ -71,6 +71,7 @@ async function valueFrom(io: Io, name: string): Promise<string> {
   const typed = hasPerson(io)
     ? await readHidden(io, `Key for ${name} (it is not shown): `)
     : (await readAll(io, MOST_BYTES))?.toString("utf8");
+  if (io.interrupted.aborted) throw new Interrupted("nothing has changed");
   const value = typed?.replace(/\r?\n$/, "") ?? "";
   if (value === "") throw new PersonNeeded("no key was given, and nothing has changed");
   if (/[\r\n]/.test(value)) throw new UsageError("a key is one line");

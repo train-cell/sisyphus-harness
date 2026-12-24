@@ -51,17 +51,6 @@ pub struct EntryRecord {
     pub created_at: String,
 }
 
-/// A search hit.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct EntryHit {
-    /// The entry that matched.
-    pub entry_id: String,
-    /// Its session.
-    pub session_id: String,
-    /// Whether the exact accented words also matched, which ranks it first.
-    pub exact: bool,
-}
-
 /// Appends an entry and its search row in one transaction.
 pub fn append(ledger: &Ledger, request: &NewEntry) -> Result<EntryRecord> {
     ledger.write(|tx| append_in(ledger, tx, request))
@@ -135,31 +124,6 @@ pub(crate) fn branch_on(
     ids.iter().map(|id| load_on(connection, id)).collect()
 }
 
-/// Searches the entries of one session. Exact accented matches rank first, then the folded matches.
-pub fn search(ledger: &Ledger, session_id: &str, query: &str, limit: u32) -> Result<Vec<EntryHit>> {
-    let expression = search_text::query_expression(query)?;
-    let exact = search_text::exact_query(query);
-    ledger.read(|connection| {
-        let mut statement = connection.prepare(
-            "SELECT entry_id, session_id, instr(exact_terms, ?3) > 0 AS exact_hit
-             FROM session_fts WHERE session_fts MATCH ?1 AND session_id = ?2
-             ORDER BY exact_hit DESC, rank LIMIT ?4",
-        )?;
-        let rows = statement.query_map(
-            params![expression, session_id, exact, i64::from(limit)],
-            |row| {
-                Ok(EntryHit {
-                    entry_id: row.get(0)?,
-                    session_id: row.get(1)?,
-                    exact: row.get::<_, i64>(2)? == 1,
-                })
-            },
-        )?;
-        rows.collect::<rusqlite::Result<_>>()
-            .map_err(LedgerError::from)
-    })
-}
-
 /// Reads one entry.
 pub fn get(ledger: &Ledger, entry_id: &str) -> Result<EntryRecord> {
     ledger.read(|connection| load_on(connection, entry_id))
@@ -196,12 +160,7 @@ pub(crate) fn copy_into(
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![new_id, target, parent, row.turn_index, row.role, row.content_sha256, row.created_at],
         )?;
-        // The search row is copied with its folded body and exact terms; the project stays the same.
-        tx.execute(
-            "INSERT INTO session_fts (entry_id, session_id, project_id, body, exact_terms)
-             SELECT ?1, ?2, project_id, body, exact_terms FROM session_fts WHERE entry_id = ?3",
-            params![new_id, target, row.entry_id],
-        )?;
+        copy_search_row(tx, &row.entry_id, &new_id, target)?;
         // The copy keeps the body by itself, also when the first session goes.
         blobs::refer(tx, "fork", &new_id, [row.content_sha256.as_str()])?;
         entry_tree::copied_in(tx, &row.entry_id, &new_id)?;
@@ -210,6 +169,26 @@ pub(crate) fn copy_into(
     Ok(())
 }
 
+/// The number of the search row of the entry `?1`. An entry and its search row are written under one number, because the index
+/// finds nothing by an entry without reading all of it. The slow way is there for a file whose numbers were changed.
+pub(crate) const SEARCH_ROW: &str = "coalesce(
+    (SELECT f.rowid FROM session_entries e JOIN session_fts f ON f.rowid = e.rowid WHERE e.entry_id = ?1 AND f.entry_id = ?1),
+    (SELECT rowid FROM session_fts WHERE entry_id = ?1))";
+
+/// Copies a search row with its folded body and exact terms; the project stays the same. The caller has just written the
+/// entry of the copy.
+fn copy_search_row(tx: &Transaction<'_>, from: &str, to: &str, session_id: &str) -> Result<()> {
+    tx.execute(
+        &format!(
+            "INSERT INTO session_fts (rowid, entry_id, session_id, project_id, body, exact_terms)
+             SELECT last_insert_rowid(), ?2, ?3, project_id, body, exact_terms FROM session_fts WHERE rowid = {SEARCH_ROW}"
+        ),
+        params![from, to, session_id],
+    )?;
+    Ok(())
+}
+
+/// Writes the search row of the entry that the caller has just written, under the same number.
 fn insert_search_row(
     tx: &Transaction<'_>,
     entry_id: &str,
@@ -218,7 +197,8 @@ fn insert_search_row(
     body: &str,
 ) -> Result<()> {
     tx.execute(
-        "INSERT INTO session_fts (entry_id, session_id, project_id, body, exact_terms) VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO session_fts (rowid, entry_id, session_id, project_id, body, exact_terms)
+         VALUES (last_insert_rowid(), ?1, ?2, ?3, ?4, ?5)",
         params![
             entry_id,
             session_id,

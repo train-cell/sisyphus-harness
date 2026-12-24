@@ -1,0 +1,79 @@
+/** What is around the conversation: the files say it at once, the kernel a little later, and what works elsewhere is looked at again. */
+import type { Io } from "../io.ts";
+import type { KernelDoor } from "../kernel.ts";
+import type { Choices } from "./choices.ts";
+import { type Facts, type FileFacts, fileFacts, kernelFacts } from "./facts.ts";
+import { onceMore } from "./once-more.ts";
+
+const LOOK_AGAIN_MS = 3_000;
+
+export interface OutlookOptions {
+  readonly io: Pick<Io, "env" | "cwd">;
+  readonly kernel: KernelDoor;
+  readonly choices: Choices;
+  readonly onChange: () => void;
+  /** A task on the screen says itself what it does. */
+  readonly isBusy: () => boolean;
+}
+
+export class Outlook {
+  facts: Facts | null = null;
+  readonly #options: OutlookOptions;
+  #again: NodeJS.Timeout | undefined;
+  /** Whatever asked the kernel after the end would open its connection again and keep the program. */
+  #isClosed = false;
+
+  constructor(options: OutlookOptions) {
+    this.#options = options;
+  }
+
+  /** Reads again what the files say. */
+  async look(): Promise<void> {
+    const { io, kernel, choices } = this.#options;
+    const { folder, model } = choices;
+    this.#set(await onceMore(() => fileFacts(io, kernel.appHome, { folder, model })));
+  }
+
+  #set(files: FileFacts): void {
+    const before = this.facts?.kernel ?? null;
+    const kernel = files.model === null ? null : (before ?? "asking");
+    this.#options.choices.usualPreference = files.preference;
+    const { mode, scope, caps, isBackground } = this.#options.choices;
+    this.facts = { ...files, mode, scope, caps, isBackground, kernel };
+    this.#options.onChange();
+  }
+
+  /** The kernel is asked only when there is a model, because without one nothing can begin. */
+  async askKernel(): Promise<void> {
+    clearTimeout(this.#again);
+    const { project, model } = this.facts ?? {};
+    if (model == null || this.#isClosed) return;
+    const door = this.#options.kernel;
+    const given = { projectId: project?.ref.project_id ?? null, modelId: model.info.id };
+    let kernel: Facts["kernel"];
+    try {
+      kernel = await kernelFacts(door, given);
+    } catch (error) {
+      kernel = error instanceof Error ? error : new Error(String(error));
+      // A task that works here has the same connections. It finds out itself when they are gone.
+      if (!this.#options.isBusy()) await door.close();
+    }
+    if (this.facts !== null) this.facts = { ...this.facts, kernel };
+    this.#options.onChange();
+    this.#askAgain(kernel);
+  }
+
+  /** What works or waits elsewhere goes on without this screen, so as long as there is such a thing it is asked for again. */
+  #askAgain(kernel: Facts["kernel"]): void {
+    if (this.#isClosed || kernel === null || kernel === "asking" || kernel instanceof Error) return;
+    if (kernel.open.length + kernel.questions.length === 0) return;
+    this.#again = setTimeout(() => {
+      if (!this.#options.isBusy()) void this.askKernel();
+    }, LOOK_AGAIN_MS);
+  }
+
+  close(): void {
+    this.#isClosed = true;
+    clearTimeout(this.#again);
+  }
+}

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import type { Around } from "./support/terminal.ts";
 import { Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -49,12 +50,13 @@ it("runs only after a yes to its whole text, is told in the story of the run, an
   ]);
   const alone = await shop.cli(["hooks", "approve", "no-gamma"]);
   expect([alone.exit, alone.err]).toEqual([3, expect.stringContaining('includes("γ.txt")')]);
-  const no = await shop.cli(["hooks", "approve", "no-gamma"], { isTerminal: true, input: "\n" });
-  expect([no.exit, await stateOf("no-gamma")]).toEqual([3, "off"]);
-  const yes = await shop.cli(["hooks", "approve", "no-gamma"], {
+  const answered = (line: string): Around => ({
     isTerminal: true,
-    input: "ναι\n",
+    replies: [["Let exactly this run", line]],
   });
+  const no = await shop.cli(["hooks", "approve", "no-gamma"], answered(""));
+  expect([no.exit, await stateOf("no-gamma")]).toEqual([3, "off"]);
+  const yes = await shop.cli(["hooks", "approve", "no-gamma"], answered("ναι"));
   expect([yes.exit, await stateOf("no-gamma")]).toEqual([0, "ready"]);
   // Hooks as a whole were off, and the person was told so before the yes.
   expect(alone.err).toContain("hooks are switched off now. A yes switches them on, too");

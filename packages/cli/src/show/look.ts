@@ -43,15 +43,37 @@ export function lookOf(io: Io, isPlain: boolean): Look {
 }
 
 const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-/** Signs that take two columns. */
+/** Signs that take two columns: the wide ones of East Asia as Unicode lists them, and pictures. */
 const WIDE =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303e\uff01-\uff60\uffe0-\uffe6]|\p{Emoji_Presentation}|\ufe0f/u;
+  /[\u1100-\u115f\u2329\u232a\u2630-\u2637\u268a-\u268f\u2e80-\u303e\u3041-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{16fe0}-\u{1b2ff}\u{1d300}-\u{1d37f}\u{1f1e6}-\u{1f1ff}\u{1f200}-\u{1f2ff}\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}|\ufe0f/u;
+/** Signs that take a column of their own also inside of a letter: vowels of India and of Thailand, for example. */
+const BESIDE =
+  /[\p{Mc}\p{L}\u065f\u0f7f\u102b\u102c\u1031\u1033-\u1035\u1038\u103a-\u103e\uff00-\uffef]/u;
+/** The second and third part of a Korean letter: they stand in the place of the first. */
+const INSIDE = /[\u1160-\u11ff\ud7b0-\ud7ff]/u;
+const NARROW = /^[ -~\u00a0-\u02ff\u0370-\u0482\u048a-\u052f]*$/;
 
-/** The columns of a text without colors. A Greek letter with accents has one, also when the accents are signs of their own. */
+/**
+ * The columns of a text without colors. A Greek letter with accents has one, also when the accents are signs of their own. In doubt it is
+ * one more: a line that is longer than this says is cut by the terminal, and nobody would see that something is missing.
+ */
 export function cells(text: string): number {
+  if (NARROW.test(text)) return text.length;
   let sum = 0;
-  for (const { segment } of letters.segment(text)) sum += WIDE.test(segment) ? 2 : 1;
+  for (const { segment } of letters.segment(text)) {
+    sum += WIDE.test(segment) ? 2 : 1;
+    for (const sign of [...segment].slice(1))
+      if (BESIDE.test(sign) && !INSIDE.test(sign)) sum += WIDE.test(sign) ? 2 : 1;
+  }
   return sum;
+}
+
+/** The letters of a text, for lines of this width. One that is wider than a whole line, which nobody writes, comes in its parts. */
+export function* lettersOf(text: string, width: number): Iterable<string> {
+  for (const { segment } of letters.segment(text)) {
+    if (cells(segment) > width) yield* segment;
+    else yield segment;
+  }
 }
 
 /** One line of at most so many columns. */

@@ -2,22 +2,42 @@
  * What a command says (plan H12). The result goes to stdout, everything else to stderr. With `--json` stdout has one JSON value and
  * nothing more, with `--jsonl` one JSON value in each line, also when the command fails.
  */
+import { realpathSync } from "node:fs";
 import type { Writable } from "node:stream";
 import { visible } from "@harness/tools/text";
 import { codeOf, messageOf } from "./cause.ts";
+import { Interrupted } from "./errors.ts";
 import type { ExitCode } from "./exit.ts";
 
 export type Form = "human" | "json" | "jsonl";
+
+/** Failures are pasted into reports, so they do not say how the home folder of the person is called. */
+export function withoutHome(text: string, home: string | undefined): string {
+  if (home === undefined || !home.startsWith("/") || home === "/") return text;
+  let real = home;
+  try {
+    real = realpathSync(home);
+  } catch {
+    // intentionally ignored: a home that is not there has only the one name
+  }
+  return [real, home].reduce(
+    (left, name) => left.replaceAll(`${name.replace(/\/$/, "")}/`, "~/"),
+    text,
+  );
+}
 
 export class Output {
   readonly form: Form;
   readonly #stdout: Writable;
   readonly #stderr: Writable;
+  readonly #home: string | undefined;
   #hasResult = false;
   /** Whoever read the output has gone. That is no error of the command. */
   readonly closed = new AbortController();
 
-  constructor(form: Form, stdout: Writable, stderr: Writable) {
+  /** `home` is the home folder of the person. No failure names it, because failures are pasted into reports. */
+  constructor(form: Form, stdout: Writable, stderr: Writable, home?: string) {
+    this.#home = home;
     this.form = form;
     this.#stdout = stdout;
     this.#stderr = stderr;
@@ -61,18 +81,20 @@ export class Output {
   /** Why the command failed. A program gets it as its one result. */
   failure(error: unknown, exit: ExitCode): void {
     const code = codeOf(error);
-    const message = visible(messageOf(error));
+    const message = visible(withoutHome(messageOf(error), this.#home));
     if (this.form !== "human" && !this.#hasResult) {
       this.#hasResult = true;
       this.#write(`${JSON.stringify({ error: { code, message, exit_code: exit } })}\n`);
     }
-    this.note(`${message} (${code})`);
+    // Whoever has pressed Ctrl-C knows why it ended, and the words can end with a command to type.
+    this.note(error instanceof Interrupted ? message : `${message} (${code})`);
   }
 
   /** Waits until everything is out: a program that ends early cuts what goes through a pipe. */
   async flush(): Promise<void> {
     for (const stream of [this.#stdout, this.#stderr]) {
-      if (stream.destroyed || stream.writableLength === 0) continue;
+      // A terminal that was closed stays a stream with an error, and what is left in it never goes out.
+      if (stream.destroyed || stream.errored !== null || stream.writableLength === 0) continue;
       await new Promise<void>((done) => {
         stream.once("drain", done);
         stream.once("error", () => done());

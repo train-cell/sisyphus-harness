@@ -96,3 +96,19 @@ pub fn say(client: &mut Client, server: &Value, text: &str) {
     let answer = ok(client, "codeidx.talk_server", wish);
     assert_eq!(answer["has_ended"], json!(false), "{answer}");
 }
+
+/// Stops everything of the run, and says how many programs that were.
+pub fn killed(client: &mut Client, id: &str) -> Value {
+    let wish = json!({"command_id": id, "run_id": RUN});
+    ok(client, "trust.kill_sandbox", wish)["stopped"].clone()
+}
+
+/// How many programs have this word in their command line.
+pub fn programs_with(word: &str) -> usize {
+    let list = std::process::Command::new("/bin/ps")
+        .args(["-axo", "command="])
+        .output()
+        .unwrap();
+    let list = String::from_utf8_lossy(&list.stdout).into_owned();
+    list.lines().filter(|line| line.contains(word)).count()
+}

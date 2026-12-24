@@ -5,12 +5,13 @@ import { main } from "./main.ts";
 
 const interrupt = new AbortController();
 let isAsked = false;
-process.on("SIGINT", () => {
+const onCtrlC = () => {
   // The second time nobody waits any more. The run itself is safe: its record is with the kernel.
   if (isAsked) process.exit(130);
   isAsked = true;
   interrupt.abort();
-});
+};
+process.on("SIGINT", onCtrlC);
 process.on("SIGTERM", () => interrupt.abort());
 
 process.exitCode = await main(process.argv.slice(2), {
@@ -20,6 +21,7 @@ process.exitCode = await main(process.argv.slice(2), {
   env: process.env,
   cwd: process.cwd(),
   interrupted: interrupt.signal,
+  interrupt: onCtrlC,
 });
 // An open standard input would keep the program.
 process.stdin.unref?.();

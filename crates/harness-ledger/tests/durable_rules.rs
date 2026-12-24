@@ -7,13 +7,13 @@ mod common;
 use common::{Home, contract, fresh_clocked, hash_of, seed_session_on};
 use harness_ledger::approvals::{self, ApprovalKind, Decision, NewApproval};
 use harness_ledger::budget::{self, Reservation};
-use harness_ledger::cron::{self, MissedRunPolicy, NewJob, OriginKind};
+use harness_ledger::cron::{self, HistoryQuery, MissedRunPolicy, Moment, NewJob, OriginKind};
 use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::handoffs::{self, NewHandoff};
 use harness_ledger::journal::{self, JournalState};
 use harness_ledger::runs::{self, CommandKey, EventDraft, RunEventRequest, SubmitRun};
 use harness_protocol::contracts_generated::run_generated::{EffectState, RunEventType, RunState};
-use serde_json::json;
+use serde_json::{Map, json};
 
 const RUN: &str = "run-one";
 const SESSION: &str = "session-one";
@@ -274,23 +274,33 @@ fn spend_and_schedule_a_wake_up_twice_for_one_moment_is_one_logical_run_after_a_
             quiet_hours: None,
             missed_run_policy: MissedRunPolicy::Skip,
             permissions: serde_json::json!([]),
-            next_run_utc: None,
+            next_run_utc: Some("2026-10-25T01:00:00.000Z".into()),
         },
     )
     .unwrap();
-    let moment = "2026-10-25T01:00:00.000Z";
-    assert!(
-        cron::claim(&ledger, &job.job_id, moment, "2026-10-25T01:00:02.000Z")
-            .unwrap()
-            .is_some()
-    );
+    let first = Moment {
+        job_id: job.job_id.clone(),
+        scheduled_utc: "2026-10-25T01:00:00.000Z".into(),
+        at_utc: "2026-10-25T01:00:02.000Z".into(),
+        next_run_utc: Some("2026-10-26T01:00:00.000Z".into()),
+        answers_utc: None,
+        summary: Map::new(),
+    };
+    let begun = cron::begin(&ledger, &first).unwrap();
     let ledger = restart(&home, ledger);
-    assert!(
-        cron::claim(&ledger, &job.job_id, moment, "2026-10-25T01:00:09.000Z")
-            .unwrap()
-            .is_none()
-    );
-    assert_eq!(cron::history(&ledger, &job.job_id).unwrap().len(), 1);
+    let second = Moment {
+        at_utc: "2026-10-25T01:00:09.000Z".into(),
+        ..first
+    };
+    let refused = cron::begin(&ledger, &second).unwrap_err();
+    assert_eq!(refused.code(), "ERR_COMMAND_CONFLICT");
+    let query = HistoryQuery {
+        job_id: job.job_id,
+        status: None,
+        before_utc: None,
+        limit: 10,
+    };
+    assert_eq!(cron::history(&ledger, &query).unwrap(), [begun]);
 }
 
 #[test]

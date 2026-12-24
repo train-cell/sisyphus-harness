@@ -20,6 +20,9 @@ import { hardwareBench } from "../src/commands/bench.ts";
 import { COMMANDS } from "../src/commands.ts";
 import { cli } from "./support/terminal.ts";
 
+/** The words of all processes of a busy computer are more than the usual megabyte, and a part of them would hide one. */
+const ALL_PROCESSES = 64 * 1024 * 1024;
+
 type HardwareProfile = ContractTypes["HardwareProfile"];
 
 const PROGRAM = join(import.meta.dirname, "../src/bin.ts");
@@ -81,7 +84,10 @@ async function onMachine<T>(load: string, work: () => Promise<T>): Promise<T> {
 
 /** Every process whose words name this folder. */
 function processesOf(folder: string): string[] {
-  const all = execFileSync("ps", ["-Axo", "pid=,command="], { encoding: "utf8" });
+  const all = execFileSync("ps", ["-Axo", "pid=,command="], {
+    encoding: "utf8",
+    maxBuffer: ALL_PROCESSES,
+  });
   return all.split("\n").filter((line) => line.includes(folder));
 }
 

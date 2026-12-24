@@ -46,23 +46,38 @@ pub const MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 4,
-        name: "interaction",
-        sql: include_str!("../schema/0004_interaction.sql"),
+        name: "memory",
+        sql: include_str!("../schema/0004_memory.sql"),
     },
     Migration {
         version: 5,
-        name: "hardware",
-        sql: include_str!("../schema/0005_hardware.sql"),
+        name: "organs",
+        sql: include_str!("../schema/0005_organs.sql"),
     },
     Migration {
         version: 6,
-        name: "ability",
-        sql: include_str!("../schema/0006_ability.sql"),
+        name: "cron",
+        sql: include_str!("../schema/0006_cron.sql"),
     },
     Migration {
         version: 7,
+        name: "interaction",
+        sql: include_str!("../schema/0007_interaction.sql"),
+    },
+    Migration {
+        version: 8,
+        name: "hardware",
+        sql: include_str!("../schema/0008_hardware.sql"),
+    },
+    Migration {
+        version: 9,
+        name: "ability",
+        sql: include_str!("../schema/0009_ability.sql"),
+    },
+    Migration {
+        version: 10,
         name: "routes",
-        sql: include_str!("../schema/0007_routes.sql"),
+        sql: include_str!("../schema/0010_routes.sql"),
     },
 ];
 

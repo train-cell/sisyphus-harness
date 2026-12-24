@@ -7,11 +7,12 @@ import { readdir, realpath } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { Person } from "../ask.ts";
 import type { Invocation } from "../command.ts";
-import { PersonNeeded } from "../errors.ts";
+import { Interrupted, PersonNeeded } from "../errors.ts";
 import { hasPerson } from "../io.ts";
 import { fit } from "../show/look.ts";
 import { type FoundProject, ManyProjects, projectAt } from "./project.ts";
 
+const UNCHOSEN = "no project was chosen. Nothing was read or changed";
 const DEEPEST = 4;
 /** A home folder has more than anybody wants to wait for. */
 const MOST_FOLDERS = 5_000;
@@ -76,12 +77,13 @@ async function whichOf(
   const person = new Person(io);
   try {
     const answer = (await person.line(`Which one? (1 to ${shown.length}) `))?.trim() ?? "";
+    if (io.interrupted.aborted) throw new Interrupted(UNCHOSEN);
     const place = /^[1-9]$/.test(answer) ? shown[Number(answer) - 1] : undefined;
     if (place !== undefined) return place;
   } finally {
     person.close();
   }
-  throw new PersonNeeded("no project was chosen. Nothing was read or changed");
+  throw new PersonNeeded(UNCHOSEN);
 }
 
 /** Projects below a folder whose name, or the end of their path, is a word of the text. */

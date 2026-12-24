@@ -11,6 +11,8 @@ export interface KernelProxy {
   readonly home: string;
   cut(): Promise<void>;
   mend(): Promise<void>;
+  /** The kernel gets every call of this method, and the connection that asked hears nothing more. */
+  keepAnswersTo(method: string): void;
 }
 
 export async function proxyTo(realHome: string): Promise<KernelProxy> {
@@ -20,6 +22,7 @@ export async function proxyTo(realHome: string): Promise<KernelProxy> {
   const path = join(home, "run", "kernel.sock");
   const sockets = new Set<Socket>();
   let server: Server | null = null;
+  let kept: string | null = null;
   const mend = async () => {
     server = createServer((near) => {
       const far = connect(join(realHome, "run", "kernel.sock"));
@@ -36,6 +39,9 @@ export async function proxyTo(realHome: string): Promise<KernelProxy> {
         });
         socket.pipe(other);
       }
+      near.on("data", (sent) => {
+        if (kept !== null && sent.includes(`"${kept}"`)) far.unpipe(near).resume();
+      });
     });
     await new Promise<void>((done) => server?.listen(path, done));
   };
@@ -45,5 +51,8 @@ export async function proxyTo(realHome: string): Promise<KernelProxy> {
     await closed;
   };
   await mend();
-  return { home, cut, mend };
+  const keepAnswersTo = (method: string) => {
+    kept = method;
+  };
+  return { home, cut, mend, keepAnswersTo };
 }

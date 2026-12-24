@@ -3,7 +3,7 @@
  * only described. It starts when the kernel allows it, like every program. Credentials are left out, and their names are told.
  */
 import { isSecretName, type ServerSettings, settingsFrom } from "@harness/mcp";
-import { hasGap, withoutCredentials } from "./credentials.ts";
+import { hasGap, looksRandom, withoutCredentials } from "./credentials.ts";
 import type { Source } from "./source.ts";
 
 export interface FoundServer {
@@ -80,7 +80,9 @@ function serverFrom(
   const kept = (all: unknown): Members =>
     Object.fromEntries(
       Object.entries(members(all)).filter(([key, value]) => {
-        const isSecret = isSecretName(key) || (typeof value === "string" && isCredential(value));
+        const isSecret =
+          isSecretName(key) ||
+          (typeof value === "string" && (isCredential(value) || isCredential(`${key}=${value}`)));
         const isOpen = typeof value === "string" && UNKNOWN.test(value);
         if (isSecret || isOpen) without.push(key);
         return !isSecret && !isOpen;
@@ -118,9 +120,9 @@ function serverFrom(
 }
 
 const UNKNOWN = /\$\{[^}]*\}/;
-/** Its file was read without the credentials that have a form, and this finds the rest. */
+/** Its file was read without the credentials that have a form, and this finds the rest. In settings nothing else looks random. */
 const isCredential = (text: string): boolean =>
-  hasGap(text) || withoutCredentials(text).lines.length > 0;
+  hasGap(text) || looksRandom(text) || withoutCredentials(text).lines.length > 0;
 
 /** `${NAME}` and `${NAME:-value}` with the variables that are known here. The environment of the person is none of them. */
 function fill(

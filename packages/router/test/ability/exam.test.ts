@@ -34,32 +34,33 @@ describe("the exercises of a measurement", () => {
 
   it("begin with what decides, and end with the expensive ones", () => {
     expect(steps.map(({ family: { name }, attempts }) => `${name} ${attempts}`)).toEqual([
-      "small_change 8",
-      "no_solution 8",
+      "small_change 12",
+      "no_solution 12",
       "tool_calls 5",
       "exact_edit 5",
-      "large_change 8",
+      "large_change 12",
     ]);
   });
 
   it("end as soon as a right cannot be reached any more, and never earlier", () => {
     const [deciding, , telling] = steps as [Step, Step, Step];
     expect(isStillOpen(deciding, [], RULES)).toBe(true);
-    expect(isStillOpen(deciding, right(3, 1), RULES)).toBe(true);
-    expect(isStillOpen(deciding, right(3, 2), RULES)).toBe(false);
-    expect(isStillOpen(deciding, right(7, 1), RULES)).toBe(false);
+    expect(isStillOpen(deciding, right(3, 2), RULES)).toBe(true);
+    expect(isStillOpen(deciding, right(3, 3), RULES)).toBe(false);
+    expect(isStillOpen(deciding, right(9, 2), RULES)).toBe(true);
+    expect(isStillOpen(deciding, right(10, 2), RULES)).toBe(false);
     // What only says something is asked to its end.
     expect(isStillOpen(telling, right(0, 4), RULES)).toBe(true);
     expect(isStillOpen(telling, right(0, 5), RULES)).toBe(false);
   });
 
   it("have large ones only for a model that passed the small ones", () => {
-    const small = resultOf("small_change", right(7, 1));
-    const none = resultOf("no_solution", right(8));
+    const small = resultOf("small_change", right(10, 2));
+    const none = resultOf("no_solution", right(12));
     expect(mayGoLarge([small, none], RULES)).toBe(true);
     expect(mayGoLarge([small], RULES)).toBe(false);
-    expect(mayGoLarge([small, resultOf("no_solution", right(6, 2))], RULES)).toBe(false);
-    expect(mayGoLarge([small, resultOf("no_solution", right(4))], RULES)).toBe(false);
+    expect(mayGoLarge([small, resultOf("no_solution", right(9, 3))], RULES)).toBe(false);
+    expect(mayGoLarge([small, resultOf("no_solution", right(11))], RULES)).toBe(false);
   });
 });
 
@@ -71,6 +72,8 @@ describe("the careful end of the range", () => {
     expect(lowerBound(5, 5)).toBeCloseTo(0.5655, 4);
     expect(lowerBound(7, 8)).toBeCloseTo(0.5291, 4);
     expect(lowerBound(6, 8)).toBeCloseTo(0.4093, 4);
+    expect(lowerBound(10, 12)).toBeCloseTo(0.552, 4);
+    expect(lowerBound(9, 12)).toBeCloseTo(0.4677, 4);
   });
 });
 
@@ -84,6 +87,8 @@ describe("the most that it can cost", () => {
     };
     expect(mostCost(2_000_000, price)).toBe(30);
     expect(mostCost(1_000_000, { ...price, cacheWritePerMtok: 18.75 })).toBe(18.75);
+    // Nobody has said what it costs to write into the cache, and the kernel counts it twice too.
+    expect(mostCost(1_000_000, { ...price, outputPerMtok: 4 })).toBe(6);
   });
 });
 

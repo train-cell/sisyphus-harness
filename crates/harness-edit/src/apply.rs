@@ -146,9 +146,16 @@ pub fn apply(bytes: &[u8], base: &str, edits: &[Edit]) -> Result<Applied> {
             "the file is not UTF-8, so only plain ASCII text can be put into it without damage",
         ));
     }
+    // Lines that are the same before and after are no part of the change: they keep their bytes, and the diff does not name them. A part
+    // that changes nothing does no harm beside others.
+    let small: Vec<Change> = changes
+        .iter()
+        .map(|change| trimmed(&text, change))
+        .filter(|change| change.from < change.to || !change.new.is_empty())
+        .collect();
     let after = written(
         &text,
-        &changes,
+        &small,
         ends_with_newline.unwrap_or_else(|| text.ends_with_newline()),
     );
     if after == bytes {
@@ -157,12 +164,6 @@ pub fn apply(bytes: &[u8], base: &str, edits: &[Edit]) -> Result<Applied> {
             "the edit changes nothing: the file has this text already",
         ));
     }
-    // A part that changes nothing does no harm beside others, and is not shown.
-    let small: Vec<Change> = changes
-        .iter()
-        .map(|change| trimmed(&text, change))
-        .filter(|change| change.from < change.to || !change.new.is_empty())
-        .collect();
     let sha256 = digest(&after);
     Ok(Applied {
         diff: diff::unified(&text, &small),

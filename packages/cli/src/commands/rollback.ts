@@ -11,6 +11,7 @@ import { fit } from "../show/look.ts";
 
 type Manifest = ContractTypes["ArtifactManifest"];
 
+const UNCHANGED = "nothing was changed";
 const SHORTEST = 6;
 /** More steps back than anybody looks through. The chain of a store that was changed by hand could have a ring. */
 const MOST_STEPS = 1_000;
@@ -38,10 +39,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (given.options.yes !== true) {
     if (!hasPerson(io))
       throw new PersonNeeded("nobody can be asked here. Look at the line above and add --yes");
-    if (!(await askYes(io, "Bring this version back?"))) {
-      output.note("nothing was changed");
-      return EXIT.personNeeded;
-    }
+    if (!(await askYes(io, "Bring this version back?", UNCHANGED)))
+      throw new PersonNeeded(UNCHANGED);
   }
   const receipt = await owner.call("store.rollback", {
     artifact_id,

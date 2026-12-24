@@ -1,62 +1,34 @@
 /** What one can do with a run afterwards: go on with it, look into it and ask why (plan H1, H12). */
 
-import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { cutOff } from "./support/cut-off.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
-const PROGRAM = join(import.meta.dirname, "../src/bin.ts");
-/** The kernel gives a run away five seconds after its worker is gone. */
-const LOST_MS = 5_500;
 let shop: Workshop;
-const running = new Set<ChildProcess>();
 
 beforeAll(async () => {
   shop = await Workshop.open();
 });
 afterEach(closeReplays);
-afterAll(async () => {
-  for (const child of running) child.kill("SIGKILL");
-  await shop.close();
-});
+afterAll(() => shop.close());
 
-const newest = async () => {
-  const { runs } = await shop.at.system.call("run.list", { limit: 1 });
-  return runs[0]?.run_id ?? "";
-};
-
-/** A run whose program is killed while it waits for an answer. */
-async function cutOff(goal: string): Promise<string> {
-  const { PATH = "", TMPDIR = "" } = process.env;
-  const child = spawn(process.execPath, [PROGRAM, "run", goal, "--wait-minutes", "5"], {
-    env: { PATH, TMPDIR, ...shop.env },
-    cwd: shop.root,
-    stdio: "ignore",
-  });
-  running.add(child);
-  const gone = new Promise((done) => child.once("close", done));
-  await shop.questionCode();
-  const run_id = await newest();
+/** Nobody else can go on with a run that somebody works on. */
+async function isTaken(run_id: string): Promise<void> {
   const early = await shop.cli(["resume", run_id]);
   expect([early.exit, early.err]).toEqual([
     2,
     expect.stringContaining("somebody works on this run"),
   ]);
-  child.kill("SIGKILL");
-  await gone;
-  running.delete(child);
-  await new Promise((done) => setTimeout(done, LOST_MS));
-  return run_id;
 }
 
 describe("resume", () => {
   it("goes on with a run whose program was killed, and makes no call twice", async () => {
     const server = await shop.scene([bash("touch x"), says(text("Δεν έγινε, το λέω."))]);
-    const run_id = await cutOff("Φτιάξε το x");
+    const run_id = await cutOff(shop, "Φτιάξε το x", isTaken);
     const done = await shop.cli(["resume", run_id, "--json"]);
     expect(done.json()).toMatchObject({ run_id, answer: "Δεν έγινε, το λέω." });
     expect(done.exit).toBe(0);
@@ -72,7 +44,7 @@ describe("resume", () => {
 
   it("writes down one more decision when the person names another model on the way", async () => {
     const server = await shop.scene([bash("touch x"), says(text("Το άλλαξα."))]);
-    const run_id = await cutOff("Φτιάξε το x");
+    const run_id = await cutOff(shop, "Φτιάξε το x", isTaken);
     const models = ["replay-model", "larger"].map((id) => ({ id, context_window: 128_000 }));
     const provider = { id: "replay", dialect: "openai", base_url: `${server.url}/v1`, models };
     shop.models({ default: "replay/replay-model", providers: [provider] });
@@ -99,7 +71,7 @@ describe("resume", () => {
 
   it("does not take a run to a provider that it may not use", async () => {
     await shop.scene([bash("touch x"), says(text("Ναι."))]);
-    const run_id = await cutOff("Φτιάξε το x");
+    const run_id = await cutOff(shop, "Φτιάξε το x", isTaken);
     const provider = (id: string, port: number) => ({
       id,
       dialect: "openai",

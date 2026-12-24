@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
-import { NotAvailable, UsageError } from "../errors.ts";
+import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import type { Io } from "../io.ts";
 import { duration, type Look, table, wrapped } from "../show/look.ts";
@@ -71,14 +71,13 @@ async function compare({ given, io, output, look }: Invocation): Promise<ExitCod
   const words = given.places.map((place) => resolve(io.cwd, place));
   if (suite !== undefined) words.push("--suite", resolve(io.cwd, suite));
   const said = await ask(words, io);
-  if (said === null) return EXIT.interrupted;
   const result = JSON.parse(said) as Compared;
   output.result(result, () => comparedText(result, look));
   return EXIT.success;
 }
 
-/** The answer of the program, or null when the person has stopped it. */
-async function ask(words: readonly string[], io: Io): Promise<string | null> {
+/** The answer of the program. */
+async function ask(words: readonly string[], io: Io): Promise<string> {
   const python = resolve(ROOT, ".venv/bin/python");
   if (!existsSync(python)) {
     throw new NotAvailable("Python is not set up for trials. In a checkout: scripts/setup.sh");
@@ -99,7 +98,7 @@ async function ask(words: readonly string[], io: Io): Promise<string | null> {
     program.once("error", fail);
     program.once("close", done);
   }).finally(() => io.interrupted.removeEventListener("abort", stop));
-  if (io.interrupted.aborted) return null;
+  if (io.interrupted.aborted) throw new Interrupted("nothing was compared");
   if (code === 0) return out;
   // `report: ERR_…: words`: the code is for a program, and the words are for a person.
   const refused = /^report: ERR_[A-Z_]+: (.+)$/m.exec(err)?.[1];

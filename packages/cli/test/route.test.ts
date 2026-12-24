@@ -2,19 +2,14 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import type { ReplayServer } from "@harness/testkit";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { closeReplays, replay, says, text } from "../../runtime/test/support/replay.ts";
+import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { type Choices, down, many, twoModels } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
 const PRICE = {
   ...{ input_per_mtok: 3, cached_input_per_mtok: 0.3, output_per_mtok: 15 },
   as_of: "2026-12-01",
 };
-const down = (status = 529) => ({ chunks: [], finish: { error: { status, retry_after_ms: 1 } } });
-const many = (turn: unknown, times: number) => Array.from({ length: times }, () => turn);
-
-/** For a model that nobody should ask. The number of its requests shows whether somebody did. */
-const UNASKED = [says(text("Nobody should have asked me."))];
-
 let shop: Workshop;
 beforeAll(async () => {
   shop = await Workshop.open();
@@ -25,35 +20,8 @@ afterEach(async () => {
 });
 afterAll(() => shop.close());
 
-interface Choices {
-  readonly routing?: object;
-  /** Of the second provider. */
-  readonly more?: object;
-}
-
-/** A project and two models of this computer, the smaller one first. */
-async function two(
-  first: unknown[],
-  second: unknown[],
-  { routing = {}, more = {} }: Choices = {},
-): Promise<{ small: ReplayServer; large: ReplayServer }> {
-  await shop.scene(UNASKED);
-  const [small, large] = [
-    (await replay("openai", first.length === 0 ? UNASKED : first)).server,
-    (await replay("openai", second.length === 0 ? UNASKED : second)).server,
-  ];
-  const provider = (id: string, { url }: ReplayServer, own: object) => ({
-    ...{ id, dialect: "openai", base_url: `${url}/v1`, ...own },
-    models: [{ id: "replay-model", context_window: 64_000, max_output_tokens: 4_096 }],
-  });
-  shop.models({
-    default: "small/replay-model",
-    providers: [provider("small", small, {}), provider("large", large, more)],
-    routing: { models: ["small/replay-model", "large/replay-model"], ...routing },
-  });
-  return { small, large };
-}
-
+const two = (first: unknown[], second: unknown[], choices?: Choices) =>
+  twoModels(shop, first, second, choices);
 const run = (...words: string[]) => shop.cli(["run", ...words]);
 /** With a person who says yes to the check. */
 const runWithYes = (...words: string[]) =>
@@ -174,6 +142,16 @@ describe("a provider that is down", () => {
     expect(second.editable_scope).toEqual(first.editable_scope);
   });
 
+  it("gives the next task of the conversation all the limits again", async () => {
+    await two([...many(down(), 12)], [says(text("Ένα.")), says(text("Δύο."))]);
+    const words = ["--prefer", "economy", "--max-tokens", "40000"];
+    expect((await run("Πρώτο;", ...words)).exit).toBe(0);
+    expect((await run("Δεύτερο;", "--continue")).exit).toBe(0);
+    const { run_id } = await told("last");
+    const { contract } = await shop.at.system.call("run.get", { run_id });
+    expect([contract.goal, contract.caps.max_tokens]).toEqual(["Δεύτερο;", 40_000]);
+  });
+
   it("asks nobody else when the limit is too small for one more request", async () => {
     const { large } = await two(
       [writes("b.txt", "x\n"), ...many(down(), 12)],
@@ -182,6 +160,18 @@ describe("a provider that is down", () => {
     const words = ["Γράψε", "-m", "accept-edits", "--prefer", "economy", "--max-tokens", "2500"];
     const done = await run(...words);
     expect([done.exit, asked(large)]).toEqual([5, 0]);
+  });
+
+  it("is left for the next model also when it went away between two tasks of a conversation", async () => {
+    const { small, large } = await two([says(text("Ένα."))], [says(text("Δύο."))]);
+    expect((await run("Πρώτο;", "--prefer", "economy")).exit).toBe(0);
+    await small.close();
+    const done = await run("Δεύτερο;", "--continue");
+    expect([done.exit, asked(large)]).toEqual([0, 1]);
+    // A server that says nothing has not said that it has another model.
+    expect(done.err).not.toContain("another version");
+    expect(done.err).toContain("large/replay-model: ");
+    expect(JSON.stringify(large.player.requests[0])).toContain("Ένα.");
   });
 
   it("asks nobody else when the person has named the model", async () => {

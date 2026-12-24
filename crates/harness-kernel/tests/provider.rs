@@ -11,7 +11,7 @@ use common::provider::{Provider, answer};
 use common::work::{
     code_of, contract, moves, ok, receipt, submitted, system, token_of, until_lost, worker,
 };
-use common::{Client, Home, start};
+use common::{Client, Home, spawn_with_env, start, wait_for_socket};
 use serde_json::{Value, json};
 use std::io::{ErrorKind, Read, Write};
 use std::sync::mpsc::{Receiver, channel};
@@ -358,6 +358,76 @@ fn an_error_of_a_provider_comes_through_and_a_broken_answer_is_no_whole_one() {
     assert_eq!(last["failed"]["code"], json!("ERR_PROVIDER_CONNECTION"));
 }
 
+#[test]
+fn no_proxy_of_the_environment_gets_a_question_or_its_key() {
+    let proxy = Provider::saying(answer("200 OK", "", "{\"from\": \"proxy\"}"));
+    let provider = Provider::saying(answer("200 OK", "", "{\"from\": \"provider\"}"));
+    let home = home_with(&provider.address());
+    let there = proxy.address();
+    let names = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"];
+    let small = names.map(str::to_lowercase);
+    let words = names.into_iter().chain(small.iter().map(String::as_str));
+    let env: Vec<(&str, &str)> = words.map(|name| (name, there.as_str())).collect();
+    let _kernel = spawn_with_env(&home, &env);
+    wait_for_socket(&home.socket());
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let mut worker = worker(&home, &token);
+    let id = begin(&mut worker, RUN, question("a"));
+    let (_, text) = read_all(&mut worker, RUN, &id);
+    assert_eq!(text, "{\"from\": \"provider\"}");
+    assert_eq!((provider.got().len(), proxy.got().len()), (1, 0));
+}
+
+/// The worker of a run tries one letter after the other. The provider is no accomplice: it does what every model does and puts the pieces
+/// together that the question names. No answer may say which letter was right.
+#[test]
+fn a_worker_cannot_read_the_key_off_the_marks() {
+    let provider = Provider::new(|request, mut stream| {
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        let words = body["messages"][0]["content"].as_str().unwrap();
+        let said = words.replace('|', "");
+        stream
+            .write_all(answer("200 OK", "", &said).as_bytes())
+            .unwrap();
+    });
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let mut system = system(&home);
+    let mut worker = worker(&home, &submit(&mut system, RUN, |_| {}));
+    let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
+    // The first letters of a key are the same for everybody, and one more is what tells a key from another word.
+    for known in 8..key().len() {
+        let words: Vec<String> = letters
+            .chars()
+            .map(|letter| format!("{}{letter}", &key()[..known]))
+            .collect();
+        let apart: String = words.join(" ").chars().flat_map(|one| [one, '|']).collect();
+        let id = begin(&mut worker, RUN, question(&apart));
+        let (end, said) = read_all(&mut worker, RUN, &id);
+        assert_eq!(end["failed"], Value::Null, "{end}");
+        assert_eq!(said, vec!["***"; letters.len()].join(" "), "letter {known}");
+    }
+}
+
+#[test]
+fn a_packed_answer_stops_at_the_kernel() {
+    let packed = answer("200 OK", "content-encoding: gzip\r\n", "a packed key");
+    let provider = Provider::saying(packed);
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let mut worker = worker(&home, &token);
+    let id = begin(&mut worker, RUN, question("a"));
+    let (last, text) = read_all(&mut worker, RUN, &id);
+    assert_eq!(text, "");
+    assert_eq!(last["failed"]["code"], json!("ERR_PROVIDER_CONNECTION"));
+    let [got] = provider.got().try_into().unwrap();
+    assert_eq!(got.header("accept-encoding"), None, "nobody asks for it");
+}
+
 /// A provider that begins an answer and never ends it. It tells when its caller has gone.
 fn endless() -> (Provider, Receiver<Instant>) {
     let (gone, tell) = channel();
@@ -521,6 +591,40 @@ fn a_run_has_only_so_many_requests_at_once_and_a_forgotten_one_ends() {
         json!({"run_id": RUN, "request_id": ids[1], "wait_ms": 30_001}),
     );
     assert_eq!(code_of(&answer), "ERR_SCHEMA_RANGE");
+}
+
+/// Each answer that nobody takes stays in the memory of the kernel for a while.
+#[test]
+fn a_run_cannot_fill_the_kernel_with_answers_that_nobody_reads() {
+    let provider = Provider::saying(answer("200 OK", "", &"a".repeat(1000)));
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    let token = submit(&mut system(&home), RUN, |_| {});
+    let mut mine = worker(&home, &token);
+    let mut ids = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while ids.len() < 30 {
+        assert!(Instant::now() < deadline, "the requests never end");
+        let begun = mine.call("provider.open_request", ask(RUN, question("a")));
+        if begun["error"] == Value::Null {
+            ids.push(ok(begun)["request_id"].as_str().unwrap().to_owned());
+        } else {
+            assert_eq!(code_of(&begun), "ERR_PAUSED");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let known = |mine: &mut Client, id: &String| {
+        let answer = mine.call(
+            "provider.read_answer",
+            json!({"run_id": RUN, "request_id": id}),
+        );
+        answer["error"] == Value::Null
+    };
+    let (first, last) = (known(&mut mine, &ids[0]), known(&mut mine, &ids[29]));
+    assert_eq!((first, last), (false, true));
+    let kept = ids.iter().filter(|id| known(&mut mine, id)).count();
+    assert!(kept <= 24, "{kept}");
 }
 
 #[test]

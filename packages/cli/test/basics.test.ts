@@ -1,9 +1,13 @@
 /** Arguments, exit codes, widths and the one result: what no kernel is needed for (plan H12). */
-import { BRAND, KernelError } from "@harness/protocol";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BRAND, type KernelClient, KernelError } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { commandIn, readArguments } from "../src/arguments.ts";
 import { COMMANDS } from "../src/commands.ts";
 import { EXIT, EXIT_MEANING, exitOfError, exitOfRun } from "../src/exit.ts";
+import { findRun } from "../src/runs.ts";
 import { cells, duration, fit, table, wrapped } from "../src/show/look.ts";
 import { cli } from "./support/terminal.ts";
 
@@ -89,6 +93,18 @@ describe("exit codes", () => {
   });
 });
 
+it("the last run is the last one of the person, however many the clock has started since", async () => {
+  const run = (run_id: string, origin_id: string) => ({ run_id, origin_id });
+  const all = [
+    ...Array.from({ length: 600 }, (_, n) => run(`run-cron-${n}`, "cron_run")),
+    run("run-mine", "user"),
+  ];
+  const call = async (_method: string, asked: { limit: number; origin_id: string }) => ({
+    runs: all.filter(({ origin_id }) => origin_id === asked.origin_id).slice(0, asked.limit),
+  });
+  expect(await findRun({ call } as unknown as KernelClient, "last")).toBe("run-mine");
+});
+
 describe("the look", () => {
   it("counts columns, not letters", () => {
     // The second one has its accent as a sign of its own.
@@ -151,6 +167,23 @@ describe("the program", () => {
       { error: { code: "ERR_USAGE", message: expect.stringContaining("dance"), exit_code: 2 } },
     ]);
     expect((await cli(["history", "--limit", "many", "--json"])).exit).toBe(2);
+  });
+
+  it("names no home folder of the person when it fails, also when the folder is behind a link", async () => {
+    const top = mkdtempSync(join(tmpdir(), "home-"));
+    const [real, link] = [join(top, "άτομο"), join(top, "link")];
+    mkdirSync(real);
+    symlinkSync(real, link);
+    try {
+      for (const place of [join(link, "nothing"), join(realpathSync(real), "nothing")]) {
+        const { exit, out, err } = await cli(["import", place, "--json"], { env: { HOME: link } });
+        expect(exit).toBe(2);
+        expect(out + err).not.toContain(top);
+        expect(JSON.parse(out).error.message).toContain("~/nothing is no folder");
+      }
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
   });
 
   it("begins no home when somebody only looks", async () => {

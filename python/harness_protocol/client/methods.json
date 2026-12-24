@@ -1138,7 +1138,7 @@
       "writes": false,
       "repeat": "none",
       "types": {
-        "params": "JobRef",
+        "params": "HistoryRequest",
         "result": "[CronExecution]"
       },
       "params": {
@@ -1146,6 +1146,25 @@
         "fields": {
           "job_id": {
             "t": "str"
+          },
+          "status": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "CronStatus"
+            }
+          },
+          "before_utc": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
           }
         }
       },
@@ -1198,6 +1217,32 @@
               "name": "CronJob"
             }
           },
+          "unreadable": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "job_id": {
+                  "t": "str"
+                },
+                "name": {
+                  "t": "str"
+                },
+                "enabled": {
+                  "t": "bool"
+                },
+                "delivery_channel": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "problem": {
+                  "t": "str"
+                }
+              }
+            }
+          },
           "next_cursor": {
             "t": "nullable",
             "of": {
@@ -1215,8 +1260,8 @@
       "writes": true,
       "repeat": "command_id",
       "types": {
-        "params": "JobStateChange",
-        "result": "CronJob"
+        "params": "JobPause",
+        "result": "CronJob|null"
       },
       "params": {
         "t": "command",
@@ -1237,8 +1282,11 @@
         "keeps": false
       },
       "result": {
-        "t": "contract",
-        "name": "CronJob"
+        "t": "nullable",
+        "of": {
+          "t": "contract",
+          "name": "CronJob"
+        }
       }
     },
     "cron.record_execution": {
@@ -1262,17 +1310,60 @@
             "scheduled_utc": {
               "t": "str"
             },
-            "started_utc": {
+            "status": {
+              "t": "contract",
+              "name": "CronStatus"
+            },
+            "at_utc": {
               "t": "str"
             },
-            "finished_utc": {
-              "t": "str"
+            "lease_epoch": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
             },
-            "ok": {
-              "t": "bool"
+            "next_run_utc": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "answers_utc": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
             },
             "tokens_used": {
-              "t": "int"
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
+            },
+            "delivery_status": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "summary": {
+              "t": "optional",
+              "of": {
+                "t": "json"
+              }
             }
           }
         },
@@ -1381,7 +1472,7 @@
       "writes": true,
       "repeat": "command_id",
       "types": {
-        "params": "JobStateChange",
+        "params": "JobResume",
         "result": "CronJob"
       },
       "params": {
@@ -1396,6 +1487,52 @@
               "t": "optional",
               "of": {
                 "t": "bool"
+              }
+            },
+            "next_run_utc": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
+            },
+            "replaces_utc": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "CronJob"
+      }
+    },
+    "cron.trigger_now": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "JobTrigger",
+        "result": "CronJob"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "job_id": {
+              "t": "str"
+            },
+            "event": {
+              "t": "optional",
+              "of": {
+                "t": "str"
               }
             }
           }
@@ -3239,6 +3376,72 @@
         }
       }
     },
+    "ledger.get_entry": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "EntryRequest",
+        "result": "EntryPlace"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "entry_id": {
+            "t": "str"
+          },
+          "project_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "all_projects": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "entry_id": {
+            "t": "str"
+          },
+          "session_id": {
+            "t": "str"
+          },
+          "project_id": {
+            "t": "str"
+          },
+          "surface": {
+            "t": "contract",
+            "name": "Surface"
+          },
+          "turn_index": {
+            "t": "int"
+          },
+          "role": {
+            "t": "contract",
+            "name": "SessionRole"
+          },
+          "content_sha256": {
+            "t": "str"
+          },
+          "created_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
     "ledger.get_latest_handoff": {
       "principals": [
         "system"
@@ -3372,6 +3575,123 @@
           },
           "pinned_state": {
             "t": "json"
+          }
+        }
+      }
+    },
+    "ledger.organ_accounts": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "OrganAccounts"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "contract",
+              "name": "OrganMetrics"
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "ledger.organ_usage": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "OrganUsageSince",
+        "result": "[OrganUse]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "since_utc": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "object",
+          "fields": {
+            "organ_id": {
+              "t": "str"
+            },
+            "uses": {
+              "t": "int"
+            },
+            "errors": {
+              "t": "int"
+            },
+            "wrong": {
+              "t": "int"
+            },
+            "missed": {
+              "t": "int"
+            },
+            "avg_prompt_tokens": {
+              "t": "nullable",
+              "of": {
+                "t": "int"
+              }
+            },
+            "avg_wall_ms": {
+              "t": "nullable",
+              "of": {
+                "t": "int"
+              }
+            },
+            "last_used_utc": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            },
+            "last_used_by_cron_utc": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
           }
         }
       }
@@ -3576,6 +3896,36 @@
             }
           }
         }
+      }
+    },
+    "ledger.pin_organ": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "OrganPin",
+        "result": "OrganMetrics"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "organ_id": {
+              "t": "str"
+            },
+            "pinned": {
+              "t": "bool"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "OrganMetrics"
       }
     },
     "ledger.prune_expired": {
@@ -3803,6 +4153,72 @@
             }
           }
         }
+      }
+    },
+    "ledger.record_organ": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "OrganReport",
+        "result": "OrganMetrics"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "organ_id": {
+              "t": "str"
+            },
+            "organ_kind": {
+              "t": "contract",
+              "name": "OrganKind"
+            },
+            "provenance": {
+              "t": "contract",
+              "name": "OriginKind"
+            },
+            "state": {
+              "t": "contract",
+              "name": "OrganState"
+            },
+            "state_since_utc": {
+              "t": "str"
+            },
+            "invocations_30d": {
+              "t": "int"
+            },
+            "errors_30d": {
+              "t": "int"
+            },
+            "avg_prompt_tokens": {
+              "t": "int"
+            },
+            "avg_wall_ms": {
+              "t": "int"
+            },
+            "last_used_utc": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "installed_sha256": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "OrganMetrics"
       }
     },
     "ledger.record_telemetry": {
@@ -4667,41 +5083,190 @@
     },
     "ledger.session_search": {
       "principals": [
+        "owner",
         "system"
       ],
       "writes": false,
       "repeat": "none",
       "types": {
         "params": "EntrySearch",
-        "result": "[EntryHit]"
+        "result": "EntryPage"
       },
       "params": {
         "t": "object",
         "fields": {
-          "session_id": {
-            "t": "str"
+          "project_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "all_projects": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           },
           "query": {
             "t": "str"
           },
           "limit": {
             "t": "int"
+          },
+          "session_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "roles": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "list",
+                "of": {
+                  "t": "contract",
+                  "name": "SessionRole"
+                }
+              }
+            }
+          },
+          "git_branch": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "since": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "until": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "outcome": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "contract",
+                "name": "TerminalState"
+              }
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "rules": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "contract",
+                "name": "SearchRules"
+              }
+            }
           }
         }
       },
       "result": {
-        "t": "list",
-        "of": {
-          "t": "object",
-          "fields": {
-            "entry_id": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "entry_id": {
+                  "t": "str"
+                },
+                "session_id": {
+                  "t": "str"
+                },
+                "project_id": {
+                  "t": "str"
+                },
+                "git_branch": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "surface": {
+                  "t": "contract",
+                  "name": "Surface"
+                },
+                "turn_index": {
+                  "t": "int"
+                },
+                "role": {
+                  "t": "contract",
+                  "name": "SessionRole"
+                },
+                "created_at": {
+                  "t": "str"
+                },
+                "passage": {
+                  "t": "str"
+                },
+                "start": {
+                  "t": "int"
+                },
+                "end": {
+                  "t": "int"
+                },
+                "score": {
+                  "t": "contract",
+                  "name": "ScoreParts"
+                },
+                "also_in": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "entry_id": {
+                        "t": "str"
+                      },
+                      "session_id": {
+                        "t": "str"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
               "t": "str"
-            },
-            "session_id": {
-              "t": "str"
-            },
-            "exact": {
-              "t": "bool"
             }
           }
         }
@@ -4897,6 +5462,60 @@
         }
       }
     },
+    "memory.approve_probation": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "NoteApproval",
+        "result": "ApprovedNote"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "note_id": {
+              "t": "str"
+            },
+            "content_sha256": {
+              "t": "str"
+            },
+            "sessions": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "note": {
+            "t": "contract",
+            "name": "NoteHeader"
+          },
+          "still_in_force": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "memory.fts_search": {
       "principals": [
         "owner",
@@ -4922,6 +5541,28 @@
           },
           "limit": {
             "t": "int"
+          },
+          "among": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "list",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "rules": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "contract",
+                "name": "SearchRules"
+              }
+            }
           }
         }
       },
@@ -4964,7 +5605,7 @@
       "writes": true,
       "repeat": "command_id",
       "types": {
-        "params": "ProjectRef",
+        "params": "SyncRequest",
         "result": "IndexSync"
       },
       "params": {
@@ -4974,6 +5615,144 @@
           "fields": {
             "project_id": {
               "t": "str"
+            },
+            "present": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "note_id": {
+                        "t": "str"
+                      },
+                      "source_sha256": {
+                        "t": "str"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "notes": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "note_id": {
+                        "t": "str"
+                      },
+                      "rel_path": {
+                        "t": "str"
+                      },
+                      "source_sha256": {
+                        "t": "str"
+                      },
+                      "project_id": {
+                        "t": "str"
+                      },
+                      "layer": {
+                        "t": "contract",
+                        "name": "MemoryLayer"
+                      },
+                      "title": {
+                        "t": "str"
+                      },
+                      "about": {
+                        "t": "optional",
+                        "of": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "str"
+                          }
+                        }
+                      },
+                      "body": {
+                        "t": "str"
+                      },
+                      "tags": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "valid_from": {
+                        "t": "str"
+                      },
+                      "valid_to": {
+                        "t": "optional",
+                        "of": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "str"
+                          }
+                        }
+                      },
+                      "expired_reason": {
+                        "t": "optional",
+                        "of": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "str"
+                          }
+                        }
+                      },
+                      "replaces": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "derived_from": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "pinned": {
+                        "t": "bool"
+                      },
+                      "ai_visible": {
+                        "t": "bool"
+                      },
+                      "probation": {
+                        "t": "bool"
+                      },
+                      "origin_id": {
+                        "t": "str"
+                      },
+                      "evidence": {
+                        "t": "list",
+                        "of": {
+                          "t": "contract",
+                          "name": "EvidenceHandle"
+                        }
+                      },
+                      "confidence": {
+                        "t": "num"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "forget": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
             }
           }
         },
@@ -4988,7 +5767,33 @@
           "removed": {
             "t": "int"
           },
-          "unindexed": {
+          "wanted": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "refused": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "note_id": {
+                  "t": "str"
+                },
+                "rel_path": {
+                  "t": "str"
+                },
+                "code": {
+                  "t": "str"
+                },
+                "message": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "projects": {
             "t": "list",
             "of": {
               "t": "str"
@@ -5048,6 +5853,40 @@
             }
           }
         }
+      }
+    },
+    "memory.reject_probation": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "NoteRejection",
+        "result": "NoteHeader"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "note_id": {
+              "t": "str"
+            },
+            "content_sha256": {
+              "t": "str"
+            },
+            "reason": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "NoteHeader"
       }
     },
     "profiles.get": {
@@ -5773,6 +6612,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "RunRef",
         "result": "RunReply"
@@ -5952,6 +6792,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "FinishRequest",
         "result": "RunReply"
@@ -6041,6 +6882,13 @@
             "t": "optional",
             "of": {
               "t": "bool"
+            }
+          },
+          "origin_id": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "OriginId"
             }
           },
           "limit": {
@@ -6222,6 +7070,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "ResumeRequest",
         "result": "RunWithToken"
@@ -6562,6 +7411,7 @@
       ],
       "writes": true,
       "repeat": "command_id",
+      "deadline_ms": 30000,
       "types": {
         "params": "RunRef",
         "result": "RunWithToken"
@@ -7278,6 +8128,66 @@
                 },
                 "needs_diagnosis": {
                   "t": "bool"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "tokenizer.tokenize_search": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "SearchTexts",
+        "result": "SearchWords"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "texts": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "rules": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "contract",
+                "name": "SearchRules"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "texts": {
+            "t": "list",
+            "of": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "word": {
+                    "t": "str"
+                  },
+                  "others": {
+                    "t": "list",
+                    "of": {
+                      "t": "str"
+                    }
+                  },
+                  "is_filler": {
+                    "t": "bool"
+                  }
                 }
               }
             }

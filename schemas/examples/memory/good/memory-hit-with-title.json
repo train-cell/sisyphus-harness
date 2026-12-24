@@ -1,0 +1,24 @@
+{
+  "type": "MemoryHit",
+  "value": {
+    "note_id": "note-1",
+    "rel_path": "20_semantic/dates.md",
+    "project_id": "proj-alpha",
+    "passage": "Οι ημερομηνίες γράφονται ΗΗ/ΜΜ/ΕΕΕΕ.",
+    "valid_from": "2026-12-01T00:00:00Z",
+    "stale": true,
+    "search_mode": "hybrid",
+    "score": {
+      "lexical": 0.7,
+      "semantic": 0.4,
+      "exact_terms": 0.0,
+      "fused": 0.62,
+      "reason": "Ταίριασμα λέξης και σημασίας"
+    },
+    "conflicts_with": [
+      "note-9"
+    ],
+    "layer": "semantic",
+    "title": "Η μορφή των ημερομηνιών"
+  }
+}

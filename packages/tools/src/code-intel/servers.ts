@@ -3,7 +3,7 @@
  * it for a while or because it broke, starts again, but not for ever.
  */
 import { type Clock, systemClock } from "@harness/runtime";
-import { codeOf, messageOf } from "../errors.ts";
+import { codeOf, messageOf, ToolError } from "../errors.ts";
 import type { CodeAccess } from "./access.ts";
 import { LanguageServer } from "./language-server.ts";
 
@@ -17,6 +17,8 @@ interface Seat {
   readonly starts: number[];
   /** Why there will be none in this run. */
   never: string | null;
+  /** There was one, or the owner has set one up that does not start. */
+  wasThere: boolean;
   /** Up to here the server knows what has happened to the files. */
   mark: string | null;
 }
@@ -28,7 +30,8 @@ export class LanguageServers {
   readonly #root: string;
   readonly #clock: Clock;
   readonly #seats = new Map<string, Seat>();
-  #isClosed = false;
+  /** The end of the run. One that is still starting hears of it too: a silent one would hold up everybody for a minute. */
+  readonly #closing = new AbortController();
 
   constructor(code: Code, root: string, clock: Clock = systemClock) {
     this.#code = code;
@@ -41,43 +44,34 @@ export class LanguageServers {
    * anybody has changed until now.
    */
   async get(name: string, signal: AbortSignal): Promise<LanguageServer | null> {
-    const seat = this.#seats.get(name) ?? { server: null, starts: [], never: null, mark: null };
+    const fresh = { server: null, starts: [], never: null, wasThere: false, mark: null };
+    const seat: Seat = this.#seats.get(name) ?? fresh;
     this.#seats.set(name, seat);
-    if (seat.never !== null || this.#isClosed) return null;
-    if (seat.server !== null) {
-      const running = await seat.server.catch(() => null); // intentionally ignored: whoever started it was told
-      if (running !== null && running.ended === null && (await this.#tell(seat, running, signal))) {
-        return running;
+    // Each turn but the last one uses up a start, so this ends.
+    while (seat.never === null && !this.#closing.signal.aborted) {
+      const { server } = seat;
+      if (server === null) {
+        const started = this.#begin(name, seat);
+        return started === null ? null : await this.#ready(seat, started, signal);
       }
-      seat.server = null;
+      const running = await this.#ready(seat, server, signal);
+      if (running === null) return null;
+      if (running.ended === null && (await this.#tell(seat, running, signal))) return running;
+      // Somebody else who saw the same end has perhaps started the next one already.
+      if (seat.server === server) seat.server = null;
     }
-    const now = this.#clock.now();
-    while ((seat.starts[0] ?? now) < now - STARTS_WITHIN_MS) seat.starts.shift();
-    if (seat.starts.length >= MOST_STARTS) {
-      seat.never = `it has ended ${MOST_STARTS} times in ${STARTS_WITHIN_MS / 60_000} minutes`;
-      return null;
-    }
-    seat.starts.push(now);
-    seat.mark = await this.#mark(signal);
-    seat.server = this.#start(name);
-    try {
-      return await seat.server;
-    } catch (error) {
-      if (!NONE.includes(codeOf(error, ""))) throw error;
-      seat.never = messageOf(error);
-      return null;
-    }
+    return null;
   }
 
-  /** For people: why a language has no server in this run. */
-  missing(): { readonly language: string; readonly why: string }[] {
-    return [...this.#seats].flatMap(([language, { never }]) =>
-      never === null ? [] : [{ language, why: never }],
+  /** Why a language has no server in this run. `isBroken` when there was one, so that its silence is no good news. */
+  missing(): { readonly language: string; readonly why: string; readonly isBroken: boolean }[] {
+    return [...this.#seats].flatMap(([language, { never, wasThere }]) =>
+      never === null ? [] : [{ language, why: never, isBroken: wasThere }],
     );
   }
 
   async close(): Promise<void> {
-    this.#isClosed = true;
+    this.#closing.abort();
     const ends = [...this.#seats.values()].map(async ({ server }) => {
       const running = await server?.catch(() => null); // intentionally ignored: it never ran
       await running?.close();
@@ -102,21 +96,69 @@ export class LanguageServers {
     return false;
   }
 
-  /** Taken before the server reads anything, so that it hears of a change twice rather than never. */
-  async #mark(signal: AbortSignal): Promise<string | null> {
-    try {
-      return (await this.#code.changes(null, signal)).mark;
-    } catch (error) {
-      if (signal.aborted) throw error;
-      // intentionally ignored: without a mark the next question starts the server again
+  /**
+   * One start for everybody who asks meanwhile, so it is in its seat before anybody else can look. It belongs to none of them: whoever
+   * is stopped leaves, and it goes on. Null when it has ended too often.
+   */
+  #begin(name: string, seat: Seat): Promise<LanguageServer> | null {
+    const now = this.#clock.now();
+    while ((seat.starts[0] ?? now) < now - STARTS_WITHIN_MS) seat.starts.shift();
+    if (seat.starts.length >= MOST_STARTS) {
+      seat.never = `it has ended ${MOST_STARTS} times in ${STARTS_WITHIN_MS / 60_000} minutes`;
+      seat.wasThere = true;
       return null;
+    }
+    seat.starts.push(now);
+    const server = this.#start(name, seat);
+    seat.server = server;
+    server.catch(() => {
+      // intentionally ignored: everybody who waits for it is told. The next one who asks tries again.
+      if (seat.server === server) seat.server = null;
+    });
+    return server;
+  }
+
+  /** The server when it has started, or null when this run has none. */
+  async #ready(
+    seat: Seat,
+    server: Promise<LanguageServer>,
+    signal: AbortSignal,
+  ): Promise<LanguageServer | null> {
+    const stop = Promise.withResolvers<never>();
+    const onAbort = () => stop.reject(new ToolError("ERR_TOOL_STOPPED", "it was stopped", "none"));
+    if (signal.aborted) onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      return await Promise.race([stop.promise, server]);
+    } catch (error) {
+      if (signal.aborted || seat.never === null) throw error;
+      return null;
+    } finally {
+      signal.removeEventListener("abort", onAbort);
     }
   }
 
-  async #start(name: string): Promise<LanguageServer> {
-    const line = await this.#code.openServer(name);
-    const server = await LanguageServer.start(line, this.#root, this.#clock);
-    if (this.#isClosed) await server.close();
-    return server;
+  async #start(name: string, seat: Seat): Promise<LanguageServer> {
+    try {
+      // Taken before the server reads anything, so that it hears of a change twice rather than never.
+      seat.mark = await this.#mark();
+      const line = await this.#code.openServer(name);
+      const { signal } = this.#closing;
+      const server = await LanguageServer.start(line, this.#root, this.#clock, signal);
+      seat.wasThere = true;
+      return server;
+    } catch (error) {
+      if (NONE.includes(codeOf(error, ""))) seat.never = messageOf(error);
+      throw error;
+    }
+  }
+
+  async #mark(): Promise<string | null> {
+    try {
+      return (await this.#code.changes(null, new AbortController().signal)).mark;
+    } catch {
+      // intentionally ignored: without a mark the next question starts the server again
+      return null;
+    }
   }
 }

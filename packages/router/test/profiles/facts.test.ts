@@ -50,6 +50,17 @@ describe("the facts of a model", () => {
     expect(first.sent_to).toBe("https://models.example:443");
   });
 
+  it("do not call a model local when its server does not say where it works", async () => {
+    const { "/api/tags": _none, ...silent } = OLLAMA("big:cloud", ONE);
+    const { server, read, first } = await facts(silent, "big:cloud");
+    expect(first).toMatchObject({ family: "ollama", revision: null });
+    expect(first.sent_to).toContain("has not said");
+    // It is asked again, because a server that has much to do is silent for a moment.
+    expect(server.asked.filter((line) => line === "GET /api/tags").length).toBeGreaterThan(1);
+    server.answers = OLLAMA("big:cloud", ONE);
+    expect(await read()).toMatchObject({ revision: ONE, sent_to: null });
+  });
+
   it("come from LM Studio, llama.cpp and vLLM in their own words, without a path of the person", async () => {
     const studio = await facts(
       LM_STUDIO("qwen3-8b", { state: "loaded", loaded_context_length: 4_096 }),
@@ -122,6 +133,20 @@ describe("the facts of a model", () => {
     expect(first.unknown[0]?.why).toContain("a request to the outside");
     const other = await readFacts({ ...place, provider: "other" }, never);
     expect(other.version).not.toBe(first.version);
+  });
+
+  it("have another version when the same name leads to another address", async () => {
+    const place = { provider: "cloud", baseUrl: "https://models.example/v1", modelId: "big" };
+    const { version } = await readFacts(place, never);
+    for (const baseUrl of ["https://other.example/v1", "https://models.example/other/v1"])
+      expect((await readFacts({ ...place, baseUrl }, never)).version).not.toBe(version);
+    for (const baseUrl of ["https://models.example/v1/", "https://MODELS.example:443/v1"])
+      expect((await readFacts({ ...place, baseUrl }, never)).version).toBe(version);
+    // A server that names the content of the model has said more than an address can.
+    const [one, two] = [await serve(OLLAMA("m", ONE)), await serve(OLLAMA("m", ONE))];
+    const read = ({ baseUrl }: typeof one) =>
+      readFacts({ provider: "local", baseUrl, modelId: "m" }, never);
+    expect((await read(one)).version).toBe((await read(two)).version);
   });
 
   it("stop when the person stops", async () => {

@@ -30,6 +30,8 @@ Node.js or Rust: ${BRAND.command} sandbox open`,
   },
 };
 
+const UNCHANGED = "nothing was changed";
+
 export const sandboxOpen: Command = {
   name: "sandbox open",
   places: ["FOLDER..."],
@@ -52,10 +54,7 @@ data of this program and with projects stay closed, whatever is written here.
     );
     if (given.options.yes !== true) {
       if (!hasPerson(io)) throw new PersonNeeded("nobody can be asked here. Add --yes");
-      if (!(await askYes(io, "Open them?"))) {
-        output.note("nothing was changed");
-        return EXIT.personNeeded;
-      }
+      if (!(await askYes(io, "Open them?", UNCHANGED))) throw new PersonNeeded(UNCHANGED);
     }
     await writeSandbox(kernel.appHome, after);
     output.result(shown(after), () => fileText(after));

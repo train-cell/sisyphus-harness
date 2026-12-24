@@ -4,27 +4,27 @@ import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
 import { type Given, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
-import { UsageError } from "../errors.ts";
+import { Interrupted, UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
 import { hasPerson, readAll } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { shortId } from "../runs.ts";
-import { count } from "../show/look.ts";
+import { beginText } from "../show/contract.ts";
 import { attend } from "../work/attend.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
 import { goalIn, MODE_HELP, type Mode, modeOf } from "../work/contract.ts";
-import { copyFor } from "../work/copy.ts";
+import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
-import { chooseModel, mustBeUsable } from "../work/provider.ts";
-import { announced, chooseForRun, routedOf } from "../work/route.ts";
+import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
+import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
-import { type Story, storyOf } from "../work/story.ts";
+import { heldBy, storyOf } from "../work/story.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -93,6 +93,11 @@ async function start(invocation: Invocation): Promise<ExitCode> {
 
   const mode = given.options.mode === undefined && before !== null ? modeIn(before) : modeOf(given);
   const scope = wordsOf(given.options.scope);
+  if (mode === "plan" && scope.length > 0) {
+    throw new UsageError(
+      "a plan changes nothing, so it cannot keep the places of --scope. Name them for the run that does the work",
+    );
+  }
   const hasBudget = Object.keys(BUDGET_OPTIONS).some((name) => given.options[name] !== undefined);
   const caps =
     before !== null && !hasBudget
@@ -104,6 +109,16 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...base,
     ref: before === null ? base.ref : before.contract.project,
   };
+  // Whoever this conversation began with can be somebody else now. The person decides about that before anybody chooses.
+  const isAgreed =
+    before !== null &&
+    wanted === undefined &&
+    (await sameModel(
+      invocation,
+      story?.setup ?? null,
+      await meet(chooseModel(file, before.model), io.interrupted),
+    ));
+  const byName = wanted ?? (isAgreed ? before.model : undefined);
   const kind = textOf(given, "kind");
   const chosen = await chooseForRun({
     system,
@@ -116,18 +131,22 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     caps,
     preference,
     ...(kind === undefined ? {} : { kind }),
-    ...(wanted === undefined ? {} : { named: wanted }),
+    ...(byName === undefined ? {} : { named: byName }),
     ...(before === null ? {} : { before: { model: before.model, tokens: heldBy(story) } }),
-    localOnly: given.options["local-only"] === true,
+    // What a conversation holds stays on this computer until the person names another place for it.
+    localOnly:
+      given.options["local-only"] === true ||
+      (byName === undefined && before?.contract.privacy.local_only === true),
     wordBytes: bytesOf([...own.instructions, ...setup.instructions]),
     note: (text) => output.note(look.quiet(`· ${text}`)),
     signal: io.interrupted,
   });
   const { model } = chosen;
   mustBeUsable(model);
-  if (before !== null && wanted === undefined)
-    await sameModel(invocation, story?.setup ?? null, model);
-  output.note(look.quiet(`· ${announced(chosen, caps)}`));
+  if (io.interrupted.aborted) throw new Interrupted("nothing was begun");
+  // At a terminal the limits stand in the next line, with the rest of what the run may do.
+  const atTerminal = io.stderr.isTTY === true;
+  output.note(look.quiet(`· ${announced(chosen, atTerminal ? null : caps)}`));
 
   const run_id = newRunId();
   // Two conversations never share a copy, so a fork gets its own.
@@ -136,37 +155,37 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const home = before?.home ?? found.ref.root;
   const copy = needsCopy ? await copyFor(kept, shortId({ run_id }), io.env, home) : null;
   const project = copy?.project ?? kept;
-  if (copy !== null && kept.changed.length > 0) {
-    output.note(
-      look.warn(
-        `${count(kept.changed.length, "changed file is", "changed files are")} in no commit, so the copy does not have ${kept.changed.length === 1 ? "it" : "them"}`,
-      ),
-    );
-  }
+  const left = copy === null ? null : leftOut(kept);
+  if (left !== null) output.note(look.warn(left));
   const named = wordsOf(given.options.check);
   const hasServers = given.options["no-servers"] !== true;
-  const grant = await begin(system, {
-    runId: run_id,
-    project,
-    goal,
-    mode,
-    chosen,
-    hasServers,
-    caps,
-    checks:
-      before !== null && named.length === 0 && mode === modeIn(before)
-        ? before.contract.acceptance_checks
-        : checksFor(
-            mode,
-            named,
-            await testCommandOf(project.ref.root),
-            EFFORTS[preference].widerChecks,
-          ),
-    scope: before !== null && scope.length === 0 ? before.contract.editable_scope : scope,
-    ...(before === null ? {} : { tree: before.tree }),
-    ...(copy === null
-      ? {}
-      : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
+  const beginning = async () =>
+    begin(system, {
+      runId: run_id,
+      project,
+      goal,
+      mode,
+      chosen,
+      hasServers,
+      caps,
+      checks:
+        before !== null && named.length === 0 && mode === modeIn(before)
+          ? before.contract.acceptance_checks
+          : checksFor(
+              mode,
+              named,
+              await testCommandOf(project.ref.root),
+              EFFORTS[preference].widerChecks,
+            ),
+      scope: before !== null && scope.length === 0 ? before.scope : scope,
+      ...(before === null ? {} : { tree: before.tree }),
+      ...(copy === null
+        ? {}
+        : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
+    });
+  const grant = await beginning().catch(async (error: unknown) => {
+    if (copy !== null) await dropCopy(kept.ref.root, copy);
+    throw error;
   });
   const job: Job = {
     grant,
@@ -177,29 +196,19 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     preference,
     route: { routed: routedOf(chosen), tried: [chosen.choice.selected.route.routeId] },
   };
+  if (atTerminal) output.note(beginText(grant.run.contract, project.branch, look));
   if (copy !== null)
     output.note(look.quiet(`· works in ${copy.folder} on the branch ${copy.branch}`));
   return goOn(invocation, job, isDetached);
 }
 
-function preferenceIn(given: Given, usual: Preference = "balanced"): Preference {
+export function preferenceIn(given: Given, usual: Preference = "balanced"): Preference {
   const typed = textOf(given, "prefer");
   if (typed === undefined) return usual;
   const known = PREFERENCES.find((name) => name === typed);
   if (known === undefined)
     throw new UsageError(`--prefer is ${PREFERENCES.join(", ")}, not "${typed}"`);
   return known;
-}
-
-const bytesOf = (files: readonly { readonly text: string }[]): number =>
-  files.reduce((sum, { text }) => sum + Buffer.byteLength(text), 0);
-
-/** Tokens of a conversation: what its last answer was asked with, and the answer itself. */
-function heldBy(story: Story | null): number {
-  const usage = story?.turns.findLast((turn) => turn.usage !== null)?.usage;
-  if (usage === undefined || usage === null) return 0;
-  const { input_uncached_tokens: fresh, input_cached_tokens: cached, output_tokens: out } = usage;
-  return (fresh ?? 0) + (cached ?? 0) + (out ?? 0);
 }
 
 const modeIn = ({ contract }: Earlier): Mode =>

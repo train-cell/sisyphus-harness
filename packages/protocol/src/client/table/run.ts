@@ -4,7 +4,7 @@
  */
 import type { ContractTypes } from "../../contracts.generated.ts";
 import { bool, contract, int, list, nullable, object, optional, str } from "../checks.ts";
-import { OWNER_SYSTEM, type Specs, WORKER_READ } from "./shape.ts";
+import { AFTER_OLD_COMMANDS, OWNER_SYSTEM, type Specs, WORKER_READ } from "./shape.ts";
 import { type WaitingApprovals, waitingApprovals } from "./trust.ts";
 
 type Run = ContractTypes["Run"];
@@ -92,7 +92,13 @@ export interface RunMethods {
     result: { run: Run; effects: EffectRecord[]; approvals: WaitingApprovals };
   };
   "run.list": {
-    params: { project_id?: string; session_id?: string; open?: boolean; limit?: number };
+    params: {
+      project_id?: string;
+      session_id?: string;
+      open?: boolean;
+      origin_id?: OriginId;
+      limit?: number;
+    };
     result: { runs: RunSummary[] };
   };
   "run.receipt": {
@@ -166,6 +172,7 @@ export const runSpecs: Specs<RunMethods> = {
     result: object<{ run: Run }>({ run: contract("Run") }),
   },
   "run.resume": {
+    ...AFTER_OLD_COMMANDS,
     principals: OWNER_SYSTEM,
     writes: true,
     repeat: "command_id",
@@ -197,6 +204,7 @@ export const runSpecs: Specs<RunMethods> = {
       project_id: optional(contract("Id")),
       session_id: optional(contract("Id")),
       open: optional(bool),
+      origin_id: optional(contract("OriginId")),
       limit: optional(int),
     }),
     result: object<RunMethods["run.list"]["result"]>({ runs: list(runSummary) }),

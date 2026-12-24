@@ -124,6 +124,38 @@ describe("a steering message", () => {
   });
 });
 
+describe("a steering message for a run that somebody else took over", () => {
+  it(
+    "comes to the new worker, and the old one cannot take it",
+    async () => {
+      const { contract, grant } = await submit(at.system, "run-moved");
+      const old = await KernelRunStore.connect({ appHome: at.home, grant });
+      const messages = new SessionMessages(at.system, contract.session_id);
+      const { id } = await messages.steer("run-moved", "για όποιον δουλεύει");
+      await old.close();
+      const taken = await takeOver(at.system, "run-moved");
+
+      const late = await KernelRunStore.connect({ appHome: at.home, grant });
+      const delivered = late.append({
+        type: "status",
+        payload: { phase: "input" },
+        message: { content: "{}", delivers: id },
+      });
+      await expect(delivered).rejects.toMatchObject({ code: "ERR_STALE_LEASE" });
+      await late.close();
+      expect(await messages.waiting()).toMatchObject([{ id }]);
+
+      const { bodies } = await work(contract, taken, [done], {
+        inbox: messages.inboxOf("run-moved"),
+      });
+      expect(bodies[0]).toContain("για όποιον δουλεύει");
+      expect(await said(contract.session_id)).toEqual(["για όποιον δουλεύει"]);
+      expect(await messages.waiting()).toEqual([]);
+    },
+    SLOW,
+  );
+});
+
 describe("the queue", () => {
   it(
     "waits until the task ends, begins one task for each message, and outlives the kernel",
@@ -187,7 +219,71 @@ describe("the queue", () => {
     await work(contract, grant, [done]);
     const messages = new SessionMessages(at.system, contract.session_id);
     expect(await messages.steer("run-over", "κι άλλο")).toMatchObject({ kind: "queue" });
-    expect(await messages.waiting()).toMatchObject([{ kind: "queue", text: "κι άλλο" }]);
+    const queue = new SessionQueue(at.system, contract.session_id);
+    expect(await queue.waiting()).toMatchObject([{ text: "κι άλλο" }]);
+  });
+
+  it("knows the same words again, also when the run has ended between the two attempts", async () => {
+    const { contract, grant } = await submit(at.system, "run-twice");
+    const messages = new SessionMessages(at.system, contract.session_id);
+    const queue = new SessionQueue(at.system, contract.session_id);
+    const read = await messages.steer("run-twice", "το διάβασε", "key-read");
+    // The run delivers what is there, and does not look again after the second message.
+    const inbox = messages.inboxOf("run-twice");
+    const only = async () => (await inbox()).filter(({ id }) => id === read.id);
+    const left = await messages.steer("run-twice", "too late", "key-left");
+    await work(contract, grant, [done], { inbox: only });
+    expect(await messages.steer("run-twice", "το διάβασε", "key-read")).toEqual(read);
+    const again = await messages.steer("run-twice", "too late", "key-left");
+    expect(again).toEqual({ id: left.id, kind: "queue" });
+    expect((await queue.waiting()).map(({ id }) => id)).toEqual([left.id]);
+  });
+
+  it("gives the next task to one of two surfaces that ask at the same moment", async () => {
+    const { contract, grant } = await submit(at.system, "run-both");
+    const session = contract.session_id;
+    await work(contract, grant, [done]);
+    await new SessionMessages(at.system, session).queue("μία φορά");
+    const other = await KernelClient.connect({ appHome: at.home, as: "system" });
+    // Both have seen that nothing works and that nobody has begun it, before one of them begins it.
+    let seen = 0;
+    let both = () => {};
+    const together = new Promise<void>((open) => {
+      both = open;
+    });
+    const begin = async (message: SessionMessage, runId: string) => {
+      seen += 1;
+      if (seen === 2) both();
+      await together;
+      return contractFor(session)(message, runId);
+    };
+    const [one, two] = await Promise.all(
+      [at.system, other].map((kernel) => new SessionQueue(kernel, session).startNext(begin)),
+    );
+    other.close();
+    expect([one, two].filter((next) => next?.grant != null)).toHaveLength(1);
+    expect(one?.contract).toEqual(two?.contract);
+    expect(one?.message).toEqual(two?.message);
+  });
+
+  it("is not blocked for ever by a message that nobody can read", async () => {
+    const { contract, grant } = await submit(at.system, "run-damaged");
+    const session = contract.session_id;
+    await work(contract, grant, [done]);
+    const { outbox } = await at.system.call("ledger.outbox_enqueue", {
+      target: `session/${session}`,
+      key: "damaged",
+      payload: { kind: "της επόμενης έκδοσης" },
+      next_retry_utc: "2026-12-23T10:00:00.000Z",
+    });
+    const messages = new SessionMessages(at.system, session);
+    await messages.queue("μετά από αυτό");
+    await expect(messages.waiting()).rejects.toMatchObject({
+      code: "ERR_MESSAGE_DAMAGED",
+      message: expect.stringContaining(outbox.outbox_id),
+    });
+    expect(await messages.withdraw(outbox.outbox_id)).toBe(true);
+    expect(await messages.waiting()).toMatchObject([{ text: "μετά από αυτό" }]);
   });
 
   it("does nothing for a message that was taken back, before or after its run began", async () => {

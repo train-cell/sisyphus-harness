@@ -12,7 +12,7 @@ import {
   type ProviderAdapter,
   type RunGrant,
 } from "@harness/runtime";
-import { NotAvailable, UsageError } from "../errors.ts";
+import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
 import {
   findModel,
   isLoopback,
@@ -25,6 +25,8 @@ import {
 /** What a model gets of which nobody has said how much it can read. Most local servers cut a longer request without a word. */
 const CAREFUL_WINDOW = 32_768;
 const CAREFUL_OUTPUT = 4_096;
+/** Requests ask for the short cache, and Anthropic takes a quarter more for what goes into it. A provider that takes nothing reports none. */
+const CACHE_WRITE = 1.25;
 
 export interface ChosenModel {
   /** `provider/model`, as the person writes it. */
@@ -69,7 +71,10 @@ export async function meet(model: ChosenModel, signal: AbortSignal): Promise<Kno
   const settings = provider.models.find(({ id }) => id === info.id);
   if (settings === undefined) throw new TypeError(`${name} is not one of its provider`);
   const place = { provider: provider.id, baseUrl: provider.base_url, modelId: info.id };
-  const facts = await readFacts(place, signal);
+  const facts = await readFacts(place, signal).catch((error: unknown) => {
+    // Whoever stops while the server is asked has begun nothing.
+    throw signal.aborted ? new Interrupted("nothing was begun") : error;
+  });
   return { ...modelOf({ provider, model: settings }, name, facts), facts };
 }
 
@@ -112,6 +117,7 @@ function infoOf(model: ModelSettings, contextWindow: number): ModelInfo {
         : {
             inputPerMtok: price.input_per_mtok,
             cachedInputPerMtok: price.cached_input_per_mtok,
+            cacheWritePerMtok: price.input_per_mtok * CACHE_WRITE,
             outputPerMtok: price.output_per_mtok,
             asOf: price.as_of,
           },

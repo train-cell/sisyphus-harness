@@ -1,6 +1,7 @@
 /** The tools that ask about code (plan §7.5): what the model reads, what a rename writes, and when it writes nothing. */
-import { writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { JsonValue } from "@harness/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CodeAccess, CodeFound, CodeImpact } from "../src/code-intel/access.ts";
 import { LanguageServers } from "../src/code-intel/servers.ts";
@@ -24,7 +25,7 @@ const FILES = {
   "other.txt": "μέτρα\n",
 };
 
-interface Given extends Partial<Pick<FakeOptions, "on">> {
+interface Given extends Partial<Pick<FakeOptions, "on" | "lies">> {
   readonly files?: Readonly<Record<string, string>>;
   readonly impact?: Partial<CodeImpact>;
   readonly found?: CodeFound["found"];
@@ -63,7 +64,9 @@ async function tools({ files = FILES, impact, found = [], disk, ...given }: Give
       if (given.isWithoutServer === true)
         throw new ToolError("ERR_NOT_FOUND", `no server for ${language}`, "none");
       const on = given.on === undefined ? {} : { on: given.on };
-      const server = new FakeServer({ root: roots[0] ?? "", disk: disk ?? new Map(texts), ...on });
+      const lies = given.lies === undefined ? {} : { lies: given.lies };
+      const about = { root: roots[0] ?? "", disk: disk ?? new Map(texts) };
+      const server = new FakeServer({ ...about, ...on, ...lies });
       started.push(server);
       return server;
     },
@@ -143,6 +146,22 @@ describe("questions", () => {
     ]);
   });
 
+  it("say what lies outside of the project, and take no empty list for a proof", async () => {
+    const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+    const answers = (places: JsonValue) => ({
+      lies: (method: string, truth: JsonValue) =>
+        method === "textDocument/references" ? places : truth,
+    });
+    const asks = { path: "a.fake", name: "μέτρα" };
+    const outside = await tools(answers([{ uri: "file:///elsewhere/x.fake", range }, 7]));
+    const far = await outside.call("find_references", asks);
+    expect(far.text).toBe("[2 more places are outside of the project, or have no place]");
+    for (const nothing of [null, []]) {
+      const { text } = await (await tools(answers(nothing))).call("find_references", asks);
+      expect(text).toContain("not even the place where the name is made");
+    }
+  });
+
   it("without a server, or about a name that is not there, are an answer and no guess", async () => {
     const { call } = await tools({ isWithoutServer: true });
     const none = await call("find_references", { path: "a.fake", name: "μέτρα" });
@@ -211,6 +230,52 @@ describe("a new name", () => {
     expect([done.code, read(root, "a.fake")]).toEqual(["ERR_CODE_SERVER", FILES["a.fake"]]);
   });
 
+  it("is written nowhere when the server says other words than the new name", async () => {
+    const lies = (method: string, truth: JsonValue) =>
+      method === "textDocument/rename"
+        ? (JSON.parse(JSON.stringify(truth).replaceAll('"count"', '"count; steal()"')) as JsonValue)
+        : truth;
+    const { call, root } = await tools({ lies });
+    const done = await call("rename_symbol", NAMES);
+    expect([done.code, read(root, "a.fake")]).toEqual(["ERR_CODE_SERVER", FILES["a.fake"]]);
+    expect(done.text).toContain("other words than the new name");
+  });
+
+  it("is written nowhere when one of the files changes between the plan and the writing", async () => {
+    const { call, root, kernel } = await tools();
+    const other = "use μέτρα\r\nsomebody else\r\n";
+    let looks = 0;
+    kernel.rule = ({ permission, paths }) => {
+      if (permission === "fs_write" && paths?.[0]?.endsWith("c.fake") === true) {
+        looks += 1;
+        // The first look is for the plan.
+        if (looks === 2) writeFileSync(join(root, "b/c.fake"), other);
+      }
+      return ALLOWS;
+    };
+    const done = await call("rename_symbol", NAMES);
+    expect([looks > 1, done.ok, done.code]).toEqual([true, false, "ERR_STALE_BASE"]);
+    expect([read(root, "a.fake"), read(root, "b/c.fake")]).toEqual([FILES["a.fake"], other]);
+  });
+
+  it("is taken back when one of the files cannot be written", async () => {
+    const { call, root, seen } = await tools();
+    chmodSync(join(root, "b"), 0o555);
+    try {
+      const done = await call("rename_symbol", NAMES);
+      expect([done.ok, done.code]).toEqual([false, "ERR_FILE_UNWRITABLE"]);
+      expect(done.text).toContain("have their old text again");
+    } finally {
+      chmodSync(join(root, "b"), 0o755);
+    }
+    expect([read(root, "a.fake"), read(root, "b/c.fake"), seen]).toEqual([
+      FILES["a.fake"],
+      FILES["b/c.fake"],
+      [],
+    ]);
+    expect(readdirSync(root).filter((name) => name.endsWith(".part"))).toEqual([]);
+  });
+
   it("that the server refuses changes nothing, and the server lets go of the file", async () => {
     const { "other.txt": _none, ...code } = FILES;
     const disk = new Map<string, string>(Object.entries(code));
@@ -261,13 +326,31 @@ describe("the changes of a server", () => {
     const text = "😀 α, α\r\nα";
     const edits = [
       { span: span(0, 3, 4), text: "βήτα" },
-      { span: span(1, 0, 1), text: "γ" },
-      { span: span(0, 6, 7), text: "" },
+      { span: span(1, 0, 1), text: "βήτα" },
+      { span: span(0, 6, 7), text: "βήτα" },
     ];
-    expect(withEdits(text, edits, "α")).toBe("😀 βήτα, \r\nγ");
+    expect(withEdits(text, edits, "α", "βήτα")).toBe("😀 βήτα, βήτα\r\nβήτα");
     // A short form gets the old name beside the new one.
     const beside = [{ span: span(0, 5, 5), text: ": νέο" }];
-    expect(withEdits("{ abc }", beside, "abc")).toBe("{ abc: νέο }");
+    expect(withEdits("{ abc }", beside, "abc", "νέο")).toBe("{ abc: νέο }");
+    const before = [{ span: span(0, 2, 2), text: "νέο: " }];
+    expect(withEdits("{ abc }", before, "abc", "νέο")).toBe("{ νέο: abc }");
+    for (const both of ["abc: νέο", "νέο: abc", "abc as νέο", "νέο as abc"]) {
+      const whole = [{ span: span(0, 2, 5), text: both }];
+      expect(withEdits("{ abc }", whole, "abc", "νέο")).toBe(`{ ${both} }`);
+    }
+  });
+
+  it("are refused when they write anything but the new name", () => {
+    const place = span(0, 2, 5);
+    for (const words of ["", "abc", "νέο()", "νέο ", "abc: νέο: x", "abc:\nνέο", "abcνέο", "x"]) {
+      const edits = [{ span: place, text: words }];
+      expect(() => withEdits("{ abc }", edits, "abc", "νέο")).toThrow("other words");
+    }
+    for (const words of ["", "νέο", ": x", "; νέο"]) {
+      const edits = [{ span: span(0, 5, 5), text: words }];
+      expect(() => withEdits("{ abc }", edits, "abc", "νέο")).toThrow("other words");
+    }
   });
 
   it("are refused when they overlap, lie outside or touch other words", () => {
@@ -281,7 +364,7 @@ describe("the changes of a server", () => {
     ];
     for (const spans of wrong) {
       const edits = spans.map((one) => ({ span: one, text: "x" }));
-      expect(() => withEdits("α βγδ\nα", edits, "α")).toThrow(ToolError);
+      expect(() => withEdits("α βγδ\nα", edits, "α", "x")).toThrow(ToolError);
     }
   });
 });

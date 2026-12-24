@@ -40,8 +40,8 @@ export const modelBench = (pace: Pace): Command => ({
   },
   summary: "measure what a model can do here, and which changes of the harness it may propose",
   help: `Gives the model new exercises as real runs in small projects that go away, and programs judge its work, never another model:
-calls of tools, exact edits, instructions in English and Greek, a repair, changes of a harness like this one, and tasks that have no
-solution. Then the kernel says its level: 0 changes nothing here, 1 small things such as a skill, 2 also the code. A level never
+calls of tools, exact edits, instructions in English and Greek, a repair, changes of a harness like this one, and tasks of which half
+have no solution. Then the kernel says its level: 0 changes nothing here, 1 small things such as a skill, 2 also the code. A level never
 limits the work on your own projects.
 
   --yes            begin without a question. A model that is paid or not on this computer needs a yes, here or at the question

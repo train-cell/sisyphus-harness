@@ -14,7 +14,7 @@ from harness_eval.graders.authoring import write_task
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 
-EACH = 8
+EACH = 12
 
 
 def _files(folder: Path) -> dict[str, str]:

@@ -97,9 +97,14 @@ function withServers(before: ModelsFile, servers: readonly FoundServer[]): Model
           price: null,
         },
     );
-    // The chosen model stays in the file, also while its server does not offer it: it is never swapped silently.
-    const chosen = old?.models.filter(({ id }) => `${old.id}/${id}` === before.default) ?? [];
-    const kept = chosen.filter(({ id }) => known.every((one) => one.id !== id));
+    // A model that its server does not offer now stays when it is the chosen one, which is never swapped silently, or when something is
+    // known about it: the person may have written it.
+    const kept = (old?.models ?? []).filter(
+      ({ id, context_window, max_output_tokens, price }) =>
+        known.every((one) => one.id !== id) &&
+        (`${old?.id}/${id}` === before.default ||
+          [context_window, max_output_tokens, price].some((value) => value !== null)),
+    );
     const next = {
       ...(old ?? { id: freeName(`local-${port}`, providers), dialect, base_url, secret: null }),
       models: [...known, ...kept],

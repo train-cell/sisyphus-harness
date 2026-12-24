@@ -30,7 +30,7 @@ const RULES = `You work on the user's project with the tools you are given.
 
 const MODES: Readonly<Record<TaskContract["mode"], string>> = {
   ask: "Somebody is asked before each change.",
-  plan: "You only plan: nothing can be changed. The result is a plan with the places and the checks.",
+  plan: "You only plan: nothing can be changed. The result is a plan with the places, the checks and what you would still need to know.",
   worktree: "You work in a copy of the project.",
   accept_edits: "Changes in the places below need no question.",
   sandbox_eval: "Nobody can answer a question. Decide by yourself and say what you assumed.",

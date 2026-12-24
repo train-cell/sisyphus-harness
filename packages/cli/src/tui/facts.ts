@@ -1,0 +1,155 @@
+/** Where the first screen has its words from: files that are read at once, and the kernel, which is asked after the screen is there. */
+import { KernelCounter } from "@harness/context";
+import { listHooks } from "@harness/hooks";
+import { readOwn, readProject } from "@harness/importers";
+import {
+  type ApprovalQuestion,
+  BRAND,
+  type KernelClient,
+  type RunSummary,
+} from "@harness/protocol";
+import type { Preference } from "@harness/router";
+import { type Persona, readPersona } from "../art/persona.ts";
+import { messageOf } from "../cause.ts";
+import { COMMANDS } from "../commands.ts";
+import { UsageError } from "../errors.ts";
+import type { Io } from "../io.ts";
+import type { KernelDoor } from "../kernel.ts";
+import { readModels } from "../models/settings.ts";
+import type { Receipt } from "../show/receipt.ts";
+import type { Caps } from "../work/budget.ts";
+import type { Mode } from "../work/contract.ts";
+import { hookFolders } from "../work/hook-places.ts";
+import { type FoundProject, projectAt } from "../work/project.ts";
+import { type ChosenModel, chooseModel, mustBeUsable } from "../work/provider.ts";
+
+export interface KernelFacts {
+  readonly version: string;
+  /** Why Ring 0 is not sealed, or null when it is. */
+  readonly unsealed: string | null;
+  readonly isEvolving: boolean;
+  readonly isGrowing: boolean;
+  /** Everything that waits for the person, of every project. */
+  readonly questions: readonly ApprovalQuestion[];
+  /** Runs of this project that have not ended. */
+  readonly open: readonly RunSummary[];
+  readonly last: { readonly run: RunSummary; readonly receipt: Receipt | null } | null;
+  /** How far the counts were from what the server said, as a part of one. Null: nobody has compared them. */
+  readonly countingError: number | null;
+}
+
+export interface Facts {
+  /** Null in a folder with many projects. */
+  readonly project: FoundProject | null;
+  readonly projectProblem: string | null;
+  readonly model: ChosenModel | null;
+  readonly modelProblem: string | null;
+  /** What the settings of the person say about cost and care. */
+  readonly preference: Preference;
+  readonly mode: Mode;
+  /** The places that the next task may change. */
+  readonly scope: readonly string[];
+  readonly caps: Caps;
+  readonly skills: number;
+  readonly commands: number;
+  readonly hooks: { readonly approved: number; readonly all: number };
+  readonly persona: Persona | null;
+  readonly isBackground: boolean;
+  /** How to see it work without a model, when that is there. */
+  readonly demo: string | null;
+  /** Null: none was started, because nothing needs it. `Error`: it did not answer. */
+  readonly kernel: KernelFacts | "asking" | Error | null;
+}
+
+export type FileFacts = Omit<Facts, "mode" | "scope" | "caps" | "isBackground" | "kernel">;
+
+export async function fileFacts(
+  { env, cwd }: Pick<Io, "env" | "cwd">,
+  appHome: string,
+  wanted: { readonly folder: string | undefined; readonly model: string | undefined },
+): Promise<FileFacts> {
+  const [project, model, own, hooks, persona] = await Promise.all([
+    orWhy(() => projectAt(wanted.folder ?? cwd, env)),
+    orWhy(async () => {
+      const found = chooseModel(await readModels(appHome), wanted.model);
+      // A model that nobody can ask is found out before the first task.
+      mustBeUsable(found);
+      return found;
+    }),
+    readOwn(appHome),
+    listHooks({ appHome, folders: [...hookFolders(appHome)] }),
+    readPersona(appHome),
+  ]);
+  // What is wrong with the file is said beside the model.
+  const settings = await orWhy(() => readModels(appHome));
+  const setup = project.value === null ? null : await readProject(project.value.ref.root);
+  const found = [own, ...(setup === null ? [] : [setup])];
+  return {
+    project: project.value,
+    projectProblem: project.why,
+    model: model.value,
+    modelProblem: model.why,
+    preference: settings.value?.routing?.prefer ?? "balanced",
+    skills: found.reduce((sum, { skills }) => sum + skills.length, 0),
+    commands: found.reduce((sum, { commands }) => sum + commands.length, 0),
+    hooks: { approved: hooks.filter(({ state }) => state === "ready").length, all: hooks.length },
+    persona,
+    demo: COMMANDS.some(({ name }) => name === "demo") ? `${BRAND.command} demo --offline` : null,
+  };
+}
+
+/** What a person can put right is a part of the first screen. Everything else is an error. */
+async function orWhy<T>(act: () => Promise<T>): Promise<{ value: T | null; why: string | null }> {
+  try {
+    return { value: await act(), why: null };
+  } catch (error) {
+    if (error instanceof UsageError || (error as { code?: unknown }).code === "ERR_UNAVAILABLE")
+      return { value: null, why: messageOf(error) };
+    throw error;
+  }
+}
+
+export async function kernelFacts(
+  kernel: Pick<KernelDoor, "owner" | "system">,
+  given: { readonly projectId: string | null; readonly modelId: string | null },
+): Promise<KernelFacts> {
+  const [system, owner] = await Promise.all([kernel.system(), kernel.owner()]);
+  const of = given.projectId === null ? {} : { project_id: given.projectId };
+  const [health, switches, asked, open, recent, counting] = await Promise.all([
+    system.call("kernel.health", {}),
+    owner.call("guards.killswitch_status", {}),
+    owner.call("trust.approval_list", {}),
+    system.call("run.list", { ...of, open: true, limit: 50 }),
+    system.call("run.list", { ...of, limit: 50 }),
+    given.modelId === null ? null : new KernelCounter(system, given.modelId).profile(),
+  ]);
+  return {
+    version: health.server_version,
+    unsealed: switches.autopromote.unsealed,
+    isEvolving: switches.evolution_enabled,
+    isGrowing: switches.growth_enabled,
+    questions: asked.questions,
+    open: open.runs.filter(isOfPerson),
+    last: await lastOf(system, recent.runs),
+    countingError: counting?.profile.observed_drift_mape ?? null,
+  };
+}
+
+const isOfPerson = ({ origin_id }: RunSummary): boolean => origin_id === "user";
+
+async function lastOf(
+  system: KernelClient,
+  runs: readonly RunSummary[],
+): Promise<KernelFacts["last"]> {
+  const run = runs.find((one) => isOfPerson(one) && ENDED.has(one.state));
+  if (run === undefined) return null;
+  const { receipt } = await system.call("run.receipt", { run_id: run.run_id });
+  return { run, receipt };
+}
+
+const ENDED: ReadonlySet<string> = new Set([
+  "succeeded",
+  "failed",
+  "cancelled",
+  "budget_exhausted",
+]);

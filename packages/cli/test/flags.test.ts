@@ -26,6 +26,7 @@ it("lists every flag of the program, all off", async () => {
     "context.model_summary",
     "context.read_cache",
     "hooks.enabled",
+    "router.recipes",
     "runtime.check_repair",
     "runtime.prompt_cache",
     "tools.code_mode",

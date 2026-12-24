@@ -14,7 +14,7 @@ use harness_ledger::{Ledger, runs};
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_trust::sandbox::Stop;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -25,21 +25,31 @@ const FRESH: Duration = Duration::from_secs(1);
 const FOREGROUND_SECONDS: i64 = 15 * 60;
 /// Away mode and the end of approvals are looked at this often.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
-/// How long a stop waits for the commands in the sandbox: their grace, and the time to end every process of theirs.
+/// How long a stop waits for the commands in the sandbox: their grace, and the time to end every process of theirs. The clients wait longer
+/// than this (`AFTER_OLD_COMMANDS` in packages/protocol/src/client/table/shape.ts). A caller that gives up before asks again with the same
+/// `command_id`, and that answer waits for the same end.
 const SANDBOX_END: Duration = Duration::from_secs(25);
 
 /// A command that runs now.
 #[derive(Debug)]
 struct Running {
     run_id: String,
+    /// The lease of the worker that asked for it.
+    lease_epoch: i64,
     /// The key of its call, so that a second equal call does not begin it again.
     call: String,
     stop: Stop,
+    /// What the owner has opened for it beside its project, by the real places.
+    opened: Vec<PathBuf>,
 }
 
 #[derive(Debug, Default)]
 struct Commands {
     running: BTreeMap<u64, Running>,
+    /// How often everything of a run was stopped.
+    stops: BTreeMap<String, u64>,
+    /// The last lease of a run whose commands were ended for good.
+    ended: BTreeMap<String, i64>,
     /// The kernel stops, so nothing begins any more.
     is_closed: bool,
 }
@@ -107,6 +117,15 @@ pub struct Entry<'a> {
     guards: &'a Guards,
     number: u64,
     pub stop: Stop,
+}
+
+impl Entry<'_> {
+    /// Says what the command has open from now on until it has ended. See [`Guards::has_open`].
+    pub fn opens(&self, folders: Vec<PathBuf>) {
+        if let Some(running) = locked(&self.guards.commands).running.get_mut(&self.number) {
+            running.opened = folders;
+        }
+    }
 }
 
 impl Drop for Entry<'_> {
@@ -258,9 +277,52 @@ impl Guards {
         true
     }
 
+    /// How often everything of this run was stopped until now.
+    pub fn stops(&self, run_id: &str) -> u64 {
+        locked(&self.commands)
+            .stops
+            .get(run_id)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Like `enter`, for something that was asked for when the run had been stopped `stops` times. A stop since then counts for it too,
+    /// and so does the end of its lease. The answer is nothing then.
+    pub fn enter_since(
+        &self,
+        stops: u64,
+        run_id: &str,
+        lease_epoch: i64,
+        call: &str,
+    ) -> Result<Option<Entry<'_>>, KernelError> {
+        let commands = locked(&self.commands);
+        let has_ended = commands
+            .ended
+            .get(run_id)
+            .is_some_and(|last| lease_epoch <= *last);
+        if has_ended || commands.stops.get(run_id).copied().unwrap_or(0) != stops {
+            return Ok(None);
+        }
+        self.enter_in(commands, run_id, lease_epoch, call).map(Some)
+    }
+
     /// Puts a command in the list of those that run. An equal call that still runs, or a kernel that stops, refuses it.
-    pub fn enter(&self, run_id: &str, call: &str) -> Result<Entry<'_>, KernelError> {
-        let mut commands = locked(&self.commands);
+    pub fn enter(
+        &self,
+        run_id: &str,
+        lease_epoch: i64,
+        call: &str,
+    ) -> Result<Entry<'_>, KernelError> {
+        self.enter_in(locked(&self.commands), run_id, lease_epoch, call)
+    }
+
+    fn enter_in(
+        &self,
+        mut commands: MutexGuard<'_, Commands>,
+        run_id: &str,
+        lease_epoch: i64,
+        call: &str,
+    ) -> Result<Entry<'_>, KernelError> {
         if commands.is_closed {
             return Err(KernelError::paused("the kernel stops"));
         }
@@ -275,8 +337,10 @@ impl Guards {
         let stop = Stop::default();
         let running = Running {
             run_id: run_id.to_owned(),
+            lease_epoch,
             call: call.to_owned(),
             stop: stop.clone(),
+            opened: Vec::new(),
         };
         commands.running.insert(number, running);
         Ok(Entry {
@@ -292,15 +356,71 @@ impl Guards {
         commands.running.values().any(|one| one.run_id == run_id)
     }
 
+    /// True when this folder lies in one that the owner has opened for a command that runs now, or holds one.
+    pub fn has_open(&self, folder: &Path) -> bool {
+        let commands = locked(&self.commands);
+        let mut opened = commands.running.values().flat_map(|one| &one.opened);
+        opened.any(|place| crate::places::overlap(folder, place))
+    }
+
     /// Asks every command of a run to end. The answer says how many.
     pub fn stop_commands(&self, run_id: &str) -> usize {
-        let commands = locked(&self.commands);
+        let mut commands = locked(&self.commands);
+        *commands.stops.entry(run_id.to_owned()).or_insert(0) += 1;
         let mut asked = 0;
         for running in commands.running.values().filter(|one| one.run_id == run_id) {
             running.stop.now();
             asked += 1;
         }
         asked
+    }
+
+    /// Ends the commands of a run that were asked for under this lease or one before it, and waits until none is left. A command of a later
+    /// lease goes on. `meanwhile` is called again and again. When one does not end, the answer is an error, and the caller asks again.
+    pub fn end_commands(
+        &self,
+        run_id: &str,
+        lease_epoch: i64,
+        meanwhile: impl Fn(),
+    ) -> Result<(), KernelError> {
+        self.end_commands_within(SANDBOX_END, run_id, lease_epoch, meanwhile)
+    }
+
+    fn end_commands_within(
+        &self,
+        time: Duration,
+        run_id: &str,
+        lease_epoch: i64,
+        meanwhile: impl Fn(),
+    ) -> Result<(), KernelError> {
+        let deadline = Instant::now() + time;
+        {
+            let mut commands = locked(&self.commands);
+            let last = commands
+                .ended
+                .entry(run_id.to_owned())
+                .or_insert(lease_epoch);
+            *last = lease_epoch.max(*last);
+        }
+        loop {
+            let mut are_left = false;
+            for running in locked(&self.commands).running.values() {
+                if running.run_id == run_id && running.lease_epoch <= lease_epoch {
+                    running.stop.now();
+                    are_left = true;
+                }
+            }
+            if !are_left {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(KernelError::paused(
+                    "a command of the worker before still runs; ask again with the same command_id",
+                ));
+            }
+            meanwhile();
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// The end of the kernel: no command of it stays behind, and the machine may sleep again. False when a command did not end.
@@ -324,3 +444,6 @@ impl Guards {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

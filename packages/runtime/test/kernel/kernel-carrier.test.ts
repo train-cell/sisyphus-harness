@@ -3,7 +3,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { KernelClient } from "@harness/protocol";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { killKernel, removeHomes } from "../../../protocol/test/client/support/real-kernel.ts";
 import { kernelCarrier } from "../../src/kernel/kernel-carrier.ts";
 import type { RunGrant } from "../../src/kernel/kernel-store.ts";
@@ -144,6 +145,28 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
     await read(gone);
     expect(gone.refused()).toBeNull();
     expect(classify(gone, "", false).kind).toBe("connection");
+  });
+
+  it("keeps what came before the break, also when all of it is there at the first look", async () => {
+    const { server } = await replay(dialect, [{ chunks: [text("μισή απ")], finish: "cut" }]);
+    const adapter = await through(dialect, server.url);
+    const ask = KernelClient.prototype.call;
+    // A computer that has much to do: the answer has come and broken off before anybody asks for its first piece.
+    const late = vi.spyOn(KernelClient.prototype, "call").mockImplementation(async function (
+      this: KernelClient,
+      ...given: Parameters<typeof ask>
+    ) {
+      if (given[0] === "provider.read_answer") await new Promise((done) => setTimeout(done, 500));
+      return ask.apply(this, given);
+    } as typeof ask);
+    try {
+      const cut = adapter.stream(request("x"));
+      const { events } = await read(cut);
+      expect(classify(cut, "", false).kind).toBe("cut");
+      expect(JSON.stringify(events)).toContain("μισή απ");
+    } finally {
+      late.mockRestore();
+    }
   });
 
   it("does not repeat what the kernel refuses", async () => {

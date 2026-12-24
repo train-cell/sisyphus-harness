@@ -8,7 +8,7 @@
 //! `ᾅδης` and `άδης` are one word, and so are `Ἀθῆναι` and `αθηναι`. Hangul syllables decompose into jamo by the
 //! same rule and are composed again at the end.
 
-use crate::error::{LedgerError, Result};
+use std::collections::HashMap;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -82,28 +82,20 @@ pub fn exact_terms(text: &str) -> String {
     text.to_lowercase().nfc().collect()
 }
 
-/// A safe FTS5 expression for a query: each word of the folded query is quoted, so that punctuation and
-/// operators in the query cannot change its meaning. The words are joined as an AND.
-pub fn query_expression(query: &str) -> Result<String> {
-    // Only the letters and digits of each word are kept, so no query character can act as an operator.
-    let words: Vec<String> = body_text(query)
+/// The words of a text as the index has them: folded, and split where the index splits them.
+#[must_use]
+pub fn words(text: &str) -> Vec<String> {
+    body_text(text)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
-        .map(|word| format!("\"{word}\""))
-        .collect();
-    if words.is_empty() {
-        return Err(LedgerError::ContractRule {
-            path: "/query".into(),
-            message: "the search needs at least one word".into(),
-        });
-    }
-    Ok(words.join(" "))
+        .map(str::to_owned)
+        .collect()
 }
 
-/// The lowercase form of the query, used to rank exact matches first.
+/// A subject in the one form that is compared: `Θύρα του API` and `θυρα  του api` are one subject.
 #[must_use]
-pub fn exact_query(query: &str) -> String {
-    exact_terms(query.trim())
+pub fn subject(text: &str) -> String {
+    words(text).join(" ")
 }
 
 /// The number of words in a passage, at most, and how many of them come before the first matching word.
@@ -114,25 +106,50 @@ const PASSAGE_CHARS: usize = 1000;
 const CHARS_BEFORE: usize = 300;
 const PASSAGE_BEFORE: usize = 8;
 
-/// The passage of a hit: the original text of the body around its first word that matches the query, at most 24
-/// words. Matching is done on the folded text, as in the index. The passage is cut from the body itself, so its
+/// The passage of a hit for the words of a query. See [`passage_with`].
+#[must_use]
+pub fn passage(body: &str, query: &str) -> String {
+    let wanted = words(query)
+        .into_iter()
+        .map(|word| vec![word])
+        .collect::<Vec<_>>();
+    passage_with(body, &wanted)
+}
+
+/// The passage of a hit, as text alone. See [`passage_at`].
+#[must_use]
+pub fn passage_with(body: &str, wanted: &[Vec<String>]) -> String {
+    passage_at(body, wanted).text
+}
+
+/// A passage and where it stands in the whole text. Places count characters (Unicode code points).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Passage {
+    pub text: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// The passage of a hit: at most 24 words of the original text, where the most different words of the question come together.
+/// Each entry of `wanted` holds the folded words that count as one. Matching is done on the folded text, as in the index. The passage is cut from the body itself, so its
 /// capitals, accents and final sigma are the ones the note was written with. A cut end is marked with an ellipsis.
 /// A body with no matching word (its title matched) shows its start.
 #[must_use]
-pub fn passage(body: &str, query: &str) -> String {
+pub fn passage_at(body: &str, wanted: &[Vec<String>]) -> Passage {
     let spans = word_spans(body);
     if spans.is_empty() {
-        return String::new();
+        return Passage::default();
     }
-    let wanted: Vec<String> = body_text(query)
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_owned)
-        .collect();
-    let first = spans
+    let matches: Vec<(usize, usize)> = spans
         .iter()
-        .position(|&(start, end)| wanted.contains(&fold(&body[start..end])))
-        .unwrap_or(0);
+        .enumerate()
+        .filter_map(|(index, &(start, end))| {
+            let word = fold(&body[start..end]);
+            let which = wanted.iter().position(|same| same.contains(&word))?;
+            Some((index, which))
+        })
+        .collect();
+    let first = densest(&matches);
     // A note of 24 words or fewer is shown whole; a longer one gets a full window, which is moved back at the end.
     let begin = if spans.len() <= PASSAGE_WORDS {
         0
@@ -150,15 +167,48 @@ pub fn passage(body: &str, query: &str) -> String {
         spans[stop].0
     };
     let (start, end) = fitting(body, start, end, spans[first].0);
-    let mut passage = String::new();
+    let shown = body[start..end].trim();
+    let start = start + body[start..end].len() - body[start..end].trim_start().len();
+    let first = body[..start].chars().count();
+    let mut text = String::new();
     if !body[..start].trim().is_empty() {
-        passage.push('…');
+        text.push('…');
     }
-    passage.push_str(body[start..end].trim());
+    text.push_str(shown);
     if !body[end..].trim().is_empty() {
-        passage.push('…');
+        text.push('…');
     }
-    passage
+    Passage {
+        text,
+        start: first,
+        end: first + shown.chars().count(),
+    }
+}
+
+/// The place of the match from which on the most different words follow in what a passage shows after it. The first such place wins.
+fn densest(matches: &[(usize, usize)]) -> usize {
+    let room = PASSAGE_WORDS - PASSAGE_BEFORE;
+    let mut best = (0, 0);
+    let mut inside: HashMap<usize, usize> = HashMap::new();
+    let mut end = 0;
+    for &(from, which) in matches {
+        while let Some(&(index, word)) = matches.get(end)
+            && index < from + room
+        {
+            *inside.entry(word).or_default() += 1;
+            end += 1;
+        }
+        if inside.len() > best.0 {
+            best = (inside.len(), from);
+        }
+        if let Some(count) = inside.get_mut(&which) {
+            *count -= 1;
+            if *count == 0 {
+                inside.remove(&which);
+            }
+        }
+    }
+    best.1
 }
 
 /// The part of `start..end` that leaves room for the two ellipses in `PASSAGE_CHARS`, with the match in it.
@@ -181,7 +231,7 @@ fn fitting(body: &str, start: usize, end: usize, matched: usize) -> (usize, usiz
 
 /// The words of a text, split as the index splits them: a run of letters, digits and marks, cut again where a
 /// capital follows a lower-case letter (`parseRequest`), as `body_text` does. Each word is a byte range of the text.
-fn word_spans(text: &str) -> Vec<(usize, usize)> {
+pub(crate) fn word_spans(text: &str) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut open: Option<usize> = None;
     let mut previous_lower = false;
@@ -280,12 +330,24 @@ mod tests {
     }
 
     #[test]
-    fn the_query_is_quoted_so_operators_cannot_change_it() {
+    fn a_passage_names_its_characters_in_the_whole_text() {
+        let before = "Πρώτα είπαμε πολλά άλλα πράγματα που δεν έχουν σχέση με το θέμα μας. ";
+        let body = format!("{before}{before}Η θύρα 😀 είναι 8642, νομίζω. {before}{before}");
+        let wanted = vec![vec!["8642".to_owned()]];
+        let found = passage_at(&body, &wanted);
+        let cut: String = body
+            .chars()
+            .skip(found.start)
+            .take(found.end - found.start)
+            .collect();
+        assert_eq!(found.text, format!("…{cut}…"));
+        assert!(cut.contains("8642") && !cut.starts_with(' ') && !cut.ends_with(' '));
+
+        let whole = passage_at("  Θύρα 8642  ", &wanted);
         assert_eq!(
-            query_expression("NOT \"x\" μνημη").unwrap(),
-            "\"not\" \"x\" \"μνημη\""
+            (whole.text.as_str(), whole.start, whole.end),
+            ("Θύρα 8642", 2, 11)
         );
-        assert_eq!(query_expression("a").unwrap(), "\"a\"");
-        assert!(query_expression("  ... ").is_err());
+        assert_eq!(passage_at(" ... ", &wanted), Passage::default());
     }
 }

@@ -1,0 +1,204 @@
+/** The question of a run on the screen: what it says, and which key counts as an answer (plan §6.2, H12, H13). */
+import type { ApprovalQuestion } from "@harness/protocol";
+import { describe, expect, it } from "vitest";
+import { Answering, HOLD_MS, type Key, SETTLE_MS } from "../../src/tui/answering.ts";
+import { rowsOf } from "../../src/tui/question.ts";
+import { asSigns, onlyColors } from "../../src/tui/signs.ts";
+
+const press = (text: string): Key => ({ name: null, text });
+const named = (name: NonNullable<Key["name"]>): Key => ({ name, text: null });
+
+/** A person with a clock. `quietFor`: since the last key before the question. */
+function asked(quietFor = 60_000) {
+  let now = 1_000_000;
+  const answering = new Answering({ now: () => now, lastKeyAt: now - quietFor });
+  return {
+    answering,
+    wait: (ms: number) => {
+      now += ms;
+    },
+    take: (key: Key, hasDraft = false) => answering.take(key, hasDraft),
+  };
+}
+
+describe("a key at the question", () => {
+  it.each([
+    ["y", "yes"],
+    ["Y", "yes"],
+    ["1", "yes"],
+    ["υ", "yes"],
+    ["n", "no"],
+    ["2", "no"],
+    ["l", "closer"],
+    ["3", "closer"],
+    ["λ", "closer"],
+  ])("%s means %s, when the person has had time to see it", (letter, meaning) => {
+    const { answering, wait, take } = asked();
+    wait(SETTLE_MS);
+    if (meaning === "closer") expect(take(press(letter))).toBe("closer");
+    else {
+      expect(take(press(letter))).toBe("held");
+      wait(HOLD_MS);
+      expect(answering.held()).toBe(meaning);
+    }
+  });
+
+  it("that was typed before the question could be seen is no answer", () => {
+    const { answering, wait, take } = asked();
+    wait(SETTLE_MS - 1);
+    expect(take(press("y"))).toBe("early");
+    wait(HOLD_MS);
+    expect(answering.held()).toBeNull();
+  });
+
+  it("of somebody who is writing goes on into the message", () => {
+    const { wait, take } = asked(100);
+    expect(take(press("y"))).toBe("message");
+    wait(200);
+    expect(take(press("n"))).toBe("message");
+    // Long after the box came, but in the middle of a word.
+    wait(200);
+    expect(take(press("1"))).toBe("message");
+  });
+
+  it("belongs to the message as long as one is begun, until Tab brings the question to the front", () => {
+    const { answering, wait, take } = asked();
+    wait(10_000);
+    expect(take(press("y"), true)).toBe("message");
+    wait(10_000);
+    expect(take(named("tab"), true)).toBe("front");
+    wait(SETTLE_MS);
+    expect(take(press("y"), true)).toBe("held");
+    wait(HOLD_MS);
+    expect(answering.held()).toBe("yes");
+  });
+
+  it("is no answer when more comes with it, as from a paste without marks", () => {
+    const { answering, wait, take } = asked();
+    wait(10_000);
+    expect(take(press("y"))).toBe("held");
+    wait(2);
+    expect(take(press("e"))).toBe("message");
+    expect(answering.released).toBe("y");
+    wait(HOLD_MS);
+    expect(answering.held()).toBeNull();
+    expect(take(press("yes\n"))).toBe("message");
+  });
+
+  it("is no answer when it is Enter, and pasted text never is one", () => {
+    const { answering, wait, take } = asked();
+    wait(10_000);
+    expect(take(named("enter"))).toBe("hint");
+    expect(take(named("paste"))).toBe("message");
+    wait(HOLD_MS);
+    expect(answering.held()).toBeNull();
+    expect(take(named("enter"), true)).toBe("message");
+  });
+
+  it("is not guessed: ν is the key of n and the first letter of ναι", () => {
+    const { wait, take } = asked();
+    wait(10_000);
+    expect(take(press("ν"))).toBe("hint");
+  });
+
+  it("scrolls, and any other letter begins a message", () => {
+    const { wait, take } = asked();
+    wait(10_000);
+    expect(take(named("down"))).toBe("down");
+    expect(take(named("pageUp"))).toBe("pageUp");
+    expect(take(named("down"), true)).toBe("message");
+    expect(take(press("w"))).toBe("message");
+  });
+});
+
+const question = (command: unknown, more: object = {}): ApprovalQuestion =>
+  ({
+    short_code: "ABCD-EFGH",
+    approval: {
+      approval_id: "ap-1",
+      run_id: "run-1",
+      kind: "run_command",
+      summary: "rm -rf …",
+      payload: {
+        request: { command, folder: "/Users/example/έργο" },
+        sandbox: { tools: ["/opt/homebrew"], path: ["/opt/homebrew"] },
+        wall_ms: 90_000,
+      },
+      payload_sha256: "a".repeat(64),
+      target: "/Users/example/έργο",
+      scopes: ["fs_write", "network:example.com"],
+      policy_version: "1.0.0",
+      expires_at_utc: "2026-01-01T13:00:00.000Z",
+      base_revision: "0123456789abcdef0123456789abcdef01234567",
+      issuer: { kind: "worker", id: "run-1" },
+      decision_revision: 2,
+      ...more,
+    },
+  }) as unknown as ApprovalQuestion;
+
+describe("the words of the question", () => {
+  const now = Date.parse("2026-01-01T12:00:00.000Z");
+  const textIn = (rows: ReturnType<typeof rowsOf>, name: string) =>
+    rows.find((row) => row.name === name)?.text;
+
+  it("are the whole command, folder, rights, scope, revision and end", () => {
+    const long = `echo ${"α".repeat(3_000)} && rm -rf build`;
+    const rows = rowsOf(question({ shell: long }), {
+      reason: "the rules ask about it",
+      scope: ["src", "docs"],
+      now,
+      isClose: false,
+    });
+    expect(textIn(rows, "command")).toBe(long);
+    expect(textIn(rows, "folder")).toBe("/Users/example/έργο");
+    expect(textIn(rows, "rights")).toBe("fs_write, network:example.com");
+    expect(textIn(rows, "with")).toBe("/opt/homebrew");
+    expect(textIn(rows, "at most")).toBe("1 min 30 s");
+    expect(textIn(rows, "run scope")).toBe("src, docs");
+    expect(textIn(rows, "revision")).toBe("2, at the commit 0123456789ab");
+    expect(textIn(rows, "ends")).toMatch(/in 60 min 0 s$|in 1 h 0 min$/);
+    expect(textIn(rows, "why")).toBe("the rules ask about it");
+  });
+
+  it("show signs that nobody would see, and never let them act", () => {
+    const rows = rowsOf(question({ shell: "echo hi\u001b[2K\r\u202erm\u200b x\nls\t-l" }), {
+      reason: "",
+      scope: ["."],
+      now,
+      isClose: false,
+    });
+    expect(textIn(rows, "command")).toBe("echo hi␛[2K␍‹U+202E›rm‹U+200B› x␊\nls␉-l");
+  });
+
+  it("have the whole record for whoever looks closer", () => {
+    const context = { reason: "", scope: ["."], now, isClose: true };
+    const rows = rowsOf(question({ argv: ["rm", "a b", "Ωμέγα"] }), context);
+    expect(textIn(rows, "command")).toBe('rm "a b" Ωμέγα');
+    expect(textIn(rows, "record")).toContain('"folder": "/Users/example/έργο"');
+    expect(textIn(rows, "digest")).toBe("a".repeat(64));
+  });
+});
+
+describe("signs", () => {
+  it("stand for everything that a terminal would obey", () => {
+    const all = Array.from({ length: 0x20 }, (_, code) => String.fromCodePoint(code)).join("");
+    const shown = asSigns(`${all}\u007f\u009b\u2028\ufeff\u{e0041}`);
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: only the end of a line may be left
+    expect(shown.replaceAll("\n", "")).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\ufeff]/);
+    expect(shown).toContain("␀");
+    expect(shown).toContain("‹U+009B›");
+    expect(asSigns("Καλημέρα, ἄνθρωπε 漢字 e\u0301")).toBe("Καλημέρα, ἄνθρωπε 漢字 e\u0301");
+  });
+
+  it("stand for accents that no language writes on one letter, and leave the ones of Greek", () => {
+    const greek = "ᾅ".normalize("NFD");
+    const shown = asSigns(`Z${"\u0301".repeat(300)} ${greek}`);
+    expect(shown).toMatch(/^Z\u0301{6}(?:‹U\+0301›){294} /);
+    expect(shown.endsWith(` ${greek}`)).toBe(true);
+  });
+
+  it("leave colors in the text of a command, and nothing else that acts", () => {
+    const text = "\u001b[31mred\u001b[39m \u001b[2J\u001b]0;title\u0007 a\tb\r\n";
+    expect(onlyColors(text)).toBe("\u001b[31mred\u001b[39m [2J]0;title a  b\n");
+  });
+});

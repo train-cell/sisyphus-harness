@@ -63,6 +63,7 @@ class CarriedRequest {
   readonly #run_id: string;
   #client: KernelClient | null = null;
   #requestId: string | null = null;
+  #failure: RuntimeError | null = null;
   #signal: AbortSignal | undefined;
   readonly #abort = () => this.#stop();
 
@@ -94,15 +95,23 @@ class CarriedRequest {
     return new Response(this.#body(first), { status, headers });
   }
 
-  /** The next part. An answer that broke off is an error, and so is one that was refused. */
+  /**
+   * The next part. An answer that broke off is an error, and so is one that was refused. What came before the break is given first: when this
+   * process asks late, the kernel has both of them at once.
+   */
   async #next(): Promise<Piece> {
+    if (this.#failure !== null) throw this.#failure;
     if (this.#client === null || this.#requestId === null) throw new TypeError("nothing was asked");
     const piece = await this.#client.call(
       "provider.read_answer",
       { run_id: this.#run_id, request_id: this.#requestId, wait_ms: WAIT_MS },
       { deadlineMs: DEADLINE_MS },
     );
-    if (piece.failed !== null) throw new RuntimeError(piece.failed.code, piece.failed.message);
+    if (piece.failed !== null) {
+      this.#failure = new RuntimeError(piece.failed.code, piece.failed.message);
+      if (piece.status === null) throw this.#failure;
+      return { ...piece, has_ended: false };
+    }
     if (piece.has_ended && piece.status === null)
       throw new RuntimeError("ERR_PROVIDER_CONNECTION", "there was no answer");
     return piece;

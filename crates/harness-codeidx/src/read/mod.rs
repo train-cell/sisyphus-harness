@@ -8,7 +8,7 @@ mod python;
 mod rust;
 mod typescript;
 
-use crate::facts::{Facts, GapKind, Import, Kind, Language, Symbol, Use};
+use crate::facts::{Facts, GapKind, Import, Kind, Language, Symbol, Use, Via};
 use std::collections::HashSet;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -35,6 +35,8 @@ struct Level<'a> {
     before: [Option<Node<'a>>; 2],
     /// Rust: an attribute before the present node makes it a test.
     is_marked: bool,
+    /// Rust: an attribute before the present node names the file of the module.
+    placed_at: Option<&'a str>,
     /// Rust, inside of a macro: where the path `a::b.c` begins that leads to the present word.
     path_start: usize,
 }
@@ -137,9 +139,17 @@ impl<'a> Level<'a> {
             parent,
             before: [None, None],
             is_marked: false,
+            placed_at: None,
             path_start: 0,
         }
     }
+}
+
+/// A name in a text: letters, digits and `_`, and no digit at the beginning.
+fn is_word(text: &str) -> bool {
+    !text.starts_with(|first: char| first.is_numeric())
+        && !text.is_empty()
+        && text.chars().all(|one| one.is_alphanumeric() || one == '_')
 }
 
 fn line_of(node: Node<'_>) -> u32 {
@@ -172,6 +182,10 @@ impl<'a> Reader<'a> {
         }
     }
 
+    fn local(&mut self, node: Node<'_>) {
+        self.facts.locals.insert(self.text(node).to_owned());
+    }
+
     /// The scopes that began at this node or below it have ended.
     fn leave(&mut self) {
         while self
@@ -199,7 +213,7 @@ impl<'a> Reader<'a> {
         })
     }
 
-    /// Keeps a symbol. With `is_scope` everything below the node belongs to it.
+    /// Keeps a symbol and says where in the list it is. With `is_scope` everything below the node belongs to it.
     fn define(
         &mut self,
         node: Node<'_>,
@@ -207,7 +221,7 @@ impl<'a> Reader<'a> {
         kind: Kind,
         container: String,
         is_scope: bool,
-    ) {
+    ) -> u32 {
         let last = u32::try_from(node.end_position().row + 1).unwrap_or(u32::MAX);
         let place = u32::try_from(self.facts.symbols.len()).unwrap_or(u32::MAX);
         self.facts.symbols.push(Symbol {
@@ -216,6 +230,7 @@ impl<'a> Reader<'a> {
             container,
             first_line: line_of(node),
             last_line: last,
+            is_title: false,
         });
         if is_scope {
             self.scopes.push(Scope {
@@ -223,10 +238,15 @@ impl<'a> Reader<'a> {
                 symbol: place,
             });
         }
+        place
     }
 
     /// Keeps the use of a name. The same name twice in one function is one use.
     fn uses(&mut self, node: Node<'_>, name: &str, before: &str, is_call: bool) {
+        self.uses_via(Via::Name, node, name, before, is_call);
+    }
+
+    fn uses_via(&mut self, via: Via, node: Node<'_>, name: &str, before: &str, is_call: bool) {
         if name.is_empty() {
             return;
         }
@@ -239,12 +259,23 @@ impl<'a> Reader<'a> {
             } else {
                 before.to_owned()
             },
+            via,
             line: 0,
             is_call,
         };
         if self.seen.insert(one.clone()) {
             one.line = line_of(node);
             self.facts.uses.push(one);
+        }
+    }
+
+    /// Keeps what a type is made from, by its last name.
+    fn base(&mut self, own: u32, base: Node<'_>) {
+        let text = self.text(base);
+        let bare = text.split(['<', '[', '(']).next().unwrap_or(text);
+        let name = bare.rsplit(['.', ':']).next().unwrap_or(bare).trim();
+        if is_word(name) {
+            self.facts.bases.push((own, name.to_owned()));
         }
     }
 

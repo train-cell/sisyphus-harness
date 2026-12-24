@@ -51,6 +51,23 @@ describe("instructions", () => {
     expect(state(root)).toEqual(before);
   });
 
+  it("never bring a file of keys into the prompt, by its name or through a link", async () => {
+    const closed = [".env", "keys/id_rsa", ".netrc", "deploy/.git-credentials", "secrets.yaml"];
+    const files = Object.fromEntries(closed.map((path) => [path, `opaque ${RANDOM}\n`]));
+    const named = closed.map((path) => `@./${path}`).join(" ");
+    const root = folderWith({ ...files, "AGENTS.md": `See ${named} @./plain.md\n` });
+    symlinkSync(".env", join(root, "plain.md"));
+    const { instructions, notes } = await readProject(root);
+    expect(instructions.map(({ path }) => path)).toEqual(["AGENTS.md"]);
+    expect(JSON.stringify({ instructions, notes })).not.toContain(RANDOM);
+    expect(notes).toEqual(
+      [...closed, "plain.md"].map((path) => ({
+        path,
+        text: "it holds credentials, so it was not read",
+      })),
+    );
+  });
+
   it("with the same text count once, also through a link", async () => {
     const root = folderWith({ "AGENTS.md": "one\n", ".claude/CLAUDE.md": "one\n" });
     symlinkSync("AGENTS.md", join(root, "CLAUDE.md"));
@@ -217,7 +234,7 @@ describe("MCP servers", () => {
             env: {
               GITHUB_TOKEN: of("GITHUB_TOKEN"),
               NODE_ENV: "test",
-              OTHER: `${RANDOM}sk`,
+              OTHER: "Project2024Final-v2",
               URL: of("URL"),
             },
           },
@@ -242,7 +259,7 @@ describe("MCP servers", () => {
         settings: {
           ...{ kind: "stdio", name: "files", command: "node" },
           args: [`${root}/tools/server.js`, "info"],
-          env: { NODE_ENV: "test", OTHER: `${RANDOM}sk` },
+          env: { NODE_ENV: "test", OTHER: "Project2024Final-v2" },
         },
         path: ".mcp.json",
         without: ["GITHUB_TOKEN", "URL"],
@@ -271,6 +288,36 @@ describe("MCP servers", () => {
     expect(told[".mcp.json (wrong)"]).toContain("wrong settings");
     expect(told[".vscode/mcp.json"]).toContain("files is taken from .mcp.json");
     expect(JSON.stringify(notes)).not.toContain(RANDOM);
+  });
+
+  it("keep nothing that looks like a credential under a name that does not say so", async () => {
+    const http = (url: string) => ({ type: "http", url });
+    const servers = {
+      names: {
+        command: "x",
+        env: { DB_PASS: "ab12cd34", MYSQL_PWD: "ab12", OPAQUE: RANDOM, MODE: "fast2" },
+      },
+      heads: { ...http("https://example.test/mcp"), headers: { "X-Custom": RANDOM } },
+      short: { command: "x", args: ["-k", RANDOM] },
+      bare: { command: "x", args: [RANDOM] },
+      pass: { command: "x", args: ["--pass", RANDOM] },
+      header: { command: "x", args: ["--header", `X-Auth: ${RANDOM}`] },
+      other: { command: "x", args: [of(`KEY:-${RANDOM}`)] },
+      query: http(`https://example.test/sse?k=${RANDOM}`),
+      path: http(`https://example.test/api/mcp/s/${RANDOM}/mcp`),
+      fine: {
+        command: "uvx",
+        args: [`git+https://example.test/a/b2@${"a1b2c3d4e5".repeat(4)}`, "/opt/MyTool2024Beta/x"],
+      },
+    };
+    const root = folderWith({ ".mcp.json": json({ mcpServers: servers }) });
+    const setup = await readProject(root);
+    expect(JSON.stringify(setup)).not.toContain(RANDOM);
+    expect(setup.servers.map(({ settings, without }) => [settings.name, without])).toEqual([
+      ["names", ["DB_PASS", "MYSQL_PWD", "OPAQUE"]],
+      ["heads", ["X-Custom"]],
+      ["fine", []],
+    ]);
   });
 
   it("in a file that is broken are none, with a note", async () => {

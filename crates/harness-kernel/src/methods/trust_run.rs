@@ -24,7 +24,7 @@ use harness_trust::approvals::{Action, Effect};
 use harness_trust::permission::{Answerer, Request};
 use harness_trust::redact::Redactor;
 use harness_trust::rules::Verdict;
-use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop, Warden};
+use harness_trust::sandbox::{End, Outcome, Prepared, Sandbox, Stop, Warden};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -47,15 +47,22 @@ struct RunAsk {
 struct Ready {
     project: String,
     root: String,
-    spec: SandboxSpec,
-    sandbox: Sandbox,
+    /// It may change something in the project.
+    can_write: bool,
     redactor: Redactor,
     /// The approval, and the action as it is now.
     approval: Option<(Id, Action)>,
 }
 
-/// Everything that can refuse the command. Nothing is written down and no approval is used here.
-fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
+/// Everything that can refuse the command. Nothing is written down and no approval is used here. The sandbox is checked last, and what was
+/// checked is what runs later. A stop ends the wait, and then nothing begins. One that is there already leaves only the look: no warden and
+/// no trial of the sandbox is started.
+fn prepare(
+    context: &Context<'_>,
+    ask: &RunAsk,
+    entry: &Entry<'_>,
+    stop: &Stop,
+) -> Result<(Ready, Prepared), KernelError> {
     let app = context.app;
     let judge = Judge::of(context, &ask.command.run_id)?;
     ask.command.check(context, &judge.run)?;
@@ -67,7 +74,13 @@ fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
             "only a command runs in the sandbox",
         ));
     }
-    let opened = SandboxSettings::of(context)?;
+    let opened = {
+        // No run is made between the look at the projects and the note of what is open (`run.submit`).
+        let _giving = app.workers.giving();
+        let opened = SandboxSettings::of(context, &judge.run)?;
+        entry.opens(opened.iter().flat_map(SandboxSettings::folders).collect());
+        opened
+    };
     let decision = judge.engine.check(&request);
     let (approval, decision) = match (decision.verdict, &ask.approval_id) {
         (Verdict::Ask, Some(approval_id)) => {
@@ -90,22 +103,18 @@ fn prepare(context: &Context<'_>, ask: &RunAsk) -> Result<Ready, KernelError> {
     let mut spec = judge.engine.sandbox_spec(&request, decision)?;
     spec.limits.wall = Duration::from_millis(ask.command.wall_ms());
     if let Some(opened) = &opened {
-        opened.open(context, &judge.run, &mut spec)?;
+        opened.open(&judge.run, &mut spec)?;
     }
-    let sandbox =
-        Sandbox::of_this_machine(Warden::of_this_program()?)?.also_closed(app.home.root())?;
-    // A run that was stopped before it began goes through every check of the sandbox and starts nothing.
-    let stopped = Stop::default();
-    stopped.now();
-    sandbox.run(&spec, &stopped)?;
-    Ok(Ready {
+    let ready = Ready {
         project: judge.project().to_owned(),
         root: judge.run.contract.project.root.clone(),
-        spec,
-        sandbox,
+        can_write: !spec.writable.is_empty(),
         redactor: app.trust.redactor()?,
         approval,
-    })
+    };
+    let sandbox =
+        Sandbox::of_this_machine(Warden::of_this_program()?)?.also_closed(app.home.root())?;
+    Ok((ready, sandbox.prepare(&spec, stop)?))
 }
 
 /// `trust.run_sandboxed`: once for its command. A repeat gets the first answer; while the command runs it is told so.
@@ -122,6 +131,7 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     let key = command_key(context, METHOD, params, command_id);
     let entry = app.guards.enter(
         &ask.command.run_id,
+        ask.command.lease_epoch,
         &format!("{}/{}", key.principal, key.command_id),
     )?;
     // No other call with this key runs now, so an open intent is one whose outcome could not be written down.
@@ -136,13 +146,14 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     if let Some(answer) = app.ledger.command_replay(&key, params)? {
         return Ok(answer);
     }
-    // What is refused never waits for a place, and what has waited is asked again: its run may have ended meanwhile.
-    let mut ready = prepare(context, &ask)?;
-    let place = place(context, &ask.command.run_id, &entry)?;
-    if place.has_waited {
-        ready = prepare(context, &ask)?;
-    }
-    let changes = ready.approval.is_some() || !ready.spec.writable.is_empty();
+    // What is refused never waits for a place. What waits holds nothing meanwhile: a warden and its files for each of many commands would
+    // take the files that the running ones need. Whoever has its place is asked again, because its run may have ended.
+    let only_a_look = Stop::default();
+    only_a_look.now();
+    prepare(context, &ask, &entry, &only_a_look)?;
+    let _place = place(context, &ask.command.run_id, &entry)?;
+    let (ready, prepared) = prepare(context, &ask, &entry, &entry.stop)?;
+    let changes = ready.approval.is_some() || ready.can_write;
     // The start reads this after a crash. With as many effects as before the command has not begun.
     let before = effects::list_for_run(&app.ledger, &ask.command.run_id)?.len();
     let decision = json!({
@@ -154,14 +165,21 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         return Ok(answer);
     }
     fault::point("kernel.sandbox.after_intent");
-    let effect_id = match begin(context, &ask, &ready, &key, changes) {
+    let effect_id = match begin(context, &ask, &ready, &key, changes, &entry.stop) {
         Ok(effect_id) => effect_id,
         Err(error) => {
             leave(context, &key, false);
             return Err(error);
         }
     };
-    let done = act(context, &ask, &ready, &entry, effect_id.as_deref());
+    let done = act(
+        context,
+        &ask,
+        &ready,
+        prepared,
+        &entry.stop,
+        effect_id.as_deref(),
+    );
     match done {
         Ok(answer) => {
             app.ledger.command_finish(&key, &answer)?;
@@ -227,8 +245,15 @@ fn begin(
     ready: &Ready,
     key: &CommandKey,
     changes: bool,
+    stop: &Stop,
 ) -> Result<Option<String>, KernelError> {
     let app = context.app;
+    // To prepare the sandbox takes a moment. Whoever has stopped the command in it still has the yes.
+    if stop.is_set() {
+        return Err(KernelError::paused(
+            "the command was stopped before it began",
+        ));
+    }
     let (run_id, lease_epoch) = (&ask.command.run_id, ask.command.lease_epoch);
     if let Some((approval_id, action)) = &ready.approval {
         let effect = Effect {
@@ -263,7 +288,8 @@ fn act(
     context: &Context<'_>,
     ask: &RunAsk,
     ready: &Ready,
-    entry: &Entry<'_>,
+    prepared: Prepared,
+    stop: &Stop,
     effect_id: Option<&str>,
 ) -> Result<Value, KernelError> {
     let app = context.app;
@@ -274,7 +300,7 @@ fn act(
             effects::dispatch(&app.ledger, effect_id, lease_epoch)?;
         }
         fault::point("kernel.sandbox.after_dispatch");
-        let outcome = ready.sandbox.run(&ready.spec, &entry.stop)?;
+        let outcome = prepared.run(stop)?;
         fault::point("kernel.sandbox.after_run");
         if let Some(effect_id) = effect_id {
             effects::confirm(&app.ledger, effect_id, lease_epoch)?;

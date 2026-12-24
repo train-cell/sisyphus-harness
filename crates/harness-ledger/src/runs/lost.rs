@@ -129,8 +129,8 @@ pub fn close(
     })
 }
 
-/// Marks what the lost worker of an ended run left open as `unknown`, so that somebody can look at it. The run keeps its end and gets no
-/// event after its last one. Its lease ends, as in every other case of a lost worker. True when something was open.
+/// Marks what the lost worker of an ended run left open as `unknown`, so that somebody can look at it, and its charges as uncertain. The
+/// run keeps its end and gets no event after its last one. Its lease ends, as in every other case of a lost worker. True when something was open.
 pub fn abandon_ended(
     ledger: &Ledger,
     run_id: &str,
@@ -139,8 +139,10 @@ pub fn abandon_ended(
     // It works on low disk, as the cancel before it did.
     ledger.write_with(Space::Reserve, |tx| {
         let record = load(tx, run_id)?;
+        // A charge as well: the worker can be lost while it waits for a model.
         let is_open = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM effects WHERE run_id = ?1 AND state IN ('prepared', 'dispatched'))",
+            "SELECT EXISTS (SELECT 1 FROM effects WHERE run_id = ?1 AND state IN ('prepared', 'dispatched'))
+                 OR EXISTS (SELECT 1 FROM budget_entries WHERE run_id = ?1 AND kind = 'reserved')",
             [run_id],
             |row| row.get(0),
         )?;

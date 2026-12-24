@@ -128,8 +128,8 @@ fn a_call_that_is_made_at_run_time_leaves_the_answer_open() {
     ]);
     let impact = project.impact("one", 1);
     assert_eq!((impact.is_complete, impact.gap_count), (false, 2));
-    // `{ one }` uses it, at the top of the file.
-    assert_eq!(common::short(&impact.callers), ["a.ts"]);
+    // `{ one }` uses it.
+    assert_eq!(common::short(&impact.callers), ["a.ts all"]);
     let quiet = Project::of(&[
         ("a.ts", "export function one() {}\n"),
         ("b.py", "eval('x')\n"),

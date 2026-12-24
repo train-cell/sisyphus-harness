@@ -144,14 +144,14 @@ fn a_sixty_fifth_client_is_refused_with_too_many_clients_and_the_others_keep_wor
     );
 }
 
-/// macOS gives a program 256 open files when nobody asks for more. With three for each client, 64 clients left too few for the commands in
-/// the sandbox, and these ended with "too many open files".
+/// A user may have few open files, and then the kernel cannot ask for more. With three for each client, 64 clients left too few for the
+/// commands in the sandbox, and these ended with "too many open files".
 #[test]
 fn sixty_four_clients_take_no_more_than_two_open_files_each() {
     let home = Home::new();
     let mut limited = Command::new("/bin/sh");
     limited
-        .args(["-c", "ulimit -Sn 176 && exec \"$0\" \"$@\""])
+        .args(["-c", "ulimit -n 176 && exec \"$0\" \"$@\""])
         .arg(kernel_binary());
     let _kernel = spawn_by(limited, &home.path(), &[], &[]);
     wait_for_socket(&home.socket());

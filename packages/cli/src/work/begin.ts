@@ -4,8 +4,10 @@ import type { ContractTypes, KernelClient, MethodResults } from "@harness/protoc
 import type { Preference } from "@harness/router";
 import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
+import { limitsOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
+import { scopeOf } from "./scope.ts";
 
 /** What a worker needs. It goes to another process as text, and its token is worth the run. */
 export interface Job {
@@ -77,8 +79,10 @@ export async function submit(
 
 export interface Earlier {
   readonly tree: SessionTree;
-  /** The contract of its last run. A follow-up keeps its limits. */
+  /** The contract of its last run, with the limits of the whole task. A follow-up keeps them. */
   readonly contract: TaskContract;
+  /** What its runs may change, also when the last one was a plan. */
+  readonly scope: readonly string[];
   /** The model that it worked with. */
   readonly model: string;
   /** It was forked from another conversation and has no run of its own yet. */
@@ -115,14 +119,16 @@ export async function earlier(
       `a run of this conversation has not ended: ${tree.openRuns.join(", ")}. Watch, resume or cancel it first`,
     );
   }
-  const { runs } = await system.call("run.list", { session_id: session.session_id, limit: 1 });
+  const { runs } = await system.call("run.list", { session_id: session.session_id, limit: 500 });
   const last = runs[0]?.run_id ?? (await runBefore(system, session));
   if (last === null)
     throw new UsageError("this conversation has no run, so there is nothing to go on with");
-  const { contract } = await system.call("run.get", { run_id: last });
+  const run = await system.call("run.get", { run_id: last });
+  const contract = { ...run.contract, caps: await limitsOf(system, run) };
   return {
     tree,
     contract,
+    scope: await scopeOf(system, session.session_id, contract),
     model: session.model_profile,
     isFork: runs.length === 0,
     home: session.repo_root,

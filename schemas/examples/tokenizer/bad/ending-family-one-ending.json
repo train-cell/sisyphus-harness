@@ -1,0 +1,14 @@
+{
+  "type": "EndingFamily",
+  "expect": {
+    "code": "ERR_SCHEMA_ITEMS",
+    "path": "/endings"
+  },
+  "value": {
+    "script": "greek",
+    "shortest_stem": 3,
+    "endings": [
+      "α"
+    ]
+  }
+}

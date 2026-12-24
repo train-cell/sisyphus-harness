@@ -1,8 +1,18 @@
 /** Where the lines of an old text stand in a new one, so that a problem that was there before is known again after an edit. */
 import { linesOf } from "../files/text-file.ts";
 
-/** For a line of the old text, counted from 1, its number in the new one, or null when it was changed or is gone. */
-export type LineMap = (line: number) => number | null;
+/** Lines of the new text, counted from 1, both included. `isSame` when it is one line and nobody has changed it. */
+export interface Lines {
+  readonly first: number;
+  readonly last: number;
+  readonly isSame: boolean;
+}
+
+/**
+ * For a line of the old text, counted from 1, where it is in the new one. A line that was changed can be any of those between its
+ * neighbours. There is none of them when it is gone.
+ */
+export type LineMap = (line: number) => Lines;
 
 export function lineMap(before: string, after: string): LineMap {
   const old = linesOf(before);
@@ -22,9 +32,17 @@ export function lineMap(before: string, after: string): LineMap {
   const pairs = inOrder(onlyOnce(old, now, start, end));
   const taken = new Set(places.values());
   for (const pair of pairs) spread(old, now, places, taken, pair);
+  const above: number[] = [];
+  const below: number[] = [];
+  for (let at = 0, last = -1; at < old.length; at += 1) above[at] = last = places.get(at) ?? last;
+  for (let at = old.length - 1, next = now.length; at >= 0; at -= 1) {
+    below[at] = next = places.get(at) ?? next;
+  }
   return (line) => {
     const place = places.get(line - 1);
-    return place === undefined ? null : place + 1;
+    if (place !== undefined) return { first: place + 1, last: place + 1, isSame: true };
+    const [first, last] = [(above[line - 1] ?? now.length) + 2, below[line - 1] ?? now.length];
+    return { first, last, isSame: false };
   };
 }
 
