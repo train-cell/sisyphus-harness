@@ -36,7 +36,6 @@ import {
   type RunResult,
   runTask,
   SessionMessages,
-  type Steering,
   settingsOf,
   type TaskContract,
   type ToolHost,
@@ -65,7 +64,7 @@ import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
 import { storedFlags } from "./flags.ts";
-import { inputCheckText, namesIn } from "./names.ts";
+import { inputCheck } from "./input-check.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
@@ -322,7 +321,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     steering: withNotices(
       notices,
       async () => ({ date: today(), git: await look.read() }),
-      tools.steering(inputCheck(flags, contract)),
+      tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal })),
     ),
     inbox: messages.inboxOf(run.run_id),
     context: context.door,
@@ -371,20 +370,6 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(tools.shortlisted.length === 0 ? {} : { [TOOL_FLAGS.shortlist.flag_id]: 1 }),
   };
   return { ...result, flagsFired, unanswered: approver.unanswered };
-}
-
-/** What the files say about the names in the goal, once, right before the first request. */
-function inputCheck(flags: FlagSet, { goal, project }: TaskContract): Steering | undefined {
-  if (!flags.isOn("input_check")) return undefined;
-  let isSaid = false;
-  return async () => {
-    if (isSaid) return [];
-    isSaid = true;
-    const text = inputCheckText(await namesIn(goal, project.root));
-    if (text === null) return [];
-    flags.fired("input_check");
-    return [text];
-  };
 }
 
 /** What the run was given, for `explain` and `inspect`. No path of the person is in it. */

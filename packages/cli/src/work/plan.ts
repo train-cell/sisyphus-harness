@@ -6,7 +6,7 @@ import type { KernelClient } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
 import type { Receipt } from "../show/receipt.ts";
 import { testCommandOf } from "./checks.ts";
-import { namesIn } from "./names.ts";
+import { NOT_SEARCHED, namesIn } from "./names.ts";
 
 export interface Range {
   readonly least: number;
@@ -74,7 +74,7 @@ function rangeOf(values: readonly number[]): Range {
 }
 
 async function missingIn(contract: TaskContract, root: string): Promise<string[]> {
-  const { missing: names } = await namesIn(contract.goal, root);
+  const { missing: names, isPartial } = await namesIn(contract.goal, root);
   const more = names.length > MOST_NAMES ? ` and ${names.length - MOST_NAMES} more` : "";
   const isTested =
     contract.acceptance_checks.some(({ kind }) => kind === "command") ||
@@ -83,7 +83,7 @@ async function missingIn(contract: TaskContract, root: string): Promise<string[]
     ...(names.length === 0
       ? []
       : [
-          `the goal names what is not in the project: ${names.slice(0, MOST_NAMES).join(", ")}${more}`,
+          `the goal names what is not in the project: ${names.slice(0, MOST_NAMES).join(", ")}${more}${isPartial ? NOT_SEARCHED : ""}`,
         ]),
     ...(isTested
       ? []

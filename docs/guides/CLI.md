@@ -594,7 +594,7 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 | `orchestration.scripted` | a script of yours leads the agents |
 | `router.recipes` | finds the first failure in the output of pytest, vitest, node, or cargo, instead of showing its last lines |
 | `runtime.check_repair` | how many times a failed check goes back to the model (0 to 10) |
-| `runtime.input_check` | tells the model before its first request which files of the task are not there, and which names mean several files |
+| `runtime.input_check` | tells the model before its first request which files of the task are not there, and which names mean several files. What is not certain is not said, and a file that the model may not read is not named |
 | `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
