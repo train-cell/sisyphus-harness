@@ -27,6 +27,10 @@ export class Lab {
   static async open(): Promise<Lab> {
     return new Lab(await kernelHome());
   }
+  /** Runs beside those that somebody else has in this home. That one closes it. */
+  static in(at: KernelHome): Lab {
+    return new Lab(at);
+  }
 
   get ports(): Ports {
     const openKernel = () => KernelClient.connect({ appHome: this.at.home, as: "owner" });

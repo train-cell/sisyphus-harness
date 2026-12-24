@@ -5,7 +5,6 @@
 import type { Decided, DecisionBody, GivenAnswer, Question, RunView } from "@harness/bff/wire";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiFailed, change, isSignedOut, isUncertain, newCommand } from "./api.ts";
-import { useSigned } from "./data.ts";
 
 export type Word = "approve" | "deny";
 
@@ -46,7 +45,6 @@ export interface Deciding {
 }
 
 export function useDeciding(known: Known | undefined, look: () => Promise<unknown>): Deciding {
-  const session = useSigned();
   const [kept, setKept] = useState<ReadonlyMap<string, Kept>>(new Map());
   const sending = useRef(new Set<string>());
   const commands = useRef(new Map<string, string>());
@@ -81,12 +79,7 @@ export function useDeciding(known: Known | undefined, look: () => Promise<unknow
       };
       let step: Step;
       try {
-        await change<Decided>(
-          "POST",
-          `/approvals/${encodeURIComponent(id)}/${word}`,
-          session,
-          body,
-        );
+        await change<Decided>("POST", `/approvals/${encodeURIComponent(id)}/${word}`, body);
         step = { at: "settled", how: word === "approve" ? "allowed" : "denied", answer: null };
       } catch (error) {
         step = stepAfter(error, word);
@@ -95,7 +88,7 @@ export function useDeciding(known: Known | undefined, look: () => Promise<unknow
       put(id, { step });
       await look();
     },
-    [look, put, session],
+    [look, put],
   );
 
   const cards = [...kept.values()].map(({ question, step, word }) => ({

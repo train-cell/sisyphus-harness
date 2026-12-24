@@ -19,6 +19,8 @@ export default defineConfig({
   retries: 0,
   reporter: "line",
   use: {
+    // Something that cannot be pressed is a finding of its own, and not the end of the time of the whole test.
+    actionTimeout: 20_000,
     browserName: "chromium",
     headless: true,
     locale: "en-GB",

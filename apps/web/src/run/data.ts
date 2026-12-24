@@ -2,19 +2,19 @@
 import type { BlobPart, DiffView, OpenApprovals, RunView, SessionView } from "@harness/bff/wire";
 import { keepPreviousData, QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useReducer, useState } from "react";
-import { ApiFailed, get, isSignedOut } from "./api.ts";
+import { ApiFailed, get, isSignedOut, token } from "./api.ts";
 import { follow, type Line } from "./stream.ts";
 import { NOTHING, reduce, type Timeline } from "./timeline.ts";
 
 const TRIES = 3;
+const isFinal = (error: unknown): boolean => error instanceof ApiFailed && error.retry === "never";
 
 export function newClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
         // What can be tried again is tried again. A refusal stays one.
-        retry: (count, error) =>
-          count < TRIES && !(error instanceof ApiFailed && error.retry === "never"),
+        retry: (count, error) => count < TRIES && !isFinal(error),
         retryDelay: (count) => 300 * 2 ** count,
         refetchOnWindowFocus: true,
         staleTime: 1_000,
@@ -30,6 +30,8 @@ export function useSession() {
   return useQuery({
     queryKey: SESSION,
     queryFn: async ({ signal }): Promise<SessionView | null> => {
+      // Without the token this window could only look on, and nobody would know why.
+      if (token() === "") return null;
       try {
         return await get<SessionView>("/auth/session", signal);
       } catch (error) {
@@ -88,8 +90,10 @@ export function useRunView(runId: string, record: number) {
     queryKey: ["run", runId, record],
     queryFn: ({ signal }) => get<RunView>(`/runs/${runId}`, signal),
     placeholderData: keepPreviousData,
-    refetchInterval: ({ state }) =>
-      (state.data?.approvals.questions.length ?? 0) > 0 ? LOOK_AGAIN_MS : false,
+    refetchInterval: ({ state: { data, error } }) =>
+      (data?.approvals.questions.length ?? 0) > 0 || (error !== null && !isFinal(error))
+        ? LOOK_AGAIN_MS
+        : false,
   });
   useOver(found.error);
   return found;

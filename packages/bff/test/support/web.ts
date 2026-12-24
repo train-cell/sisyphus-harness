@@ -5,7 +5,7 @@ import { type Page, readPage } from "../../src/page.ts";
 import type { Ports } from "../../src/ports.ts";
 import { startWeb, type WebOptions, type WebServer } from "../../src/server.ts";
 import type { Grant } from "../../src/sessions.ts";
-import type { Envelope, SessionView, StreamMessage } from "../../src/wire.ts";
+import type { Envelope, NewSession, StreamMessage } from "../../src/wire.ts";
 
 const file = (text: string, type: string, isFixed: boolean) => ({
   bytes: Buffer.from(text),
@@ -129,7 +129,7 @@ export class Browser {
   static async signIn(server: WebServer, grant: Grant = ALL): Promise<Browser> {
     const answer = await signIn(server, server.code(grant));
     const [set = ""] = [answer.headers["set-cookie"] ?? ""].flat();
-    return new Browser(server, set.split(";")[0] ?? "", dataOf<SessionView>(answer).csrf_token);
+    return new Browser(server, set.split(";")[0] ?? "", dataOf<NewSession>(answer).csrf_token);
   }
 
   get(path: string, headers: Headers = {}): Promise<Answer> {

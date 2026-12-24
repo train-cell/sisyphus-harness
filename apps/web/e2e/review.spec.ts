@@ -1,6 +1,5 @@
 /** One real run from both sides: the page and the terminal decide about the same question and see the same result (plan H14, P1). */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
 import { bash } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
@@ -127,7 +126,15 @@ test.describe("one run, from both sides", () => {
     await opens(page, run);
     const other = await another(browser, run);
     await Promise.all([expect(card(page)).toBeVisible(), expect(card(other)).toBeVisible()]);
-    await Promise.all([allow(page).click(), allow(other).click()]);
+    // Neither answer reaches the server before both are on their way.
+    let sent = 0;
+    for (const one of [page, other])
+      await one.route("**/approve", async (route) => {
+        sent += 1;
+        await expect.poll(() => sent).toBe(2);
+        await route.continue();
+      });
+    await Promise.all([page, other].map((one) => allow(one).dispatchEvent("click")));
     const mine = "Allowed once.";
     const theirs = "Already answered in the browser: allowed.";
     const texts = await Promise.all(
@@ -261,50 +268,5 @@ test.describe("one run, from both sides", () => {
     await expect(stop).toHaveCount(0);
     expect(file()).not.toContain("πιπέρι");
     expect((await stage.shop.cli(["review", run])).screen).toContain("cancelled");
-  });
-});
-
-test.describe("the command web", () => {
-  test("shows the code only in the terminal, and ends with Ctrl-C without anything left behind", async ({
-    page,
-  }) => {
-    const run = await asks("κανέλα");
-    const own = await stage.web("last");
-    expect(own.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\//);
-    expect(new URL(own.url).pathname).toBe(`/runs/${run}`);
-    const code = own.code;
-    expect(own.out).not.toContain(code);
-    const addresses: string[] = [];
-    page.on("request", (request) => addresses.push(request.url()));
-    await signIn(page, own.url, code);
-    await expect.poll(() => own.err).toContain("a browser has signed in");
-    const second = await own.anotherCode();
-    expect(second).not.toBe(code);
-    for (const address of addresses) expect(address).not.toContain(code);
-    // The key of the session is where no script can read it.
-    expect(await page.evaluate(() => [document.cookie, JSON.stringify(localStorage)])).toEqual([
-      "",
-      expect.not.stringContaining(code),
-    ]);
-    expect(await own.stop()).toBe(0);
-    expect(() => process.kill(own.pid, 0)).toThrow(/ESRCH/);
-    await expect(page.getByText(/^The server does not answer/)).toBeVisible();
-    await expect(page.getByText(/start it again: \S+ web$/)).toBeVisible();
-    // The run does not hang on the page: its question still waits, and the terminal answers it.
-    expect((await stage.shop.cli(["cancel", run])).exit).toBe(0);
-  });
-
-  test("shows only one project when one was named", async ({ page }) => {
-    const run = await asks("δάφνη");
-    const elsewhere = join(stage.shop.root, "..", "άλλο έργο");
-    mkdirSync(elsewhere);
-    const own = await stage.web("--project", elsewhere);
-    await signIn(page, `${new URL(own.url).origin}/runs/${run}`, own.code);
-    await expect(
-      page.getByText("There is no such run here, or this page may not see it."),
-    ).toBeVisible();
-    await page.getByRole("link", { name: /First page/ }).click();
-    await expect(page.getByText("Nothing waits for an answer.")).toBeVisible();
-    expect((await stage.shop.cli(["cancel", run])).exit).toBe(0);
   });
 });

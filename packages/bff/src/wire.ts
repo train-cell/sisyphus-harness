@@ -34,7 +34,6 @@ export type Envelope<T> =
   | { readonly v: typeof API_VERSION; readonly ok: false; readonly error: ApiFailure };
 
 export interface SessionView {
-  readonly csrf_token: string;
   readonly expires_at: string;
   /** The project in which this page can begin a run, or null. */
   readonly project: {
@@ -43,6 +42,14 @@ export interface SessionView {
     readonly branch: string | null;
   } | null;
   readonly command: string;
+}
+
+/**
+ * What signing in gives, and only that one time. A cookie knows no ports: this browser also shows it to another program on this computer
+ * that listens on 127.0.0.1 and that a person opens. The token never goes there, so the cookie alone changes nothing and approves nothing.
+ */
+export interface NewSession extends SessionView {
+  readonly csrf_token: string;
 }
 
 /** Everything that a yes covers. The one-use number and the seal of the record stay on the server: nobody decides by them. */

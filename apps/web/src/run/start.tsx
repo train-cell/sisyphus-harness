@@ -58,7 +58,7 @@ function Begin() {
     setError(null);
     try {
       const body = { command_id: command.current.id, goal, mode };
-      const { run_id } = await change<Begun>("POST", "/runs", session, body);
+      const { run_id } = await change<Begun>("POST", "/runs", body);
       go(runPath(run_id));
     } catch (why) {
       setBusy(false);

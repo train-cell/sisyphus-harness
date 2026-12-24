@@ -2,7 +2,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Component, type ReactNode, useState } from "react";
 import { go, useRunId } from "./address.ts";
-import { change } from "./api.ts";
+import { signOut } from "./api.ts";
 import { newClient, SignedIn, useNewSession, useSession } from "./data.ts";
 import { Icon } from "./icons.tsx";
 import { useLayout } from "./layout.ts";
@@ -43,6 +43,7 @@ function Frame() {
         </SignedIn>
       ) : (
         <main id="content" tabIndex={-1} className="mx-auto max-w-lg p-4 sm:pt-16">
+          {session.data !== null && <h1 className="sr-only">{NAME}</h1>}
           {session.data === null ? (
             <SignIn />
           ) : session.isError ? (
@@ -99,15 +100,13 @@ function Bar({ isSignedIn }: { isSignedIn: boolean }) {
 
 function SignOut() {
   const words = useWords();
-  const { data: session } = useSession();
   const setSession = useNewSession();
   const [isBusy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const leave = async () => {
-    if (session == null) return;
     setBusy(true);
     try {
-      await change("DELETE", "/auth/session", session);
+      await signOut();
       setSession(null);
     } catch (why) {
       // The server still knows the session, so the page does not say that it is over.

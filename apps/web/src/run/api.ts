@@ -4,6 +4,7 @@ import {
   type ApiFailure,
   CSRF_HEADER,
   type Envelope,
+  type NewSession,
   type Retry,
   type SessionView,
 } from "@harness/bff/wire";
@@ -36,26 +37,54 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return send<T>(path, signal === undefined ? {} : { signal });
 }
 
+/**
+ * The token that every change needs. The server gives it once, when somebody signs in. It is kept where only pages of exactly this address
+ * can read it, so all windows have the one of the last sign-in.
+ */
+const TOKEN = "token";
+let atHand = "";
+
+function keep(token: string): void {
+  atHand = token;
+  try {
+    localStorage.setItem(TOKEN, token);
+  } catch {
+    // intentionally ignored: this window has the token at hand, and another one asks for a code
+  }
+}
+
+export function token(): string {
+  try {
+    return localStorage.getItem(TOKEN) ?? atHand;
+  } catch {
+    // intentionally ignored: a browser that keeps nothing still has what this window knows
+    return atHand;
+  }
+}
+
 /** A change. The token shows that it comes from this page and not from another one in the same browser. */
-export function change<T>(
-  method: "POST" | "DELETE",
-  path: string,
-  { csrf_token }: Pick<SessionView, "csrf_token">,
-  body: object = {},
-): Promise<T> {
+export function change<T>(method: "POST" | "DELETE", path: string, body: object = {}): Promise<T> {
   return send<T>(path, {
     method,
-    headers: { "content-type": "application/json", [CSRF_HEADER]: csrf_token },
+    headers: { "content-type": "application/json", [CSRF_HEADER]: token() },
     body: JSON.stringify(body),
   });
 }
 
-export const signIn = (code: string): Promise<SessionView> =>
-  send<SessionView>("/auth/session", {
+export async function signIn(code: string): Promise<SessionView> {
+  const { csrf_token, ...session } = await send<NewSession>("/auth/session", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ code }),
   });
+  keep(csrf_token);
+  return session;
+}
+
+export async function signOut(): Promise<void> {
+  await change("DELETE", "/auth/session");
+  keep("");
+}
 
 export const newCommand = (): string => crypto.randomUUID();
 

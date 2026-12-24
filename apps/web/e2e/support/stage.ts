@@ -19,8 +19,13 @@ export class Stage {
     return new Stage(await Workshop.open());
   }
 
-  async web(...words: readonly string[]): Promise<Web> {
-    const web = new Web(["web", "--port", "0", "--print-code", ...words], this.shop);
+  web(...words: readonly string[]): Promise<Web> {
+    return this.webWith("--print-code", "--port", "0", ...words);
+  }
+
+  /** Exactly these words after `web`. Nobody sits at a terminal here. */
+  async webWith(...words: readonly string[]): Promise<Web> {
+    const web = new Web(["web", ...words], this.shop);
     this.#webs.push(web);
     await web.opened;
     return web;
@@ -61,12 +66,15 @@ export class Web {
     child.stderr?.on("data", (piece) => {
       this.err += String(piece);
     });
-    this.opened = this.#says(() => this.#codes().length > 0);
+    this.opened = this.#says(
+      () =>
+        this.url !== "" && (this.#codes().length > 0 || /nobody can read a code/.test(this.err)),
+    );
   }
 
   /** Where the page is, with the run in it when one was named. */
   get url(): string {
-    return /http:\/\/127\.0\.0\.1:\d+\S*/.exec(this.out)?.[0] ?? "";
+    return /http:\/\/127\.0\.0\.1:\d+[^\s"]*/.exec(this.out)?.[0] ?? "";
   }
 
   get pid(): number {

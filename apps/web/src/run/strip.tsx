@@ -2,13 +2,16 @@
 import type { CancelBody, Run, RunView } from "@harness/bff/wire";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiFailed, change, isUncertain, newCommand } from "./api.ts";
-import { type Followed, useNow, useSigned } from "./data.ts";
+import { type Followed, useNow } from "./data.ts";
 import { type Format, useFormat } from "./format.ts";
 import type { Sign } from "./icons.tsx";
 import { Button, State, type Tone, Wrong } from "./parts.tsx";
 import { oneLine } from "./text.ts";
 import type { Doing, Spent } from "./timeline.ts";
 import { useWords, type Words } from "./words/index.ts";
+
+/** The part of the window that the bar may take. */
+const MOST_OF_WINDOW = 0.35;
 
 interface StripProps {
   readonly view: RunView;
@@ -29,19 +32,23 @@ export function Strip({ view: { run, branch }, title, followed, waiting, onStopp
   const [mode, modeAbout] = words.modes[contract.mode];
   const { timeline } = followed;
 
-  // How high the bar is depends on the words, the window and the size of the letters.
+  // How high the bar is depends on the words, the window and the size of the letters. One that would take too much of the window goes away
+  // with the rest of the page.
   useLayoutEffect(() => {
     const bar = place.current;
     if (bar === null) return;
     const measure = () => {
-      const isSticky = getComputedStyle(bar).position === "sticky";
-      const height = isSticky ? bar.getBoundingClientRect().height : 0;
-      document.documentElement.style.setProperty("--strip", `${height}px`);
+      const { height } = bar.getBoundingClientRect();
+      const stays = height <= innerHeight * MOST_OF_WINDOW;
+      bar.toggleAttribute("data-stays", stays);
+      document.documentElement.style.setProperty("--strip", `${stays ? height : 0}px`);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
+    addEventListener("resize", measure);
     return () => {
       observer.disconnect();
+      removeEventListener("resize", measure);
       document.documentElement.style.removeProperty("--strip");
     };
   }, []);
@@ -60,10 +67,10 @@ export function Strip({ view: { run, branch }, title, followed, waiting, onStopp
       </div>
       <div
         ref={place}
-        className="top-0 z-10 border-y border-subtle bg-canvas px-4 py-2 lg:px-6 [@media(min-height:30rem)]:sticky"
+        className="top-0 z-10 border-y border-subtle bg-canvas px-4 py-2 lg:px-6 data-stays:sticky"
       >
-        <div className="flex items-center gap-x-4">
-          <p className="min-w-0 flex-1 font-medium">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <p className="min-w-0 flex-1 basis-40 font-medium">
             <Now run={run} doing={timeline.doing} waiting={waiting} />
           </p>
           {!isOver && (
@@ -167,7 +174,6 @@ interface StopProps {
 
 function Stop({ run, onStopped, onOver }: StopProps) {
   const words = useWords();
-  const session = useSigned();
   const dialog = useRef<HTMLDialogElement>(null);
   const [isBusy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -194,7 +200,7 @@ function Stop({ run, onStopped, onOver }: StopProps) {
       command.current = { epoch: lease_epoch, id: newCommand() };
     const body: CancelBody = { command_id: command.current.id, expected_revision: lease_epoch };
     try {
-      await change("POST", `/runs/${encodeURIComponent(run_id)}/cancel`, session, body);
+      await change("POST", `/runs/${encodeURIComponent(run_id)}/cancel`, body);
       isAsked.current = true;
       dialog.current?.close();
     } catch (why) {

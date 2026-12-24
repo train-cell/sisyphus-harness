@@ -55,9 +55,10 @@ export async function prefers(
 }
 
 /** Rules of WCAG 2.2 AA that a program can check. Not one finding is let through, whatever its weight. */
-export async function isAccessible(page: Page): Promise<void> {
+export async function isAccessible(page: Page, without: readonly string[] = []): Promise<void> {
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
+    .disableRules([...without])
     .analyze();
   expect(
     violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html }) => html).join(" | ")}`),
@@ -66,11 +67,14 @@ export async function isAccessible(page: Page): Promise<void> {
 
 /** Nothing of the page stands outside of the window. Boxes that scroll inside of themselves are allowed. */
 export async function fitsIn(page: Page): Promise<void> {
-  const { wide, room } = await page.evaluate(() => ({
-    wide: document.documentElement.scrollWidth,
-    room: document.documentElement.clientWidth,
-  }));
-  expect(wide).toBeLessThanOrEqual(room);
+  const outside = await page.evaluate(() => {
+    const { scrollWidth, clientWidth } = document.documentElement;
+    if (scrollWidth <= clientWidth) return [];
+    return [...document.querySelectorAll("body *")]
+      .filter((one) => one.getBoundingClientRect().right > clientWidth)
+      .map((one) => `${one.tagName} ${one.className}: ${one.textContent?.slice(0, 60)}`);
+  });
+  expect(outside).toEqual([]);
 }
 
 /** A picture for a person, when somebody has asked for them with PAGE_PICTURES=folder. */

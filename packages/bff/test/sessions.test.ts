@@ -1,7 +1,7 @@
 /** Signing in, the session of a browser and what each route asks for before it answers (plan Appendix C). */
 import { afterEach, describe, expect, it } from "vitest";
 import { MISSING } from "../src/routes/catalog.ts";
-import type { HealthInside, SessionView } from "../src/wire.ts";
+import type { HealthInside, NewSession } from "../src/wire.ts";
 import {
   ALL,
   type Answer,
@@ -94,12 +94,13 @@ describe("a session", () => {
     );
     const key = pair.split("=")[1] ?? "";
     expect(answer.text).not.toContain(key);
-    expect(dataOf<SessionView>(answer)).toEqual({
-      csrf_token: expect.stringMatching(/^[\w-]{43}$/),
-      expires_at: expect.any(String),
-      project: null,
-      command: "harness",
-    });
+    const { csrf_token, ...session } = dataOf<NewSession>(answer);
+    expect(csrf_token).toMatch(/^[\w-]{43}$/);
+    expect(session).toEqual({ expires_at: expect.any(String), project: null, command: "harness" });
+    // A cookie also reaches other ports of this computer. Whoever has only that never gets the token, so they can change nothing.
+    const later = await send(server, "GET", "/api/v1/auth/session", { cookie: pair });
+    expect(dataOf(later)).toEqual(session);
+    expect(later.text).not.toContain(csrf_token);
   });
 
   it("is needed on every route, and nothing in the address replaces it", async () => {

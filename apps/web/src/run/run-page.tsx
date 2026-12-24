@@ -4,7 +4,7 @@ import { Tabs } from "radix-ui";
 import { type ReactNode, useCallback, useEffect, useMemo } from "react";
 import { flushSync } from "react-dom";
 import { Activity } from "./activity.tsx";
-import { isSignedOut } from "./api.ts";
+import { isSignedOut, Unreachable } from "./api.ts";
 import { Changes } from "./changes.tsx";
 import { Checks } from "./checks.tsx";
 import { type Followed, useDiff, useFollowed, useRunView, useSigned, useWide } from "./data.ts";
@@ -22,15 +22,22 @@ import { useWords } from "./words/index.ts";
 
 export function RunPage({ runId }: { runId: string }) {
   const words = useWords();
+  const { command } = useSigned();
   const followed = useFollowed(runId);
   const found = useRunView(runId, followed.record);
   if (found.data === undefined)
     return (
       <main id="content" tabIndex={-1} className="mx-auto max-w-2xl p-4 sm:p-8">
+        <h1 className="sr-only">
+          {words.details.run} {runId}
+        </h1>
         {found.error === null || isSignedOut(found.error) ? (
           <p role="status">{words.loading}</p>
         ) : (
-          <Wrong error={found.error} onAgain={() => void found.refetch()} />
+          <div className="space-y-3">
+            <Wrong error={found.error} onAgain={() => void found.refetch()} />
+            {found.error instanceof Unreachable && <p>{words.serverGone(command)}</p>}
+          </div>
         )}
       </main>
     );

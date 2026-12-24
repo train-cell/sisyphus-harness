@@ -45,10 +45,10 @@ export function Button({
         if (isBusy) event.preventDefault();
         else onClick?.(event);
       }}
-      className={`inline-flex items-center justify-center gap-2 rounded-md border text-start ${isSmall ? "min-h-8 px-2.5 py-1 text-sm" : "min-h-11 px-4 py-2"} ${LOOKS[look]} ${isBusy ? "opacity-70" : ""} ${className}`}
+      className={`inline-flex max-w-full items-center justify-center gap-2 rounded-md border text-start ${isSmall ? "min-h-8 px-2.5 py-1 text-sm" : "min-h-11 px-4 py-2"} ${LOOKS[look]} ${isBusy ? "opacity-70" : ""} ${className}`}
     >
       {sign !== undefined && <Icon sign={sign} />}
-      <span>{children}</span>
+      <span className="min-w-0">{children}</span>
     </button>
   );
 }

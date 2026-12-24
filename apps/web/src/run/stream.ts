@@ -55,7 +55,11 @@ export function follow(runId: string, after: number, on: Following): () => void 
           if (message.type === "failure") throw new ApiFailed(0, message.error);
           take(message);
           if (message.type === "lost") on.line("kernel_lost");
-          if (message.type === "live") on.line("live");
+          if (message.type === "live") {
+            // Whoever reads "live" sees everything that came before it.
+            flush();
+            on.line("live");
+          }
           if (message.type === "ended") {
             flush();
             on.line("ended");
