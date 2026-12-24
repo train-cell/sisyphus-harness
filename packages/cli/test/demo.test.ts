@@ -29,7 +29,8 @@ const ALL_PROCESSES = 64 * 1024 * 1024;
 
 const DATA = fileURLToPath(new URL("../../../evals/dev/demo", import.meta.url));
 const KERNEL = kernelBinary({}) ?? "the kernel is not built";
-const LONG = 120_000;
+/** Only a net under a demo that hangs. Two of them took more than two minutes on a busy computer, and seconds on a quiet one. */
+const LONG = 300_000;
 let folder = "";
 let said: Said;
 let report: DemoReport & { ok: boolean; failures: string[]; notice: string };
