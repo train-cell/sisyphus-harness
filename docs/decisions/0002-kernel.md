@@ -166,7 +166,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | Code | Meaning | `data.code` examples |
 |---|---|---|
 | -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_CODE_QUESTION`, `ERR_EDIT_INVALID`, `ERR_EDIT_OVERLAP`, `ERR_EDIT_ENCODING`, `ERR_INTERNAL` |
-| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED` |
+| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED`, `ERR_NOT_RESERVED` |
 | -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE` |
@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 60 reads, 59 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 64 reads, 60 writes with a
 `command_id`, one same-key write and seven `not_safe` methods.
 
-- `command_id` (59 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (60 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -444,6 +444,19 @@ Rules:
 each with its other forms and aliases, and a mark for a word that says little. A program that compares words of its own uses this, so Greek
 is handled at one place.
 
+`tokenizer.compress_tool_output` (system, Appendix B, plan §8.4) gives a stored output of a run within `room` bytes (400 bytes to 1 MiB): test
+logs, compilers, stack traces, diffs, JSON and logs by what they are, and any other text without its middle.
+
+- **It only reads.** The whole output stays in the store. The answer says what the output is, how many lines are shown, and what is missing by
+  its kind. Whoever asks shows the digest beside it.
+- **What a terminal does not show is counted too:** a line that was written over, and a text in an order without an end. Such an output is
+  not called whole, and one without any letter says so. In a file with no other line end, `\r` is one.
+- **The run decides what may be read.** The output has to belong to the project of the run, as for `store.get_blob`.
+- **The kernel does not look into the output itself.** It belongs to somebody else. The program that counts tokens does it, with the same limits
+  of time and memory, in a process of its own for each output. So nobody who counts waits for a long output, and one at which the
+  process ended is not tried again. They are shortened one after the other, and the question for the process is written only when its turn
+  comes: it can have six times the size of the output. An output above 64 MiB is `ERR_BLOB_TOO_LARGE`.
+
 ## Not in this build
 
 - Automatic promotion. The switch and its conditions are there (`guards.killswitch_status` shows them), and nothing asks it before M4.4.
@@ -501,12 +514,25 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
 
 | Method | What it does |
 |---|---|
-| `provider.open_request` | Checks the request and sends it. The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit |
+| `provider.open_request` | Checks the request and sends it. `entry_id` names the reservation of `guards.reserve` that pays for it (see below); without a good one it is refused (`ERR_NOT_RESERVED`). The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit |
 | `provider.read_answer` | The next part of the answer, at most 1 MiB, after at most `wait_ms` (30 seconds at most). What was taken once is gone. With `stop` the request ends now. At the end `failed` says what went wrong, or `most_micro_usd` says what the request can have cost at most, in millionths of a dollar |
 
 - **What is checked** by the broker of `harness-trust` before anything is sent: the whole address letter by letter, the model, the members of
-  the body, the most that the answer may cost against `max_cost_usd` of the contract, and that no part of the key stands in the body. A
-  refusal arrives with the first `provider.read_answer`. Reserving and settling a budget over several requests comes with M2.2.
+  the body, the most that the request can cost and have against what was reserved for it, and that no part of the key stands in the body. A
+  refusal arrives with the first `provider.read_answer`.
+- **One reservation, one request** (M2.2). The limits of a run, of the runs above it and of the owner stand in `guards.reserve`, which only the
+  runtime may call. The kernel does not take it from the worker that it was done. A reservation pays for a request when it is open, of the
+  same run, of the lease that the worker has now, of the same provider, and of the model that the body names. The kernel marks it as used
+  before the request leaves, in one write, so of two callers one gets it. A change of the lease and a start of the kernel close
+  every open reservation, so none pays a second time after a crash. A repeat is a new attempt with a reservation of its own, and so is
+  a list of models, which costs nothing. A request that finds no free place (`ERR_PAUSED`) has not used its reservation.
+- **How heavy a request is.** For money the kernel takes every letter of the body for a token and adds what a provider can add by itself. That
+  is several times what the input will really cost, and it is no guess that a strange text could pass. For tokens it takes a third of
+  the bytes and everything that may be written. Both sides work this out from the same body (`packages/runtime/src/providers/weight.ts` and
+  `crates/harness-trust/src/secrets/broker/body.rs`), and a test compares them to the last millionth. What was not used comes back with
+  `guards.settle`. A reservation without a cost has reserved no money, so its request may cost none.
+- **What this does not hold.** A model server on this computer without a key is asked directly and not through the kernel. The runtime reserves
+  for it in the same way, but nothing would stop another program of this user from asking it.
 - **The price of the input counts twice**, because writing to a cache for an hour costs that much. A provider can ask more for a very long
   request. This program does not know that, so the owner writes the higher price.
 - **The connection.** TLS with the roots that the system keeps in a file which only the system can change (`/etc/ssl/cert.pem` on macOS), no
@@ -608,6 +634,37 @@ is staged (M4.2) and again when it is promoted (M4.3), so the condition has to h
    could drop the bad ones and keep the old level. It counts for the version that the server named at its beginning, and for every version
    when the server named none.
 5. Receipts from before this change give no level any more.
+
+## Which model a task was given to
+
+Appendix A has a table for the choice of a model, and Appendix B no method for it. M2.2 adds three.
+
+| Method | What it does |
+|---|---|
+| `guards.owner_budget` | What all runs have used today and in this month, the limits of the owner, and whether they would let a call of this size through now. It belongs to no run and reserves nothing: whoever chooses a model asks it before there is a run |
+| `route.record` | The runtime keeps a decision (`RouteDecision`), once for each step of a run and before the work. The same decision again gives the stored one, and another one for the same step is a conflict. It is refused when one of its eligible routes leaves the contract of the run (a model far away for a run that stays here, a provider that the contract does not name), when it calls a model one of this computer whose provider `config/models.json` has on another one, when it chooses or shadows a route that was not eligible, when it says itself what was used, and when the run has ended |
+| `route.list` | Decisions with what became of them, the newest first, or those of one run: the state of the run, whether a check of it passed, its time, and what its attempts and those of its helpers were charged. A caller that works for one project gets the decisions of that project |
+| `route.outcomes` | From the newest 2,000 decisions, for each model and kind of task: how many ended, how many of them with a passed check, what they cost and how long they took |
+
+**The numbers are the kernel's.** Which rule chose a model is said by the runtime. How the run ended, what it used and what it cost comes from its
+receipt and its budget. An outcome counts only work of a person: a measurement, a trial and a job of the calendar say nothing about real tasks. A
+run with two routes is a proof for neither of them, one that a person has stopped is no failure, and a cost that is not known makes the sum unknown.
+The same holds for a time: a run whose clock was set back has none. A decision can be written until the run ends, so also after the work. A
+run is therefore a proof only for a model that its own requests have asked, and for none when they have asked another provider too.
+A run without a request that counts has cost nothing only when neither it nor a run below it has succeeded or used anything by its receipt:
+then none was made, or the provider refused every one. With a use and no attempt that counts tokens, the cost is not known.
+
+What was charged says apart how many attempts are `uncertain`: they go on, or nobody has said what they used. `tokens` and `cost_usd_at_most` count
+them with the most that they can have used, as the limits do, and `uncertain_tokens` says how much of the tokens that is. `cost_usd` is then
+null, here and in the outcomes, because the most is no cost. Whoever hands a task over subtracts the most from what the next model may
+use, and whoever tells a person or compares models takes only the known cost. A model that bills nothing has cost nothing in every case.
+
+**Limits of a turn and a month.** A reservation can say to which turn of its run it belongs. `limits.json` has `turn` and `month` beside `day`
+(§8.5), with no number unless the owner writes one. All attempts of a turn count together, so a call that is made again uses what is left of its turn. A
+reservation that names no turn has to fit into the limit of a turn alone. The helpers of a run count against the limits of the run above them,
+and each of them has its own turns. A month is one of the calendar in UTC. A clock that is set back does not give it a second
+time, and neither does one that is put right again: only a month that is later than every one in which something was reserved gives a new
+budget (`guards.md`, "A day and a month when the clock changes").
 
 ## What a worker writes
 

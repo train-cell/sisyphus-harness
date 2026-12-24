@@ -337,6 +337,17 @@ pub const METHODS: &[Spec] = &[
     .takes(Params::Shape("DeviceDrop"))
     .answers(Answer::Shape("DeviceDropped"))
     .repeats(Repeat::CommandId),
+    // Added to Appendix B by M2.2: the choice of a model is kept with its reason, and what became of it is counted.
+    row("route.record", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("RouteDecision"))
+        .answers(Answer::Shape("RouteRecord"))
+        .repeats(Repeat::CommandId),
+    row("route.list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("RouteQuery"))
+        .answers(Answer::Shape("RoutePage")),
+    row("route.outcomes", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("RouteOutcomes")),
     row("guards.acquire_lock", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("LockRequest"))
         .answers(Answer::Shape("LockReply"))
@@ -348,6 +359,9 @@ pub const METHODS: &[Spec] = &[
     row("guards.check_budget", SYSTEM, Run, false, Registered)
         .takes(Params::Shape("BudgetWish"))
         .answers(Answer::Shape("BudgetCheck")),
+    row("guards.owner_budget", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("OwnerBudgetWish"))
+        .answers(Answer::Shape("OwnerBudget")),
     row("guards.reserve", SYSTEM, Run, true, Registered)
         .takes(Params::Shape("BudgetReserve"))
         .answers(Answer::Shape("BudgetEntry"))
@@ -794,9 +808,10 @@ pub const METHODS: &[Spec] = &[
         SYSTEM,
         Run,
         false,
-        Missing("M2.5"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("OutputRequest"))
+    .answers(Answer::Shape("ShortOutput")),
     row("tokenizer.list_profiles", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("ProfilesOfModel"))
         .answers(Answer::Shape("TokenizerProfileList")),
@@ -1104,6 +1119,10 @@ pub const SHAPES: &[Shape] = &[
             ("run", "BudgetTotals"),
             ("provider_day", "BudgetTotals"),
             ("day", "BudgetTotals"),
+            ("month", "BudgetTotals"),
+            ("turn", "BudgetTotals"),
+            ("later_day", "string|null"),
+            ("later_month", "string|null"),
             ("limits", "[LimitShown]"),
         ],
     },
@@ -1121,6 +1140,8 @@ pub const SHAPES: &[Shape] = &[
             ("provider_id", "string"),
             ("tokens_high", "integer"),
             ("cost_usd_high", "?number|null"),
+            ("turn", "?integer"),
+            ("model_id", "?string"),
         ],
     },
     Shape {
@@ -1133,6 +1154,8 @@ pub const SHAPES: &[Shape] = &[
             ("outcome", "string"),
             ("tokens", "?integer"),
             ("cost_usd", "?number"),
+            ("at_most_tokens", "?integer"),
+            ("at_most_cost_usd", "?number"),
         ],
     },
     Shape {
@@ -1147,6 +1170,27 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "OwnerBudget",
+        fields: &[
+            ("fits", "boolean"),
+            ("refusal", "BudgetRefusal|null"),
+            ("provider_day", "BudgetTotals"),
+            ("day", "BudgetTotals"),
+            ("month", "BudgetTotals"),
+            ("later_day", "string|null"),
+            ("later_month", "string|null"),
+            ("limits", "[LimitShown]"),
+        ],
+    },
+    Shape {
+        name: "OwnerBudgetWish",
+        fields: &[
+            ("provider_id", "string"),
+            ("tokens_high", "integer"),
+            ("cost_usd_high", "?number|null"),
+        ],
+    },
+    Shape {
         name: "BudgetWish",
         fields: &[
             ("run_id", "string"),
@@ -1155,6 +1199,8 @@ pub const SHAPES: &[Shape] = &[
             ("provider_id", "string"),
             ("tokens_high", "integer"),
             ("cost_usd_high", "?number|null"),
+            ("turn", "?integer"),
+            ("model_id", "?string"),
         ],
     },
     Shape {
@@ -1642,6 +1688,10 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("session_id", "string")],
     },
     Shape {
+        name: "LeftOut",
+        fields: &[("what", "string"), ("count", "integer")],
+    },
+    Shape {
         name: "LevelLowered",
         fields: &[
             ("level", "integer"),
@@ -2054,6 +2104,14 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "OutputRequest",
+        fields: &[
+            ("run_id", "string"),
+            ("sha256", "string"),
+            ("room", "integer"),
+        ],
+    },
+    Shape {
         name: "PairedDevice",
         fields: &[
             ("device_id", "string"),
@@ -2163,6 +2221,7 @@ pub const SHAPES: &[Shape] = &[
         name: "ProviderAsk",
         fields: &[
             ("run_id", "string"),
+            ("entry_id", "string"),
             ("provider", "string"),
             ("path", "string"),
             ("body", "?any"),
@@ -2273,6 +2332,64 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "RollUpReport",
         fields: &[("spans_moved", "integer"), ("day_rows_written", "integer")],
+    },
+    Shape {
+        name: "RouteCharged",
+        fields: &[
+            ("attempts", "integer"),
+            ("uncertain", "integer"),
+            ("tokens", "integer"),
+            ("uncertain_tokens", "integer"),
+            ("cost_usd", "number|null"),
+            ("cost_usd_at_most", "number|null"),
+        ],
+    },
+    Shape {
+        name: "RouteOutcome",
+        fields: &[
+            ("provider_id", "string"),
+            ("model_id", "string"),
+            ("model_revision", "string"),
+            ("policy", "string"),
+            ("task_class", "string"),
+            ("language", "string"),
+            ("project_type", "string"),
+            ("tries", "integer"),
+            ("verified", "integer"),
+            ("cost_usd", "number|null"),
+            ("wall_ms", "integer|null"),
+        ],
+    },
+    Shape {
+        name: "RouteOutcomes",
+        fields: &[
+            ("outcomes", "[RouteOutcome]"),
+            ("looked_at_most", "integer"),
+        ],
+    },
+    Shape {
+        name: "RoutePage",
+        fields: &[("items", "[RouteRecord]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "RouteQuery",
+        fields: &[
+            ("run_id", "?string|null"),
+            ("limit", "?integer"),
+            ("cursor", "?string|null"),
+        ],
+    },
+    Shape {
+        name: "RouteRecord",
+        fields: &[
+            ("decision", "RouteDecision"),
+            ("decided_utc", "string"),
+            ("state", "string"),
+            ("state_reason", "string|null"),
+            ("is_verified", "boolean"),
+            ("wall_ms", "integer|null"),
+            ("charged", "RouteCharged"),
+        ],
     },
     Shape {
         name: "RunPage",
@@ -2486,6 +2603,17 @@ pub const SHAPES: &[Shape] = &[
             ("run_id", "string"),
             ("effect_id", "string"),
             ("outcome", "string"),
+        ],
+    },
+    Shape {
+        name: "ShortOutput",
+        fields: &[
+            ("format", "string"),
+            ("text", "string"),
+            ("is_whole", "boolean"),
+            ("lines", "integer"),
+            ("shown", "integer"),
+            ("left_out", "[LeftOut]"),
         ],
     },
     Shape {

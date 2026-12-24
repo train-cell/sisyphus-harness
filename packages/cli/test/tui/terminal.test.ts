@@ -388,7 +388,7 @@ describe("how it looks to those who want it otherwise", () => {
     await at.sees("/models find");
     at.save("no-model");
     await at.sees("demo --offline");
-    expect(at.text).toContain("not started");
+    await at.sees("not started");
     at.type("Κάνε κάτι", KEY.enter);
     await at.sees("nothing has begun");
     await at.sees("Κάνε κάτι");

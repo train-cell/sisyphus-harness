@@ -4,7 +4,7 @@ import { numberOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { findRun } from "../runs.ts";
+import { findRun, followerOf } from "../runs.ts";
 import { contextText, storyText, turnText } from "../show/story.ts";
 import { whyText } from "../show/why.ts";
 import { storyOf } from "../work/story.ts";
@@ -61,13 +61,15 @@ async function read({ given, kernel }: Invocation): Promise<{ told: Told; system
   const run_id = await findRun(system, given.places[0] ?? "");
   const run = await system.call("run.get", { run_id });
   const story = await storyOf(system, run_id);
+  const { items } = await system.call("route.list", { run_id });
+  const next_run_id = await followerOf(system, run);
   const session = await system.call("ledger.session_get", { session_id: run.session_id });
   const { parent_session_id: parent, forked_from_turn: turn } = session;
   const forked_from = parent === null ? null : { session_id: parent, turn: turn ?? 0 };
-  return { told: { run, story, forked_from }, system };
+  return { told: { run, story, routes: items.toReversed(), next_run_id, forked_from }, system };
 }
 
-const plain = ({ run, story, forked_from }: Told) => ({
+const plain = ({ run, story, routes, next_run_id, forked_from }: Told) => ({
   run_id: run.run_id,
   session_id: run.session_id,
   parent_run_id: run.parent_run_id ?? null,
@@ -76,5 +78,7 @@ const plain = ({ run, story, forked_from }: Told) => ({
   state_reason: run.state_reason ?? null,
   caps: run.contract.caps,
   usage: run.receipt?.usage ?? null,
+  routes,
+  next_run_id,
   ...story,
 });

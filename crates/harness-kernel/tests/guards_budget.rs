@@ -3,8 +3,10 @@
 
 mod common;
 
-use common::Home;
-use common::machine::{ok, person_with_run, refused, start_calm, start_on_machine};
+use common::machine::{
+    contract, ok, person_with_run, refused, start_calm, start_on_machine, submit,
+};
+use common::{Client, Home};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
@@ -59,6 +61,47 @@ fn with_the_defaults_a_local_call_runs_and_nothing_costs_money() {
         (&json!(false), &json!("ERR_BUDGET_EXHAUSTED"))
     );
     assert_eq!(check["run"]["settled_tokens"], json!(80));
+}
+
+/// Whoever chooses a model has no run yet, and may ask what the owner still allows. The answer is the one that a run would get.
+#[test]
+fn what_the_owner_allows_is_known_before_there_is_a_run() {
+    let (home, _kernel) = world(json!({"max_tokens": 100_000}));
+    home.config(
+        "limits.json",
+        r#"{"day":{"max_cost_usd":1.0},"month":{"max_tokens":5000}}"#,
+    );
+    let mut system = home.system();
+    let ask = |tokens: i64, cost: Option<f64>| json!({"provider_id": "local", "tokens_high": tokens, "cost_usd_high": cost});
+    let first = ok(&mut system, "guards.owner_budget", ask(100, Some(0.7)));
+    assert_eq!(
+        (&first["fits"], &first["refusal"]),
+        (&json!(true), &Value::Null)
+    );
+    ok(&mut system, "guards.reserve", wish(1, 4000, Some(0.7)));
+    let money = ok(&mut system, "guards.owner_budget", ask(100, Some(0.7)));
+    assert_eq!(
+        money["refusal"]["message"],
+        json!("today: no money is left")
+    );
+    assert_eq!(money["day"]["cost_known_usd"], json!(0.7));
+    let tokens = ok(&mut system, "guards.owner_budget", ask(1001, Some(0.0)));
+    assert_eq!(
+        tokens["refusal"]["message"],
+        json!("this month: no tokens are left")
+    );
+    // Nothing was reserved by asking, and what costs nothing still fits.
+    let free = ok(&mut system, "guards.owner_budget", ask(1000, Some(0.0)));
+    assert_eq!(
+        (&free["fits"], &free["month"]["reserved_tokens"]),
+        (&json!(true), &json!(4000))
+    );
+    // A person may look at it too. A program that works on a run may not.
+    let mut owner = home.owner();
+    assert_eq!(
+        ok(&mut owner, "guards.owner_budget", ask(1000, Some(0.0)))["fits"],
+        json!(true)
+    );
 }
 
 /// The owner adds a limit of tokens while the kernel runs. That allows no money, and the answer says who set what.
@@ -136,7 +179,17 @@ fn a_reservation_is_made_once_for_its_command_and_only_with_the_lease() {
         ok(&mut system, "guards.settle", settle(RUN, json!({})))["kind"],
         json!("refunded")
     );
-    ok(&mut system, "guards.reserve", wish(2, 100, Some(0.0)));
+    let second = ok(&mut system, "guards.reserve", wish(2, 100, Some(0.0)));
+    // Only a call that can have used something has an upper bound, and with it the charge counts less.
+    let end = |outcome: &str| json!({"run_id": RUN, "lease_epoch": 0, "entry_id": second["entry_id"], "outcome": outcome, "at_most_tokens": 30});
+    let odd = system.call("guards.settle", end("not_made"));
+    assert_eq!(odd["error"]["code"], json!(-32602), "{odd}");
+    let left = ok(&mut system, "guards.settle", end("unknown"));
+    assert_eq!(
+        (left["kind"].clone(), left["tokens"].clone()),
+        (json!("uncertain"), json!(30))
+    );
+    ok(&mut system, "guards.reserve", wish(3, 120, Some(0.0)));
 }
 
 #[test]
@@ -295,4 +348,189 @@ fn the_resource_status_says_what_the_machine_says() {
     );
     assert_eq!(machine["background_waits_for"], json!(["battery"]));
     assert_eq!(machine["away"]["is_on"], json!(false));
+}
+
+/// The owner limits a turn and a month while the kernel runs. The answer shows what both have used.
+#[test]
+fn a_turn_and_a_month_have_their_own_limits_and_their_own_sums() {
+    let (home, _kernel) = world(json!({}));
+    home.config(
+        "limits.json",
+        r#"{"day":{"max_cost_usd":5},"turn":{"max_tokens":100},"month":{"max_cost_usd":1}}"#,
+    );
+    let mut system = home.system();
+    let in_turn = |attempt, turn, tokens, cost| {
+        let mut wish = wish(attempt, tokens, Some(cost));
+        wish["turn"] = json!(turn);
+        wish
+    };
+    ok(&mut system, "guards.reserve", in_turn(1, 0, 60, 0.5));
+    let check = ok(&mut system, "guards.check_budget", in_turn(2, 0, 50, 0.0));
+    assert_eq!(check["fits"], json!(false));
+    assert_eq!(check["turn"]["reserved_tokens"], json!(60));
+    assert_eq!(check["month"]["cost_known_usd"], json!(0.5));
+    assert_eq!(
+        limit(&check, "/turn/max_tokens"),
+        &json!({"path": "/turn/max_tokens", "value": 100, "set_by": "owner"})
+    );
+    let said = check["refusal"]["message"].as_str().unwrap();
+    assert!(said.contains("this turn"), "{said}");
+    let entry = ok(&mut system, "guards.reserve", in_turn(2, 1, 100, 0.5));
+    assert_eq!(entry["turn"], json!(1));
+    assert_eq!(
+        refused(&mut system, "guards.reserve", in_turn(3, 2, 1, 0.01)),
+        "ERR_BUDGET_EXHAUSTED"
+    );
+}
+
+/// Two helpers work at the same time. Each has room below its own limit, and both together have less than they want.
+#[test]
+fn two_helpers_at_once_cannot_go_past_the_limit_of_the_task_above_them() {
+    let (home, _kernel) = world(json!({"max_tokens": 1000}));
+    let helpers = ["run-left", "run-right"];
+    let mut system = home.system();
+    for helper in helpers {
+        let caps = json!({"max_tokens": 1000});
+        let below = contract(helper, "sess-person", "/Users/example/project", caps);
+        submit(&mut system, below, json!({"parent_run_id": RUN}));
+    }
+    let gate = Arc::new(Barrier::new(helpers.len()));
+    let reserved = std::thread::scope(|scope| {
+        let work = |helper: &'static str| {
+            let mut client = home.system();
+            let gate = Arc::clone(&gate);
+            scope.spawn(move || {
+                gate.wait();
+                let mut won = 0;
+                for attempt in 1..=10 {
+                    let mut wish = wish(attempt, 90, Some(0.0));
+                    wish["run_id"] = json!(helper);
+                    let answer = client.call("guards.reserve", wish);
+                    if answer.get("result").is_some() {
+                        won += 90;
+                    } else {
+                        let code = &answer["error"]["data"]["code"];
+                        assert_eq!(code, "ERR_BUDGET_EXHAUSTED", "{answer}");
+                    }
+                }
+                won
+            })
+        };
+        let both = helpers.map(work);
+        both.into_iter().map(|one| one.join().unwrap()).sum::<i64>()
+    });
+    // Eleven times 90 fits into 1,000, and a twelfth time does not.
+    assert_eq!(reserved, 990);
+    let check = ok(&mut system, "guards.check_budget", wish(99, 11, Some(0.0)));
+    assert_eq!(check["fits"], json!(false), "{check}");
+}
+
+/// The kernel dies while a model answers. Nobody knows what the call has used, so what was held for it stays counted, also for whoever
+/// asks after the new start, until somebody says what it was.
+#[test]
+fn a_kernel_that_dies_between_reserve_and_settle_keeps_the_reservation() {
+    let home = Home::new();
+    let first = start_calm(&home);
+    person_with_run(&home, RUN, json!({"max_tokens": 1000}));
+    let mut system = home.system();
+    let held = ok(&mut system, "guards.reserve", wish(1, 700, Some(0.0)));
+    // A SIGKILL, as `Kernel` gives it when it is dropped.
+    drop(first);
+    let _second = start_calm(&home);
+    let mut system = home.system();
+    assert_eq!(
+        refused(&mut system, "guards.reserve", wish(2, 400, Some(0.0))),
+        "ERR_BUDGET_EXHAUSTED"
+    );
+    let entry = &held["entry_id"];
+    let settle = json!({"run_id": RUN, "lease_epoch": 0, "entry_id": entry, "outcome": "used",
+                        "tokens": 200, "cost_usd": 0.0});
+    ok(&mut system, "guards.settle", settle);
+    ok(&mut system, "guards.reserve", wish(2, 400, Some(0.0)));
+    let check = ok(&mut system, "guards.check_budget", wish(3, 400, Some(0.0)));
+    assert_eq!(
+        (&check["fits"], &check["run"]["settled_tokens"]),
+        (&json!(true), &json!(200))
+    );
+}
+
+/// Whoever chooses a model asks before there is a run. An answer that forgets a limit sends the task to a model that then gets nothing.
+#[test]
+fn the_question_before_a_run_knows_every_limit_that_a_reservation_meets() {
+    let (home, _kernel) = world(json!({}));
+    let mut system = home.system();
+    let before =
+        |tokens| json!({"provider_id": "local", "tokens_high": tokens, "cost_usd_high": 0.0});
+    let fits = |system: &mut Client, tokens| {
+        ok(system, "guards.owner_budget", before(tokens))["fits"].clone()
+    };
+    assert_eq!(fits(&mut system, 100), json!(true));
+    let set = json!({"command_id": "cmd-away", "until_utc": in_seconds(3600), "may_run": ["cron"], "max_tokens": 50});
+    ok(&mut home.owner(), "kernel.away_mode_set", set);
+    let told = ok(&mut system, "guards.owner_budget", before(100));
+    assert_eq!(told["fits"], json!(false));
+    let done = system.call("guards.reserve", wish(1, 100, Some(0.0)));
+    assert_eq!(told["refusal"]["message"], done["error"]["message"]);
+    // What was reserved since then counts, and exactly the rest still fits.
+    ok(&mut system, "guards.reserve", wish(1, 20, Some(0.0)));
+    assert_eq!(fits(&mut system, 30), json!(true));
+    assert_eq!(fits(&mut system, 31), json!(false));
+}
+
+/// A negative size would fit into every limit, so no question takes one.
+#[test]
+fn a_size_that_no_call_can_have_is_no_question() {
+    let (home, _kernel) = world(json!({}));
+    let mut system = home.system();
+    for (tokens, cost) in [(-1, 0.0), (10, -5.0), (10, 1e9)] {
+        let mut wrong = wish(1, tokens, Some(cost));
+        for method in ["guards.reserve", "guards.check_budget"] {
+            let code = refused(&mut system, method, wrong.clone());
+            assert_eq!(code, "ERR_SCHEMA_RANGE", "{method} {tokens} {cost}");
+        }
+        wrong = json!({"provider_id": "local", "tokens_high": tokens, "cost_usd_high": cost});
+        let code = refused(&mut system, "guards.owner_budget", wrong);
+        assert_eq!(code, "ERR_SCHEMA_RANGE", "{tokens} {cost}");
+    }
+}
+
+/// The clock of this test cannot be moved, so an entry of a far day is put into the ledger by hand. The way out is read while the kernel runs.
+#[test]
+fn a_far_day_of_the_clock_is_named_and_the_owner_calls_it_wrong_without_a_new_start() {
+    let (home, _kernel) = world(json!({}));
+    let set = |more: &str| {
+        home.config(
+            "limits.json",
+            &format!(r#"{{"day":{{"max_tokens":100}}{more}}}"#),
+        )
+    };
+    set("");
+    let mut system = home.system();
+    ok(&mut system, "guards.reserve", wish(1, 60, Some(0.0)));
+    let ledger = rusqlite::Connection::open(home.path().join("state/ledger.sqlite")).unwrap();
+    let change = "UPDATE budget_entries SET day_utc = '2099-01-01'";
+    assert_eq!(ledger.execute(change, []).unwrap(), 1);
+    let before = json!({"provider_id": "local", "tokens_high": 50, "cost_usd_high": 0.0});
+    for (method, asked) in [
+        ("guards.check_budget", wish(2, 50, Some(0.0))),
+        ("guards.owner_budget", before.clone()),
+    ] {
+        let told = ok(&mut system, method, asked);
+        assert_eq!(told["fits"], json!(false), "{method}");
+        assert_eq!(told["later_day"], json!("2099-01-01"));
+        assert_eq!(told["later_month"], json!("2099-01-01"));
+        let said = told["refusal"]["message"].as_str().unwrap();
+        assert!(
+            said.ends_with("add that day to wrong_days in config/limits.json"),
+            "{said}"
+        );
+    }
+    set(r#","wrong_days":["2099-01-01"]"#);
+    let told = ok(&mut system, "guards.owner_budget", before);
+    assert_eq!(
+        (&told["fits"], &told["later_day"]),
+        (&json!(true), &Value::Null)
+    );
+    assert_eq!(limit(&told, "/wrong_days")["set_by"], json!("owner"));
+    ok(&mut system, "guards.reserve", wish(2, 100, Some(0.0)));
 }

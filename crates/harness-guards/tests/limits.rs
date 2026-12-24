@@ -92,6 +92,10 @@ fn every_limit_says_who_set_it() {
     };
     let zero = ("0.0".to_owned(), SetBy::Default);
     assert_eq!(shown(None, "/day/max_cost_usd"), zero);
+    // Without a word of the owner a day costs nothing, so a turn and a month need no limit of their own.
+    for path in ["/turn/max_cost_usd", "/month/max_cost_usd"] {
+        assert_eq!(shown(None, path), ("null".to_owned(), SetBy::Default));
+    }
     let tokens = Some(r#"{"day":{"max_tokens":5}}"#);
     assert_eq!(shown(tokens, "/day/max_cost_usd"), zero);
     for (text, path, value) in [
@@ -106,6 +110,12 @@ fn every_limit_says_who_set_it() {
             r#"{"providers":{"a/b":{"max_tokens":7}}}"#,
             "/providers/a~1b/max_tokens",
             "7",
+        ),
+        (r#"{"turn":{"max_tokens":9}}"#, "/turn/max_tokens", "9"),
+        (
+            r#"{"month":{"max_cost_usd":30}}"#,
+            "/month/max_cost_usd",
+            "30.0",
         ),
         // What this provider does not name was written for all of them.
         (
@@ -128,8 +138,26 @@ fn every_limit_says_who_set_it() {
 }
 
 #[test]
+fn the_owner_can_call_days_of_the_clock_wrong_and_sees_them_beside_the_limits() {
+    let home = Home::new();
+    home.write(
+        "limits.json",
+        br#"{"wrong_days":["2099-01-01","2099-01-02"]}"#,
+    );
+    let (limits, shown) = Limits::read_shown(home.path()).unwrap();
+    assert_eq!(limits.wrong_days, ["2099-01-01", "2099-01-02"]);
+    // Nothing else has changed: still nothing may cost money.
+    assert_eq!(limits.day, Limits::default().day);
+    let last = shown.last().unwrap();
+    assert_eq!(
+        (last.path.as_str(), last.set_by),
+        ("/wrong_days", SetBy::Owner)
+    );
+}
+
+#[test]
 fn a_file_that_cannot_be_used_is_not_the_same_as_no_file() {
-    let texts: [&[u8]; 14] = [
+    let texts: [&[u8]; 24] = [
         b"",
         b"null",
         b"[]",
@@ -140,10 +168,20 @@ fn a_file_that_cannot_be_used_is_not_the_same_as_no_file() {
         br#"{"day":{"max_cost_usd":-0.5}}"#,
         br#"{"day":{"max_cost_usd":1e999}}"#,
         br#"{"provider_day":{"max_tokens":"5"}}"#,
+        br#"{"turn":{"max_tokens":-1}}"#,
+        br#"{"month":{"max_cost_usd":-1}}"#,
         br#"{"trials":{"max_per_cluster":-3}}"#,
         br#"{"Day":{"max_tokens":1}}"#,
         br#"{"day":{"max_tokens":1},"day":{}}"#,
         b"{\"day\":{}} \xff",
+        br#"{"wrong_days":null}"#,
+        br#"{"wrong_days":"2099-01-01"}"#,
+        br#"{"wrong_days":["2099-1-1"]}"#,
+        br#"{"wrong_days":["2099-02-30"]}"#,
+        br#"{"wrong_days":[20990101]}"#,
+        br#"{"wrong_days":[["2099-01-01"]]}"#,
+        br#"{"wrong_days":["2099-01-01T00:00:00.000Z"]}"#,
+        br#"{"wrong_days":[],"day":[5000,2.5]}"#,
     ];
     for text in texts {
         let home = Home::new();

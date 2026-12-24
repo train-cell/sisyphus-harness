@@ -169,14 +169,14 @@ The `run.event` example:
 `harness-kernel --methods` prints the table as JSON: one object per registered method, sorted by name, with
 `principals`, `writes`, `repeat`, `params` and `result`, then `shapes` (each object type that has no contract type,
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
-`[T]` for a list. `params` is `null` only for the ten methods that take nothing; `result` is `none` for
+`[T]` for a list. `params` is `null` only for the eleven methods that take nothing; `result` is `none` for
 `store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 60
-methods are reads, 59 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 64
+methods are reads, 60 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
 `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server` and the two of `provider.*` are not safe to repeat.
 
-Registered now, by namespace (127 methods):
+Registered now, by namespace (132 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), `record_model` (system only).
 - `kernel.*`: `ping`, `version`, `health`, `resource_status`, `away_mode_set`, `away_mode_status`, `shutdown`. `kernel.handshake` is the protocol's own
@@ -184,11 +184,12 @@ Registered now, by namespace (127 methods):
 - `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device),
   `run_sandboxed` (system only), `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
   `device_revoke`.
-- `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`.
+- `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`.
+- `route.*`: `record` (system only), `list`, `outcomes`.
 - `codeidx.*` (system only): `build_graph`, `changes`, `impact`, `search`, `read`, `propose_patch`, `open_server`, `talk_server`.
 - `run.*`: `submit`, `get`, `list`, `cancel`, `resume`, `receipt`, `events`, `review`, `reconcile`; for the worker of the run
   `append_event`, `dispatch_effect`, `settle_effect`, `finish`; for a run whose worker is lost `take_over`, `close`.
-- `tokenizer.*` (system only): `count`, `discover_local`, `list_profiles`, `tokenize_search`.
+- `tokenizer.*` (system only): `count`, `compress_tool_output`, `discover_local`, `list_profiles`, `tokenize_search`.
 - `ledger.*` (system only, but the owner may also call `session_search`, `get_entry`, `organ_accounts` and `organ_usage`): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
   `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `write_span`, `query_trace`,
   `save_turn_snapshot`, `get_turn_snapshots`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`, `outbox_pending`,
@@ -268,7 +269,8 @@ On macOS the kernel starts its own program again beside each command (`harness-k
 gone. Nobody else starts it.
 
 A lock of `guards.acquire_lock` belongs to its `owner` on its connection and ends with the connection. `guards.reserve` takes budget before a call to a
-provider and `guards.settle` says how the call ended; a call that nobody settled stays counted.
+provider and `guards.settle` says how the call ended; a call that nobody settled stays counted. `provider.open_request` sends one request for one
+reservation: `entry_id` is the name that `guards.reserve` gave, and the reservation has to name the model (`model_id`).
 
 ## Live events (`run.events`)
 

@@ -167,6 +167,8 @@ class HookedRun {
       dispatch: (effectId) => store.dispatch(effectId),
       settle: (effectId, outcome) => store.settle(effectId, outcome),
       reconcile: (effectId) => store.reconcile(effectId),
+      reserve: (wish) => store.reserve(wish),
+      settleCharge: (chargeId, end) => store.settleCharge(chargeId, end),
       account: () => store.account(),
       keep: (content) => store.keep(content),
       read: (handles) => store.read(handles),

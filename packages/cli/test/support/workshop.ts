@@ -88,6 +88,12 @@ export class Workshop {
     writeFileSync(join(this.at.home, "config", "models.json"), JSON.stringify(file));
   }
 
+  /** What the owner allows in a turn, a day and a month. */
+  limits(file: unknown): void {
+    const place = join(this.at.home, "config", "limits.json");
+    writeFileSync(place, JSON.stringify(file), { mode: 0o600 });
+  }
+
   cli(words: readonly string[], around: Around = {}): Promise<Said> {
     return cli(words, { env: this.env, cwd: this.root, ...around });
   }

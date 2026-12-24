@@ -85,6 +85,12 @@ pub fn utc_millis(text: &str) -> Option<i64> {
     i64::try_from(moment.unix_timestamp_nanos() / 1_000_000).ok()
 }
 
+/// The milliseconds of any UTC time that a contract allows, also one without a fraction, as somebody else wrote it.
+#[must_use]
+pub fn contract_millis(text: &str) -> Option<i64> {
+    utc_millis(&utc_input("", text).ok()?)
+}
+
 /// The revision that a change gives a row whose `updated_at` is its revision (decision 0002, "Repeats"): the clock's
 /// time, or one millisecond after the row's own revision when the clock has not moved past it. A revision never
 /// repeats, so a base that was read before a change is stale after it, even within one millisecond.

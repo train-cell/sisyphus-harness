@@ -466,6 +466,34 @@
       "required": ["route_id", "provider_id", "model_id", "model_revision", "local"],
       "additionalProperties": false
     },
+    "RouteRefusal": {
+      "type": "object",
+      "description": "A route that may not do a step.",
+      "properties": {
+        "route_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "description": "Provider and model, for a person.",
+          "maxLength": 512,
+          "minLength": 1
+        },
+        "reasons": {
+          "type": "array",
+          "description": "Every reason, in plain words.",
+          "items": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 20
+        }
+      },
+      "required": ["route_id", "name", "reasons"],
+      "additionalProperties": false
+    },
     "RouteDecision": {
       "type": "object",
       "description": "Why a route was chosen for one step of a run. It is kept for explain and for later review.",
@@ -481,6 +509,36 @@
         "task_class": {
           "$ref": "model-profile.schema.json#/$defs/TaskClass"
         },
+        "language": {
+          "type": "string",
+          "description": "Language of the request. Absent when nobody looked.",
+          "enum": ["el", "en", "mixed"],
+          "maxLength": 5
+        },
+        "project_type": {
+          "type": "string",
+          "description": "Language of the project, for example python, or none.",
+          "maxLength": 40,
+          "minLength": 1
+        },
+        "preference": {
+          "type": "string",
+          "description": "What the person prefers. It changes cost and checks, and never a permission.",
+          "enum": ["economy", "balanced", "thorough"],
+          "maxLength": 8
+        },
+        "rule": {
+          "type": "string",
+          "description": "The rule of the table that gave the quality that is needed.",
+          "maxLength": 64,
+          "minLength": 1
+        },
+        "policy": {
+          "type": "string",
+          "description": "SHA-256 of what stands behind the counts of the chosen route: rules, template, settings and computer. Old counts end when it changes.",
+          "maxLength": 64,
+          "minLength": 64
+        },
         "eligible": {
           "type": "array",
           "description": "Routes that passed the filters, in table order.",
@@ -488,6 +546,14 @@
             "$ref": "#/$defs/RouteOption"
           },
           "minItems": 1,
+          "maxItems": 1000
+        },
+        "refused": {
+          "type": "array",
+          "description": "Routes that may not do this step, each with all its reasons.",
+          "items": {
+            "$ref": "#/$defs/RouteRefusal"
+          },
           "maxItems": 1000
         },
         "selected": {
@@ -883,8 +949,16 @@
           "description": "Attempt number; retries count under the same run.",
           "minimum": 0
         },
+        "turn": {
+          "type": "integer",
+          "description": "Turn of the run that the attempt belongs to. Absent when nobody said it.",
+          "minimum": 0
+        },
         "provider_id": {
           "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "model_id": {
+          "$ref": "rpc.schema.json#/$defs/ModelId"
         },
         "day_utc": {
           "type": "string",

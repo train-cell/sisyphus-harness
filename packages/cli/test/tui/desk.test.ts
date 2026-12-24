@@ -40,6 +40,7 @@ describe("a task", () => {
     const said = at.lines;
     expect(said).toEqual([
       "note: the mode of the next task is accept-edits",
+      expect.stringMatching(/^note: replay\/replay-model: you have chosen it\. At most /),
       "goal: Γράψε το b.txt",
       "call: write b.txt done",
       "text: Έγραψα το b.txt.",

@@ -1830,6 +1830,18 @@
                 "t": "num"
               }
             }
+          },
+          "turn": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "model_id": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
           }
         }
       },
@@ -1922,6 +1934,64 @@
               }
             }
           },
+          "month": {
+            "t": "object",
+            "fields": {
+              "reserved_tokens": {
+                "t": "int"
+              },
+              "settled_tokens": {
+                "t": "int"
+              },
+              "uncertain_tokens": {
+                "t": "int"
+              },
+              "cost_known_usd": {
+                "t": "num"
+              },
+              "unknown_cost_entries": {
+                "t": "int"
+              },
+              "refunded_entries": {
+                "t": "int"
+              }
+            }
+          },
+          "turn": {
+            "t": "object",
+            "fields": {
+              "reserved_tokens": {
+                "t": "int"
+              },
+              "settled_tokens": {
+                "t": "int"
+              },
+              "uncertain_tokens": {
+                "t": "int"
+              },
+              "cost_known_usd": {
+                "t": "num"
+              },
+              "unknown_cost_entries": {
+                "t": "int"
+              },
+              "refunded_entries": {
+                "t": "int"
+              }
+            }
+          },
+          "later_day": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "later_month": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
           "limits": {
             "t": "list",
             "of": {
@@ -1995,6 +2065,162 @@
                 "t": "nullable",
                 "of": {
                   "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "guards.owner_budget": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "OwnerBudgetWish",
+        "result": "OwnerBudget"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "provider_id": {
+            "t": "str"
+          },
+          "tokens_high": {
+            "t": "int"
+          },
+          "cost_usd_high": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "num"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "fits": {
+            "t": "bool"
+          },
+          "refusal": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "code": {
+                  "t": "str"
+                },
+                "message": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "provider_day": {
+            "t": "object",
+            "fields": {
+              "reserved_tokens": {
+                "t": "int"
+              },
+              "settled_tokens": {
+                "t": "int"
+              },
+              "uncertain_tokens": {
+                "t": "int"
+              },
+              "cost_known_usd": {
+                "t": "num"
+              },
+              "unknown_cost_entries": {
+                "t": "int"
+              },
+              "refunded_entries": {
+                "t": "int"
+              }
+            }
+          },
+          "day": {
+            "t": "object",
+            "fields": {
+              "reserved_tokens": {
+                "t": "int"
+              },
+              "settled_tokens": {
+                "t": "int"
+              },
+              "uncertain_tokens": {
+                "t": "int"
+              },
+              "cost_known_usd": {
+                "t": "num"
+              },
+              "unknown_cost_entries": {
+                "t": "int"
+              },
+              "refunded_entries": {
+                "t": "int"
+              }
+            }
+          },
+          "month": {
+            "t": "object",
+            "fields": {
+              "reserved_tokens": {
+                "t": "int"
+              },
+              "settled_tokens": {
+                "t": "int"
+              },
+              "uncertain_tokens": {
+                "t": "int"
+              },
+              "cost_known_usd": {
+                "t": "num"
+              },
+              "unknown_cost_entries": {
+                "t": "int"
+              },
+              "refunded_entries": {
+                "t": "int"
+              }
+            }
+          },
+          "later_day": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "later_month": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "limits": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "value": {
+                  "t": "json"
+                },
+                "set_by": {
+                  "t": "enum",
+                  "v": [
+                    "default",
+                    "owner"
+                  ]
                 }
               }
             }
@@ -2090,6 +2316,18 @@
                 "of": {
                   "t": "num"
                 }
+              }
+            },
+            "turn": {
+              "t": "optional",
+              "of": {
+                "t": "int"
+              }
+            },
+            "model_id": {
+              "t": "optional",
+              "of": {
+                "t": "str"
               }
             }
           }
@@ -2215,6 +2453,18 @@
               }
             },
             "cost_usd": {
+              "t": "optional",
+              "of": {
+                "t": "num"
+              }
+            },
+            "at_most_tokens": {
+              "t": "optional",
+              "of": {
+                "t": "int"
+              }
+            },
+            "at_most_cost_usd": {
               "t": "optional",
               "of": {
                 "t": "num"
@@ -5810,6 +6060,10 @@
             "t": "contract",
             "name": "Id"
           },
+          "entry_id": {
+            "t": "contract",
+            "name": "Id"
+          },
           "provider": {
             "t": "str"
           },
@@ -5914,6 +6168,271 @@
             "t": "nullable",
             "of": {
               "t": "int"
+            }
+          }
+        }
+      }
+    },
+    "route.list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RouteQuery",
+        "result": "RoutePage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "decision": {
+                  "t": "contract",
+                  "name": "RouteDecision"
+                },
+                "decided_utc": {
+                  "t": "str"
+                },
+                "state": {
+                  "t": "contract",
+                  "name": "RunState"
+                },
+                "state_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "is_verified": {
+                  "t": "bool"
+                },
+                "wall_ms": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "charged": {
+                  "t": "object",
+                  "fields": {
+                    "attempts": {
+                      "t": "int"
+                    },
+                    "uncertain": {
+                      "t": "int"
+                    },
+                    "tokens": {
+                      "t": "int"
+                    },
+                    "uncertain_tokens": {
+                      "t": "int"
+                    },
+                    "cost_usd": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "num"
+                      }
+                    },
+                    "cost_usd_at_most": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "num"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "route.outcomes": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "RouteOutcomes"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "outcomes": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "provider_id": {
+                  "t": "str"
+                },
+                "model_id": {
+                  "t": "str"
+                },
+                "model_revision": {
+                  "t": "str"
+                },
+                "policy": {
+                  "t": "str"
+                },
+                "task_class": {
+                  "t": "str"
+                },
+                "language": {
+                  "t": "str"
+                },
+                "project_type": {
+                  "t": "str"
+                },
+                "tries": {
+                  "t": "int"
+                },
+                "verified": {
+                  "t": "int"
+                },
+                "cost_usd": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "num"
+                  }
+                },
+                "wall_ms": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                }
+              }
+            }
+          },
+          "looked_at_most": {
+            "t": "int"
+          }
+        }
+      }
+    },
+    "route.record": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "RouteDecision",
+        "result": "RouteRecord"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "contract",
+          "name": "RouteDecision"
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "decision": {
+            "t": "contract",
+            "name": "RouteDecision"
+          },
+          "decided_utc": {
+            "t": "str"
+          },
+          "state": {
+            "t": "contract",
+            "name": "RunState"
+          },
+          "state_reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "is_verified": {
+            "t": "bool"
+          },
+          "wall_ms": {
+            "t": "nullable",
+            "of": {
+              "t": "int"
+            }
+          },
+          "charged": {
+            "t": "object",
+            "fields": {
+              "attempts": {
+                "t": "int"
+              },
+              "uncertain": {
+                "t": "int"
+              },
+              "tokens": {
+                "t": "int"
+              },
+              "uncertain_tokens": {
+                "t": "int"
+              },
+              "cost_usd": {
+                "t": "nullable",
+                "of": {
+                  "t": "num"
+                }
+              },
+              "cost_usd_at_most": {
+                "t": "nullable",
+                "of": {
+                  "t": "num"
+                }
+              }
             }
           }
         }
@@ -7478,6 +7997,77 @@
           "sha256": {
             "t": "contract",
             "name": "Sha256"
+          }
+        }
+      }
+    },
+    "tokenizer.compress_tool_output": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "OutputRequest",
+        "result": "ShortOutput"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "sha256": {
+            "t": "str"
+          },
+          "room": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "format": {
+            "t": "enum",
+            "v": [
+              "pytest",
+              "vitest",
+              "cargo",
+              "go",
+              "compiler",
+              "trace",
+              "diff",
+              "json",
+              "log",
+              "text"
+            ]
+          },
+          "text": {
+            "t": "str"
+          },
+          "is_whole": {
+            "t": "bool"
+          },
+          "lines": {
+            "t": "int"
+          },
+          "shown": {
+            "t": "int"
+          },
+          "left_out": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "what": {
+                  "t": "str"
+                },
+                "count": {
+                  "t": "int"
+                }
+              }
+            }
           }
         }
       }

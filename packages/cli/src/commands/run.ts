@@ -1,7 +1,8 @@
 /** `run GOAL`: a task from its goal to its receipt (plan H12). The same run can be watched, answered and stopped from any other terminal. */
 import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
-import { textOf } from "../arguments.ts";
+import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
+import { type Given, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
@@ -21,8 +22,9 @@ import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.t
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
+import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
-import { setupOfRun } from "../work/story.ts";
+import { heldBy, storyOf } from "../work/story.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -34,6 +36,9 @@ export const run: Command = {
     mode: { type: "string", short: "m" },
     project: { type: "string", short: "C" },
     model: { type: "string" },
+    prefer: { type: "string" },
+    kind: { type: "string" },
+    "local-only": { type: "boolean" },
     check: { type: "string", multiple: true },
     scope: { type: "string", multiple: true },
     continue: { type: "boolean", short: "c" },
@@ -47,7 +52,10 @@ export const run: Command = {
 the skill of the project or of your own with that name, and the words after it.
 ${MODE_HELP}
   -C, --project DIR   the project (the folder you are in)
-  --model NAME        PROVIDER/MODEL, for this run only
+  --model NAME        PROVIDER/MODEL, for this run only. No other one is asked then
+  --prefer WAY        economy (costs least), balanced (soonest done) or thorough (checks more). It changes no permission
+  --kind KIND         what sort of task it is, when the words do not say it: ${TASK_CLASSES.join(", ")}
+  --local-only        nothing of this task leaves this computer
   --check COMMAND     has to pass at the end. Can be given more than once. Without it the tests of the project are used
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
@@ -65,13 +73,15 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
   // Everything that can be wrong is looked at before the kernel begins anything.
+  const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
   const { goal, from } = await spelledOut(
     typed,
-    { name: "project", root: found.ref.root, setup: await readProject(found.ref.root) },
-    { name: "own", root: kernel.appHome, setup: await readOwn(kernel.appHome) },
+    { name: "project", root: found.ref.root, setup },
+    { name: "own", root: kernel.appHome, setup: own },
   );
   if (from !== null) output.note(look.quiet(`· the text is from ${from}`));
   const file = await readModels(kernel.appHome);
+  const preference = preferenceIn(given, file.routing?.prefer);
   const session = textOf(given, "session") ?? null;
   const goesOn = session !== null || given.options.continue === true;
   if (goesOn && !kernel.hasHome) throw new UsageError("there is no conversation yet");
@@ -79,25 +89,66 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const system = await kernel.system();
   const before = goesOn ? await earlier(system, session, found.ref.project_id) : null;
   const wanted = textOf(given, "model");
-  const model = await meet(chooseModel(file, wanted ?? before?.model), io.interrupted);
-  mustBeUsable(model);
-  if (before !== null && wanted === undefined)
-    await sameModel(invocation, await setupOfRun(system, before.contract.run_id), model);
+  const story = before === null ? null : await storyOf(system, before.contract.run_id);
 
-  const run_id = newRunId();
   const mode = given.options.mode === undefined && before !== null ? modeIn(before) : modeOf(given);
-  if (mode === "plan" && wordsOf(given.options.scope).length > 0) {
+  const scope = wordsOf(given.options.scope);
+  if (mode === "plan" && scope.length > 0) {
     throw new UsageError(
       "a plan changes nothing, so it cannot keep the places of --scope. Name them for the run that does the work",
     );
   }
+  const hasBudget = Object.keys(BUDGET_OPTIONS).some((name) => given.options[name] !== undefined);
+  const caps =
+    before !== null && !hasBudget
+      ? before.contract.caps
+      : capsOf(given, EFFORTS[preference].budget);
   // A conversation that began in a copy goes on there.
   const base = before === null ? found : await projectAt(before.contract.project.root, io.env);
   const kept: FoundProject = {
     ...base,
     ref: before === null ? base.ref : before.contract.project,
   };
+  // Whoever this conversation began with can be somebody else now. The person decides about that before anybody chooses.
+  const isAgreed =
+    before !== null &&
+    wanted === undefined &&
+    (await sameModel(
+      invocation,
+      story?.setup ?? null,
+      await meet(chooseModel(file, before.model), io.interrupted),
+    ));
+  const byName = wanted ?? (isAgreed ? before.model : undefined);
+  const kind = textOf(given, "kind");
+  const chosen = await chooseForRun({
+    system,
+    appHome: kernel.appHome,
+    file,
+    root: kept.ref.root,
+    goal,
+    changes: mode !== "plan",
+    places: scope,
+    caps,
+    preference,
+    ...(kind === undefined ? {} : { kind }),
+    ...(byName === undefined ? {} : { named: byName }),
+    ...(before === null ? {} : { before: { model: before.model, tokens: heldBy(story) } }),
+    // What a conversation holds stays on this computer until the person names another place for it.
+    localOnly:
+      given.options["local-only"] === true ||
+      (byName === undefined && before?.contract.privacy.local_only === true),
+    wordBytes: bytesOf([...own.instructions, ...setup.instructions]),
+    note: (text) => output.note(look.quiet(`· ${text}`)),
+    signal: io.interrupted,
+  });
+  const { model } = chosen;
+  mustBeUsable(model);
   if (io.interrupted.aborted) throw new Interrupted("nothing was begun");
+  // At a terminal the limits stand in the next line, with the rest of what the run may do.
+  const atTerminal = io.stderr.isTTY === true;
+  output.note(look.quiet(`· ${announced(chosen, atTerminal ? null : caps)}`));
+
+  const run_id = newRunId();
   // Two conversations never share a copy, so a fork gets its own.
   const needsCopy =
     mode === "worktree" && (before === null || before.isFork || modeIn(before) !== "worktree");
@@ -107,8 +158,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
   const named = wordsOf(given.options.check);
-  const scope = wordsOf(given.options.scope);
-  const hasBudget = Object.keys(BUDGET_OPTIONS).some((name) => given.options[name] !== undefined);
   const hasServers = given.options["no-servers"] !== true;
   const beginning = async () =>
     begin(system, {
@@ -116,13 +165,18 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       project,
       goal,
       mode,
-      model,
+      chosen,
       hasServers,
-      caps: before !== null && !hasBudget ? before.contract.caps : capsOf(given),
+      caps,
       checks:
         before !== null && named.length === 0 && mode === modeIn(before)
           ? before.contract.acceptance_checks
-          : checksFor(mode, named, await testCommandOf(project.ref.root)),
+          : checksFor(
+              mode,
+              named,
+              await testCommandOf(project.ref.root),
+              EFFORTS[preference].widerChecks,
+            ),
       scope: before !== null && scope.length === 0 ? before.scope : scope,
       ...(before === null ? {} : { tree: before.tree }),
       ...(copy === null
@@ -139,11 +193,22 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     after: before?.tree.last?.entry.entry_id ?? null,
     hasServers,
     patienceMs,
+    preference,
+    route: { routed: routedOf(chosen), tried: [chosen.choice.selected.route.routeId] },
   };
-  if (io.stderr.isTTY === true) output.note(beginText(grant.run.contract, project.branch, look));
+  if (atTerminal) output.note(beginText(grant.run.contract, project.branch, look));
   if (copy !== null)
     output.note(look.quiet(`· works in ${copy.folder} on the branch ${copy.branch}`));
   return goOn(invocation, job, isDetached);
+}
+
+export function preferenceIn(given: Given, usual: Preference = "balanced"): Preference {
+  const typed = textOf(given, "prefer");
+  if (typed === undefined) return usual;
+  const known = PREFERENCES.find((name) => name === typed);
+  if (known === undefined)
+    throw new UsageError(`--prefer is ${PREFERENCES.join(", ")}, not "${typed}"`);
+  return known;
 }
 
 const modeIn = ({ contract }: Earlier): Mode =>

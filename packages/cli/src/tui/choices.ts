@@ -1,6 +1,7 @@
 /** What the person has chosen for the next tasks. What nobody has chosen stays as the conversation has it. */
+import { EFFORTS, type Preference } from "@harness/router";
 import { type Given, readArguments } from "../arguments.ts";
-import { run } from "../commands/run.ts";
+import { preferenceIn, run } from "../commands/run.ts";
 import { UsageError } from "../errors.ts";
 import { BUDGET_OPTIONS, type Caps, capsOf } from "../work/budget.ts";
 import { type Mode, modeOf } from "../work/contract.ts";
@@ -21,6 +22,9 @@ const BUDGET_SHAPE = { name: "budget", places: ["SIZE?"], options: BUDGET_OPTION
 export class Choices {
   last: Last | null = null;
   isBackground = false;
+  /** What the settings of the person say as long as nobody has chosen here. */
+  usualPreference: Preference = "balanced";
+  #preference: Preference | undefined;
   #folder: string | undefined;
   #model: string | undefined;
   #mode: Mode | undefined;
@@ -43,6 +47,13 @@ export class Choices {
   set model(name: string | undefined) {
     this.#model = name;
   }
+  /** The model that the person has named. Without one the choice is made for each task. */
+  get named(): string | undefined {
+    return this.#model;
+  }
+  get preference(): Preference {
+    return this.#preference ?? this.usualPreference;
+  }
   get mode(): Mode {
     const before = this.last?.contract.mode;
     return this.#mode ?? (before === undefined || before === "sandbox_eval" ? "ask" : before);
@@ -53,7 +64,11 @@ export class Choices {
   }
   get caps(): Caps {
     if (this.#budget.length === 0 && this.last !== null) return this.last.contract.caps;
-    return capsOf(this.#budgetGiven(this.#budget));
+    return capsOf(this.#budgetGiven(this.#budget), EFFORTS[this.preference].budget);
+  }
+
+  setPreference(word: string): void {
+    this.#preference = preferenceIn(readArguments(run, ["--prefer", word, "x"]));
   }
 
   setMode(word: string): void {
@@ -82,6 +97,7 @@ export class Choices {
       ...(this.#mode === undefined ? [] : ["--mode", MODE_NAMES[this.#mode]]),
       ...(this.#model === undefined ? [] : ["--model", this.#model]),
       ...(this.#folder === undefined ? [] : ["--project", this.#folder]),
+      ...(this.#preference === undefined ? [] : ["--prefer", this.#preference]),
       ...this.#budget,
       ...(this.isBackground ? ["--detach"] : []),
     ];

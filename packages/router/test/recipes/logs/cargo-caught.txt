@@ -1,0 +1,26 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/lib.rs (target/debug/build/caught/70ec53bbf24dd2e5/out/caught-70ec53bbf24dd2e5)
+
+running 1 test
+test tests::caught_first ... FAILED
+
+failures:
+
+---- tests::caught_first stdout ----
+
+thread 'tests::caught_first' (91015158) panicked at src/lib.rs:5:51:
+this one is expected
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'tests::caught_first' (91015158) panicked at src/lib.rs:7:9:
+assertion `left == right` failed: the real one
+  left: 2
+ right: 3
+
+
+failures:
+    tests::caught_first
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

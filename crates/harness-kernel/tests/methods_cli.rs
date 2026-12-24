@@ -117,6 +117,7 @@ fn the_params_are_null_only_for_a_method_that_takes_nothing_and_every_type_is_na
             "kernel.shutdown",
             "kernel.version",
             "ledger.prune_expired",
+            "route.outcomes",
             "trust.approval_list",
         ]
     );

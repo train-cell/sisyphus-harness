@@ -10,12 +10,15 @@ type Payload = { readonly [name: string]: JsonValue | undefined };
 export class EventLines {
   readonly #output: Output;
   readonly #look: Look;
+  readonly #saysTakeover: boolean;
   /** Text of the model is being written, and its line has no end yet. */
   #isInText = false;
 
-  constructor(output: Output, look: Look) {
+  /** `saysTakeover` is false for whoever has said already that another model takes the task over. */
+  constructor(output: Output, look: Look, saysTakeover = true) {
     this.#output = output;
     this.#look = look;
+    this.#saysTakeover = saysTakeover;
   }
 
   show(event: RunEvent): void {
@@ -73,14 +76,26 @@ export class EventLines {
       case "resumed":
         return quiet("· the run goes on");
       case "retry": {
+        const rule = textOf(payload.rule);
+        if (rule !== "")
+          return warn(fit(`· the answer was stopped for the rule ${rule}, once more`, width));
         const wait = typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : "";
         const why = textOf(payload.reason).replaceAll("_", " ");
         return warn(fit(`· the answer did not come through (${why}), once more${wait}`, width));
       }
+      case "takeover":
+        return this.#saysTakeover ? warn(fit(`→ ${textOf(payload.notice)}`, width)) : null;
+      case "no_budget":
+        return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));
       case "answer":
         return typeof payload.refused === "string"
           ? warn(fit(`· the answer was refused: ${payload.refused}`, width))
           : null;
+      case "filter_asked": {
+        const { filter, asked } = payload;
+        const what = `the short output of ${textOf(filter)} was not enough, ${asked} times`;
+        return quiet(fit(`· ${what}`, width));
+      }
       case "check": {
         const line = `${textOf(payload.check_id)}: ${textOf(payload.detail)}`;
         if (payload.outcome === "passed") return good(fit(`✓ ${line}`, width));
@@ -110,6 +125,12 @@ export class EventLines {
     }
   }
 }
+
+/** The kernel names the limit. A person has to know where it stands, when the kernel has not said it already. */
+export const limitText = (limit: string): string =>
+  /^(?:run|child)\b/.test(limit) || limit.includes("config/limits.json")
+    ? limit
+    : `${limit}. What you allow stands in config/limits.json`;
 
 export const textOf = (value: JsonValue | undefined): string =>
   typeof value === "string" ? value : "";

@@ -32,6 +32,9 @@ export interface ToolResultNote {
   readonly failureKey?: string;
 }
 
+/** Why an answer was taken back that nothing was wrong with on its way. */
+export const STOPPED_BY_RULE = "triggered_rule";
+
 export class Journal {
   readonly #store: RunStore;
   readonly #observe: Observer | undefined;
@@ -155,6 +158,22 @@ export class Journal {
         ...(failure.status === null ? {} : { status: failure.status }),
         wait_ms: waitMs,
         // Whoever shows the text of this turn takes it away: the next attempt says everything again.
+        drop_text: true,
+        use,
+      },
+    });
+  }
+
+  /** An answer that somebody who reads along has ended. For whoever shows it, it is a repeat like any other. */
+  async stopped(turn: number, rule: string, use: AttemptUse): Promise<void> {
+    await this.event({
+      type: "status",
+      payload: {
+        phase: "retry",
+        turn,
+        reason: STOPPED_BY_RULE,
+        rule,
+        wait_ms: 0,
         drop_text: true,
         use,
       },

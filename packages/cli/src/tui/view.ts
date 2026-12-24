@@ -4,7 +4,7 @@
  */
 import type { JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
-import { type RunEvent, textOf } from "../show/events.ts";
+import { limitText, type RunEvent, textOf } from "../show/events.ts";
 import { duration } from "../show/look.ts";
 import type { Receipt } from "../show/receipt.ts";
 import type { FileChange } from "./changes.ts";
@@ -100,6 +100,8 @@ export class View {
   #activity = "";
   #calls = new Map<string, Call>();
   #lastId = 0;
+  /** That another model goes on is said when it is known, and the record says it once more. */
+  #notice: string | null = null;
   readonly #now: () => number;
 
   constructor(now: () => number = Date.now) {
@@ -150,6 +152,12 @@ export class View {
     this.#closeText();
     this.#add({ kind: "note", tone, text });
     this.onChange();
+  }
+
+  /** Another model goes on with the task. */
+  goesOver(notice: string): void {
+    this.#notice = notice;
+    this.note(notice, "warn");
   }
 
   page(title: string, text: string): void {
@@ -271,6 +279,13 @@ export class View {
             typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : ""
           }`,
         );
+        break;
+      case "takeover":
+        if (this.#notice !== payload.notice) this.#say("warn", textOf(payload.notice));
+        this.#notice = null;
+        break;
+      case "no_budget":
+        this.#say("bad", limitText(textOf(payload.limit)));
         break;
       case "input":
         this.#read(payload);

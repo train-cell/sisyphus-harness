@@ -1,0 +1,281 @@
+
+ RUN  v5.1.2 /Users/example/demo/ts
+
+ ✓ other.test.ts > works 1ms
+stdout | totals.test.ts > τα σύνολα > αθροίζει όλες τις τιμές
+οι τιμές είναι [ 100, 250 ]
+
+ ✓ totals.test.ts > τα σύνολα > μετράει 0 1ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 1 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 2 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 3 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 4 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 5 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 6 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 7 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 8 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 9 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 10 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 11 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 12 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 13 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 14 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 15 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 16 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 17 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 18 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 19 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 20 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 21 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 22 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 23 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 24 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 25 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 26 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 27 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 28 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 29 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 30 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 31 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 32 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 33 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 34 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 35 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 36 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 37 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 38 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 39 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 40 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 41 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 42 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 43 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 44 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 45 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 46 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 47 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 48 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 49 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 50 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 51 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 52 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 53 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 54 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 55 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 56 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 57 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 58 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 59 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 60 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 61 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 62 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 63 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 64 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 65 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 66 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 67 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 68 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 69 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 70 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 71 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 72 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 73 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 74 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 75 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 76 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 77 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 78 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 79 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 80 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 81 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 82 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 83 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 84 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 85 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 86 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 87 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 88 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 89 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 90 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 91 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 92 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 93 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 94 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 95 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 96 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 97 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 98 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 99 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 100 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 101 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 102 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 103 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 104 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 105 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 106 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 107 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 108 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 109 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 110 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 111 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 112 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 113 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 114 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 115 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 116 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 117 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 118 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 119 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 120 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 121 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 122 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 123 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 124 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 125 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 126 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 127 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 128 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 129 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 130 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 131 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 132 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 133 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 134 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 135 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 136 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 137 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 138 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 139 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 140 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 141 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 142 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 143 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 144 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 145 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 146 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 147 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 148 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 149 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 150 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 151 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 152 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 153 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 154 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 155 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 156 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 157 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 158 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 159 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 160 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 161 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 162 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 163 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 164 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 165 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 166 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 167 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 168 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 169 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 170 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 171 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 172 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 173 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 174 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 175 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 176 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 177 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 178 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 179 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 180 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 181 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 182 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 183 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 184 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 185 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 186 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 187 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 188 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 189 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 190 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 191 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 192 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 193 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 194 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 195 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 196 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 197 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 198 0ms
+ ✓ totals.test.ts > τα σύνολα > μετράει 199 0ms
+ × totals.test.ts > τα σύνολα > αθροίζει όλες τις τιμές 3ms
+   → expected 250 to be 350 // Object.is equality
+ × totals.test.ts > τα σύνολα > compares objects 2ms
+   → expected { a: 1, b: [ 1, 2, 3 ], …(1) } to deeply equal { a: 1, b: [ 1, 2, 4 ], c: 'Σύνολο' }
+ × totals.test.ts > τα σύνολα > throws 0ms
+   → δεν είναι αριθμός
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  totals.test.ts > τα σύνολα > αθροίζει όλες τις τιμές
+AssertionError: expected 250 to be 350 // Object.is equality
+
+- Expected
++ Received
+
+- 350
++ 250
+
+ ❯ totals.test.ts:10:31
+      8|   it("αθροίζει όλες τις τιμές", () => {
+      9|     console.log("οι τιμές είναι", [100, 250]);
+     10|     expect(total([100, 250])).toBe(350);
+       |                               ^
+     11|   });
+     12|   it("compares objects", () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  totals.test.ts > τα σύνολα > compares objects
+AssertionError: expected { a: 1, b: [ 1, 2, 3 ], …(1) } to deeply equal { a: 1, b: [ 1, 2, 4 ], c: 'Σύνολο' }
+
+- Expected
++ Received
+
+  {
+    "a": 1,
+    "b": [
+      1,
+      2,
+-     4,
++     3,
+    ],
+-   "c": "Σύνολο",
++   "c": "Σύνολο για Άννα",
+  }
+
+ ❯ totals.test.ts:13:54
+     11|   });
+     12|   it("compares objects", () => {
+     13|     expect({ a: 1, b: [1, 2, 3], c: label("Άννα") }).toEqual({ a: 1, b…
+       |                                                      ^
+     14|   });
+     15|   it("throws", () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  totals.test.ts > τα σύνολα > throws
+TypeError: δεν είναι αριθμός
+ ❯ totals.test.ts:16:11
+     14|   });
+     15|   it("throws", () => {
+     16|     throw new TypeError("δεν είναι αριθμός");
+       |           ^
+     17|   });
+     18| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  3 failed | 201 passed (204)
+   Start at  02:18:14
+   Duration  120ms (import 37%, tests 36%, transform 16%, worker 11%)
+

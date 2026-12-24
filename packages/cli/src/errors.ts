@@ -10,6 +10,11 @@ export class PersonNeeded extends Error {
   readonly code = "ERR_INPUT_REQUIRED";
 }
 
+/** A limit of the owner or of the person is in the way, and nothing was sent. */
+export class BudgetGone extends Error {
+  readonly code = "ERR_BUDGET_EXHAUSTED";
+}
+
 /** The person has pressed Ctrl-C. The message says how things stand now. */
 export class Interrupted extends Error {
   readonly code = "ERR_INTERRUPTED";

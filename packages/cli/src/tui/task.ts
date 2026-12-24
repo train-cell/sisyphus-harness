@@ -5,12 +5,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KernelEvidence } from "@harness/context";
-import { type ApprovalQuestion, BRAND, type KernelClient } from "@harness/protocol";
+import {
+  type ApprovalQuestion,
+  BRAND,
+  type ContractTypes,
+  type KernelClient,
+} from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
 import { UsageError } from "../errors.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { readModels } from "../models/settings.ts";
+import { limitsOf, takenOver } from "../runs.ts";
 import type { RunEvent } from "../show/events.ts";
 import type { Asked, Sitting } from "../work/approver.ts";
 import type { Stage } from "../work/attend.ts";
@@ -25,6 +31,7 @@ import { rowsOf, rowsOfAsk, type Shown } from "./question.ts";
 import type { View } from "./view.ts";
 
 export type Contract = TaskContract;
+type Run = ContractTypes["Run"];
 /** `here`: it works in this program and ends with it. `background`: in one of its own. `elsewhere`: somebody else has it. */
 export type How = "here" | "background" | "elsewhere";
 /** Shows a question and waits for its answer. Null: nobody has answered. */
@@ -100,10 +107,14 @@ export class Task {
         const { contract, run_id: runId, session_id: sessionId } = run;
         const system = await this.#options.kernel.system();
         const scope = await scopeOf(system, sessionId, contract);
-        await this.#begins({ contract, runId, sessionId, model, scope }, run.created_at, true);
+        await this.#begins({ contract, runId, sessionId, model, scope }, run, true);
         // It can have worked before, in a program that is gone.
         for await (const event of eventsOf(system, runId, run.last_seq))
           this.#options.view.hasUsed(event);
+      },
+      goesOver: async (notice) => {
+        await this.#finish();
+        this.#options.view.goesOver(notice);
       },
       show: (event) => this.#show(event),
       endText: () => undefined,
@@ -111,18 +122,21 @@ export class Task {
   }
 
   /** The time of a run counts from its beginning, whoever goes on with it. */
-  async #begins(begun: Begun, createdAt: string, isHere: boolean): Promise<void> {
+  async #begins(begun: Begun, run: Run, isHere: boolean): Promise<void> {
     const { view, kernel, goal, onBegin } = this.#options;
     const { contract, runId, model } = begun;
     const window = await windowOf(kernel, model);
+    const caps = await limitsOf(await kernel.system(), run);
+    // Who goes on with the run on the screen, or with the task, does not say its goal twice.
+    const isSaid = view.runId === runId || this.#known !== null;
     this.#known = begun;
     await this.#look(contract, isHere);
-    // Who goes on with the run on the screen does not say its goal twice.
-    const words = view.runId === runId ? null : (goal ?? contract.goal);
-    const startedAt = Date.parse(createdAt);
+    const words = isSaid ? null : (goal ?? contract.goal);
+    const startedAt = Date.parse(run.created_at);
     view.begins({ runId, goal: words, contextWindow: window, startedAt });
     this.#begun.resolve(begun);
-    onBegin(begun);
+    // The next task gets all the limits again, and not what this one has left.
+    onBegin({ ...begun, contract: { ...contract, caps } });
   }
 
   /** The files as they are now. For a run in the background, before it begins. */
@@ -169,10 +183,22 @@ export class Task {
   }
 
   /** Follows a run that another program works on, to its end. False when nobody looks any more, or when it did not succeed. */
-  async follow(runId: string): Promise<boolean> {
-    const { kernel } = this.#options;
-    const system = await kernel.system();
-    await this.#beginsAgain(system, runId);
+  async follow(first: string): Promise<boolean> {
+    const system = await this.#options.kernel.system();
+    for (let runId = first; ; ) {
+      await this.#beginsAgain(system, runId);
+      if (!(await this.#followOne(system, runId))) return false;
+      const run = await system.call("run.get", { run_id: runId });
+      // When another model took the task over, the task has not ended.
+      const next = await takenOver(system, run);
+      if (next === null) return run.state === "succeeded";
+      await this.#finish();
+      runId = next;
+    }
+  }
+
+  /** False when nobody looks any more. */
+  async #followOne(system: KernelClient, runId: string): Promise<boolean> {
     const { signal } = this.#looking;
     let answering: AbortController | null = null;
     for await (const event of system.follow(runId, 0, { signal })) {
@@ -192,8 +218,7 @@ export class Task {
         answering?.abort();
       }
     }
-    if (signal.aborted) return false;
-    return (await system.call("run.get", { run_id: runId })).state === "succeeded";
+    return !signal.aborted;
   }
 
   /** Shows what a run has done until now. */
@@ -214,7 +239,7 @@ export class Task {
       setup?.model ??
       (await system.call("ledger.session_get", { session_id: sessionId })).model_profile;
     const scope = await scopeOf(system, sessionId, contract);
-    await this.#begins({ contract, runId, sessionId, model, scope }, run.created_at, false);
+    await this.#begins({ contract, runId, sessionId, model, scope }, run, false);
   }
 
   /** Words that were sent from another place are in the record only. */
@@ -291,9 +316,23 @@ export class Task {
     if (this.#keep !== null) rmSync(this.#keep, { recursive: true, force: true });
   }
 
-  /** The last look at the files and the receipt. */
-  async end(): Promise<void> {
+  /** The last look at the files of a run, and its receipt. */
+  async #finish(): Promise<void> {
+    if (this.#known === null) return;
     const { view, kernel } = this.#options;
+    const owner = await kernel.owner();
+    const { run, effects } = await owner.call("run.review", { run_id: this.#known.runId });
+    for (const { kind, state, target } of effects)
+      if (kind === "file_write" && state !== "prepared") this.#written.add(target);
+    // What cannot be shown takes nothing away from the result.
+    await this.#changes().catch((error: unknown) =>
+      view.note(`what was changed cannot be shown: ${oneLine(whyOf(error), 200)}`, "warn"),
+    );
+    view.ends(run.receipt ?? null);
+  }
+
+  async end(): Promise<void> {
+    const { view } = this.#options;
     try {
       const isLeft = this.#looking.signal.aborted;
       this.#looking.abort();
@@ -301,16 +340,7 @@ export class Task {
       // Without a beginning there is no end, and the numbers of the run before stay.
       if (this.#known === null) return;
       if (isLeft) return view.ends(null);
-      const run_id = this.#known.runId;
-      const owner = await kernel.owner();
-      const { run, effects } = await owner.call("run.review", { run_id });
-      for (const { kind, state, target } of effects)
-        if (kind === "file_write" && state !== "prepared") this.#written.add(target);
-      // What cannot be shown takes nothing away from the result.
-      await this.#changes().catch((error: unknown) =>
-        view.note(`what was changed cannot be shown: ${oneLine(whyOf(error), 200)}`, "warn"),
-      );
-      view.ends(run.receipt ?? null);
+      await this.#finish();
     } catch {
       // intentionally ignored: whoever works on the task has told why the kernel does not answer
       view.ends(null);

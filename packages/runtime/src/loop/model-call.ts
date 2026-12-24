@@ -22,6 +22,7 @@ import {
   type SharedRetries,
   waitBeforeRetry,
 } from "../retry/policy.ts";
+import type { StreamPiece } from "./ports.ts";
 
 /** A model on this computer may first have to be loaded, so the first sign of an answer may take long. */
 export interface Patience {
@@ -38,7 +39,7 @@ export interface Attempted {
 
 export interface ModelCall {
   readonly adapter: ProviderAdapter;
-  readonly request: Omit<ModelRequest, "context" | "signal">;
+  readonly request: Omit<ModelRequest, "context" | "signal" | "admit">;
   readonly tools: ReadonlyMap<string, ToolShape>;
   readonly turn: number;
   readonly rule: RetryRule;
@@ -46,8 +47,14 @@ export interface ModelCall {
   readonly patience: Patience;
   readonly clock: Clock;
   readonly random: () => number;
+  /** For every attempt, when its body is written: takes the budget for it. Null when a limit leaves none, and then the run is over. */
+  readonly admit: ModelRequest["admit"];
+  /** Gives each attempt somebody who reads along. True: nobody wants the rest of the answer, and what came of it is taken back. */
+  readonly reader?: () => ((piece: StreamPiece) => boolean) | null;
+  /** After an answer that a reader has ended, when its use is counted. */
+  readonly onStopped?: () => Promise<void>;
   /** After every attempt, good or bad: its use counts. */
-  readonly onAttempt: (done: Attempted) => void;
+  readonly onAttempt: (done: Attempted) => Promise<void>;
   /** Before the wait. What it writes must be written before the next attempt begins. */
   readonly onRetry: (failure: AttemptFailure, made: number, waitMs: number) => Promise<void>;
   readonly onAnswer: (message: AssistantMessage, checked: CheckedAnswer) => void;
@@ -68,11 +75,25 @@ export function streamAnswer(
   const work = async () => {
     let started = false;
     for (let made = 1; ; made += 1) {
+      if (signal.aborted) return end(out, last ?? emptyMessage(call), "aborted");
       const quiet = new AbortController();
+      let isRefused = false;
+      const broken: unknown[] = [];
       const attempt = call.adapter.stream({
         ...call.request,
         context: asked,
         signal: AbortSignal.any([signal, quiet.signal]),
+        admit: async (weight) => {
+          try {
+            const admitted = await call.admit(weight);
+            isRefused = admitted === null;
+            return admitted;
+          } catch (error) {
+            // The vendor client would make an ordinary failure of it, and a repeat would hide that the record is broken.
+            broken.push(error);
+            throw error;
+          }
+        },
       });
       let stoodStill = false;
       const giveUp = () => {
@@ -81,21 +102,33 @@ export function streamAnswer(
       };
       let stopTimer = call.clock.after(call.patience.firstEventMs, giveUp);
       let outputBytes = 0;
+      const stopsAt = call.reader?.() ?? null;
+      let isUnwanted = false;
       for await (const event of attempt.events) {
         stopTimer();
         stopTimer = call.clock.after(call.patience.betweenEventsMs, giveUp);
-        if (event.type === "done" || event.type === "error") continue;
+        if (event.type === "done" || event.type === "error" || isUnwanted) continue;
         // The loop adds a message for each `start`, so only the first attempt may begin one.
         if (event.type === "start" && started) continue;
         started = started || event.type === "start";
         const same = withTextDelta(event);
         if ("delta" in same) outputBytes += Buffer.byteLength(same.delta);
-        out.push(same);
+        const piece = stopsAt === null ? null : pieceOf(same);
+        isUnwanted = piece !== null && stopsAt?.(piece) === true;
+        // Whoever shows the text would have to take this piece back again.
+        if (isUnwanted) quiet.abort();
+        else out.push(same);
       }
       stopTimer();
       last = await attempt.events.result();
-      call.onAttempt({ attempt, outputBytes });
+      if (broken.length > 0) throw broken[0];
+      if (isRefused) return end(out, last, "aborted");
+      await call.onAttempt({ attempt, outputBytes });
       if (signal.aborted) return end(out, last, "aborted");
+      if (isUnwanted) {
+        await call.onStopped?.();
+        return end(out, last, "aborted");
+      }
 
       const wire = attempt.wire();
       if (last.stopReason === "error" || last.stopReason === "aborted" || !wire.ended) {
@@ -129,6 +162,22 @@ export function streamAnswer(
 function withTextDelta(event: AssistantMessageEvent): AssistantMessageEvent {
   if (!("delta" in event) || typeof event.delta === "string") return event;
   return { ...event, delta: JSON.stringify(event.delta) ?? "" };
+}
+
+/** What somebody who reads along sees of an event. */
+function pieceOf(event: AssistantMessageEvent): StreamPiece | null {
+  const isEnd = event.type === "text_end" || event.type === "toolcall_end";
+  if (event.type === "text_delta" || event.type === "text_end") {
+    const delta = isEnd ? "" : (event as { delta: string }).delta;
+    return { kind: "text", index: event.contentIndex, tool: "", delta, isEnd };
+  }
+  if (event.type === "toolcall_delta" || event.type === "toolcall_end") {
+    const part = event.partial.content[event.contentIndex];
+    const tool = part?.type === "toolCall" ? part.name : "";
+    const delta = isEnd ? "" : (event as { delta: string }).delta;
+    return { kind: "arguments", index: event.contentIndex, tool, delta, isEnd };
+  }
+  return null;
 }
 
 /** Checks a whole answer and passes it on in the form in which it stays in the conversation. */

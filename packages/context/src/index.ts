@@ -1,5 +1,27 @@
 /** Public surface of @harness/context (plan 7.3, H6). */
 export {
+  BackgroundCompaction,
+  type BackgroundOptions,
+  type TurnBorder,
+} from "./background/compaction.ts";
+export {
+  type FilterKernel,
+  type FilterRecord,
+  OutputFilters,
+  type ShortOutput,
+  withFilters,
+  withFilterWatch,
+} from "./background/filters.ts";
+export {
+  type AddedRule,
+  type RuleFile,
+  type RuleOrigin,
+  RuleWatch,
+  rulesIn,
+  type TriggeredRule,
+  usableRules,
+} from "./background/rules.ts";
+export {
   COMPACTION_STEPS,
   type CompactionInput,
   type CompactionPorts,

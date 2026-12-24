@@ -32,7 +32,10 @@ describe("run", () => {
   it("does a task and proves it with a check", async () => {
     await shop.scene([writes("b.txt", "δύο\n"), says(text("Έγραψα το b.txt."))]);
     const done = await run(["Γράψε", "το b.txt", "-m", "accept-edits", "--check", "test -f b.txt"]);
-    expect(done.err).toBe("");
+    // Who does it, why, and what it may use at most, before anything is sent (plan H8).
+    expect(done.err).toBe(
+      "· replay/replay-model: you have chosen it. At most 1,000,000 tokens, 60 turns, 45 minutes.\n",
+    );
     expect(done.exit).toBe(0);
     expect(done.out).toContain("Έγραψα το b.txt.");
     expect(done.out).toContain("✓ named-1");
@@ -106,11 +109,12 @@ describe("run", () => {
     const { err } = await run(task, { isTerminal: true, replies: [] });
     const { run_id = "" } = (await stateOf([])) ?? {};
     const told = stripVTControlCharacters(err).replace(/\s+/g, " ");
-    expect(told).toMatch(new RegExp(`^· run ${shortId({ run_id })} · έργο \\d+ on main · `));
+    const who = "· replay/replay-model: you have chosen it.";
+    expect(told).toMatch(new RegExp(`^${who} · run ${shortId({ run_id })} · έργο \\d+ on main · `));
     expect(told).toContain("changes files in its scope without asking");
     expect(told).toContain("may change μέσα · only on this computer");
-    // Nobody reads it in a pipe, and the receipt has it.
-    expect((await run(task)).err).toBe("");
+    // Nobody reads it in a pipe, and the receipt has it. Who does it and what it may use at most is said everywhere.
+    expect((await run(task)).err).toMatch(new RegExp(`^${who} At most [^\\n]*\\n$`));
   });
 
   it("changes only the places of --scope", async () => {
@@ -236,7 +240,10 @@ describe("a conversation", () => {
     const first = await run(["Πώς λέγεται;", "-m", "plan", "--budget", "small", "--json"]);
     const server = await shop.modelSays([writes("b.txt", "δύο\n"), says(text("Συνεχίζω."))]);
     const second = await run(["Συνέχισε", "--continue", "--json"]);
-    expect([second.exit, second.err]).toEqual([0, ""]);
+    expect([second.exit, second.err]).toEqual([
+      0,
+      "· replay/replay-model: this conversation began with it. At most 200,000 tokens, 20 turns, 10 minutes.\n",
+    ]);
     expect(JSON.stringify(server.player.requests[0])).toContain("Το όνομα είναι Σίσυφος.");
     expect(existsSync(shop.inProject("b.txt"))).toBe(false);
     const [a, b] = await Promise.all(

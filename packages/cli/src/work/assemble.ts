@@ -13,6 +13,8 @@ import {
   readGit,
   SharedLook,
   withEvidence,
+  withFilters,
+  withFilterWatch,
   withNotices,
   withReadCache,
 } from "@harness/context";
@@ -20,7 +22,7 @@ import { connectHooks, runWithHooks, toolHooks } from "@harness/hooks";
 import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { type JsonValue, KernelClient } from "@harness/protocol";
-import type { ProfileSettings } from "@harness/router";
+import { EFFORTS, hasRecipes, type Preference, type ProfileSettings } from "@harness/router";
 import {
   FlagSet,
   type History,
@@ -41,6 +43,7 @@ import {
   type Approver,
   CODE_SOURCE,
   CodeIntel,
+  corePrompt,
   KernelTools,
   problems,
   RunTools,
@@ -52,13 +55,18 @@ import {
   toolSettings,
 } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
+import { type Added, addedBy } from "./adds.ts";
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
-import { contextDoor } from "./context.ts";
+import { runContext } from "./context.ts";
+import { outputFilters } from "./filters.ts";
 import { storedFlags } from "./flags.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
+import { PROMPT_VERSION } from "./route.ts";
+import { ruleWatch } from "./rules.ts";
 import type { Setup } from "./story.ts";
+import { Triage } from "./triage.ts";
 
 export interface WorkOptions {
   readonly appHome: string;
@@ -76,6 +84,9 @@ export interface WorkOptions {
   readonly observe?: Observer;
   readonly history?: History;
   readonly goalMessage?: string;
+  readonly preference?: Preference;
+  /** The run that this one takes over from, for the record. */
+  readonly from?: { readonly run_id: string; readonly kind: string; readonly notice: string };
   /** For a measurement: whoever wants to see how fast the model answers stands between it and the run. */
   readonly around?: (provider: ProviderAdapter) => ProviderAdapter;
   /** For a measurement: tries a form of edits that the profile of the model does not have. */
@@ -156,7 +167,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   registry.replace(CODE_SOURCE, code.tools);
   const found = await runProfile({ system, appHome, root, facts: model.facts, note });
   const profile = fitted(found, model.info);
-  const settings = toolSettings(model.info.id, rows, profile.settings);
+  const effort = EFFORTS[options.preference ?? "balanced"];
+  const usual = toolSettings(model.info.id, rows, profile.settings);
+  const settings = { ...usual, outputBytes: Math.min(usual.outputBytes, effort.toolOutputBytes) };
   const hooks = await connectHooks({
     appHome,
     folders: [...options.hookFolders],
@@ -175,6 +188,13 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   if (hooks !== null) opened.add(hooks, close);
 
   await startServers(options, contract, { kernel, approver, registry }, opened);
+  const filters = outputFilters({
+    system,
+    runId: run.run_id,
+    store,
+    flags: contextFlags,
+    note,
+  });
   const tools = new RunTools({
     contract,
     kernel,
@@ -184,6 +204,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     approver,
     editFormat: code.format(options.editFormat ?? profile.settings.edit_format),
     watch: code.watch,
+    ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });
   opened.add(tools, close);
@@ -191,8 +212,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
   const skills = setup.skills.filter((skill) => !skill.isOnlyByName).map(lineOf);
   const prefix = buildPrefix({
-    version: "coding-1",
-    system: systemPrompt({ contract, deferred: tools.shelf.deferred(), skills }),
+    version: PROMPT_VERSION,
+    system: systemPrompt({
+      ...{ contract, skills, manner: effort.words },
+      deferred: tools.shelf.deferred(),
+    }),
     tools: tools.tools.map(({ name, description, parameters }) => ({
       name,
       description,
@@ -200,9 +224,21 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     })),
     projectFiles: wordsFor(options),
   });
+  const adds = addedBy({
+    core: `${corePrompt({ contract })}\n\n${effort.words}`,
+    tools: tools.tools.flatMap(({ name }) => registry.get(name) ?? []),
+    deferred: tools.shelf.deferred(),
+    skills,
+    words: [
+      { source: "own words", text: instructionText(options.own.instructions) },
+      { source: "project words", text: instructionText(setup.instructions) },
+    ],
+  });
+  if (options.from !== undefined)
+    await store.append({ type: "status", payload: { ...options.from, phase: "takeover" } });
   await store.append({
     type: "status",
-    payload: { ...setupOf(options, tools, profile), phase: "setup" },
+    payload: { ...setupOf(options, tools, profile, adds), phase: "setup" },
   });
   const git = gitIn(root);
   const notices = new Notices();
@@ -213,32 +249,51 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     options.observe?.(seen);
   };
   const messages = new SessionMessages(system, contract.session_id);
-  const host = withLook(
-    look,
-    withReadCache({
-      host: withEvidence({
-        host: tools,
-        evidence: new KernelEvidence(system),
-        flags: contextFlags,
-        maxBytes: settings.outputBytes,
-      }),
+  const evidence = new KernelEvidence(system);
+  const maxBytes = settings.outputBytes;
+  const cached = withReadCache({
+    host: withEvidence({
+      host: filters === null ? tools : withFilters({ host: tools, filters, evidence, maxBytes }),
+      evidence,
       flags: contextFlags,
-      scope: async () => ({
-        // A file can change without git seeing another state of it, so only a clean tree is known.
-        snapshot: await cleanSnapshot(git),
-        policy: digest(JSON.stringify([rows, profile.settings])),
-        model: model.name,
-        toolVersion: "1",
-      }),
-      now: Date.now,
+      maxBytes,
     }),
-  );
+    flags: contextFlags,
+    scope: async () => ({
+      // A file can change without git seeing another state of it, so only a clean tree is known.
+      snapshot: await cleanSnapshot(git),
+      policy: digest(JSON.stringify([rows, profile.settings])),
+      model: model.name,
+      toolVersion: "1",
+    }),
+    now: Date.now,
+  });
+  const host = withLook(look, filters === null ? cached : withFilterWatch(cached, filters));
+  const triage = hasRecipes(model.info.id, rows) ? new Triage(kernel, contract.project.root) : null;
   const checks = new CommandChecks({
+    triage,
     contract,
     kernel,
     approver,
     hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
   });
+  const context = opened.add(
+    runContext({
+      system,
+      contract,
+      model: model.info,
+      profile: profile.settings,
+      flags: contextFlags,
+      prefix,
+      look,
+      isKept: (handle) => kept.has(handle),
+      note,
+      firstTurn: options.history?.turn ?? 0,
+      hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
+    }),
+    close,
+  );
+  const watch = await ruleWatch({ appHome, root, flags: contextFlags, note });
   const deps: RunDeps = {
     provider,
     modelId: model.info.id,
@@ -253,22 +308,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       tools.steering(),
     ),
     inbox: messages.inboxOf(run.run_id),
-    context: contextDoor({
-      system,
-      contract,
-      model: model.info,
-      profile: profile.settings,
-      flags: contextFlags,
-      prefix,
-      look,
-      isKept: (handle) => kept.has(handle),
-      note,
-      firstTurn: options.history?.turn ?? 0,
-      hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
-    }),
+    context: context.door,
+    ...(watch === null ? {} : { watch }),
     signal,
     flags: new FlagSet(model.info.id, rows),
-    settings: settingsOf(profile.settings),
+    settings: {
+      ...settingsOf(profile.settings),
+      maxToolOutputBytes: settings.outputBytes,
+      sharedRetries: effort.sharedRetries,
+    },
     observe,
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
@@ -298,7 +346,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
               ).yes,
           },
         });
-  const flagsFired = { ...result.flagsFired, ...contextFlags.uses() };
+  const flagsFired = { ...result.flagsFired, ...contextFlags.uses(), ...triage?.uses() };
   return { ...result, flagsFired, unanswered: approver.unanswered };
 }
 
@@ -307,6 +355,7 @@ function setupOf(
   { model, own, setup }: WorkOptions,
   tools: RunTools,
   profile: RunProfile,
+  adds: readonly Added[],
 ): { [name: string]: JsonValue } {
   const given: Setup = {
     model: model.name,
@@ -318,6 +367,7 @@ function setupOf(
     skills: setup.skills.filter(({ isOnlyByName }) => !isOnlyByName).map(({ name }) => name),
     tools: tools.tools.map(({ name }) => name),
     on_the_shelf: tools.shelf.deferred().map(({ name }) => name),
+    adds,
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }

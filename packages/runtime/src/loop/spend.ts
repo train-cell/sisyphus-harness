@@ -8,13 +8,12 @@ import type { ContractTypes } from "@harness/protocol";
 import type { ModelInfo } from "../providers/types.ts";
 import type { Counts } from "../providers/usage.ts";
 import { usageOf } from "../providers/usage.ts";
+import { highestCost, outputFor, type Weight } from "../providers/weight.ts";
 import type { TaskContract } from "./ports.ts";
 
 export type Usage = ContractTypes["Usage"];
 type Caps = ContractTypes["BudgetCaps"];
 
-/** Bytes for one token. Real text needs more, in Greek too, so the estimate is high. */
-const BYTES_PER_TOKEN = 3;
 /** A contract without a limit of turns still ends. */
 export const DEFAULT_MAX_TURNS = 200;
 
@@ -28,14 +27,12 @@ export const NO_USE: Usage = {
 /** What one request used. */
 export interface AttemptUse {
   readonly usage: Usage;
-  /** For the limits: reported where it was reported, else estimated. */
+  /** For the limits: reported where it was reported, else the most that it can be. The record of the budget counts the same. */
   readonly tokens: number;
   readonly cost: number;
 }
 
 export type LimitReason = "turn_limit" | "token_limit" | "cost_limit";
-
-export const estimateTokens = (bytes: number): number => Math.ceil(bytes / BYTES_PER_TOKEN);
 
 /**
  * The size of a message as a provider gets it. pi keeps more with it, such as how long an answer or a tool took. That must
@@ -86,6 +83,12 @@ export function endOfTime(
     : { at: deadline, reason: "deadline" };
 }
 
+const MOST_FOR_CHECKS_MS = 120_000;
+
+/** How much of the time of a run is kept for its checks (plan H8: "preserve verification budget before spending on generation"). */
+export const timeForChecks = (wholeMs: number): number =>
+  Math.min(MOST_FOR_CHECKS_MS, Math.max(0, wholeMs) / 10);
+
 export class Spend {
   readonly #caps: Caps;
   readonly #model: ModelInfo;
@@ -126,16 +129,19 @@ export class Spend {
     this.#turns += 1;
   }
 
-  /** What one request used. `sent` is false when the provider refused it before it did anything. */
+  /**
+   * What one request used. `sent` is false when the provider refused it before it did anything. The tokens are what it can have had at
+   * most, for a number that the provider does not say.
+   */
   measure(
     counts: Counts | null,
     sent: boolean,
     inputTokens: number,
-    outputBytes: number,
+    outputTokens: number,
   ): AttemptUse {
     if (!sent) return { usage: NO_USE, tokens: 0, cost: 0 };
     const input = counts?.inputTotal ?? inputTokens;
-    const output = counts?.output ?? estimateTokens(outputBytes);
+    const output = counts?.output ?? outputTokens;
     const usage = usageOf(counts, this.#model.price, this.#local);
     return {
       usage,
@@ -151,6 +157,18 @@ export class Spend {
     this.#cost += use.cost;
   }
 
+  /** What a request has cost. Null when nobody knows. In the usage a free model has no cost at all, because it has no price. */
+  costOf(use: AttemptUse): number | null {
+    return this.#isFree ? 0 : use.usage.cost_usd;
+  }
+
+  /** The most that a request with an answer of this length can cost. Null when nobody knows. */
+  highestCost({ mostInputTokens }: Weight, outputTokens: number): number | null {
+    if (this.#isFree) return 0;
+    const { price } = this.#model;
+    return price === null ? null : highestCost(price, mostInputTokens, outputTokens);
+  }
+
   /** The limit that the run has reached, or null. Asked before each request. */
   reached(): LimitReason | null {
     if (this.#turns >= (this.#caps.max_turns ?? DEFAULT_MAX_TURNS)) return "turn_limit";
@@ -162,21 +180,17 @@ export class Spend {
   }
 
   /** The most output tokens that a request may still ask for, or the limit that leaves no room for an answer. */
-  room(inputTokens: number, wanted: number): number | LimitReason {
+  room({ tokens, mostInputTokens }: Weight, wanted: number): number | LimitReason {
     let room = wanted;
     const { max_tokens, max_cost_usd } = this.#caps;
     if (max_tokens !== undefined) {
-      room = Math.min(room, max_tokens - this.#tokens - inputTokens);
+      room = Math.min(room, max_tokens - this.#tokens - tokens);
       if (room < 1) return "token_limit";
     }
     const price = this.#model.price;
     if (max_cost_usd !== undefined && price !== null) {
-      const left = max_cost_usd - this.#cost - this.#priceOf(inputTokens, 0);
-      if (left < 0) return "cost_limit";
-      if (price.outputPerMtok > 0) {
-        room = Math.min(room, Math.floor((left * 1_000_000) / price.outputPerMtok));
-        if (room < 1) return "cost_limit";
-      }
+      room = Math.min(room, outputFor(price, max_cost_usd - this.#cost, mostInputTokens));
+      if (room < 1) return "cost_limit";
     }
     return room;
   }

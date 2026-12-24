@@ -42,4 +42,5 @@ impl Home {
     }
 }
 
+pub mod budget;
 pub mod ledger;

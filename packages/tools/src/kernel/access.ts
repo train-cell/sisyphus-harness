@@ -214,7 +214,7 @@ export class KernelTools implements KernelAccess {
 
 /** Stored content from the start, up to a limit. */
 export async function wholeBlob(
-  kernel: KernelAccess,
+  kernel: Pick<KernelAccess, "blob">,
   sha256: string,
   limit: number,
 ): Promise<Blob> {

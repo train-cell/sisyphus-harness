@@ -41,20 +41,28 @@ export interface Waiting {
   readonly scope: readonly string[];
   readonly mode: Mode;
   readonly caps: Caps;
+  /** The tests of the project have to pass too when the person has named a smaller check. */
+  readonly isWide: boolean;
 }
 
-/** The words of a message give no right. All but the goal is from the conversation, or from what the person has chosen here. */
+/**
+ * The words of a message give no right. All but the goal is from the conversation, from what the person has chosen here, or from the choice
+ * of the model.
+ */
 export async function contractFor(
-  { text, runId, sessionId, last, scope, mode, caps }: Waiting,
+  { text, runId, sessionId, last, scope, mode, caps, isWide }: Waiting,
   around: {
     readonly env: Io["env"];
     readonly appHome: string;
+    /** Who does it, and so to whom the words may go. */
+    readonly choose: (goal: string) => Promise<Contract["privacy"]>;
     /** The copy of the project, when the task works in one of its own. */
     readonly inCopy: (project: FoundProject) => Promise<FoundProject>;
   },
 ): Promise<Contract> {
   const { root } = last.project;
   const { goal } = await spelledIn(text, root, around.appHome);
+  const privacy = await around.choose(goal);
   const found = { ...(await projectAt(root, around.env)), ref: last.project };
   const project = await around.inCopy(found);
   return contractOf({
@@ -66,8 +74,8 @@ export async function contractFor(
     checks:
       mode === last.mode
         ? last.acceptance_checks
-        : checksFor(mode, [], await testCommandOf(project.ref.root)),
-    privacy: last.privacy,
+        : checksFor(mode, [], await testCommandOf(project.ref.root), isWide),
+    privacy,
     caps,
     scope,
     hasServers: last.tool_classes.includes("mcp"),

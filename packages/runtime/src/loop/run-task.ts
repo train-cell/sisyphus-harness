@@ -17,8 +17,9 @@ import type { ToolShape } from "../checks/arguments.ts";
 import { type Clock, systemClock } from "../clock.ts";
 import { codeOf, RuntimeError } from "../errors.ts";
 import { FlagSet } from "../flags/registry.ts";
-import type { Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
-import type { ModelInfo, ProviderAdapter } from "../providers/types.ts";
+import type { AttemptEnd, Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
+import type { Admitted, ModelInfo, ProviderAdapter } from "../providers/types.ts";
+import { estimateTokens, type Weight } from "../providers/weight.ts";
 import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
 import { RunControl } from "./control.ts";
@@ -33,6 +34,7 @@ import type {
   History,
   Inbox,
   Steering,
+  StreamWatch,
   TaskContract,
   ToolGate,
   ToolHost,
@@ -43,7 +45,8 @@ import { RefusedAnswers } from "./refused.ts";
 import { Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
 import { DEFAULT_SETTINGS, type RunSettings } from "./settings.ts";
-import { type AttemptUse, endOfTime, estimateTokens, NO_USE, Sizes, type Spend } from "./spend.ts";
+import { type AttemptUse, endOfTime, NO_USE, Sizes, type Spend, timeForChecks } from "./spend.ts";
+import { StoppedAnswers } from "./stopped.ts";
 import { ToolRunner } from "./tools.ts";
 import { repairText, runChecks, verdict } from "./verify.ts";
 
@@ -67,6 +70,8 @@ export interface RunDeps {
   readonly history?: History;
   /** The door for compaction. */
   readonly context?: ContextDoor;
+  /** Reads along while the model answers. */
+  readonly watch?: StreamWatch;
   /** Cancels the run. Abort it with `Cancelled` to say why. */
   readonly signal?: AbortSignal;
   /** Without it every flag is off. */
@@ -94,6 +99,22 @@ export interface RunResult {
 export async function runTask(given: TaskContract, deps: RunDeps): Promise<RunResult> {
   const contract = decode("TaskContract", given);
   return new TaskRun(contract, deps).toEnd();
+}
+
+/** What the record of the budget hears about an attempt. What the provider has said is kept apart from what we estimate. */
+function endOf({ attempt }: Attempted, use: AttemptUse, costUsd: number | null): AttemptEnd {
+  if (!mayHaveWorked(attempt)) return { outcome: "not_made" };
+  const { usage: counts } = attempt.wire();
+  const atMost = { tokens: use.tokens, costUsd: use.cost };
+  if (counts === null) return { outcome: "unknown", atMost };
+  const { inputTotal, output } = counts;
+  const tokens = inputTotal === null || output === null ? null : inputTotal + output;
+  return { outcome: "used", tokens, costUsd, atMost };
+}
+
+/** The budget of one attempt, and the numbers by which it was taken. */
+interface Paid extends Admitted {
+  readonly inputTokens: number;
 }
 
 /** Leaves the vendored loop from inside one of its hooks. The reason is in the control. */
@@ -124,6 +145,9 @@ class TaskRun {
   /** What the runtime itself has to say to the model before the next request. */
   readonly #corrections: string[] = [];
   #repairs = 0;
+  /** From this moment on no request is sent any more, so that the checks still have time. */
+  #checksFrom: ReturnType<typeof endOfTime> = null;
+  readonly #stopped: StoppedAnswers;
   #results: CheckResult[] = [];
   #answer = "";
   #answerHandles: readonly string[] = [];
@@ -137,6 +161,12 @@ class TaskRun {
     this.#journal = new Journal(deps.store, deps.observe);
     this.#shared = new SharedRetries(this.#settings.sharedRetries);
     this.#refused = new RefusedAnswers(this.#repeats, this.#settings.maxRefusedAnswers);
+    this.#stopped = new StoppedAnswers({
+      watch: deps.watch,
+      most: this.#settings.maxStoppedAnswers,
+      journal: this.#journal,
+      isChanging: () => this.#runner().isChanging,
+    });
     this.#offered = offeredTools(contract, deps.host.tools);
     this.#shapes = new Map(this.#offered.map((tool) => [tool.name, tool]));
   }
@@ -178,6 +208,8 @@ class TaskRun {
   #limitTime(createdAt: string): (() => void) | null {
     const first = endOfTime(this.#contract, createdAt, this.#settings.graceMs);
     if (first === null) return null;
+    const from = first.at - timeForChecks(first.at - Date.parse(createdAt));
+    this.#checksFrom = { at: from, reason: first.reason };
     const over = () => this.#control.end("budget_exhausted", first.reason);
     const left = first.at - this.#clock.now();
     if (left <= 0) {
@@ -198,7 +230,8 @@ class TaskRun {
       });
     }
     const model = provider.model(modelId);
-    if (model !== null) this.#spend = spentSoFar(this.#contract, model, provider.local, recorded);
+    if (model !== null)
+      this.#spend = spentSoFar(this.#contract, model, provider.local, recorded, this.#most(model));
     const refusal = await admit(
       this.#contract,
       provider,
@@ -242,6 +275,7 @@ class TaskRun {
     }
     countAgain(recorded, this.#repeats, this.#refused);
     this.#repairs = recorded.repairs;
+    this.#stopped.countAgain(recorded.stops);
     this.#shared = new SharedRetries(this.#settings.sharedRetries - recorded.retries);
     const left = await answerLeftCalls(
       recorded,
@@ -281,10 +315,10 @@ class TaskRun {
       else prompts.push(...(await this.#afterAnswer()));
       if (this.#control.stop !== null || (prompts.length === 0 && !recorded.lastRefused)) return;
     }
-    try {
-      await runAgentLoop(
-        prompts,
-        { messages, tools: this.#tools?.forLoop() ?? [] },
+    const turns = (given: AgentMessage[], before: Message[]) =>
+      runAgentLoop(
+        given,
+        { messages: before, tools: this.#tools?.forLoop() ?? [] },
         this.#config(model),
         (event) => this.#onEvent(event),
         this.#control.signal,
@@ -295,6 +329,12 @@ class TaskRun {
             options?.signal ?? this.#control.signal,
           ),
       );
+    try {
+      await turns(prompts, messages);
+      for (let next = this.#stopped.take(); next !== null; next = this.#stopped.take()) {
+        if (this.#control.stop !== null) break;
+        await turns([], [...next.before, await this.#say(next.text)]);
+      }
     } catch (error) {
       if (!(error instanceof Left)) this.#control.broken(error);
     }
@@ -356,14 +396,21 @@ class TaskRun {
   async #beforeRequest(context: AgentContext): Promise<{ context: AgentContext } | undefined> {
     this.#leaveIfStopped();
     const spend = this.#spent();
-    const limit = spend.reached();
-    if (limit !== null) this.#control.end("budget_exhausted", limit);
+    // The last part of the time belongs to the checks: they say where the work stands, and one more request would not.
+    const hasWork = spend.turns > 0 && this.#canCheck();
+    const late = this.#checksFrom !== null && this.#clock.now() >= this.#checksFrom.at;
+    const limit = spend.reached() ?? (hasWork && late ? this.#checksFrom?.reason : null) ?? null;
+    if (limit !== null) {
+      if (hasWork) await this.#check();
+      this.#control.end("budget_exhausted", limit);
+    }
     this.#leaveIfStopped();
     const messages = await this.#replaced(context.messages as Message[], spend.turns + 1);
     this.#leaveIfStopped();
     spend.beginTurn();
     await this.#journal.event({ type: "status", payload: { phase: "request", turn: spend.turns } });
     this.#leaveIfStopped();
+    this.#stopped.asks(messages ?? (context.messages as Message[]));
     return messages === null ? undefined : { context: { ...context, messages } };
   }
 
@@ -393,20 +440,21 @@ class TaskRun {
     const { provider } = this.#deps;
     const spend = this.#spent();
     const turn = spend.turns;
-    const inputTokens = estimateTokens(this.#sizes.of(messages));
-    const wanted = Math.min(this.#settings.maxOutputTokens, model.maxOutputTokens);
-    const room = spend.room(inputTokens, wanted);
-    if (typeof room !== "number") {
-      this.#control.end("budget_exhausted", room);
+    // The request is longer than its messages, so what does not fit now fits even less when it is written.
+    const least = estimateTokens(this.#sizes.of(messages));
+    const wanted = spend.room({ tokens: least, mostInputTokens: least }, this.#most(model));
+    if (typeof wanted !== "number") {
+      this.#control.end("budget_exhausted", wanted);
       throw new Left();
     }
     const cache = this.#flags.isOn("prompt_cache");
     if (cache) this.#flags.fired("prompt_cache");
+    let paid: Paid | null = null;
     return {
       adapter: provider,
       request: {
         model,
-        maxOutputTokens: room,
+        maxOutputTokens: wanted,
         cache,
         ...(cache ? { sessionId: this.#contract.session_id } : {}),
       },
@@ -417,9 +465,19 @@ class TaskRun {
       patience: this.#settings.patience,
       clock: this.#clock,
       random: this.#deps.random ?? Math.random,
-      onAttempt: (done) => {
-        this.#use = this.#measured(done, inputTokens);
+      reader: () => this.#stopped.reader(turn),
+      onStopped: () => this.#stopped.stopped(turn, this.#use),
+      admit: async (weight) => {
+        paid = await this.#reserve(turn, model, weight, wanted);
+        return paid;
+      },
+      onAttempt: async (done) => {
+        const before = paid;
+        paid = null;
+        this.#use = this.#measured(done, before);
         spend.add(this.#use);
+        const end = endOf(done, this.#use, spend.costOf(this.#use));
+        if (before !== null) await this.#deps.store.settleCharge(before.chargeId, end);
       },
       onRetry: (failure, _made, waitMs) => this.#journal.retry(turn, failure, waitMs, this.#use),
       onAnswer: (message, checked) => {
@@ -431,9 +489,59 @@ class TaskRun {
     };
   }
 
-  #measured({ attempt, outputBytes }: Attempted, inputTokens: number): AttemptUse {
-    const { usage } = attempt.wire();
-    return this.#spent().measure(usage, mayHaveWorked(attempt), inputTokens, outputBytes);
+  /**
+   * Takes budget for one attempt. Null when a limit is in the way that this run cannot see from its contract alone: of a run above it,
+   * or of the owner for a turn, a day, a month or a provider. The record says which one, and the run is over.
+   */
+  async #reserve(
+    turn: number,
+    model: ModelInfo,
+    weight: Weight,
+    wanted: number,
+  ): Promise<Paid | null> {
+    const spend = this.#spent();
+    const room = spend.room(weight, wanted);
+    if (typeof room !== "number") {
+      this.#control.end("budget_exhausted", room);
+      return null;
+    }
+    try {
+      const chargeId = await this.#deps.store.reserve({
+        attempt: spend.attempts + 1,
+        turn,
+        providerId: this.#deps.provider.id,
+        modelId: model.id,
+        tokensHigh: weight.tokens + room,
+        costUsdHigh: spend.highestCost(weight, room),
+      });
+      return { chargeId, maxOutputTokens: room, inputTokens: weight.tokens };
+    } catch (error) {
+      const code = codeOf(error);
+      if (code !== "ERR_BUDGET_EXHAUSTED" && code !== "ERR_PRICE_UNKNOWN") throw error;
+      const limit = error instanceof Error ? error.message : code;
+      await this.#journal.event({
+        type: "status",
+        payload: { phase: "no_budget", turn, code, limit },
+      });
+      if (code === "ERR_PRICE_UNKNOWN") this.#control.end("failed", "cost_unknown");
+      else this.#control.end("budget_exhausted", "budget_limit");
+      return null;
+    }
+  }
+
+  /** The most tokens that this run asks for in one answer. */
+  #most(model: ModelInfo): number {
+    return Math.min(this.#settings.maxOutputTokens, model.maxOutputTokens);
+  }
+
+  /** Of an answer that broke off nobody knows how much of it was made. It may have been all that was asked for. */
+  #measured({ attempt, outputBytes }: Attempted, paid: Paid | null): AttemptUse {
+    // It was stopped before its body was written.
+    if (paid === null) return this.#spent().measure(null, false, 0, 0);
+    const { usage, ended } = attempt.wire();
+    const { inputTokens, maxOutputTokens: room } = paid;
+    const output = ended ? Math.min(room, estimateTokens(outputBytes)) : room;
+    return this.#spent().measure(usage, mayHaveWorked(attempt), inputTokens, output);
   }
 
   async #onEvent(event: AgentEvent): Promise<void> {
@@ -515,7 +623,7 @@ class TaskRun {
   }
 
   /** Writes the message down before the loop takes it, so the record has all of them in the order in which the model reads them. */
-  async #say(content: string, delivers?: string): Promise<AgentMessage> {
+  async #say(content: string, delivers?: string): Promise<Message> {
     const message: Message = { role: "user", content, timestamp: this.#clock.now() };
     await this.#journal.input(message, this.#spent().turns, "steer", delivers);
     this.#recorded.add(message);
@@ -526,21 +634,7 @@ class TaskRun {
   async #afterAnswer(): Promise<AgentMessage[]> {
     if (this.#control.stop !== null) return [];
     const checks = this.#contract.acceptance_checks;
-    await this.#journal.event({
-      type: "status",
-      payload: { phase: "verifying" },
-      nextState: "verifying",
-    });
-    this.#results = await runChecks(
-      checks,
-      this.#deps.checks,
-      this.#journal,
-      this.#control.signal,
-      {
-        clock: this.#clock,
-        graceMs: this.#settings.graceMs,
-      },
-    );
+    await this.#check();
     if (this.#control.stop !== null) return [];
     const problem = verdict(checks, this.#results);
     if (problem !== "check_failed" || this.#repairs >= this.#flags.number("check_repair"))
@@ -553,6 +647,28 @@ class TaskRun {
       nextState: "running",
     });
     return [await this.#say(repairText(checks, this.#results)), ...(await this.#take())];
+  }
+
+  /** False when only a person could decide, or when nothing has to pass. */
+  #canCheck(): boolean {
+    return this.#contract.acceptance_checks.some(
+      ({ kind, required }) => required && kind !== "person",
+    );
+  }
+
+  async #check(): Promise<void> {
+    await this.#journal.event({
+      type: "status",
+      payload: { phase: "verifying" },
+      nextState: "verifying",
+    });
+    this.#results = await runChecks(
+      this.#contract.acceptance_checks,
+      this.#deps.checks,
+      this.#journal,
+      this.#control.signal,
+      { clock: this.#clock, graceMs: this.#settings.graceMs },
+    );
   }
 
   /** The last look before the receipt: what somebody wrote during the checks still belongs to this task. */

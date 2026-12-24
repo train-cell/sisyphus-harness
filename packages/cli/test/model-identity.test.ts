@@ -10,6 +10,11 @@ import { bash, Workshop } from "./support/workshop.ts";
 
 const ID = "qwen3:8b";
 const [ONE, TWO] = ["a", "b"].map((letter) => letter.repeat(64)) as [string, string];
+/** What a server on another computer costs has to be known, or nothing is sent to it. */
+const FREE = {
+  ...{ input_per_mtok: 0, cached_input_per_mtok: 0, output_per_mtok: 0 },
+  as_of: "2026-12-01",
+};
 let shop: Workshop;
 const open: NamedServer[] = [];
 
@@ -29,7 +34,7 @@ async function scene(turns: unknown[], window: number | null = 128_000) {
   open.push(named);
   const provider = (id: string, model: string) => ({
     ...{ id, dialect: "openai", base_url: `${named.url}/v1` },
-    models: [{ id: model, context_window: window }],
+    models: [{ id: model, context_window: window, price: FREE }],
   });
   shop.models({
     default: `here/${ID}`,
@@ -60,7 +65,8 @@ describe("the model of a run", () => {
   });
 
   it("does not become another version in the middle of a conversation without a word", async () => {
-    const { replay, named } = await scene([says(text("Ένα.")), says(text("Δύο."))]);
+    const turns = ["Ένα.", "Δύο.", "Τρία."].map((words) => says(text(words)));
+    const { replay, named } = await scene(turns);
     expect((await run(["Πρώτο;"])).exit).toBe(0);
     named.digest = TWO;
     const refused = await run(["Δεύτερο;", "--continue"]);
@@ -68,10 +74,21 @@ describe("the model of a run", () => {
     expect(refused.err).toContain("is another version now");
     expect(refused.err).toContain(`--model here/${ID}`);
     expect(replay.player.requests).toHaveLength(1);
+    // Whoever sits there is asked, and a no begins nothing.
+    const asked = (answer: string) =>
+      shop.cli(["run", "Δεύτερο;", "--continue"], {
+        isTerminal: true,
+        replies: [["Go on with it?", answer]],
+      });
+    expect((await asked("n")).exit).toBe(3);
+    expect(replay.player.requests).toHaveLength(1);
     const named_by_person = await run(["Δεύτερο;", "--continue", "--model", `here/${ID}`]);
     expect(named_by_person.exit).toBe(0);
     expect(await setupOf(idOf(named_by_person))).toMatchObject({ model_version: TWO });
     expect(replay.player.requests).toHaveLength(2);
+    named.digest = ONE;
+    expect((await asked("y")).exit).toBe(0);
+    expect(replay.player.requests).toHaveLength(3);
   });
 
   it("does not move to another computer in the middle of a conversation without a word", async () => {
@@ -144,7 +161,7 @@ describe("the model of a run", () => {
     expect(wrong.err).not.toContain(shop.at.home);
     writeFileSync(join(folder, "a.json"), JSON.stringify({ ...profile, profile_id: "mine" }));
     const done = await run(["Τι κάνει;"]);
-    expect(done.err).toBe("");
+    expect(done.err).toMatch(/^· here\/qwen3:8b: [^\n]*\n$/);
     expect(await setupOf(idOf(done))).toMatchObject({
       profile: { id: "mine", source: "owner", status: "unverified" },
     });
@@ -181,7 +198,8 @@ describe("the model of a run", () => {
     writeFileSync(join(folder, "a.json"), JSON.stringify(profile));
     const done = await run(["Διάβασε το long.txt"]);
     expect(await setupOf(idOf(done))).toMatchObject({ profile: { source: "project" } });
-    expect(done.err).toBe("");
+    // Only who does it and what it may use.
+    expect(done.err).toMatch(/^· here\/qwen3:8b: [^\n]*\n$/);
     expect(done.exit).toBe(0);
     const [, second] = replay.player.requests.map(({ request }) => request);
     // A token holds at least one byte, so this fits also in the worst text.

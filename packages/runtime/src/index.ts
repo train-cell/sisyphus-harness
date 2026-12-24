@@ -51,6 +51,7 @@ export { Cancelled } from "./loop/control.ts";
 export type { Observer } from "./loop/journal.ts";
 export type {
   AcceptanceCheck,
+  AnswerWatcher,
   CheckResult,
   CheckRunner,
   ContextDoor,
@@ -59,6 +60,8 @@ export type {
   Inbox,
   PlannedCall,
   Steering,
+  StreamPiece,
+  StreamWatch,
   TaskContract,
   ToolCall,
   ToolGate,
@@ -68,6 +71,7 @@ export type {
   ToolSpec,
   WaitingMessage,
 } from "./loop/ports.ts";
+export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
 export { type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";
 export {
@@ -82,6 +86,12 @@ export {
   Secret,
 } from "./providers/credentials.ts";
 export type { ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
+export {
+  BYTES_PER_TOKEN,
+  estimateTokens,
+  highestCost,
+  mostInputTokens,
+} from "./providers/weight.ts";
 export type { Draft } from "./record/draft.ts";
 export { change as changeDraft, type Edit as DraftEdit } from "./record/edit.ts";
 export type { RecordedEvent } from "./record/events.ts";
@@ -106,3 +116,4 @@ export {
   ShowOnce,
   type ShowOnceDeps,
 } from "./record/show-once.ts";
+export { FAILURE_CLASSES, type FailureClass, failureIn } from "./retry/policy.ts";

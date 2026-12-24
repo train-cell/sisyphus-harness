@@ -23,10 +23,10 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M1.8 | Interaction | §7.6 | building | - |
 | M1.9 | Entry points | §7.7, H12 | done | c28846286520 |
 | M2.1 | Model profiles | §8.1 | done | f05785a22bf9 |
-| M2.2 | Router | §8.2, §8.5, H8 | not started | - |
+| M2.2 | Router | §8.2, §8.5, H8 | done | d13cf2618b1a |
 | M2.3 | Orchestration modes | §8.3, H4 | not started | - |
 | M2.4 | Automatic approval review | §6.2, §7.6 | not started | - |
-| M2.5 | Background compaction | §7.3, §7.6, §8.4 | not started | - |
+| M2.5 | Background compaction | §7.3, §7.6, §8.4 | done | 9344a44afbb8 |
 | M2.6 | External workers | §8.6 | not started | - |
 | M2.7 | Run view | C, H1, H13 | not started | - |
 | M2.8 | Experiments E1 to E5 | §11.6, H11 | not started | - |
@@ -92,18 +92,18 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-24, 04:54. Build gate M0 has passed (tag `m0-build`), 23 of 61 chunks are on main, M2.1 is the last one.
-The order of landing is M2.2 or M2.5 (whichever is ready first), then M2.7, then M2.3 (by decision D27 where a card names a chunk that is
-not on main yet).
+State of 2026-12-24, 07:35. Build gate M0 has passed (tag `m0-build`), 25 of 61 chunks are on main, M2.2 is the last one.
+The order of landing is M2.7, M2.3, then M2.4 and M2.6, then M2.8 and M4.1 (by decision D27 where a card names a chunk that is not on main yet).
 
-- M2.2 (`build/M2.2`, router and budgets): an agent reviews and repairs it. Then a second, independent review of Ring 0 in a worktree of its
-  own, main joined, full check.
-- M2.5 (`build/M2.5`, background compaction, output filters, rules): reviewed twice. The five findings of the second review are being
-  repaired. Then main joined, full check.
-- M2.7 (`build/M2.7`, run view in the browser): built. An agent reviews and repairs it. High risk, so a second, independent review follows.
-- M2.3 (`build/M2.3`, orchestration modes, stacked on M2.2): the orchestrator builds it. The part in the kernel (a run below a run, D32) and
-  the package `packages/orchestrator` have their tests. The command line (`packages/cli/src/team/`) is written and gets its tests. Then the
-  guide, the trace and two independent reviews of the part in the kernel.
+- M2.7 (`build/M2.7`, run view in the browser): reviewed twice. The second review said "may not land" (the question names the wrong folder, a
+  second press answers the next question, six windows block the page); its findings are being repaired. Then main joined, full check.
+- M2.3 (`build/M2.3`, orchestration modes): built by the orchestrator. The first review of the part in the kernel (a run below a run, D32)
+  said "may not land", and its findings are repaired. The second, independent review of that part goes on. After it a review of the packages.
+- M2.4 (`build/M2.4`, automatic review and goal check, stacked on M2.3): built by the orchestrator. Two independent reviews are missing.
+- M2.6 (`build/M2.6`, external workers, stacked on M2.3): an agent builds it, with stubs only.
+- M2.8 (`build/M2.8`, first experiments, stacked on M2.3): the folder and the design are ready, nobody has begun.
+- M4.1 (`build/M4.1`, observer of the self-upgrade engine, stacked on M2.3): the orchestrator builds it. The part in the kernel
+  (`ledger.observe`, `ledger.keep_findings`) is written with its tests.
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
 
@@ -134,4 +134,4 @@ folder at a time. No branch without that commit may run a test that starts a san
 ## Open problems
 
 - The harness itself takes 51 ms of a turn in the middle and 79 ms at p95 on a computer that is busy with other work; the budget is
-  50 ms at p95 (`docs/SPEED.md` on `build/M1.9`). It has not been measured on a quiet computer yet.
+  50 ms at p95 (`docs/SPEED.md`). It has not been measured on a quiet computer yet.

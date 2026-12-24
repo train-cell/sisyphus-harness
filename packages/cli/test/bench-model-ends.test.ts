@@ -40,6 +40,7 @@ beforeAll(async () => {
 });
 afterEach(async () => {
   await model.close();
+  shop.limits({});
   // Whatever happened: no project of an exercise is left, and nobody has a result of it.
   expect(readdirSync(temporary)).toEqual([]);
 });
@@ -97,8 +98,20 @@ describe("before the first question", () => {
 });
 
 describe("a measurement that breaks off has no result", () => {
+  it("when the owner has not allowed any money for a day", { timeout: HANGS }, async () => {
+    await play(strong, { price: PRICE });
+    const said = await bench(["--max-cost", "0.5", "--yes"]);
+    expect(said.exit).not.toBe(0);
+    expect(said.err).toContain(
+      "config/limits.json stopped the measurement: today: no money is left",
+    );
+    expect(model.answers).toBe(0);
+    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+  });
+
   it("when the money is used up", { timeout: HANGS }, async () => {
     await play(strong, { price: PRICE });
+    shop.limits({ day: { max_cost_usd: 1 } });
     // Each answer costs 520 tokens, and the next one has to fit with all that it may write. So some exercises come to their end.
     const said = await bench(["--max-cost", "0.025", "--yes"]);
     expect(said.exit).not.toBe(0);
@@ -110,6 +123,7 @@ describe("a measurement that breaks off has no result", () => {
 
   it("when nobody can say how much of the money is left", { timeout: HANGS }, async () => {
     await play(strong, { price: PRICE });
+    shop.limits({ day: { max_cost_usd: 1 } });
     model.tellsCache = false;
     const said = await bench(["--max-cost", "0.5", "--yes"]);
     expect(said.exit).not.toBe(0);

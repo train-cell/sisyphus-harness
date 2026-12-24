@@ -1,5 +1,11 @@
 /** What the model had at one turn of a run, from the snapshot of that turn. */
-import type { ContractTypes, JsonValue, KernelClient, MethodResults } from "@harness/protocol";
+import type {
+  ContractTypes,
+  JsonValue,
+  KernelClient,
+  MethodResults,
+  RouteRecord,
+} from "@harness/protocol";
 import { codeOf } from "../cause.ts";
 import type { Story } from "./story.ts";
 
@@ -9,6 +15,10 @@ type Snapshot = MethodResults["ledger.get_turn_snapshots"];
 export interface Told {
   readonly run: Run;
   readonly story: Story;
+  /** Who was chosen for it and why, oldest first. More than one when somebody has changed the model on the way. */
+  readonly routes: readonly RouteRecord[];
+  /** The run that took the task over from this one. */
+  readonly next_run_id: string | null;
   /** The session from which this conversation was forked. */
   readonly forked_from: { readonly session_id: string; readonly turn: number } | null;
 }

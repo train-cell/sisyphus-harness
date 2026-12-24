@@ -53,7 +53,7 @@ describe("a model with a key", () => {
       says(text("Έγραψα το β.txt.")),
     ]);
     const done = await run(["Φτιάξε το β.txt", "-m", "accept-edits"]);
-    expect(done.err).toBe("");
+    expect(done.err).toMatch(/^· cloud\/big-model: [^\n]*\n$/);
     expect(done.exit).toBe(0);
     expect(readFileSync(shop.inProject("β.txt"), "utf8")).toBe("δύο\n");
     expect(done.json()).toMatchObject({ answer: "Έγραψα το β.txt." });
@@ -69,6 +69,18 @@ describe("a model with a key", () => {
     const { events } = await shop.at.system.call("run.events", { run_id, after_seq: 0 });
     expect(JSON.stringify(events)).not.toContain(KEY);
     expect(filesWithKey(shop.at.home)).toEqual([]);
+  });
+
+  it("works also when it is one of a list of models to choose from", async () => {
+    const { named } = await scene([says(text("Ναι."))]);
+    const file = JSON.parse(readFileSync(join(shop.at.home, "config", "models.json"), "utf8"));
+    const [cloud] = file.providers;
+    const second = { ...cloud, id: "second" };
+    const routing = { models: [file.default, "second/big-model"], local_only: true };
+    shop.models({ ...file, providers: [cloud, second], routing });
+    const done = await run(["Τι κάνει;"]);
+    expect([done.exit, named.asked.length]).toEqual([0, 1]);
+    expect(done.json()).toMatchObject({ answer: "Ναι." });
   });
 
   it("cannot make the provider say the key back to anybody", async () => {

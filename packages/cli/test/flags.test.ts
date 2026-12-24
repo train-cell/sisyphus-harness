@@ -20,12 +20,16 @@ const flag = async (id: string) => (await flags()).find(({ flag_id }) => flag_id
 it("lists every flag of the program, all off", async () => {
   const listed = await flags();
   expect(listed.map(({ flag_id }) => flag_id)).toEqual([
+    "context.background_compaction",
     "context.compaction",
     "context.evidence_lines",
     "context.follow_up_rules",
     "context.model_summary",
+    "context.output_filters",
     "context.read_cache",
+    "context.triggered_rules",
     "hooks.enabled",
+    "router.recipes",
     "runtime.check_repair",
     "runtime.prompt_cache",
     "tools.code_mode",

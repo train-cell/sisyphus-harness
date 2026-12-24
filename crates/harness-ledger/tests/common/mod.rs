@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod notes;
+pub mod routes;
 pub mod runs;
 pub mod talks;
 
