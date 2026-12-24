@@ -57,6 +57,7 @@ async function remote(turns: unknown[], model: ModelInfo) {
   const adapter = adapterFor("openai", REMOTE, {
     id: "remote",
     models: [model],
+    // stands in: the key of a provider. The server of the test asks for none.
     broker: { credentialFor: async () => ({ scheme: "bearer", secret: new Secret("k") }) },
     fetch: async (input, init) => {
       asked += 1;
@@ -75,6 +76,7 @@ async function paid(adapter: ReturnType<typeof adapterFor>, caps = {}) {
   at.limits(RICH);
   const wishes: AttemptWish[] = [];
   const reserve = at.store.reserve.bind(at.store);
+  // watches: the real budget of the kernel, and keeps what it was asked for.
   at.store.reserve = (wish) => {
     wishes.push(wish);
     return reserve(wish);

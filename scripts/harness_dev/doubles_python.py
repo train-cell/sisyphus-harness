@@ -17,15 +17,18 @@ PATCHES = {
     "delattr": ("target", "name", ""),
     "delitem": ("dic", "name", ""),
 }
-OUR_PACKAGES = re.compile(
-    r"(?:harness_(?:eval|evolve|memory|protocol|voice|dev)|scripts|conftest)(?:\.|$)"
-)
+OUR_PACKAGES = re.compile(r"(?:harness_\w+|scripts|conftest)(?:\.|$)")
 NUMBER = re.compile(
     r"_?[A-Z][A-Z0-9_]*(?:LIMIT|MAX|MIN|SECONDS|BYTES|ENTRIES|WAIT|DRAWS|LINE|PROCESSES|WAITING|_S)"
     r"[A-Z0-9_]*|(?:MAX|MIN)_[A-Z0-9_]+"
 )
 SCRIPTED = re.compile(r"_?Scripted\w*")
 MOCKS = {"unittest.mock", "mock", "pytest_mock"}
+# What a test writes down itself. Everything else that it holds comes from somewhere.
+WRITTEN = (
+    *(ast.Constant, ast.JoinedStr, ast.Dict, ast.List, ast.Set, ast.Tuple),
+    *(ast.DictComp, ast.ListComp, ast.SetComp, ast.Lambda),
+)
 FUNCTIONS = ast.FunctionDef | ast.AsyncFunctionDef
 
 
@@ -42,6 +45,7 @@ class _Reader:
         self.sources: dict[str, str] = {}
         # The functions of this file, and a method of the patcher that has a name of its own.
         self.functions = {node.name for node in self.nodes if isinstance(node, FUNCTIONS)}
+        self.classes = {node.name for node in self.nodes if isinstance(node, ast.ClassDef)}
         self.patches: dict[str, str] = {}
         # Variables that hold an object of one of our classes.
         self.real: set[str] = set()
@@ -90,7 +94,9 @@ class _Reader:
         return f"{module}.{name}"
 
     def _renamed(self, name: str, value: ast.expr) -> None:
-        if isinstance(value, ast.Name | ast.Attribute):
+        if (module := _module_in(value)) is not None:
+            self.sources[name] = module
+        elif isinstance(value, ast.Name | ast.Attribute):
             if isinstance(value, ast.Attribute) and value.attr in PATCHES:
                 self.patches[name] = value.attr
             elif self._is_ours(value):
@@ -184,8 +190,12 @@ class _Reader:
                 self._add(node, "assignment", OURS, said)
             elif self._is_ours(target.value):
                 self._add(node, "assignment", OURS, self._full(target))
-            elif self._is_real(target.value) and value is not None and self._acts(value):
-                self._add(node, "assignment", OURS, said)
+            elif value is None or not self._acts(value):
+                continue
+            elif self._is_real(target.value) or (
+                isinstance(target, ast.Attribute) and not self._is_of_the_test(target)
+            ):
+                self._add(node, "assignment", OURS, said, value)
 
     # What stands in the place of something of ours
 
@@ -222,16 +232,22 @@ class _Reader:
         return _root(owner) in self.real
 
     def _is_of_the_test(self, owner: ast.expr) -> bool:
-        """Tables and classes that the tests have made themselves are no part of the program."""
+        """Tables and classes that the tests have made themselves are no part of the program. What
+        a fixture or a helper has given them can be one: `client = kernel.system()`."""
         root = _root(owner)
         if root in self.sources:
             return self.sources[root].startswith("tests.")
-        return root in {
-            target.id
+        return root in {"self", "cls", *self.classes} or any(
+            isinstance(target, ast.Name) and target.id == root and self._is_written(node)
             for node in self.nodes
             for target in _targets(node)
-            if isinstance(target, ast.Name) and target.id not in self.real
-        } | {node.name for node in self.nodes if isinstance(node, ast.ClassDef)}
+        )
+
+    def _is_written(self, node: ast.AST) -> bool:
+        value = getattr(node, "value", None)
+        if isinstance(value, ast.Call):
+            return ast.unparse(value.func) in {"dict", "list", "set", *self.classes}
+        return isinstance(value, WRITTEN)
 
     def _acts(self, value: ast.expr) -> bool:
         return isinstance(value, ast.Lambda) or ast.unparse(value) in self.functions
@@ -250,6 +266,17 @@ class _Reader:
                         given = getattr(node, "value", None)
                         return isinstance(given, ast.Constant) and isinstance(given.value, bool)
         return False
+
+
+def _module_in(value: ast.expr) -> str | None:
+    """`importlib.import_module("harness_eval.arena")` and `sys.modules["harness_eval.arena"]`."""
+    name = None
+    if isinstance(value, ast.Call) and value.args:
+        if ast.unparse(value.func).rpartition(".")[2] in {"import_module", "__import__"}:
+            name = value.args[0]
+    elif isinstance(value, ast.Subscript) and ast.unparse(value.value) == "sys.modules":
+        name = value.slice
+    return name.value if isinstance(name, ast.Constant) and isinstance(name.value, str) else None
 
 
 def _said(word: ast.expr) -> str:

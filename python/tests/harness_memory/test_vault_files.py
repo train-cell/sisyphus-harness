@@ -485,6 +485,7 @@ def test_a_note_that_changes_while_it_is_sent_and_changes_back_is_sent_again(lab
         path.write_text(text + "μισή πρόταση")
         return answer
 
+    # watches: the real index. Somebody writes after its answer.
     lab.index.sync = somebody_writes_meanwhile  # type: ignore[method-assign]
     lab.vault.refresh()
     assert lab.index.note("note-one") is None

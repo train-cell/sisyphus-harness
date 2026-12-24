@@ -41,7 +41,7 @@ PARTS = {
     *("recheck", "registry", "desk", "memory", "ledger", "sandbox", "approver", "command"),
     *("hooks", "guard", "worker", "clock", "provider", "adapter", "skills", "shelf", "probation"),
     *("finder", "servers", "triage", "stage", "board", "rooms", "sessions", "room"),
-    "call",
+    *("call", "broker", "worktrees", "permission", "workshop", "crew", "pipeline", "tree"),
 }
 MEMBERS = {"member_expression", "subscript_expression"}
 # Where something begins that can have a comment of its own, apart from statements.
@@ -139,6 +139,8 @@ class _Reader:
             target = first.strip("\"'`")
             kind = OURS if is_ours(target) else self._kind_in(first)
             self._add(node, statement, "module", kind, target, does_ask=False)
+        elif owner in self.names.mockers and name == "replaceProperty":
+            self._add(node, statement, "written over", self._kind_in(first), first)
         elif owner in self.names.mockers and name in FAKES:
             self._add(node, statement, name, OUTSIDE, text_of(words), does_ask=False)
         elif REPLACES.fullmatch(name):
@@ -192,7 +194,7 @@ class _Reader:
         acting = self.names.acts(node.child_by_field_name("value"))
         said = node.child_by_field_name("type")
         found = self.names.type_for(acting, said) if acting is not None else None
-        if acting is not None and found is not None and not _only_gives(acting[1]):
+        if acting is not None and found is not None and not self.names.only_gives(acting[1]):
             name = node.child_by_field_name("name") or node.child_by_field_name("pattern")
             self._stand_in(acting[1], statement, "object", f"{text_of(name)} for {found}")
 
@@ -220,7 +222,7 @@ class _Reader:
             is_variable = place is not None and place.type == "variable_declarator"
             value = place.child_by_field_name("value") if place and is_variable else place
         acting = self.names.acts(value)
-        if value is not None and acting is not None and not _only_gives(value):
+        if value is not None and acting is not None and not self.names.only_gives(value):
             self._stand_in(acting[1], node, "part", f"{key}: {text_of(value)}")
 
     def _written_over(self, node: Node, statement: Node) -> None:
@@ -239,12 +241,18 @@ class _Reader:
             self._add(node, statement, "written over", self._kind_in(target), target)
         elif left.type in MEMBERS and acting is not None and root != "this":
             place = self.names.place_of(root, line_of(node))
-            made = place.child_by_field_name("value") if place is not None else None
             name = target.rsplit(".", 1)[-1]
-            is_part = self.names.is_real(made) or name in PARTS
+            is_real = place is not None and self.names.is_real(place.child_by_field_name("name"))
+            is_part = is_real or name in PARTS or self._is_method(name, place)
             if is_part and LISTENS.fullmatch(name) is None:
                 can_ask = asks(acting[1])
                 self._add(node, statement, "written over", OURS, target, does_ask=can_ask)
+
+    def _is_method(self, name: str, place: Node | None) -> bool:
+        """What our classes have, on something that a helper of the tests has made: nobody says
+        here of which class it is. What the test has written itself is no part of the program."""
+        made = place.child_by_field_name("value") if place is not None else None
+        return name in self.ours.methods and self.names.acts(made) is None
 
     def _looks_like(self, node: Node, statement: Node) -> None:
         """What nobody gives a type or a name, but what our code would take for a part of ours."""
@@ -273,13 +281,15 @@ class _Reader:
     def _named(self, node: Node) -> None:
         """It says itself that it is not the real thing."""
         name = text_of(node.child_by_field_name("name"))
-        if not PRETENDS.fullmatch(name):
-            return
-        if node.type in MADE:
+        is_said = PRETENDS.fullmatch(name) is not None
+        if node.type in MADE and is_said:
             self._stand_in(node, node, "named", name)
-        elif node.type == "variable_declarator":
+        elif node.type == "variable_declarator" and (is_said or name in PARTS):
             acting = self.names.acts(node.child_by_field_name("value"))
-            if acting is not None:
+            above = node.parent.parent if node.parent is not None else None
+            # Another file uses it as this part, and there it has only its name.
+            is_given_on = above is not None and above.type == "export_statement"
+            if acting is not None and (is_said or (is_given_on and acting[0] == "object")):
                 self._stand_in(acting[1], node, "named", name)
 
     def _kind_in(self, text: str, step: int = 0) -> str:
@@ -294,9 +304,3 @@ class _Reader:
                 if self._kind_in(text_of(value)[:500], step + 1) == OURS:
                     return OURS
         return OUTSIDE
-
-
-def _only_gives(value: Node) -> bool:
-    """`async () => owner` hands over something that is made elsewhere, and does nothing itself."""
-    body = value.child_by_field_name("body")
-    return body is not None and body.type in {"identifier", "member_expression"}

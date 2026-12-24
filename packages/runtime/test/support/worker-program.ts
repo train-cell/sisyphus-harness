@@ -71,6 +71,7 @@ async function counted<T>(act: () => Promise<T>): Promise<T> {
 const { store } = at;
 const { append, dispatch, settle, reconcile, reserve, settleCharge, finish } = store;
 const { diesAfter } = order;
+// watches: the real record of the kernel. This program ends itself at the write that the test has named.
 store.append = (event) =>
   counted(async () => {
     const written = await append.call(store, event);
@@ -80,6 +81,7 @@ store.append = (event) =>
       process.kill(process.pid, "SIGKILL");
     return written;
   });
+// watches: the same for every other write of the record.
 store.dispatch = (id) => counted(() => dispatch.call(store, id));
 store.settle = (id, outcome) => counted(() => settle.call(store, id, outcome));
 store.reconcile = (id) => counted(() => reconcile.call(store, id));

@@ -24,6 +24,7 @@ const scheduler = new Scheduler({
       throw new Error("no run here");
     },
   },
+  // stands in: git, which makes the folder of a run. For the same reason nobody may ask it.
   worktrees: {
     open: () => Promise.reject(new Error("no worktree here")),
     close: () => Promise.resolve(null),

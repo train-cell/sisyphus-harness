@@ -17,6 +17,8 @@ MOCKS = re.compile(r"\b(?:mockall|mockito|automock|faux|unimock|mock_derive)\b")
 # The program that people start does another thing here than the one that is tested.
 ANOTHER = re.compile(r"\bcfg\w*\s*\(.*\bnot\s*\(\s*test\b|\bcfg!\s*\(.*\btest\b", re.DOTALL)
 
+# `use harness_x::Journal as Book;`
+RENAMED = re.compile(r"\b(\w+)\s+as\s+(\w+)\s*[,;}]")
 FOR_TESTS = re.compile(r"#\[\s*cfg\s*\(\s*(?:(?:all|any)\s*\(\s*)?test\b")
 
 
@@ -39,6 +41,7 @@ def read(file: TestFile, text: str, ours: Ours) -> None:
     def add(node: Node, form: str, what: str) -> None:
         file.add((line_of(node), node.end_point[0] + 1), form, OURS, what)
 
+    others = {alias: name for name, alias in RENAMED.findall(text)}
     for node, in_test, _ in spots(root, is_test):
         said = text_of(node)
         if node.type in {"attribute_item", "macro_invocation"} and ANOTHER.match(
@@ -52,7 +55,7 @@ def read(file: TestFile, text: str, ours: Ours) -> None:
         elif node.type == "impl_item":
             trait = re.match(r"[\w:]*", text_of(node.child_by_field_name("trait")))
             name = trait.group(0).rpartition("::")[2] if trait is not None else ""
-            if name in ours.traits:
+            if others.get(name, name) in ours.traits:
                 add(node, "impl", f"{text_of(node.child_by_field_name('type'))} for {name}")
         elif node.type in {"struct_item", "function_item"}:
             name = text_of(node.child_by_field_name("name"))

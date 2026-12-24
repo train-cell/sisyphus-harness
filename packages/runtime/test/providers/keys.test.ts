@@ -62,6 +62,7 @@ const brokerWith = (scheme: Credential["scheme"], value: string) => {
   const asked: CredentialRequest[] = [];
   return {
     asked,
+    // stands in: the kernel that gives out the key of a provider. The tests see what is asked of it, and how the key goes on.
     broker: {
       credentialFor: async (wanted: CredentialRequest) => {
         asked.push(wanted);

@@ -25,6 +25,7 @@ TRAIT = re.compile(r"^\s*(?:pub(?:\([\w: ]+\))?\s+)?(?:unsafe\s+)?trait\s+(\w+)"
 FEWEST_FUNCTIONS = 2
 WORD = re.compile(r"\w+")
 SETTINGS = ("Options", "Props")
+METHOD, PUBLIC_NAME = "method_definition", "property_identifier"
 # Where our own code says that something which it has made is such a part. What only its callers
 # give is no part of ours: `{ ask, say }` for a function that waits.
 MAKES = re.compile(
@@ -46,6 +47,8 @@ class Ours:
     interfaces: tuple[Shape, ...] = ()
     protocols: tuple[Shape, ...] = ()
     traits: frozenset[str] = frozenset()
+    # What somebody can call on an object of one of our classes in TypeScript.
+    methods: frozenset[str] = frozenset()
     # The text of another file of the repository, or None when there is no such file.
     read: Callable[[str], str | None] = lambda _path: None
 
@@ -71,6 +74,7 @@ def ours_in(root: Path, names: Iterable[str]) -> Ours:
     made: set[str] = set()
     protocols: list[Shape] = []
     traits: set[str] = set()
+    methods: set[str] = set()
 
     def read(path: str) -> str | None:
         return (root / path).read_text(encoding="utf-8") if path in known else None
@@ -86,8 +90,9 @@ def ours_in(root: Path, names: Iterable[str]) -> Ours:
         else:
             made.update(word for one in MAKES.findall(text) for word in WORD.findall(" ".join(one)))
             interfaces += _interfaces(name, text) if "interface " in text else []
+            methods |= _methods(name, text) if "class " in text else set()
     ours = tuple(shape for shape in interfaces if shape.name in made)
-    return Ours(ours, tuple(protocols), frozenset(traits), read)
+    return Ours(ours, tuple(protocols), frozenset(traits), frozenset(methods), read)
 
 
 def _protocols(text: str) -> list[Shape]:
@@ -107,8 +112,18 @@ def _protocols(text: str) -> list[Shape]:
     return found
 
 
+def _methods(path: str, text: str) -> set[str]:
+    root, _ = parse(Source(path, (), True), text, _language(path))
+    named = (item.child_by_field_name("name") for item in walk(root) if item.type == METHOD)
+    return {text_of(name) for name in named if name is not None and name.type == PUBLIC_NAME}
+
+
+def _language(path: str) -> str:
+    return "tsx" if path.endswith(".tsx") else "typescript"
+
+
 def _interfaces(path: str, text: str) -> list[Shape]:
-    root, _ = parse(Source(path, (), True), text, "tsx" if path.endswith(".tsx") else "typescript")
+    root, _ = parse(Source(path, (), True), text, _language(path))
     found: dict[str, tuple[set[str], set[str]] | None] = {}
     for node in walk(root):
         if node.type != "interface_declaration":

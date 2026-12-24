@@ -264,6 +264,7 @@ def test_a_note_that_leaves_while_its_vector_is_made_leaves_none(desk: Desk, wis
                 desk.day("secret", "Το αυτοκίνητο έχει κωδικό 4471. #noai")
         return embed(texts)
 
+    # watches: the model of these tests. Somebody writes a note while it works.
     desk.model.embed = slowly  # type: ignore[method-assign]
     desk.search.learn()
     assert set(desk.vectors.known(PROJECT, desk.model.name)) == {"note-other"}
@@ -293,6 +294,7 @@ def test_a_note_that_changes_under_every_answer_is_not_shown(desk: Desk) -> None
         desk.day("one", f"Το αμάξι θέλει λάδια, {len(asked)} λίτρα.")
         return hits
 
+    # watches: the real index. Somebody writes after each of its answers.
     desk.lab.vault.index.search = and_then_somebody_writes  # type: ignore[method-assign]
     assert desk.ids("αμάξι", mode="keyword") == ["two"]
     assert len(asked) == 3

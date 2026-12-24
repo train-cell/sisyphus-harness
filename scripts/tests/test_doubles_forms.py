@@ -29,7 +29,9 @@ export interface Wait {
   ask(): boolean;
   say(text: string): void;
 }
-export class Wood implements Shelf {}
+export class Wood implements Shelf {
+  put(): void {}
+}
 export function waits({ ask, say }: Wait): void {}
 """,
     "packages/x/test/support/types.ts": 'export { type Gate, Store as Shop } from "../../src/a";\n'
@@ -118,6 +120,18 @@ NO = "class No { check() { return true; } }\n"
         # Nobody names it, but our code would take it for a part of ours
         'run({ name: "a", put: () => undefined, take: () => "" });',
         'class Table { name = "a"; put() {} take() { return ""; } }',
+        # A method of a real object that a helper of the tests has made
+        "const lab = await startLab();\nlab.shelf.put = () => undefined;",
+        "const proto = Store.prototype;\nproto.read = () => 1;",
+        "const g: Partial<Gate> = {};\ng.check = async () => true;",
+        # The answer stands ready beside the function
+        "const YES = { ok: true };\nrun({ gate: async () => YES });",
+        "const YES = true;\nconst check: Gate['check'] = async () => YES;",
+        # The helper has a type of its own, or says none, and another file uses it
+        f"function make(): {{ check(): boolean }} {{ return {CHECK}; }}\nrun({{ gate: make() }});",
+        f"export const gate = {CHECK};",
+        "run({ broker: { credentialFor: async () => key } });",
+        "import * as own from '../src/index.ts';\nvi.replaceProperty(own, 'gate', other);",
         # It says itself what it is
         "function fakeStore() { return 1; }",
         "class StubGate {}",
@@ -136,6 +150,10 @@ def test_a_way_around_the_check_in_typescript_is_seen(ours: Ours, text: str) -> 
         # Data of ours beside a function of the test
         "const all: [Gate[], (gate: Gate) => void][] = [[[], () => undefined]];",
         'const store = new Store(1);\nObject.assign(store, { name: "a" });',
+        "export const call = (id: string) => ({ type: 'tool_call', id });",
+        # What a test does at a moment that its own helper knows, and an object of its own class
+        "const lab = await startLab();\nlab.shelf.beforeAnswer = () => undefined;",
+        "class Own { put() {} }\nconst own = new Own();\nown.put = () => undefined;",
         "class Table { put() {} }",
         # The test kit is made of stand-ins for what is outside.
         'import type { C } from "@harness/testkit";\nconst c: C = { send: () => 1 };',
@@ -174,6 +192,18 @@ GRADE = '"grade", other)'
         'sys.modules["harness_eval.arena.run"] = other',
         'monkeypatch.setitem(sys.modules, "harness_eval.arena.run", other)',
         "def f(): return []\nvault = Vault(1)\nvault.problems = f",
+        # Something real that a fixture or a helper has made
+        f"client = kernel.system()\nmonkeypatch.setattr(client, {GRADE}",
+        "client = kernel.system()\nclient.call = lambda *_: {}",
+        "def slowly(): ...\nlab.vault.index.search = slowly",
+        # A module that comes by its name
+        f"import importlib\nm = importlib.import_module('harness_eval.arena.run')\n"
+        f"monkeypatch.setattr(m, {GRADE}",
+        "import importlib\nm = importlib.import_module('harness_eval.arena.run')\nm.grade = other",
+        f'm = sys.modules["harness_eval.arena.run"]\nmonkeypatch.setattr(m, {GRADE}',
+        # Every package of ours
+        "import harness_experiments.run as other_run\nother_run.grade = other",
+        "from harness_experiments.run import Shelf\nclass Other(Shelf):\n    pass",
         # Mocks
         "def f():\n    from unittest import mock\n    mock.patch('x')",
         'import importlib\nm = importlib.import_module("unittest.mock")',
@@ -203,6 +233,8 @@ def test_a_way_around_the_check_in_python_is_seen(ours: Ours, text: str) -> None
         "point = types.SimpleNamespace(x=1, y=2)",
         "found = run.grade\nfound = 1",
         "class Kit:\n    pass\nkit = Kit()\nkit.name = 'a'",
+        "class Kit:\n    pass\nkit = Kit()\nkit.ask = lambda: 1",
+        "class Kit:\n    def __init__(self):\n        self.ask = lambda: 1",
         "with monkeypatch.context() as patch:\n    patch.setenv('A', 'b')",
     ],
 )
@@ -215,6 +247,7 @@ def test_the_real_thing_in_python_is_no_way_around(ours: Ours, text: str) -> Non
     [
         (RS, "struct Paper;\nimpl Journal for Paper {\n    fn write(&self) {}\n}"),
         (RS, "impl<'a> harness_x::Journal for Paper<'a> {}"),
+        (RS, "use harness_x::Journal as Book;\nimpl Book for Paper {}"),
         (RS, "use mockall::automock;"),
         (RS, "struct FakeKernel;"),
         (RS, "fn stub_ledger() {}"),

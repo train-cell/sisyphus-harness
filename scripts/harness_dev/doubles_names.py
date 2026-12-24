@@ -23,6 +23,8 @@ OTHER_TYPES = {"object_type", "conditional_type"}
 IMPORTED_TYPE = re.compile(r"""import\(\s*["'`]([^"'`]+)["'`]\s*\)""")
 VITEST = {"vi", "vitest"}
 MOST_STEPS = 12
+# Values that stand in a test as they are.
+READY = {"object", "array", "string", "template_string", "number", "true", "false", "null"}
 
 
 def is_ours(source: str) -> bool:
@@ -185,6 +187,8 @@ class Names:
             field = "constructor" if node.type == "new_expression" else "function"
             made = node.child_by_field_name(field)
             return made is not None and self.root_of(made) in self.ours
+        if node.type == "member_expression" and text_of(node).endswith(".prototype"):
+            return self.root_of(node) in self.ours
         if node.type != "identifier":
             return False
         if text_of(node) in self.ours:
@@ -193,7 +197,8 @@ class Names:
         if place is None or place.type != "variable_declarator":
             return False
         value = place.child_by_field_name("value")
-        return self.is_real(value, step + 1) if value is not None else False
+        is_said = self.in_type(place.child_by_field_name("type"), through=False) is not None
+        return is_said or (value is not None and self.is_real(value, step + 1))
 
     def root_of(self, node: Node) -> str:
         while node.type in {
@@ -252,7 +257,7 @@ class Names:
         return "object", place
 
     def _called(self, value: Node, step: int) -> tuple[str, Node] | None:
-        """What a function of this file gives back, when nobody says of which type it is."""
+        """What a function of this file gives back, when nobody says that it is one of ours."""
         called = value.child_by_field_name("function")
         words = value.child_by_field_name("arguments")
         if text_of(called) == "Object.freeze" and words is not None:
@@ -264,10 +269,22 @@ class Names:
             place = place.child_by_field_name("value")
         if place is None or place.type not in {*LITERALS, *MADE} - CLASSES:
             return None
-        if place.child_by_field_name("return_type") is not None:
+        if self.in_type(place.child_by_field_name("return_type")) is not None:
             return None
         given = self._first(given_back(place), step)
         return given if given is not None and given[0] == "object" else None
+
+    def only_gives(self, value: Node) -> bool:
+        """`async () => owner` hands over something that is made elsewhere, and does nothing
+        itself. An answer that stands ready beside it is one that the function gives."""
+        body = value.child_by_field_name("body")
+        if body is None or body.type not in {"identifier", "member_expression"}:
+            return False
+        place = self.place_of(self.root_of(body), line_of(body))
+        made = place.child_by_field_name("value") if place is not None else None
+        while made is not None and made.type in AROUND:
+            made = made.named_children[0]
+        return made is None or made.type not in READY
 
     def lines_of(self, written: Node) -> list[int]:
         """Where the functions begin that this object has only by their names."""

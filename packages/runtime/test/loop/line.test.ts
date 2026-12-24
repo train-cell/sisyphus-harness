@@ -50,7 +50,7 @@ async function ran(turns: unknown[], deps: TaskDeps = {}, limits: unknown = null
   const line = new OnePlace();
   const { store } = at;
   const reserve = store.reserve.bind(store);
-  // The real budget of the kernel. The log says when it was asked.
+  // watches: the real budget of the kernel. The log says when it was asked.
   store.reserve = (wish) => {
     line.log.push("budget");
     return reserve(wish);

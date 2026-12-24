@@ -34,16 +34,23 @@ The scanner cannot tell a fault from the kind `ours`, so it counts both as `ours
 It reads the text of a test and starts nothing. It finds:
 
 - mocks of vitest, of `node:test` and of `unittest.mock`, also under another name or taken out of `vi`;
-- what is written over: a method of a real object, a name in a module, a table of ours, `sys.modules`, a
-  `Proxy`, `Object.defineProperty`, `setattr` with and without `monkeypatch`;
+- what is written over: a method of a real object, also of one that a fixture or a helper has made, a name
+  in a module, a table of ours, `sys.modules`, a `Proxy`, `Object.defineProperty`, `setattr` with and
+  without `monkeypatch`;
 - an object, a class or a function with a type of ours, by a cast, a return type, a type of its own that is
   made from ours, a subclass, or a trait of ours in Rust;
 - one that goes by the name of a part (`gate`, `store`, `hooks` …), and one that has the same functions as an
   interface or a protocol of ours although nobody says so;
 - one that says itself what it is: `fake…`, `Stub…`, `stand_in…`.
 
-It does not see a callback that a function gets as a plain argument, and it cannot judge whether a reason
-is true. Whoever reviews a test does that.
+It does not see everything, and it cannot judge whether a reason is true. Whoever reviews a test looks for
+these by hand:
+
+- a callback that a function gets as a plain argument, or in Python under a keyword (`judge=lambda …`);
+- a part without a type that a helper gives to the tests under a name that is no name of a part;
+- another program in the place of ours through a variable of the environment (`HARNESS_KERNEL_BIN`);
+- an object that is put together in steps: `Object.fromEntries`, `.bind()`, `dataclasses.replace`;
+- in Rust an `impl` that a macro writes, and a `feature` that makes the program another one.
 
 ## How to get what is hard to get
 
@@ -68,27 +75,27 @@ moves. `packages/cli/test/tui/terminal.test.ts` has the real desk there. "Open" 
 
 | | before: limit | outside | ours | now: limit | watches | outside | ours, with its reason | open |
 |---|---|---|---|---|---|---|---|---|
-| `crates/harness-kernel` | 0 | 0 | 1 | 0 | 0 | 0 | 1 | 0 |
+| `crates/harness-kernel` | 0 | 0 | 1 | 0 | 0 | 0 | 2 | 0 |
 | `crates/harness-store` | 0 | 0 | 3 | 0 | 0 | 0 | 3 | 0 |
 | `crates/harness-trust` | 0 | 0 | 4 | 0 | 0 | 0 | 4 | 0 |
-| `packages/bff` | 0 | 0 | 13 | 0 | 3 | 0 | 8 | 0 |
-| `packages/cli` | 0 | 2 | 26 | 0 | 1 | 1 | 12 | 5 |
-| `packages/context` | 0 | 0 | 30 | 0 | 8 | 0 | 9 | 0 |
-| `packages/cron` | 0 | 0 | 12 | 0 | 1 | 0 | 7 | 0 |
+| `packages/bff` | 0 | 0 | 13 | 0 | 3 | 0 | 9 | 0 |
+| `packages/cli` | 0 | 2 | 27 | 0 | 5 | 1 | 12 | 0 |
+| `packages/context` | 0 | 0 | 32 | 0 | 8 | 0 | 9 | 0 |
+| `packages/cron` | 0 | 0 | 13 | 0 | 1 | 0 | 8 | 0 |
 | `packages/hooks` | 0 | 1 | 17 | 0 | 3 | 0 | 3 | 0 |
 | `packages/mcp` | 0 | 1 | 8 | 0 | 0 | 1 | 8 | 0 |
-| `packages/orchestrator` | 0 | 2 | 10 | 0 | 2 | 0 | 0 | 0 |
+| `packages/orchestrator` | 0 | 2 | 11 | 0 | 2 | 0 | 0 | 0 |
 | `packages/protocol` | 0 | 0 | 2 | 0 | 0 | 0 | 2 | 0 |
 | `packages/router` | 0 | 0 | 2 | 0 | 0 | 0 | 2 | 0 |
-| `packages/runtime` | 0 | 4 | 75 | 0 | 28 | 1 | 34 | 11 |
+| `packages/runtime` | 0 | 4 | 89 | 0 | 45 | 1 | 39 | 11 |
 | `packages/testkit` | 0 | 1 | 1 | 0 | 1 | 1 | 0 | 0 |
-| `packages/tools` | 0 | 0 | 31 | 0 | 8 | 0 | 19 | 0 |
-| `python/tests/harness_eval` | 20 | 16 | 88 | 26 | 1 | 15 | 34 | 3 |
-| `python/tests/harness_memory` | 5 | 0 | 13 | 5 | 4 | 0 | 4 | 0 |
+| `packages/tools` | 0 | 0 | 32 | 0 | 8 | 0 | 19 | 0 |
+| `python/tests/harness_eval` | 20 | 18 | 88 | 26 | 2 | 16 | 34 | 0 |
+| `python/tests/harness_memory` | 5 | 0 | 20 | 5 | 7 | 0 | 4 | 0 |
 | `python/tests/harness_protocol` | 0 | 1 | 2 | 0 | 0 | 0 | 3 | 0 |
 | `python/tests/harness_voice` | 3 | 4 | 5 | 3 | 0 | 4 | 4 | 0 |
 | `scripts/tests` | 1 | 4 | 13 | 1 | 0 | 4 | 4 | 0 |
-| all | 29 | 36 | 356 | 35 | 60 | 27 | 161 | 19 |
+| all | 29 | 38 | 383 | 35 | 85 | 28 | 169 | 11 |
 
 Test files that can start the real kernel, before and after. Each of them takes in the helper that starts
 it, by itself or through another helper. Not every one has to use it, so this is an upper limit:

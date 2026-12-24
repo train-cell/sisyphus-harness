@@ -136,6 +136,7 @@ describe("a run and its budget in the kernel", () => {
       const adapter = adapterFor("openai", "https://models.example.com", {
         id: "remote",
         models: [{ ...testModel, price }],
+        // stands in: the key of a provider. The server of the test asks for none.
         broker: { credentialFor: async () => ({ scheme: "bearer", secret: new Secret("k") }) },
         fetch: async (input, init) =>
           fetch(String(input).replace("https://models.example.com", server.url), init),

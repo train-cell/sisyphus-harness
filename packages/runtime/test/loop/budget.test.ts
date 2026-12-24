@@ -47,6 +47,7 @@ class Book {
   constructor(at: Place, sent: () => number) {
     const reserve = at.store.reserve.bind(at.store);
     const settle = at.store.settleCharge.bind(at.store);
+    // watches: the real budget of the kernel, which decides. Each wish and each answer goes into the log.
     at.store.reserve = async (wish) => {
       this.log.push(`reserve ${wish.attempt} of turn ${wish.turn} after ${sent()} requests`);
       const id = await reserve(wish);
@@ -54,6 +55,7 @@ class Book {
       this.entries.push({ wish, end: null });
       return id;
     };
+    // watches: the real budget of the kernel. The end of each request goes into the log.
     at.store.settleCharge = async (id, end) => {
       const n = this.#ids.indexOf(id);
       this.log.push(`${end.outcome} charge-${n + 1} after ${sent()} requests`);
@@ -119,6 +121,7 @@ describe("the budget of a request", () => {
   it("goes on with the numbers of the worker before, also after a request whose end nobody saw", async () => {
     const { at, adapter, book, id } = await scene([reads(usage(700, 100)), done(usage(900, 50))]);
     const settle = at.store.settleCharge;
+    // watches: the real budget of the kernel, whose connection ends in between.
     at.store.settleCharge = async (...given) => {
       // The connection of this worker ends right before it could say how the second request ended.
       if (book.entries.length === 2) await at.store.close();
@@ -184,6 +187,7 @@ describe("a limit that the run does not know", () => {
   it("is nothing else: when the record cannot take the budget, nobody says that it is used up", async () => {
     const { at, adapter, sent } = await scene([done()]);
     const reserve = at.store.reserve;
+    // watches: the real budget of the kernel, whose connection ends right before it is asked.
     at.store.reserve = async (wish) => {
       await at.store.close();
       return reserve(wish);
@@ -203,6 +207,7 @@ async function away(priced: typeof price | null, caps: TaskContract["caps"] = {}
   const adapter = adapterFor("openai", "https://models.example.com", {
     id,
     models: [{ ...testModel, price: priced }],
+    // stands in: the key of a provider. The server of the test asks for none.
     broker: { credentialFor: async () => ({ scheme: "bearer", secret: new Secret("k") }) },
     fetch: async (input, init) =>
       fetch(String(input).replace("https://models.example.com", server.url), init),
@@ -281,6 +286,7 @@ describe("the size of a request", () => {
     const stop = new AbortController();
     const { at, adapter, sent, id } = await scene([done()]);
     const reserve = at.store.reserve;
+    // watches: the real budget of the kernel. The person stops the run right before it is asked.
     at.store.reserve = async (wish) => {
       stop.abort();
       return reserve(wish);

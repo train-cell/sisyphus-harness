@@ -193,6 +193,7 @@ describe("in a tool", () => {
       const stop = new AbortController();
       const at = await Place.make();
       const dispatch = at.store.dispatch.bind(at.store);
+      // watches: the real record of the effect. The person stops the run right after it is written.
       at.store.dispatch = async (id) => {
         await dispatch(id);
         if (point === "dispatched") stop.abort();

@@ -281,7 +281,7 @@ describe("a text that was cut", () => {
     const { adapter } = await replay("openai", [cut]);
     const at = await Place.make();
     const write = at.store.text.bind(at.store);
-    // The real record, a little later than the end of the answer.
+    // watches: the real record, which is written a little later than the end of the answer.
     at.store.text = async (words) => {
       await new Promise((next) => setTimeout(next, 50));
       await write(words);
