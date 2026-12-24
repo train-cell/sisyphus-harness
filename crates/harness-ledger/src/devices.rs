@@ -108,6 +108,17 @@ pub fn by_hash(ledger: &Ledger, token_sha256: &str) -> Result<Option<DeviceRecor
     })
 }
 
+/// The devices that are paired, in the order in which they came.
+pub fn paired(ledger: &Ledger) -> Result<Vec<DeviceRecord>> {
+    ledger.read(|connection| {
+        let mut statement = connection.prepare(&format!(
+            "SELECT {COLUMNS} FROM paired_devices WHERE revoked_at_utc IS NULL ORDER BY paired_at_utc, device_id"
+        ))?;
+        let rows = statement.query_map([], of_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    })
+}
+
 /// The devices that are paired and have something as a mark, in the order of their IDs.
 pub fn marked(ledger: &Ledger) -> Result<Vec<DeviceRecord>> {
     ledger.read(|connection| {

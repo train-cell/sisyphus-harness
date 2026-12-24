@@ -63,7 +63,8 @@ fn names(locks: &[LockRef]) -> Result<Vec<LockName>, KernelError> {
     Ok(named.collect::<Result<_, _>>()?)
 }
 
-/// `guards.acquire_lock`: all the locks or none, for the named owner and for as long as this connection lives. With `trial` it is the whole admission of an
+/// `guards.acquire_lock`: all the locks or none, for the named owner and for as long as this connection lives. `is_new` is false when this
+/// owner held them here already: who asks again and hears true had lost them, for example with a kernel that was started again. With `trial` it is the whole admission of an
 /// experiment: the lock, the kill switch, where the work comes from, room on the machine, and the limits, counted once for the command.
 /// A refused trial keeps no lock.
 pub fn acquire_lock(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
@@ -96,7 +97,7 @@ pub fn acquire_lock(context: &Context<'_>, params: &Value) -> Result<Value, Kern
             return Err(error);
         }
     };
-    Ok(json!({"locks": ask.locks, "trial": trial}))
+    Ok(json!({"locks": ask.locks, "is_new": is_new, "trial": trial}))
 }
 
 fn missing(path: &str, why: &str) -> KernelError {

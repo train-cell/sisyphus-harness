@@ -13,6 +13,10 @@ import { evalExperiment } from "./commands/experiment.ts";
 import { external, externalOff, externalOn } from "./commands/external.ts";
 import { flags, flagsSet } from "./commands/flags.ts";
 import { fork } from "./commands/fork.ts";
+import { gateway } from "./commands/gateway.ts";
+import { gatewayHook, gatewayHooks, gatewayUnhook } from "./commands/gateway-hooks.ts";
+import { gatewayAnswer, gatewayQuestions } from "./commands/gateway-questions.ts";
+import { gatewayRevoke, gatewayToken, gatewayTokens } from "./commands/gateway-tokens.ts";
 import { history, sessions } from "./commands/history.ts";
 import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
@@ -53,6 +57,15 @@ export const COMMANDS: readonly Command[] = [
   external,
   externalOn,
   externalOff,
+  gateway,
+  gatewayToken,
+  gatewayTokens,
+  gatewayRevoke,
+  gatewayHook,
+  gatewayHooks,
+  gatewayUnhook,
+  gatewayQuestions,
+  gatewayAnswer,
   flags,
   flagsSet,
   sandbox,

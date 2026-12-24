@@ -21,7 +21,7 @@ use harness_ledger::handoffs::{self, NewHandoff};
 use harness_ledger::memory::{self, NoteDraft};
 use harness_ledger::runs::{self, EventDraft, RunEventRequest};
 use harness_ledger::snapshots::{self, NewSnapshot};
-use harness_ledger::{FixedClock, Ledger, outbox, sessions};
+use harness_ledger::{FixedClock, Ledger, outbox, retention, sessions};
 use harness_protocol::contracts_generated::cron_generated::CronStatus;
 use harness_protocol::contracts_generated::run_generated::RunEventType;
 use serde_json::{Map, json};
@@ -331,6 +331,20 @@ fn every_record_that_names_content_keeps_it() {
     assert!(named.len() >= 15);
     let unused = store(&ledger, "nothing names this");
     assert_eq!(taken_after_the_grace(&ledger, &clock), [unused]);
+}
+
+#[test]
+fn a_message_that_is_forgotten_lets_its_content_go() {
+    let (_home, ledger, clock) = fresh_clocked();
+    let digest = store(&ledger, "το συνημμένο ενός μηνύματος");
+    let message = json!({ "attachment": format!("evidence://{digest}") });
+    let (row, _) = outbox::enqueue(&ledger, "echo", "key-1", &message, &ledger.now()).unwrap();
+    outbox::ack(&ledger, &row.outbox_id).unwrap();
+    assert!(taken_after_the_grace(&ledger, &clock).is_empty());
+    assert!(taken_after_the_grace(&ledger, &clock).is_empty());
+    clock.advance(1);
+    assert_eq!(retention::prune_outbox(&ledger).unwrap(), 1);
+    assert_eq!(taken_after_the_grace(&ledger, &clock), [digest]);
 }
 
 #[test]

@@ -333,7 +333,11 @@ export interface LedgerMethods {
     result: { outbox: OutboxRecord; created: boolean };
   };
   /** What waits for one target, oldest first. */
-  "ledger.outbox_pending": { params: { target: string; limit: number }; result: OutboxRecord[] };
+  "ledger.outbox_pending": {
+    /** `after` is the last row of the page before. */
+    params: { target: string; limit: number; after?: string };
+    result: OutboxRecord[];
+  };
   "ledger.outbox_ack": { params: { outbox_id: string }; result: OutboxRecord };
   "ledger.save_handoff": {
     params: {
@@ -779,7 +783,11 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
     writes: false,
     repeat: "none",
     types: { params: "OutboxPending", result: "[OutboxRecord]" },
-    params: object<LedgerMethods["ledger.outbox_pending"]["params"]>({ target: str, limit: int }),
+    params: object<LedgerMethods["ledger.outbox_pending"]["params"]>({
+      target: str,
+      limit: int,
+      after: optional(str),
+    }),
     result: list(outboxRecord),
   },
   "ledger.outbox_ack": {

@@ -31,6 +31,8 @@ it("lists every flag of the program, all off", async () => {
     "evolve.observe",
     "evolve.propose",
     "evolve.radar",
+    "gateway.api",
+    "gateway.webhooks",
     "hooks.enabled",
     "orchestration.critic",
     "orchestration.external",

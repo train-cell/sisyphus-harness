@@ -68,6 +68,51 @@ fn a_device_is_paired_with_an_invitation_of_the_owner_that_works_once() {
     );
 }
 
+/// The token of a program opens the local API. What a token is for is said by the owner who makes it, and never by the name that the holder of
+/// an invitation chooses.
+#[test]
+fn only_the_owner_makes_a_token_for_a_program_and_no_invitation_lets_one_in() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let (mut owner, mut system) = (home.owner(), home.system());
+    let invited = ok(&mut owner, "trust.device_pair", json!({}));
+    let code = invited["invitation"]["code"].clone();
+    // Also not over a connection of the owner: the page that shows the invitation has one.
+    for name in ["api:κινητό", "  api:phone "] {
+        for client in [&mut system, &mut owner] {
+            let phone = json!({"invitation": code, "name": name});
+            assert_eq!(
+                refused(client, "trust.device_pair", phone),
+                "ERR_INVALID_INPUT",
+                "{name}"
+            );
+        }
+    }
+    let program = json!({"name": "api:επεξεργαστής"});
+    assert_eq!(
+        refused(&mut system, "trust.device_pair", program.clone()),
+        "ERR_DENIED"
+    );
+    let made = ok(&mut owner, "trust.device_pair", program);
+    assert_eq!(made["invitation"], Value::Null);
+    assert_eq!(
+        (&made["device"]["name"], &made["device"]["acts_for_owner"]),
+        (&json!("api:επεξεργαστής"), &json!(false))
+    );
+    let proof = json!({"device_token": made["device_token"]});
+    assert_eq!(
+        ok(&mut system, "trust.device_verify", proof),
+        made["device"]
+    );
+    // The invitation on the screen is still good, and a phone still needs one.
+    let phone = json!({"invitation": code, "name": "Κινητό api: 2"});
+    ok(&mut system, "trust.device_pair", phone);
+    assert_eq!(
+        refused(&mut owner, "trust.device_pair", json!({"name": "Κινητό"})),
+        "ERR_SCHEMA_REQUIRED"
+    );
+}
+
 #[test]
 fn a_device_has_one_time_of_its_pairing_whoever_tells_it() {
     let home = Home::new();

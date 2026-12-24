@@ -85,7 +85,7 @@ pub(super) fn keep_in(
 ) -> Result<Kept> {
     let mut kept = Kept::default();
     if let Some(outbox_id) = &message.delivers {
-        outbox::deliver_in(tx, outbox_id, &run.session_id)?;
+        outbox::deliver_in(ledger, tx, outbox_id, &run.session_id)?;
         payload.insert("delivers".into(), json!(outbox_id));
     }
     if let Some(content) = &message.content {
