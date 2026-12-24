@@ -30,8 +30,8 @@ source scripts/env.sh
 ```
 
 The command `eval experiment e1` of the program does the same as the first two. A quick look takes
-about a minute. All of them take about 13 and a half minutes: E1 to E4 run beside each other for
-three and a half, and then E5 runs alone for ten, because it judges time.
+about a minute. All of them took 13 and a half minutes once and 16 on a busier computer: E1 to E4
+run beside each other for about four, and then E5 runs alone for ten, because it judges time.
 
 A run that was stopped goes on with the same `--out`. With other settings, other tasks, another
 recording or another state of the program it is refused (`ERR_EXPERIMENT_CHANGED`): results of both

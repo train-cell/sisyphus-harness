@@ -718,7 +718,7 @@ sisyphus eval experiment e1 --quick
 sisyphus eval experiment all --out runs/experiments --json
 ```
 
-`--quick` takes one task, once with each way, in about a minute. `all` took 13 and a half minutes on a computer that did other work, too. It uses kernels
+`--quick` takes one task, once with each way, in about a minute. `all` took between 13 and 16 minutes on a computer that did other work, too. It uses kernels
 of its own and leaves your settings, your runs and your memory alone. Ctrl-C stops it, and the same command with the same `--out` goes
 on. The models in it are played: nothing is asked, paid or sent, and the numbers say nothing about a real model. What came out last is
 in `docs/EXPERIMENTS.md`, and `evals/experiments/README.md` says how it works.

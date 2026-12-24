@@ -40,7 +40,7 @@ An experiment without a winner is a valid result, and the baseline stays.
 - `baseline-again`: exactly the same once more, to see how far it differs from itself
 - `input-check`: one line about missing names and names with several places, before the first answer
 
-Registered 2026-12-24T08:55:11Z as `00ccd2fddac3086d`, before the first attempt at 2026-12-24T08:55:13Z. 5 tasks, 3 repetitions with each arm, in mixed order with the seed 1106. The baseline alone ran first, with 1 repetition. The digest of the result is `b1fcbbd277a65d40`.
+Registered 2026-12-24T12:27:17Z as `3ea4b27bad90df33`, before the first attempt at 2026-12-24T12:27:19Z. 5 tasks, 3 repetitions with each arm, in mixed order with the seed 1106. The baseline alone ran first, with 1 repetition. The digest of the result is `dd460fdbfd2baac3`.
 
 ### What the arms used
 
@@ -48,7 +48,7 @@ Registered 2026-12-24T08:55:11Z as `00ccd2fddac3086d`, before the first attempt 
 | --- | --- | --- | --- |
 | solved | 15 of 15 | 15 of 15 | 15 of 15 |
 | ran out of time | 0 | 0 | 0 |
-| time of the program, middle, s | 1.3 | 1.3 | 1.2 |
+| time of the program, middle, s | 1.8 | 2.0 | 1.7 |
 | fresh tokens | 29,820 | 29,820 | 28,659 |
 | cached tokens | 49,920 | 49,920 | 36,096 |
 | written tokens | 1,341 | 1,341 | 1,239 |
@@ -58,7 +58,7 @@ Registered 2026-12-24T08:55:11Z as `00ccd2fddac3086d`, before the first attempt 
 | requests sent again | 0 | 0 | 0 |
 | rounds of repair | 0 | 0 | 0 |
 | helpers | 0 | 0 | 0 |
-| time around the program, s | 1.4 | 1.4 | 1.4 |
+| time around the program, s | 1.7 | 1.8 | 1.9 |
 
 ### Each task
 
@@ -89,7 +89,7 @@ Tokens and calls are the ones of the middle attempt.
 | solved, difference in points | +0.0 | -45.2 | +45.2 |
 | cost for each solved task, ratio | 0.929 | 0.116 | 7.756 |
 | tokens for each solved task, ratio | 0.837 | 0.104 | 7.624 |
-| time for each solved task, ratio | 0.988 | 0.114 | 8.628 |
+| time for each solved task, ratio | 0.971 | 0.129 | 7.468 |
 
 15 pairs of 5 tasks in 5 families: solved more often in 0, less often in 0, as often in 5.
 
@@ -102,13 +102,13 @@ Why:
 - the 5 task families count as a random draw from the work that is meant. About other work this says nothing
 - two runs of the same arm did not differ in tokens. That can be luck and is no proof that there is no noise, so only the bounds of the claim count
 
-The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.027, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
+The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.172, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
 
 ### Cost of the experiment itself
 
-- 146.0 s from the first attempt to the last, and 69.0 s of it is the program itself
-- 4.7 s around it: kernels, played servers, settings, and what an attempt measures beside its task
-- 72.4 s for the Arena: copies of the tasks, watching, graders
+- 213.0 s from the first attempt to the last, and 98.7 s of it is the program itself
+- 6.0 s around it: kernels, played servers, settings, and what an attempt measures beside its task
+- 108.3 s for the Arena: copies of the tasks, watching, graders
 - 5 attempts of the earlier run, for the usual values of each task: $0.0067, made up
 
 ### Left out and ended early
@@ -137,7 +137,7 @@ The baseline against itself: cost by a factor up to 1.000, tokens by a factor up
 - `search`: the core and `tool_search`; the other tools stand in a list by name
 - `shortlist`: the same, and the few tools whose words fit the task are shown before the first answer
 
-Registered 2026-12-24T08:55:11Z as `a4be38e224ea8ae8`, before the first attempt at 2026-12-24T08:55:12Z. 5 tasks, 3 repetitions with each arm, in mixed order with the seed 1107. The baseline alone ran first, with 1 repetition. The digest of the result is `d5f93520c3d5d75b`.
+Registered 2026-12-24T12:27:17Z as `8af9ddbcfe6f2598`, before the first attempt at 2026-12-24T12:27:18Z. 5 tasks, 3 repetitions with each arm, in mixed order with the seed 1107. The baseline alone ran first, with 1 repetition. The digest of the result is `9be8f03fc2ce9ceb`.
 
 ### What the arms used
 
@@ -145,7 +145,7 @@ Registered 2026-12-24T08:55:11Z as `a4be38e224ea8ae8`, before the first attempt 
 | --- | --- | --- | --- | --- |
 | solved | 15 of 15 | 15 of 15 | 15 of 15 | 15 of 15 |
 | ran out of time | 0 | 0 | 0 | 0 |
-| time of the program, middle, s | 1.1 | 1.1 | 1.2 | 1.1 |
+| time of the program, middle, s | 1.5 | 1.5 | 1.5 | 1.6 |
 | fresh tokens | 26,139 | 26,139 | 25,572 | 29,835 |
 | cached tokens | 23,040 | 23,040 | 36,864 | 37,632 |
 | written tokens | 657 | 657 | 879 | 825 |
@@ -155,7 +155,7 @@ Registered 2026-12-24T08:55:11Z as `a4be38e224ea8ae8`, before the first attempt 
 | requests sent again | 0 | 0 | 0 | 0 |
 | rounds of repair | 0 | 0 | 0 | 0 |
 | helpers | 0 | 0 | 0 | 0 |
-| time around the program, s | 1.3 | 1.4 | 1.4 | 1.4 |
+| time around the program, s | 1.8 | 1.9 | 1.8 | 1.9 |
 
 ### Each task
 
@@ -186,7 +186,7 @@ Tokens and calls are the ones of the middle attempt.
 | solved, difference in points | +0.0 | -45.2 | +45.2 |
 | cost for each solved task, ratio | 1.052 | 0.133 | 7.975 |
 | tokens for each solved task, ratio | 1.268 | 0.160 | 8.391 |
-| time for each solved task, ratio | 1.047 | 0.113 | 9.351 |
+| time for each solved task, ratio | 1.149 | 0.151 | 7.866 |
 
 15 pairs of 5 tasks in 5 families: solved more often in 0, less often in 0, as often in 5.
 
@@ -209,7 +209,7 @@ Why:
 | solved, difference in points | +0.0 | -45.2 | +45.2 |
 | cost for each solved task, ratio | 1.188 | 0.151 | 8.235 |
 | tokens for each solved task, ratio | 1.370 | 0.171 | 8.634 |
-| time for each solved task, ratio | 1.041 | 0.113 | 9.342 |
+| time for each solved task, ratio | 1.110 | 0.146 | 7.911 |
 
 15 pairs of 5 tasks in 5 families: solved more often in 0, less often in 0, as often in 5.
 
@@ -225,13 +225,13 @@ Why:
 - the 5 task families count as a random draw from the work that is meant. About other work this says nothing
 - two runs of the same arm did not differ in tokens. That can be luck and is no proof that there is no noise, so only the bounds of the claim count
 
-The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.034, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
+The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.140, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
 
 ### Cost of the experiment itself
 
-- 173.0 s from the first attempt to the last, and 74.3 s of it is the program itself
-- 5.9 s around it: kernels, played servers, settings, and what an attempt measures beside its task
-- 92.7 s for the Arena: copies of the tasks, watching, graders
+- 251.0 s from the first attempt to the last, and 106.1 s of it is the program itself
+- 7.9 s around it: kernels, played servers, settings, and what an attempt measures beside its task
+- 137.0 s for the Arena: copies of the tasks, watching, graders
 - 5 attempts of the earlier run, for the usual values of each task: $0.0052, made up
 
 ### Left out and ended early
@@ -260,7 +260,7 @@ The baseline against itself: cost by a factor up to 1.000, tokens by a factor up
 - `large-again`: exactly the same once more, to see how far it differs from itself
 - `by-kind`: the program chooses from the small and the large model with its own table of rules
 
-Registered 2026-12-24T08:55:11Z as `824eb13662783567`, before the first attempt at 2026-12-24T08:56:02Z. 5 tasks, 3 repetitions with each arm, in mixed order with the seed 1108. The baseline alone ran first, with 1 repetition. The digest of the result is `42c2864f68df049b`.
+Registered 2026-12-24T12:27:17Z as `ef4e547fa981d59d`, before the first attempt at 2026-12-24T12:28:22Z. 5 tasks, 3 repetitions with each arm, in mixed order with the seed 1108. The baseline alone ran first, with 1 repetition. The digest of the result is `08f2ec431bfd5598`.
 
 ### What the arms used
 
@@ -268,7 +268,7 @@ Registered 2026-12-24T08:55:11Z as `824eb13662783567`, before the first attempt 
 | --- | --- | --- | --- |
 | solved | 15 of 15 | 15 of 15 | 12 of 15 |
 | ran out of time | 0 | 0 | 0 |
-| time of the program, middle, s | 1.1 | 1.1 | 1.2 |
+| time of the program, middle, s | 1.8 | 1.8 | 1.8 |
 | fresh tokens | 29,538 | 29,538 | 29,538 |
 | cached tokens | 44,544 | 44,544 | 44,544 |
 | written tokens | 885 | 885 | 867 |
@@ -278,7 +278,7 @@ Registered 2026-12-24T08:55:11Z as `824eb13662783567`, before the first attempt 
 | requests sent again | 0 | 0 | 0 |
 | rounds of repair | 0 | 0 | 0 |
 | helpers | 0 | 0 | 0 |
-| time around the program, s | 2.5 | 2.7 | 2.6 |
+| time around the program, s | 4.2 | 4.3 | 4.4 |
 
 ### Each task
 
@@ -308,7 +308,7 @@ Tokens and calls are the ones of the middle attempt.
 | solved, difference in points | -20.0 | -66.7 | +37.7 |
 | cost for each solved task, ratio | 0.350 | 0.028 | 9.164 |
 | tokens for each solved task, ratio | 1.250 | 0.139 | 11.091 |
-| time for each solved task, ratio | 1.297 | 0.139 | 12.033 |
+| time for each solved task, ratio | 1.359 | 0.158 | 10.840 |
 
 15 pairs of 5 tasks in 5 families: solved more often in 0, less often in 1, as often in 4.
 
@@ -321,15 +321,15 @@ Why:
 - the 5 task families count as a random draw from the work that is meant. About other work this says nothing
 - two runs of the same arm did not differ in cost. That can be luck and is no proof that there is no noise, so only the bounds of the claim count
 
-The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.020, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
+The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.115, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
 
 ### Cost of the experiment itself
 
-- 151.0 s from the first attempt to the last, and 69.9 s of it is the program itself
-- 8.7 s around it: kernels, played servers, settings, and what an attempt measures beside its task
-- 72.3 s for the Arena: copies of the tasks, watching, graders
+- 217.0 s from the first attempt to the last, and 98.0 s of it is the program itself
+- 14.3 s around it: kernels, played servers, settings, and what an attempt measures beside its task
+- 104.7 s for the Arena: copies of the tasks, watching, graders
 - 5 attempts of the earlier run, for the usual values of each task: $0.0626, made up
-- 40 runs before it for a home in which the small model has finished 20 questions and 20 small changes: $0.0413, made up, in 49.3 s
+- 40 runs before it for a home in which the small model has finished 20 questions and 20 small changes: $0.0413, made up, in 62.9 s
 
 ### Left out and ended early
 
@@ -357,7 +357,7 @@ The baseline against itself: cost by a factor up to 1.000, tokens by a factor up
 - `words-first-again`: exactly the same once more, to see how far it differs from itself
 - `always-both`: words and meaning for every question
 
-Registered 2026-12-24T08:55:11Z as `f9dcb021e3809ff8`, before the first attempt at 2026-12-24T08:55:12Z. 7 tasks, 3 repetitions with each arm, in mixed order with the seed 1109. The baseline alone ran first, with 1 repetition. The digest of the result is `ecec2e525d1ee7f4`.
+Registered 2026-12-24T12:27:17Z as `9317ae267bfd9460`, before the first attempt at 2026-12-24T12:27:18Z. 7 tasks, 3 repetitions with each arm, in mixed order with the seed 1109. The baseline alone ran first, with 1 repetition. The digest of the result is `0a5754444d5cf056`.
 
 ### What the arms used
 
@@ -365,7 +365,7 @@ Registered 2026-12-24T08:55:11Z as `f9dcb021e3809ff8`, before the first attempt 
 | --- | --- | --- | --- |
 | solved | 18 of 21 | 18 of 21 | 21 of 21 |
 | ran out of time | 0 | 0 | 0 |
-| time of the program, middle, s | 0.2 | 0.2 | 0.2 |
+| time of the program, middle, s | 0.3 | 0.3 | 0.3 |
 | fresh tokens | 4,389 | 4,389 | 4,455 |
 | cached tokens | 0 | 0 | 0 |
 | written tokens | 471 | 471 | 486 |
@@ -375,7 +375,7 @@ Registered 2026-12-24T08:55:11Z as `f9dcb021e3809ff8`, before the first attempt 
 | requests sent again | 0 | 0 | 0 |
 | rounds of repair | 0 | 0 | 0 |
 | helpers | 0 | 0 | 0 |
-| time around the program, s | 22.5 | 22.5 | 22.5 |
+| time around the program, s | 26.0 | 26.2 | 26.7 |
 
 ### Each task
 
@@ -397,9 +397,9 @@ Tokens and calls are the ones of the middle attempt.
 | --- | --- | --- | --- |
 | right note among the first five | 15 | 15 | 18 |
 | hidden or unconfirmed notes that were shown | 0 | 0 | 0 |
-| time of one more search, with everything warm, ms | 46.7 | 46.8 | 46.7 |
+| time of one more search, with everything warm, ms | 51.6 | 49.3 | 50 |
 | texts that the question needed as vectors | 12 | 12 | 21 |
-| most memory that the programs of a task held, MB | 45.6 | 45.6 | 45.6 |
+| most memory that the programs of a task held, MB | 45.9 | 45.9 | 46.1 |
 
 ### Verdict
 
@@ -410,7 +410,7 @@ Tokens and calls are the ones of the middle attempt.
 | solved, difference in points | +14.3 | -28.5 | +53.4 |
 | cost for each solved task, ratio | 0.878 | 0.170 | 4.509 |
 | tokens for each solved task, ratio | 0.874 | 0.169 | 4.504 |
-| time for each solved task, ratio | 0.959 | 0.176 | 4.838 |
+| time for each solved task, ratio | 0.931 | 0.184 | 4.438 |
 
 21 pairs of 7 tasks in 7 families: solved more often in 1, less often in 0, as often in 6.
 
@@ -420,18 +420,18 @@ Why:
 - the lower bound of the difference is -28.5 points, not above 0
 - the upper bound of the cost per solved task is 4.509, and 1.5 is allowed
 - the upper bound of the tokens per solved task is 4.504, and 1.5 is allowed
-- the upper bound of the time per solved task is 4.838, and 1.5 is allowed
+- the upper bound of the time per solved task is 4.438, and 1.5 is allowed
 - what is said about cost and tokens and time holds only where every attempt is stopped at 4 times the typical value of its task. Where nobody stops it, a rare expensive kind of task stays unseen, and most claims of "cheaper" can be false
 - the 7 task families count as a random draw from the work that is meant. About other work this says nothing
 - two runs of the same arm did not differ in success. That can be luck and is no proof that there is no noise, so only the bounds of the claim count
 
-The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.034, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
+The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.052, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
 
 ### Cost of the experiment itself
 
-- 208.0 s from the first attempt to the last, and 14.2 s of it is the program itself
-- 75.5 s around it: kernels, played servers, settings, and what an attempt measures beside its task
-- 118.3 s for the Arena: copies of the tasks, watching, graders
+- 276.0 s from the first attempt to the last, and 19.0 s of it is the program itself
+- 87.4 s around it: kernels, played servers, settings, and what an attempt measures beside its task
+- 169.5 s for the Arena: copies of the tasks, watching, graders
 - 7 attempts of the earlier run, for the usual values of each task: $0.0010, made up
 
 ### Left out and ended early
@@ -463,7 +463,7 @@ The baseline against itself: cost by a factor up to 1.000, tokens by a factor up
 - `two`: two agents at the same time, two pieces each
 - `four`: four agents at the same time, one piece each
 
-Registered 2026-12-24T08:58:42Z as `91532898ae727196`, before the first attempt at 2026-12-24T08:58:43Z. 5 tasks, 3 repetitions with each arm, in mixed order with the seed 1110. The baseline alone ran first, with 1 repetition. The digest of the result is `6b065777047be048`.
+Registered 2026-12-24T12:32:02Z as `ff2164ef19617ced`, before the first attempt at 2026-12-24T12:32:03Z. 5 tasks, 3 repetitions with each arm, in mixed order with the seed 1110. The baseline alone ran first, with 1 repetition. The digest of the result is `be3fc4126c52bc94`.
 
 ### What the arms used
 
@@ -471,7 +471,7 @@ Registered 2026-12-24T08:58:42Z as `91532898ae727196`, before the first attempt 
 | --- | --- | --- | --- | --- |
 | solved | 15 of 15 | 15 of 15 | 15 of 15 | 15 of 15 |
 | ran out of time | 0 | 0 | 0 | 0 |
-| time of the program, middle, s | 4.2 | 4.5 | 6.6 | 7.8 |
+| time of the program, middle, s | 4.4 | 4.0 | 5.2 | 9.2 |
 | fresh tokens | 49,638 | 49,638 | 56,757 | 76,965 |
 | cached tokens | 226,560 | 226,560 | 259,584 | 372,480 |
 | written tokens | 4,260 | 4,260 | 4,389 | 5,172 |
@@ -481,7 +481,7 @@ Registered 2026-12-24T08:58:42Z as `91532898ae727196`, before the first attempt 
 | requests sent again | 0 | 0 | 0 | 0 |
 | rounds of repair | 0 | 0 | 0 | 0 |
 | helpers | 0 | 0 | 30 | 69 |
-| time around the program, s | 11.4 | 10.9 | 16.4 | 21.0 |
+| time around the program, s | 15.3 | 15.0 | 27.3 | 28.3 |
 
 ### Each task
 
@@ -499,10 +499,10 @@ Tokens and calls are the ones of the middle attempt.
 
 |  | `one` | `one-again` | `two` | `four` |
 | --- | --- | --- | --- | --- |
-| time of the same task again, with everything warm, ms | 3,042 | 3,035 | 4,922 | 6,452 |
-| time in the line of the model, p95, ms | 0 | 0 | 0 | 187 |
+| time of the same task again, with everything warm, ms | 5,008 | 4,698 | 8,759 | 6,604 |
+| time in the line of the model, p95, ms | 0 | 0 | 0 | 211 |
 | pieces that did not fit together: work done again, and files in conflict | 0 | 0 | 0 | 9 |
-| most memory that the programs of a task held, MB | 254 | 257 | 266 | 278 |
+| most memory that the programs of a task held, MB | 262 | 254 | 268 | 278 |
 
 ### Verdict
 
@@ -513,18 +513,18 @@ Tokens and calls are the ones of the middle attempt.
 | solved, difference in points | +0.0 | -45.2 | +45.2 |
 | cost for each solved task, ratio | 1.140 | 0.145 | 8.127 |
 | tokens for each solved task, ratio | 1.180 | 0.151 | 8.247 |
-| time for each solved task, ratio | 1.418 | 0.187 | 8.168 |
+| time for each solved task, ratio | 1.232 | 0.173 | 7.390 |
 
 15 pairs of 5 tasks in 5 families: solved more often in 0, less often in 0, as often in 5.
 
 Why:
 
 - 15 pairs (runs of a task with both arms), and the claim 'promotion' needs 125
-- all attempts together cost 1.272 times as much time per solved task, and 1 is allowed
-- in units of what the second run of the baseline needed today, it is 1.413 times as much time per solved task, and 1 is allowed
+- all attempts together cost 1.149 times as much time per solved task, and 1 is allowed
+- in units of what the second run of the baseline needed today, it is 1.223 times as much time per solved task, and 1 is allowed
 - it gains nothing, or no more than two runs of the same arm differ by themselves
 - only a loss of more than 45.2 points is excluded, and 10.0 points is the margin; that needs at least 29 families, and more when some are lost
-- the upper bound of the time per solved task is 8.168, and 1 is allowed
+- the upper bound of the time per solved task is 7.390, and 1 is allowed
 - what is said about time holds only where every attempt is stopped at 4 times the typical value of its task. Where nobody stops it, a rare expensive kind of task stays unseen, and most claims of "cheaper" can be false
 - the 5 task families count as a random draw from the work that is meant. About other work this says nothing
 
@@ -535,29 +535,29 @@ Why:
 | solved, difference in points | +0.0 | -45.2 | +45.2 |
 | cost for each solved task, ratio | 1.575 | 0.197 | 9.054 |
 | tokens for each solved task, ratio | 1.705 | 0.208 | 9.322 |
-| time for each solved task, ratio | 1.837 | 0.231 | unknown |
+| time for each solved task, ratio | 2.129 | 0.255 | unknown |
 
 15 pairs of 5 tasks in 5 families: solved more often in 0, less often in 0, as often in 5.
 
 Why:
 
 - 15 pairs (runs of a task with both arms), and the claim 'promotion' needs 125
-- 1 attempts of the candidate used more than 4 times the typical time, so an attempt that nobody saw may cost any amount
-- all attempts together cost 1.605 times as much time per solved task, and 1 is allowed
-- in units of what the second run of the baseline needed today, it is 1.831 times as much time per solved task, and 1 is allowed
+- 3 attempts of the candidate used more than 4 times the typical time, so an attempt that nobody saw may cost any amount
+- all attempts together cost 1.878 times as much time per solved task, and 1 is allowed
+- in units of what the second run of the baseline needed today, it is 2.173 times as much time per solved task, and 1 is allowed
 - it gains nothing, or no more than two runs of the same arm differ by themselves
 - only a loss of more than 45.2 points is excluded, and 10.0 points is the margin; that needs at least 29 families, and more when some are lost
 - the upper bound of the time per solved task is not known, and 1 is allowed
 - what is said about time holds only where every attempt is stopped at 4 times the typical value of its task. Where nobody stops it, a rare expensive kind of task stays unseen, and most claims of "cheaper" can be false
 - the 5 task families count as a random draw from the work that is meant. About other work this says nothing
 
-The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.131, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
+The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.202, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
 
 ### Cost of the experiment itself
 
-- 597.0 s from the first attempt to the last, and 408.7 s of it is the program itself
-- 63.2 s around it: kernels, played servers, settings, and what an attempt measures beside its task
-- 125.1 s for the Arena: copies of the tasks, watching, graders
+- 652.0 s from the first attempt to the last, and 431.1 s of it is the program itself
+- 89.4 s around it: kernels, played servers, settings, and what an attempt measures beside its task
+- 131.5 s for the Arena: copies of the tasks, watching, graders
 - 5 attempts of the earlier run, for the usual values of each task: $0.0149, made up
 
 ### Left out and ended early
