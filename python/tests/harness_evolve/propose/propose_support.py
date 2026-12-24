@@ -1,0 +1,269 @@
+"""A case out of real runs, and somebody who proposes a change for it."""
+
+from __future__ import annotations
+
+import json
+import math
+import sys
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from harness_evolve.clock import SimClock, utc_text
+from harness_evolve.observe.cases import CHANGE, FAILURE, Case, Occasion
+from harness_evolve.observe.diagnose import CONTEXT_LOSS
+from harness_evolve.observe.reproduce import Reproduction, Tries
+from harness_evolve.propose import NoProposal, Proposal, Proposer
+from harness_evolve.propose.writer import CommandWriter, Model
+from harness_protocol.client import KernelClient, Token
+from tests.harness_evolve.observe.evolve_support import (
+    OBSERVE,
+    PROPOSE,
+    TEMPLATE,
+    Json,
+    Task,
+    Work,
+    a_work,
+    receipt_of,
+)
+from tests.harness_protocol.client_support import REPO_ROOT
+
+# The project in which the kernel looks for the runs of a measurement.
+ABILITY = "model-measurement"
+SMALL = Model("local", "small", "rev-1")
+
+
+def a_case(cause: str = CONTEXT_LOSS, times: int = 2, **more: Any) -> Case:
+    """`times` tasks that failed for one reason. None of them is in the ledger."""
+    occasions = tuple(
+        Occasion(
+            task_id=f"task-{number}",
+            run_id=f"task-run-{number}",
+            seq=number,
+            conversation=f"talk-{number}",
+            request_of=f"task-run-{number}",
+            ended_utc="2026-12-24T09:00:00.000Z",
+            project_id="proj",
+            code=None,
+            tokens=1_000,
+            cost_usd=0.0,
+            wall_ms=60_000,
+        )
+        for number in range(times)
+    )
+    made = Case(
+        case_id=f"case-{cause}",
+        kind=FAILURE,
+        cause=cause,
+        at=None,
+        model_id="small",
+        project_type="python",
+        language="el",
+        next_step=CHANGE,
+        occasions=occasions,
+        independent=times,
+        of_tasks=times,
+        slowed=0,
+    )
+    return replace(made, **more)
+
+
+def shown(case: Case, *, wrong: tuple[str, ...] = ("case-one",)) -> Reproduction:
+    tries = tuple(Tries(task, 0 if task in wrong else 3, 3 if task in wrong else 0, 0)
+                  for task in ("case-one", "case-two"))  # fmt: skip
+    return Reproduction(case.case_id, bool(wrong), None if wrong else "it goes right now", tries)
+
+
+@dataclass
+class Desk:
+    work: Work
+
+    def __post_init__(self) -> None:
+        self.system = self.work.lab.system
+        self.owner = self.work.lab.owner
+        self.home = self.work.lab.home
+        self.clock = SimClock(datetime.now(UTC))
+
+    def proposer(self, **more: Any) -> Proposer:
+        return Proposer(self.system, self.home, self.clock, **more)
+
+    def propose(self, case: Case, **more: Any) -> Proposal | NoProposal:
+        artifact_id = more.pop("artifact_id", None)
+        return self.proposer(**more).propose(case, shown(case), artifact_id=artifact_id)
+
+    def candidates(self) -> list[Json]:
+        found: list[Json] = self.system.call("promotion.candidates", {"limit": 100})["items"]
+        return found
+
+    def limits(self, **trials: int) -> None:
+        """The owner's limits, as the file has them."""
+        path = self.home / "config" / "limits.json"
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        path.write_text(json.dumps({"trials": trials}))
+        path.chmod(0o600)
+
+    def budget(self, **members: Any) -> None:
+        path = self.home / "config" / "limits.json"
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        path.write_text(json.dumps(members))
+        path.chmod(0o600)
+
+    def switches(self, evolution: bool, growth: bool) -> None:
+        wish: Json = {"evolution_enabled": evolution, "growth_enabled": growth}
+        self.owner.call("guards.set_killswitch", wish)
+
+
+@pytest.fixture
+def desk() -> Iterator[Desk]:
+    """A home in which the owner has switched the engine on. Nothing is live in its store."""
+    for work in a_work():
+        work.switch(OBSERVE)
+        work.switch(PROPOSE)
+        made = Desk(work)
+        made.switches(True, True)
+        yield made
+
+
+def runs_of(desk: Desk) -> dict[str, str]:
+    """The runs of the engine and their states."""
+    rows = desk.system.call("run.list", {"limit": 500})["runs"]
+    return {row["run_id"]: row["state"] for row in rows if row["run_id"].startswith("evolve-")}
+
+
+def _day(desk: Desk) -> Json:
+    ask: Json = {
+        "run_id": next(iter(runs_of(desk))),
+        "lease_epoch": 0,
+        "attempt": 1,
+        "provider_id": "unknown",
+        "tokens_high": 0,
+        "cost_usd_high": 0.0,
+    }
+    found: Json = desk.system.call("guards.check_budget", ask)["day"]
+    return found
+
+
+def held_tokens(desk: Desk) -> tuple[int, int]:
+    """What the budget of the day holds for work that has not ended, and what nobody knows of."""
+    day = _day(desk)
+    return day["reserved_tokens"], day["uncertain_tokens"]
+
+
+def used_tokens(desk: Desk) -> int:
+    found: int = _day(desk)["settled_tokens"]
+    return found
+
+
+# ---------- a model that has been measured, and one that writes ----------
+
+FAMILIES = ("small_change", "no_solution", "large_change")
+EACH = 12
+POLICY: Json = json.loads((REPO_ROOT / "policy" / "ability.json").read_text())
+
+
+def _lower_bound(passed: int, attempts: int = EACH) -> float:
+    """The lower end of the range of Wilson, as the kernel counts it."""
+    z = 1.96
+    share, square = passed / attempts, z * z / attempts
+    spread = z * math.sqrt((share * (1 - share) + square / 4) / attempts)
+    return max(0.0, (share + square / 2 - spread) / (1 + square))
+
+
+def measured_in(
+    system: KernelClient, home: Path, model: Model, prefix: str, passed: tuple[int, int, int]
+) -> None:
+    """Real runs of a model in the real kernel, and the receipt about them. `passed` says how many
+    of twelve exercises of each family were right."""
+    attempts: list[Json] = []
+    results: list[Json] = []
+    socket = home / "run" / "kernel.sock"
+    named = f"{model.provider_id}/{model.model_id}"
+    for family, good in zip(FAMILIES, passed, strict=True):
+        for exercise in range(EACH):
+            run_id = f"{prefix}-{family}-{exercise}"
+            session: Json = {
+                "session_id": f"sess-{run_id}",
+                "surface": "eval",
+                "mode": "ask",
+                "model_profile": named,
+                "project_id": ABILITY,
+            }
+            system.call("ledger.session_create", session)
+            contract = TEMPLATE | {
+                "run_id": run_id,
+                "session_id": session["session_id"],
+                "project": TEMPLATE["project"] | {"project_id": ABILITY},
+                "goal": f"The exercise of {run_id}",
+                "mode": "ask",
+            }
+            token = system.call("run.submit", {"contract": contract})["run_token"]
+            with KernelClient.connect_with(socket, Token(token)) as worker:
+
+                def event(payload: Json, state: str | None = None, at: str = run_id) -> None:
+                    more: Json = {} if state is None else {"next_state": state}
+                    told: Json = {"run_id": at, "event_type": "status", "payload": payload}
+                    worker.call("run.append_event", told | more)
+
+                event({"phase": "begin"}, "queued")
+                event({"phase": "begin"}, "running")
+                event({"phase": "setup", "model": named, "model_version": model.version})
+                event({"phase": "checks"}, "verifying")
+                worker.call("run.finish", {"run_id": run_id, "receipt": receipt_of(run_id, Task())})
+            is_good = exercise < good
+            attempts.append(
+                {
+                    "run_id": run_id,
+                    "task_family": family,
+                    "exercise": exercise,
+                    "passed": is_good,
+                    "why": None if is_good else "cases: a value was not right",
+                }
+            )
+        results.append(
+            {
+                "task_family": family,
+                "attempts": EACH,
+                "passed": good,
+                "lower_bound": _lower_bound(good),
+            }
+        )
+    unknown = dict.fromkeys(
+        ("input_uncached_tokens", "input_cached_tokens", "output_tokens", "cost_usd")
+    )
+    receipt: Json = {
+        "format": "ability_receipt/1",
+        "model": model.named() | {"revision": model.version},
+        "suite": POLICY["suite"] | {"seed": prefix.encode().hex().ljust(64, "0")},
+        "measured_utc": utc_text(datetime.now(UTC)),
+        "harness_version": "0.1.0",
+        "speed": {"ttft_ms": None, "tokens_per_second": None, "at_once": []},
+        "results": results,
+        "attempts": attempts,
+        "usage": unknown,
+    }
+    system.call("ability.record_model", receipt)
+
+
+def measured(desk: Desk, model: Model, prefix: str, passed: tuple[int, int, int]) -> None:
+    measured_in(desk.system, desk.home, model, prefix, passed)
+
+
+def writes(
+    folder: Path, answer: object, model: Model = SMALL, most_usd: float | None = 0.0
+) -> CommandWriter:
+    """A real program beside us that answers in the form that a writing model has to use. It keeps
+    what it was asked. stands in: the model, which is outside of us."""
+    program = (
+        "import json, sys; "
+        f"open({str(folder / 'asked.json')!r}, 'w').write(sys.stdin.read()); "
+        f"print({json.dumps(answer)!r})"
+    )
+    return CommandWriter([sys.executable, "-c", program], model, most_usd=most_usd, seconds=60)
+
+
+def asked(folder: Path) -> Json:
+    found: Json = json.loads((folder / "asked.json").read_text())
+    return found

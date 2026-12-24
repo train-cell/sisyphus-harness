@@ -1,0 +1,131 @@
+"""A process that proposes and is killed: a real process, a real SIGKILL, and a real kernel that has
+to open the lock of the dead one."""
+
+from __future__ import annotations
+
+import signal
+import subprocess
+import sys
+import textwrap
+from dataclasses import replace
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from harness_evolve.observe.diagnose import CONTEXT_LOSS
+from harness_evolve.propose import NoProposal, Proposal
+from harness_evolve.propose.part import of_model
+from tests.harness_evolve.propose.propose_support import Desk, a_case, held_tokens, runs_of
+from tests.harness_memory.memory_support import PATIENCE_S
+
+SMALL = of_model("small")
+PYTHON_FOLDER = Path(__file__).parents[3]
+
+# The client is the real one. It only knows the call at which the system kills its process.
+DIES = """
+    import os, signal, sys
+    from pathlib import Path
+    from harness_evolve.clock import SystemClock
+    from harness_evolve.propose import Proposer
+    from harness_protocol.client import KernelClient
+    from tests.harness_evolve.propose.propose_support import a_case, shown
+
+    home, method, when, times = Path(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4])
+
+    class Line(KernelClient):
+        def call(self, name, params=None, **more):
+            global times
+            times -= name == method
+            here = name == method and times == 0
+            if here and when == "before":
+                os.kill(os.getpid(), signal.SIGKILL)
+            answer = super().call(name, params, **more)
+            if here:
+                os.kill(os.getpid(), signal.SIGKILL)
+            return answer
+
+    case = a_case("context_loss")
+    with Line.connect(home, "system") as system:
+        Proposer(system, home, SystemClock()).propose(case, shown(case))
+"""
+
+
+def killed(desk: Desk, method: str, when: str, times: int = 1) -> None:
+    """Another process proposes, and dies at this call. It has no time to clean up."""
+    command = [sys.executable, "-c", textwrap.dedent(DIES), str(desk.home), method, when]
+    done = subprocess.run(
+        [*command, str(times)],
+        cwd=PYTHON_FOLDER,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=PATIENCE_S,
+    )
+    assert done.returncode == -signal.SIGKILL, done.stderr
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize(
+    ("method", "times"),
+    [
+        ("ledger.session_create", 1),
+        ("run.submit", 1),
+        ("run.submit", 2),
+        ("guards.reserve", 1),
+        ("guards.release_lock", 1),
+        ("guards.acquire_lock", 2),
+        ("store.stage_candidate", 1),
+        ("promotion.propose", 1),
+    ],
+)
+def test_after_a_kill_the_same_call_goes_on_and_makes_nothing_twice(
+    desk: Desk, method: str, times: int, when: str
+) -> None:
+    killed(desk, method, when, times)
+    done = [one["candidate"]["candidate_id"] for one in desk.candidates()]
+    assert len(done) == (1 if (method, when) == ("promotion.propose", "after") else 0)
+    again = desk.propose(a_case(CONTEXT_LOSS), artifact_id=f"context.for-{SMALL}")
+    if done:
+        # It was kept before the kill, so it is there and waits.
+        assert isinstance(again, NoProposal)
+        assert done[0] in again.reason
+    else:
+        assert isinstance(again, Proposal), again
+    assert len(desk.candidates()) == 1
+    assert len(runs_of(desk)) == 2
+    assert held_tokens(desk) == (whole_comparison(1_000), 0)
+    half = desk.home / "candidates"
+    assert not half.exists() or not list(half.iterdir())
+
+
+def whole_comparison(tokens: int) -> int:
+    """One example and the open tasks, three times with both versions."""
+    tasks = len(list((PYTHON_FOLDER.parent / "evals" / "dev" / "tasks").iterdir()))
+    return (tasks + 1) * 3 * 2 * tokens
+
+
+def test_a_trial_that_was_left_goes_on_with_the_numbers_with_which_it_began(desk: Desk) -> None:
+    killed(desk, "store.stage_candidate", "before")
+    before = runs_of(desk)
+    # Two days later the same case has more and dearer tasks.
+    desk.clock.advance(timedelta(days=2))
+    grown = a_case(CONTEXT_LOSS, 5)
+    grown = replace(grown, occasions=tuple(replace(one, tokens=9_000) for one in grown.occasions))
+    made = desk.propose(grown)
+    assert isinstance(made, Proposal), made
+    assert runs_of(desk) == before
+    assert made.run_id in before
+    assert held_tokens(desk) == (whole_comparison(1_000), 0)
+
+
+def test_a_trial_whose_time_is_over_gives_its_money_back(desk: Desk) -> None:
+    killed(desk, "guards.reserve", "after")
+    left = list(runs_of(desk))
+    desk.clock.advance(timedelta(days=8))
+    made = desk.propose(a_case(CONTEXT_LOSS))
+    assert isinstance(made, Proposal), made
+    states = runs_of(desk)
+    assert {run: states[run] for run in left} == dict.fromkeys(left, "cancelled")
+    assert len(states) == 4
+    # Only the trial that goes on holds something.
+    assert held_tokens(desk) == (whole_comparison(1_000), 0)

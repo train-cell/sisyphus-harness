@@ -143,7 +143,7 @@ class Work:
                 self.lab.owner.call("run.cancel", {"run_id": run_id, "reason": "user_cancelled"})
             else:
                 event("status", {"phase": "checks"}, "verifying")
-                worker.call("run.finish", {"run_id": run_id, "receipt": _receipt(run_id, task)})
+                worker.call("run.finish", {"run_id": run_id, "receipt": receipt_of(run_id, task)})
         return run_id
 
     def run(self, goal: str, task: Task, **more: Any) -> str:
@@ -182,7 +182,7 @@ def _option(model: str) -> Json:
     }
 
 
-def _receipt(run_id: str, task: Task) -> Json:
+def receipt_of(run_id: str, task: Task) -> Json:
     outcome = task.check or ("passed" if task.state == "succeeded" else "skipped")
     receipt: Json = {
         "run_id": run_id,
@@ -227,11 +227,13 @@ __all__ = [
     "OBSERVE",
     "PROJECT",
     "PROPOSE",
+    "TEMPLATE",
     "Asked",
     "Call",
     "Json",
     "Task",
     "Work",
     "a_work",
+    "receipt_of",
     "work",
 ]

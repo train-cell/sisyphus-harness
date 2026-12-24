@@ -59,7 +59,7 @@ class Tries:
 
     @property
     def goes_wrong(self) -> bool:
-        return self.failed * 2 > REPEAT
+        return self.failed * 2 > self.solved + self.failed + self.crashed
 
 
 @dataclass(frozen=True, slots=True)
