@@ -15,6 +15,7 @@ import {
   KernelError,
   parseStrict,
 } from "@harness/protocol";
+import { checkDeclaredLength, readBounded } from "../core/body.ts";
 import { GatewayError } from "../core/errors.ts";
 import { switchOf } from "../core/switch.ts";
 import { checkHooks, type HookConfig } from "./config.ts";
@@ -112,6 +113,8 @@ async function serve(
     const outcome = await accept(request, options, hooks, maxBytes);
     send(response, 200, outcome);
   } catch (error) {
+    // The client went away before the answer: there is no one to answer.
+    if (request.socket.destroyed) return;
     failWith(response, request, error);
     // A bug of ours is not hidden behind an answer: it is thrown again, so that it stops the run and is seen.
     if (!(error instanceof GatewayError) && !(error instanceof KernelError)) throw error;
@@ -134,13 +137,7 @@ async function accept(
   }
   if (!JSON_TYPE.test(oneHeader(request, "content-type") ?? ""))
     throw new GatewayError("ERR_CONTENT_TYPE", "the body has to be application/json");
-  const declared = oneHeader(request, "content-length");
-  if (declared !== undefined) {
-    if (!/^[0-9]{1,12}$/.test(declared))
-      throw new GatewayError("ERR_WEBHOOK_HEADERS", "content-length is a number");
-    if (Number(declared) > maxBytes)
-      throw new GatewayError("ERR_TOO_LARGE", "the body is larger than the limit");
-  }
+  checkDeclaredLength(request, maxBytes);
   const id = oneHeader(request, "webhook-id");
   const timestamp = oneHeader(request, "webhook-timestamp");
   const signatures = oneHeader(request, "webhook-signature");
@@ -150,7 +147,7 @@ async function accept(
       "a webhook needs its id, its time and its signature",
     );
   if (!ID.test(id)) throw new GatewayError("ERR_WEBHOOK_ID", "the id of the webhook is not a name");
-  const body = await readBody(request, maxBytes);
+  const body = await readBounded(request, maxBytes);
   const keys = await options.keys.keysOf(hook.secret);
   const nowSeconds = Math.floor(options.clock.now().getTime() / 1000);
   verify({ id, timestamp, body, signatures }, keys, nowSeconds);
@@ -190,29 +187,6 @@ function rawValues(request: IncomingMessage, name: string): string[] {
       found.push(request.rawHeaders[at + 1] ?? "");
   }
   return found;
-}
-
-/** Reads the body up to the limit. Past it the read stops, and the caller answers 413 and closes the connection. */
-function readBody(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
-  return new Promise((done, fail) => {
-    const pieces: Buffer[] = [];
-    let size = 0;
-    let refused = false;
-    request.on("data", (piece: Buffer) => {
-      if (refused) return;
-      size += piece.length;
-      if (size > maxBytes) {
-        refused = true;
-        fail(new GatewayError("ERR_TOO_LARGE", "the body is larger than the limit"));
-        return;
-      }
-      pieces.push(piece);
-    });
-    request.on("end", () => {
-      if (!refused) done(Buffer.concat(pieces));
-    });
-    request.on("error", fail);
-  });
 }
 
 function parsedObject(body: Buffer, maxBytes: number): JsonValue {

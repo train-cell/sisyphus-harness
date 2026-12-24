@@ -16,6 +16,7 @@ export { type GatewayMode, gatewayModeOf } from "./core/mode.ts";
 export { askOwner, enqueueReply, QUESTIONS, replyKey, targetOf } from "./core/outbox.ts";
 export { type ProjectEntry, type Route, routeOf, sessionOf } from "./core/router.ts";
 export { splitAnswer } from "./core/split.ts";
+export { switchOf } from "./core/switch.ts";
 export {
   type ChannelTransport,
   type DeliveryResult,
@@ -27,3 +28,20 @@ export {
   partKey,
 } from "./core/types.ts";
 export { OutboxWorker, type PassReport, type WorkerOptions } from "./core/worker.ts";
+export { type LocalApi, type LocalApiOptions, startLocalApi } from "./openai/server.ts";
+export { createToken, digestOf, loadDigest, TOKEN_PREFIX, tokenMatches } from "./openai/token.ts";
+export { checkHooks, type HookConfig } from "./webhooks/config.ts";
+export {
+  MOST_BYTES as WEBHOOK_MOST_BYTES,
+  startWebhooks,
+  type WebhookOptions,
+  type WebhookServer,
+} from "./webhooks/receiver.ts";
+export { heldKeys, type KeySource, kernelKeySource } from "./webhooks/secret.ts";
+export {
+  keyOf,
+  type SignedRequest,
+  sign,
+  TOLERANCE_SECONDS,
+  verify,
+} from "./webhooks/signature.ts";
