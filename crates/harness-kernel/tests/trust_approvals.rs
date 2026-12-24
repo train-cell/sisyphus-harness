@@ -5,7 +5,7 @@
 mod common;
 
 use common::machine::{
-    ask, assert_unchanged, decision, ok, project, refused, run_in, shell, start_calm,
+    ask, assert_unchanged, decision, ok, project, refused, rewrite, run_in, shell, start_calm,
     start_with_vault, state,
 };
 use common::{Client, Home};
@@ -271,12 +271,11 @@ fn a_person_answers_and_a_program_does_not() {
         "ERR_COMMAND_CONFLICT"
     );
     assert_eq!(questions(&mut system)["questions"], json!([]));
-    // The yes waits to be used, so the same question is not asked again.
-    let again = json!({"command_id": "cmd-2", "run_id": RUN, "lease_epoch": lease, "request": shell("cp a b")});
-    assert_eq!(
-        refused(&mut system, "trust.approval_create", again),
-        "ERR_COMMAND_CONFLICT"
-    );
+    // The yes waits to be used, so it is the answer when the same question is asked again.
+    let again = ask(&mut system, "cmd-2", RUN, lease, "cp a b");
+    assert_eq!(again["approval"]["approval_id"], *id);
+    assert_eq!(again["approval"]["status"], "approved");
+    assert_eq!(questions(&mut system)["questions"], json!([]));
 }
 
 #[test]
@@ -349,28 +348,6 @@ fn a_question_ends_by_itself() {
 
 type Change = fn(&mut Value);
 
-fn rewrite(home: &Home, id: &Value, change: impl Fn(&mut Value)) {
-    let ledger = rusqlite::Connection::open(home.path().join("state/ledger.sqlite")).unwrap();
-    let id = id.as_str().unwrap();
-    let text: String = ledger
-        .query_row(
-            "SELECT record_json FROM sealed_approvals WHERE approval_id = ?1",
-            [id],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let mut record: Value = serde_json::from_str(&text).unwrap();
-    change(&mut record);
-    let text = harness_protocol::canonical::canonical_json(&record);
-    let changed = ledger
-        .execute(
-            "UPDATE sealed_approvals SET record_json = ?2 WHERE approval_id = ?1",
-            [id, &text],
-        )
-        .unwrap();
-    assert_eq!(changed, 1);
-}
-
 #[test]
 fn a_changed_record_is_shown_as_changed_and_nobody_can_answer_it() {
     let home = Home::new();
@@ -401,7 +378,7 @@ fn a_changed_record_is_shown_as_changed_and_nobody_can_answer_it() {
             command,
         );
         let id = &question["approval"]["approval_id"];
-        rewrite(&home, id, change);
+        rewrite(&home, id, "record_json", change);
         let shown = questions(&mut system);
         assert!(
             shown["tampered"].as_array().unwrap().contains(id),

@@ -20,6 +20,7 @@ import {
   str,
 } from "../checks.ts";
 import { type Specs, SYSTEM } from "./shape.ts";
+import { type UsedParts, usedParts } from "./work.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
 type Surface = ContractTypes["Surface"];
@@ -145,6 +146,8 @@ export interface ObservedRun {
   readonly retries: CountedCode[];
   readonly refused_answers: CountedCode[];
   readonly steps: ObservedStep[];
+  /** Null when the worker did not say it. That is not the same as nothing. */
+  readonly used: UsedParts | null;
   readonly same_request_as: string | null;
   readonly same_work_as: string | null;
 }
@@ -330,7 +333,11 @@ export interface LedgerMethods {
     result: { outbox: OutboxRecord; created: boolean };
   };
   /** What waits for one target, oldest first. */
-  "ledger.outbox_pending": { params: { target: string; limit: number }; result: OutboxRecord[] };
+  "ledger.outbox_pending": {
+    /** `after` is the last row of the page before. */
+    params: { target: string; limit: number; after?: string };
+    result: OutboxRecord[];
+  };
   "ledger.outbox_ack": { params: { outbox_id: string }; result: OutboxRecord };
   "ledger.save_handoff": {
     params: {
@@ -448,6 +455,7 @@ const observedRun = record<ObservedRun>({
       longest_ms: int,
     }),
   ),
+  used: nullable(object<UsedParts>(usedParts)),
   same_request_as: nullable(str),
   same_work_as: nullable(str),
 });
@@ -775,7 +783,11 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
     writes: false,
     repeat: "none",
     types: { params: "OutboxPending", result: "[OutboxRecord]" },
-    params: object<LedgerMethods["ledger.outbox_pending"]["params"]>({ target: str, limit: int }),
+    params: object<LedgerMethods["ledger.outbox_pending"]["params"]>({
+      target: str,
+      limit: int,
+      after: optional(str),
+    }),
     result: list(outboxRecord),
   },
   "ledger.outbox_ack": {

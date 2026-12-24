@@ -43,13 +43,15 @@ type System = Pick<KernelClient, "call">;
 const NOTHING: Files = new Map();
 const PAGE = 200;
 
+/** Without a run they are the ones that are live. */
 export async function storedParts(
   system: System,
   appHome: string,
-  run_id: string,
+  run_id: string | null,
 ): Promise<PartShelf> {
   const artifacts = join(appHome, "store", "artifacts");
-  const { versions } = await system.call("promotion.versions", { run_id });
+  const { versions } =
+    run_id === null ? { versions: [] } : await system.call("promotion.versions", { run_id });
   const served = new Map(
     versions.filter(({ arm }) => arm !== "shadow").map((one) => [one.artifact_id, one]),
   );

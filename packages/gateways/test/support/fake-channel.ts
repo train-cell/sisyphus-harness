@@ -1,0 +1,178 @@
+/**
+ * A channel that runs on this machine, as the stand-in for the outside (plan §0 rule 5, §13). It speaks plain HTTP on 127.0.0.1, the
+ * way the mock transport asks it. stands in: the servers of a real channel, which may not be reached from a test. Its behavior is
+ * a script that the test writes, one outcome for each send, so that a loss, a silence, a refusal or a slow answer happens on
+ * purpose and in the order the test wants.
+ */
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+
+/**
+ * `ok` arrives and answers; `lost` never arrives; `answer-lost` arrives and gives no answer; `refused`; `down` answers 503; `slow:<ms>`
+ * arrives and answers late; `late` gives no answer and arrives only when the test calls `arriveLate`.
+ */
+export type SendOutcome =
+  "ok" | "lost" | "answer-lost" | "refused" | "down" | "late" | `slow:${number}`;
+
+export interface Delivery {
+  readonly key: string;
+  readonly chat_id: string;
+  readonly text: string;
+}
+
+export interface FakeChannel {
+  readonly url: string;
+  /** The next sends get these outcomes, in order. A send after the list is `ok`. */
+  script(outcomes: readonly SendOutcome[]): void;
+  /** What was `late` arrives now. */
+  arriveLate(): void;
+  /** Lookups say `unknown` (cannot tell) when true. Otherwise they tell. */
+  cannotTell(on: boolean): void;
+  /** The next lookup looks, then waits for this work, and then answers what it had seen. */
+  holdNextLookup(work: () => Promise<void>): void;
+  /** Every part that arrived, in order of arrival. */
+  arrived(): readonly Delivery[];
+  /** How many times a key arrived. More than one means a second copy. */
+  countOf(key: string): number;
+  /** An inbound message from the channel, as the owner sends it. */
+  push(message: Record<string, unknown>): number;
+  /** The next inbound polls answer 503. */
+  failNextPolls(count: number): void;
+  /** The next inbound poll hands over what it has in reverse order. */
+  reverseNextPoll(): void;
+  close(): Promise<void>;
+}
+
+export async function startFakeChannel(): Promise<FakeChannel> {
+  const arrivals: Delivery[] = [];
+  const outcomes: SendOutcome[] = [];
+  const late: Delivery[] = [];
+  const inbound: Array<{ seq: number; message: Record<string, unknown> }> = [];
+  let unknown = false;
+  let hold: (() => Promise<void>) | null = null;
+  let failing = 0;
+  let reverse = false;
+  let seq = 0;
+
+  // A bug in the stand-in is not turned into an answer: the rejection stays visible and fails the test.
+  const server: Server = createServer((request, response) => {
+    void handle(request, response);
+  });
+
+  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (request.method === "POST" && url.pathname === "/send") {
+      const body = JSON.parse(await readBody(request)) as {
+        key: string;
+        chat_id: string;
+        text: string;
+      };
+      const outcome = outcomes.shift() ?? "ok";
+      const arrives = (): void => {
+        arrivals.push({ key: body.key, chat_id: body.chat_id, text: body.text });
+      };
+      if (outcome === "lost") {
+        request.socket.destroy();
+        return;
+      }
+      if (outcome === "late") {
+        late.push({ key: body.key, chat_id: body.chat_id, text: body.text });
+        request.socket.destroy();
+        return;
+      }
+      if (outcome === "down") return reply(response, 503, { error: "down" });
+      if (outcome === "refused") return reply(response, 200, { result: "refused" });
+      arrives();
+      if (outcome === "answer-lost") {
+        request.socket.destroy();
+        return;
+      }
+      if (outcome.startsWith("slow:")) {
+        const ms = Number(outcome.slice("slow:".length));
+        setTimeout(() => reply(response, 200, { result: "delivered" }), ms).unref();
+        return;
+      }
+      return reply(response, 200, { result: "delivered" });
+    }
+    if (request.method === "GET" && url.pathname === "/lookup") {
+      const key = url.searchParams.get("key") ?? "";
+      if (unknown) return reply(response, 200, { state: "unknown" });
+      const here = arrivals.some((item) => item.key === key);
+      const work = hold;
+      hold = null;
+      await work?.();
+      return reply(response, 200, { state: here ? "present" : "absent" });
+    }
+    if (request.method === "GET" && url.pathname === "/inbound") {
+      if (failing > 0) {
+        failing -= 1;
+        return reply(response, 503, { error: "down" });
+      }
+      const after = Number(url.searchParams.get("after") ?? "0");
+      const found = inbound.filter((item) => item.seq > after);
+      if (reverse) {
+        reverse = false;
+        found.reverse();
+      }
+      return reply(response, 200, { messages: found });
+    }
+    if (request.method === "GET" && url.pathname === "/arrived")
+      return reply(response, 200, { count: arrivals.length });
+    return reply(response, 404, { error: "no such route" });
+  }
+
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    script(list) {
+      outcomes.push(...list);
+    },
+    arriveLate() {
+      arrivals.push(...late.splice(0));
+    },
+    holdNextLookup(work) {
+      hold = work;
+    },
+    cannotTell(on) {
+      unknown = on;
+    },
+    arrived() {
+      return arrivals.map((item) => ({ ...item }));
+    },
+    countOf(key) {
+      return arrivals.filter((item) => item.key === key).length;
+    },
+    push(message) {
+      seq += 1;
+      inbound.push({ seq, message });
+      return seq;
+    },
+    failNextPolls(count) {
+      failing = count;
+    },
+    reverseNextPoll() {
+      reverse = true;
+    },
+    close() {
+      return new Promise<void>((done) => {
+        server.close(() => done());
+        server.closeAllConnections();
+      });
+    },
+  };
+}
+
+function reply(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify(body));
+}
+
+function readBody(request: IncomingMessage): Promise<string> {
+  return new Promise((done, fail) => {
+    const pieces: Buffer[] = [];
+    request.on("data", (piece: Buffer) => pieces.push(piece));
+    request.on("end", () => done(Buffer.concat(pieces).toString("utf8")));
+    request.on("error", fail);
+  });
+}

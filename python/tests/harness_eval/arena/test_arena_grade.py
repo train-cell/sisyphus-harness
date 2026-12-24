@@ -222,7 +222,9 @@ def test_a_grader_that_the_work_stops_is_a_failed_answer(
 ) -> None:
     code, words = STOPPED_BY_THE_WORK[name]
     stand_in(monkeypatch, tmp_path, BEGUN + code)
-    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 2.0)
+    # Long enough for the judge to begin on a busy computer. One that has not begun is a fault of
+    # ours, and no failed answer.
+    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 12.0)
     bench = Bench(tmp_path)
 
     summary = bench.run(arm("good", GOOD))
@@ -336,8 +338,9 @@ def test_kept_attempts_are_graded_again_without_running_the_arm(tmp_path: Path) 
 
 def test_a_second_grading_that_is_killed_leaves_no_grader(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
-    # The same work is judged twice and sees nothing outside of its wall but the clock.
-    ready = time.time() + 15
+    # The same work is judged twice and sees nothing outside of its wall but the clock. The first
+    # grader still has to be there when the second begins, and a busy computer needs long for that.
+    ready = time.time() + 45
     slow = f"import time\ntime.sleep(max(0, {ready} - time.time()))\n{SOLVED}"
     ungraded(bench, arm("good", READ + f"pathlib.Path({CODE_FILE!r}).write_text({slow!r})\n"))
     paths = ["--suite", str(bench.suite_dir), "--out", str(bench.out)]

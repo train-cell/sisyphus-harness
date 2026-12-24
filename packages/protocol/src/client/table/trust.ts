@@ -67,15 +67,63 @@ const approvalQuestion = object<ApprovalQuestion>({
   owner_devices: list(str),
 });
 
-/** Who gave an answer, as the connection had proved it: the owner, or a paired device by its ID. */
+/**
+ * Who gave an answer, as the connection had proved it: the owner, or a paired device by its ID. `system` is the automatic review, which
+ * is no person.
+ */
 export interface Answerer {
-  readonly kind: "owner" | "device" | "channel";
+  readonly kind: "owner" | "device" | "channel" | "system";
   readonly id: string;
 }
 
 const answerer = object<Answerer>({
-  kind: oneOf("owner", "device", "channel"),
+  kind: oneOf("owner", "device", "channel", "system"),
   id: str,
+});
+
+/** The model that said yes instead of a person, and why. */
+export interface ReviewNote {
+  readonly model: string;
+  readonly reason: string;
+}
+
+const reviewNote = object<ReviewNote>({ model: str, reason: str });
+
+/** A file that a command names, as an approval binds it: the SHA-256 of its content, or why there is none. */
+export interface NamedFile {
+  readonly name: string;
+  readonly content: string;
+}
+
+const namedFile = object<NamedFile>({ name: str, content: str });
+
+/** The same file as the kernel shows it to whoever reads the action. `runs`: the command starts it, so the rules have read it too. */
+export interface JudgedFile extends NamedFile {
+  readonly runs: boolean;
+}
+
+const judgedFile = object<JudgedFile>({ name: str, content: str, runs: bool });
+
+/** A yes of the automatic review to one command. The kernel judges the action again and refuses what only a person may answer. */
+export interface ReviewYes {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  readonly request: ActionRequest;
+  readonly wall_ms?: number;
+  /** The files of the command as the review has read them. */
+  readonly files: NamedFile[];
+  readonly model: string;
+  readonly reason: string;
+}
+
+const reviewYes = object<ReviewYes>({
+  run_id: contract("Id"),
+  lease_epoch: int,
+  request: actionRequest,
+  wall_ms: optional(int),
+  files: list(namedFile),
+  model: contract("ModelId"),
+  reason: str,
 });
 
 /** An answer that was given in a run, and who gave it: the owner, or a device in the place of the owner. */
@@ -87,6 +135,8 @@ export interface GivenAnswer {
   readonly answered_by: Answerer | null;
   readonly surface: string | null;
   readonly used_at: string | null;
+  /** Null when a person has answered. */
+  readonly review: ReviewNote | null;
 }
 
 const givenAnswer = object<GivenAnswer>({
@@ -96,6 +146,7 @@ const givenAnswer = object<GivenAnswer>({
   answered_by: nullable(answerer),
   surface: nullable(str),
   used_at: nullable(str),
+  review: nullable(reviewNote),
 });
 
 /**
@@ -147,11 +198,14 @@ const approvalAnswer = object<ApprovalAnswer>({
 export interface PermissionAsk {
   readonly run_id: string;
   readonly request: ActionRequest;
+  /** The answer has the files of the command too. */
+  readonly files?: boolean;
 }
 
 const permissionAsk = object<PermissionAsk>({
   run_id: contract("Id"),
   request: actionRequest,
+  files: optional(bool),
 });
 
 export interface PermissionAnswer {
@@ -161,6 +215,8 @@ export interface PermissionAnswer {
   readonly ring: "ring_2b" | "ring_3" | "ring_0" | null;
   readonly answered_by: "review" | "person" | null;
   readonly policy_version: string;
+  /** Only when somebody has asked for them, and never about what is refused. */
+  readonly files?: JudgedFile[];
 }
 
 const permissionAnswer = object<PermissionAnswer>({
@@ -170,6 +226,7 @@ const permissionAnswer = object<PermissionAnswer>({
   ring: nullable(oneOf("ring_2b", "ring_3", "ring_0")),
   answered_by: nullable(oneOf("review", "person")),
   policy_version: str,
+  files: optional(list(judgedFile)),
 });
 
 export interface PathRef {
@@ -380,20 +437,66 @@ const secretRef = object<SecretRef>({
   name: str,
 });
 
+/** A webhook as it came, for the kernel to say whether it is signed. The secret stays there. */
+export interface SignedWebhook {
+  /** The name of the secret, never its value. */
+  readonly name: string;
+  readonly id: string;
+  /** Seconds since 1970, in the digits of the sender. */
+  readonly timestamp: string;
+  readonly body_base64: string;
+  readonly signatures: string;
+}
+
+const signedWebhook = object<SignedWebhook>({
+  name: str,
+  id: str,
+  timestamp: str,
+  body_base64: str,
+  signatures: str,
+});
+
+export interface WebhookAnswer {
+  readonly is_valid: boolean;
+}
+
+const webhookAnswer = object<WebhookAnswer>({
+  is_valid: bool,
+});
+
+/** A text on its way out. The answer has `***` where a stored secret of the owner was. */
+export interface PlainText {
+  readonly text: string;
+}
+
+const plainText = object<PlainText>({ text: str });
+
+export interface PairedDevices {
+  readonly devices: PairedDevice[];
+}
+
+const pairedDevices = object<PairedDevices>({
+  devices: list(pairedDevice),
+});
+
 export interface TrustMethods {
   "trust.approval_create": { params: ApprovalAsk; result: ApprovalQuestion };
   "trust.approval_list": { params: NoParams; result: OpenQuestions };
   "trust.approval_resolve": { params: ApprovalDecision; result: ApprovalAnswer };
   "trust.check_permission": { params: PermissionAsk; result: PermissionAnswer };
   "trust.check_ring0_path": { params: PathRef; result: Ring0Answer };
+  "trust.device_list": { params: NoParams; result: PairedDevices };
   "trust.device_pair": { params: DevicePairing; result: DevicePaired };
   "trust.device_revoke": { params: DeviceDrop; result: DeviceDropped };
   "trust.device_verify": { params: DeviceProof; result: PairedDevice };
   "trust.kill_sandbox": { params: SandboxStop; result: SandboxStopped };
+  "trust.review_allow": { params: ReviewYes; result: GivenAnswer };
   "trust.run_sandboxed": { params: SandboxRun; result: SandboxEnd };
   "trust.secret_delete": { params: SecretDrop; result: SecretDropped };
   "trust.secret_set": { params: SecretValue; result: SecretState };
   "trust.secret_status": { params: SecretRef; result: SecretState };
+  "trust.webhook_verify": { params: SignedWebhook; result: WebhookAnswer };
+  "trust.redact": { params: PlainText; result: PlainText };
 }
 
 export const trustSpecs: Specs<TrustMethods> = {
@@ -437,6 +540,14 @@ export const trustSpecs: Specs<TrustMethods> = {
     params: pathRef,
     result: ring0Answer,
   },
+  "trust.device_list": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: null, result: "PairedDevices" },
+    params: object<NoParams>({}),
+    result: pairedDevices,
+  },
   "trust.device_pair": {
     principals: OWNER_SYSTEM,
     writes: true,
@@ -469,6 +580,14 @@ export const trustSpecs: Specs<TrustMethods> = {
     params: sandboxStop,
     result: sandboxStopped,
   },
+  "trust.review_allow": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "ReviewYes", result: "GivenAnswer" },
+    params: reviewYes,
+    result: givenAnswer,
+  },
   "trust.run_sandboxed": {
     principals: SYSTEM,
     writes: true,
@@ -500,5 +619,21 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "SecretRef", result: "SecretState" },
     params: secretRef,
     result: secretState,
+  },
+  "trust.webhook_verify": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "SignedWebhook", result: "WebhookAnswer" },
+    params: signedWebhook,
+    result: webhookAnswer,
+  },
+  "trust.redact": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "PlainText", result: "PlainText" },
+    params: plainText,
+    result: plainText,
   },
 };

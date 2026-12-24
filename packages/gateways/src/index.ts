@@ -1,0 +1,68 @@
+/** Public surface of @harness/gateways: the message shapes, the core path, the outbox worker and the mock transport (plan §13). */
+export {
+  Allowlist,
+  type ChannelRules,
+  checkRules,
+  type Decision,
+  type Refusal,
+  RefusalCount,
+} from "./core/allow.ts";
+export { type ChannelParts, type RunningChannel, startChannel } from "./core/channel.ts";
+export { isOwnEcho, OWN_ID_PREFIX, REPLY_PREFIX } from "./core/echo.ts";
+export { GatewayError } from "./core/errors.ts";
+export {
+  type AnswerRequest,
+  Gateway,
+  type GatewayEvent,
+  type GatewayOptions,
+  type Received,
+} from "./core/gateway.ts";
+export { keepMessage, messageKey } from "./core/inbound.ts";
+export { Lease, type LeaseOptions } from "./core/lease.ts";
+export { ReplyLimit } from "./core/limits.ts";
+export type { Door, Trouble } from "./core/listen.ts";
+export { isLoopbackUrl, MockTransport, type MockTransportOptions } from "./core/mock-transport.ts";
+export { type GatewayMode, gatewayModeOf } from "./core/mode.ts";
+export { enqueueReply, replyKey, targetOf, waitingRows } from "./core/outbox.ts";
+export {
+  answerQuestion,
+  type OpenQuestion,
+  type OwnerAnswer,
+  openQuestions,
+  QUESTIONS,
+} from "./core/questions.ts";
+export {
+  type Binding,
+  type ProjectEntry,
+  type Route,
+  routeOf,
+  type SessionKind,
+  sessionOf,
+} from "./core/router.ts";
+export { splitAnswer } from "./core/split.ts";
+export { GATEWAY_FLAGS, isOn } from "./core/switch.ts";
+export {
+  type ChannelTraits,
+  type ChannelTransport,
+  type DeliveryResult,
+  type InboundMessage,
+  type LookupResult,
+  type OutboundMessage,
+  parseInbound,
+  parseOutbound,
+  partKey,
+} from "./core/types.ts";
+export { OutboxWorker, type PassReport, type WorkerOptions } from "./core/worker.ts";
+export { AUTOMATIC } from "./openai/chat.ts";
+export { ApiError, type ApiErrorParts } from "./openai/errors.ts";
+export type { ApiModel, ApiPorts, TaskWish } from "./openai/ports.ts";
+export { type LocalApiOptions, startLocalApi } from "./openai/server.ts";
+export { type ApiToken, dropToken, listTokens, makeToken } from "./openai/tokens.ts";
+export { checkHooks, type HookConfig, roomOf } from "./webhooks/config.ts";
+export {
+  MOST_BYTES as WEBHOOK_MOST_BYTES,
+  startWebhooks,
+  TOLERANCE_SECONDS,
+  type WebhookOptions,
+} from "./webhooks/receiver.ts";
+export { type TakerOptions, takeWebhooks } from "./webhooks/taker.ts";

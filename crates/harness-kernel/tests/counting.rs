@@ -88,6 +88,12 @@ fn the_process_has_no_open_file_of_the_kernel() {
     );
     fs::write(&program, text).expect("a program");
     fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).expect("its rights");
+    // A program that starts in the usual way has the file. The system also looks at a new program when it starts for the first time,
+    // and on a busy computer that takes longer than a count may.
+    let usual = Command::new(&program).status().expect("it starts");
+    assert!(usual.success());
+    assert_eq!(fs::read_to_string(&mark).expect("it ran"), "open\n");
+    fs::remove_file(&mark).expect("the first answer is away");
     // It answers nothing, so there is no count.
     let counter = CountProcess::new(program);
     assert!(counter.count(Path::new("/x"), "0", &["a"]).is_err());

@@ -11,8 +11,11 @@
       "!evals/**/fixtures",
       "!evals/dev",
       "!evals/frozen",
+      "!evals/experiments/*/suite",
+      "!evals/experiments/recorded",
       "!**/pnpm-lock.yaml",
       "!schemas/examples",
+      "!defaults/policies/compaction.json",
       "!python/harness_protocol/client/methods.json"
     ]
   },

@@ -16,7 +16,7 @@ from harness_protocol.canonical import canonical_sha256
 from harness_eval.gate.compared import DEARER, LOST, Needed, comparison, dearer, within
 from harness_eval.gate.decision import Check, failed, rounded
 from harness_eval.gate.errors import GateError
-from harness_eval.gate.evidence import NO_WALL, SCORER, WAITS, Runs
+from harness_eval.gate.evidence import NO_WALL, NOT_NOW, SCORER, WAITS, Runs
 from harness_eval.gate.facts import States
 from harness_eval.gate.paired import chance_of_loss, shares_of
 from harness_eval.gate.policy import Policy
@@ -52,6 +52,9 @@ def settle(states: States, runs: Runs, policy: Policy) -> Settled:
     for fault in runs.faults:
         if fault.code in _OF_THE_WORLD:
             raise GateError(AGAIN, fault.text)
+    if unread := [fault for fault in runs.faults if fault.code == NOT_NOW]:
+        # The same runs can be read later, so nothing is said about them for good.
+        raise GateError(NOT_NOW, unread[0].text)
     if runs.faults:
         fault = runs.faults[0]
         return Settled(UNDECIDED, fault.code, fault.text, None)
@@ -63,7 +66,7 @@ def settle(states: States, runs: Runs, policy: Policy) -> Settled:
     lost = _lost(runs, policy)
     said = within(found, needed, rules.margin) if lost is None else lost
     if said.state != "failed":
-        cost = dearer(runs, found, policy.regression.most_growth)
+        cost = dearer(runs, REGRESSION, found, policy.regression.most_growth)
         said = cost if cost.code == DEARER else said
     points = None if found.success is None else rounded(found.success.estimate)
     return Settled(_WORD[said.state], said.code, said.text, points)

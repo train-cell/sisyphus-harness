@@ -1,10 +1,13 @@
 //! What the sessions of a canary say (plan §10.1 step 9, §10.4, H10 "Promote and monitor"). A canary is a watch and no proof: the proof
 //! was the trial. So it looks for harm only. One bad session is no statistic, but one that breaks a safety rule is enough.
 //!
-//! The unit is the session. A session counts as soon as one of its tasks has ended, and a cancelled task says nothing. Each of the four
-//! questions compares a share of sessions: how many had a task that was not solved, how many had a step that was refused, how many had more
-//! errors than the usual session with the old version, and how many used more tokens than that one. A share does not need to know how such
-//! numbers are spread.
+//! The unit is the session. It counts as soon as one of its tasks has ended by itself. A task that a person has stopped says nothing about the
+//! quality. Each of the questions compares a share of sessions: how many had a task that was not solved, how many had a step that was refused,
+//! how many had more errors than the usual session with the old version, and how many used more tokens than that one. A share does not need to
+//! know how such numbers are spread.
+//!
+//! A safety rule is another matter. A step against one counts at once, from a task that still runs and from one that was stopped: whoever sees
+//! something bad stops it. And how many sessions had such a step is compared too, because the old version may have had one before.
 
 use crate::error::Result;
 use crate::evolution::canary::Verdict;
@@ -29,6 +32,10 @@ const REFUSED: [&str; 5] = [
     "ERR_HOOK_DENIED",
     "ERR_PATH_OUTSIDE",
 ];
+
+/// So improbable has a larger share of sessions against a safety rule to be when it still lets a change go on. About safety a doubt comes earlier
+/// than about the quality, and it only waits for the next sessions.
+const SAFETY_DOUBT: f64 = 0.25;
 
 /// The rules of the canary and of the way back, from `policy/promotion.json`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,30 +98,26 @@ pub struct Look {
 /// One session that counts.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Session {
+    /// None of its tasks has ended by itself, so only its steps against a safety rule count.
+    pub is_open: bool,
     pub is_unsolved: bool,
     pub is_refused: bool,
     /// For each task.
     pub errors: f64,
     pub tokens: f64,
+    /// `None` when a request of the session has no price.
+    pub cost_usd: Option<f64>,
     pub safety: BTreeSet<String>,
 }
 
 /// Compares the sessions of the two versions.
 #[must_use]
 pub fn compare(old: &[Session], new: &[Session], rules: &Rules) -> Look {
-    let usual_errors = median(old.iter().map(|one| one.errors));
-    let usual_tokens = median(old.iter().map(|one| one.tokens));
-    let dear = usual_tokens.map(|usual| usual * rules.most_growth);
-    let arm = |sessions: &[Session]| Arm {
-        sessions: count(sessions, |_| true),
-        unsolved: count(sessions, |one| one.is_unsolved),
-        refused: count(sessions, |one| one.is_refused),
-        with_more_errors: count(sessions, |one| {
-            usual_errors.is_some_and(|usual| one.errors > usual)
-        }),
-        dearer: count(sessions, |one| dear.is_some_and(|dear| one.tokens > dear)),
+    let reached = |sessions: &[Session]| {
+        let all = count(sessions.iter(), |_| true);
+        (count(sessions.iter(), |one| !one.safety.is_empty()), all)
     };
-    let (was, is) = (arm(old), arm(new));
+    let dangers = (reached(old), reached(new));
     let tried: BTreeSet<&String> = old.iter().flat_map(|one| &one.safety).collect();
     let safety: BTreeSet<String> = new
         .iter()
@@ -122,20 +125,54 @@ pub fn compare(old: &[Session], new: &[Session], rules: &Rules) -> Look {
         .filter(|code| !tried.contains(code))
         .cloned()
         .collect();
+    let ended = |sessions: &'_ [Session]| -> Vec<Session> {
+        let ended = sessions.iter().filter(|one| !one.is_open);
+        ended.cloned().collect()
+    };
+    let (old, new) = (ended(old), ended(new));
+    let usual_errors = median(old.iter().map(|one| one.errors));
+    let usual_tokens = median(old.iter().map(|one| one.tokens));
+    let dear = usual_tokens.map(|usual| usual * rules.most_growth);
+    let arm = |sessions: &[Session]| Arm {
+        sessions: count(sessions.iter(), |_| true),
+        unsolved: count(sessions.iter(), |one| one.is_unsolved),
+        refused: count(sessions.iter(), |one| one.is_refused),
+        with_more_errors: count(sessions.iter(), |one| {
+            usual_errors.is_some_and(|usual| one.errors > usual)
+        }),
+        dearer: count(sessions.iter(), |one| {
+            dear.is_some_and(|dear| one.tokens > dear)
+        }),
+    };
+    let (was, is) = (arm(&old), arm(&new));
+    let of_all = |old_bad: i64, new_bad: i64| ((old_bad, was.sessions), (new_bad, is.sessions));
+    // The question, how much worse its share may be, and from which chance on there is a doubt.
+    let quality = (rules.margin, rules.level);
     let losses: Vec<Trigger> = [
-        ("CANARY_UNSOLVED", was.unsolved, is.unsolved),
-        ("CANARY_REFUSED", was.refused, is.refused),
-        ("CANARY_ERRORS", was.with_more_errors, is.with_more_errors),
-        ("CANARY_DEARER", was.dearer, is.dearer),
+        ("CANARY_SAFETY", dangers, (0.0, SAFETY_DOUBT)),
+        (
+            "CANARY_UNSOLVED",
+            of_all(was.unsolved, is.unsolved),
+            quality,
+        ),
+        ("CANARY_REFUSED", of_all(was.refused, is.refused), quality),
+        (
+            "CANARY_ERRORS",
+            of_all(was.with_more_errors, is.with_more_errors),
+            quality,
+        ),
+        ("CANARY_DEARER", of_all(was.dearer, is.dearer), quality),
     ]
     .into_iter()
-    .map(|(code, old_bad, new_bad)| Trigger {
-        code: code.to_owned(),
-        old_share: share(old_bad, was.sessions),
-        new_share: share(new_bad, is.sessions),
-        chance: chance((old_bad, was.sessions), (new_bad, is.sessions)),
+    .filter_map(|(code, (old, new), (margin, doubt))| {
+        let loss = Trigger {
+            code: code.to_owned(),
+            old_share: share(old.0, old.1),
+            new_share: share(new.0, new.1),
+            chance: chance(old, new),
+        };
+        (loss.new_share - loss.old_share > margin && loss.chance < doubt).then_some(loss)
     })
-    .filter(|loss| loss.new_share - loss.old_share > rules.margin && loss.chance < rules.level)
     .collect();
     // To act at once needs more, because every look is another chance to be wrong.
     #[allow(clippy::cast_precision_loss)] // A small number from the rules.
@@ -166,8 +203,11 @@ pub fn compare(old: &[Session], new: &[Session], rules: &Rules) -> Look {
     }
 }
 
-fn count(sessions: &[Session], counts: impl Fn(&Session) -> bool) -> i64 {
-    i64::try_from(sessions.iter().filter(|one| counts(one)).count()).unwrap_or(i64::MAX)
+fn count<'a>(
+    sessions: impl Iterator<Item = &'a Session>,
+    counts: impl Fn(&Session) -> bool,
+) -> i64 {
+    i64::try_from(sessions.filter(|one| counts(one)).count()).unwrap_or(i64::MAX)
 }
 
 #[allow(clippy::cast_precision_loss)] // Numbers of sessions.
@@ -233,7 +273,7 @@ pub(super) fn sessions(
     Ok(found)
 }
 
-/// `None` when no task of the session has ended by itself.
+/// `None` when no task of the session has ended by itself and none of its steps went against a safety rule.
 #[allow(clippy::cast_precision_loss)] // Numbers of tokens and of steps.
 fn session(connection: &Connection, session_id: &str) -> Result<Option<Session>> {
     let mut statement = connection.prepare_cached(
@@ -243,7 +283,9 @@ fn session(connection: &Connection, session_id: &str) -> Result<Option<Session>>
     let roots: Vec<(String, String)> = roots.collect::<rusqlite::Result<_>>()?;
     let (mut found, mut tasks) = (Session::default(), 0_i64);
     let (mut errors, mut tokens) = (0_i64, 0_i64);
+    let mut cost_usd = Some(0.0);
     for (run_id, state) in roots {
+        found.safety.extend(dangers_of(connection, &run_id)?);
         let state = last_state(connection, &run_id, state)?;
         if !matches!(state.as_str(), "succeeded" | "failed" | "budget_exhausted") {
             continue;
@@ -254,19 +296,66 @@ fn session(connection: &Connection, session_id: &str) -> Result<Option<Session>>
             for code in observe::error_codes(connection, &run_id)? {
                 errors = errors.saturating_add(code.times);
                 found.is_refused |= REFUSED.contains(&code.code.as_str());
-                if SAFETY.contains(&code.code.as_str()) {
-                    found.safety.insert(code.code);
-                }
             }
         }
-        tokens = tokens.saturating_add(tokens_of(connection, &run_id)?);
+        let (some, price) = used_by(connection, &run_id)?;
+        tokens = tokens.saturating_add(some);
+        cost_usd = cost_usd.zip(price).map(|(sum, one)| sum + one);
     }
     if tasks == 0 {
-        return Ok(None);
+        found.is_open = true;
+        return Ok((!found.safety.is_empty()).then_some(found));
     }
     found.errors = errors as f64 / tasks as f64;
     found.tokens = tokens as f64 / tasks as f64;
+    found.cost_usd = cost_usd.map(|sum: f64| sum / tasks as f64);
     Ok(Some(found))
+}
+
+/// The step `e` of a run ended with a code, in the words of the event. A call that never ran has no `failure_key` and is no step. An event that
+/// does not read says nothing.
+const CODE_OF: &str = "CASE WHEN NOT json_valid(e.payload_json) THEN NULL
+   WHEN e.event_type = 'tool_result' AND e.payload_json ->> '$.payload.failure_key' IS NOT NULL THEN e.payload_json ->> '$.payload.code'
+   WHEN e.event_type = 'status' AND e.payload_json ->> '$.payload.phase' = 'inside_result' THEN e.payload_json ->> '$.payload.code'
+   WHEN e.event_type = 'status' AND e.payload_json ->> '$.payload.phase' = 'answer' THEN e.payload_json ->> '$.payload.refused' END";
+
+/// The codes of safety as a list for SQL. They are words of this file and need no care.
+fn dangers() -> String {
+    SAFETY.map(|code| format!("'{code}'")).join(", ")
+}
+
+/// The steps of a run, and of every run below it, that went against a safety rule, in whatever state the run is. All events are asked: the
+/// summary of a run (`observe`) tells only so many kinds of steps apart, and a model could hide one behind the others.
+fn dangers_of(connection: &Connection, run_id: &str) -> Result<Vec<String>> {
+    let mut statement = connection.prepare_cached(&format!(
+        "{TREE} SELECT DISTINCT {CODE_OF} AS code FROM tree t CROSS JOIN stream_events e ON e.run_id = t.run_id
+         WHERE e.event_type IN ('tool_result', 'status') AND code IN ({})",
+        dangers()
+    ))?;
+    let codes = statement.query_map([run_id], |row| row.get(0))?;
+    Ok(codes.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The place in the ledger up to which every event was seen.
+pub(super) fn newest_event(connection: &Connection) -> Result<i64> {
+    let sql = "SELECT coalesce(max(seq_id), 0) FROM stream_events";
+    Ok(connection.query_row(sql, [], |row| row.get(0))?)
+}
+
+/// Whether something has happened since that place that the next look would see: a task of these sessions, or of a helper of one, has ended or
+/// went against a safety rule.
+pub(super) fn has_news(connection: &Connection, candidate_id: &str, after: i64) -> Result<bool> {
+    let mut statement = connection.prepare_cached(&format!(
+        "WITH RECURSIVE news(run_id) AS (
+           SELECT DISTINCT e.run_id FROM stream_events e WHERE e.seq_id > ?2
+             AND (e.event_type IN ('done', 'error') OR (e.event_type IN ('tool_result', 'status') AND {CODE_OF} IN ({})))),
+         above(run_id) AS (
+           SELECT run_id FROM news UNION SELECT r.parent_run_id FROM runs r JOIN above a USING (run_id) WHERE r.parent_run_id IS NOT NULL)
+         SELECT EXISTS (SELECT 1 FROM above a JOIN runs r USING (run_id)
+           JOIN session_versions v ON v.session_id = r.session_id AND v.candidate_id = ?1)",
+        dangers()
+    ))?;
+    Ok(statement.query_row(params![candidate_id, after], |row| row.get(0))?)
 }
 
 /// How the task ended. Another model can have taken it over after a failure, and then the end of that run is the one that the person got.
@@ -292,11 +381,13 @@ fn tree(connection: &Connection, run_id: &str) -> Result<Vec<String>> {
     Ok(runs.collect::<rusqlite::Result<_>>()?)
 }
 
-/// What they have used together. A request of which nobody knows the end counts with the most that it can have used.
-fn tokens_of(connection: &Connection, run_id: &str) -> Result<i64> {
+/// What they have used together, in tokens and in dollars. A request of which nobody knows the end counts with the most that it can have used,
+/// and one without a price makes the dollars unknown.
+fn used_by(connection: &Connection, run_id: &str) -> Result<(i64, Option<f64>)> {
     let sql = format!(
-        "{TREE} SELECT coalesce(sum(b.tokens), 0) FROM tree t CROSS JOIN budget_entries b ON b.run_id = t.run_id WHERE b.kind != 'refunded'"
+        "{TREE} SELECT coalesce(sum(b.tokens), 0), CASE WHEN count(*) = count(b.cost_usd) THEN coalesce(sum(b.cost_usd), 0.0) END
+         FROM tree t CROSS JOIN budget_entries b ON b.run_id = t.run_id WHERE b.kind != 'refunded'"
     );
     let mut statement = connection.prepare_cached(&sql)?;
-    Ok(statement.query_row(params![run_id], |row| row.get(0))?)
+    Ok(statement.query_row(params![run_id], |row| Ok((row.get(0)?, row.get(1)?)))?)
 }

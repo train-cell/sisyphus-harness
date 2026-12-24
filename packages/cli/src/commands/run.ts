@@ -4,14 +4,26 @@ import { resolve } from "node:path";
 import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
+import type { AcceptanceCheck } from "@harness/runtime";
 import { type Given, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
 import { hasPerson, readAll } from "../io.ts";
 import { readModels } from "../models/settings.ts";
+import { needsJudge, withReviewer } from "../review/reviewer.ts";
+import { type Held, heldTests, lookAtTests, looksAtTests } from "../review/tests-held.ts";
+import {
+  bentText,
+  goalUntil,
+  UNTIL_HELP,
+  untilChecks,
+  untilIn,
+  untilText,
+} from "../review/until.ts";
 import { shortId } from "../runs.ts";
 import { beginText } from "../show/contract.ts";
+import { hung } from "../show/look.ts";
 import { castFor } from "../team/cast.ts";
 import { withOutside } from "../team/external-ready.ts";
 import { needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
@@ -20,10 +32,11 @@ import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
-import { goalIn, MODE_HELP, type Mode, modeOf } from "../work/contract.ts";
+import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
 import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
 import { storedFlags } from "../work/flags.ts";
+import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
@@ -46,11 +59,13 @@ export const run: Command = {
     kind: { type: "string" },
     "local-only": { type: "boolean" },
     check: { type: "string", multiple: true },
+    until: { type: "string" },
     scope: { type: "string", multiple: true },
     continue: { type: "boolean", short: "c" },
     session: { type: "string" },
     "no-servers": { type: "boolean" },
     parts: { type: "string" },
+    tools: { type: "string" },
     ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
     ...BUDGET_OPTIONS,
@@ -65,6 +80,7 @@ ${MODE_HELP}
   --kind KIND         what sort of task it is, when the words do not say it: ${TASK_CLASSES.join(", ")}
   --local-only        nothing of this task leaves this computer
   --check COMMAND     has to pass at the end. Can be given more than once. Without it the tests of the project are used
+${UNTIL_HELP}
   --scope PATH        only this file or folder may change. Can be given more than once
 ${BUDGET_HELP}
   -c, --continue      go on with the last conversation of the project, within the same limits
@@ -72,6 +88,7 @@ ${BUDGET_HELP}
 ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
   --parts DIR         for a trial: what the harness has learned is read from this folder and not from its store
+${TOOLS_HELP}
 ${WAY_HELP}`,
   run: start,
 };
@@ -85,7 +102,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const parts = await partsFolder(given, io.cwd);
   // Everything that can be wrong is looked at before the kernel begins anything.
   const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
-  const { goal, from } = await spelledOut(
+  const { goal: words, from } = await spelledOut(
     typed,
     { name: "project", root: found.ref.root, setup },
     { name: "own", root: kernel.appHome, setup: own },
@@ -99,11 +116,25 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (!goesOn) mustBeUsable(chooseModel(file, textOf(given, "model")));
   const system = await kernel.system();
   const before = goesOn ? await earlier(system, session, found.ref.project_id) : null;
+  const rows = await storedFlags(system);
+  if (before !== null) {
+    const modelId = before.model.slice(before.model.indexOf("/") + 1);
+    const home = before.home ?? before.contract.project.root;
+    // A project that the person has named is no question any more.
+    const isNamed = given.options.project !== undefined;
+    // What the person has typed counts, and not the text of a command that they call.
+    const said = await follow(invocation, { system, words: typed, home, isNamed, modelId, rows });
+    const next = nextOf(given, said, modeIn(before));
+    if (next !== null) return start({ ...invocation, given: { ...next, places: [typed] } });
+  }
   const wanted = textOf(given, "model");
   const story = before === null ? null : await storyOf(system, before.contract.run_id);
 
   const mode = given.options.mode === undefined && before !== null ? modeIn(before) : modeOf(given);
   const scope = wordsOf(given.options.scope);
+  const kinds = kindsOf(given);
+  const until = untilIn(given, mode);
+  const goal = goalUntil(words, until);
   if (mode === "plan" && scope.length > 0) {
     throw new UsageError(
       "a plan changes nothing, so it cannot keep the places of --scope. Name them for the run that does the work",
@@ -162,20 +193,34 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const { model } = one;
   mustBeUsable(model);
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
-  const rows = await storedFlags(system);
   const cast = await castFor({
     ...{ chosen: one, file, given, localOnly, note, goesOn, goal, cwd: io.cwd },
     isCommitted: kept.base !== null && kept.changed.length === 0,
     ...{ caps, signal: io.interrupted },
-    ...{ rows, changes: mode !== "plan" },
+    ...{ rows, preference, changes: mode !== "plan" },
     contract: { project: kept.ref, editable_scope: [...places] },
   });
   const named = wordsOf(given.options.check);
-  const { chosen, way, planner } = await withOutside(cast, {
+  const wider = EFFORTS[preference].widerChecks;
+  const checksIn = async (root: string): Promise<AcceptanceCheck[]> => {
+    const tests = await testCommandOf(root);
+    if (until !== null) return untilChecks(named, until, tests);
+    if (before !== null && named.length === 0 && mode === modeIn(before))
+      return before.contract.acceptance_checks;
+    return checksFor(mode, named, tests, wider);
+  };
+  const foreseen = await checksIn(kept.ref.root);
+  const all = await withOutside(cast, {
     ...{ appHome: kernel.appHome, rows, modelId: model.info.id, localOnly, note },
     // In the mode `ask` the tests of the project decide nothing.
-    hasCheck: named.length > 0 || (mode !== "ask" && (await testCommandOf(kept.ref.root)) !== null),
+    hasCheck: foreseen.some(
+      ({ kind, required }) => required && (kind === "command" || kind === "test"),
+    ),
   });
+  const { way, planner } = all;
+  const { chosen, reviewer } = needsJudge({ mode, acceptance_checks: foreseen }, rows)
+    ? await withReviewer({ ...all, file, localOnly, caps, note, signal: io.interrupted })
+    : { ...all, reviewer: null };
   if (io.interrupted.aborted) throw new Interrupted("nothing was begun");
   // At a terminal the limits stand in the next line, with the rest of what the run may do.
   const atTerminal = io.stderr.isTTY === true;
@@ -192,37 +237,48 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const project = copy?.project ?? kept;
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
-  const hasServers = given.options["no-servers"] !== true;
-  const beginning = async () =>
-    begin(system, {
+  const hasServers = given.options["no-servers"] !== true && kinds === undefined;
+  const testsIn = async (at: Parameters<typeof heldTests>[2]): Promise<Held["before"]> => {
+    if (before === null) return lookAtTests(at.root, at.base, at);
+    const { session_id } = before.contract;
+    const { before: held, bent } = await heldTests(system, { session_id }, at);
+    const text = bentText(bent, scope);
+    if (text !== null) output.note(look.warn(hung(text, look.width)));
+    return held;
+  };
+  const beginning = async () => {
+    const { root } = project.ref;
+    const checks = await checksIn(root);
+    if (until !== null) output.note(look.quiet(hung(`· ${untilText(checks)}`, look.width)));
+    const measures = { acceptance_checks: checks };
+    const stood = looksAtTests(measures)
+      ? { testsBefore: await testsIn({ root, base: project.base, ...measures }) }
+      : {};
+    const grant = await begin(system, {
       runId: run_id,
       project,
       goal,
       mode,
       chosen,
       hasServers,
+      kinds,
       caps,
-      checks:
-        before !== null && named.length === 0 && mode === modeIn(before)
-          ? before.contract.acceptance_checks
-          : checksFor(
-              mode,
-              named,
-              await testCommandOf(project.ref.root),
-              EFFORTS[preference].widerChecks,
-            ),
+      checks,
       scope: before !== null && scope.length === 0 ? before.scope : scope,
       ...(before === null ? {} : { tree: before.tree }),
       ...(copy === null
         ? {}
         : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
     });
-  const grant = await beginning().catch(async (error: unknown) => {
+    return { grant, ...stood };
+  };
+  const begun = await beginning().catch(async (error: unknown) => {
     if (copy !== null) await dropCopy(kept.ref.root, copy);
     throw error;
   });
+  const { grant } = begun;
   const job: Job = {
-    grant,
+    ...begun,
     model: model.name,
     after: before?.tree.last?.entry.entry_id ?? null,
     hasServers,
@@ -230,6 +286,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     preference,
     route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },
     ...(planner === null ? {} : { planner }),
+    ...(reviewer === null ? {} : { reviewer }),
     ...(parts === null ? {} : { parts }),
     ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
   };
@@ -257,6 +314,18 @@ async function partsFolder(given: Given, cwd: string): Promise<string | null> {
   if (found?.isDirectory() !== true)
     throw new UsageError(`--parts names a folder, and ${typed} is none`);
   return folder;
+}
+
+/** The same command as the words change it: in another project, or without the right to change anything. Null when they change nothing. */
+function nextOf(given: Given, said: Followed, mode: Mode): Given | null {
+  const typed = given.options.mode;
+  const isReading = (typed ?? mode) === "plan";
+  const { goesTo, readOnly, wantsChange } = said;
+  if (goesTo === null && wantsChange && isReading && typed === undefined) mustGiveRight();
+  if (goesTo === null && (!readOnly || isReading)) return null;
+  const { continue: _, session: __, project: ___, ...rest } = given.options;
+  const kept = goesTo === null ? given.options : { ...rest, project: goesTo };
+  return { ...given, options: readOnly ? { ...kept, mode: "plan" } : kept };
 }
 
 const modeIn = ({ contract }: Earlier): Mode =>

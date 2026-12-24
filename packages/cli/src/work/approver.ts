@@ -5,9 +5,10 @@
  */
 
 import { setTimeout as pause } from "node:timers/promises";
+import type { PersonApprover } from "@harness/orchestrator";
 import { type ApprovalQuestion, BRAND, type KernelClient } from "@harness/protocol";
 import type { NewEvent, RunGrant } from "@harness/runtime";
-import type { Answer, Approver, Question } from "@harness/tools";
+import type { Answer, Question } from "@harness/tools";
 import { visible } from "@harness/tools/text";
 import { type Look, wrapped } from "../show/look.ts";
 import { questionText } from "../show/question.ts";
@@ -26,6 +27,13 @@ export interface Asked {
   readonly kept: ApprovalQuestion | null;
 }
 
+/** What the person has said and is asked in one task. All runs of the task that this program works on have the same one. */
+export class PersonsWord {
+  saidNo = false;
+  /** So many questions wait for them. */
+  waiting = 0;
+}
+
 export interface RunApproverOptions {
   readonly system: Pick<KernelClient, "call">;
   /** A connection of the person. Only the answer of somebody who sits here goes over it. */
@@ -38,6 +46,8 @@ export interface RunApproverOptions {
   readonly tell: (event: NewEvent) => Promise<unknown>;
   /** How long a question of the kernel waits for another surface when nobody sits here. 0: not at all. */
   readonly patienceMs: number;
+  /** That of the task. Without one the run is the whole task. */
+  readonly word?: PersonsWord;
 }
 
 const LOOK_EVERY_MS = 400;
@@ -45,14 +55,23 @@ const LOOK_EVERY_MS = 400;
 const SITTING_MS = 4 * 3_600_000;
 const NOBODY = "nobody is here who could allow it";
 
-export class RunApprover implements Approver {
+export class RunApprover implements PersonApprover {
   readonly #options: RunApproverOptions;
+  readonly #word: PersonsWord;
   /** One question after the other: a person cannot answer two at once. */
   #last: Promise<unknown> = Promise.resolve();
   #unanswered = 0;
 
   constructor(options: RunApproverOptions) {
     this.#options = options;
+    this.#word = options.word ?? new PersonsWord();
+  }
+
+  get theirWord(): string | null {
+    const { saidNo, waiting } = this.#word;
+    if (saidNo)
+      return "you have said no in this task, so every command that no rule allows comes to you until your next message";
+    return waiting > 0 ? "another question of this task waits for you" : null;
   }
 
   /** Questions that no person has answered. */
@@ -61,9 +80,13 @@ export class RunApprover implements Approver {
   }
 
   ask(question: Question, signal: AbortSignal): Promise<Answer> {
-    const mine = this.#last.then(() => {
+    this.#word.waiting += 1;
+    const asked = this.#last.then(() => {
       signal.throwIfAborted();
       return question.inKernel ? this.#inKernel(question, signal) : this.#here(question, signal);
+    });
+    const mine = asked.finally(() => {
+      this.#word.waiting -= 1;
     });
     this.#last = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
     return mine;
@@ -89,9 +112,9 @@ export class RunApprover implements Approver {
       return this.#here(question, signal);
     }
     const asked = await this.#create(question);
-    if (typeof asked === "string") return { yes: true, approvalId: asked };
     const { approval, short_code } = asked;
     const { approval_id } = approval;
+    if (approval.status === "approved") return { yes: true, approvalId: approval_id };
     await tell({
       type: "approval_needed",
       payload: { approval_id, short_code, summary: approval.summary, reason: question.reason },
@@ -130,31 +153,19 @@ export class RunApprover implements Approver {
     }
   }
 
-  /** The new question, or the ID of a yes for exactly this action that a worker before this one could not use. */
-  async #create({ request, wallMs }: Question): Promise<ApprovalQuestion | string> {
+  /** The question as the kernel keeps it. When a person has said yes to exactly this and nobody has used it, that is what it gives. */
+  async #create({ request, wallMs }: Question): Promise<ApprovalQuestion> {
     const { system, run, sitting, patienceMs } = this.#options;
     if (request === null) throw new Error("the kernel is asked about a command only");
-    try {
-      const { run_id, lease_epoch } = run;
-      const life_ms = Math.max(1_000, sitting === null ? patienceMs : SITTING_MS);
-      return await system.call("trust.approval_create", {
-        run_id,
-        lease_epoch,
-        request,
-        ...(wallMs === undefined ? {} : { wall_ms: wallMs }),
-        life_ms,
-      });
-    } catch (error) {
-      if ((error as { code?: unknown }).code !== "ERR_COMMAND_CONFLICT") throw error;
-      const { approvals } = await system.call("run.review", { run_id: run.run_id });
-      const unused = approvals.answers.filter(
-        ({ status, used_at }) => status === "approved" && used_at === null,
-      );
-      const [only, second] = unused;
-      // The kernel compares the action with the approval once more, so a wrong one would only be refused.
-      if (only === undefined || second !== undefined) throw error;
-      return only.approval_id;
-    }
+    const { run_id, lease_epoch } = run;
+    const life_ms = Math.max(1_000, sitting === null ? patienceMs : SITTING_MS);
+    return system.call("trust.approval_create", {
+      run_id,
+      lease_epoch,
+      request,
+      ...(wallMs === undefined ? {} : { wall_ms: wallMs }),
+      life_ms,
+    });
   }
 
   async #resolve({ approval }: ApprovalQuestion, yes: boolean): Promise<void> {
@@ -185,7 +196,10 @@ export class RunApprover implements Approver {
   #answer(yes: boolean | null, approvalId: string | undefined, signal: AbortSignal): Answer {
     signal.throwIfAborted();
     if (yes === true) return approvalId === undefined ? { yes } : { yes, approvalId };
-    if (yes === false) return { yes, reason: "the person said no" };
+    if (yes === false) {
+      this.#word.saidNo = true;
+      return { yes, reason: "the person said no" };
+    }
     this.#unanswered += 1;
     return { yes: false, reason: NOBODY };
   }

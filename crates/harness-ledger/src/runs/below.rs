@@ -326,6 +326,24 @@ pub fn below(ledger: &Ledger, run_id: &str) -> Result<Vec<String>> {
     ledger.read(|connection| below_on(connection, run_id))
 }
 
+/// All runs of one task: the one with which it began, and every run below that one, also whoever has taken over. The next message of a person begins
+/// another task.
+pub fn of_task(ledger: &Ledger, run_id: &str) -> Result<Vec<String>> {
+    ledger.read(|connection| {
+        let mut statement = connection.prepare_cached(
+            "WITH RECURSIVE line(run_id, above) AS (
+               SELECT run_id, parent_run_id FROM runs WHERE run_id = ?1
+               UNION ALL SELECT r.run_id, r.parent_run_id FROM runs r JOIN line l ON r.run_id = l.above),
+             task(run_id) AS (
+               SELECT run_id FROM line WHERE above IS NULL
+               UNION ALL SELECT r.run_id FROM runs r JOIN task t ON r.parent_run_id = t.run_id)
+             SELECT run_id FROM task",
+        )?;
+        let found = statement.query_map([run_id], |row| row.get(0))?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    })
+}
+
 /// Ends what still works below a run that has just ended. What such a run has begun stands in its receipt as an open effect, as with
 /// every other cancel.
 pub(super) fn end_below(tx: &Transaction<'_>, run_id: &str, now: &str) -> Result<()> {

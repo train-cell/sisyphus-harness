@@ -2,25 +2,21 @@
 //! 11, §10.6, H3, J3). The files of the two versions decide what a change is and what it asks for. What the engine or a model says about it
 //! is kept for a person to read and decides nothing.
 
-use super::{Context, decode, write};
-use crate::ability::{Policy, lowest_in};
-use crate::errors::{KernelError, short};
-use crate::gate::ring0_of;
-use crate::rollout::{check_brake, check_circle, needed_level};
+use super::{Context, decode, write, write_with};
+use crate::errors::KernelError;
+use crate::proposed::{self, Wish};
+use crate::rollout::{check_brake, check_circle, keys_before};
 use crate::session::Principal;
-use harness_guards::killswitch::Part;
 use harness_ledger::evolution::brake::is_lesson;
-use harness_ledger::evolution::candidates::{CandidateStatus, Mode, NewCandidate, TrustRing};
+use harness_ledger::evolution::candidates::{CandidateStatus, NewCandidate};
 use harness_ledger::evolution::contracts::ChangeContract;
 use harness_ledger::evolution::economics::Economics;
-use harness_ledger::evolution::proposals::{self, Author, Filter, NewProposal};
-use harness_ledger::{LedgerError, Transaction};
-use harness_protocol::contracts_generated::artifact_generated::{
-    ArtifactKind, ArtifactManifest, TrustRing as StoredRing,
-};
-use harness_store::Change;
+use harness_ledger::evolution::pages::{self, Filter};
+use harness_ledger::evolution::proposals::{self, Author, NewProposal};
+use harness_ledger::{LedgerError, Space};
+use harness_protocol::contracts_generated::artifact_generated::ArtifactKind;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 #[derive(Deserialize, Serialize)]
 struct ProposeRequest {
@@ -37,35 +33,56 @@ struct ProposeRequest {
     economics: Economics,
 }
 
+impl ProposeRequest {
+    fn wish(&self) -> Wish<'_> {
+        Wish {
+            artifact_id: &self.artifact_id,
+            sha256: &self.sha256,
+            baseline_sha256: self.baseline_sha256.as_deref(),
+            mode: self.contract.mode,
+        }
+    }
+}
+
 /// `promotion.propose`: one change of one artifact, with everything that it needs, or nothing.
 pub fn propose(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let app = context.app;
+    // The ledger has one writer, and to compare two large versions takes long. What comes of it counts only when this call is no repeat.
+    let asked = decode::<ProposeRequest>(params)?;
+    let compared = proposed::compare(app, &asked.wish());
+    let before = keys_before(app, &asked.artifact_id);
     write(
         context,
         "promotion.propose",
         params,
         |ledger, tx, ask: ProposeRequest| {
-            let (manifest, change) = compared(context, &ask).map_err(as_ledger)?;
-            let ring = check_rights(&ask, &manifest, &change).map_err(as_ledger)?;
+            let proposed = compared.map_err(as_ledger)?;
+            // Another version can have gone live since. The files of a version never change.
+            proposed::starts_from_live(app, &ask.wish()).map_err(as_ledger)?;
             // A person who teaches something is no loop, and may want again what was there before.
-            if !is_lesson(&ask.cluster_id) {
+            if !is_lesson(
+                &ask.cluster_id,
+                &text_of(proposed.kind)?,
+                Some(proposed.ring),
+            ) {
                 check_brake(tx)?;
-                check_circle(context.app, tx, &ask.artifact_id, &change.key)?;
+                check_circle(&before.map_err(as_ledger)?, &proposed.change.key)?;
             }
-            check_level(tx, &ask.authors, ring, &change, ledger.now_ms())?;
+            proposed::check_level(tx, &ask.authors, &proposed, ledger.now_ms())?;
             let new = NewProposal {
                 trial_id: ask.trial_id,
-                change_key: change.key,
+                change_key: proposed.change.key,
                 candidate: NewCandidate {
                     candidate_id: Some(ask.contract.candidate_id.clone()),
                     mode: ask.contract.mode,
                     cluster_id: ask.cluster_id,
                     artifact_id: ask.artifact_id,
-                    organ_kind: organ_kind(manifest.kind).map(str::to_owned),
-                    artifact_type: text_of(manifest.kind)?,
-                    trust_ring: ring,
+                    organ_kind: organ_kind(proposed.kind).map(str::to_owned),
+                    artifact_type: text_of(proposed.kind)?,
+                    trust_ring: proposed.ring,
                     baseline_sha256: ask.baseline_sha256,
                     candidate_sha256: ask.sha256,
-                    summary: json!({"files": change.files, "lines": change.lines, "asks_for": change.asks_for}),
+                    summary: proposed.summary,
                 },
                 authors: ask.authors,
                 contract: ask.contract,
@@ -74,104 +91,6 @@ pub fn propose(context: &Context<'_>, params: &Value) -> Result<Value, KernelErr
             to_value(&proposals::propose_in(ledger, tx, &new)?)
         },
     )
-}
-
-/// The two versions as the store has them. The change starts from what is live now.
-fn compared(
-    context: &Context<'_>,
-    ask: &ProposeRequest,
-) -> Result<(ArtifactManifest, Change), KernelError> {
-    let is_new = ask.contract.mode == Mode::OrganicGrowth;
-    let part = if is_new {
-        Part::Growth
-    } else {
-        Part::Evolution
-    };
-    context.app.guards.kill_switch.allows(part)?;
-    let artifacts = &context.app.store.artifacts;
-    let live = artifacts.current(&ask.artifact_id)?;
-    if live != ask.baseline_sha256 || live.is_none() != is_new {
-        return Err(KernelError::from(LedgerError::StaleBase));
-    }
-    let manifest = artifacts.get_manifest(&ask.artifact_id, &ask.sha256)?;
-    let change = artifacts.change(&ask.artifact_id, live.as_deref(), &ask.sha256)?;
-    if change.files.is_empty() {
-        return Err(KernelError::contract_rule(
-            "/sha256",
-            "this version is the live one, so nothing changes",
-        ));
-    }
-    Ok((manifest, change))
-}
-
-/// A repair stays inside the rights that the artifact has. What a new part asks for stands in its summary, for the person who decides.
-/// Nobody proposes a change of Ring 0, which judges the change, or of the owner's `SOUL.md`.
-fn check_rights(
-    ask: &ProposeRequest,
-    manifest: &ArtifactManifest,
-    change: &Change,
-) -> Result<TrustRing, KernelError> {
-    if manifest.kind == ArtifactKind::SoulModule {
-        return Err(KernelError::new(
-            -32001,
-            "ERR_DENIED",
-            "only the owner changes SOUL.md",
-        ));
-    }
-    let ring = match manifest.ring {
-        StoredRing::Ring0 => return Err(is_ring0(&ask.artifact_id)),
-        StoredRing::Ring1 => TrustRing::Ring1,
-        StoredRing::Ring2a => TrustRing::Ring2a,
-        StoredRing::Ring2b => TrustRing::Ring2b,
-    };
-    if let Some(path) = ring0_of(manifest, change).first() {
-        return Err(is_ring0(path));
-    }
-    if ask.contract.mode != Mode::OrganicGrowth && !change.asks_for.is_empty() {
-        let wanted = change.asks_for.join(", ");
-        return Err(KernelError::new(
-            -32001,
-            "ERR_MORE_RIGHTS",
-            short(&format!("a repair asks for nothing new: {wanted}")),
-        ));
-    }
-    Ok(ring)
-}
-
-fn is_ring0(what: &str) -> KernelError {
-    let message = short(&format!(
-        "{what} is a part of Ring 0, which only a person changes"
-    ));
-    KernelError::new(-32001, "ERR_RING0", message)
-}
-
-/// A change has the lowest level of all models that wrote a part of it, and with level 1 it has to be small (J3).
-fn check_level(
-    tx: &Transaction<'_>,
-    authors: &[Author],
-    ring: TrustRing,
-    change: &Change,
-    now_ms: i64,
-) -> harness_ledger::Result<()> {
-    let lowest = lowest_in(tx, authors, needed_level(ring), now_ms)?;
-    let Some(small) = Policy::built_in().map(|policy| &policy.small_size) else {
-        return Ok(());
-    };
-    let is_small = change.files.len() <= small.files && change.lines <= small.lines;
-    if lowest >= 2 || is_small {
-        return Ok(());
-    }
-    Err(LedgerError::Refused {
-        code: "ERR_CHANGE_TOO_LARGE",
-        rpc: -32004,
-        message: format!(
-            "{} files and {} lines change, and a model of level 1 may change {} and {}",
-            change.files.len(),
-            change.lines,
-            small.files,
-            small.lines
-        ),
-    })
 }
 
 /// The kind of organ that an artifact is, when it is one (plan H3).
@@ -211,7 +130,7 @@ pub fn candidates(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
         cluster_id: ask.cluster_id,
         status: ask.status,
     };
-    let page = proposals::page(
+    let page = pages::page(
         &context.app.ledger,
         &filter,
         ask.limit,
@@ -229,10 +148,11 @@ struct RejectRequest {
 }
 
 /// `promotion.reject`: ends a candidate for good. Its reason stays, so the same change is not tried again. With `is_untried` it only
-/// makes room, and the same change may come again.
+/// makes room, and the same change may come again. It works on a full disk too: a no must not wait for room.
 pub fn reject(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let is_the_owner = *context.principal == Principal::Owner;
-    write(
+    write_with(
+        Space::Reserve,
         context,
         "promotion.reject",
         params,

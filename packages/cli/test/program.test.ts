@@ -54,7 +54,7 @@ describe("the program", () => {
   it("answers and ends, also with an open standard input", async () => {
     const { said, ended } = start(["history", "--json"]);
     expect(await ended).toEqual({ code: 0, signal: null });
-    expect([JSON.parse(said.out), said.err]).toEqual([{ runs: [] }, ""]);
+    expect([JSON.parse(said.out), said.err]).toEqual([{ runs: [], changes: [] }, ""]);
   });
 
   it("gives the exit code of a wrong request", async () => {

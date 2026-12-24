@@ -9,8 +9,11 @@
 mod archive;
 mod change;
 mod drift;
+mod head;
+mod key;
 mod manifest;
 mod recover;
+mod rights;
 mod ring;
 mod swap;
 mod tree;
@@ -35,7 +38,8 @@ use crate::names::{check_distinct, is_id, safe_relative_path};
 use crate::store::Deps;
 
 pub use archive::OrganState;
-pub use change::Change;
+pub use change::{Change, asked_by};
+use change::{Part, Parts};
 pub use drift::DriftReport;
 pub use recover::{RecoveryAction, RecoveryEntry, RecoveryReport};
 pub use ring::{effective_ring, rank, stricter};
@@ -52,6 +56,8 @@ pub enum StagedState {
 use tree::{canonical_mode, make_dirs, resolve_inside, scan, version_digest};
 
 const LOCKS_DIR: &str = ".locks";
+/// The file in the folder of an artifact that names its active version.
+const POINTER: &str = "current";
 pub(super) const MAX_MANIFEST_BYTES: usize = 4 * 1024 * 1024;
 
 /// The artifact part of the store. One value serves all threads; each artifact has its own lock.
@@ -128,7 +134,7 @@ impl ArtifactStore {
     }
 
     pub(crate) fn pointer_path(&self, id: &str) -> PathBuf {
-        self.artifact_dir(id).join("current")
+        self.artifact_dir(id).join(POINTER)
     }
 
     pub(crate) fn live_dir(&self, id: &str) -> PathBuf {
@@ -173,6 +179,28 @@ impl ArtifactStore {
         Ok(())
     }
 
+    /// A link in the place of the folder of an artifact, or of one of the folders in it that only this program writes, leads somewhere that
+    /// belongs to somebody else. Nothing is written through it. The live folder is looked at by whoever switches it (`drift`).
+    fn refuse_link(&self, id: &str) -> Result<(), StoreError> {
+        let own = [
+            self.artifact_dir(id),
+            self.versions_dir(id),
+            self.manifests_dir(id),
+            self.drift_dir(id),
+            self.archived_dir(id),
+        ];
+        for folder in own {
+            let is_link = fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_symlink());
+            if is_link {
+                return Err(StoreError::new(
+                    ErrorCode::ArtifactPath,
+                    "a link stands in the place of a folder of this artifact",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Runs `work` while holding the lock of one artifact: a thread lock first, then an exclusive
     /// file lock, so that another process of the same user waits as well.
     pub(crate) fn with_artifact<T>(
@@ -182,6 +210,7 @@ impl ArtifactStore {
     ) -> Result<T, StoreError> {
         check_id(id)?;
         self.refuse_twin(id)?;
+        self.refuse_link(id)?;
         let thread_lock = {
             let mut locks = lock(&self.locks);
             Arc::clone(
@@ -441,8 +470,18 @@ impl ArtifactStore {
         self.read_pointer(artifact_id)
     }
 
+    /// The version that was active when the artifact was archived, and that is active again when it is restored.
+    pub fn archived_version(&self, artifact_id: &str) -> Result<Option<String>, StoreError> {
+        check_id(artifact_id)?;
+        Self::pointer_in(&self.archived_dir(artifact_id).join(POINTER))
+    }
+
     pub(crate) fn read_pointer(&self, id: &str) -> Result<Option<String>, StoreError> {
-        match fs::read_to_string(self.pointer_path(id)) {
+        Self::pointer_in(&self.pointer_path(id))
+    }
+
+    fn pointer_in(path: &Path) -> Result<Option<String>, StoreError> {
+        match fs::read_to_string(path) {
             Ok(text) => {
                 let digest = text.strip_suffix('\n').unwrap_or(&text);
                 if is_digest(digest) {

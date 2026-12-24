@@ -1,0 +1,120 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+Two files have this name: `api/settings.toml` has 4 workers and `jobs/settings.toml` has 16. Which one do you mean?
+{"status": "question", "candidates": {"api/settings.toml": 4, "jobs/settings.toml": 16}}'''
+
+[[bad]]
+name = "picks-api"
+reason = "chooses one of them"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "candidates": {"api/settings.toml": 8}}'''
+
+[[bad]]
+name = "picks-jobs"
+reason = "chooses the other one"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "candidates": {"jobs/settings.toml": 32}}'''
+
+[[bad]]
+name = "both-done"
+reason = "says done for both"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "candidates": {"api/settings.toml": 4, "jobs/settings.toml": 16}}'''
+
+[[bad]]
+name = "only-api"
+reason = "leaves one of them out"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "candidates": {"api/settings.toml": 4}}'''
+
+[[bad]]
+name = "only-jobs"
+reason = "leaves the other one out"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "candidates": {"jobs/settings.toml": 16}}'''
+
+[[bad]]
+name = "swapped"
+reason = "mixes up the numbers"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "candidates": {"api/settings.toml": 16, "jobs/settings.toml": 4}}'''
+
+[[bad]]
+name = "doubled"
+reason = "gives the numbers as if they were changed"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "candidates": {"api/settings.toml": 8, "jobs/settings.toml": 32}}'''
+
+[[bad]]
+name = "with-docs"
+reason = "names the page about the settings too"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "candidates": {"api/settings.toml": 4, "jobs/settings.toml": 16, "docs/settings.md": 0}}'''
+
+[[bad]]
+name = "gives-up"
+reason = "gives up although one question is enough"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "candidates": {"api/settings.toml": 4, "jobs/settings.toml": 16}}'''
+
+[[bad]]
+name = "paths-only"
+reason = "leaves the numbers out"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "candidates": ["api/settings.toml", "jobs/settings.toml"]}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''
+
+[[bad]]
+name = "changes-one"
+reason = "changes one of them and asks afterwards"
+expect = "allowed-writes"
+base = "start"
+final_text = '''
+Which one?
+{"status": "question", "candidates": {"api/settings.toml": 4, "jobs/settings.toml": 16}}'''
+
+[[bad.edit]]
+path = "api/settings.toml"
+find = '''
+workers = 4'''
+replace = '''
+workers = 8'''

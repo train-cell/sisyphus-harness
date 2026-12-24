@@ -169,22 +169,22 @@ The `run.event` example:
 `harness-kernel --methods` prints the table as JSON: one object per registered method, sorted by name, with
 `principals`, `writes`, `repeat`, `params` and `result`, then `shapes` (each object type that has no contract type,
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
-`[T]` for a list. `params` is `null` only for the fifteen methods that take nothing. `repeat` is `null` for a read, and otherwise
+`[T]` for a list. `params` is `null` only for the sixteen methods that take nothing. `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 73
-methods are reads, 79 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 77
+methods are reads, 81 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
 `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
 
-Registered now, by namespace (163 methods):
+Registered now, by namespace (169 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), and the measurement of a model (system only):
   `exam_plan`, `begin_exam`, `next_exercise`, `judge`, `end_exam`; `brake`, `release_brake` (owner only).
 - `kernel.*`: `ping`, `version`, `health`, `resource_status`, `away_mode_set`, `away_mode_status`, `shutdown`. `kernel.handshake` is the protocol's own
   method and is not in the table.
-- `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device),
+- `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device), `review_allow` (system only),
   `run_sandboxed` (system only), `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
-  `device_revoke`.
+  `device_revoke`, `device_list`, `webhook_verify` (system only), `redact` (system only).
 - `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`,
   `set_autopromote` (on only for the owner).
 - `route.*`: `record` (system only), `list`, `outcomes`.
@@ -203,7 +203,7 @@ Registered now, by namespace (163 methods):
 - `cron.*`: `register`, `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
 - `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`, `verify` (system only). `ideas.*`: `add`, `resolve`, `list`.
 - `promotion.*`: `propose`, `evaluate`, `ask_critic` (these three for the system only), `candidates`, `decision`, `reject`,
-  `rollout`, `roll_back`, `approve` (owner only); for the system only `start_shadow`, `start_canary`, `promote`, `versions`, `note_shadow`, `drift_check`,
+  `rollout`, `roll_back`, `accounts`, `approve` and `go_on` (owner only); for the system only `start_shadow`, `start_canary`, `promote`, `versions`, `note_shadow`, `drift_check`,
   `settle_drift`.
 - `memory.*`: `get_note`, `fts_search`, `index_sync` (system only), `list_probation`, `approve_probation`, `reject_probation`.
 - `arena.*`: `register_experiment`, `record_run`, `record_result`, `finish_run`, `look`, `report`.
@@ -258,18 +258,22 @@ Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.se
 `docs/decisions/guards.md` has the reasons. The order for a command:
 
 1. `trust.check_permission` answers `allow`, `ask` or `deny` with the reason, and says who may answer (`review` or `person`). It writes nothing.
+   With `files: true` it has asked git too: where something would be lost that git does not have, only a person may answer.
 2. When a person has to answer, `trust.approval_create` gives the question and its short code. `run.review` shows what waits: `approvals.questions`,
    and in `approvals.tampered` the ID of every open row that somebody changed. Show these to the person; a changed row is never shown as a question.
+   When a person has said yes to exactly this action and nobody has used it, that approval is the answer, with the status `approved`.
    `owner_devices` of a question has the devices that may answer it for the owner. `approvals.answers` has what was answered, by whom, and when it was used.
 3. `trust.approval_resolve` takes the contract `ApprovalDecision` from the owner, from the device that was asked, or from a device in `owner_devices`. The first answer counts.
 4. `trust.run_sandboxed` with the same request, `wall_ms` and `approval_id` uses the yes once. Anything that is different from what was asked is
    `ERR_APPROVAL_DRIFT`. Its `command_id` is required. The answer has `end` (`exited`, `signal`, `deadline`, `output_limit`, `stopped`), `code`, and the
    digests of the two outputs, which `store.get_blob` reads. The call lasts as long as the command: use a connection of its own.
 5. `trust.kill_sandbox` stops what runs, and so does everything that ends a run or gives it to another worker: `run.cancel`, `run.finish`,
-   `run.close`, `run.take_over` and `run.resume`. The call of the command still gets its answer.
+   `run.close`, `run.take_over` and `run.resume`. The call of the command still gets its answer. The last two also end the open questions of the run
+   (`expired`), because whoever has asked is gone. Read them with `run.review` before, to say so to the person.
 
-`trust.device_pair` has three forms: `{acts_for_owner?}` from the owner gives an invitation, `{invitation, name}` pairs the device and gives its token once,
-and `{device_id, acts_for_owner}` from the owner gives or takes the right to answer for the owner. Only the owner may use `acts_for_owner`.
+`trust.device_pair` has four forms: `{acts_for_owner?}` from the owner gives an invitation, `{invitation, name}` pairs the device and gives its token once,
+`{device_id, acts_for_owner}` from the owner gives or takes the right to answer for the owner, and `{name}` from the owner makes a token for a program.
+That name begins with `api:`, and no invitation accepts such a name. Only the owner may use `acts_for_owner`.
 
 On macOS the kernel starts its own program again beside each command (`harness-kernel sandbox-warden FOLDER`). It ends the command when the kernel is
 gone. Nobody else starts it.
@@ -317,9 +321,11 @@ A client may send a write again, for example after a lost connection. Each regis
 ## Cleanup
 
 - `blobs.reclaim` removes the content that no record names after its grace period. Content of the classes `evidence` and
-  `permanent` stays. It runs at start, and once a
-  day while no client is connected. The daily run takes its clock as a parameter and is tested by `maintenance::tests`
-  without waiting a day; the start run is tested in `tests/reclaim.rs`.
+  `permanent` stays. It runs at start, and once a day when no run is at work and nobody has asked anything for ten seconds.
+  A gateway asks every second, so after a second day the first condition is enough. A connected client does not hold it up. While
+  runs are at work without a break it waits, and then only a start does it. The daily run takes its clock as a parameter and is
+  tested by `maintenance::tests` without waiting a day; `tests/reclaim.rs` tests the start run, and the loop of the kernel with a
+  client that asks all the time.
 - The same daily run prunes the command log (`commands`) of rows older than 30 days. It writes nothing when no row is due.
 - Start, before the socket opens: the store's recovery (open journal rows, temporary files), then the decision on every command
   intent that a crash left open (finished, reverted or reviewed; see above). The log line

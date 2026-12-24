@@ -7,16 +7,25 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { canonicalSha256, type KernelClient, type MethodParams } from "@harness/protocol";
+import { DatabaseSync } from "node:sqlite";
+import {
+  type ContractTypes,
+  canonicalSha256,
+  KernelClient,
+  type MethodParams,
+  Token,
+} from "@harness/protocol";
 import { kernelBinary } from "../../../protocol/test/client/support/real-kernel.ts";
 import { contractOf } from "../../../runtime/test/support/task.ts";
 import { policyId, ruleId } from "../../src/parts/rules.ts";
+import { switchesId } from "../../src/parts/switches.ts";
 import type { Workshop } from "./workshop.ts";
 
 const RULES = readFileSync(new URL("../../../../policy/promotion.json", import.meta.url));
 export const MODEL = "replay-model";
 export const SETTING = policyId(MODEL);
 export const RULE = ruleId(MODEL);
+export const SWITCHES = switchesId(MODEL);
 const NIGHT = "run-night";
 
 export type Texts = Readonly<Record<string, string>>;
@@ -29,21 +38,31 @@ export const settingOf = (trigger_ratio: number, procedural_allowance_tokens: nu
     procedural_allowance_tokens,
   }),
 });
+/** What a measurement has found for a model, as the flag lab writes it. */
+export const switchesOf = (isOn: Readonly<Record<string, boolean>>, model = MODEL): Texts => ({
+  "flags.json": JSON.stringify({
+    model_id: model,
+    switches: Object.entries(isOn).map(([flag_id, is_on]) => ({ flag_id, is_on })),
+  }),
+});
 export const ruleOf = (...lines: readonly string[]): Texts => ({
   "RULE.md": `---\nname: κανόνας\n---\n${lines.map((line) => `- ${line}\n`).join("")}`,
 });
 /** A rule as the learner writes it: each line with the lesson that taught it, and its project. */
 export const learnedOf = (project_id: string, ...lines: readonly string[]): Texts => ({
   ...ruleOf(...lines),
-  "lessons.json": JSON.stringify({
+  "lessons.json": lessonsOf(...lines.map((line) => [project_id, line] as const)),
+});
+/** Lessons of these projects. */
+export const lessonsOf = (...lessons: readonly (readonly [string, string])[]): string =>
+  JSON.stringify({
     format: 1,
-    lessons: lines.map((line) => ({
-      ...{ project_id, line: `- ${line}`, source: "session://s/1/e", why: "said_again" },
+    lessons: lessons.map(([project_id, line]) => ({
+      ...{ project_id, line, source: "session://s/1/e", why: "said_again" },
       claim: { uses: [], avoids: [], leaves: [], only: [] },
       test: { expects: [] },
     })),
-  }),
-});
+  });
 
 type System = Pick<KernelClient, "call">;
 type Manifest = MethodParams["store.stage_candidate"]["manifest"];
@@ -51,6 +70,7 @@ type Manifest = MethodParams["store.stage_candidate"]["manifest"];
 const KINDS: Readonly<Record<string, Manifest["kind"]>> = {
   skill: "skill",
   context: "context_policy",
+  flags: "context_policy",
 };
 
 export class Changes {
@@ -81,8 +101,8 @@ export class Changes {
     return changes;
   }
 
-  /** Puts a version into the folder for candidates and gives its digest. */
-  async #stage(artifact_id: string, texts: Texts): Promise<string> {
+  /** Puts a version into the folder for candidates and gives its digest. It names the version before, as the engine does. */
+  async #stage(artifact_id: string, texts: Texts, old: string | null): Promise<string> {
     const folder = join(this.#home, "candidates", artifact_id);
     rmSync(folder, { recursive: true, force: true });
     const files = Object.entries(texts)
@@ -96,9 +116,16 @@ export class Changes {
     const sha256 = canonicalSha256(files);
     const kind = KINDS[artifact_id.split(".")[0] ?? ""] ?? "prompt_module";
     this.#number += 1;
+    const before =
+      old === null
+        ? null
+        : await this.#system.call("store.get_manifest", { artifact_id, sha256: old });
     const manifest: Manifest = {
       ...{ artifact_id, kind, ring: "ring_2a", version: `1.0.${this.#number}`, sha256, files },
       origin: { kind: "harness", reference: "case-1" },
+      ...(before === null
+        ? {}
+        : { previous_version: before.version, previous_sha256: before.sha256 }),
     };
     await this.#system.call("store.stage_candidate", { candidate: artifact_id, manifest });
     return sha256;
@@ -112,7 +139,7 @@ export class Changes {
   /** A change that waits for the gate. Gives the digest of its version. */
   async propose(id: string, artifact_id: string, texts: Texts, cluster = `case-${id}`) {
     const old = await this.live(artifact_id);
-    const sha256 = await this.#stage(artifact_id, texts);
+    const sha256 = await this.#stage(artifact_id, texts, old);
     const lock = { kind: "artifact", name: artifact_id } as const;
     const { trial } = await this.#system.call("guards.acquire_lock", {
       ...{ locks: [lock], owner: id, wait_ms: 0 },
@@ -222,6 +249,72 @@ export class Changes {
     await this.yes(id);
     await this.step("promotion.start_shadow", id, project);
     return sha256;
+  }
+
+  /** The same, and then tried in conversations that all go well, until it is in use. */
+  async tried(id: string, artifact_id: string, texts: Texts): Promise<string> {
+    const project = "pilot";
+    const sha256 = await this.watched(id, artifact_id, texts, project);
+    while ((await this.story(id)).waits_for === "choices") await this.#conversation(project);
+    await this.step("promotion.start_canary", id);
+    while ((await this.story(id)).status === "canary") {
+      await this.#conversation(project);
+      await this.step("promotion.promote", id);
+    }
+    const { status, reason } = await this.story(id);
+    if (status !== "promoted") throw new Error(`${id} is ${status}: ${reason}`);
+    return sha256;
+  }
+
+  /** One conversation with one task that is solved. No model has a part in it: the kernel only sees how it ends. */
+  async #conversation(project_id: string): Promise<void> {
+    this.#number += 1;
+    const run_id = `run-talk-${this.#number}`;
+    const { session_id } = await this.#system.call("ledger.session_create", {
+      ...{ surface: "tui", mode: "ask", model_profile: "default", project_id },
+    });
+    const project = { ...contractOf().project, project_id };
+    const contract = contractOf({ run_id, session_id, project, caps: { max_tokens: 1_000 } });
+    const { run_token } = await this.#system.call("run.submit", { contract });
+    const { versions } = await this.#system.call("promotion.versions", { run_id });
+    for (const { arm, candidate_id } of versions)
+      if (arm === "shadow") {
+        const choices = [{ what: "compaction", old_choice: "no", new_choice: "yes" }];
+        await this.#system.call("promotion.note_shadow", { candidate_id, run_id, choices });
+      }
+    if (run_token == null) throw new Error("the run has begun without a token");
+    const socketPath = join(this.#home, "run", "kernel.sock");
+    const worker = await KernelClient.connectWith({ socketPath, token: new Token(run_token) });
+    try {
+      for (const next_state of ["running", "verifying"] as const) {
+        const payload = { note: "προχωρά" };
+        await worker.call("run.append_event", {
+          ...{ run_id, event_type: "status", payload, next_state },
+        });
+      }
+      const now = new Date().toISOString();
+      const receipt: ContractTypes["ResultReceipt"] = {
+        ...{ run_id, terminal_state: "succeeded", evidence: [], base_revision: null },
+        checks: [{ check_id: "note", outcome: "passed", detail: "seen" }],
+        ...{ approvals: [], outstanding_effects: [], corrections: [], rollback_available: false },
+        ...{ started_utc: now, finished_utc: now },
+        usage: {
+          ...{ input_uncached_tokens: null, input_cached_tokens: null },
+          ...{ output_tokens: null, cost_usd: null },
+        },
+      };
+      await worker.call("run.finish", { run_id, receipt });
+    } finally {
+      worker.close();
+    }
+  }
+
+  /** Somebody else writes into the ledger, for example a program that has no business there. `?` is the name of what changes. */
+  damage(name: string, sql: string): void {
+    const ledger = new DatabaseSync(join(this.#home, "state", "ledger.sqlite"), { timeout: 5_000 });
+    const { changes } = ledger.prepare(sql).run(name);
+    ledger.close();
+    if (changes !== 1) throw new Error(`nothing was changed: ${sql}`);
   }
 
   story(id: string) {

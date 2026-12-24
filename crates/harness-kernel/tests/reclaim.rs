@@ -1,4 +1,4 @@
-//! Cleanup of stored content: the kernel reclaims at start (and once a day while idle). A blob that a reference
+//! Cleanup of stored content: the kernel reclaims at start and once a day. A blob that a reference
 //! holds is kept; a blob with no reference past the grace is removed. A kill during the cleanup loses no
 //! referenced blob, and the next start finishes the cleanup.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
@@ -10,10 +10,14 @@ use std::os::unix::process::ExitStatusExt;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use common::{Client, Home, fault_proof, spawn_with_env, start};
+use common::in_process::World;
+use common::{Client, Home, fault_proof, spawn_with_env, start, wait_for_socket};
+use harness_kernel::app::App;
+use harness_kernel::maintenance::Rhythm;
+use harness_kernel::server::serve_with;
 use harness_ledger::Ledger;
 use harness_ledger::blobs as ledger_blobs;
-use harness_ledger::clock::SystemClock;
+use harness_ledger::clock::{Clock, FixedClock, SystemClock};
 use harness_ledger::ids::RandomIds;
 use serde_json::json;
 use std::process::ExitStatus;
@@ -132,6 +136,46 @@ fn a_referenced_blob_is_kept_and_an_unreferenced_one_is_removed_at_the_next_star
 }
 
 #[test]
+fn the_words_of_an_old_message_are_gone_after_the_next_start_and_one_that_waits_is_there() {
+    let home = Home::new();
+    let ledger_file = home.path().join("state").join("ledger.sqlite");
+    let mut first = start(&home);
+    let mut client = system(&home);
+    let send = |client: &mut Client, key: &str, words: &str| {
+        let message = json!({"target": "echo", "key": key, "payload": {"text": words},
+            "next_retry_utc": "2020-01-01T00:00:00Z"});
+        let answer = client.call("ledger.outbox_enqueue", message);
+        answer["result"]["outbox"]["outbox_id"]
+            .as_str()
+            .expect("an ID")
+            .to_owned()
+    };
+    let done = send(&mut client, "done", "Τα λόγια που παραδόθηκαν");
+    send(&mut client, "waits", "Τα λόγια που περιμένουν");
+    first.stop();
+    // Delivered 31 days ago, by the ledger itself with a clock that stands there.
+    let month_ago = SystemClock.now_ms() - 31 * 24 * 60 * 60 * 1000;
+    let then = Ledger::open(
+        &ledger_file,
+        Arc::new(FixedClock::new(month_ago)),
+        Arc::new(RandomIds),
+    )
+    .unwrap();
+    harness_ledger::outbox::ack(&then, &done).unwrap();
+    drop(then);
+    let _second = start(&home);
+    let connection = rusqlite::Connection::open(ledger_file).unwrap();
+    let left: String = connection
+        .query_row(
+            "SELECT group_concat(payload_json) FROM durable_outbox",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, "{\"text\":\"Τα λόγια που περιμένουν\"}");
+}
+
+#[test]
 fn a_kill_during_the_cleanup_at_start_loses_no_referenced_blob_and_the_next_start_finishes() {
     let home = Home::new();
     let mut first = start(&home);
@@ -205,5 +249,80 @@ fn content_that_is_stored_again_after_the_grace_is_kept_by_the_next_cleanup() {
             read.get("result").is_some(),
             "{project} stored it a moment ago: {read}"
         );
+    }
+}
+
+/// The loop of the kernel in this process, with a rhythm that no test could wait for in the program itself. It ends with the test.
+struct Serving {
+    app: Arc<App>,
+    thread: Option<std::thread::JoinHandle<std::io::Result<()>>>,
+}
+
+impl Serving {
+    fn begin(world: &World, rhythm: Rhythm) -> Self {
+        let app = Arc::clone(&world.app);
+        let own = Arc::clone(&app);
+        let thread = Some(std::thread::spawn(move || serve_with(&own, None, rhythm)));
+        wait_for_socket(&world.home.socket());
+        Self { app, thread }
+    }
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        self.app.request_stop();
+        if let Some(Err(_)) = self.thread.take().map(std::thread::JoinHandle::join) {
+            eprintln!("the loop of the kernel has failed");
+        }
+    }
+}
+
+/// A gateway is connected for weeks and asks all the time. What its people wrote must not stay for ever because of that.
+#[test]
+fn a_client_that_is_always_connected_and_asks_all_the_time_holds_up_no_daily_cleanup_and_a_run_at_work_does()
+ {
+    let world = World::new();
+    // The worker of a run. Its connection is its sign of life.
+    let worker = world.worker();
+    let every = Duration::from_millis(20);
+    let rhythm = Rhythm {
+        every,
+        quiet: Duration::from_secs(3600),
+    };
+    let _serving = Serving::begin(&world, rhythm);
+    let mut gateway = system(&world.home);
+    let message = json!({"target": "gateway/mock", "key": "old", "payload": {"text": "Τα λόγια από παλιά"},
+        "next_retry_utc": "2020-01-01T00:00:00Z"});
+    let made = gateway.call("ledger.outbox_enqueue", message);
+    let id = &made["result"]["outbox"]["outbox_id"];
+    let done = gateway.call("ledger.outbox_ack", json!({"outbox_id": id}));
+    assert_eq!(done["result"]["state"], json!("acked"), "{done}");
+    let beside =
+        rusqlite::Connection::open(world.home.path().join("state").join("ledger.sqlite")).unwrap();
+    beside
+        .execute(
+            "UPDATE durable_outbox SET next_retry_utc = '2020-01-01T00:00:00.000Z'",
+            [],
+        )
+        .unwrap();
+    let mut is_there = || {
+        let page = json!({"target": "gateway/mock", "limit": 1});
+        assert!(gateway.call("ledger.outbox_pending", page)["result"].is_array());
+        beside
+            .query_row("SELECT count(*) FROM durable_outbox", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
+            == 1
+    };
+    // The kernel looks ten times a second. Nothing can be seen of a look that does nothing, so this waits for many of them.
+    let begun = Instant::now();
+    while begun.elapsed() < every * 75 {
+        assert!(is_there(), "a run is at work");
+    }
+    drop(worker);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while is_there() {
+        assert!(Instant::now() < deadline, "the old message is still there");
     }
 }

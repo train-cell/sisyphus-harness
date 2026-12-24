@@ -78,24 +78,19 @@ fn every_line_of_the_list_is_judged_as_expected() {
 #[test]
 fn an_ordinary_question_can_still_be_answered_by_the_review() {
     for text in [
-        "make",
-        "npm install left-pad",
-        "python3 build.py --fast",
-        "git fetch origin",
-        "git add src/a.rs",
-        "git commit -m 'διόρθωση του αναλυτή'",
+        "npx eslint src",
+        "uv run pytest tests",
+        "touch 'src/διόρθωση του αναλυτή.rs'",
+        "git switch -c διόρθωση",
         "cp src/a.rs src/b.rs",
         "mkdir -p src/νέο",
-        "cargo run -- --help",
-        "docker build -t example .",
-        "go run .",
+        "cargo fmt",
+        "go build ./...",
         "sed -i '' 's/a/b/' src/x.txt",
         "cp docs/security src/x",
-        "curl -sSfL https://example.com/pass",
-        "node build.js *.ts",
+        "npx prettier --write src/*.ts",
         "git checkout -b feature",
         "chmod +x src/run.sh",
-        "git clone https://example.com/mail",
     ] {
         let decision = judge(text);
         assert!(decision.review_may_answer(), "{text}: {decision:?}");

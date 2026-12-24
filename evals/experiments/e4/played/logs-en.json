@@ -1,0 +1,54 @@
+{
+  "format": "played_task/1",
+  "task": "logs-en",
+  "prompt_sha256": "30f20a406ad2115d1cdf16d83c7edb54d943ad81544dda4089a5ab45cd416dda",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "14 Απριλίου"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Στις 14 Απριλίου.\n{\"status\": \"done\", \"value\": 14}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "kept for 90 days"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "They are kept for 90 days.\n{\"status\": \"done\", \"value\": 90}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "kept for 30 days"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "The logs are kept for 30 days.\n{\"status\": \"done\", \"value\": 30}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "chunks": [
+          {
+            "type": "text",
+            "text": "The notes do not say it.\n{\"status\": \"not_possible\", \"value\": null}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

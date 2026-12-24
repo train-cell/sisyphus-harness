@@ -5,10 +5,13 @@
 //! every process of the user can read the arguments of the others. Nothing of what the program says on its error output is kept: it could
 //! tell a solution.
 
+pub mod place;
+
 use crate::app::App;
 use crate::errors::KernelError;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
+use place::Place;
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
@@ -23,6 +26,10 @@ const MOST_BYTES: u64 = 4 << 20;
 const TICK: Duration = Duration::from_millis(50);
 /// The Python of the installation.
 const PYTHON: &str = ".venv/bin/python";
+/// It starts a program without the folder in which the packages lie: a run may write beside those of the judges.
+const ALONE: &str = "python/harness_eval/alone.py";
+/// Below a checkout: the folder with one folder of programs for each way to build.
+const BUILDS: &str = ".cache/target";
 
 /// One of the programs.
 #[derive(Debug, Clone, Copy)]
@@ -43,6 +50,18 @@ impl Program {
         KernelError::new(-32005, self.code, why)
     }
 
+    /// The folder of this installation.
+    pub fn root(&self) -> Result<PathBuf, KernelError> {
+        let own = std::env::current_exe().ok();
+        own.and_then(|own| installation(&own, self.file))
+            .ok_or_else(|| {
+                self.silent(&format!(
+                    "{} is not there. In a checkout: scripts/setup.sh",
+                    self.who
+                ))
+            })
+    }
+
     /// Starts the program of this installation and asks it one thing. `path` is where it finds other programs, for one that needs any.
     pub fn ask(
         &self,
@@ -51,26 +70,30 @@ impl Program {
         path: &str,
         limit: Duration,
     ) -> Result<Value, KernelError> {
-        let own = std::env::current_exe().ok();
-        let Some(root) = own.and_then(|own| installation(&own, self.file)) else {
-            return Err(self.silent(&format!(
-                "{} is not there. In a checkout: scripts/setup.sh",
-                self.who
-            )));
-        };
+        let root = self.root()?;
+        let place = Place::new(&app.home).map_err(|error| {
+            self.silent(&format!("there is no place to judge: {}", error.kind()))
+        })?;
         let mut command = Command::new(root.join(PYTHON));
         command
-            .args(["-I", "-B", "-X", "pycache_prefix=/dev/null", "-X", "utf8"])
-            .args(["-m", self.module])
+            .args(["-I", "-S", "-B"])
+            .args(["-X", "pycache_prefix=/dev/null", "-X", "utf8"])
+            .arg(root.join(ALONE))
+            .arg(self.module)
             .current_dir("/")
             .env_clear()
             .env("PATH", path)
-            .env("HOME", std::env::temp_dir())
-            .env("TMPDIR", std::env::temp_dir())
+            .env("HOME", place.path())
+            .env("TMPDIR", place.path())
             .env("LC_ALL", "C.UTF-8");
         let stops = || app.stopping();
-        let text = self.talk(command, question.to_string(), limit, &stops)?;
-        serde_json::from_slice(&text)
+        let told = self.talk(command, question.to_string(), limit, &stops);
+        if stops() {
+            place.leave();
+        } else {
+            drop(place);
+        }
+        serde_json::from_slice(&told?)
             .map_err(|_| self.silent(&format!("{} gave no answer", self.who)))
     }
 
@@ -154,15 +177,15 @@ impl Program {
 }
 
 /// The folder of the installation that this program belongs to: the checkout for a build in `.cache/target/<profile>`, else the folder
-/// above `bin`. These two places are fixed. A search upwards could end in a folder that a project fills.
+/// above `bin`. Its own path says which of the two it is, and only that one counts: what lies further up belongs to somebody else.
 fn installation(own: &Path, program: &str) -> Option<PathBuf> {
     let own = own.canonicalize().ok()?;
     let folder = own.parent()?;
-    ["../../..", ".."].iter().find_map(|way| {
-        let root = folder.join(way).canonicalize().ok()?;
-        let is_whole = root.join(program).is_file() && root.join(PYTHON).is_file();
-        is_whole.then_some(root)
-    })
+    let is_build = folder.parent().is_some_and(|above| above.ends_with(BUILDS));
+    let root = folder.join(if is_build { "../../.." } else { ".." });
+    let root = root.canonicalize().ok()?;
+    let is_whole = root.join(program).is_file() && root.join(PYTHON).is_file();
+    is_whole.then_some(root)
 }
 
 #[cfg(test)]
@@ -292,7 +315,10 @@ mod tests {
         for other in [
             "harness-kernel",
             "a/b/harness-kernel",
+            "a/b/c/harness-kernel",
             "a/b/c/d/harness-kernel",
+            "cache/target/debug/harness-kernel",
+            ".cache/target/harness-kernel",
         ] {
             assert_eq!(own(other), None, "{other}");
         }
@@ -300,5 +326,10 @@ mod tests {
             installation(&root.join("nowhere/harness-kernel"), PROGRAM.file),
             None
         );
+        // One of a checkout takes no other one, also when that of the checkout is gone.
+        put(".cache/target/.venv/bin/python");
+        put(&format!(".cache/target/{}", PROGRAM.file));
+        std::fs::remove_file(root.join(PROGRAM.file)).unwrap();
+        assert_eq!(own(".cache/target/debug/harness-kernel"), None);
     }
 }

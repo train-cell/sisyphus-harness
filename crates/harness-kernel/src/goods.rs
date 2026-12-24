@@ -7,19 +7,17 @@ use crate::app::App;
 use crate::errors::{KernelError, short};
 use crate::logs;
 use crate::rollout::live_items;
-use harness_ledger::LedgerError;
 use harness_ledger::evolution::brake;
 use harness_ledger::evolution::goods::{self, GoodState, Reason, Restore, Step};
+use harness_ledger::{Connection, LedgerError, Space};
 use harness_store::{ErrorCode, StoreError};
 use serde_json::{Value, json};
 use std::sync::PoisonError;
 
 /// What would move now, and what stays because a person has edited it. Nothing changes.
 pub fn preview(app: &App, state: &GoodState) -> Result<Value, KernelError> {
-    let live = live_items(app)?;
-    let steps = app
-        .ledger
-        .write(|tx| goods::steps_on(tx, state, &live, true))?;
+    // It only reads, so it also works on a full disk.
+    let steps = planned(app, state, Reason::Owner)?;
     let (mut go, mut stay) = (Vec::new(), Vec::new());
     for step in steps {
         match check(app, &step) {
@@ -30,14 +28,32 @@ pub fn preview(app: &App, state: &GoodState) -> Result<Value, KernelError> {
     Ok(json!({"parts": go, "left": stay}))
 }
 
-/// Brings the parts back to this state. The caller holds `App::store_acts`.
+/// What has to move. A part that was put away since comes back with the version that it had then, and goes back from there.
+fn planned(app: &App, state: &GoodState, why: Reason) -> Result<Vec<Step>, KernelError> {
+    let live = live_items(app)?;
+    let read =
+        |connection: &Connection| goods::steps_on(connection, state, &live, why == Reason::Owner);
+    let mut steps = app.ledger.read(read)?;
+    for step in &mut steps {
+        if step.from_sha256.is_none() {
+            // A damaged one is left where it is, and is named with the reason (`check`).
+            step.from_sha256 = app
+                .store
+                .artifacts
+                .archived_version(&step.artifact_id)
+                .unwrap_or_default();
+        }
+    }
+    Ok(steps)
+}
+
+/// Brings the parts back to this state, also on a full disk. The caller holds `App::store_acts`.
 pub fn restore(app: &App, state: &GoodState, why: Reason) -> Result<Value, KernelError> {
     if let Some(open) = goods::open_restore(&app.ledger)? {
         finish(app, &open)?;
     }
-    let live = live_items(app)?;
-    let restore = app.ledger.write(|tx| {
-        let steps = goods::steps_on(tx, state, &live, why == Reason::Owner)?;
+    let steps = planned(app, state, why)?;
+    let restore = app.ledger.write_with(Space::Reserve, |tx| {
         goods::begin_restore_in(&app.ledger, tx, state, why, &steps)
     })?;
     crate::fault::point("kernel.restore.after_plan");
@@ -82,7 +98,7 @@ fn finish(app: &App, restore: &Restore) -> Result<Value, KernelError> {
         "parts": moved,
         "left": left,
     });
-    app.ledger.write(|tx| {
+    app.ledger.write_with(Space::Reserve, |tx| {
         if restore.why == Reason::Owner {
             // The owner has looked, so whoever is not stopped for itself may go on (J4).
             brake::release_in(&app.ledger, tx, None, brake::Why::Owner)?;
@@ -102,7 +118,7 @@ fn moved_on() -> StoreError {
 /// Whether a part can go back now.
 fn check(app: &App, step: &Step) -> Result<(), StoreError> {
     let artifacts = &app.store.artifacts;
-    if step.from_sha256.is_none() && artifacts.archived()?.contains(&step.artifact_id) {
+    if step.to_sha256.is_some() && artifacts.archived()?.contains(&step.artifact_id) {
         return artifacts.check_restore(&step.artifact_id);
     }
     let now = artifacts.check_change(&step.artifact_id, step.to_sha256.as_deref())?;

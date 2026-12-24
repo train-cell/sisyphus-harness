@@ -1,6 +1,6 @@
 /** The beginning of a run: its session, its contract and the right to work on it. */
 import { randomUUID } from "node:crypto";
-import type { Plan, WayChoice } from "@harness/orchestrator";
+import type { Plan, TestsBefore, WayChoice } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient, MethodResults } from "@harness/protocol";
 import type { Preference } from "@harness/router";
 import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
@@ -25,6 +25,10 @@ export interface Job {
   readonly preference?: Preference;
   /** `provider/model` of whoever plans, and looks at a change a second time. Absent when it is the one that does the work. */
   readonly planner?: string;
+  /** `provider/model` of whoever answers for the person. Absent when it is the one that does the work. */
+  readonly reviewer?: string;
+  /** How the tests stood before the task, when its end condition is measured by them. */
+  readonly testsBefore?: TestsBefore;
   /** Several agents do it. `null` when they have begun already, and then the record says how. */
   readonly team?: { readonly plan: Plan; readonly choice: WayChoice } | null;
   /** For a trial: the folder with the parts of the harness that count in place of the stored ones. */

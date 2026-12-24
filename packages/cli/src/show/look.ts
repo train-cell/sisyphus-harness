@@ -115,6 +115,29 @@ export function table(rows: readonly (readonly string[])[], width: number): stri
     .join("\n");
 }
 
+type Fact = readonly [name: string, text: string];
+
+/**
+ * Names, and beside each what is said about it. Here nothing is cut: a text goes on below its first line, and on a narrow terminal it stands
+ * below its name.
+ */
+export function facts(
+  rows: readonly Fact[],
+  width: number,
+  named = (name: string): string => name,
+): string {
+  const widest = Math.max(0, ...rows.map(([name]) => cells(name))) + 2;
+  const longest = Math.max(0, ...rows.map(([, text]) => cells(text)));
+  const isNarrow = width - widest < Math.min(24, longest);
+  const lines = rows.map(([name, text]) => {
+    if (isNarrow) return `${named(hung(name, width))}\n${wrapped(text, width, "    ")}`;
+    const [first = "", ...more] = wrapped(text, width - widest).split("\n");
+    const beside = `${named(padded(name, widest))}${first}`;
+    return [beside, ...more.map((line) => " ".repeat(widest) + line)].join("\n");
+  });
+  return lines.join("\n");
+}
+
 /** Words in lines of at most so many columns, each with the same beginning. */
 export function wrapped(text: string, width: number, before = ""): string {
   const room = Math.max(10, width - cells(before));
@@ -132,6 +155,10 @@ export function wrapped(text: string, width: number, before = ""): string {
   }
   return lines.map((line) => `${before}${line}`.trimEnd()).join("\n");
 }
+
+/** What a person has to read to its end: the lines after the first one begin below its words. */
+export const hung = (text: string, width: number, before = "  "): string =>
+  wrapped(oneLine(text, 10_000), width - before.length).replaceAll("\n", `\n${before}`);
 
 /** For example `3 min 20 s`. */
 export function duration(ms: number): string {

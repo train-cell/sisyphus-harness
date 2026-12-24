@@ -63,7 +63,7 @@ if [ -f one/half.txt ]; then rm one/half.txt; else echo half > one/half.txt; sle
     const before = (await runsIn(shop)).length;
     const running = startRun(shop, "Δύο φάκελοι", WORDS);
     expect((await allow(shop, await shop.questionCode())).exit).toBe(0);
-    await expect.poll(() => isMade("one/half.txt"), { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => isMade("one/half.txt")).toBe(true);
     const [task] = (await runsIn(shop)).slice(before);
     // The kernel that the next command starts would go on without this test. With this it ends with it.
     const guard = removeHomeWithThisProgram(shop.at.home);
@@ -104,8 +104,8 @@ describe("a kernel that does not answer for longer than the program may work", (
     const before = (await runsIn(shop)).length;
     const running = shop.cli(["run", "Δύο φάκελοι", ...WORDS], atTerminal());
     const isDone = async () => (await boardLine(shop, before, "accept", "part-2")) !== undefined;
-    await expect.poll(isDone, { timeout: 30_000 }).toBe(true);
-    await expect.poll(() => sleepers("85.26").length, { timeout: 30_000 }).toBe(1);
+    await expect.poll(isDone).toBe(true);
+    await expect.poll(() => sleepers("85.26").length).toBe(1);
     shop.at.kernel.child.kill("SIGSTOP");
     // Its client waits for the 12 seconds of the program, and one minute more.
     await new Promise((next) => setTimeout(next, 74_000));

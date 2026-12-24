@@ -24,6 +24,8 @@ class Finished:
     same: Mapping[str, Any]
     run: Mapping[str, Any]
     journal_sha256: str
+    # When the first attempt began, by the clock of the runner.
+    began_utc: str
     finished_utc: str
     attempts: tuple[Attempt, ...]
 
@@ -50,8 +52,10 @@ def read_finished(out: Path, tasks: Iterable[str]) -> Finished:
     is_whole = state.done == cells and not state.invalid and state.open is None
     if not is_whole or any(item.ungraded for item in attempts):
         raise ArenaError(NOT_FINISHED, f"the run in {out.name} is not complete")
-    ends = [line["utc"] for line in lines if line["event"] == "end"]
-    return Finished(same, run, journal.head["sha256"], ends[-1], tuple(attempts))
+    starts, ends = (
+        [line["utc"] for line in lines if line["event"] == event] for event in ("start", "end")
+    )
+    return Finished(same, run, journal.head["sha256"], min(starts), ends[-1], tuple(attempts))
 
 
 def attempts_so_far(out: Path) -> tuple[tuple[Attempt, ...], bool]:

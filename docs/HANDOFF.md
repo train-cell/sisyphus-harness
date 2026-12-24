@@ -25,11 +25,11 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M2.1 | Model profiles | §8.1 | done | f05785a22bf9 |
 | M2.2 | Router | §8.2, §8.5, H8 | done | d13cf2618b1a |
 | M2.3 | Orchestration modes | §8.3, H4 | done | 714bc9ccbdc4 |
-| M2.4 | Automatic approval review | §6.2, §7.6 | not started | - |
+| M2.4 | Automatic approval review | §6.2, §7.6 | done | cc93b9a6063d |
 | M2.5 | Background compaction | §7.3, §7.6, §8.4 | done | 9344a44afbb8 |
 | M2.6 | External workers | §8.6 | done | daed341d27e8 |
 | M2.7 | Run view | C, H1, H13 | done | 6dfa2f663711 |
-| M2.8 | Experiments E1 to E5 | §11.6, H11 | not started | - |
+| M2.8 | Experiments E1 to E5 | §11.6, H11 | done | 86cd60598927 |
 | M3.1 | Memory vault | §9.1, H7 | done | f3da61a8bcf5 |
 | M3.2 | Session search | §9.1 | done | 9e24d8d31bc0 |
 | M3.3 | Corrections and `/learn` | §9.2 | done | e8863f2efda9 |
@@ -37,7 +37,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M3.5 | Show me once | §9.2 | done | c560e8d3a3e2 |
 | M3.6 | Distillation | §9.4 | done | 4d3fc6541040 |
 | M4.1 | Observer | §10.1, H10 | done | 7e652aabe43e |
-| M4.2 | Change contracts | §10.1, H10 | not started | - |
+| M4.2 | Change contracts | §10.1, H10 | done | b76f669a6c92 |
 | M4.3 | Promotion gate | §10.3, §11.4, H11 | not started | - |
 | M4.4 | Shadow mode, canary, automatic promotion, automatic rollback, drift check | §10.1, §10.4, A, B | not started | - |
 | M4.5 | Flag lab | §10.2 | not started | - |
@@ -51,7 +51,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M5.5 | Overlay and upstream flow | §10.8, §16.2 | not started | - |
 | M5.6 | Tokenizer growth | §11.5, H6 | not started | - |
 | M6.1 | Cron | §13, H9 | done | 1dc342cf93fd |
-| M6.2 | Channel interface | §13, C, H9 | not started | - |
+| M6.2 | Channel interface | §13, C, H9 | done | 908285454a2e |
 | M6.3 | Voice | §13, H9 | done | 7fd53ff1fd22 |
 | M6.4 | WhatsApp plugin | §13 | not started | - |
 | M6.5 | Away mode | §13 | not started | - |
@@ -79,38 +79,40 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 
 ## Team
 
-Decision of the owner on 2026-12-23. It replaces the team table and the agent limit in plan §19.2:
+Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and the agent limit in plan §19.2:
 
-- Every agent runs on Opus 5.6 with extra high effort, builders and reviewers alike. No Haiku agent is
-  started, and none of the earlier ones is resumed, because it would keep its model.
-- At most three agents run at once beside the orchestrator, reviewers included (the owner's word at about 00:10 on 2026-12-24).
-  It stays three until the owner says another number.
+- Beside the orchestrator three agents on Opus 5.6 and two on Haiku work at once, all with extra high effort. Reviewers count too.
+- What a Haiku agent has built is always checked twice: by an agent on Opus that did not write it, and then by the orchestrator, who reads
+  the change against the plan and runs the real thing. For high-risk chunks and Ring 0 it is two on Opus. A Haiku agent never reviews.
 - The owner wants it faster: all places stay busy with chunks that do not depend on each other, what is ready
   lands before more is opened, and there are no review or mutation rounds beyond what the plan asks for.
-- Everything else in §19 stays: nobody reviews their own work, high-risk chunks and Ring 0 get two
-  independent reviews, and agents start no other agents.
+- Everything else in §19 stays: nobody reviews their own work, and agents start no other agents.
 
 ## Work in progress
 
-State of 2026-12-24, afternoon. Build gate M0 has passed (tag `m0-build`), 29 of 61 chunks are on main, M4.1 is the last one.
-The order of landing is M2.4 and M2.8, then M4.2, M4.3 and M4.4 (by decision D27 where a card names a chunk that is not on main yet).
-Before each landing the branch gets main merged in.
+State of 2026-12-25, 02:00. Build gate M0 has passed (tag `m0-build`), 33 of 61 chunks are on main, M6.2 is the last one. Decision D27: a
+reviewed chunk may land before one that its card names, when it holds nothing of it. The order of landing is gate M2, M4.3, M4.4, M4.7,
+then M4.5, M4.6 and M4.8, then M5.1 and what stands on it. The briefs of all reviews stand in `.cache/briefs/review-*.md`.
 
-- M2.4 (`build/M2.4`, automatic review and goal check): both reviews of the kernel part are done and repaired, main is joined. A
-  reviewer-fixer works on the packages (role P in `.cache/briefs/review-M2.4-r2.md`). After that its full check and the landing.
-- M2.8 (`build/M2.8`, first experiments E1 to E5): built, a reviewer-fixer works on it (`.cache/briefs/review-M2.8.md`).
-- Real tests (`build/real-tests`): the owner wants no test that replaces a function of ours. An agent goes through all finished chunks
-  (`.cache/briefs/audit-real-tests.md`), and a check turns red when a new stand-in has no reason beside it.
-- M4.2 (`build/M4.2-exam`, which holds build/M4.2): built, with the measurement of a model in the kernel (migration 14). It waits for two
-  reviews of Ring 0 and one of the rest, then its full check. The branch `build/M4.2` has to be moved to it before the landing.
-- M4.3 (`build/M4.3`, stacked on it): the gate, its evidence, the blind critic and the prover are built (migration 15). Missing: the 80
-  families of unseen tasks (`.cache/briefs/M4.3-families.md`), one change of the code per check that has to turn it red, a run of full
-  size, the full check and two reviews.
-- M4.4 (`build/M4.4`, stacked on it): shadow, canary, promotion, way back, brake, last good state and drift check are built in the kernel
-  (migration 16) and in the engine. Missing: the command line (`packages/cli/src/history/`), a month on the moved clock, decision D40, the
-  trace, the full check and two reviews. The design is in `.cache/briefs/M4.4-design.md`.
+- `.worktrees/next` (detached) holds everything of M4 and M6.2 joined, without the last repairs of M4.3 and M4.4. New chunks begin from it.
+- M4.3 (`build/M4.3`): the fixer works on the findings of the second review. Then a look of the orchestrator, and the landing.
+- M4.4 (`build/M4.4`, joined with the repaired M4.3): a second look found eight more points in the way back and at damaged records. They
+  are being repaired now. Then a look of the orchestrator, and the landing.
+- M4.5, M4.6, M4.7: built, wait for their reviews. `build/used` (decision D48) is inside M4.5.
+- M4.8 (pilot): lives in `next` from now on. All rows have their code. The final run comes after M4.3 and M4.4 have their last repairs;
+  the results of single stories lie in `.cache/scratch/keep/pilot-results`.
+- Gate M2 (`build/gate-M2`): built, waits for its review and a new full check, because the slow tests of the model bench were divided.
+- Gate M3 (`build/gate-M3`): the learner is being completed, the full check had 13 red tests.
+- Real tests (`build/real-tests`) and a repair of the sandbox (`build/sandbox-leftovers`, Ring 0): the second reviewer reads both.
+- M5.1 (`build/M5.1`, plugins): built. The orchestrator writes the part of the kernel that runs the kit and keeps the receipt (decision
+  D50), an Opus reviewer completes the kit. M5.2 and M5.4 are built and wait for reviewers who complete them.
+- M6.4 (`build/M6.4`, WhatsApp): two of eight steps are done, the builder goes on. No real account is ever paired here.
+- M8.4 (`build/M8.4`, final report): built, waits for its review, lands after M4.8.
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
+- Nothing starts what has a time yet (the scheduler and the nightly work of the engine). The lasting program comes with M6.5.
+- `fseventsd`, a service of macOS, grew to 132 GB of memory while the tests made and deleted very many files. Only a restart of the Mac
+  empties it. The work that is committed is safe; what runs at that moment has to be started again.
 
 That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9). The real screen recorder was never started, it needs the
 permission of the owner (M3.5).
@@ -126,6 +128,10 @@ The permission system of the build refused these steps, and nobody does them in 
 - One step of the review of M2.1 (2026-12-24): to end judged code together with its judge (`python/harness_eval/graders/processes.py` and a
   handler for the end signal in `python/harness_eval/ability/__main__.py`). Without it, judged code that never ends can live longer than the
   examiner when the examiner is stopped from outside. A test that shows it lies in `.cache/scratch/M2.1-review/`.
+- One step of the search for stand-ins in the tests (2026-12-24): a small shell program that plays `npm`, `pnpm`, `yarn`, `bun`, `make` and
+  `git`, `packages/runtime/test/support/programs.ts`, and the tests of learning (`packages/runtime/test/learning/`) with the real kernel and
+  its sandbox, one of them with a dangerous command that the kernel has to refuse. Until then those tests keep their stand-ins, and the list
+  `LATER` of the check names them.
 
 ## Incident of 2026-12-23, 16:24
 

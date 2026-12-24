@@ -4,6 +4,7 @@
 
 use super::{Context, ledger_call, write};
 use crate::errors::KernelError;
+use crate::session::Principal;
 use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult};
 use harness_ledger::error::LedgerError;
 use harness_ledger::evolution::ideas::{self, IdeaState};
@@ -42,7 +43,20 @@ fn member(path: &str, kind: &str, value: &Value) -> Result<(), LedgerError> {
 
 /// `flags.set`: a flag's value and default for one model. The value and the default are checked against the
 /// contract `FlagValue` before the change. The answer is the stored `FeatureFlag`, with its new revision.
+///
+/// A flag that gives away a right of the owner is set by the owner alone, over a connection of the owner, and it is for every model.
 pub fn flags_set(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    if params["flag_id"].as_str().is_some_and(flags::is_owners) {
+        if *context.principal != Principal::Owner {
+            return Err(KernelError::denied());
+        }
+        if params["model_id"] != flags::ANY_MODEL {
+            return Err(KernelError::contract_rule(
+                "/model_id",
+                "this switch is the same for every model",
+            ));
+        }
+    }
     write(
         context,
         "flags.set",
@@ -146,8 +160,8 @@ pub fn arena_register_experiment(
         context,
         "arena.register_experiment",
         params,
-        |_, tx, request: NewExperiment| {
-            let stored = arena::register_in(tx, &request)?;
+        |ledger, tx, request: NewExperiment| {
+            let stored = arena::register_in(ledger, tx, &request)?;
             serde_json::to_value(stored)
                 .map_err(|_| LedgerError::Internal("a registration does not serialize".into()))
         },
@@ -160,8 +174,8 @@ pub fn arena_record_run(context: &Context<'_>, params: &Value) -> Result<Value, 
         context,
         "arena.record_run",
         params,
-        |_, tx, request: NewArenaRun| {
-            let stored = arena::record_run_in(tx, &request)?;
+        |ledger, tx, request: NewArenaRun| {
+            let stored = arena::record_run_in(ledger, tx, &request)?;
             serde_json::to_value(stored)
                 .map_err(|_| LedgerError::Internal("a run does not serialize".into()))
         },

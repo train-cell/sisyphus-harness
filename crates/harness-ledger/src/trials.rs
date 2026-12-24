@@ -1,7 +1,7 @@
 //! Trials: every experiment on a part of the harness (plan §10.6). The row is written before the trial begins, in the
 //! transaction that asks the limits, so two schedulers cannot both take the last one.
 
-use crate::codec::text_of;
+use crate::codec::{check_id, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::runs::{self, is_terminal};
@@ -32,7 +32,7 @@ pub struct TrialRecord {
 /// What was tried before.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct History {
-    /// Trials of the same case, ever.
+    /// Trials of the same case, ever, however its name is written.
     pub of_cluster: i64,
     /// The last trial of the same artifact.
     pub last_of_artifact_ms: Option<i64>,
@@ -48,6 +48,7 @@ pub fn begin_in(
     day_start_ms: i64,
     rule: impl FnOnce(&History) -> Result<()>,
 ) -> Result<TrialRecord> {
+    check_id("/trial/cluster_id", &new.cluster_id)?;
     // Nobody works for a run that has ended, so nothing begins in its name.
     let asking = runs::load(tx, &new.run_id)?;
     if is_terminal(asking.state) {
@@ -58,7 +59,7 @@ pub fn begin_in(
     }
     let history = History {
         of_cluster: tx.query_row(
-            "SELECT count(*) FROM trials WHERE cluster_id = ?1",
+            "SELECT count(*) FROM trials WHERE cluster_id = ?1 COLLATE NOCASE",
             [&new.cluster_id],
             |row| row.get(0),
         )?,

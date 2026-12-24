@@ -2,6 +2,7 @@
  * The typed `trust.*`, `guards.*` and away mode calls against the real kernel. The client checks each answer against
  * the table, so an answer with another shape is ERR_ANSWER_INVALID here and not a surprise in an application.
  */
+import { createHmac, randomBytes } from "node:crypto";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -175,6 +176,39 @@ describe("trust and guards through the typed client", () => {
     expect((await ask("cp a c")).owner_devices).toEqual([]);
   });
 
+  it("says of a webhook whether it is signed, and lists the paired devices", async () => {
+    const home = await makeHome();
+    running.push(await startKernel(home));
+    const [owner, system] = [await connect(home, "owner"), await connect(home, "system")];
+    const key = randomBytes(32);
+    const value = `whsec_${key.toString("base64")}`;
+    await owner.call("trust.secret_set", { name: "webhook.ci", value });
+    const body = Buffer.from('{"θέμα": "έτοιμο, done 🎉"}');
+    const sign = (id: string) =>
+      createHmac("sha256", key).update(`${id}.1700000000.`).update(body).digest("base64");
+    const ask = (id: string) =>
+      system.call("trust.webhook_verify", {
+        name: "webhook.ci",
+        id,
+        timestamp: "1700000000",
+        body_base64: body.toString("base64"),
+        signatures: `v1,${sign("msg-1")}`,
+      });
+    expect([await ask("msg-1"), await ask("msg-2")]).toEqual([
+      { is_valid: true },
+      { is_valid: false },
+    ]);
+    expect(await refusal(owner.call("trust.webhook_verify", {} as never))).not.toBe("accepted");
+
+    const { invitation } = await owner.call("trust.device_pair", {});
+    if (invitation === null) throw new Error("the first call gives an invitation");
+    const { device } = await owner.call("trust.device_pair", {
+      invitation: invitation.code,
+      name: "Το κινητό",
+    });
+    expect(await owner.call("trust.device_list", {})).toEqual({ devices: [device] });
+  });
+
   it("answers the switches, the locks, the machine and away mode in the types of the table", async () => {
     const home = await makeHome();
     running.push(await startKernel(home));
@@ -187,7 +221,7 @@ describe("trust and guards through the typed client", () => {
 
     const locks = [{ kind: "project" as const, name: "proj-alpha" }];
     const held = await system.call("guards.acquire_lock", { locks, owner: "run-1" });
-    expect(held).toEqual({ locks, trial: null });
+    expect(held).toEqual({ locks, is_new: true, trial: null });
     const again = system.call("guards.acquire_lock", { locks, owner: "run-2" });
     expect(await refusal(again)).toBe("ERR_LOCKED");
     expect(await system.call("guards.release_lock", { locks, owner: "run-1" })).toEqual({

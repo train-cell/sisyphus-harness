@@ -5,23 +5,26 @@ use crate::exam::Exams;
 use crate::guards::Guards;
 use crate::home::Home;
 use crate::logs;
+use crate::maintenance::Calls;
 use crate::provider::Flights;
 use crate::secret_place::{self, SecretPlace};
 use crate::servers::Servers;
 use crate::store_ports::{LedgerBlobIndex, LedgerJournal};
 use crate::tokens::{RunSecret, Tokens};
+use crate::troubles::{Trouble, Troubles};
 use crate::trust::Trust;
 use crate::workers::Workers;
 use harness_ledger::sealed_approvals::{self, Mark};
-use harness_ledger::{Clock, Ledger, RandomIds};
+use harness_ledger::{Clock, Ledger, RandomIds, journal};
 use harness_protocol::version::PROTOCOL_VERSION;
-use harness_store::{Deps, Store};
+use harness_store::{Deps, RecoveryAction, RecoveryReport, Store};
 use harness_tokenizer::count::Book;
 use rand::random;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// Shared by every connection of one process.
 pub struct App {
@@ -42,6 +45,8 @@ pub struct App {
     pub exams: Exams,
     pub flights: Flights,
     pub instance_id: String,
+    /// What this kernel could not do as it should.
+    pub troubles: Arc<Troubles>,
     pub tokens: Tokens,
     /// Signs the run tokens of this start. Lost at exit, so a restart makes every run token useless.
     pub runs: RunSecret,
@@ -53,6 +58,8 @@ pub struct App {
     pub stop: Arc<AtomicBool>,
     /// Connections that are open now.
     pub clients: AtomicUsize,
+    /// What they ask for now, and when somebody last did.
+    pub calls: Calls,
 }
 
 impl App {
@@ -77,6 +84,7 @@ impl App {
         clock: Arc<dyn Clock>,
     ) -> io::Result<Self> {
         let tokens = Tokens::create(&home.run_dir())?;
+        crate::own_program::place::sweep(&home);
         let instance_id = format!("kernel-{:016x}", random::<u64>());
         let ledger = Arc::new(
             Ledger::open(&home.ledger_path(), Arc::clone(&clock), Arc::new(RandomIds))
@@ -91,21 +99,40 @@ impl App {
             );
             logs::line(&home, &text);
         }
+        let troubles = Arc::new(Troubles::new(home.clone()));
         let store = Store::open(
             &home.store_dir(),
             Deps {
                 clock: Arc::new(InSeconds(clock)),
                 ids: Arc::new(harness_store::RandomIds),
-                journal: Arc::new(LedgerJournal::new(Arc::clone(&ledger))),
+                journal: Arc::new(LedgerJournal::new(
+                    Arc::clone(&ledger),
+                    Arc::clone(&troubles),
+                )),
                 blob_index: Arc::new(LedgerBlobIndex::new(Arc::clone(&ledger))),
             },
         )
         .map_err(|error| io::Error::other(error.message().to_owned()))?;
+        for row in
+            journal::mend_open(&ledger).map_err(|error| io::Error::other(error.to_string()))?
+        {
+            troubles.tell(Trouble {
+                code: "ERR_LEDGER_CORRUPT",
+                artifact_id: row.artifact_id,
+                candidate_id: row.candidate_id,
+                detail: if row.is_whole_again {
+                    "the record of a switch did not read and was written anew from its change"
+                } else {
+                    "the record of a switch does not read; what is live now stays live"
+                },
+            });
+        }
         // Crash leftovers are finished or reverted before the first request: the store's open journal rows
         // (`Store::recover`), then the command intents that a crash left open (decision 0002, "Store intents").
         let recovery = store
             .recover()
             .map_err(|error| io::Error::other(error.message().to_owned()))?;
+        tell_what_is_left(&troubles, &recovery);
         let mut intents = crate::intents::recover(&home, &ledger, &store)?;
         intents.add(crate::intents::recover_at_start(&home, &ledger)?);
         let guards = Guards::open(home.root())
@@ -123,12 +150,14 @@ impl App {
             exams: Exams::default(),
             flights: Flights::default(),
             instance_id,
+            troubles,
             tokens,
             runs: RunSecret::new(),
             workers: Workers::default(),
             tokenizers: Book::default(),
             stop: Arc::new(AtomicBool::new(false)),
             clients: AtomicUsize::new(0),
+            calls: Calls::new(Instant::now()),
         };
         logs::line(
             &app.home,
@@ -166,5 +195,27 @@ impl App {
 
     pub fn request_stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+/// One artifact that cannot be put in order keeps nobody from the others, so the kernel starts and says which one it is.
+fn tell_what_is_left(troubles: &Troubles, recovery: &RecoveryReport) {
+    for entry in &recovery.entries {
+        if let RecoveryAction::Failed(code) = entry.action {
+            troubles.tell(Trouble {
+                code: code.as_str(),
+                artifact_id: Some(entry.artifact_id.clone()),
+                candidate_id: entry.candidate_id.clone(),
+                detail: "a switch that was cut off could not be ended; the next start tries again",
+            });
+        }
+    }
+    for (artifact_id, code) in &recovery.unswept {
+        troubles.tell(Trouble {
+            code: code.as_str(),
+            artifact_id: Some(artifact_id.clone()),
+            candidate_id: None,
+            detail: "what a crash left in the folder of this part could not be removed",
+        });
     }
 }

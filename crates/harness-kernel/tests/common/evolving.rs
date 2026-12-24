@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[path = "../../../harness-guards/tests/common/checkout.rs"]
 pub mod checkout;
@@ -35,6 +36,9 @@ pub enum Task {
     Bad,
 }
 
+/// How many tokens a task needs with the versions that it has.
+pub type Uses = fn(&BTreeMap<String, String>) -> i64;
+
 pub struct Lab {
     pub home: Home,
     pub checkout: Checkout,
@@ -42,6 +46,8 @@ pub struct Lab {
     pub kernel: Kernel,
     pub system: Client,
     pub owner: Client,
+    /// How many tokens a session uses with the versions that it has. Without it no session asks a model.
+    pub uses: Option<Uses>,
     moved_ms: i64,
     number: u32,
 }
@@ -83,6 +89,7 @@ impl Lab {
             kernel,
             system,
             owner,
+            uses: None,
             moved_ms: 0,
             number: 0,
         };
@@ -214,7 +221,7 @@ impl Lab {
         self.wish_for(&cluster, id, artifact, (kind, ring), words)
     }
 
-    fn wish_for(
+    pub fn wish_for(
         &mut self,
         cluster: &str,
         id: &str,
@@ -377,13 +384,8 @@ impl Lab {
 
     // ---------- sessions ----------
 
-    /// A new session of a project with one task. `task` says how it goes with the versions that it has.
-    pub fn session(
-        &mut self,
-        name: &str,
-        project: &str,
-        task: impl FnOnce(&BTreeMap<String, String>) -> Task,
-    ) -> Went {
+    /// A new session of a project with one task that is still running.
+    pub fn begun(&mut self, name: &str, project: &str) -> Begun {
         let (session, run) = (format!("sess-{name}"), format!("run-{name}"));
         ok(
             &mut self.system,
@@ -401,19 +403,62 @@ impl Lab {
         let token = token_of(&json!({"result": submitted}));
         let arms = self.arms(&run);
         let mut worker = worker(&self.home, &token);
-        for state in ["running", "verifying"] {
-            ok(&mut worker, "run.append_event", moves(&run, state));
+        ok(&mut worker, "run.append_event", moves(&run, "running"));
+        if let Some(uses) = self.uses {
+            self.asks_a_model(&run, uses(&arms));
         }
-        let end = match task(&arms) {
-            Task::Good => receipt(&run, "succeeded", None, "passed"),
-            Task::Bad => receipt(&run, "failed", Some("checks_failed"), "failed"),
-        };
-        ok(
-            &mut worker,
-            "run.finish",
-            json!({"command_id": format!("end-{run}"), "run_id": run, "receipt": end}),
+        Begun { run, arms, worker }
+    }
+
+    /// A new session of a project with one task. `task` says how it goes with the versions that it has.
+    pub fn session(
+        &mut self,
+        name: &str,
+        project: &str,
+        task: impl FnOnce(&BTreeMap<String, String>) -> Task,
+    ) -> Went {
+        let begun = self.begun(name, project);
+        let how = task(&begun.arms);
+        begun.ends(how)
+    }
+
+    /// A request to a model of this computer, which has no price.
+    pub fn asks_a_model(&mut self, run: &str, tokens: i64) {
+        let wish = json!({"run_id": run, "lease_epoch": 0, "attempt": 1, "provider_id": "local", "tokens_high": tokens, "cost_usd_high": 0.0});
+        let entry = ok(&mut self.system, "guards.reserve", wish);
+        let used = json!({"run_id": run, "lease_epoch": 0, "entry_id": entry["entry_id"], "outcome": "used", "tokens": tokens, "cost_usd": 0.0});
+        ok(&mut self.system, "guards.settle", used);
+    }
+
+    /// Asks for a trial of this part for this case, as the engine does.
+    pub fn trial(&mut self, case: &str, artifact: &str) -> Value {
+        let number = self.next();
+        let lock = json!({"kind": "artifact", "name": artifact});
+        let trial =
+            json!({"cluster_id": case, "artifact_id": artifact, "part": "growth", "run_id": NIGHT});
+        let owner = format!("engine-{number}");
+        let ask = json!({"command_id": format!("wants-{number}"), "locks": [lock], "owner": owner, "wait_ms": 0, "trial": trial});
+        let answer = self.system.call("guards.acquire_lock", ask);
+        self.system.call(
+            "guards.release_lock",
+            json!({"locks": [lock], "owner": owner}),
         );
-        Went { run, arms }
+        answer
+    }
+
+    /// A run of the engine below the one that asked for the trial, and what it uses.
+    pub fn compares(&mut self, run: &str, tokens: i64) {
+        let caps = json!({"max_tokens": 1_000});
+        let wish = contract(run, "sess-night", "/Users/example/project", caps);
+        let submitted = submit(
+            &mut self.system,
+            wish,
+            json!({"origin_id": "evolve_trial", "parent_run_id": NIGHT}),
+        );
+        let token = token_of(&json!({"result": submitted}));
+        let mut worker = worker(&self.home, &token);
+        ok(&mut worker, "run.append_event", moves(run, "running"));
+        self.asks_a_model(run, tokens);
     }
 
     /// Which version a run has of each part that is watched or tried now, by the change.
@@ -434,6 +479,48 @@ impl Lab {
 
     pub fn owner_refused(&mut self, method: &str, ask: Value) -> String {
         refused(&mut self.owner, method, ask)
+    }
+}
+
+/// A task that is still running.
+pub struct Begun {
+    pub run: String,
+    pub arms: BTreeMap<String, String>,
+    worker: Client,
+}
+
+impl Begun {
+    pub fn has_new(&self, id: &str) -> bool {
+        self.arms.get(id).is_some_and(|arm| arm == "new")
+    }
+
+    /// A step of it ends with this code.
+    pub fn reaches(&mut self, code: &str) {
+        let payload = json!({"tool": "write", "turn": 0, "call": 0, "ok": false, "code": code, "failure_key": "a".repeat(64)});
+        let event = json!({"run_id": self.run, "event_type": "tool_result", "payload": payload});
+        ok(&mut self.worker, "run.append_event", event);
+    }
+
+    pub fn ends(mut self, task: Task) -> Went {
+        let run = self.run;
+        ok(
+            &mut self.worker,
+            "run.append_event",
+            moves(&run, "verifying"),
+        );
+        let end = match task {
+            Task::Good => receipt(&run, "succeeded", None, "passed"),
+            Task::Bad => receipt(&run, "failed", Some("checks_failed"), "failed"),
+        };
+        ok(
+            &mut self.worker,
+            "run.finish",
+            json!({"command_id": format!("end-{run}"), "run_id": run, "receipt": end}),
+        );
+        Went {
+            run,
+            arms: self.arms,
+        }
     }
 }
 
@@ -487,6 +574,13 @@ impl Lab {
             .unwrap();
     }
 
+    /// One text from the ledger.
+    pub fn word(&self, sql: &str) -> String {
+        let read =
+            |tx: &harness_ledger::Transaction<'_>| Ok(tx.query_row(sql, [], |row| row.get(0))?);
+        self.ledger().write(read).unwrap()
+    }
+
     pub fn count(&self, sql: &str) -> i64 {
         let found = self
             .ledger()
@@ -529,6 +623,12 @@ pub fn code_of(answer: &Value) -> &str {
 impl Lab {
     /// The kernel dies by SIGKILL at this point while it does what was asked, and the next one starts.
     pub fn killed_at(&mut self, point: &str, method: &str, ask: &Value) {
+        self.dead_at(point, method, ask);
+        self.next_kernel();
+    }
+
+    /// The same, and nobody has started the next one.
+    pub fn dead_at(&mut self, point: &str, method: &str, ask: &Value) {
         let marker = self.home.marker(&format!("marker-{point}"));
         std::fs::remove_file(&marker).ok();
         let armed = format!("{point}:1");
@@ -538,7 +638,7 @@ impl Lab {
         ]);
         let call = json!({"jsonrpc": "2.0", "id": "armed", "method": method, "params": ask});
         // What goes by itself is asked by the system, and going back by the owner.
-        let caller = if method == "promotion.promote" {
+        let caller = if matches!(method, "promotion.promote" | "promotion.settle_drift") {
             &mut self.system
         } else {
             &mut self.owner
@@ -548,7 +648,69 @@ impl Lab {
         let status = wait_death(&mut self.kernel);
         assert!(killed_at_a_fault_point(status), "{point}: {status}");
         assert_proof(&marker, point, self.kernel.child.id());
+    }
+
+    pub fn next_kernel(&mut self) {
         self.kernel = begin(&self.home, &self.program, &[]);
         (self.system, self.owner) = (self.home.system(), self.home.owner());
+    }
+
+    /// Switches of a live version that are not at their end.
+    pub fn open_rows(&self) -> i64 {
+        self.count(
+            "SELECT count(*) FROM promotion_journal WHERE state NOT IN ('finalized', 'reverted')",
+        )
+    }
+
+    /// What this kernel could not do as it should, for whoever looks at its health.
+    pub fn troubles(&mut self) -> Vec<Value> {
+        let health = ok(&mut self.owner, "kernel.health", json!({}));
+        health["troubles"].as_array().unwrap().clone()
+    }
+
+    pub fn log(&self) -> String {
+        std::fs::read_to_string(self.home.path().join("logs/kernel.log")).unwrap()
+    }
+
+    /// A kernel that waits at this point until the test lets it go on. The call is sent, and the kernel is there now.
+    pub fn held_at(&mut self, point: &str, method: &str, ask: &Value) -> Held {
+        let number = self.next();
+        let file = self.home.marker(&format!("hold-{number}"));
+        let hold = format!("{point}:{}", file.to_str().unwrap());
+        self.again(&[("HARNESS_HOLD", &hold)]);
+        let mut caller = if matches!(method, "promotion.promote" | "promotion.settle_drift") {
+            self.home.system()
+        } else {
+            self.home.owner()
+        };
+        let call = json!({"jsonrpc": "2.0", "id": "held", "method": method, "params": ask});
+        caller.send_raw(&call.to_string());
+        let here = PathBuf::from(format!("{}.here", file.to_str().unwrap()));
+        let until = Instant::now() + Duration::from_secs(50);
+        while !here.exists() {
+            assert!(Instant::now() < until, "nobody came to {point}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Held { caller, file }
+    }
+}
+
+/// A call that waits in the middle.
+pub struct Held {
+    caller: Client,
+    file: PathBuf,
+}
+
+impl Held {
+    /// Whether it still stands there, without an answer.
+    pub fn waits(&mut self) -> bool {
+        !self.caller.has_message()
+    }
+
+    /// Lets it go on, and gives its answer.
+    pub fn go_on(mut self) -> Value {
+        std::fs::write(&self.file, "").unwrap();
+        let answer = self.caller.read_raw().expect("an answer");
+        serde_json::from_str(&answer).unwrap()
     }
 }

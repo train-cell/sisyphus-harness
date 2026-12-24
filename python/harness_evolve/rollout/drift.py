@@ -26,6 +26,7 @@ from harness_eval.gate.policy import Policy
 from harness_eval.gate.policy import load as load_policy
 from harness_eval.gate.run import Ground, Subject, declare
 from harness_eval.gate.size import attempts_of_drift, size_of_drift
+from harness_eval.gate.tasks import OPEN_SUITES, drift_name
 from harness_eval.gate.trial import CANDIDATE, EVERY_PART, PRIVATE, REGRESSION, STEADY, Trial, read
 from harness_eval.gate.trial import FILE as DECLARATION
 from harness_eval.stats import Claim
@@ -36,19 +37,19 @@ from harness_protocol.canonical import canonical_sha256
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import Clock, utc_text
+from harness_evolve.economics.amounts import Amount
+from harness_evolve.economics.used import OPEN, Used, used_in
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.part import version_files
-from harness_evolve.propose.rank import Amount
 from harness_evolve.propose.runs import LAST_STATES, make_session, purse_for, run_of, submit
-from harness_evolve.propose.used import OPEN, Used, used_in
 from harness_evolve.prove import Tried
 from harness_evolve.prove.arm import FILE as ARMS_FILE
 from harness_evolve.prove.arm import PLACES, Places, below
 from harness_evolve.prove.prover import OVER
 from harness_evolve.prove.tasks import batch_of
 from harness_evolve.prove.told import Told, read_json
-from harness_evolve.suites import OPEN_SUITES, largest_limit, tasks_in
+from harness_evolve.suites import largest_limit, tasks_in
 from harness_evolve.switches import PROPOSE, is_on
 
 SESSION: Final = "drift-engine"
@@ -240,7 +241,8 @@ class Drift:
     def _every_suite(self, pair: Pair) -> tuple[Path, ...]:
         """With too few families of tasks nobody could say yes, so nothing is spent."""
         count = self._policy.private.families
-        roots = (*OPEN_SUITES, batch_of(self._home, PRIVATE, f"drift-{pair.key}", count))
+        name = drift_name(pair.state_id, pair.live_sha256)
+        roots = (*OPEN_SUITES, batch_of(self._home, PRIVATE, name, count))
         families = {task.spec.family for root in roots for task in load_suite(root).tasks}
         least = Claim.RELEASE.families_at_least()
         if len(families) < least:
@@ -314,10 +316,19 @@ class Drift:
         each = min(largest_limit(roots), MOST_TOKENS // attempts)
         if run_of(self._system, pair.run_id) is None:
             make_session(self._system, SESSION)
-            most = Amount(self._price(each), each).times(attempts)
+            most = Amount.of(self._price(each), each).times(attempts)
             ends = utc_text(self._clock.now() + LASTS)
             names = [str(self._tried.arm.get("model_id", "")).partition("/")[0]]
-            submit(self._system, SESSION, pair.run_id, HYPOTHESIS, most, names, ends)
+            submit(
+                self._system,
+                SESSION,
+                pair.run_id,
+                HYPOTHESIS,
+                most,
+                names,
+                ends,
+                origin="evolve_trial",
+            )
         run = run_of(self._system, pair.run_id)
         assert run is not None
         if why := self._set_aside(self._purse(run), run):

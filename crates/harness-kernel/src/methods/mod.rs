@@ -3,6 +3,7 @@
 //! own content, such as the project of a submitted contract.
 
 pub mod ability;
+pub mod accounts;
 pub mod artifacts;
 pub mod code;
 pub mod cron;
@@ -16,6 +17,7 @@ pub mod kernel;
 pub mod ledger;
 pub mod memory;
 pub mod organs;
+pub mod outbox;
 pub mod promotion;
 mod provider;
 pub mod records;
@@ -93,6 +95,7 @@ pub fn command_key(
 /// the act again. `plan` runs only for a new command, so a repeat never needs the store to be in the state before
 /// the act. Without a command ID the act runs once and nothing is recorded.
 pub fn act<P, F>(
+    space: Space,
     context: &Context<'_>,
     method: &str,
     params: &Value,
@@ -130,7 +133,7 @@ where
     }
     let decision = plan()?;
     if let Begun::Replayed(answer) = ledger
-        .command_begin(&key, params, &decision)
+        .command_begin(space, &key, params, &decision)
         .map_err(KernelError::from)?
     {
         return Ok(answer);
@@ -234,6 +237,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.keep_findings" => Some(ledger::keep_findings),
         "promotion.propose" => Some(promotion::propose),
         "promotion.candidates" => Some(promotion::candidates),
+        "promotion.accounts" => Some(accounts::accounts),
+        "promotion.go_on" => Some(accounts::go_on),
         "promotion.reject" => Some(promotion::reject),
         "promotion.evaluate" => Some(gate::evaluate),
         "promotion.decision" => Some(gate::decision),
@@ -262,9 +267,9 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.fork_session" => Some(ledger::fork_session),
         "ledger.append_stream_event" => Some(ledger::append_stream_event),
         "ledger.replay_stream_events" => Some(ledger::replay_stream_events),
-        "ledger.outbox_enqueue" => Some(ledger::outbox_enqueue),
-        "ledger.outbox_pending" => Some(ledger::outbox_pending),
-        "ledger.outbox_ack" => Some(ledger::outbox_ack),
+        "ledger.outbox_enqueue" => Some(outbox::enqueue),
+        "ledger.outbox_pending" => Some(outbox::pending),
+        "ledger.outbox_ack" => Some(outbox::ack),
         "ledger.save_handoff" => Some(ledger::save_handoff),
         "ledger.get_latest_handoff" => Some(ledger::get_latest_handoff),
         "ledger.prune_expired" => Some(ledger::prune_expired),
@@ -318,11 +323,15 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.secret_status" => Some(trust::secret_status),
         "trust.secret_set" => Some(trust::secret_set),
         "trust.secret_delete" => Some(trust::secret_delete),
+        "trust.webhook_verify" => Some(trust::webhook_verify),
+        "trust.redact" => Some(trust::redact),
         "trust.approval_create" => Some(trust_approvals::approval_create),
+        "trust.review_allow" => Some(trust_approvals::review_allow),
         "trust.approval_list" => Some(trust_approvals::approval_list),
         "trust.approval_resolve" => Some(trust_approvals::approval_resolve),
         "trust.device_pair" => Some(trust_approvals::device_pair),
         "trust.device_verify" => Some(trust_approvals::device_verify),
+        "trust.device_list" => Some(trust_approvals::device_list),
         "trust.device_revoke" => Some(trust_approvals::device_revoke),
         "route.record" => Some(route::record),
         "route.list" => Some(route::list),

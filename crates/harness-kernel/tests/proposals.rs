@@ -4,78 +4,14 @@
 
 mod common;
 
-use common::candidates::{File, wish, written};
-use common::in_process::{RUN, World, call, code};
-use harness_kernel::session::Session;
+use common::candidates::{File, wish};
+use common::desk::Desk;
+use common::in_process::{RUN, call, code};
 use harness_ledger::budget::{self, Reservation};
-use harness_ledger::trials::{self, NewTrial};
 use serde_json::{Value, json};
 
 const RULE: &str = "# Συνέχεια\n\nΚράτα το έργο.\n";
 const BETTER: &str = "# Συνέχεια\n\nΚράτα το έργο και τον κλάδο.\n";
-
-struct Desk {
-    world: World,
-    system: Session,
-}
-
-impl Desk {
-    fn new() -> Self {
-        let world = World::new();
-        world.home.switches(true, true);
-        let system = world.session("system.token");
-        Self { world, system }
-    }
-
-    /// Stores a version that the harness has written, and gives its digest.
-    fn stage(&mut self, id: &str, kind: &str, ring: &str, files: &[File<'_>]) -> String {
-        let manifest = written(&self.world.home, id, kind, ring, files);
-        let digest = manifest["sha256"].as_str().unwrap().to_owned();
-        let ask = json!({"candidate": id, "manifest": manifest});
-        call(&mut self.system, "store.stage_candidate", ask);
-        digest
-    }
-
-    fn live(&mut self, id: &str, kind: &str, ring: &str, files: &[File<'_>]) -> String {
-        let digest = self.stage(id, kind, ring, files);
-        let artifacts = &self.world.app.store.artifacts;
-        artifacts.promote(id, &digest).unwrap();
-        digest
-    }
-
-    fn trial(&self, artifact: &str, part: &str) -> String {
-        let new = NewTrial {
-            cluster_id: "case-1".into(),
-            artifact_id: artifact.into(),
-            part: part.into(),
-            run_id: RUN.into(),
-        };
-        let ledger = &self.world.app.ledger;
-        let begun = ledger.write(|tx| trials::begin_in(ledger, tx, &new, 0, |_| Ok(())));
-        begun.unwrap().trial_id
-    }
-
-    /// The call for a change of a live artifact.
-    fn wish(&self, id: &str, artifact: &str, old: &str, new: &str) -> Value {
-        let trial = self.trial(artifact, "evolution");
-        wish(id, artifact, Some(old), new, &trial)
-    }
-
-    fn refusal(&mut self, wish: Value) -> String {
-        let refused = code(&mut self.system, "promotion.propose", wish);
-        let page = call(
-            &mut self.system,
-            "promotion.candidates",
-            json!({"limit": 10}),
-        );
-        assert_eq!(
-            page["items"],
-            json!([]),
-            "a refused proposal leaves nothing"
-        );
-        refused
-    }
-}
 
 /// A live rule and a better text for it.
 fn with_a_better_rule() -> (Desk, Value) {
@@ -123,7 +59,10 @@ fn a_small_change_is_kept_whole_and_a_repeat_changes_nothing() {
     assert_eq!(call(&mut desk.system, "promotion.propose", wish), made);
     let mut owner = desk.world.session("owner.token");
     let page = call(&mut owner, "promotion.candidates", json!({"limit": 10}));
-    assert_eq!(page, json!({"items": [made], "next_cursor": null}));
+    assert_eq!(
+        page,
+        json!({"items": [made], "unreadable": [], "next_cursor": null})
+    );
 }
 
 #[test]
@@ -149,7 +88,9 @@ fn what_was_rejected_is_known_again_in_other_letters() {
     assert_eq!(refused, "ERR_CHANGE_KNOWN");
     let status = json!({"limit": 10, "status": "rejected", "artifact_id": "rule.follow-up", "cluster_id": "case-1"});
     let page = call(&mut desk.system, "promotion.candidates", status);
-    assert_eq!(page["items"], json!([rejected]));
+    let kept = &page["items"][0];
+    assert_eq!(kept["candidate"]["status"], rejected["status"]);
+    assert_eq!(kept["reason"], rejected["reason"]);
 }
 
 #[test]

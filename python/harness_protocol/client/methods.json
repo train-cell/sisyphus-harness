@@ -407,6 +407,41 @@
               "t": "str"
             }
           },
+          "evidence": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "measurements": {
+                  "t": "int"
+                },
+                "broken_off": {
+                  "t": "int"
+                },
+                "exercises": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "task_family": {
+                        "t": "contract",
+                        "name": "AbilityFamily"
+                      },
+                      "attempts": {
+                        "t": "int"
+                      },
+                      "passed": {
+                        "t": "int"
+                      },
+                      "lower_bound": {
+                        "t": "num"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
           "failed_in_a_row": {
             "t": "list",
             "of": {
@@ -474,6 +509,9 @@
                   "t": "num"
                 },
                 "unreported_version_days": {
+                  "t": "int"
+                },
+                "counted_days": {
                   "t": "int"
                 },
                 "small": {
@@ -601,6 +639,41 @@
               "t": "str"
             }
           },
+          "evidence": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "measurements": {
+                  "t": "int"
+                },
+                "broken_off": {
+                  "t": "int"
+                },
+                "exercises": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "task_family": {
+                        "t": "contract",
+                        "name": "AbilityFamily"
+                      },
+                      "attempts": {
+                        "t": "int"
+                      },
+                      "passed": {
+                        "t": "int"
+                      },
+                      "lower_bound": {
+                        "t": "num"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
           "failed_in_a_row": {
             "t": "list",
             "of": {
@@ -668,6 +741,9 @@
                   "t": "num"
                 },
                 "unreported_version_days": {
+                  "t": "int"
+                },
+                "counted_days": {
                   "t": "int"
                 },
                 "small": {
@@ -2305,6 +2381,9 @@
               }
             }
           },
+          "is_new": {
+            "t": "bool"
+          },
           "trial": {
             "t": "nullable",
             "of": {
@@ -3452,6 +3531,32 @@
           },
           "clients": {
             "t": "int"
+          },
+          "troubles": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "code": {
+                  "t": "str"
+                },
+                "artifact_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "candidate_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "detail": {
+                  "t": "str"
+                }
+              }
+            }
           }
         }
       }
@@ -4607,6 +4712,54 @@
                     }
                   }
                 },
+                "used": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "flags": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "flag_id": {
+                              "t": "contract",
+                              "name": "Id"
+                            },
+                            "times": {
+                              "t": "int"
+                            }
+                          }
+                        }
+                      },
+                      "parts": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "part_id": {
+                              "t": "contract",
+                              "name": "Id"
+                            },
+                            "tokens": {
+                              "t": "nullable",
+                              "of": {
+                                "t": "int"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "offered": {
+                        "t": "list",
+                        "of": {
+                          "t": "contract",
+                          "name": "Id"
+                        }
+                      }
+                    }
+                  }
+                },
                 "same_request_as": {
                   "t": "nullable",
                   "of": {
@@ -4902,6 +5055,12 @@
           },
           "limit": {
             "t": "int"
+          },
+          "after": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
           }
         }
       },
@@ -7105,6 +7264,302 @@
         "name": "ModelProfile"
       }
     },
+    "promotion.accounts": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "AccountsRequest",
+        "result": "EvolutionAccounts"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "accounts": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "trial_id": {
+                  "t": "str"
+                },
+                "cluster_id": {
+                  "t": "str"
+                },
+                "artifact_id": {
+                  "t": "str"
+                },
+                "begun_at": {
+                  "t": "str"
+                },
+                "candidate_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "status": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "contract",
+                    "name": "CandidateStatus"
+                  }
+                },
+                "exempt_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "cost": {
+                  "t": "object",
+                  "fields": {
+                    "tokens": {
+                      "t": "int"
+                    },
+                    "cost_usd": {
+                      "t": "num"
+                    },
+                    "is_cost_known": {
+                      "t": "bool"
+                    }
+                  }
+                },
+                "set_aside_tokens": {
+                  "t": "int"
+                },
+                "reading_minutes": {
+                  "t": "num"
+                },
+                "saving": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "each": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "num"
+                          },
+                          "cost_usd": {
+                            "t": "nullable",
+                            "of": {
+                              "t": "num"
+                            }
+                          },
+                          "sessions_old": {
+                            "t": "int"
+                          },
+                          "sessions_new": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "tasks": {
+                        "t": "int"
+                      },
+                      "saved": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "last_30_days": {
+            "t": "object",
+            "fields": {
+              "from_utc": {
+                "t": "str"
+              },
+              "to_utc": {
+                "t": "str"
+              },
+              "spent": {
+                "t": "object",
+                "fields": {
+                  "tokens": {
+                    "t": "int"
+                  },
+                  "cost_usd": {
+                    "t": "num"
+                  },
+                  "is_cost_known": {
+                    "t": "bool"
+                  }
+                }
+              },
+              "saved": {
+                "t": "object",
+                "fields": {
+                  "tokens": {
+                    "t": "int"
+                  },
+                  "cost_usd": {
+                    "t": "num"
+                  },
+                  "is_cost_known": {
+                    "t": "bool"
+                  }
+                }
+              },
+              "measure": {
+                "t": "enum",
+                "v": [
+                  "usd",
+                  "tokens"
+                ]
+              },
+              "result": {
+                "t": "num"
+              }
+            }
+          },
+          "since_last_costs": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "from_utc": {
+                  "t": "str"
+                },
+                "to_utc": {
+                  "t": "str"
+                },
+                "spent": {
+                  "t": "object",
+                  "fields": {
+                    "tokens": {
+                      "t": "int"
+                    },
+                    "cost_usd": {
+                      "t": "num"
+                    },
+                    "is_cost_known": {
+                      "t": "bool"
+                    }
+                  }
+                },
+                "saved": {
+                  "t": "object",
+                  "fields": {
+                    "tokens": {
+                      "t": "int"
+                    },
+                    "cost_usd": {
+                      "t": "num"
+                    },
+                    "is_cost_known": {
+                      "t": "bool"
+                    }
+                  }
+                },
+                "measure": {
+                  "t": "enum",
+                  "v": [
+                    "usd",
+                    "tokens"
+                  ]
+                },
+                "result": {
+                  "t": "num"
+                }
+              }
+            }
+          },
+          "judged_from": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "pause": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "began_at": {
+                  "t": "str"
+                },
+                "month": {
+                  "t": "object",
+                  "fields": {
+                    "from_utc": {
+                      "t": "str"
+                    },
+                    "to_utc": {
+                      "t": "str"
+                    },
+                    "spent": {
+                      "t": "object",
+                      "fields": {
+                        "tokens": {
+                          "t": "int"
+                        },
+                        "cost_usd": {
+                          "t": "num"
+                        },
+                        "is_cost_known": {
+                          "t": "bool"
+                        }
+                      }
+                    },
+                    "saved": {
+                      "t": "object",
+                      "fields": {
+                        "tokens": {
+                          "t": "int"
+                        },
+                        "cost_usd": {
+                          "t": "num"
+                        },
+                        "is_cost_known": {
+                          "t": "bool"
+                        }
+                      }
+                    },
+                    "measure": {
+                      "t": "enum",
+                      "v": [
+                        "usd",
+                        "tokens"
+                      ]
+                    },
+                    "result": {
+                      "t": "num"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "promotion.approve": {
       "principals": [
         "owner"
@@ -7137,6 +7592,9 @@
             "t": "str"
           },
           "artifact_id": {
+            "t": "str"
+          },
+          "artifact_type": {
             "t": "str"
           },
           "status": {
@@ -7341,6 +7799,9 @@
               "t": "str"
             }
           },
+          "is_damaged": {
+            "t": "bool"
+          },
           "waits_for": {
             "t": "nullable",
             "of": {
@@ -7506,6 +7967,32 @@
                 },
                 "is_untried": {
                   "t": "bool"
+                }
+              }
+            }
+          },
+          "unreadable": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "candidate_id": {
+                  "t": "str"
+                },
+                "artifact_id": {
+                  "t": "str"
+                },
+                "cluster_id": {
+                  "t": "str"
+                },
+                "candidate_sha256": {
+                  "t": "str"
+                },
+                "status": {
+                  "t": "str"
+                },
+                "problem": {
+                  "t": "str"
                 }
               }
             }
@@ -7768,6 +8255,100 @@
         }
       }
     },
+    "promotion.go_on": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "GoOnRequest",
+        "result": "WentOn"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "cluster_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "ended": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "began_at": {
+                  "t": "str"
+                },
+                "month": {
+                  "t": "object",
+                  "fields": {
+                    "from_utc": {
+                      "t": "str"
+                    },
+                    "to_utc": {
+                      "t": "str"
+                    },
+                    "spent": {
+                      "t": "object",
+                      "fields": {
+                        "tokens": {
+                          "t": "int"
+                        },
+                        "cost_usd": {
+                          "t": "num"
+                        },
+                        "is_cost_known": {
+                          "t": "bool"
+                        }
+                      }
+                    },
+                    "saved": {
+                      "t": "object",
+                      "fields": {
+                        "tokens": {
+                          "t": "int"
+                        },
+                        "cost_usd": {
+                          "t": "num"
+                        },
+                        "is_cost_known": {
+                          "t": "bool"
+                        }
+                      }
+                    },
+                    "measure": {
+                      "t": "enum",
+                      "v": [
+                        "usd",
+                        "tokens"
+                      ]
+                    },
+                    "result": {
+                      "t": "num"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "promotion.note_shadow": {
       "principals": [
         "system"
@@ -7857,6 +8438,9 @@
             "t": "str"
           },
           "artifact_id": {
+            "t": "str"
+          },
+          "artifact_type": {
             "t": "str"
           },
           "status": {
@@ -8060,6 +8644,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -8214,7 +8801,7 @@
       "repeat": "command_id",
       "types": {
         "params": "CandidateRejection",
-        "result": "Proposal"
+        "result": "EndedCandidate"
       },
       "params": {
         "t": "command",
@@ -8240,58 +8827,15 @@
       "result": {
         "t": "object",
         "fields": {
-          "candidate": {
-            "t": "contract",
-            "name": "EvolutionCandidate"
-          },
-          "contract": {
-            "t": "contract",
-            "name": "ChangeContract"
-          },
-          "economics": {
-            "t": "contract",
-            "name": "EvolutionEconomics"
-          },
-          "trial_id": {
+          "candidate_id": {
             "t": "str"
           },
-          "change_key": {
-            "t": "str"
-          },
-          "authors": {
-            "t": "list",
-            "of": {
-              "t": "object",
-              "fields": {
-                "provider_id": {
-                  "t": "str"
-                },
-                "model_id": {
-                  "t": "str"
-                },
-                "version": {
-                  "t": "str"
-                },
-                "quantization": {
-                  "t": "optional",
-                  "of": {
-                    "t": "nullable",
-                    "of": {
-                      "t": "str"
-                    }
-                  }
-                }
-              }
-            }
+          "status": {
+            "t": "contract",
+            "name": "CandidateStatus"
           },
           "reason": {
-            "t": "nullable",
-            "of": {
-              "t": "str"
-            }
-          },
-          "is_untried": {
-            "t": "bool"
+            "t": "str"
           }
         }
       }
@@ -8337,6 +8881,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -8538,6 +9085,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -8581,6 +9131,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -8782,6 +9335,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -8983,6 +9539,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -9184,6 +9743,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -9233,6 +9795,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -9434,6 +9999,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -9496,6 +10064,7 @@
                   "v": [
                     "old",
                     "new",
+                    "kept",
                     "shadow"
                   ]
                 }
@@ -10335,6 +10904,57 @@
             "receipt": {
               "t": "contract",
               "name": "ResultReceipt"
+            },
+            "used": {
+              "t": "optional",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "model_id": {
+                    "t": "str"
+                  },
+                  "flags": {
+                    "t": "list",
+                    "of": {
+                      "t": "object",
+                      "fields": {
+                        "flag_id": {
+                          "t": "contract",
+                          "name": "Id"
+                        },
+                        "times": {
+                          "t": "int"
+                        }
+                      }
+                    }
+                  },
+                  "parts": {
+                    "t": "list",
+                    "of": {
+                      "t": "object",
+                      "fields": {
+                        "part_id": {
+                          "t": "contract",
+                          "name": "Id"
+                        },
+                        "tokens": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "int"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "offered": {
+                    "t": "list",
+                    "of": {
+                      "t": "contract",
+                      "name": "Id"
+                    }
+                  }
+                }
+              }
             }
           }
         },
@@ -10755,7 +11375,8 @@
                             "v": [
                               "owner",
                               "device",
-                              "channel"
+                              "channel",
+                              "system"
                             ]
                           },
                           "id": {
@@ -10774,6 +11395,20 @@
                       "t": "nullable",
                       "of": {
                         "t": "str"
+                      }
+                    },
+                    "review": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "object",
+                        "fields": {
+                          "model": {
+                            "t": "str"
+                          },
+                          "reason": {
+                            "t": "str"
+                          }
+                        }
                       }
                     }
                   }
@@ -11005,6 +11640,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -11206,6 +11844,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -12531,7 +13172,8 @@
                 "v": [
                   "owner",
                   "device",
-                  "channel"
+                  "channel",
+                  "system"
                 ]
               },
               "id": {
@@ -12616,6 +13258,12 @@
                 }
               }
             }
+          },
+          "files": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       },
@@ -12659,6 +13307,26 @@
           },
           "policy_version": {
             "t": "str"
+          },
+          "files": {
+            "t": "optional",
+            "of": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "name": {
+                    "t": "str"
+                  },
+                  "content": {
+                    "t": "str"
+                  },
+                  "runs": {
+                    "t": "bool"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -12698,6 +13366,47 @@
             "t": "nullable",
             "of": {
               "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "trust.device_list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "PairedDevices"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "devices": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "device_id": {
+                  "t": "str"
+                },
+                "name": {
+                  "t": "str"
+                },
+                "paired_at": {
+                  "t": "str"
+                },
+                "acts_for_owner": {
+                  "t": "bool"
+                }
+              }
             }
           }
         }
@@ -12895,6 +13604,205 @@
           },
           "stopped": {
             "t": "int"
+          }
+        }
+      }
+    },
+    "trust.redact": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "PlainText",
+        "result": "PlainText"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "text": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "text": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "trust.review_allow": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ReviewYes",
+        "result": "GivenAnswer"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "lease_epoch": {
+              "t": "int"
+            },
+            "request": {
+              "t": "object",
+              "fields": {
+                "permission": {
+                  "t": "contract",
+                  "name": "PermissionName"
+                },
+                "tool_class": {
+                  "t": "contract",
+                  "name": "ToolClass"
+                },
+                "paths": {
+                  "t": "optional",
+                  "of": {
+                    "t": "list",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                },
+                "command": {
+                  "t": "optional",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "argv": {
+                        "t": "optional",
+                        "of": {
+                          "t": "list",
+                          "of": {
+                            "t": "str"
+                          }
+                        }
+                      },
+                      "shell": {
+                        "t": "optional",
+                        "of": {
+                          "t": "str"
+                        }
+                      }
+                    }
+                  }
+                },
+                "folder": {
+                  "t": "optional",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "target": {
+                  "t": "optional",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            },
+            "wall_ms": {
+              "t": "optional",
+              "of": {
+                "t": "int"
+              }
+            },
+            "files": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "name": {
+                    "t": "str"
+                  },
+                  "content": {
+                    "t": "str"
+                  }
+                }
+              }
+            },
+            "model": {
+              "t": "contract",
+              "name": "ModelId"
+            },
+            "reason": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "approval_id": {
+            "t": "str"
+          },
+          "summary": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "ApprovalStatus"
+          },
+          "answered_by": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "kind": {
+                  "t": "enum",
+                  "v": [
+                    "owner",
+                    "device",
+                    "channel",
+                    "system"
+                  ]
+                },
+                "id": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "surface": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "used_at": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "review": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "model": {
+                  "t": "str"
+                },
+                "reason": {
+                  "t": "str"
+                }
+              }
+            }
           }
         }
       }
@@ -13151,6 +14059,45 @@
             "t": "str"
           },
           "is_set": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "trust.webhook_verify": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "SignedWebhook",
+        "result": "WebhookAnswer"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "name": {
+            "t": "str"
+          },
+          "id": {
+            "t": "str"
+          },
+          "timestamp": {
+            "t": "str"
+          },
+          "body_base64": {
+            "t": "str"
+          },
+          "signatures": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "is_valid": {
             "t": "bool"
           }
         }

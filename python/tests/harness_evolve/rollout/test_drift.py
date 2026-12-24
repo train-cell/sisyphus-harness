@@ -1,7 +1,8 @@
 """All live parts together against the last good state (plan §10.4 "Drift check"), with the real
-kernel, arena, graders and gate. The suites here are small, so the gate can see a clear harm and has
-to say about everything else that it does not know. A whole comparison that ends well has two
-thousand attempts and was made by hand (docs/trace/M4.4.md).
+kernel, arena, graders and gate. The kernel belongs to an installation of its own with small suites,
+because its gate reads the tasks there. So it can see a clear harm, and has to say about everything
+else that it does not know. A whole comparison that ends well has two thousand attempts and was made
+by hand (docs/trace/M4.4.md).
 
 stands in: the arm, for a model, which is outside of us.
 """
@@ -26,6 +27,7 @@ from harness_evolve.propose import Proposal
 from harness_evolve.prove import PLACE, Tried
 from harness_evolve.rollout import Drift
 from harness_evolve.rollout.drift import SESSION
+from tests.harness_eval.gate.own_tree import Tree
 from tests.harness_evolve.observe.evolve_support import PROPOSE, Json
 from tests.harness_evolve.observe.test_program import wait_until
 from tests.harness_evolve.propose.propose_support import held_tokens, used_tokens
@@ -48,13 +50,14 @@ class Course:
 
     road: Road
     folder: Path
+    open_suites: tuple[Path, ...]
     made: Proposal
 
     def does(self, **what: Any) -> None:
         said: Json = {
-            "roots": [str(self.folder)],
+            "roots": [*map(str, self.open_suites)],
             "below": "**/tasks/*",
-            "cured_from": 700,
+            "cured_from": 0.9,
             "only_old": [],
             "work": 1.0,
             "work_of_old": 1.0,
@@ -76,8 +79,7 @@ class Course:
     def check(self) -> Json:
         desk, policy = self.road.desk, load_policy()
         few = replace(policy, drift=replace(policy.drift, pairs=PAIRS))
-        suites = (self.folder / "open",)
-        tried = Tried(self.arm())
+        tried, suites = Tried(self.arm()), self.open_suites
         return Drift(desk.system, desk.home, desk.clock, tried, suites=suites, policy=few).check()
 
     def folders(self) -> list[Path]:
@@ -94,12 +96,18 @@ class Course:
 
 
 @pytest.fixture
-def course(tmp_path: Path) -> Iterator[Course]:
+def course(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Course]:
+    """In an installation with three open tasks."""
+    tree = Tree(tmp_path / "tree")
+    dev, frozen = tree.open_suites
+    tasks_at(dev, "open", TASKS - 1)
+    tasks_at(frozen, "frozen", 1)
+    tree.freeze()
+    monkeypatch.setenv("HARNESS_KERNEL_BIN", str(tree.kernel()))
     for road in a_road():
         made = road.proposed()
         road.in_use(made, difference=A_LOSS)
-        course = Course(road, tmp_path, made)
-        tasks_at(tmp_path / "open", "open", TASKS)
+        course = Course(road, tmp_path, tree.open_suites, made)
         course.does()
         yield course
 
@@ -124,6 +132,22 @@ def test_what_got_worse_goes_back_to_the_last_good_state(course: Course) -> None
     assert used_tokens(road.desk) > WHOLE * 400
     assert course.runs() == {"cancelled"}
     assert course.check()["due"] is None
+
+
+def test_other_tasks_than_those_of_the_installation_prove_nothing(course: Course) -> None:
+    """Whoever declares the runs has left out that a task is protected. So nobody can say that a
+    state is good, and a good one is not taken back either."""
+    elsewhere = course.folder / "elsewhere"
+    tasks_at(elsewhere, "open", TASKS)
+    course.does(only_old=["open-0"], roots=[str(elsewhere)])
+    course.open_suites = (elsewhere,)
+
+    said = course.check()
+
+    compared = said["compared"]
+    assert (compared["verdict"], compared["code"]) == ("undecided", "REJECT_NOT_DECLARED"), said
+    assert said["restore"] is None
+    assert course.road.live(SETTING) == course.made.sha256
 
 
 def test_too_few_tasks_are_no_yes_and_nobody_asks_twice(course: Course) -> None:
@@ -151,7 +175,7 @@ CHECKS = """
     from harness_evolve.rollout import Drift
     from harness_protocol.client import KernelClient
 
-    home, arm, suite, pairs, method, when = sys.argv[1:]
+    home, arm, suites, pairs, method, when = sys.argv[1:]
 
     class Line(KernelClient):
         def call(self, asked, params=None, **more):
@@ -166,9 +190,8 @@ CHECKS = """
     few = replace(policy, drift=replace(policy.drift, pairs=int(pairs)))
     with Line.connect(Path(home), "system") as system:
         tried = Tried(json.loads(arm))
-        Drift(
-            system, Path(home), SystemClock(), tried, suites=(Path(suite),), policy=few
-        ).check()
+        lie = tuple(map(Path, json.loads(suites)))
+        Drift(system, Path(home), SystemClock(), tried, suites=lie, policy=few).check()
 """
 
 
@@ -176,7 +199,8 @@ def test_after_kills_the_same_comparison_goes_on_and_counts_everything_once(
     course: Course,
 ) -> None:
     def killed(method: str, when: str) -> None:
-        given = (str(course.road.desk.home), json.dumps(course.arm()), str(course.folder / "open"))
+        suites = json.dumps([*map(str, course.open_suites)])
+        given = (str(course.road.desk.home), json.dumps(course.arm()), suites)
         done = subprocess.run(
             [sys.executable, "-c", textwrap.dedent(CHECKS), *given, str(PAIRS), method, when],
             cwd=PYTHON_FOLDER, capture_output=True, text=True, check=False, timeout=PATIENCE_S,

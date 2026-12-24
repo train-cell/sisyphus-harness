@@ -41,8 +41,8 @@ limits the work on your own projects.
   --now            do not wait until the computer has room
 
 The most that it can cost is shown first. A result counts for exactly this version of the model. A measurement that has begun and has no
-result, for example after Ctrl-C, is level 0 until the next one: nobody can drop one that goes badly. No model is loaded, stopped or
-changed by this.`,
+result, for example after Ctrl-C, is level 0 until the next one: nobody can drop one that goes badly. All exercises of 30 days count
+together, so another measurement adds to the first and does not replace it. No model is loaded, stopped or changed by this.`,
   run: bench,
 };
 

@@ -4,11 +4,13 @@
 
 use super::guarded::once;
 use super::sandbox_settings::SandboxSettings;
-use super::{Context, id_param, only_keys};
+use super::{Context, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::project_folder;
 use crate::session::HOME_PROJECT;
 use crate::trust::OWNER;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use harness_ledger::runs::{self, Folder, RunRecord};
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalKind, ApprovalRecord, ApprovalScope,
@@ -18,8 +20,10 @@ use harness_protocol::error::{Code, ContractError};
 use harness_trust::TrustError;
 use harness_trust::approvals::Action;
 use harness_trust::paths::{PathGuard, check_ring0_path as judge_path};
-use harness_trust::permission::{Engine, Request, Ring, RunRights};
-use harness_trust::secrets::{Secret, SecretName, SecretStatus};
+use harness_trust::permission::{Decision, Engine, Request, RunRights, Saved};
+use harness_trust::rules::Verdict;
+use harness_trust::sandbox::{Sandbox, Stop, Warden, git_folders};
+use harness_trust::secrets::{Secret, SecretName, SecretStatus, SignedWebhook, verify_webhook};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -57,23 +61,37 @@ impl Judge {
         })
     }
 
+    /// The files that a command names (`crate::named_files`), and those that the rules have read because it starts them, by their content.
+    fn files(
+        &self,
+        request: &Request,
+        decision: &Decision,
+        opened: Option<&SandboxSettings>,
+    ) -> Map<String, Value> {
+        let results = opened.and_then(|opened| opened.results_of(&self.run));
+        let mut files = crate::named_files::of(self.engine.guard(), results.as_ref(), request);
+        // What was judged is what is bound, also when the file has changed since.
+        let started = decision.started.iter();
+        files.extend(started.map(|file| (file.name.clone(), json!(file.sha256))));
+        files
+    }
+
     pub fn project(&self) -> &str {
         self.run.project_id.as_deref().unwrap_or(HOME_PROJECT)
     }
 
-    /// The command as a person is asked about it, with the ring that the rules see in it and with what the owner has opened for every
+    /// The command as a person is asked about it, with what the rules have seen in it (`decision`) and with what the owner has opened for every
     /// command. The kernel builds it again right before the command runs, and a difference is a drift.
     pub fn action(
         &self,
         command: &Command,
         to: &Addressee,
-        ring: Option<Ring>,
+        decision: &Decision,
         opened: Option<&SandboxSettings>,
     ) -> Result<Action, KernelError> {
         let contract = &self.run.contract;
         let request = Request::parse(&command.request)?;
-        let results = opened.and_then(|opened| opened.results_of(&self.run));
-        let files = crate::named_files::of(self.engine.guard(), results.as_ref(), &request);
+        let files = self.files(&request, decision, opened);
         let mut payload = Map::new();
         payload.insert("request".into(), command.request.clone());
         payload.insert("files".into(), Value::Object(files));
@@ -101,7 +119,7 @@ impl Judge {
             project_id: Id(self.project().to_owned()),
             run_id: Some(contract.run_id.clone()),
             kind: ApprovalKind::ToolExec,
-            ring,
+            ring: decision.ring,
             summary: summary(&contract.project.display_name, &command.request),
             payload,
             principal: to.principal.clone(),
@@ -115,6 +133,40 @@ impl Judge {
             issuer: crate::trust::system(),
         })
     }
+
+    /// A question that a review may answer, with what git has of the project now. When that says that something would be lost, or when git does
+    /// not answer, it is a question for a person. After a stop nothing starts, so there is nothing to ask.
+    pub fn with_saved(&self, context: &Context<'_>, decision: Decision, stop: &Stop) -> Decision {
+        if !decision.review_may_answer() {
+            return decision;
+        }
+        let read = (!stop.is_set()).then(|| self.saved(context, stop));
+        let read = read.filter(|_| !stop.is_set());
+        decision.with_saved(read.unwrap_or_else(|| Ok(Saved::not_read())))
+    }
+
+    /// Git runs in the sandbox like every command, because the settings of a project can name programs for it. It only reads.
+    fn saved(&self, context: &Context<'_>, stop: &Stop) -> Result<Saved, String> {
+        let root = self.engine.guard().root();
+        let checkout = crate::base::checkout_of(root).map_err(|error| error.kind().to_string())?;
+        let top = checkout.ok_or("the project has no git")?.top;
+        let mut data = git_folders(top).map_err(|error| error.message().to_owned())?;
+        // The project can be a part of what git has. Git starts at its top and looks there for what it leaves out. Only the names below the
+        // project come back.
+        if root != top {
+            data.push(top.to_path_buf());
+        }
+        let spec = self.engine.saved_spec(top, data);
+        let answer = sandbox(context).and_then(|sandbox| sandbox.run(&spec, stop));
+        self.engine
+            .saved(top, &answer.map_err(|error| error.message().to_owned())?)
+    }
+}
+
+/// The sandbox of this machine. Nothing opens the folder of the kernel in it.
+pub(super) fn sandbox(context: &Context<'_>) -> Result<Sandbox, TrustError> {
+    let sandbox = Sandbox::of_this_machine(Warden::of_this_program()?)?;
+    sandbox.also_closed(context.app.home.root())
 }
 
 /// A command for the sandbox. Both the question about it and its run have these members.
@@ -215,7 +267,7 @@ fn is_unseen(sign: char) -> bool {
 }
 
 /// Text as a person can read it: each sign without a shape is written as its number.
-fn visible(text: &str) -> String {
+pub(super) fn visible(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for sign in text.chars() {
         if is_unseen(sign) {
@@ -276,15 +328,36 @@ fn summary(project: &str, request: &Value) -> String {
     format!("Run in \"{project}\"{folder}: {shown}{rest}")
 }
 
-/// `trust.check_permission`: what the rules of now say about an action of a run. Nothing is written down.
+/// `trust.check_permission`: what the rules of now say about an action of a run. Nothing is written down. With `files` the answer also has the
+/// files that a command names or starts, with their content as an approval would bind it, so that a review reads the same ones, and git has said
+/// what the command would lose.
 pub fn check_permission(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    only_keys(params, &["run_id", "request"])?;
+    only_keys(params, &["run_id", "request", "files"])?;
     let judge = Judge::of(context, id_param(params, "run_id")?)?;
     let request = params
         .get("request")
         .ok_or_else(|| wrong(Code::SchemaRequired, "/request", "request is missing"))?;
-    let mut answer = value_of(&judge.engine.check_value(request))?;
+    let wants_files = match params.get("files") {
+        None => false,
+        Some(Value::Bool(wanted)) => *wanted,
+        Some(_) => return Err(wrong(Code::SchemaType, "/files", "files is true or false")),
+    };
+    let mut decision = judge.engine.check_value(request);
+    if wants_files {
+        decision = judge.with_saved(context, decision, &Stop::default());
+    }
+    let mut answer = value_of(&decision)?;
     answer["policy_version"] = json!(judge.engine.policy_version());
+    // About what is refused nothing is told, also not which of its files are there.
+    if wants_files && decision.verdict != Verdict::Deny {
+        let opened = SandboxSettings::of(context, &judge.run)?;
+        let files = judge.files(&Request::parse(request)?, &decision, opened.as_ref());
+        let runs = |name: &str| decision.started.iter().any(|file| file.name == name);
+        answer["files"] = files
+            .iter()
+            .map(|(name, content)| json!({"name": name, "content": content, "runs": runs(name)}))
+            .collect();
+    }
     Ok(answer)
 }
 
@@ -364,6 +437,49 @@ pub fn secret_delete(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             Ok(json!({"name": name.as_str(), "deleted": deleted}))
         },
     )
+}
+
+#[derive(Serialize, Deserialize)]
+struct WebhookAsk {
+    name: String,
+    id: String,
+    timestamp: String,
+    body_base64: String,
+    signatures: String,
+}
+
+/// `trust.webhook_verify`: is this webhook signed with the secret of that name? The answer is yes or no, and nobody learns the secret from
+/// it (plan H9, "Standard Webhooks HMAC-SHA256"). Whether the time of the webhook is near now is for the receiver to say.
+pub fn webhook_verify(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: WebhookAsk = decode(params)?;
+    let name = SecretName::new(&ask.name)?;
+    let body = STANDARD.decode(&ask.body_base64).map_err(|_| {
+        wrong(
+            Code::SchemaFormat,
+            "/body_base64",
+            "the body is not written in base64",
+        )
+    })?;
+    let webhook = SignedWebhook {
+        id: &ask.id,
+        timestamp: &ask.timestamp,
+        body: &body,
+        signatures: &ask.signatures,
+    };
+    let is_valid = verify_webhook(context.app.trust.secrets.open()?.as_ref(), &name, &webhook)?;
+    Ok(json!({"is_valid": is_valid}))
+}
+
+/// `trust.redact`: a whole text without the stored secrets of the owner. Whoever cuts a text for a channel asks first, because a secret that
+/// lies over a cut is whole in none of the parts. The answer says no more about a guess than any output does.
+pub fn redact(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: PlainText = decode(params)?;
+    Ok(json!({"text": context.app.trust.redactor()?.text(&ask.text)}))
+}
+
+#[derive(Serialize, Deserialize)]
+struct PlainText {
+    text: String,
 }
 
 #[cfg(test)]

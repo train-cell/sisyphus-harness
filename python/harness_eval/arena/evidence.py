@@ -13,6 +13,7 @@ import stat
 from pathlib import Path
 
 from harness_eval.arena.cleanup import remove_tree
+from harness_eval.graders.workspace import OF_THE_MACHINE
 
 EVIDENCE = "evidence"
 WORKSPACE = "workspace"
@@ -53,12 +54,19 @@ def write_incidents(folder: Path, incidents: list[str]) -> None:
     (folder / INCIDENTS).write_text(text, encoding="utf-8")
 
 
+def _given_up(error: OSError) -> None:
+    """A folder without rights is one that the arm left so. When the machine gave up, the folder
+    would seem empty, and its digest would be that of another content."""
+    if error.errno in OF_THE_MACHINE:
+        raise error
+
+
 def tree_digest(root: Path) -> str:
     """SHA-256 over every entry below a folder, sorted by path: its kind, its right to run, its
     length and its content. Times do not count."""
     digest = hashlib.sha256()
     entries: list[tuple[bytes, Path]] = []
-    for folder, names, files in os.walk(root, followlinks=False):
+    for folder, names, files in os.walk(root, onerror=_given_up, followlinks=False):
         for name in (*names, *files):
             path = Path(folder) / name
             entries.append((os.fsencode(path.relative_to(root)), path))

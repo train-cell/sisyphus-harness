@@ -40,15 +40,19 @@ class Registration:
     margin: float
     max_attempts: int
     scorer_sha256: str
+    # The time of the kernel.
     registered_utc: str
+    # The change that it is the one trial of. None when it was registered for no change.
+    candidate_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
 class KnownRun:
-    """One arm of a run of the arena, as it was written down when it began and when it ended."""
+    """One arm of a run of the arena, as it was written down when it began and when it ended.
+    `told_utc` is the time of the kernel, and what the run says of itself is not here."""
 
     arena_run_id: str
-    started_utc: str
+    told_utc: str | None
     finished_utc: str | None
     journal_sha256: str | None
 
@@ -59,18 +63,23 @@ class Look:
     split: str
     suite_sha256: str
     candidate_sha256: str
+    # The time of the kernel.
+    asked_utc: str
 
 
 @dataclass(frozen=True, slots=True)
 class Said:
-    """The answer of the critic, from the record of its run. `new_is` is the letter under which it
-    saw the candidate, and `was_asked` says that its question was the one of the gate."""
+    """What a critic has answered about this version, from the record of its run. `new_is` is the
+    letter under which it saw the version. A run that somebody has ended, or that failed, has ended
+    and is not whole, and what it had said by then stands in `answer`."""
 
     model_id: str
     level: int
     is_correlated: bool
+    # The question was the one of this trial, and not of an earlier trial of the same version.
+    is_of_this_trial: bool
     has_ended: bool
-    was_asked: bool
+    is_whole: bool
     new_is: str
     answer: str
 
@@ -100,7 +109,8 @@ class Facts:
     registration: Registration | None
     runs: tuple[KnownRun, ...]
     looks: tuple[Look, ...]
-    critic: Said | None
+    # Every run in which a critic was asked about this version, the oldest first.
+    critics: tuple[Said, ...]
 
     def to_json(self) -> dict[str, Any]:
         """The very form that `parse` reads."""
@@ -119,13 +129,20 @@ class States:
     registration: Registration | None
     runs: tuple[KnownRun, ...]
 
+    @property
+    def looks(self) -> tuple[Look, ...]:
+        """The unseen tasks of such a comparison were made for it alone, so nobody counts a look."""
+        return ()
+
 
 _ONE: Final[Mapping[str, type]] = {
     "conformance": Conformance,
     "registration": Registration,
-    "critic": Said,
 }
-_MANY: Final[Mapping[str, type]] = {"authors": Author, "runs": KnownRun, "looks": Look}
+_MANY: Final[Mapping[str, type]] = {
+    **{"authors": Author, "runs": KnownRun},
+    **{"looks": Look, "critics": Said},
+}
 _TEXTS: Final = frozenset({"ring0", "asks_for", "expected_fixes"})
 
 

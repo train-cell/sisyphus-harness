@@ -30,12 +30,12 @@ let at: Scene;
 const stores: KernelRunStore[] = [];
 beforeAll(async () => {
   at = await scene();
-}, 60_000);
+});
 afterEach(async () => {
   for (const store of stores.splice(0)) await store.close();
   closeHooks();
   await closeReplays();
-}, 60_000);
+});
 afterAll(() => endScene(at), 60_000);
 
 const SLOW = 180_000;

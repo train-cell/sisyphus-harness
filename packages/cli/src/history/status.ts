@@ -1,7 +1,7 @@
 /** Whether the harness changes itself now, who was stopped, and what waits for the person. */
 import { randomUUID } from "node:crypto";
-import type { KernelClient, MethodResults, Proposal } from "@harness/protocol";
-import { type Look, table } from "../show/look.ts";
+import type { EconomyPause, KernelClient, MethodResults } from "@harness/protocol";
+import { facts, type Look, wrapped } from "../show/look.ts";
 import {
   EVERY_MODEL,
   EVOLVE_FLAGS,
@@ -11,7 +11,8 @@ import {
   storedFlags,
   storeFlag,
 } from "../work/flags.ts";
-import { allChanges, changesText, standingOf } from "./changes.ts";
+import { type AnyChange, allChanges, changesText, standingOf } from "./changes.ts";
+import { pauseText } from "./costs.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";
 
@@ -20,8 +21,12 @@ export interface EvolveStatus {
   /** The features of the engine. Without them nobody looks and nobody proposes, whatever the switches say. */
   readonly features: { readonly observe: boolean; readonly propose: boolean };
   readonly brake: MethodResults["ability.brake"];
+  /** Since when no trial begins by itself, because a month has cost more than it saved. */
+  readonly pause: EconomyPause | null;
+  /** How all changes together compare with the last good state. */
+  readonly drift: Pick<MethodResults["store.last_good"], "due" | "compared">;
   /** Changes on their way, the newest first. */
-  readonly open: readonly Proposal[];
+  readonly open: readonly AnyChange[];
 }
 
 /** What the kernel says about a file that was never written. */
@@ -29,19 +34,20 @@ const NOT_THERE = "missing";
 const OPEN = ["staged", "evaluating", "awaiting_approval", "approved", "shadow", "canary"];
 
 export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
-  const [switches, brake, rows] = await Promise.all([
+  const [switches, brake, { pause }, { due, compared }, rows] = await Promise.all([
     system.call("guards.killswitch_status", {}),
     system.call("ability.brake", {}),
+    system.call("promotion.accounts", { limit: 1 }),
+    system.call("store.last_good", {}),
     storedFlags(system),
   ]);
   const features = {
     observe: isOn(OBSERVE, EVERY_MODEL, rows),
     propose: isOn(PROPOSE, EVERY_MODEL, rows),
   };
-  const open: Proposal[] = [];
-  for await (const one of allChanges(system))
-    if (OPEN.includes(one.candidate.status)) open.push(one);
-  return { switches, features, brake, open };
+  const open: AnyChange[] = [];
+  for await (const one of allChanges(system)) if (OPEN.includes(standingOf(one))) open.push(one);
+  return { switches, features, brake, pause, drift: { due, compared }, open };
 }
 
 /**
@@ -66,7 +72,7 @@ export async function switchAll(owner: KernelClient, on: boolean): Promise<void>
 }
 
 export function statusText(
-  { switches, features, brake, open }: EvolveStatus,
+  { switches, features, brake, pause, drift, open }: EvolveStatus,
   language: Language,
   look: Look,
 ) {
@@ -82,8 +88,9 @@ export function statusText(
       .map((one) => words.brakeHolds(`${one.provider_id}/${one.model_id}`, one.row.failed)),
   ];
   const waits = open.filter((one) => standingOf(one) === "awaiting_approval").length;
+  const title = waits === 0 ? words.changes : `${words.changes} · ${words.waiting(waits)}`;
   return [
-    table(
+    facts(
       [
         [words.looks, said(features.observe)],
         [words.engine, isBroken ? words.broken : said(features.propose && evolution_enabled)],
@@ -94,15 +101,27 @@ export function statusText(
     ),
     held.length === 0
       ? words.brakeFree
-      : [...held.map((line) => look.warn(`! ${line}`)), look.quiet(words.release)].join("\n"),
+      : [
+          ...held.map((line) => look.warn(wrapped(`! ${line}`, look.width))),
+          look.quiet(wrapped(words.release, look.width)),
+        ].join("\n"),
+    ...(pause === null ? [] : [pauseText(words, look)]),
+    ...(isUnclear(drift) ? [unclearText(words, look)] : []),
     open.length === 0
       ? words.noneOpen
-      : [
-          look.strong(waits === 0 ? words.changes : `${words.changes} · ${words.waiting(waits)}`),
-          changesText(open, language, look),
-        ].join("\n"),
+      : [look.strong(wrapped(title, look.width)), changesText(open, language, look)].join("\n"),
   ].join("\n\n");
 }
+
+/** The comparison has given no answer. It is not made a second time, so only the person can say how it goes on. */
+export const isUnclear = ({ due, compared }: EvolveStatus["drift"]): boolean =>
+  due !== null && compared?.verdict === "undecided";
+export const unclearText = (words: Words, look: Look): string =>
+  [
+    look.warn(wrapped(`! ${words.unclear}`, look.width)),
+    wrapped(words.untilThen, look.width),
+    look.quiet(wrapped(words.decide, look.width)),
+  ].join("\n");
 
 const aloneText = (state: EvolveStatus["switches"]["autopromote"], words: Words): string => {
   if (state.fault !== null && state.fault !== NOT_THERE) return words.broken;

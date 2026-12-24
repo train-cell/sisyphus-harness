@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- synthetic: written by hand in the shape of an RSS 2.0 release feed. It is not a copy of a real feed. -->
+<rss version="2.0">
+  <channel>
+    <title>Synthetic RSS release feed</title>
+    <link>FEED_BASE/</link>
+    <item>
+      <title>v1.4.0 agent memory and skills</title>
+      <link>FEED_BASE/notes/1.4.0</link>
+      <guid>synthetic-rss-1.4.0</guid>
+      <pubDate>Wed, 16 Dec 2026 09:00:00 +0000</pubDate>
+      <description>&lt;p&gt;Agents keep memory between sessions. Αγγλικά και ελληνικά.&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>

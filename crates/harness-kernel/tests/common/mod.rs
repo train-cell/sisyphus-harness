@@ -14,14 +14,17 @@ pub mod below;
 pub mod candidates;
 pub mod client;
 pub mod code;
+pub mod desk;
 pub mod devices;
 pub mod evolving;
 pub mod fake;
 pub mod in_process;
 pub mod kills;
+pub mod loss;
 pub mod machine;
 pub mod models;
 pub mod provider;
+pub mod review;
 pub mod sandbox;
 pub mod work;
 
@@ -199,6 +202,12 @@ pub fn owner_only(path: &Path) {
 }
 
 /// The mode bits of a path, without the file type.
+/// The time of this computer, as the ledger writes it.
+pub fn now() -> String {
+    use harness_ledger::{Clock, SystemClock, clock::utc_text};
+    utc_text(SystemClock.now_ms())
+}
+
 pub fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path)
         .expect("the path exists")

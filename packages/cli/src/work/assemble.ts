@@ -19,9 +19,10 @@ import {
   withNotices,
   withReadCache,
 } from "@harness/context";
-import { connectHooks, runWithHooks, toolHooks } from "@harness/hooks";
+import { connectHooks, HOOKS_FLAG, runWithHooks, toolHooks } from "@harness/hooks";
 import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
+import { REVIEW_FLAG } from "@harness/orchestrator";
 import { type JsonValue, KernelClient } from "@harness/protocol";
 import { EFFORTS, hasRecipes, type Preference, type ProfileSettings } from "@harness/router";
 import {
@@ -62,12 +63,16 @@ import { NotAvailable } from "../errors.ts";
 import type { UsedPart } from "../parts/in-use.ts";
 import { RunParts } from "../parts/run-parts.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
+import { reviewedBy, reviewIsOn } from "../review/desk.ts";
+import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
+import { usesBelow } from "../runs.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
 import { isOn, storedFlags } from "./flags.ts";
+import { inputCheck } from "./input-check.ts";
 import { isCall } from "./named.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
@@ -75,6 +80,7 @@ import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
+import { usedIn } from "./used.ts";
 
 export interface WorkOptions {
   readonly appHome: string;
@@ -86,7 +92,7 @@ export interface WorkOptions {
   readonly own: ProjectSetup;
   /** Folders with hooks of the program and of the person. Only approved ones run. */
   readonly hookFolders: readonly string[];
-  readonly asking: Pick<RunApproverOptions, "owner" | "sitting" | "look" | "patienceMs">;
+  readonly asking: Pick<RunApproverOptions, "owner" | "sitting" | "look" | "patienceMs" | "word">;
   readonly note: (text: string) => void;
   readonly signal: AbortSignal;
   readonly observe?: Observer;
@@ -99,6 +105,12 @@ export interface WorkOptions {
   readonly tools?: readonly Tool[];
   /** Where several runs wait for one model. */
   readonly line?: Line;
+  /** The same for any model, when this run is one of several. */
+  readonly lineOf?: (model: KnownModel) => Promise<Line>;
+  /** `provider/model` of whoever answers for the person. Absent when it is the model of the run. */
+  readonly reviewer?: string;
+  /** For a run with an end condition. */
+  readonly goal?: GoalAround;
   /** For a run below another one: the questions of this one, for whoever follows the other. */
   readonly tellAbove?: (event: NewEvent) => Promise<unknown>;
   /** For a measurement: whoever wants to see how fast the model answers stands between it and the run. */
@@ -166,20 +178,35 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const provider = options.around?.(plain) ?? plain;
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
-  const rows = await storedFlags(system);
+  const counter = new KernelCounter(system, model.info.id);
+  const parts = opened.add(
+    await RunParts.open({
+      ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
+      flags: await storedFlags(system),
+      count: (text) => sizeOf(counter, text),
+    }),
+    close,
+  );
+  const rows = parts.flags;
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
-  const approver = new RunApprover({
-    ...options.asking,
-    system,
-    run,
-    note,
-    async tell(event) {
-      await store.append(event);
-      await options.tellAbove?.(event);
+  let reviews = 0;
+  const tell = async (event: NewEvent) => {
+    if ((event.payload as { phase?: unknown }).phase === "review") reviews += 1;
+    await store.append(event);
+    await options.tellAbove?.(event);
+  };
+  const person = new RunApprover({ ...options.asking, system, run, note, tell });
+  const { reviewer, lineOf } = options;
+  const approver = reviewedBy(
+    {
+      ...{ appHome, system, run, rows, model, tell },
+      ...(reviewer === undefined ? {} : { reviewer }),
+      ...(lineOf === undefined ? {} : { lineOf }),
     },
-  });
+    person,
+  );
 
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
@@ -187,14 +214,6 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   for (const [source, more] of Map.groupBy(options.tools ?? [], (tool) => tool.source))
     registry.replace(source, more);
   const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
-  const counter = new KernelCounter(system, model.info.id);
-  const parts = opened.add(
-    await RunParts.open({
-      ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
-      count: (text) => sizeOf(counter, text),
-    }),
-    close,
-  );
   const profile = fitted(parts.settle(profiled), model.info);
   const effort = EFFORTS[options.preference ?? "balanced"];
   const usual = toolSettings(model.info.id, rows, profile.settings);
@@ -245,7 +264,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const skill = isWanted ? await parts.skill() : null;
   const learned = await parts.words(profile);
   // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
-  const skills = setup.skills.filter((one) => !one.isOnlyByName).map(lineOf);
+  const skills = setup.skills.filter((one) => !one.isOnlyByName).map(skillLine);
   const prefix = buildPrefix({
     version: PROMPT_VERSION,
     system: systemPrompt({
@@ -313,6 +332,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     kernel,
     approver,
     hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
+    goal: await goalFor(store, system, contract, options.goal),
   });
   const context = opened.add(
     runContext({
@@ -332,6 +352,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     close,
   );
   const watch = await ruleWatch({ appHome, root, flags: contextFlags, note });
+  const flags = new FlagSet(model.info.id, rows);
+  const asksOthers = reviewIsOn(rows) || asksForOpinion(contract);
   const deps: RunDeps = {
     provider,
     modelId: model.info.id,
@@ -343,14 +365,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     steering: withNotices(
       notices,
       async () => ({ date: today(), git: await look.read() }),
-      once(skill, tools.steering()),
+      once(skill, tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal }))),
     ),
     inbox: messages.inboxOf(run.run_id),
     context: context.door,
     ...(watch === null ? {} : { watch }),
     signal,
     ...(options.line === undefined ? {} : { line: options.line }),
-    flags: new FlagSet(model.info.id, rows),
+    flags: isGoal(contract) ? flags.atLeast("check_repair", ROUNDS) : flags,
+    ...(asksOthers ? { usageBelow: () => usesBelow(system, run) } : {}),
     settings: {
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,
@@ -360,6 +383,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
   };
+  const fired = () => ({
+    ...{ ...flags.uses(), ...contextFlags.uses(), ...triage?.uses(), ...tools.uses() },
+    ...(reviews === 0 ? {} : { [REVIEW_FLAG.flag_id]: reviews }),
+    ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
+    ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired }),
+  });
+  store.tellsUse(() =>
+    usedIn({ modelId: model.info.id, fired: fired(), parts: parts.spent, offered: parts.offered }),
+  );
   const result =
     hooks === null
       ? { ...(await runTask(contract, deps)), refused: null }
@@ -385,16 +417,13 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
               ).yes,
           },
         });
-  const flagsFired = {
-    ...{ ...result.flagsFired, ...contextFlags.uses(), ...triage?.uses() },
-    ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
-  };
-  return { ...result, flagsFired, unanswered: approver.unanswered };
+  const flagsFired = Object.fromEntries(Object.entries(fired()).filter(([, times]) => times > 0));
+  return { ...result, flagsFired, unanswered: person.unanswered };
 }
 
 /** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
 function setupOf(
-  { model, own, setup }: WorkOptions,
+  { model, own, setup, reviewer }: WorkOptions,
   tools: RunTools,
   profile: RunProfile,
   adds: readonly Added[],
@@ -406,6 +435,7 @@ function setupOf(
     model_quantization: model.facts.quantization,
     profile: { id: profile.id, source: profile.source, status: profile.status },
     is_local: model.isLocal,
+    ...(reviewer === undefined ? {} : { reviewer }),
     instructions: setup.instructions.map(({ path }) => path),
     own_instructions: own.instructions.length,
     skills: setup.skills.filter(({ isOnlyByName }) => !isOnlyByName).map(({ name }) => name),
@@ -425,7 +455,7 @@ function wordsFor({ own, setup }: WorkOptions): { path: string; text: string }[]
   ].filter(({ text }) => text !== "");
 }
 
-const lineOf = ({ name, description, folder }: FoundSkill): SkillLine => ({
+const skillLine = ({ name, description, folder }: FoundSkill): SkillLine => ({
   name,
   trigger: `${description} (read ${folder}/SKILL.md first)`,
 });

@@ -58,11 +58,20 @@ fn a_model_gets_what_its_exercises_show_and_another_version_gets_nothing() {
     near["model_id"] = json!("qwen:27B");
     assert_eq!(level_of(&mut system, near), told(0, "not_measured"));
 
-    // The newest measurement counts, and not the best one.
+    // Neither the newest measurement counts alone nor the best one, but all together.
     measured(&home, &mut system, "b", [EACH, EACH, 3]);
     let answer = ok(&mut owner, "ability.level", ours);
     assert_eq!(answer["level"], json!(1));
     assert_eq!(answer["held_by"], json!(["large_change"]));
+    let evidence = &answer["evidence"];
+    assert_eq!(evidence["measurements"], json!(2));
+    assert_eq!(evidence["broken_off"], json!(0));
+    let large = &evidence["exercises"][2];
+    assert_eq!(large["task_family"], json!("large_change"));
+    assert_eq!(
+        (&large["attempts"], &large["passed"]),
+        (&json!(24), &json!(15))
+    );
 }
 
 #[test]
@@ -214,16 +223,14 @@ fn one_wrong_bit_raises_no_level() {
 /// Five of five were enough once. Whoever is right in half of the cases gets that in one of 32.
 #[test]
 fn few_exercises_give_no_level_however_well_they_went() {
-    let home = Home::new();
-    let _kernel = start_calm(&home);
-    let mut system = home.system();
-    let ours = named("rev-1", Some("Q4"));
-    for (prefix, passed, level) in [("a", 10, 2), ("b", 9, 0)] {
-        measured(&home, &mut system, prefix, [passed; 3]);
-        assert_eq!(level_of(&mut system, ours.clone()), told(level, "measured"));
+    for (each, passed, level) in [(EACH, 10, 2), (EACH, 9, 0), (11, 11, 0)] {
+        let home = Home::new();
+        let _kernel = start_calm(&home);
+        let mut system = home.system();
+        measured_with(&home, &mut system, "a", [passed; 3], each);
+        let found = level_of(&mut system, named("rev-1", Some("Q4")));
+        assert_eq!(found, told(level, "measured"), "{passed} of {each}");
     }
-    measured_with(&home, &mut system, "c", [11; 3], 11);
-    assert_eq!(level_of(&mut system, ours), told(0, "measured"));
 }
 
 /// Stages a new part and gives the call that proposes it, written by our model. The locks of the parts are taken in their order.

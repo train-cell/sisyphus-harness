@@ -2,6 +2,7 @@
  * Jobs as people deal with them: a proposal that shows its next moments, a yes, a pause, a run now, and the history. The kernel keeps
  * the jobs and decides who may change them; the scheduler starts them.
  */
+import { createHash } from "node:crypto";
 import type { ContractTypes } from "@harness/protocol";
 import { type Blueprint, blueprintText, parseBlueprint } from "./blueprint.ts";
 import type { Clock } from "./clock.ts";
@@ -19,6 +20,9 @@ import { localText, type Zone, zoneOf } from "./schedule/zone.ts";
 import { readJobs } from "./unreadable.ts";
 
 type Job = ContractTypes["CronJob"];
+
+const digest = (text: string): string =>
+  createHash("sha256").update(text).digest("hex").slice(0, 40);
 
 /** What a worker of a job has in its environment (`cleanEnvironment`). */
 const JOB_ORIGIN = "cron_run";
@@ -236,8 +240,11 @@ export class CronService {
     return job;
   }
 
-  /** Something happened, for example a project was opened. Every active job that waits for it runs once. */
-  async emit(event: string): Promise<string[]> {
+  /**
+   * Something happened, for example a project was opened. Every active job that waits for it runs once. With `key`, the name of this one
+   * happening, telling it again starts nothing again, also when a run of the first time is over already.
+   */
+  async emit(event: string, key?: string): Promise<string[]> {
     this.#refuseJobs();
     if (!/^[a-z][a-z0-9_]{0,63}$/.test(event) || event.endsWith("\n")) {
       throw new CronError(
@@ -249,7 +256,10 @@ export class CronService {
     const waiting = jobs.filter(
       ({ enabled, trigger }) => enabled && trigger.kind === "event" && trigger.event === event,
     );
-    for (const { job_id } of waiting) await this.#call("cron.trigger_now", { job_id, event });
+    for (const { job_id } of waiting) {
+      const once = key === undefined ? {} : { command_id: `event-${digest(`${key} ${job_id}`)}` };
+      await this.#call("cron.trigger_now", { job_id, event, ...once });
+    }
     if (waiting.length > 0) this.#onChange();
     return waiting.map((job) => job.job_id);
   }

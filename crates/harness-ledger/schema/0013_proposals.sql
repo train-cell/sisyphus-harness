@@ -2,7 +2,7 @@
 
 -- The trial that the limits have admitted for it. One trial gives one candidate.
 ALTER TABLE evolution_candidates ADD COLUMN trial_id TEXT REFERENCES trials(trial_id);
--- The digest of the new content without capitals and spaces, by which the same change is known again.
+-- The digest of the new content as a person reads it, by which the same change is known again.
 ALTER TABLE evolution_candidates ADD COLUMN change_key TEXT;
 -- The exact models that wrote a part of it. An empty list: no model did.
 ALTER TABLE evolution_candidates ADD COLUMN authors_json TEXT;
@@ -12,7 +12,9 @@ CREATE UNIQUE INDEX idx_candidates_trial ON evolution_candidates(trial_id);
 -- One artifact has one open change at most.
 CREATE UNIQUE INDEX idx_candidates_open ON evolution_candidates(artifact_id COLLATE NOCASE)
   WHERE status IN ('staged', 'evaluating', 'shadow', 'canary', 'awaiting_approval', 'approved');
-CREATE INDEX idx_candidates_change ON evolution_candidates(artifact_id COLLATE NOCASE, change_key);
+CREATE INDEX idx_candidates_change ON evolution_candidates(change_key);
+-- The name of a case in other letters is the same case.
+CREATE INDEX idx_trials_case ON trials(cluster_id COLLATE NOCASE);
 
 -- The one change, in plain words. NULL only in rows from before this migration.
 ALTER TABLE change_contracts ADD COLUMN change_text TEXT;

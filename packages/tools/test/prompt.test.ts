@@ -179,6 +179,7 @@ describe("the settings of a model", () => {
     expect(toolSettings("m", [row("tools.code_mode", "*", true)], profile)).toEqual({
       codeMode: false,
       deferral: false,
+      shortlist: false,
       direct: ["weather"],
       deferred: ["write"],
       outputBytes: 9_000,

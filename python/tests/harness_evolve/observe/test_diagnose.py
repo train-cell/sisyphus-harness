@@ -83,6 +83,7 @@ FAILED = Run(
     checks=(),
     retries=(),
     refused_answers=(),
+    used=None,
     steps=(),
     same_request_as=None,
     same_work_as=None,

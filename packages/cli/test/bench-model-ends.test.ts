@@ -160,8 +160,16 @@ describe("a measurement that breaks off has no result", () => {
     // It is the newest one also for the lists of a person, and only another measurement ends that.
     expect((await shop.cli(["models"])).out).toContain("without a result");
     model.onAnswer = () => undefined;
-    expect((await bench([])).exit).toBe(0);
-    expect(await levelNow()).toMatchObject({ level: 0, reason: "measured" });
+    const whole = await bench([]);
+    expect(whole.exit).toBe(0);
+    // What it has shown before it broke off is not forgotten either.
+    expect(whole.out).toMatch(/of 2 measurements in 30\s+days, 1 of them broken off/);
+    const now = await levelNow();
+    expect(now).toMatchObject({ level: 0, reason: "measured" });
+    const small = ({ task_family }: { task_family: string }) => task_family === "small_change";
+    const alone = now.newest?.receipt.results.find(small)?.attempts ?? 0;
+    expect(alone).toBeGreaterThan(0);
+    expect(now.evidence?.exercises.find(small)?.attempts).toBeGreaterThan(alone);
   });
 
   it("when another model was there for a while in the middle", { timeout: HANGS }, async () => {
@@ -190,6 +198,24 @@ describe("a measurement that breaks off has no result", () => {
     const { runs } = await shop.at.system.call("run.list", {});
     expect(runs.filter(({ state }) => ["running", "verifying"].includes(state))).toEqual([]);
     expect(await levelNow()).toMatchObject(UNFINISHED);
+  });
+});
+
+describe("a trial of another way to write an edit", () => {
+  it("counts nowhere, so its end takes nothing with it", { timeout: HANGS }, async () => {
+    const breaksInTrial: Kind = (task, turn, tools) => {
+      if (!tools.includes("old is exact text of the file")) return liar(task, turn, tools);
+      // From here on the server answers nothing.
+      model.breaksAt = 0;
+      return { calls: [{ name: "read", args: { path: "README.md" } }] };
+    };
+    await play(breaksInTrial, {}, "trial:1b");
+    const said = await bench([]);
+    expect(said.exit, said.err).toBe(0);
+    expect(said.err).toContain("exact edits with the format replace: not known");
+    expect(said.err).toContain("not the doing of the model");
+    expect(said.err).not.toContain("the format patch");
+    expect(await levelNow()).toMatchObject({ level: 0, reason: "measured" });
   });
 });
 

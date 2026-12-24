@@ -7,6 +7,9 @@ place among the candidates. One lesson is one change.
 
 The lines of a lesson are written by our own code. The steps of a skill from a hard task are
 commands that a model chose, so that exact model stands in the proposal and needs its level (J3).
+
+A rule waits only for the yes of its person. A skill is more than lines that a person can judge, so
+it goes through the gate (`runs.is_taught`).
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -28,10 +31,18 @@ from harness_evolve.observe.record import Json
 from harness_evolve.observe.reproduce import Reproduction, Tries
 from harness_evolve.propose.one import TWO_CHANGES
 from harness_evolve.propose.operators import Draft, say
-from harness_evolve.propose.part import EDITED, FILE_OF, RULE, Part, part_of, version_files
+from harness_evolve.propose.part import (
+    EDITED,
+    FILE_OF,
+    RULE,
+    Part,
+    listed,
+    part_of,
+    version_files,
+)
 from harness_evolve.propose.proposal import LESSON, NoProposal, Proposal, Proposer, none_for
 from harness_evolve.propose.runs import GONE
-from harness_evolve.propose.writer import Model
+from harness_evolve.propose.writer import SECTIONS, Model
 
 LESSONS: Final = "lessons.json"
 FORMAT: Final = 1
@@ -39,12 +50,13 @@ PREFIXES: Final = ("rule.learned-", "skill.")
 # What a skill says above its lessons (`packages/runtime/src/learning/draft.ts`).
 HEADINGS: Final = frozenset(
     {
-        "## Learned from corrections",
+        *SECTIONS,
         "What is said here goes before everything above.",
-        "## Τι έμαθα από διορθώσεις",
         "Ό,τι λέει εδώ προηγείται από όλα τα παραπάνω.",
     }
 )
+# Why the learning has changed a text, when that can mean that an old line went for the new one.
+REPLACES: Final = frozenset({"says_the_opposite", "same_subject"})
 _NAME: Final = re.compile(r"([0-9a-f]{64})\.json")
 _SOURCE: Final = re.compile(r"session://([^/]+)/(\d+)/([^/]+)")
 _GREEK: Final = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
@@ -53,7 +65,6 @@ _NOBODY: Final = (
     "δεν είναι γνωστό ποιο ακριβώς μοντέλο έγραψε τα βήματα",
 )
 _COUNTS: Final = ("input_uncached_tokens", "input_cached_tokens", "output_tokens")
-PAGE: Final = 200
 EVENTS: Final = 500
 
 
@@ -103,7 +114,7 @@ def propose_learned(
 ) -> list[tuple[str, Proposal | NoProposal]]:
     """Every lesson that waits and that nobody has decided about, by the ID of its part."""
     found: list[tuple[str, Proposal | NoProposal]] = []
-    for artifact_id, current in _listed(system):
+    for artifact_id, current in listed(system):
         if not artifact_id.startswith(PREFIXES):
             continue
         try:
@@ -197,6 +208,9 @@ def _next(
     refused: set[str] = set()
     for one in proposer.candidates_of(artifact_id):
         candidate = one["candidate"]
+        if one.get("is_untried"):
+            # Nobody has decided about it, for example because another version came into use first.
+            continue
         if candidate["status"] not in GONE and candidate["status"] != "promoted":
             return None
         tried.add(candidate["candidate_sha256"])
@@ -245,18 +259,54 @@ def _without(
     first = fresh[0]
     left = dict(files)
     main = FILE_OF[part.kind]
+    took = _took(lessons_in(part.files), lessons_in(files))
     for lesson in new:
         if lesson is first:
             continue
-        kept = [one.kept for one in lessons_in(left) if one.key != lesson.key]
+        # A lesson that does not come gives the one that it has replaced its place back.
+        back = took.get(lesson.key)
+        kept = []
+        for one in lessons_in(left):
+            if one.key != lesson.key:
+                kept.append(one.kept)
+            elif back is not None:
+                kept.append(back.kept)
         left[LESSONS] = f"{canonical_json({'format': FORMAT, 'lessons': kept})}\n".encode()
         lines = left[main].decode().splitlines(keepends=True)
         gone = next((n for n, line in enumerate(lines) if _says(line, lesson)), None)
-        if gone is None:
+        had = part.text.splitlines(keepends=True)
+        old = [] if back is None else [line for line in had if _says(line, back)][:1]
+        if gone is None or (back is not None and not old):
             raise EvolveFailure(TWO_CHANGES, f"{part.artifact_id}: a line has no lesson")
-        left[main] = "".join([*lines[:gone], *lines[gone + 1 :]]).encode()
+        left[main] = "".join([*lines[:gone], *old, *lines[gone + 1 :]]).encode()
     _only_its_line(part.files, left, first)
     return Waiting(first, _draft(part, left, first), False)
+
+
+def _took(before: list[Lesson], after: list[Lesson]) -> dict[str, Lesson]:
+    """Which lesson of now each new one has replaced. The learning puts a new one in the place of
+    the old one, or at the end. When the places do not say it for certain, nobody guesses."""
+    stay = {one.key for one in before} & {one.key for one in after}
+    gaps, new_gaps = _gaps(before, stay), _gaps(after, stay)
+    found: dict[str, Lesson] = {}
+    for went, came in zip(gaps, new_gaps, strict=False):
+        if not went:
+            continue
+        if len(went) > 1 or not came or came[0].kept.get("why") not in REPLACES:
+            raise EvolveFailure(TWO_CHANGES, "nobody can tell which lesson went for which one")
+        found[came[0].key] = went[0]
+    return found
+
+
+def _gaps(lessons: list[Lesson], stay: set[str]) -> list[list[Lesson]]:
+    """The lessons between those that stay."""
+    found: list[list[Lesson]] = [[]]
+    for one in lessons:
+        if one.key in stay:
+            found.append([])
+        else:
+            found[-1].append(one)
+    return found
 
 
 def _draft(part: Part, files: Mapping[str, bytes], lesson: Lesson) -> Draft:
@@ -275,27 +325,32 @@ def _says(line: str, lesson: Lesson) -> bool:
 
 
 def _only_its_line(before: Mapping[str, bytes], after: Mapping[str, bytes], lesson: Lesson) -> None:
-    """The lessons say what has changed, and the text has to say the same. One line may go for the
-    new one, and nothing else changes."""
+    """The lessons say what has changed, and the text has to say the same. The line of a lesson that
+    went may go for the new one, and all other lines stay as they are, in their order."""
     if not before:
         # A new rule is a head and its one line. A new skill is the lesson as a whole.
         body = after.get(FILE_OF[RULE], b"").decode("utf-8", "replace").split("\n---\n", 1)[-1]
         if any(line.strip() and not _says(line, lesson) for line in body.splitlines()):
             raise EvolveFailure(TWO_CHANGES, f"{FILE_OF[RULE]}: more than the lesson says")
         return
+    keys = {one.key for one in lessons_in(after)}
+    gone = [one for one in lessons_in(before) if one.key not in keys]
+    if len(gone) > 1:
+        raise EvolveFailure(TWO_CHANGES, f"{LESSONS}: {len(gone)} lessons go away for one")
     for path in sorted({*before, *after} - {LESSONS}):
         old, new = (files.get(path, b"").decode("utf-8", "replace") for files in (before, after))
         if old == new:
             continue
-        was, now = old.splitlines(), new.splitlines()
-        came = [line for line in now if line.strip() and line not in was]
-        went = [line for line in was if line.strip() and line not in now]
-        others = [line for line in came if not _says(line, lesson) and line not in HEADINGS]
-        if others or len(went) > 1:
+        was = [line for line in old.splitlines() if line.strip()]
+        now = [line for line in new.splitlines() if line.strip()]
+        stays = [line for line in was if not any(_says(line, one) for one in gone)]
+        said = [line for line in now if _says(line, lesson)]
+        others = [line for line in now if line not in said]
+        if not HEADINGS.intersection(was):
+            # The first lesson of a skill brings its section with it.
+            others = [line for line in others if line not in HEADINGS]
+        if len(said) != 1 or others != stays:
             raise EvolveFailure(TWO_CHANGES, f"{path}: more changes than the lesson says")
-    gone = {one.key for one in lessons_in(before)} - {one.key for one in lessons_in(after)}
-    if len(gone) > 1:
-        raise EvolveFailure(TWO_CHANGES, f"{LESSONS}: {len(gone)} lessons go away for one")
 
 
 # ---------- the store ----------
@@ -314,17 +369,6 @@ def lessons_in(files: Mapping[str, bytes]) -> list[Lesson]:
     except (ValueError, KeyError, TypeError):
         raise EvolveFailure("ERR_LESSONS", f"a {LESSONS} in the store cannot be read") from None
     return lessons
-
-
-def _listed(system: KernelClient) -> Iterator[tuple[str, str | None]]:
-    cursor = None
-    while True:
-        page = system.call("store.list_artifacts", {"limit": PAGE, "cursor": cursor})
-        for one in page["items"]:
-            yield one["artifact_id"], one["current_sha256"]
-        cursor = page["next_cursor"]
-        if cursor is None:
-            return
 
 
 def _manifests(system: KernelClient, app_home: Path, artifact_id: str) -> list[Json]:
@@ -350,7 +394,9 @@ def _number(one: Json | Part) -> tuple[int, ...]:
 
 def task_of(system: KernelClient, lesson: Lesson) -> dict[str, list[Json]]:
     """The runs of the task that taught the lesson, each with what it has written down. A run that
-    took over, and a helper, stand below the one that a person asked for."""
+    took over stands below the one that a person asked for. Helpers have conversations of their own
+    and are not here: the run that leads them asks no model, so it names none, and then nobody
+    knows who wrote the steps."""
     source = _SOURCE.fullmatch(lesson.source)
     if source is None:
         return {}
