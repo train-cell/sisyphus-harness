@@ -20,6 +20,8 @@ export interface EvolveStatus {
   /** The features of the engine. Without them nobody looks and nobody proposes, whatever the switches say. */
   readonly features: { readonly observe: boolean; readonly propose: boolean };
   readonly brake: MethodResults["ability.brake"];
+  /** How all changes together compare with the last good state. */
+  readonly drift: Pick<MethodResults["store.last_good"], "due" | "compared">;
   /** Changes on their way, the newest first. */
   readonly open: readonly AnyChange[];
 }
@@ -29,9 +31,10 @@ const NOT_THERE = "missing";
 const OPEN = ["staged", "evaluating", "awaiting_approval", "approved", "shadow", "canary"];
 
 export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
-  const [switches, brake, rows] = await Promise.all([
+  const [switches, brake, { due, compared }, rows] = await Promise.all([
     system.call("guards.killswitch_status", {}),
     system.call("ability.brake", {}),
+    system.call("store.last_good", {}),
     storedFlags(system),
   ]);
   const features = {
@@ -40,7 +43,7 @@ export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
   };
   const open: AnyChange[] = [];
   for await (const one of allChanges(system)) if (OPEN.includes(standingOf(one))) open.push(one);
-  return { switches, features, brake, open };
+  return { switches, features, brake, drift: { due, compared }, open };
 }
 
 /**
@@ -65,7 +68,7 @@ export async function switchAll(owner: KernelClient, on: boolean): Promise<void>
 }
 
 export function statusText(
-  { switches, features, brake, open }: EvolveStatus,
+  { switches, features, brake, drift, open }: EvolveStatus,
   language: Language,
   look: Look,
 ) {
@@ -98,11 +101,22 @@ export function statusText(
           ...held.map((line) => look.warn(wrapped(`! ${line}`, look.width))),
           look.quiet(wrapped(words.release, look.width)),
         ].join("\n"),
+    ...(isUnclear(drift) ? [unclearText(words, look)] : []),
     open.length === 0
       ? words.noneOpen
       : [look.strong(wrapped(title, look.width)), changesText(open, language, look)].join("\n"),
   ].join("\n\n");
 }
+
+/** The comparison has given no answer. It is not made a second time, so only the person can say how it goes on. */
+export const isUnclear = ({ due, compared }: EvolveStatus["drift"]): boolean =>
+  due !== null && compared?.verdict === "undecided";
+export const unclearText = (words: Words, look: Look): string =>
+  [
+    look.warn(wrapped(`! ${words.unclear}`, look.width)),
+    wrapped(words.untilThen, look.width),
+    look.quiet(wrapped(words.decide, look.width)),
+  ].join("\n");
 
 const aloneText = (state: EvolveStatus["switches"]["autopromote"], words: Words): string => {
   if (state.fault !== null && state.fault !== NOT_THERE) return words.broken;

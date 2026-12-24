@@ -119,7 +119,10 @@ const EN = {
     count === 0
       ? "No change has come into use since."
       : `${count === 1 ? "1 change has" : `${count} changes have`} come into use since.`,
-  due: "The next change waits until this state was compared with it.",
+  due: "Changes without your yes wait until the state of now was compared with it.",
+  unclear: "It is not clear whether all changes together do good.",
+  untilThen: "Until you decide, none comes into use without your yes.",
+  decide: `keep them: ${run} evolve keep   go back: ${run} restore --last-good`,
   looks: "The harness looks for what goes wrong in its work",
   engine: "It changes parts that are there, after your yes",
   growth: "It adds new parts, after your yes",
@@ -251,7 +254,10 @@ const EL: Words = {
     count === 0
       ? "Από τότε δεν μπήκε σε χρήση καμία αλλαγή."
       : `Από τότε ${count === 1 ? "μπήκε σε χρήση 1 αλλαγή" : `μπήκαν σε χρήση ${count} αλλαγές`}.`,
-  due: "Η επόμενη αλλαγή περιμένει να συγκριθεί πρώτα αυτή η κατάσταση.",
+  due: "Όσες αλλαγές δεν χρειάζονται το ναι σου περιμένουν μια σύγκριση με αυτήν.",
+  unclear: "Δεν είναι σαφές αν όλες οι αλλαγές μαζί κάνουν καλό.",
+  untilThen: "Μέχρι να αποφασίσεις, καμία δεν μπαίνει σε χρήση χωρίς το ναι σου.",
+  decide: `κράτησέ τες: ${run} evolve keep   γύρνα πίσω: ${run} restore --last-good`,
   looks: "Το πρόγραμμα ψάχνει τι πάει στραβά στη δουλειά του",
   engine: "Αλλάζει κομμάτια του, μετά από δικό σου ναι",
   growth: "Προσθέτει νέα κομμάτια, μετά από δικό σου ναι",

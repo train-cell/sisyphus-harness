@@ -292,12 +292,12 @@ export class Changes {
     }
   }
 
-  /** Somebody else writes into the ledger, for example a program that has no business there. `?` is the change. */
-  damage(id: string, sql: string): void {
+  /** Somebody else writes into the ledger, for example a program that has no business there. `?` is the name of what changes. */
+  damage(name: string, sql: string): void {
     const ledger = new DatabaseSync(join(this.#home, "state", "ledger.sqlite"), { timeout: 5_000 });
-    const { changes } = ledger.prepare(sql).run(id);
+    const { changes } = ledger.prepare(sql).run(name);
     ledger.close();
-    if (changes !== 1) throw new Error(`nothing was damaged: ${sql}`);
+    if (changes !== 1) throw new Error(`nothing was changed: ${sql}`);
   }
 
   story(id: string) {

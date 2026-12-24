@@ -61,6 +61,27 @@ it("brings every part back in one step, with every switch off and no model", asy
   await shop.cli(["evolve", "on"]);
 });
 
+it("asks the person when nobody could say whether all changes together do good", async () => {
+  await changes.taught("lesson-doubt", RULE, ruleOf("Γράφε σύντομα", "Μέτρα δύο φορές"));
+  const { state, live_sha256 } = await shop.at.system.call("promotion.drift_check", {});
+  const old = "UPDATE good_states SET made_at = '2020-01-01T00:00:00.000Z' WHERE state_id = ?";
+  changes.damage(state?.state_id ?? "", old);
+  const due = await shop.cli(GOOD);
+  expect(due.err).toContain("Changes without your yes wait until");
+  expect((await shop.cli(["evolve"])).out).not.toContain("It is not clear");
+
+  // stands in: the word of a comparison that takes about 2,000 attempts, which no test can wait for
+  const said = `INSERT INTO drift_checks (state_id, live_sha256, experiment_id, verdict, code, reason, decided_at)
+    VALUES ('${state?.state_id}', ?, 'exp-doubt', 'undecided', 'DRIFT_UNCLEAR', 'too close', '2026-01-01T00:00:00.000Z')`;
+  changes.damage(live_sha256, said);
+  const seen = await shop.cli(["evolve"], inGreek());
+  expect(seen.out).toContain("! Δεν είναι σαφές αν όλες οι αλλαγές μαζί κάνουν καλό.");
+  expect(seen.out).toContain("evolve keep");
+  expect((await shop.cli(GOOD)).err).toContain("Until you decide, none comes into use");
+  expect((await shop.cli(["evolve", "keep", "--yes"])).exit).toBe(0);
+  expect((await shop.cli(["evolve"])).out).not.toContain("It is not clear");
+});
+
 it("leaves what a person has edited, shows it, and brings the rest back", async () => {
   await changes.taught("lesson-third", RULE, ruleOf("Από το πρόγραμμα"));
   await changes.tried("cand-fourth", SETTING, settingOf(0.7, 900));

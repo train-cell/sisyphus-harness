@@ -183,7 +183,7 @@ const CHECKS: readonly Check[] = [
       const more = troubles.length === 1 ? "" : ` (and ${troubles.length - 1} more)`;
       return limited(
         `${about}: ${detail} (${code})${more}`,
-        `${BRAND.command} history --changes, and ${BRAND.command} undo CHANGE for the one of this part`,
+        `${BRAND.command} history --changes names the changes, and ${BRAND.command} evolve show CHANGE says how one stands`,
       );
     },
   },

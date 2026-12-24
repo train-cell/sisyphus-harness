@@ -4,18 +4,24 @@
  */
 import type { LastGood, LeftPart } from "@harness/protocol";
 import { facts, type Look, localTime, wrapped } from "../show/look.ts";
+import { isUnclear, unclearText } from "./status.ts";
 import { EDITED } from "./undo.ts";
 import type { Words } from "./words.ts";
 
 /** What there is, and what a way back would move. */
 export function goodText(found: LastGood, words: Words, look: Look): string {
   const { state, since, due, back } = found;
+  const waits = isUnclear(found)
+    ? [unclearText(words, look)]
+    : due === null
+      ? []
+      : [look.warn(wrapped(words.due, look.width))];
   const inLines = (text: string) => wrapped(text, look.width);
   if (state === null) return inLines(words.noGood);
   return [
     look.strong(inLines(words.goodFrom(localTime(state.made_at), words.goodWhy[state.why]))),
     ...(since === null ? [] : [inLines(words.since(since.changes.length))]),
-    ...(due === null ? [] : [look.warn(inLines(words.due))]),
+    ...waits,
     ...(back === null ? [] : [backText(back, words, look)]),
   ].join("\n");
 }

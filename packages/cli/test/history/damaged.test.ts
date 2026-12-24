@@ -30,6 +30,7 @@ const WORD = "UPDATE gate_decisions SET decision_json = '{' WHERE candidate_id =
 it("stands in the history with its part, and goes back with one word", async () => {
   await changes.taught("lesson-first", RULE, ruleOf("Γράφε σύντομα"));
   await changes.taught("lesson-hurt", RULE, ruleOf("Γράφε σύντομα", "Βάλε πάντα emoji"));
+  expect((await shop.cli(["doctor", "--no-servers"])).out).toMatch(/Its own parts +in order/);
   changes.damage("lesson-hurt", SUMMARY);
 
   for (const around of [{}, inGreek({ columns: 48 })]) {
@@ -52,6 +53,10 @@ it("stands in the history with its part, and goes back with one word", async () 
   expect(done.exit, done.err).toBe(0);
   expect(done.err).toContain(`χαλασμένη αλλαγή στο ${RULE}`);
   expect((await changes.story("lesson-hurt")).status).toBe("rolled_back");
+  // Nobody had asked for the damage, so the doctor is where one hears of it.
+  const out = (await shop.cli(["doctor", "--no-servers"])).out.replace(/\s+/g, " ");
+  expect(out).toMatch(/! Its own parts rule\.for-\w+: a part of its record is damaged;/);
+  expect(out).toContain("(ERR_LEDGER_CORRUPT) → sisyphus history --changes names the changes");
 });
 
 it("is named when it goes along with an earlier one", async () => {
