@@ -35,6 +35,13 @@ afterAll(() => {
 const pilot = (...words: string[]) =>
   cli(["eval", "pilot", ...words], { cwd: folder, columns: 72 });
 
+interface Played {
+  readonly cases: readonly { readonly wanted: string; readonly got: string }[];
+  readonly long: readonly {
+    readonly answers: readonly { readonly epoch: number; readonly missing: readonly string[] }[];
+  }[];
+}
+
 const LONG = { timeout: 600_000 };
 
 describe("eval pilot", () => {
@@ -79,6 +86,7 @@ describe("eval pilot", () => {
       "✓ a run that belongs to a trial gets no trial of its own",
       "✓ automatic promotion cannot be switched on without a seal on Ring 0",
       "✓ a damaged file of the switches means that everything is off",
+      "✓ in a fresh home nothing observes, proposes or comes into use by itself",
       "✓ A change that changes nothing staged",
       "Without the trials, so no change of E6 has a word of the gate.",
     ])
@@ -88,6 +96,30 @@ describe("eval pilot", () => {
     expect(existsSync(join(place, "results", "a4.json"))).toBe(true);
     rmSync(place, { recursive: true });
   });
+
+  it(
+    "plays short words and a conversation that is shortened, with the rules and without",
+    LONG,
+    async () => {
+      const said = await pilot("a2", "--quick", "--json");
+      expect([said.exit, said.err.includes("ERR_")]).toEqual([0, false]);
+      const { out, scenarios } = said.json() as {
+        out: string;
+        scenarios: Record<"with_rules" | "without_rules", Played>[];
+      };
+      const [{ with_rules, without_rules } = expect.fail("there is no result")] = scenarios;
+      const wanted = with_rules.cases.map(({ wanted }) => wanted);
+      // Some of these words keep the task, and some have to be asked about.
+      expect(new Set(wanted)).toEqual(new Set(["stay", "ask"]));
+      expect(with_rules.cases.map(({ got }) => got)).toEqual(wanted);
+      expect(without_rules.cases.map(({ got }) => got)).not.toEqual(wanted);
+      const answers = with_rules.long.flatMap((long) => long.answers);
+      const shortened = answers.filter(({ epoch }) => epoch > 0);
+      expect(shortened.length).toBeGreaterThan(3);
+      expect(shortened.flatMap(({ missing }) => missing)).toEqual([]);
+      rmSync(out, { recursive: true });
+    },
+  );
 
   it("refuses an unknown name and a folder inside of the project", async () => {
     const unknown = await pilot("a3", "--json");

@@ -3,6 +3,7 @@ Nobody writes into it by hand, and `report --check` finds it when somebody did."
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,8 +18,16 @@ from harness_protocol.reader import parse_strict
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT
 from harness_experiments.pilot.person import Json
+from harness_experiments.pilot.settings import settings_sha256
 from harness_experiments.pilot.stories import load_stories
-from harness_experiments.pilot.summary import RESULTS, STATUS, SUITE_A, is_right, results_in
+from harness_experiments.pilot.summary import (
+    ABOUT,
+    RESULTS,
+    STATUS,
+    SUITE_A,
+    is_right,
+    results_in,
+)
 
 FORMAT: Final = "pilot_result/1"
 DIGEST: Final = "result_sha256"
@@ -60,12 +69,26 @@ def store(source: Path, shelf: Shelf) -> None:
         raise ExperimentError("ERR_PILOT_RECORD", f"this folder has no {', '.join(missing)}")
     if any(one["quick"] for one in found.values()):
         raise ExperimentError("ERR_PILOT_RECORD", "a quick look is no result to report")
-    _save(shelf.recorded / SCENARIOS, {name: found[name] for name in SUITE_A})
-    _save(shelf.recorded / STORIES, {name: found[name] for name in stories})
+    about: Json = json.loads((source / ABOUT).read_text(encoding="utf-8"))
+    _is_of_now(about["settings"])
+    _save(shelf.recorded / SCENARIOS, {name: found[name] for name in SUITE_A}, about["settings"])
+    _save(shelf.recorded / STORIES, {name: found[name] for name in stories}, about["settings"])
 
 
-def _save(place: Path, parts: Mapping[str, Json]) -> None:
-    value: Json = {"format": FORMAT, "status": STATUS, "parts": dict(parts)}
+def _is_of_now(settings: str) -> None:
+    if settings != settings_sha256(load_stories()):
+        raise ExperimentError(
+            "ERR_PILOT_RECORD", "the requests, cases or stories are others since then: run it again"
+        )
+
+
+def _save(place: Path, parts: Mapping[str, Json], settings: str) -> None:
+    value: Json = {
+        "format": FORMAT,
+        "status": STATUS,
+        "settings": settings,
+        "parts": dict(parts),
+    }
     whole = {**value, DIGEST: canonical_sha256(value)}
     place.parent.mkdir(parents=True, exist_ok=True)
     write_atomically(place, canonical_json(whole) + "\n")
@@ -81,6 +104,7 @@ def _load(place: Path) -> dict[str, Json]:
     said = value.pop(DIGEST, None) if isinstance(value, dict) else None
     if said is None or said != canonical_sha256(value) or value.get("format") != FORMAT:
         raise ExperimentError("ERR_PILOT_RECORD", f"{place.name} was changed after it was written")
+    _is_of_now(value["settings"])
     parts: dict[str, Json] = value["parts"]
     return parts
 
@@ -125,7 +149,9 @@ def _overview(suite: Mapping[str, Json], stories: Mapping[str, Json]) -> str:
     }
     rows = [(asked[name], _yes(is_right(name, suite[name]))) for name in SUITE_A]
     rows += [(f"E6: {one['title']}", _yes(one["ok"])) for one in stories.values()]
-    return "## In short\n\n" + markdown.table(("", "ended as the plan wants it"), rows)
+    days = sorted({one["day"] for one in (*suite.values(), *stories.values())})
+    table = markdown.table(("", "ended as the plan wants it"), rows)
+    return f"## In short\n\nPlayed on {' and '.join(days)}.\n\n{table}"
 
 
 # ---------- A1 ----------
@@ -259,7 +285,14 @@ def _solved(talks: Json) -> str:
 
 def _story(one: Json) -> str:
     checks = [
-        (check["check"], check["state"].replace("_", " "), f"`{check['code']}`", check["text"])
+        (
+            check["check"],
+            check["state"].replace("_", " "),
+            f"`{check['code']}`",
+            check["text"],
+            _number(check["value"]),
+            _number(check["needed"]),
+        )
         for check in one["checks"]
     ]
     weak = {name: one["talks"][name]["weak"] for name in ("without", "with")}
@@ -276,9 +309,15 @@ def _story(one: Json) -> str:
             f"### {one['title']}",
             one["about"],
             markdown.bullets(lines),
-            markdown.table(("check of the gate", "", "code", "in words"), checks),
+            markdown.table(
+                ("check of the gate", "", "code", "in words", "found", "needed"), checks
+            ),
         ]
     )
+
+
+def _number(value: float | None) -> str:
+    return "" if value is None else f"{value:.4g}"
 
 
 def _payback(one: Json) -> str:

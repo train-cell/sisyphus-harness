@@ -71,6 +71,7 @@ def test_what_a_person_has_refused_stays_outside(
             ("not-automatic", True),
             ("damaged-switch", True),
             ("nothing-left", True),
+            ("fresh", True),
         ]
         assert is_right("a4", found)
         # The looks have worked in a copy: the switches of the story itself are whole.

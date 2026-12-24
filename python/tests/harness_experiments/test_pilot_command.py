@@ -32,6 +32,10 @@ def _run(folder: Path, *words: str) -> tuple[int, Json | None, str]:
     return done.returncode, json.loads(done.stdout) if done.stdout else None, done.stderr
 
 
+def _without_time(said: Json) -> list[Json]:
+    return [{**one, "seconds": 0, "day": ""} for one in said["scenarios"]]
+
+
 def test_a_scenario_runs_once_and_is_not_mixed_with_another_kind_of_run(tmp_path: Path) -> None:
     out = tmp_path / "τα αποτελέσματα"
     code, said, notes = _run(tmp_path, "a1", "--out", str(out))
@@ -51,6 +55,10 @@ def test_a_scenario_runs_once_and_is_not_mixed_with_another_kind_of_run(tmp_path
     assert a1["changes"][0]["worse"] == []
     # The change that is too wide is better in the unseen requests as well, and has to be refused.
     assert a1["changes"][1]["after"]["en"]["f1"] > a1["before"]["en"]["f1"]
+
+    # From the beginning in another folder: the same result, without the time.
+    code, twin, notes = _run(tmp_path, "a1", "--out", str(tmp_path / "again"))
+    assert (code, twin and _without_time(twin)) == (0, _without_time(said))
 
     code, again, notes = _run(tmp_path, "a1", "--out", str(out))
     assert (code, again) == (0, said)

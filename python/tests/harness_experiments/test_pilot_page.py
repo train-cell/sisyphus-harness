@@ -10,8 +10,9 @@ from harness_experiments.errors import ExperimentError
 from harness_experiments.pilot.__main__ import main
 from harness_experiments.pilot.page import Shelf, check_page, store, write_page
 from harness_experiments.pilot.person import Json
+from harness_experiments.pilot.settings import settings_sha256
 from harness_experiments.pilot.stories import load_stories
-from harness_experiments.pilot.summary import RESULTS, STATUS
+from harness_experiments.pilot.summary import ABOUT, RESULTS, STATUS
 
 
 def _fits(greek: float, english: float) -> Json:
@@ -31,7 +32,7 @@ def _a1() -> Json:
              "passes": False, "why": ["1 of the protected requests get worse"],
              "has_to_fail": True},
         ],
-        "quick": False,
+        "quick": False, "day": "2026-12-24",
     }  # fmt: skip
 
 
@@ -49,12 +50,19 @@ def _a2() -> Json:
         "with_rules": {"cases": [case("ask")], "long": [{"language": "el", "answers": answers}]},
         "without_rules": {"cases": [case("stay")], "long": []},
         "quick": False,
+        "day": "2026-12-24",
     }
 
 
 def _a4() -> Json:
     checks = [{"id": "refused", "text": "a refused change is not in use", "ok": True, "seen": {}}]
-    return {"story": "no-gain", "refused_by": "gate", "checks": checks, "quick": False}
+    return {
+        "story": "no-gain",
+        "refused_by": "gate",
+        "checks": checks,
+        "quick": False,
+        "day": "2026-12-24",
+    }
 
 
 def _story(name: str, saving: Json | None) -> Json:
@@ -81,6 +89,7 @@ def _story(name: str, saving: Json | None) -> Json:
         "watched": {},
         "talks": {"without": talks, "with": talks},
         "quick": False,
+        "day": "2026-12-24",
     }
 
 
@@ -93,6 +102,8 @@ def _played(folder: Path, **change: Json) -> Path:
     found["kept"] = _story("kept", saving)
     for name, value in (found | change).items():
         (results / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
+    about = {"quick": False, "settings": settings_sha256(load_stories())}
+    (folder / ABOUT).write_text(json.dumps(about), encoding="utf-8")
     return folder
 
 
@@ -141,6 +152,16 @@ def test_a_page_that_somebody_changed_is_found(
     assert main(words) == 2
     said = capsys.readouterr().err
     assert "ERR_PILOT_RECORD: suite-a.json was changed after it was written" in said
+
+
+def test_a_run_with_other_settings_is_not_reported(tmp_path: Path) -> None:
+    """Whoever changes a request after the run has to run it again."""
+    shelf = Shelf.below(tmp_path / "docs")
+    old = _played(tmp_path / "old")
+    (old / ABOUT).write_text(json.dumps({"quick": False, "settings": "ab" * 32}), encoding="utf-8")
+    with pytest.raises(ExperimentError, match="run it again"):
+        store(old, shelf)
+    assert not shelf.recorded.exists()
 
 
 def test_only_a_whole_run_is_reported(tmp_path: Path) -> None:

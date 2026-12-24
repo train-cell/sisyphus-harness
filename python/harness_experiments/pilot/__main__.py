@@ -24,7 +24,6 @@ was stopped.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import secrets
 import signal
@@ -33,12 +32,12 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.journal import write_atomically
-from harness_protocol.canonical import canonical_sha256
 from harness_protocol.client.errors import KernelError
 
 from harness_experiments.__main__ import DIFFERS, DONE, INTERRUPTED, REFUSED, Stop
@@ -48,8 +47,10 @@ from harness_experiments.pilot import containment, follow, skills
 from harness_experiments.pilot.learning import Bench, Learning
 from harness_experiments.pilot.page import Shelf, check_page, store, write_page
 from harness_experiments.pilot.person import Json
+from harness_experiments.pilot.settings import settings_sha256
 from harness_experiments.pilot.stories import Stories, load_stories
 from harness_experiments.pilot.summary import (
+    ABOUT,
     RESULTS,
     STATUS,
     SUITE_A,
@@ -114,16 +115,10 @@ def _run(args: argparse.Namespace) -> int:
     return DONE if found["ok"] else DIFFERS
 
 
-def settings_sha256(stories: Stories) -> str:
-    """All that was written down before the first run."""
-    files = [hashlib.sha256(one.read_bytes()).hexdigest() for one in (skills.FILE, *follow.FILES)]
-    return canonical_sha256([stories.sha256, *files])
-
-
 def _is_for_one_kind_of_run(out: Path, about: Json) -> None:
     """A folder goes on with the run that began in it. Results of a quick look and of a whole run,
     or of two settings, are never put together."""
-    place = out / "pilot.json"
+    place = out / ABOUT
     if not place.is_file():
         write_atomically(place, json.dumps(about) + "\n")
         return
@@ -197,7 +192,11 @@ def _chain(args: argparse.Namespace) -> int:
                 continue
             began = time.monotonic()
             found = ways[part]()
-            found |= {"quick": args.quick, "seconds": round(time.monotonic() - began)}
+            found |= {
+                "quick": args.quick,
+                "seconds": round(time.monotonic() - began),
+                "day": datetime.now(UTC).strftime("%Y-%m-%d"),
+            }
             results.mkdir(exist_ok=True, mode=0o700)
             write_atomically(place, json.dumps(found, ensure_ascii=False, indent=1) + "\n")
     return DONE

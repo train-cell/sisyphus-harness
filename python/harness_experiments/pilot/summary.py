@@ -16,6 +16,8 @@ from harness_experiments.pilot.stories import Story
 
 STATUS: Final = "tested-isolated"
 RESULTS: Final = "results"
+# What kind of run a folder holds.
+ABOUT: Final = "pilot.json"
 SUITE_A: Final = ("a1", "a2", "a4")
 CODE: Final = re.compile(r"\b[A-Z]+(?:_[A-Z]+)+\b")
 # Where the way of a story ends when its trial is left out.
