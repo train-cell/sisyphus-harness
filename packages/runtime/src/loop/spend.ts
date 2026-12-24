@@ -86,6 +86,12 @@ export function endOfTime(
     : { at: deadline, reason: "deadline" };
 }
 
+const MOST_FOR_CHECKS_MS = 120_000;
+
+/** How much of the time of a run is kept for its checks (plan H8: "preserve verification budget before spending on generation"). */
+export const timeForChecks = (wholeMs: number): number =>
+  Math.min(MOST_FOR_CHECKS_MS, Math.max(0, wholeMs) / 10);
+
 export class Spend {
   readonly #caps: Caps;
   readonly #model: ModelInfo;

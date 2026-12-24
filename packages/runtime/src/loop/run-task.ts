@@ -43,7 +43,15 @@ import { RefusedAnswers } from "./refused.ts";
 import { Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
 import { DEFAULT_SETTINGS, type RunSettings } from "./settings.ts";
-import { type AttemptUse, endOfTime, estimateTokens, NO_USE, Sizes, type Spend } from "./spend.ts";
+import {
+  type AttemptUse,
+  endOfTime,
+  estimateTokens,
+  NO_USE,
+  Sizes,
+  type Spend,
+  timeForChecks,
+} from "./spend.ts";
 import { ToolRunner } from "./tools.ts";
 import { repairText, runChecks, verdict } from "./verify.ts";
 
@@ -135,6 +143,8 @@ class TaskRun {
   /** What the runtime itself has to say to the model before the next request. */
   readonly #corrections: string[] = [];
   #repairs = 0;
+  /** From this moment on no request is sent any more, so that the checks still have time. */
+  #checksFrom: ReturnType<typeof endOfTime> = null;
   #results: CheckResult[] = [];
   #answer = "";
   #answerHandles: readonly string[] = [];
@@ -189,6 +199,8 @@ class TaskRun {
   #limitTime(createdAt: string): (() => void) | null {
     const first = endOfTime(this.#contract, createdAt, this.#settings.graceMs);
     if (first === null) return null;
+    const from = first.at - timeForChecks(first.at - Date.parse(createdAt));
+    this.#checksFrom = { at: from, reason: first.reason };
     const over = () => this.#control.end("budget_exhausted", first.reason);
     const left = first.at - this.#clock.now();
     if (left <= 0) {
@@ -368,8 +380,14 @@ class TaskRun {
   async #beforeRequest(context: AgentContext): Promise<{ context: AgentContext } | undefined> {
     this.#leaveIfStopped();
     const spend = this.#spent();
-    const limit = spend.reached();
-    if (limit !== null) this.#control.end("budget_exhausted", limit);
+    // The last part of the time belongs to the checks: they say where the work stands, and one more request would not.
+    const hasWork = spend.turns > 0 && this.#canCheck();
+    const late = this.#checksFrom !== null && this.#clock.now() >= this.#checksFrom.at;
+    const limit = spend.reached() ?? (hasWork && late ? this.#checksFrom?.reason : null) ?? null;
+    if (limit !== null) {
+      if (hasWork) await this.#check();
+      this.#control.end("budget_exhausted", limit);
+    }
     this.#leaveIfStopped();
     const messages = await this.#replaced(context.messages as Message[], spend.turns + 1);
     this.#leaveIfStopped();
@@ -578,21 +596,7 @@ class TaskRun {
   async #afterAnswer(): Promise<AgentMessage[]> {
     if (this.#control.stop !== null) return [];
     const checks = this.#contract.acceptance_checks;
-    await this.#journal.event({
-      type: "status",
-      payload: { phase: "verifying" },
-      nextState: "verifying",
-    });
-    this.#results = await runChecks(
-      checks,
-      this.#deps.checks,
-      this.#journal,
-      this.#control.signal,
-      {
-        clock: this.#clock,
-        graceMs: this.#settings.graceMs,
-      },
-    );
+    await this.#check();
     if (this.#control.stop !== null) return [];
     const problem = verdict(checks, this.#results);
     if (problem !== "check_failed" || this.#repairs >= this.#flags.number("check_repair"))
@@ -605,6 +609,28 @@ class TaskRun {
       nextState: "running",
     });
     return [await this.#say(repairText(checks, this.#results)), ...(await this.#take())];
+  }
+
+  /** False when only a person could decide, or when nothing has to pass. */
+  #canCheck(): boolean {
+    return this.#contract.acceptance_checks.some(
+      ({ kind, required }) => required && kind !== "person",
+    );
+  }
+
+  async #check(): Promise<void> {
+    await this.#journal.event({
+      type: "status",
+      payload: { phase: "verifying" },
+      nextState: "verifying",
+    });
+    this.#results = await runChecks(
+      this.#contract.acceptance_checks,
+      this.#deps.checks,
+      this.#journal,
+      this.#control.signal,
+      { clock: this.#clock, graceMs: this.#settings.graceMs },
+    );
   }
 
   /** The last look before the receipt: what somebody wrote during the checks still belongs to this task. */
