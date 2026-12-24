@@ -3,10 +3,11 @@ The events have the form in which the runtime writes them (`packages/runtime/src
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -48,30 +49,12 @@ class Task:
     language: str = "el"
     project_type: str = "python"
     tokens: int | None = 1_000
+    provider: str = "local"
     # The outcome of the one check, when the state does not say it.
     check: str | None = None
 
 
 MISSED = Task([Call("read", "ERR_FILE_MISSING")], "failed", "repeated_failure")
-
-
-@dataclass
-class Asked:
-    """A client that writes down what was asked and what came back."""
-
-    client: KernelClient
-    calls: list[tuple[str, Json]] = field(default_factory=list)
-    answers: list[Any] = field(default_factory=list)
-
-    def call(self, method: str, params: Json | None = None) -> Any:
-        self.calls.append((method, params or {}))
-        answer = self.client.call(method, params)
-        self.answers.append(answer)
-        return answer
-
-    @property
-    def methods(self) -> list[str]:
-        return [method for method, _ in self.calls]
 
 
 class Work:
@@ -80,8 +63,8 @@ class Work:
         self.clock = SimClock(datetime.now(UTC))
         self._tokens: dict[str, str] = {}
 
-    def talk(self) -> str:
-        return self.lab.session(project=PROJECT, says="")
+    def talk(self, project: str = PROJECT) -> str:
+        return self.lab.session(project=project, says="")
 
     def begin(
         self,
@@ -90,13 +73,15 @@ class Work:
         talk: str | None = None,
         origin: str | None = None,
         above: str | None = None,
+        project: str = PROJECT,
     ) -> str:
         run_id = f"run-{next(_numbers)}"
         contract = TEMPLATE | {
             "run_id": run_id,
-            "session_id": talk or self.talk(),
+            "session_id": talk or self.talk(project),
             "goal": goal,
             "mode": "ask",
+            "project": TEMPLATE["project"] | {"project_id": project},
         }
         more = {"origin_id": origin, "parent_run_id": above}
         params: Json = {"contract": contract} | {k: v for k, v in more.items() if v is not None}
@@ -113,7 +98,7 @@ class Work:
             "project_type": task.project_type,
             "policy": "3b" * 32,
             "preference": "balanced",
-            "eligible": [_option(task.model)],
+            "eligible": [_option(task)],
             "refused": [],
             "selected": task.model,
             "reason": "το φθηνότερο που αρκεί",
@@ -133,9 +118,14 @@ class Work:
             for turn, call in enumerate(task.calls, 1):
                 place: Json = {"turn": turn, "call": 0, "call_id": "c", "tool": call.tool}
                 event("status", {"phase": "request", "turn": turn})
-                event("tool_start", place | {"tool_class": call.tool_class, "summary": call.what})
+                # The runtime begins no call of a tool that is not there.
+                if call.code != "ERR_TOOL_UNKNOWN":
+                    begins = {"tool_class": call.tool_class, "summary": call.what}
+                    event("tool_start", place | begins)
                 end: Json = {"ok": call.code is None, "call_key": call.what.encode().hex()}
-                end |= {} if call.code is None else {"code": call.code}
+                if call.code is not None:
+                    # Only a call that has run has the second one.
+                    end |= {"code": call.code, "failure_key": hashed(call.code)}
                 event("tool_result", place | end)
             for payload in task.status:
                 event("status", payload)
@@ -172,11 +162,15 @@ class Work:
         return sorted(found, key=lambda event: (event["metadata"]["seq"], event["kind"]))
 
 
-def _option(model: str) -> Json:
+def hashed(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _option(task: Task) -> Json:
     return {
-        "route_id": model,
-        "provider_id": "local",
-        "model_id": model,
+        "route_id": task.model,
+        "provider_id": task.provider,
+        "model_id": task.model,
         "model_revision": "1",
         "local": True,
     }
@@ -228,12 +222,12 @@ __all__ = [
     "PROJECT",
     "PROPOSE",
     "TEMPLATE",
-    "Asked",
     "Call",
     "Json",
     "Task",
     "Work",
     "a_work",
+    "hashed",
     "receipt_of",
     "work",
 ]

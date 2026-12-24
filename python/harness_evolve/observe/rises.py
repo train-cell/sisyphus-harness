@@ -1,6 +1,7 @@
 """Tasks that cost much more than such tasks usually do, and steps that took much longer. The rule
-for the cost is the one of the command line (`packages/router/src/cost/spike.ts`): both write the
-same kind of event about the same runs.
+for the cost is the one of the command line (`packages/router/src/cost/spike.ts`), among tasks of
+the same kind on the same model of the same provider. One thing differs: the command line counts the
+tokens of the helpers too, and here they are those of the receipt.
 
 The time of a whole task is not compared, because it holds the time in which a question waited for
 the person.
@@ -24,10 +25,10 @@ LEAST_STEP_MS: Final = 30_000
 
 @dataclass(frozen=True, slots=True)
 class Spent:
-    tokens: int | None
+    tokens: float | None
     usd: float | None
-    # The longest call of each tool.
-    slowest: dict[str, int]
+    # The longest call of each tool, in milliseconds.
+    slowest: dict[str, float]
 
 
 @dataclass(frozen=True, slots=True)

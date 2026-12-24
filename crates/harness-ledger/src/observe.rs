@@ -19,6 +19,8 @@ pub use steps::{Counted, Decided, Step};
 
 /// The most runs of one page. A page is read while the ledger is held.
 pub const MOST_RUNS: u32 = 50;
+/// A page ends before its runs have more events than this. One run is always read, however long it was.
+const MOST_READ: i64 = 20_000;
 /// The most events that one page of runs can leave.
 const MOST_EVENTS: usize = 1_000;
 
@@ -70,7 +72,7 @@ pub struct ObservedRun {
     pub refused_answers: Vec<Counted>,
     pub steps: Vec<Step>,
     /// The first run of the project that was asked for the same thing, when this one is not the first. `None` for a follow-up: what `go on`
-    /// asks for depends on the conversation.
+    /// asks for depends on the conversation. Also `None` for a run that is not the work of a person, and nothing ever points to one.
     pub same_request_as: Option<String>,
     /// The first run of the project that took the same steps. The run itself when nobody did before it, and `None` when there were too few.
     pub same_work_as: Option<String>,
@@ -99,7 +101,8 @@ pub struct Findings {
 pub fn unread(ledger: &Ledger, limit: u32) -> Result<Unread> {
     ledger.read(|connection| {
         let after = place(connection)?;
-        let ends = ends(connection, after, None, limit.clamp(1, MOST_RUNS))?;
+        let mut ends = ends(connection, after, None, limit.clamp(1, MOST_RUNS))?;
+        ends.truncate(that_fit(connection, &ends)?);
         let through = ends.last().map_or(after, |(seq, _)| *seq);
         let runs = read(connection, &ends)?.into_iter().map(|(run, _)| run);
         Ok(Unread {
@@ -161,12 +164,28 @@ fn ends(
 ) -> Result<Vec<(i64, String)>> {
     let mut statement = connection.prepare_cached(
         "SELECT seq_id, run_id FROM stream_events
-         WHERE event_type IN ('done', 'error') AND payload_json ->> '$.payload.terminal_state' IS NOT NULL AND seq_id > ?1 AND (?2 IS NULL OR seq_id <= ?2) ORDER BY seq_id LIMIT ?3",
+         WHERE event_type IN ('done', 'error') AND CASE WHEN json_valid(payload_json) THEN payload_json ->> '$.payload.terminal_state' END IS NOT NULL
+           AND seq_id > ?1 AND (?2 IS NULL OR seq_id <= ?2) ORDER BY seq_id LIMIT ?3",
     )?;
     let rows = statement.query_map(params![after, through, limit], |row| {
         Ok((row.get(0)?, row.get(1)?))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// How many of these runs fit into one page.
+fn that_fit(connection: &Connection, ends: &[(i64, String)]) -> Result<usize> {
+    let mut last =
+        connection.prepare_cached("SELECT max(run_seq) FROM stream_events WHERE run_id = ?1")?;
+    let mut events = 0_i64;
+    for (at, (_, run_id)) in ends.iter().enumerate() {
+        let of_run: i64 = last.query_row([run_id], |row| row.get(0))?;
+        events = events.saturating_add(of_run);
+        if at > 0 && events > MOST_READ {
+            return Ok(at);
+        }
+    }
+    Ok(ends.len())
 }
 
 /// What later runs are compared with.
@@ -176,16 +195,24 @@ struct Kept {
     steps: i64,
 }
 
+/// What was looked up for the runs of a page before this one.
+#[derive(Default)]
+struct Before {
+    talks: lineage::Talks,
+    kin: kin::Page,
+}
+
 fn read(connection: &Connection, ends: &[(i64, String)]) -> Result<Vec<(ObservedRun, Kept)>> {
-    let mut page = kin::Page::default();
+    let mut before = Before::default();
     ends.iter()
-        .map(|(seq, run_id)| read_one(connection, *seq, run_id, &mut page))
+        .map(|(seq, run_id)| read_one(connection, *seq, run_id, &mut before))
         .collect()
 }
 
 struct Row {
     project_id: Option<String>,
-    goal: String,
+    /// `None` when nobody can read the contract any more.
+    goal: Option<String>,
     mode: String,
     state: String,
     state_reason: Option<String>,
@@ -198,15 +225,17 @@ fn read_one(
     connection: &Connection,
     seq: i64,
     run_id: &str,
-    page: &mut kin::Page,
+    before: &mut Before,
 ) -> Result<(ObservedRun, Kept)> {
     let row = connection
         .prepare_cached(
-            "SELECT project_id, contract_json ->> '$.goal', contract_json ->> '$.mode', state, state_reason,
-                    receipt_json ->> '$.started_utc', receipt_json ->> '$.finished_utc', updated_at,
-                    receipt_json ->> '$.usage.input_uncached_tokens', receipt_json ->> '$.usage.input_cached_tokens',
-                    receipt_json ->> '$.usage.output_tokens'
-             FROM runs WHERE run_id = ?1",
+            "SELECT r.project_id, contract ->> '$.goal', coalesce(contract ->> '$.mode', s.mode), r.state, r.state_reason,
+                    receipt ->> '$.started_utc', receipt ->> '$.finished_utc', r.updated_at,
+                    receipt ->> '$.usage.input_uncached_tokens', receipt ->> '$.usage.input_cached_tokens',
+                    receipt ->> '$.usage.output_tokens'
+             FROM (SELECT *, CASE WHEN json_valid(contract_json) THEN contract_json END AS contract,
+                          CASE WHEN json_valid(receipt_json) THEN receipt_json END AS receipt
+                   FROM runs WHERE run_id = ?1) r JOIN sessions s USING (session_id)",
         )?
         .query_row([run_id], |row| {
             Ok(Row {
@@ -220,12 +249,25 @@ fn read_one(
                 tokens: [row.get(8)?, row.get(9)?, row.get(10)?],
             })
         })?;
-    let line = lineage::of(connection, run_id)?;
+    let line = lineage::of(connection, &mut before.talks, run_id)?;
     let done = steps::of(connection, run_id)?;
     let route = route_of(connection, run_id)?;
     let project_id = row.project_id.as_deref();
-    let request_of = page.request(connection, project_id, run_id, &row.goal, line.is_follow_up)?;
-    let same_work_as = page.same_work(connection, project_id, run_id, &done.work)?;
+    // A run of a person never points to a trial, so what a trial asked for and did is not compared at all.
+    let is_real_work = line.is_real_work();
+    let request_of = match &row.goal {
+        Some(goal) if is_real_work && !line.is_follow_up => {
+            Some(before.kin.request(connection, project_id, run_id, goal)?)
+        }
+        _ => None,
+    };
+    let same_work_as = if is_real_work {
+        before
+            .kin
+            .same_work(connection, project_id, run_id, &done.work)?
+    } else {
+        None
+    };
     let steps = match same_work_as {
         Some(_) => i64::try_from(done.work.len()).unwrap_or(i64::MAX),
         None => 0,

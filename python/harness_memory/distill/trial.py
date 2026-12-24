@@ -189,17 +189,29 @@ def _limits(suite: Suite, tokens: int) -> Mapping[str, Mapping[str, int]]:
 
 def in_the_arena(command: list[str]) -> tuple[int, str]:
     """The arena in a session of its own. When we are stopped, it is asked to end: it stops its
-    student and closes its journal. A kill would leave the student at work."""
-    with subprocess.Popen(
-        command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-        text=True, errors="replace", start_new_session=True,
-    ) as arena:  # fmt: skip
+    student and closes its journal. It does the same when we are killed, because then the pipe
+    closes that only we hold. A student can be a model that costs money."""
+    theirs, ours = os.pipe()
+    try:
+        arena = subprocess.Popen(
+            [*command, "--stop-when-stdin-closes"],
+            stdin=theirs, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            text=True, errors="replace", start_new_session=True,
+        )  # fmt: skip
+    except BaseException:
+        os.close(ours)
+        raise
+    finally:
+        os.close(theirs)
+    with arena:
         try:
             _, said = arena.communicate()
         except BaseException:
             arena.terminate()
             arena.communicate()
             raise
+        finally:
+            os.close(ours)
         return arena.returncode, said
 
 

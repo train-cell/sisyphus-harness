@@ -388,6 +388,66 @@ fn no_word_and_no_digest_of_a_word_is_in_the_answer() {
     assert_eq!(names, ["bash", "bash", "other", "other", "read", "read"]);
 }
 
+/// The model writes the name of a tool, and it can write there what it has read. What only looks like a name of a tool is passed on, because a
+/// missing ability is known by it. A place, a number, a key and a digest do not look like one.
+#[test]
+fn a_name_that_a_model_made_up_has_to_look_like_a_name() {
+    let desk = Desk::new();
+    desk.begin("run-a", TALK, "α", None);
+    let key_like = format!("sk-{}", "a1B2".repeat(8));
+    let hostile = [
+        "/Users/example/taxes.pdf",
+        "example.com:8443/login",
+        "call_6900000000",
+        "GR1601101250000000012300695",
+        &hash_of("α")[..40],
+        &key_like,
+        "20261223",
+        "--",
+    ];
+    let names = [
+        "send_fax",
+        "mcp__mail__send-all",
+        "webSearch",
+        "utf8_decode",
+    ];
+    for (turn, name) in (1..).zip(hostile.iter().chain(&names)) {
+        let refused = json!({
+            "turn": turn, "call": 0, "call_id": "c", "tool": name, "ok": false, "code": "ERR_TOOL_UNKNOWN",
+            "call_key": hash_of(name), "failure_key": hash_of(name)
+        });
+        desk.event("run-a", RunEventType::ToolResult, refused);
+    }
+    // This one is there: somebody has added it, and it has begun.
+    desk.call("run-a", 50, ("mcp", "search_20261223"), "α", None);
+    // The code of a script that failed is what the script has thrown.
+    for code in ["ERR_6900000000", "HUNTER", "ERR_"] {
+        desk.call("run-a", 51, ("code", "code"), "α", Some(code));
+    }
+    desk.call("run-a", 51, ("code", "code"), "α", Some("ERR_RING0"));
+    desk.end("run-a", "failed", Some("repeated_failure"));
+    let told: Vec<(String, Option<String>, i64)> = desk
+        .only()
+        .steps
+        .into_iter()
+        .map(|step| (step.tool, step.code, step.times))
+        .collect();
+    let unknown = |tool: &str, times| (tool.into(), Some("ERR_TOOL_UNKNOWN".into()), times);
+    assert_eq!(
+        told,
+        [
+            ("code".into(), Some("ERR_RING0".into()), 1),
+            ("code".into(), Some("other".into()), 3),
+            unknown("mcp__mail__send-all", 1),
+            unknown("other", 8),
+            ("search_20261223".into(), None, 1),
+            unknown("send_fax", 1),
+            unknown("utf8_decode", 1),
+            unknown("webSearch", 1),
+        ]
+    );
+}
+
 #[test]
 fn a_page_goes_on_where_the_findings_of_the_one_before_it_were_kept() {
     let desk = Desk::new();
@@ -414,6 +474,31 @@ fn a_page_goes_on_where_the_findings_of_the_one_before_it_were_kept() {
     let nothing = desk.unread();
     assert_eq!((nothing.runs.len(), nothing.through), (0, rest.through));
     assert_eq!(findings(&desk), 1);
+}
+
+/// The ledger is held while a page is read, so very long runs do not come fifty at a time. Each page still has one.
+#[test]
+fn long_runs_come_on_pages_of_their_own() {
+    let desk = Desk::new();
+    for run in ["run-a", "run-b", "run-c", "run-d"] {
+        desk.done(run, TALK, run);
+    }
+    desk.ledger()
+        .write(|tx| {
+            tx.execute(
+                "UPDATE stream_events SET run_seq = 30000 WHERE run_id IN ('run-a', 'run-b') AND event_type = 'done'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    for expected in [vec!["run-a"], vec!["run-b"], vec!["run-c", "run-d"], vec![]] {
+        let page = desk.unread();
+        assert_eq!(ids(&page), expected);
+        if !expected.is_empty() {
+            desk.keep(&page, vec![]);
+        }
+    }
 }
 
 #[test]
@@ -470,6 +555,7 @@ fn a_run_names_everything_that_it_came_from() {
         ("eval", Surface::Eval),
         ("cron", Surface::Cron),
         ("other", Surface::Tui),
+        ("third", Surface::Tui),
         ("trial", Surface::Tui),
     ] {
         desk.session(talk, surface);
@@ -479,7 +565,10 @@ fn a_run_names_everything_that_it_came_from() {
     // A child of a child of a trial that says it is work of a person.
     desk.begin_as("trial-1", "trial", "β", None, Some(OriginId::EvolveTrial));
     desk.begin_as("trial-2", "other", "γ", Some("trial-1"), user);
-    desk.begin_as("trial-3", TALK, "δ", Some("trial-2"), user);
+    desk.begin_as("trial-3", "third", "δ", Some("trial-2"), user);
+    // They have nothing above them, and stand in a conversation that belongs to a trial only through the run before them.
+    desk.begin_as("beside-2", "other", "ι", None, user);
+    desk.begin_as("beside-3", "third", "κ", None, user);
     desk.begin_as("in-eval", "eval", "ε", None, user);
     desk.begin_as("in-cron", "cron", "ζ", None, None);
     // What somebody says after a trial in the same conversation was said to the trial, and so it is in a fork of it.
@@ -487,7 +576,8 @@ fn a_run_names_everything_that_it_came_from() {
     sessions::fork(desk.ledger(), "trial", 0, Some("fork".into())).unwrap();
     desk.begin_as("in-fork", "fork", "θ", None, user);
     for run in [
-        "trial-3", "trial-2", "trial-1", "in-eval", "in-cron", "after", "in-fork",
+        "trial-3", "trial-2", "trial-1", "beside-2", "beside-3", "in-eval", "in-cron", "after",
+        "in-fork",
     ] {
         desk.end(run, "failed", Some("check_failed"));
     }
@@ -497,7 +587,9 @@ fn a_run_names_everything_that_it_came_from() {
         run.came_from.join(" ")
     };
     assert_eq!(came_from("plain"), "user");
-    for run in ["trial-1", "trial-2", "trial-3", "after", "in-fork"] {
+    for run in [
+        "trial-1", "trial-2", "trial-3", "beside-2", "beside-3", "after", "in-fork",
+    ] {
         assert_eq!(came_from(run), "evolve_trial user", "{run}");
     }
     assert_eq!(came_from("in-eval"), "eval_run user");
@@ -590,6 +682,106 @@ fn the_same_request_is_known_again_without_its_words() {
         same(&desk.unread()),
         [Some("run-a".into()), Some("run-c".into())]
     );
+}
+
+/// The observer leaves out what a trial did. So no run of a person may point to one either, as the first of its kind.
+#[test]
+fn a_trial_is_never_the_first_of_its_kind() {
+    let desk = Desk::new();
+    let work = |run: &str, talk: &str, origin: OriginId| {
+        desk.session(talk, Surface::Tui);
+        desk.begin_as(run, talk, "Φτιάξε την αναφορά", None, Some(origin));
+        for (turn, what) in (1..).zip(["make a", "make b", "make c"]) {
+            desk.call(run, turn, ("shell", "bash"), what, None);
+        }
+        desk.end(run, "succeeded", None);
+    };
+    let same = |page: &Unread| -> Vec<(Option<String>, Option<String>)> {
+        let first = |run: &ObservedRun| (run.same_request_as.clone(), run.same_work_as.clone());
+        page.runs.iter().map(first).collect()
+    };
+    let mine = |request: Option<&str>| (request.map(str::to_owned), Some("mine-1".to_owned()));
+    work("try-1", "talk-1", OriginId::EvolveTrial);
+    work("mine-1", "talk-2", OriginId::User);
+    work("try-2", "talk-3", OriginId::Test);
+    work("mine-2", "talk-4", OriginId::CronRun);
+    let page = desk.unread();
+    assert_eq!(
+        same(&page),
+        [(None, None), mine(None), (None, None), mine(Some("mine-1"))]
+    );
+    desk.keep(&page, vec![]);
+    work("try-3", "talk-5", OriginId::GrowthTrial);
+    work("mine-3", "talk-6", OriginId::User);
+    assert_eq!(same(&desk.unread()), [(None, None), mine(Some("mine-1"))]);
+}
+
+/// A call can fail without having run: the task was stopped, the person said something else, or another call of the same answer was no
+/// use. The runtime writes such a result without a `failure_key`, and it says nothing about the tool.
+#[test]
+fn a_call_that_never_ran_is_no_step() {
+    let desk = Desk::new();
+    desk.begin("run-a", TALK, "α", None);
+    let read = ("read", "read");
+    desk.call("run-a", 1, read, "a.txt", Some("ERR_FILE_MISSING"));
+    for (tool, code) in [
+        ("read", "ERR_RUN_STOPPED"),
+        ("send", "ERR_TOOL_UNKNOWN"),
+        ("bash", "ERR_WORKER_LOST"),
+    ] {
+        desk.event(
+            "run-a",
+            RunEventType::ToolResult,
+            json!({"turn": 2, "call": 0, "call_id": "c", "tool": tool, "ok": false, "code": code, "call_key": hash_of(tool)}),
+        );
+    }
+    desk.end("run-a", "failed", Some("repeated_failure"));
+    let told: Vec<(String, Option<String>, bool)> = desk
+        .only()
+        .steps
+        .into_iter()
+        .map(|step| (step.tool, step.code, step.is_last))
+        .collect();
+    assert_eq!(
+        told,
+        [("read".into(), Some("ERR_FILE_MISSING".into()), true)]
+    );
+}
+
+/// A model can invent another name with every call. The answer still has to fit a line, or the observer would stand still for ever.
+#[test]
+fn a_run_with_thousands_of_names_is_told_in_a_few() {
+    let desk = Desk::new();
+    desk.begin("run-a", TALK, "α", None);
+    let failed = |tool: String, code: String| json!({"phase": "inside_result", "turn": 1, "parent": "c", "inside": 1, "tool": tool, "ok": false, "code": code, "ms": 1});
+    desk.status("run-a", failed("read".into(), "ERR_FILE_MISSING".into()));
+    for number in 0..2_000 {
+        let name = format!("{number:0>60}");
+        desk.status("run-a", failed(format!("t{name}"), format!("E{name}")));
+        desk.status(
+            "run-a",
+            json!({"phase": "retry", "reason": format!("r{name}")}),
+        );
+        desk.status(
+            "run-a",
+            json!({"phase": "answer", "refused": format!("E{name}")}),
+        );
+    }
+    desk.end("run-a", "failed", Some("repeated_failure"));
+    let page = desk.unread();
+    let [run] = page.runs.as_slice() else {
+        panic!()
+    };
+    let told = serde_json::to_string(run).unwrap().len();
+    // Fifty of them are a page, and a line holds 4 MiB.
+    assert!(told * 50 < 4 << 20, "{told}");
+    // Nothing is lost from the numbers.
+    assert_eq!(run.steps.iter().map(|step| step.times).sum::<i64>(), 2_001);
+    assert_eq!(run.retries.iter().map(|one| one.times).sum::<i64>(), 2_000);
+    let refused = run.refused_answers.iter().map(|one| one.times);
+    assert_eq!(refused.sum::<i64>(), 2_000);
+    let read = run.steps.iter().find(|step| step.tool == "read").unwrap();
+    assert!(read.is_last);
 }
 
 /// `Συνέχισε` means something else in each conversation.
@@ -692,16 +884,24 @@ fn a_damaged_event_is_left_out() {
     desk.event(
         "run-a",
         RunEventType::ToolResult,
-        json!({"tool": 5, "ok": "yes"}),
+        json!({"tool": 5, "ok": "yes", "failure_key": 5}),
     );
+    // Half a line, as a broken disk leaves it.
+    desk.status("run-a", json!({"phase": "request"}));
+    desk.event("run-a", RunEventType::Error, json!({"message": "x"}));
     desk.end("run-a", "succeeded", None);
     desk.ledger()
         .write(|tx| {
             tx.execute("UPDATE stream_events SET payload_json = '{\"payload\": 3}' WHERE event_type = 'tool_start'", [])?;
+            tx.execute(
+                "UPDATE stream_events SET payload_json = '{\"payload' WHERE payload_json LIKE '%request%' OR payload_json LIKE '%message%'",
+                [],
+            )?;
             Ok(())
         })
         .unwrap();
     let run = desk.only();
+    assert_eq!(run.turns, 0);
     assert_eq!(run.retries[0].code, "other");
     let told: Vec<(&str, Option<&str>, i64)> = run
         .steps
@@ -709,4 +909,31 @@ fn a_damaged_event_is_left_out() {
         .map(|step| (step.tool.as_str(), step.code.as_deref(), step.total_ms))
         .collect();
     assert_eq!(told, [("bash", None, 0), ("other", Some("other"), 0)]);
+}
+
+/// Nobody can read any more what was asked for and what it cost. The page goes on all the same.
+#[test]
+fn a_run_with_a_damaged_contract_or_receipt_blocks_nobody() {
+    let desk = Desk::new();
+    desk.done("run-a", TALK, "α");
+    desk.done("run-b", TALK, "β");
+    desk.ledger()
+        .write(|tx| {
+            tx.execute("UPDATE runs SET contract_json = '{\"goal', receipt_json = '{\"usage' WHERE run_id = 'run-a'", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let page = desk.unread();
+    assert_eq!(ids(&page), ["run-a", "run-b"]);
+    let [run, _] = page.runs.as_slice() else {
+        panic!()
+    };
+    // The conversation still says how it was meant.
+    assert_eq!(
+        (run.mode.as_str(), run.state.as_str()),
+        ("ask", "succeeded")
+    );
+    assert_eq!((run.prompt_tokens, run.wall_ms), (None, None));
+    assert!(run.checks.is_empty() && run.same_request_as.is_none());
+    desk.keep(&page, vec![]);
 }

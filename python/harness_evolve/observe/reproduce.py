@@ -9,6 +9,7 @@ so, or guesses.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -27,7 +28,7 @@ from harness_eval.arena.cleanup import remove_tree
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.gate import check_gate
 from harness_eval.arena.isolate import clean_path
-from harness_eval.arena.journal import locked
+from harness_eval.arena.journal import JOURNAL, locked
 from harness_eval.arena.limits import limits_of
 from harness_eval.arena.task import Suite, load_suite
 from harness_eval.graders.authoring import write_task
@@ -43,6 +44,8 @@ from harness_evolve.switches import PROPOSE, is_on
 
 REPEAT: Final = 3
 CASE_ID: Final = re.compile(r"case-[0-9a-f]{32}")
+# The arena goes on only with the same arm, judge and computer. Otherwise a try begins anew.
+OTHER_RUN: Final = ("ERR_RUN_MISMATCH", "ERR_RUN_INVALID")
 # The examples of the open suite, in a checkout of this project.
 OPEN_SUITE: Final = Path(__file__).resolve().parents[3] / "evals" / "dev"
 
@@ -96,48 +99,77 @@ def reproduce(
         raise EvolveFailure("ERR_CASE", "this is no ID of a case")
     folder = app_home / "evals" / "cases" / case.case_id
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    suite = _examples(case, folder, open_suite)
+    try:
+        with locked(folder):
+            suite = _examples(case, folder, open_suite)
+    except ArenaError as problem:
+        why = f"the examples cannot be read ({open_suite}): {problem.message}"
+        raise EvolveFailure(problem.code, why) from None
     if suite is None:
         return Reproduction(case.case_id, False, "there is no example for this kind of project")
     entry = {**arm, "name": "now"}
     is_live = allow_live and arm.get("permitted_route") is not None
-    try:
-        with locked(folder / "arena"):
-            keep(folder / "arms.json", [entry])
-            keep(folder / "limits.json", limits_of(suite))
-            check_gate(
-                load_arms(folder / "arms.json"),
-                frozenset({"now"} if allow_live else ()),
-                clean_path(os.environ.get("PATH", "")),
-            )
-            place = _place(folder)
-    except ArenaError as problem:
-        raise EvolveFailure(problem.code, problem.message) from None
     words = ["--allow-live", "now"] if allow_live else []
     words += [] if prices is None else ["--prices", str(prices)]
-    return _run(case, folder, suite, place, words, "live" if is_live else "tested-isolated")
+    given = json.dumps([entry, words], sort_keys=True).encode()
+    name = f"try-{hashlib.sha256(given).hexdigest()[:16]}"
+    # The last try with this arm. What an older one has shown stays where it is.
+    number = max(0, len(list(folder.glob(f"{name}-*"))) - 1)
+    while True:
+        one = folder / f"{name}-{number}"
+        has_begun = (one / "arena" / JOURNAL).exists()
+        try:
+            with locked(one / "arena"):
+                keep(one / "arms.json", [entry])
+                keep(one / "limits.json", limits_of(suite))
+                check_gate(
+                    load_arms(one / "arms.json"),
+                    frozenset({"now"} if allow_live else ()),
+                    clean_path(os.environ.get("PATH", "")),
+                )
+                place = _place(one)
+        except ArenaError as problem:
+            raise EvolveFailure(problem.code, problem.message) from None
+        level = "live" if is_live else "tested-isolated"
+        done = _run(case, one, suite, place, words, level)
+        if isinstance(done, Reproduction):
+            return done
+        # A try that was begun just now and cannot go on would not do better in another folder.
+        if not has_begun or not any(line.startswith(OTHER_RUN) for line in done.splitlines()):
+            raise EvolveFailure("ERR_ARENA", f"the arena did not finish: {done.strip()[-600:]}")
+        number += 1
 
 
 def _examples(case: Case, folder: Path, open_suite: Path) -> Suite | None:
-    """The examples stand in the home of the program, and never in a checkout."""
-    root = folder / "suite"
-    if not root.exists():
-        beside = folder / "suite.new"
+    """The examples stand in the home of the program, and never in a checkout. They are made again
+    each time: an arm of an earlier try could have changed what it is judged by."""
+    root, beside = folder / "suite", folder / "suite.new"
+    remove_tree(beside)
+    tasks = beside / "tasks"
+    tasks.mkdir(mode=0o700, parents=True)
+    drafts = drafts_for(case)
+    for draft in drafts:
+        write_task(tasks / draft["id"], draft)
+    found = [] if drafts else tasks_for(case, open_suite)
+    for task in found:
+        shutil.copytree(task.folder, tasks / task.spec.id)
+    if not (drafts or found):
         remove_tree(beside)
-        tasks = beside / "tasks"
-        tasks.mkdir(mode=0o700, parents=True)
-        drafts = drafts_for(case)
-        for draft in drafts:
-            write_task(tasks / draft["id"], draft)
-        found = [] if drafts else tasks_for(case, open_suite)
-        for task in found:
-            shutil.copytree(task.folder, tasks / task.spec.id)
-        if not (drafts or found):
-            remove_tree(beside)
-            return None
+        return None
+    if not _is_same(root, load_suite(beside).digest):
         # There whole or not at all, also after a kill.
+        remove_tree(root)
         beside.rename(root)
+    remove_tree(beside)
     return load_suite(root)
+
+
+def _is_same(root: Path, digest: str) -> bool:
+    try:
+        return load_suite(root).digest == digest
+    except ArenaError:
+        # intentionally ignored: what cannot be read is replaced
+        return False
 
 
 def _place(folder: Path) -> Path:
@@ -154,7 +186,8 @@ def _place(folder: Path) -> Path:
 
 def _run(
     case: Case, folder: Path, suite: Suite, place: Path, words: list[str], level: str
-) -> Reproduction:
+) -> Reproduction | str:
+    """What the examples show, or what the arena said when it did not finish."""
     out = folder / "arena"
     command = [
         *(sys.executable, "-m", "harness_eval.arena", "run", "--suite", str(suite.root)),
@@ -169,7 +202,7 @@ def _run(
         if ended != 1:
             break
     if ended != 0:
-        raise EvolveFailure("ERR_ARENA", f"the arena did not finish: {said.strip()[-600:]}")
+        return said
     report = _read(out / "report.json")
     [run] = _read(out / "arena-runs.json")
     if report.get("valid") is not True:

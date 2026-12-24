@@ -754,16 +754,21 @@ the words out.
 
 | Method | What it does |
 |---|---|
-| `ledger.observe` | The oldest runs that have ended and that the observer has not looked at (at most 50), in codes and numbers: the state and its reason, times, tokens, cost, the kind of task, the model and the digest of the settings behind its choice, how the checks ended, which tools ended with which code and how long they took, repeats, refused answers, shortenings, and what the run came from |
+| `ledger.observe` | The oldest runs that have ended and that the observer has not looked at (at most 50, and fewer when they were very long), in codes and numbers: the state and its reason, times, tokens, cost, the kind of task, the model and the digest of the settings behind its choice, how the checks ended, which tools ended with which code and how long they took, repeats, refused answers, shortenings, and what the run came from |
 | `ledger.keep_findings` | Writes the telemetry events of such a page and the place where it ended, in one transaction. A page that begins anywhere but at the place where the last one ended is `ERR_STALE_BASE`, so of two observers one keeps its findings, a stop loses nothing, and nothing is counted twice |
 
 **A name has to look like one.** A model can ask for a tool that does not exist, so the name of a tool can be any text. A name, code or reason that has another
-form than those of the harness is told as `other`. Words that the kernel compares itself (whether two runs were asked for the same thing, whether they
+form than those of the harness is told as `other`. For a tool that is there this is the form that every provider takes. The name of a tool that never began is the
+model's own text, so it has to look like a name: words, each with at most three digits at its end. A path, a number, a key and a digest do not. Of each run at most 64 kinds of
+steps, retries and refused answers are told apart, and the others are counted as `other`, so a page always fits a line. Words that the kernel compares itself (whether two runs were asked for the same thing, whether they
 took the same steps) come out as the ID of the first run that was like it. No digest leaves the kernel either, because a short word can be guessed
 from one. A name that looks like a name is passed on: it is how a missing ability is known.
 
-**Whose work it was.** `came_from` has the origins of the run, of every run above it and of everything that was said in its conversations, also before a
-fork, with `eval_run` and `cron_run` for the sessions without a person and `unknown` for an origin that nobody wrote down. The learning asks the
+**A call that never ran is no step.** When a task is stopped, or when one call of an answer is no use, the runtime writes a result for the other calls too, without a
+`failure_key`. That says nothing about their tools, so it is left out.
+
+**Whose work it was.** `came_from` has the origins of everything that was said in the conversation of the run, before that was forked, and in the conversations of the runs
+above any of its runs: whoever writes next to the helper of a trial writes into a trial. It has `eval_run` and `cron_run` for the sessions without a person and `unknown` for an origin that nobody wrote down. A run that did not come from a person is never named as the first of its kind. The learning asks the
 same question in `packages/runtime/src/learning/origin.ts`, and a test compares both answers. There is one difference: the learning sees at most 500 runs of
 a conversation and calls a longer one not known.
 

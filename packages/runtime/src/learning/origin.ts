@@ -4,6 +4,8 @@
  *
  * A follow-up is joined to the run before it by their conversation. A run *below* another one is a part of its task: a helper, or the run
  * that took over when it had failed (decision D32).
+ *
+ * The same rule stands in `crates/harness-ledger/src/observe/lineage.rs`, and one test holds both against the same record.
  */
 import type { KernelClient, RunSummary } from "@harness/protocol";
 import type { Run } from "../kernel/run-store.ts";
@@ -74,17 +76,26 @@ export class Lineage {
     return line;
   }
 
-  /** Asks about the whole conversation, and about those that it was forked from: their words are in it too. */
+  /**
+   * Asks about the whole conversation, about those that it was forked from, and about those of the runs above its own: whoever writes next
+   * to the helper of a trial writes into a trial.
+   */
   async #isTalkOfPerson(session_id: string): Promise<boolean> {
-    let next: string | null = session_id;
-    for (let steps = 0; next !== null; steps += 1) {
-      const runs = await this.#runsOf(next);
+    const talks = new Set([session_id]);
+    // What is added here is visited too.
+    for (const talk of talks) {
+      const runs = await this.#runsOf(talk);
       // Nobody sees what came before the first one of a full list.
-      if (steps > MAX_ABOVE || runs.length >= MOST_RUNS) return false;
+      if (talks.size > MAX_ABOVE || runs.length >= MOST_RUNS) return false;
       if (runs.some(({ origin_id }) => origin_id !== "user")) return false;
-      const session: Forked = await this.#system.call("ledger.session_get", { session_id: next });
+      const session: Forked = await this.#system.call("ledger.session_get", { session_id: talk });
       if (WITHOUT_PERSON.has(session.surface)) return false;
-      next = session.parent_session_id;
+      if (session.parent_session_id !== null) talks.add(session.parent_session_id);
+      const here = new Set(runs.map(({ run_id }) => run_id));
+      for (const { parent_run_id } of runs) {
+        if (parent_run_id === null || here.has(parent_run_id)) continue;
+        talks.add((await this.#system.call("run.get", { run_id: parent_run_id })).session_id);
+      }
     }
     return true;
   }
