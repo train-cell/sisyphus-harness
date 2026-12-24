@@ -217,6 +217,7 @@ test.describe("one run, from both sides", () => {
         await expect.poll(() => sent).toBe(2);
         await route.continue();
       });
+    for (const one of [page, other]) await expect(allow(one)).toBeEnabled();
     await Promise.all([page, other].map((one) => allow(one).dispatchEvent("click")));
     const mine = "Allowed once.";
     const theirs = "Already answered in the browser: allowed.";
@@ -236,7 +237,7 @@ test.describe("one run, from both sides", () => {
   }) => {
     const run = await asks("ρόδι");
     await opens(page, run);
-    await expect(card(page)).toBeVisible();
+    await expect(allow(page)).toBeEnabled();
     const sent: string[] = [];
     page.on("request", (request) => {
       if (request.method() === "POST")
@@ -317,6 +318,7 @@ test.describe("one run, from both sides", () => {
     ).toContainText("payload_sha256");
     await isAccessible(page);
     await reach(/^Allow once$/);
+    await expect(focus(page)).toBeEnabled();
     await press("Space");
     await expect(focus(page)).toHaveText(/^Allowed once/);
     await expect(state(page, DONE)).toBeVisible();

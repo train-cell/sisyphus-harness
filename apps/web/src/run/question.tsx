@@ -1,6 +1,7 @@
 /** One question and its answer. Everything that a yes covers stands here before the buttons (plan H13 "Review flow"). */
 import type { Question, Run } from "@harness/bff/wire";
 import { useEffect, useRef, useState } from "react";
+import { Answers, type Quiet, useQuiet } from "./answers.tsx";
 import { useNow } from "./data.ts";
 import type { Card, Deciding, Step } from "./decide.ts";
 import { useFormat } from "./format.ts";
@@ -30,6 +31,13 @@ export function Questions({ run, deciding, checks, files, now, onSeeChanges }: Q
   useEffect(() => setOffset(Date.parse(now) - Date.now()), [now]);
   const open = cards.filter(({ step }) => step.at !== "settled");
   const settled = cards.filter(({ step }) => step.at === "settled").slice(-1);
+  const quiet = useQuiet(
+    open
+      .map(({ question: { approval_id, decision_revision, payload_sha256 }, step }) =>
+        [approval_id, decision_revision, payload_sha256, step.at].join(" "),
+      )
+      .join("\n"),
+  );
   if (open.length === 0 && settled.length === 0) return null;
   return (
     <section aria-labelledby="questions" className="space-y-4">
@@ -46,6 +54,7 @@ export function Questions({ run, deciding, checks, files, now, onSeeChanges }: Q
           question={question}
           step={step}
           deciding={deciding}
+          quiet={quiet}
           checks={checks}
           files={files}
           offset={offset}
@@ -59,10 +68,12 @@ export function Questions({ run, deciding, checks, files, now, onSeeChanges }: Q
 interface AskedProps extends Omit<QuestionsProps, "now"> {
   readonly question: Question;
   readonly step: Step;
+  readonly quiet: Quiet;
   readonly offset: number;
 }
 
-function Asked({ run, question, step, deciding, checks, files, offset, onSeeChanges }: AskedProps) {
+function Asked(props: AskedProps) {
+  const { run, question, step, deciding, quiet, checks, files, offset, onSeeChanges } = props;
   const words = useWords();
   const format = useFormat();
   const now = useNow(true) + offset;
@@ -72,7 +83,7 @@ function Asked({ run, question, step, deciding, checks, files, offset, onSeeChan
   const command = commandOf(question);
   const shown = exposed(command ?? question.summary);
   const isBusy = step.at === "sending" || step.at === "uncertain" || isTooOld;
-  const answer = (word: "approve" | "deny") => () => void deciding.decide(question, word);
+  const isAllowing = step.at === "sending" && step.word === "approve";
   return (
     <article
       aria-labelledby={id}
@@ -145,24 +156,25 @@ function Asked({ run, question, step, deciding, checks, files, offset, onSeeChan
       </details>
       <p className="text-sm text-secondary">{words.question.onlyThis}</p>
       <Note step={step} isTooOld={isTooOld} look={deciding.look} />
-      <div className="flex flex-wrap gap-3">
+      <Answers
+        id={question.approval_id}
+        labelledBy={id}
+        quiet={quiet}
+        isBusy={isBusy}
+        yes={isAllowing ? words.question.allowing : words.question.allow}
+        onYes={() => void deciding.decide(question, "approve")}
+      >
         <Button
-          look="main"
-          sign="check"
+          sign="cross"
           isBusy={isBusy}
           aria-describedby={id}
-          onClick={answer("approve")}
+          onClick={() => void deciding.decide(question, "deny")}
         >
-          {step.at === "sending" && step.word === "approve"
-            ? words.question.allowing
-            : words.question.allow}
-        </Button>
-        <Button sign="cross" isBusy={isBusy} aria-describedby={id} onClick={answer("deny")}>
           {step.at === "sending" && step.word === "deny"
             ? words.question.denying
             : words.question.deny}
         </Button>
-      </div>
+      </Answers>
     </article>
   );
 }
@@ -201,7 +213,7 @@ function Evidence({
   checks,
   files,
   onSeeChanges,
-}: Omit<AskedProps, "question" | "step" | "deciding" | "offset">) {
+}: Omit<AskedProps, "question" | "step" | "deciding" | "quiet" | "offset">) {
   const words = useWords();
   const bad = checks.filter(({ outcome }) => outcome !== "passed");
   const wanted = run.contract.acceptance_checks;

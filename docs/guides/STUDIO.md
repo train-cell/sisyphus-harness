@@ -24,8 +24,9 @@ only that project: another run looks the same as one that does not exist.
 - Follow a run from its first event. The page keeps to the end while you are there, and stays where you read when you go up.
 - Read the changes since the commit of the run, with the files that the run wrote apart from those of anybody else, the checks with their
   output, and the receipt. All of it is the record of the kernel, the same as in `sisyphus review`.
-- Allow or refuse a command. The page shows the whole command, the folder, the rights, the end of the question and how things stand.
-  Nothing is shown as decided before the kernel has said so.
+- Allow or refuse a command. The page shows the whole command, the folder in which it runs, the rights, the end of the question and how
+  things stand. Nothing is shown as decided before the kernel has said so. The yes begins to work one second after a question has come, and
+  again after every change of the questions, so a press that was meant for the one before never counts. The no works at once.
 - Stop a run, after a second question.
 
 What it cannot do yet:
