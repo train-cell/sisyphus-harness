@@ -2,6 +2,7 @@
  * A real kernel in a home of its own, for the tests of the gateway layer. Nothing of the kernel is replaced (plan §19.5). The
  * kernel stops when this program ends, and `close` removes the home.
  */
+import { readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -61,6 +62,10 @@ export async function openHome(): Promise<TestHome> {
   };
   return home;
 }
+
+/** The content that the kernel keeps in files, for example an answer that was too large for one line. */
+export const contentFiles = (home: string): string[] =>
+  readdirSync(join(home, "store", "blobs")).filter((name) => /^[0-9a-f]{64}$/.test(name));
 
 /** Every row of the outbox as the file of the kernel has it, closed ones too. Read only. */
 export function outboxRows(home: string): string[] {

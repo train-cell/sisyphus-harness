@@ -23,7 +23,7 @@ export { ReplyLimit } from "./core/limits.ts";
 export type { Door, Trouble } from "./core/listen.ts";
 export { isLoopbackUrl, MockTransport, type MockTransportOptions } from "./core/mock-transport.ts";
 export { type GatewayMode, gatewayModeOf } from "./core/mode.ts";
-export { enqueueReply, replyKey, targetOf } from "./core/outbox.ts";
+export { enqueueReply, replyKey, targetOf, waitingRows } from "./core/outbox.ts";
 export {
   answerQuestion,
   type OpenQuestion,

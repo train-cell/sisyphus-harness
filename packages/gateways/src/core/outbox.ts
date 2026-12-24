@@ -10,7 +10,10 @@ import type { OutboundMessage } from "./types.ts";
 
 export type Row = Awaited<ReturnType<typeof pageOf>>[number];
 
-const PAGE = 200;
+/** So many of the longest messages that a channel may bring fit into one line of the kernel. */
+const PAGE = 30;
+/** How many rows of a target fitted, where a whole page did not. The kernel keeps each answer that is too large, so it is not asked for twice. */
+const fitting = new WeakMap<KernelClient, Map<string, number>>();
 
 /** The outbox target of the replies of one channel. A worker of that channel takes its rows, in order. */
 export const targetOf = (channel: string): string => `gateway/${channel}`;
@@ -25,20 +28,38 @@ export function replyKey(name: string): string {
   return `${OWN_ID_PREFIX}${name}`;
 }
 
-const pageOf = (kernel: KernelClient, target: string, after: string | undefined) =>
+const pageOf = (kernel: KernelClient, target: string, limit: number, after: string | undefined) =>
   kernel.call("ledger.outbox_pending", {
     target,
-    limit: PAGE,
+    limit,
     ...(after === undefined ? {} : { after }),
   });
 
-/** All rows that wait for a target, oldest first. Some wait for days, for example for a person, and must not hide the ones behind them. */
+/**
+ * All rows that wait for a target, oldest first. Some wait for days, for example for a person, and must not hide the ones behind them. Long
+ * rows come in smaller pages. One row always fits: the kernel takes none that it could not give back.
+ */
 export async function waitingRows(kernel: KernelClient, target: string): Promise<Row[]> {
+  const known = fitting.get(kernel) ?? new Map<string, number>();
+  fitting.set(kernel, known);
+  let limit = known.get(target) ?? PAGE;
   const rows: Row[] = [];
   for (;;) {
-    const page = await pageOf(kernel, target, rows.at(-1)?.outbox_id);
+    let page: Row[];
+    try {
+      page = await pageOf(kernel, target, limit, rows.at(-1)?.outbox_id);
+    } catch (error) {
+      if (!(error instanceof KernelError) || error.code !== "ERR_REPLY_TOO_LARGE" || limit === 1)
+        throw error;
+      limit = Math.floor(limit / 2);
+      known.set(target, limit);
+      continue;
+    }
     rows.push(...page);
-    if (page.length < PAGE) return rows;
+    if (page.length === limit) continue;
+    // Now all of them fit into one page, so the long ones are gone.
+    if (rows.length < limit) known.delete(target);
+    return rows;
   }
 }
 

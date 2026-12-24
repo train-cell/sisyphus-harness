@@ -1,6 +1,6 @@
 /** `gateway hook`, `gateway hooks` and `gateway unhook`: who may send webhooks here, and which jobs of the calendar they start (plan H9). */
 import { randomBytes } from "node:crypto";
-import { roomOf } from "@harness/gateways";
+import { roomOf, waitingRows } from "@harness/gateways";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import { textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
@@ -96,7 +96,7 @@ async function stateOf(
   if (system === null) return { has_secret: false, waiting: 0 };
   const [{ is_set }, rows] = await Promise.all([
     system.call("trust.secret_status", { name: secret }),
-    system.call("ledger.outbox_pending", { target: roomOf(name), limit: 200 }),
+    waitingRows(system, roomOf(name)),
   ]);
   return { has_secret: is_set, waiting: rows.length };
 }

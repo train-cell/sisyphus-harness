@@ -9,7 +9,7 @@ import { type DeliveryResult, MockTransport, type OutboundMessage } from "../../
 import { OutboxWorker } from "../../src/core/worker.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { enqueue, leaseOf, reply, TRAITS, workerOn } from "../support/fixtures.ts";
-import { openHome, type TestHome } from "../support/kernel.ts";
+import { contentFiles, openHome, type TestHome } from "../support/kernel.ts";
 
 const NOTHING = { acked: 0, dropped: 0, sent: 0, asked: 0, waiting: 0, stopped: null };
 
@@ -46,6 +46,29 @@ describe("OutboxWorker", () => {
     expect(await worker.drain()).toEqual(NOTHING);
     expect(keys()).toEqual([part("reply-1"), part("reply-1", 1)]);
     expect(await leftovers()).toEqual([]);
+  });
+
+  it("replies that are too large together all arrive in their order, and one that no line can hold is refused before it waits", async () => {
+    const large = (letter: string) => letter.repeat(600_000);
+    const letters = ["α", "β", "γ", "δ", "ε", "ζ", "η"];
+    for (const [at, letter] of letters.entries())
+      await enqueue(home.system, reply(`large-${at}`, "chat-1", [large(letter)]));
+    // It fits into the line that brings it, and not into the one that would give it back.
+    const most = 4 * 1024 * 1024 - 400;
+    await expect(
+      enqueue(home.system, reply("too-large", "chat-2", ["x".repeat(most)])),
+    ).rejects.toMatchObject({ code: "ERR_SCHEMA_LENGTH" });
+    await enqueue(home.system, reply("alone", "chat-2", ["y".repeat(most - 10_000)]));
+    await enqueue(home.system, reply("behind", "chat-3", ["Γεια"]));
+    const read = async () => (await waitingRows(home.system, "gateway/mock")).length;
+    expect(await read()).toBe(9);
+    const kept = contentFiles(home.home).length;
+    // The next looks know what fits. Each answer that is too large would be written into the store once more.
+    for (const _ of [1, 2, 3]) expect(await read()).toBe(9);
+    expect(contentFiles(home.home)).toHaveLength(kept);
+    expect(await workerOn(home.system, channel).drain()).toEqual({ ...NOTHING, acked: 9, sent: 9 });
+    const arrived = channel.arrived().map(({ text }) => text.slice(0, 1));
+    expect(arrived).toEqual([...letters, "y", "Γ"]);
   });
 
   it("an answer lost after sending is looked up and not sent again", async () => {

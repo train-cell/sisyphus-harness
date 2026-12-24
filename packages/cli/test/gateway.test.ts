@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { CronService, parseBlueprint, SystemClock } from "@harness/cron";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { waitingRows } from "../../gateways/src/core/outbox.ts";
 import { askOwner } from "../../gateways/src/core/questions.ts";
 import {
   kernelsOf,
@@ -190,6 +191,23 @@ describe("the senders of webhooks", () => {
       hooks: [{ name: "ci", secret: "webhook.ci", event: "build_done" }],
     });
     expect(statSync(place()).mode & 0o777).toBe(0o600);
+  });
+
+  it("are listed with what waits of them, also when it is more than one answer of the kernel can hold", async () => {
+    const event = { text: "ά".repeat(120_000) };
+    for (let id = 0; id < 20; id += 1)
+      await shop.at.system.call("ledger.outbox_enqueue", {
+        ...{
+          target: "webhook/ci",
+          key: `large-${id}`,
+          payload: { hook: "ci", id: `${id}`, event },
+        },
+        next_retry_utc: "2026-12-24T07:00:00Z",
+      });
+    const { hooks } = (await jsonOf("gateway", "hooks")) as { hooks: { waiting: number }[] };
+    expect(hooks).toMatchObject([{ name: "ci", waiting: 20 }]);
+    for (const { outbox_id } of await waitingRows(shop.at.system, "webhook/ci"))
+      await shop.at.system.call("ledger.outbox_ack", { outbox_id });
   });
 
   it("a wrong name or event is refused, and nothing is stored", async () => {
