@@ -4,6 +4,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import type { ReplayServer } from "@harness/testkit";
+import type { Approver } from "@harness/tools";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { submit } from "../../runtime/test/support/kernel-run.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -297,11 +298,20 @@ describe("an answer without a person", () => {
       };
       let waiting = false;
       const { approver } = asking.answerers({ ask });
+      let come = 0;
+      const counted: Approver = {
+        ask(question, signal) {
+          come += 1;
+          return approver.ask(question, signal);
+        },
+      };
       for (const at of [1, 2, 3, 4]) {
         waiting = false;
-        const theirs = asking.ask(approver, wish(`cp a.txt b${at}.txt`));
+        const theirs = asking.ask(counted, wish(`cp a.txt b${at}.txt`));
         await expect.poll(() => seen, { interval: 5 }).toBe(2 * at - 1);
-        const other = asking.ask(approver, wish(`mkdir n${at}`));
+        const other = asking.ask(counted, wish(`mkdir n${at}`));
+        // The kernel looks at the second one first. Until it has come here, nothing would wait beside the first one.
+        await expect.poll(() => come, { interval: 5 }).toBe(2 * at);
         waiting = true;
         for (const answer of [await theirs, await other])
           expect(answer).toMatchObject({ allow: true });
