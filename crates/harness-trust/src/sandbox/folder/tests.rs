@@ -169,3 +169,79 @@ fn another_folder_with_the_same_name_is_not_removed() {
     assert!(place.join("in/sign").exists() && place.join("member").exists());
     fs::remove_dir_all(place).unwrap();
 }
+
+/// Whoever removes a folder can be killed in the middle of it. Then the next kernel goes on, whatever is left. Before, only the lock of the
+/// run was left now and then, and such a folder stayed for good.
+#[test]
+fn a_folder_of_which_only_a_part_is_left_goes_with_the_next_kernel() {
+    let boxes = tempfile::tempdir().unwrap();
+    let boxes = boxes.path().canonicalize().unwrap();
+    for is_ready in [true, false] {
+        let mut removed = 0;
+        loop {
+            let left = Left::new();
+            if is_ready {
+                fs::write(left.top.join("ready"), "").unwrap();
+            }
+            let place = boxes.join(left.top.file_name().unwrap());
+            fs::rename(&left.top, &place).unwrap();
+            let names = order(&place);
+            assert_eq!(names.len(), fs::read_dir(&place).unwrap().count());
+            names[..removed].iter().for_each(|path| remove_one(path));
+            grow_old(&place);
+            super::super::warden::end_left_runs(&boxes);
+            // A program that another test starts at this moment holds a copy of every open file until its own code runs.
+            let until = Instant::now() + Duration::from_secs(20);
+            while place.exists() {
+                assert!(Instant::now() < until, "after {removed} of {names:?}");
+                std::thread::sleep(Duration::from_millis(5));
+                super::super::warden::end_left_runs(&boxes);
+            }
+            removed += 1;
+            if removed > names.len() {
+                break;
+            }
+        }
+        assert_eq!(removed, 7 + usize::from(is_ready));
+    }
+}
+
+/// What a kernel sees that comes some time after the one that was killed.
+fn grow_old(top: &Path) {
+    let then = std::time::SystemTime::now() - FIRST_STEP * 2;
+    for path in [top.join(MAKER), top.to_path_buf()] {
+        if let Ok(file) = File::open(path) {
+            file.set_modified(then).unwrap();
+        }
+    }
+}
+
+/// A program that has just made its folder has no file in it yet.
+#[test]
+fn an_empty_folder_goes_only_when_it_is_old_and_private() {
+    let boxes = tempfile::tempdir().unwrap();
+    let boxes = boxes.path().canonicalize().unwrap();
+    let made = |name: &str, mode: u32| {
+        let place = boxes.join(name);
+        fs::create_dir(&place).unwrap();
+        fs::set_permissions(&place, fs::Permissions::from_mode(mode)).unwrap();
+        place
+    };
+    let young = made("harness-box-young", 0o700);
+    let [old, other, open, full] = [
+        ("harness-box-old", 0o700),
+        ("documents", 0o700),
+        ("harness-box-open", 0o777),
+        ("harness-box-full", 0o700),
+    ]
+    .map(|(name, mode)| made(name, mode));
+    fs::write(full.join("notes"), "of somebody else").unwrap();
+    for place in [&old, &other, &open, &full] {
+        grow_old(place);
+    }
+    super::super::warden::end_left_runs(&boxes);
+    assert!(!old.exists());
+    for place in [young, other, open, full.join("notes")] {
+        assert!(place.exists(), "{}", place.display());
+    }
+}
