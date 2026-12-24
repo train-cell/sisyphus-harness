@@ -145,3 +145,17 @@ it("an agent that was stopped with the task has not failed, and whoever goes on 
   expect(await endedBy("above_ended")).toMatchObject(stopped);
   expect(await hands.goOn(errandFor([]), listening, never)).toBeNull();
 });
+
+it("goes on with the last one of the runs that took the work over, when two models had failed", async () => {
+  const lead = await leadIn("accept_edits");
+  const errand = errandFor([]);
+  const first = await another(lead, errand.run_id, []);
+  await ends(shop.at, first, "failed", "provider_down");
+  const second = await another(first.run, newRunId(), []);
+  await ends(shop.at, second, "failed", "provider_down");
+  const third = await another(second.run, newRunId(), []);
+  await ends(shop.at, third, "cancelled", "lead_stopped");
+  const hands = await handsOf(lead);
+  expect(await hands.goOn(errand, listening, never)).toMatchObject({ outcome: "stopped" });
+  expect([...hands.receipts.keys()]).toEqual([third.run.run_id]);
+});
