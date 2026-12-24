@@ -1,0 +1,59 @@
+   Compiling totals v0.1.0 (/Users/example/demo/rs2)
+error[E0106]: missing lifetime specifier
+ --> src/lib.rs:6:18
+  |
+6 | pub fn name() -> &str {
+  |                  ^ expected named lifetime parameter
+  |
+  = help: this function's return type contains a borrowed value, but there is no value for it to be borrowed from
+help: consider using the `'static` lifetime, but this is uncommon unless you're returning a borrowed value from a `const` or a `static`
+  |
+6 | pub fn name() -> &'static str {
+  |                   +++++++
+help: instead, you are more likely to want to return an owned value
+  |
+6 - pub fn name() -> &str {
+6 + pub fn name() -> String {
+  |
+
+warning: unused import: `std::collections::HashMap`
+ --> src/lib.rs:1:5
+  |
+1 | use std::collections::HashMap;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0308]: mismatched types
+ --> src/lib.rs:4:5
+  |
+2 | pub fn total(prices: &[i64]) -> String {
+  |                                 ------ expected `String` because of return type
+3 |     let unused = 3;
+4 |     prices.iter().sum::<i64>()
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `String`, found `i64`
+  |
+help: try using a conversion method
+  |
+4 |     prices.iter().sum::<i64>().to_string()
+  |                               ++++++++++++
+
+error[E0382]: borrow of moved value: `a`
+  --> src/lib.rs:12:16
+   |
+10 |     let a = String::new();
+   |         - move occurs because `a` has type `String`, which does not implement the `Copy` trait
+11 |     drop(a);
+   |          - value moved here
+12 |     println!("{a}");
+   |                ^ value borrowed here after move
+   |
+help: consider cloning the value if the performance cost is acceptable
+   |
+11 |     drop(a.clone());
+   |           ++++++++
+
+Some errors have detailed explanations: E0106, E0308, E0382.
+For more information about an error, try `rustc --explain E0106`.
+warning: `totals` (lib) generated 1 warning
+error: could not compile `totals` (lib) due to 3 previous errors; 1 warning emitted
