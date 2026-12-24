@@ -7,6 +7,7 @@ routes make the cases of a real site: a redirect, an ETag, a slow answer, a gian
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 from collections.abc import Callable
@@ -28,6 +29,8 @@ class FeedSite:
         self.requests: list[tuple[str, dict[str, str]]] = []
         self.events: dict[str, threading.Event] = {}
         self.outcomes: dict[str, bool] = {}
+        # Bodies that a test sets for a path: (status, headers, body).
+        self.served: dict[str, tuple[int, dict[str, str], bytes]] = {}
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(self))
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
@@ -39,6 +42,12 @@ class FeedSite:
     def base(self) -> str:
         """The address of the site as the reader sees it. The name is `localhost` when asked so."""
         return f"http://{self.host}:{self.port}"
+
+    def serve(
+        self, path: str, body: bytes, *, status: int = 200, headers: dict[str, str] | None = None
+    ) -> None:
+        """Sets what the site answers for a path, for one test."""
+        self.served[path] = (status, headers or {}, body)
 
     def event(self, name: str) -> threading.Event:
         return self.events.setdefault(name, threading.Event())
@@ -68,6 +77,12 @@ def _handler(site: FeedSite) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             site.requests.append((self.path, {k.lower(): v for k, v in self.headers.items()}))
+            if self.path in site.served:
+                status, headers, body = site.served[self.path]
+                # The reader may stop at its size limit and close: that is not a failure here.
+                with contextlib.suppress(OSError):
+                    _reply(self, status, body, headers)
+                return
             route = ROUTES.get(self.path)
             if route is None:
                 _reply(self, 404, b"no such feed", {})

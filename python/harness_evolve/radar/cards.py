@@ -42,6 +42,9 @@ class Outcome:
     refused: tuple[tuple[str, str], ...]
 
 
+_PAGE = 50
+
+
 def record(
     system: KernelClient,
     parsed: Parsed,
@@ -94,3 +97,15 @@ def _add(system: KernelClient, item: Item) -> dict[str, Any]:
 
 def _tidy(text: str, limit: int) -> str:
     return _CONTROL.sub("", text).strip()[: max(0, limit)]
+
+
+def list_cards(system: KernelClient) -> list[dict[str, Any]]:
+    """Every idea card of the kernel, read a page at a time. Reading changes nothing."""
+    cards: list[dict[str, Any]] = []
+    cursor: str | None = None
+    while True:
+        page = system.call("ideas.list", {"limit": _PAGE, "cursor": cursor})
+        cards.extend(page["items"])
+        cursor = page["next_cursor"]
+        if cursor is None:
+            return cards

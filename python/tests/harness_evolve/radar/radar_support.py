@@ -4,6 +4,8 @@ feed in its place, so that every link of an item stays on the feed's own host.""
 
 from __future__ import annotations
 
+import hashlib
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -73,3 +75,40 @@ def set_switch(system: KernelClient, flag_id: str, is_on: bool) -> None:
         "proven_benefit": False,
     }
     system.call("flags.set", params)
+
+
+LEDGER: Final = "state/ledger.sqlite"
+
+
+def ledger_tables(home: Path) -> dict[str, list[tuple[Any, ...]]]:
+    """Every row of every table of the ledger, read without changing the file."""
+    connection = sqlite3.connect(f"file:{home / LEDGER}?mode=ro", uri=True)
+    try:
+        names = [
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+                " ORDER BY name"
+            )
+        ]
+        return {
+            name: sorted(connection.execute(f'SELECT * FROM "{name}"').fetchall(), key=repr)
+            for name in names
+        }
+    finally:
+        connection.close()
+
+
+def home_files(home: Path) -> dict[str, tuple[int, str]]:
+    """The size and digest of every file of the home. The kernel's log and its run folder (socket
+    and tokens) are left out, and so is the ledger, which `ledger_tables` reads row by row."""
+    files: dict[str, tuple[int, str]] = {}
+    for path in sorted(home.rglob("*")):
+        if not path.is_file():
+            continue
+        name = path.relative_to(home).as_posix()
+        if name.startswith(("logs/", "run/", LEDGER)):
+            continue
+        data = path.read_bytes()
+        files[name] = (len(data), hashlib.sha256(data).hexdigest())
+    return files
