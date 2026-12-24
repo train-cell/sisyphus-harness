@@ -36,12 +36,14 @@ from tests.harness_eval.arena.arena_kit import (
 on_macos = pytest.mark.skipif(sys.platform != "darwin", reason="this is about sandbox-exec")
 # The real grader. It finds no sandbox when the work holds the file `open`.
 SOMETIMES_WITHOUT_A_WALL = """
-import pathlib, runpy, sys
+import io, json, pathlib, runpy, sys
 
-if (pathlib.Path(sys.argv[sys.argv.index("--workspace") + 1]) / "tests" / "open").exists():
+asked = json.load(sys.stdin)
+if (pathlib.Path(asked[asked.index("--workspace") + 1]) / "tests" / "open").exists():
     from harness_eval.graders import runners, sandbox
     runners.open_box = lambda *place: sandbox.Box(sandbox.NONE)
-runpy.run_module("harness_eval.graders", run_name="__main__")
+sys.stdin = io.StringIO(json.dumps(asked))
+runpy.run_module("harness_eval.arena.judge", run_name="__main__")
 """
 OPEN = "open('tests/open', 'w').close()\n"
 
@@ -125,10 +127,17 @@ def test_what_a_runner_left_that_was_killed_at_its_start_is_removed(tmp_path: Pa
     try:
         # The runner, the grader and the judged program.
         left = [pid for pid in lasting(runner.pid, 3) if pid != runner.pid]
+        listed = subprocess.run(
+            ["ps", "-ww", "-o", "args=", "-p", ",".join(map(str, left))],
+            capture_output=True, text=True, check=True,
+        ).stdout  # fmt: skip
     finally:
         runner.kill()
         runner.wait()
     assert all(alive(pid) for pid in left)
+    # An arm that works beside a judge finds the folder with the answers in no line of the list.
+    assert "harness_eval.arena.judge" in listed
+    assert str(bench.suite_dir) not in listed
     assert bench.lines() == []
     start.write_text(sound, encoding="utf-8")
     still: list[bool] = []

@@ -99,8 +99,9 @@ When the arm and everything it started has ended, the runner copies the work fol
 evidence, without the top `.git` and without `__pycache__`, `.pytest_cache`, `node_modules`,
 `target` and `*.pyc`. The grader reads it there and never changes it: it makes the copy that it
 judges in a new folder of its own. It runs as `<this Python> -I -X pycache_prefix=<new folder> -m
-harness_eval.graders grade --task … --workspace … --transcript …`. Its exit code counts only
-together with the receipt that says the same.
+harness_eval.arena.judge`, and gets the arguments of `harness_eval.graders grade` (`--task`,
+`--workspace` and `--transcript`) through its standard input, so that they stand in no list of
+processes. Its exit code counts only together with the receipt that says the same.
 
 | Outcome | Meaning |
 |---|---|
@@ -329,8 +330,10 @@ commands in its folder. No command uses a flag that switches all protection off.
 An attempt folder is not a sandbox. A program runs as you, and until the sandbox of M1.2:
 
 - it can read everything that you can read. It can search the disk for the tasks and their answers,
-  and list processes and open files. The runner keeps the paths out of its own command line, and
-  out of the arguments and the environment of the arm, but not out of reach;
+  and list processes and open files. The runner keeps the paths out of its own command line and that
+  of the grader, and out of the arguments and the environment of the arm, but not out of reach. The
+  wall around judged code (`sandbox-exec`) names the folder of the tasks for some milliseconds, until
+  the judged program takes its place;
 - it can write everywhere. A write into the suite, the results or the judge is noticed: the first
   two make the attempt `crashed`, and a changed suite, judge or evidence ends the run as invalid.
   The next section says what counts as the judge. A write anywhere else is not noticed;

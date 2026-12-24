@@ -95,9 +95,11 @@ if not seen.exists():
 
     code, done, said = started(work, "reproduce", *words)
     assert (code, done["is_reproduced"], len(done["shown_by"])) == (0, True, 2), said
-    # The arm finds its own examples nowhere in the list of processes.
-    assert "harness_evolve --arguments-from-pipe" in seen.read_text()
-    assert case["case_id"] not in seen.read_text()
+    # The arm finds its own examples nowhere in the list of processes. Another attempt can be judged
+    # beside it, and the wall of that judge names the folder for some milliseconds (ARENA.md).
+    lines = [line for line in seen.read_text().split("\n") if "sandbox-exec -p" not in line]
+    assert any("harness_evolve --arguments-from-pipe" in line for line in lines)
+    assert not any(case["case_id"] in line for line in lines)
 
 
 @pytest.mark.parametrize("how", [signal.SIGKILL, signal.SIGINT])
