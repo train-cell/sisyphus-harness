@@ -1,7 +1,6 @@
 /** `resume RUN`: goes on with a run whose worker is gone, from its record (plan H1, H12). No call is made twice to find out. */
-import { randomUUID } from "node:crypto";
-import { BRAND, type ContractTypes, type KernelClient } from "@harness/protocol";
-import { type RunGrant, SessionTrees, type TaskContract } from "@harness/runtime";
+import { BRAND, type ContractTypes } from "@harness/protocol";
+import type { TaskContract } from "@harness/runtime";
 import { textOf } from "../arguments.ts";
 import { codeOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
@@ -9,15 +8,12 @@ import { UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
 import { readModels } from "../models/settings.ts";
 import { findRun, shortId } from "../runs.ts";
-import { decisionOn } from "../work/decision.ts";
+import { closeQuestions, placeAfter, takeAgain } from "../work/again.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, chooseForRun, recordOfChoice } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
 import { type Story, storyOf } from "../work/story.ts";
-
-/** States of a run that has let go of its worker by itself. In every other one the worker is lost. */
-const WAITING = new Set(["waiting_input", "waiting_approval", "paused"]);
 
 export const resume: Command = {
   name: "resume",
@@ -61,22 +57,29 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     );
   mustBeUsable(model);
   if (named === undefined) await sameModel(invocation, story.setup, model);
-  const hasBegun = story.turns.length > 0 || story.follows !== null;
-  const after = hasBegun
-    ? (story.follows?.entry ?? null)
-    : await lastBefore(system, run.session_id, run_id);
+  const after = await placeAfter(system, run, story);
   const change =
     named === undefined || named === usual
       ? null
       : await anotherModel(invocation, run.contract, story, decisions, named);
-  const grant = await takeOver(system, run_id, WAITING.has(run.state));
+  const grant = await takeAgain(system, run).catch((error: unknown) => {
+    if (codeOf(error) !== "ERR_WORKER_ALIVE") throw error;
+    throw new UsageError(
+      `somebody works on this run already. Follow it with: ${BRAND.command} watch ${shortId({ run_id })}`,
+    );
+  });
   if (change !== null) await system.call("route.record", change);
-  await withdrawQuestions(invocation, run_id);
+  const { output, look } = invocation;
+  await closeQuestions(await kernel.owner(), run_id, (text) =>
+    output.note(look.quiet(`· ${text}`)),
+  );
   const preference = decisions[0]?.preference;
   const job = {
     ...{ grant, model: model.name, after, patienceMs },
     hasServers: run.contract.tool_classes.includes("mcp"),
     ...(preference === undefined ? {} : { preference }),
+    ...(story.setup?.planner === undefined ? {} : { planner: story.setup.planner }),
+    ...(story.way === null ? {} : { team: null }),
   };
   return goOn(invocation, job, isDetached);
 }
@@ -114,46 +117,4 @@ async function anotherModel(
   output.note(look.quiet(`· ${announced(chosen, caps)}`));
   const steps = decisions.map(({ step }) => step);
   return recordOfChoice(chosen, run_id, Math.max(-1, ...steps) + 1);
-}
-
-/**
- * What the lost worker has asked waits for an answer that nobody would hear, and a run with an open question cannot succeed. It is
- * answered with a no, which allows nothing. The run asks again if it still wants the same.
- */
-async function withdrawQuestions(
-  { kernel, output, look }: Invocation,
-  run_id: string,
-): Promise<void> {
-  const owner = await kernel.owner();
-  const { approvals } = await owner.call("run.review", { run_id });
-  for (const { approval } of approvals.questions) {
-    await owner.call("trust.approval_resolve", decisionOn(approval, false));
-    output.note(look.quiet(`· an old question is closed with a no: ${approval.summary}`));
-  }
-}
-
-/** Where the session was before a run that has written nothing yet. */
-async function lastBefore(
-  system: KernelClient,
-  session_id: string,
-  run_id: string,
-): Promise<string | null> {
-  const { nodes } = await new SessionTrees(system).read(session_id);
-  return nodes.findLast((node) => node.run_id !== run_id)?.entry.entry_id ?? null;
-}
-
-async function takeOver(
-  system: KernelClient,
-  run_id: string,
-  isWaiting: boolean,
-): Promise<RunGrant> {
-  const given = { run_id, command_id: randomUUID() };
-  try {
-    return await system.call(isWaiting ? "run.resume" : "run.take_over", given);
-  } catch (error) {
-    if (codeOf(error) !== "ERR_WORKER_ALIVE") throw error;
-    throw new UsageError(
-      `somebody works on this run already. Follow it with: ${BRAND.command} watch ${shortId({ run_id })}`,
-    );
-  }
 }

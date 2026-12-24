@@ -199,6 +199,9 @@ importers:
       '@harness/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@harness/orchestrator':
+        specifier: workspace:*
+        version: link:../orchestrator
       '@harness/protocol':
         specifier: workspace:*
         version: link:../protocol

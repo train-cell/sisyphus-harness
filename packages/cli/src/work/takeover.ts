@@ -46,7 +46,7 @@ export async function takeoverAfter(
   const { run } = job.grant;
   const story = await storyOf(system, run.run_id);
   const { items } = await system.call("route.list", { run_id: run.run_id, limit: 1 });
-  const caps = left(run.contract.caps, receipt, story, items[0]?.charged ?? null);
+  const caps = left(run.contract.caps, receipt, story, items[0]?.charged ?? knownIn(receipt));
   if (caps === null) return { why: "nothing of the limits of this task is left" };
   const { kind, to, notice, waitMs } = detour;
   const isFallback = kind === "fallback";
@@ -88,6 +88,15 @@ function detourFor(
   return escalationFrom(choice, MAX_IDENTICAL_FAILURES, tried, rules);
 }
 
+/** For an agent of a larger task, which has no decision of its own. The kernel holds the limits of the task for all its agents together. */
+const knownIn = ({ usage }: Receipt): Pick<RouteRecord["charged"], "tokens" | "cost_usd"> => ({
+  tokens:
+    (usage.input_uncached_tokens ?? 0) +
+    (usage.input_cached_tokens ?? 0) +
+    (usage.output_tokens ?? 0),
+  cost_usd: usage.cost_usd ?? 0,
+});
+
 /** What the runs before have not used. The kernel holds tokens and money for all of them together, and this holds the rest. */
 function left(
   caps: ContractTypes["BudgetCaps"],
@@ -95,9 +104,8 @@ function left(
   story: Story,
   /** By the budget of the kernel, in which a request without an answer counts with the most that it can have used. The receipt says only
    * what is known, and after an outage that is nothing. */
-  charged: Pick<RouteRecord["charged"], "tokens" | "cost_usd"> | null,
+  charged: Pick<RouteRecord["charged"], "tokens" | "cost_usd">,
 ): ContractTypes["BudgetCaps"] | null {
-  if (charged === null) return null;
   const used = {
     max_tokens: charged.tokens,
     max_turns: story.turns.length,

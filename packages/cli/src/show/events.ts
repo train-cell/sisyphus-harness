@@ -3,6 +3,7 @@ import type { ContractTypes, JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
 import { duration, fit, type Look } from "./look.ts";
+import { boardLine } from "./team.ts";
 
 export type RunEvent = ContractTypes["RunEvent"];
 type Payload = { readonly [name: string]: JsonValue | undefined };
@@ -82,6 +83,12 @@ export class EventLines {
       }
       case "takeover":
         return this.#saysTakeover ? warn(fit(`→ ${textOf(payload.notice)}`, width)) : null;
+      case "board": {
+        const line = boardLine(payload);
+        if (line === null) return null;
+        const paint = { quiet, good, warn }[line.tone];
+        return paint(fit(`· ${line.text}`, width));
+      }
       case "no_budget":
         return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));
       case "answer":

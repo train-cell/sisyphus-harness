@@ -1,0 +1,146 @@
+/** How the person says that several agents do a task (plan §8.3), and what comes of it before anything begins. */
+import { readFile } from "node:fs/promises";
+import {
+  cardsOf,
+  chooseWay,
+  ORCHESTRATION_FLAGS,
+  OrchestratorError,
+  type Plan,
+  type Way,
+  type WayChoice,
+} from "@harness/orchestrator";
+import { BRAND } from "@harness/protocol";
+import type { TaskContract } from "@harness/runtime";
+import { type Given, textOf } from "../arguments.ts";
+import { messageOf } from "../cause.ts";
+import { UsageError } from "../errors.ts";
+import type { FeatureFlag } from "../work/flags.ts";
+
+export const WAY_OPTIONS = {
+  single: { type: "boolean" },
+  "plan-first": { type: "boolean" },
+  part: { type: "string", multiple: true },
+  split: { type: "boolean" },
+  script: { type: "string" },
+  planner: { type: "string" },
+} as const;
+
+export const WAY_HELP = `  --plan-first        a strong model plans and reviews, and the model of the task does the work
+  --part "PATH: WHAT" a part of the task that one agent does by itself. Give it once for each part. Several paths have a comma between them
+  --split             the same, and a model finds the parts. When there are none, one agent does it
+  --script FILE       a script of yours leads the agents
+  --single            one agent, also when a flag says something else for this model
+  --planner NAME      PROVIDER/MODEL that plans, splits, and looks at changes a second time
+Several agents work in copies of the project, and what was accepted is on a branch of its own. Each way has a flag, and all are off:
+${Object.values(ORCHESTRATION_FLAGS)
+  .map(({ flag_id }) => `  ${flag_id}`)
+  .join("\n")}`;
+
+/** The way that somebody has typed, or null. */
+export function askedWay(given: Given): Way | null {
+  const { options } = given;
+  const isTyped = (name: keyof typeof WAY_OPTIONS) => {
+    const value = options[name];
+    return Array.isArray(value) ? value.length > 0 : value !== undefined && value !== false;
+  };
+  const found: Way[] = [
+    ...(isTyped("single") ? (["single"] as const) : []),
+    ...(isTyped("plan-first") ? (["planned"] as const) : []),
+    ...(isTyped("part") || isTyped("split") ? (["parallel"] as const) : []),
+    ...(isTyped("script") ? (["scripted"] as const) : []),
+  ];
+  if (found.length > 1 || (isTyped("part") && isTyped("split")))
+    throw new UsageError(
+      "a task is worked on in one way: --single, --plan-first, --part, --split or --script",
+    );
+  return found[0] ?? null;
+}
+
+export interface WayWanted {
+  readonly given: Given;
+  readonly modelId: string;
+  readonly rows: readonly FeatureFlag[];
+  /** False for a run that may change nothing. */
+  readonly changes: boolean;
+  /** True when the conversation has runs already. */
+  readonly goesOn: boolean;
+  readonly contract: Pick<TaskContract, "project" | "editable_scope">;
+}
+
+export interface Chosen {
+  readonly choice: WayChoice;
+  /** Null for one agent. */
+  readonly plan: Plan | null;
+}
+
+/** Everything that can be wrong with it is said here, before a copy is made or a model is asked. */
+export async function wayOf(wanted: WayWanted): Promise<Chosen> {
+  const { given, modelId, rows, changes, goesOn, contract } = wanted;
+  const asked = askedWay(given);
+  if (asked !== null && asked !== "single" && !changes)
+    throw new UsageError("a plan changes nothing, and one agent makes it");
+  try {
+    const choice = chooseWay({ asked, modelId, rows, changes }, switchOn);
+    const { way } = choice;
+    if (goesOn && needsParts(way))
+      throw new UsageError(
+        "parts and scripts begin with what is in the last commit, so they need a conversation of their own. Leave out --continue and --session",
+      );
+    if (way === "planned") return { choice, plan: { way } };
+    if (way === "scripted") return { choice, plan: { way, script: await scriptIn(given) } };
+    if (way === "single") return { choice, plan: null };
+    const typed = given.options.part;
+    const parts = Array.isArray(typed) ? await cardsOf(typed.map(partIn), contract) : null;
+    if (parts?.length === 1)
+      throw new UsageError("one part is the whole task. Leave out --part, or name another one");
+    return { choice, plan: { way, parts } };
+  } catch (error) {
+    if (error instanceof OrchestratorError) throw new UsageError(error.message);
+    throw error;
+  }
+}
+
+/** Such a task works in a copy of the project, because its parts come together there one after the other. */
+export const needsParts = (way: Way): boolean => way === "parallel" || way === "scripted";
+
+const switchOn = ({ flag_id }: { readonly flag_id: string }): string =>
+  `Switch it on with: ${BRAND.command} flags set ${flag_id} on`;
+
+/** `docs/guide, README.md: explain the new option` */
+function partIn(typed: string, at: number): unknown {
+  const [, places, goal] = /^([^:]+):\s+([\s\S]+)$/.exec(typed.trim()) ?? [];
+  if (places === undefined || goal === undefined)
+    throw new UsageError(
+      `--part takes "PATH: WHAT", for example "docs: explain the new option", and not "${typed}"`,
+    );
+  return { id: `part-${at + 1}`, goal, scope: places.split(",") };
+}
+
+const MOST_LETTERS = 200_000;
+
+async function scriptIn(given: Given): Promise<string> {
+  const file = textOf(given, "script") ?? "";
+  let script: string;
+  try {
+    script = await readFile(file, "utf8");
+  } catch (error) {
+    throw new UsageError(`the script cannot be read: ${messageOf(error)}`);
+  }
+  if (script.trim() === "") throw new UsageError(`${file} is empty`);
+  if (script.length > MOST_LETTERS) throw new UsageError(`${file} is too long for a script`);
+  return script;
+}
+
+const WORDS: Readonly<Record<Exclude<Way, "single">, (planner: string, worker: string) => string>> =
+  {
+    planned: (planner, worker) => `${planner} plans and reviews, and ${worker} does the work`,
+    parallel: (_planner, worker) =>
+      `several agents work on parts of it at the same time, with ${worker}`,
+    scripted: (_planner, worker) => `your script leads the agents, and they work with ${worker}`,
+  };
+
+/** One line before it begins: how it is worked on, and who has said so. */
+export const wayText = ({ way, why }: WayChoice, planner: string | null, worker: string): string =>
+  way === "single"
+    ? "one agent does it"
+    : `${WORDS[way](planner ?? worker, worker)}, because ${why}`;

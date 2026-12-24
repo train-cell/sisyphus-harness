@@ -43,6 +43,8 @@ export interface RoutingSettings {
   /** Nothing of a task leaves this computer. It is so until the owner writes `false`. */
   readonly local_only: boolean;
   readonly prefer: Preference;
+  /** `provider/model` that plans, splits, and looks at changes a second time. Null: the strongest one that the task may ask. */
+  readonly planner: string | null;
 }
 
 export interface ModelsFile {
@@ -116,8 +118,8 @@ function routingIn(
   providers: readonly ProviderSettings[],
   usual: string | null,
 ): RoutingSettings {
-  const given = members(value, "routing", ["models", "local_only", "prefer"]);
-  const { local_only = true, prefer = "balanced" } = given;
+  const given = members(value, "routing", ["models", "local_only", "prefer", "planner"]);
+  const { local_only = true, prefer = "balanced", planner = null } = given;
   const models = list(given.models ?? [], "routing: models").map((name) => {
     if (typeof name === "string" && findModel(providers, name) !== null) return name;
     throw wrong(`routing: models has "${String(name)}", which is not in the file`);
@@ -129,7 +131,9 @@ function routingIn(
   if (typeof local_only !== "boolean") throw wrong("routing: local_only is true or false");
   const known: readonly unknown[] = PREFERENCES;
   if (!known.includes(prefer)) throw wrong(`routing: prefer is ${PREFERENCES.join(", ")}`);
-  return { models, local_only, prefer: prefer as Preference };
+  if (planner !== null && (typeof planner !== "string" || findModel(providers, planner) === null))
+    throw wrong(`routing: planner has "${String(planner)}", which is not in the file`);
+  return { models, local_only, prefer: prefer as Preference, planner };
 }
 
 /** Finds `provider/model`. The ID of a model may have a slash too. */

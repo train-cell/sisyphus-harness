@@ -1,5 +1,6 @@
 /** Why a run went as it did: who did the work, what it had, what it used of its limits, and what it did not do. */
 import { BRAND, type ContractTypes, type RouteRecord } from "@harness/protocol";
+import { wayText } from "../team/ways.ts";
 import type { Added } from "../work/adds.ts";
 import type { Story } from "../work/story.ts";
 import type { Told, TurnContext } from "../work/turns.ts";
@@ -43,6 +44,9 @@ function modelLines({ run, story, routes, next_run_id }: Told): string[] {
             : `${story.setup.model}. The reason is in no record`,
         ]),
     ...(next_run_id === null ? [] : [`another model went on with the task in run ${next_run_id}`]),
+    ...(story.way === null
+      ? []
+      : [wayText(story.way, story.setup?.planner ?? null, story.setup?.model ?? "its model")]),
     local_only
       ? "nothing left this computer"
       : `what the run read could go to: ${allowed_providers.join(", ")}`,

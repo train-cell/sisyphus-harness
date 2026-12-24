@@ -24,7 +24,7 @@ const go = (plan: Plan | null, act: Act, stage = true) => {
   const acts = new Proxy({}, { get: () => act }) as Record<string, Act>;
   const { command, contract, store, stop } = team;
   return orchestrate(plan === null ? null : { plan, choice: choice(plan.way) }, {
-    ...{ contract, store, command, hands: team.hands(acts), signal: stop.signal, width: 2 },
+    ...{ contract, store, command, hands: () => team.hands(acts), signal: stop.signal, width: 2 },
     checks: {
       run: async (check, signal) => ({
         ...(await command(check.target, signal)),

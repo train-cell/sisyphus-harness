@@ -25,6 +25,8 @@ import {
   FlagSet,
   type History,
   KernelRunStore,
+  type Line,
+  type NewEvent,
   type Observer,
   type ProviderAdapter,
   type RunDeps,
@@ -83,6 +85,12 @@ export interface WorkOptions {
   readonly preference?: Preference;
   /** The run that this one takes over from, for the record. */
   readonly from?: { readonly run_id: string; readonly kind: string; readonly notice: string };
+  /** Tools beside the usual ones. */
+  readonly tools?: readonly Tool[];
+  /** Where several runs wait for one model. */
+  readonly line?: Line;
+  /** For a run below another one: the questions of this one, for whoever follows the other. */
+  readonly tellAbove?: (event: NewEvent) => Promise<unknown>;
   /** For a measurement: whoever wants to see how fast the model answers stands between it and the run. */
   readonly around?: (provider: ProviderAdapter) => ProviderAdapter;
   /** For a measurement: tries a form of edits that the profile of the model does not have. */
@@ -97,7 +105,7 @@ export interface WorkResult extends RunResult {
 }
 
 /** Closed in the other order than opened, and each one also when another cannot be closed. */
-class Opened {
+export class Opened {
   readonly #closers: (() => unknown)[] = [];
 
   add<T>(thing: T, close: (thing: T) => unknown): T {
@@ -155,12 +163,17 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     system,
     run,
     note,
-    tell: (event) => store.append(event),
+    async tell(event) {
+      await store.append(event);
+      await options.tellAbove?.(event);
+    },
   });
 
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
   registry.replace(CODE_SOURCE, code.tools);
+  for (const [source, more] of Map.groupBy(options.tools ?? [], (tool) => tool.source))
+    registry.replace(source, more);
   const found = await runProfile({ system, appHome, root, facts: model.facts, note });
   const profile = fitted(found, model.info);
   const effort = EFFORTS[options.preference ?? "balanced"];
@@ -293,6 +306,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
     }),
     signal,
+    ...(options.line === undefined ? {} : { line: options.line }),
     flags: new FlagSet(model.info.id, rows),
     settings: {
       ...settingsOf(profile.settings),

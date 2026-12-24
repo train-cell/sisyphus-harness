@@ -32,7 +32,8 @@ export interface Orchestration extends Omit<LeadDeps, "checks"> {
   readonly checks: CheckRunner;
   /** One command as a check, under the rights of the run that leads the task. */
   readonly command: RunCommand;
-  readonly hands: Hands;
+  /** Somebody who begins the runs below this one. No run may work longer than until the time that it gets. */
+  readonly hands: (at: Pick<Leading, "until">) => Hands;
   /** Where the parts come together. The project of the contract is its folder. A task without parts has none. */
   readonly stage: Stage | null;
   readonly changes: () => Promise<Changes | null>;
@@ -45,10 +46,11 @@ const PHASE = "plan_of_work";
 /** `given` is null when somebody goes on with a task that another worker has left. */
 export function orchestrate(
   given: { readonly plan: Plan; readonly choice: WayChoice } | null,
-  options: Orchestration,
+  { hands: handsFor, ...rest }: Orchestration,
 ): Promise<Omit<RunResult, "flagsFired">> {
-  const { contract, stage } = options;
-  return leadTask(contract, options, async (at) => {
+  const { contract, stage } = rest;
+  return leadTask(contract, rest, async (at) => {
+    const options = { ...rest, hands: handsFor(at) };
     const plan = (await recordedPlan(at)) ?? given?.plan;
     if (plan === undefined)
       throw new OrchestratorError(

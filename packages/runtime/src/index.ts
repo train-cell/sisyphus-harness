@@ -27,6 +27,7 @@ export { MemoryRunStore } from "./kernel/memory-store.ts";
 export type {
   EffectRef,
   Interruption,
+  JsonRecord,
   NewEvent,
   ResultReceipt,
   RunStore,
@@ -77,7 +78,7 @@ export type {
   WaitingMessage,
 } from "./loop/ports.ts";
 export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
-export { type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
+export { type Line, type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";
 export { estimateTokens, NO_USE, type Usage } from "./loop/spend.ts";
 export {

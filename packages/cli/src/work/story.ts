@@ -1,4 +1,5 @@
 /** What a run did, turn by turn, read back from its record. Nothing here is guessed: what the record does not say stays null. */
+import type { WayChoice } from "@harness/orchestrator";
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
 import type { Added } from "./adds.ts";
@@ -16,6 +17,8 @@ export interface Setup {
   /** The profile that the run worked with, and who made it. */
   readonly profile?: { readonly id: string; readonly source: string; readonly status: string };
   readonly is_local: boolean;
+  /** `provider/model` of whoever plans and reviews, in the record of a run that leads others. */
+  readonly planner?: string;
   /** Files whose words the model gets, below the project. The ones of the person have no path here. */
   readonly instructions: readonly string[];
   readonly own_instructions: number;
@@ -65,6 +68,8 @@ export interface Story {
   readonly limit: string | null;
   /** The run from which this one took the task over, and why. */
   readonly took_over: TookOver | null;
+  /** How the task was worked on, when several agents did it, and why. */
+  readonly way: WayChoice | null;
 }
 
 export interface TookOver {
@@ -114,6 +119,7 @@ function tell(events: readonly RunEvent[]): Story {
   let follows: Story["follows"] = null;
   let limit: string | null = null;
   let took_over: TookOver | null = null;
+  let way: WayChoice | null = null;
   let takeovers = 0;
   let repairs = 0;
   let isShortened = false;
@@ -183,7 +189,10 @@ function tell(events: readonly RunEvent[]): Story {
         kind: wordOf(payload.kind),
         notice: wordOf(payload.notice),
       };
-    else if (payload.phase === "resumed") takeovers += 1;
+    else if (payload.phase === "board" && payload.change === "way") {
+      const { way: name, by, why } = payload as unknown as WayChoice;
+      way = { way: name, by, why };
+    } else if (payload.phase === "resumed") takeovers += 1;
     else if (payload.phase === "repair") repairs += 1;
   }
   return {
@@ -195,6 +204,7 @@ function tell(events: readonly RunEvent[]): Story {
     follows,
     limit,
     took_over,
+    way,
   };
 }
 

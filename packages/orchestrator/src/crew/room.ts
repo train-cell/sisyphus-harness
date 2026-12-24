@@ -1,7 +1,9 @@
 /** How many requests a model gets at once (plan §8.3: workers share one provider). Whoever comes first is asked first. */
+import type { Line } from "@harness/runtime";
+
 export type Leave = () => void;
 
-export class Room {
+export class Room implements Line {
   readonly #most: number;
   readonly #line: (() => void)[] = [];
   #inside = 0;

@@ -75,6 +75,8 @@ export interface RunDeps {
   readonly history?: History;
   /** The door for compaction. */
   readonly context?: ContextDoor;
+  /** Where the requests of several runs wait for one model. Without it nobody waits. */
+  readonly line?: Line;
   /** Cancels the run. Abort it with `Cancelled` to say why. */
   readonly signal?: AbortSignal;
   /** Without it every flag is off. */
@@ -84,6 +86,12 @@ export interface RunDeps {
   readonly clock?: Clock;
   readonly random?: () => number;
   readonly projectExists?: (root: string) => Promise<boolean>;
+}
+
+/** Gives a place for one request, and gets it back when the attempt has ended. */
+export interface Line {
+  /** Waits. It rejects when the signal comes first, and then no place is taken. */
+  enter(signal: AbortSignal): Promise<() => void>;
 }
 
 export interface RunResult {
@@ -146,6 +154,8 @@ class TaskRun {
   /** From this moment on no request is sent any more, so that the checks still have time. */
   #checksFrom: ReturnType<typeof endOfTime> = null;
   #results: CheckResult[] = [];
+  /** Gives back the place in the line. */
+  #leaveLine: () => void = () => undefined;
   #answer = "";
   #answerHandles: readonly string[] = [];
 
@@ -186,6 +196,7 @@ class TaskRun {
       if (stands !== null) return this.#resultOf(stands);
       throw error;
     } finally {
+      this.#leaveLine();
       stopTimer?.();
       this.#control.dispose();
     }
@@ -448,10 +459,13 @@ class TaskRun {
       clock: this.#clock,
       random: this.#deps.random ?? Math.random,
       mayBegin: async () => {
+        // First the place and then the budget, so that nobody holds back money while others work.
+        if (!(await this.#hasPlace())) return false;
         charge = await this.#reserve(turn, inputTokens, room);
         return charge !== null;
       },
       onAttempt: async (done) => {
+        this.#leaveLine();
         this.#use = this.#measured(done, inputTokens, room);
         spend.add(this.#use);
         const end = endOf(done, this.#use, spend.costOf(this.#use));
@@ -466,6 +480,20 @@ class TaskRun {
       onFailure: (failure) => this.#control.end("failed", failure.reason),
       onBroken: (error) => this.#control.broken(error),
     };
+  }
+
+  /** False when the run ended while it waited. */
+  async #hasPlace(): Promise<boolean> {
+    const { line } = this.#deps;
+    if (line === undefined) return true;
+    const { signal } = this.#control;
+    try {
+      this.#leaveLine = await line.enter(signal);
+      return true;
+    } catch (error) {
+      if (signal.aborted) return false;
+      throw error;
+    }
   }
 
   /**
