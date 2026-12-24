@@ -147,7 +147,8 @@ pub fn release_in(
     tx: &Transaction<'_>,
     model: Option<(&str, &str)>,
     why: Why,
-) -> Result<()> {
+) -> Result<Row> {
+    let before = in_a_row(tx, model)?;
     let (provider_id, model_id) = model.unzip();
     let why = to_json(&why)?;
     tx.execute(
@@ -160,7 +161,7 @@ pub fn release_in(
             ledger.now()
         ],
     )?;
-    Ok(())
+    Ok(before)
 }
 
 /// How many changes that models of this level wrote have become the default since a moment. A clock that was set back makes none of them forgotten.

@@ -14,8 +14,10 @@ import { models, modelsFind, modelsUse } from "../commands/models.ts";
 import { review } from "../commands/review.ts";
 import { sandbox } from "../commands/sandbox.ts";
 import { COMMANDS } from "../commands.ts";
+import { evolve, evolveApprove, evolveReject, evolveShow, undo } from "../history/commands.ts";
 import { cells, wrapped } from "../show/look.ts";
 import * as acts from "./acts.ts";
+import * as decide from "./decide.ts";
 import type { Desk } from "./desk.ts";
 
 export interface Slash {
@@ -158,6 +160,27 @@ export const SLASH: readonly Slash[] = [
     run: acts.newConversation,
   },
   page(history, "runs"),
+  page(history),
+  {
+    name: "undo",
+    takes: "CHANGE",
+    summary: undo.summary,
+    run: (desk, words) => decide.undo(desk, words),
+  },
+  page(evolve),
+  { ...page(evolveShow), takes: "CHANGE" },
+  {
+    name: "evolve approve",
+    takes: "CHANGE",
+    summary: evolveApprove.summary,
+    run: (desk, words) => decide.approve(desk, words),
+  },
+  {
+    name: "evolve reject",
+    takes: "CHANGE",
+    summary: evolveReject.summary,
+    run: (desk, words) => decide.reject(desk, words),
+  },
   page(sessions),
   pageOfRun(review),
   pageOfRun(explain),

@@ -1,6 +1,6 @@
 /** The parts of a conversation as lines. Each state is a sign or a word, and a color only helps to find it (plan H15). */
 import { broken } from "../art/card.ts";
-import { cells, count, duration, fit, lettersOf } from "../show/look.ts";
+import { cells, count, duration, fit, type Look, lettersOf } from "../show/look.ts";
 import { type Receipt, usageText } from "../show/receipt.ts";
 import type { DiffLine, FileChange } from "./changes.ts";
 import { asSigns } from "./signs.ts";
@@ -164,7 +164,7 @@ function fileLines(file: FileChange, theme: Theme, isOpen: boolean): string[] {
 }
 
 /** Lines of a file with their numbers. A long one goes on below itself: a cut one could hide what matters. */
-export function diffLines(lines: readonly DiffLine[], theme: Theme, before: number): string[] {
+export function diffLines(lines: readonly DiffLine[], theme: Look, before: number): string[] {
   const numbers = lines.map(({ now, old }) => now ?? old ?? 0);
   const digits = String(Math.max(1, ...numbers)).length;
   const room = Math.max(6, theme.width - before - digits - 3);

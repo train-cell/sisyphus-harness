@@ -252,6 +252,7 @@ async function partsFolder(given: Given, cwd: string): Promise<string | null> {
   const typed = textOf(given, "parts");
   if (typed === undefined) return null;
   const folder = resolve(cwd, typed);
+  // intentionally ignored: whatever the reason is, there is no such folder for us, and that is said
   const found = await stat(folder).catch(() => null);
   if (found?.isDirectory() !== true)
     throw new UsageError(`--parts names a folder, and ${typed} is none`);

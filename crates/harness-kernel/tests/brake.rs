@@ -91,7 +91,14 @@ fn a_model_that_does_harm_without_end_is_stopped_after_three() {
     let who = json!({"model": {"provider_id": "local", "model_id": "qwen:27b"}});
     let code = refused(&mut lab.system, "ability.release_brake", who.clone());
     assert_eq!(code, "ERR_DENIED");
-    ok(&mut lab.owner, "ability.release_brake", who);
+    // To let everybody go on is not to let this one go on.
+    let all = json!({"model": null});
+    let done = ok(&mut lab.owner, "ability.release_brake", all);
+    assert_eq!(done, json!({"released": false}));
+    let brake = ok(&mut lab.owner, "ability.brake", json!({}));
+    assert_eq!(brake["models"][0]["row"]["holds"], true);
+    let done = ok(&mut lab.owner, "ability.release_brake", who);
+    assert_eq!(done, json!({"released": true}));
     assert_eq!(level(&mut lab)["level"], 2);
     assert_eq!(
         lab.step("promotion.promote", "cand-0")["status"],
@@ -128,7 +135,8 @@ fn after_five_in_a_row_by_anybody_everything_waits_for_the_owner() {
     assert_eq!(undone["result"]["status"], "rolled_back", "{undone}");
     let told = ok(&mut lab.owner, "ability.brake", json!({}));
     assert_eq!(told["everybody"]["holds"], true);
-    ok(&mut lab.owner, "ability.release_brake", json!({}));
+    let done = ok(&mut lab.owner, "ability.release_brake", json!({}));
+    assert_eq!(done, json!({"released": true}));
     lab.accepted("cand-6", "rule.sixth", "Λόγια.");
     lab.step("promotion.start_shadow", "cand-6");
 }

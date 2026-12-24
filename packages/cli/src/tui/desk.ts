@@ -100,6 +100,9 @@ export class Desk {
   get facts(): Facts | null {
     return this.#outlook.facts;
   }
+  get env(): Io["env"] {
+    return this.#io.env;
+  }
   get task(): Task | null {
     return this.#task;
   }

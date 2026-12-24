@@ -201,7 +201,7 @@ pub fn brake_now(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
 #[derive(Deserialize, Serialize)]
 struct ReleaseRequest {
     /// Without a model it is the brake of everybody.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     model: Option<NamedModel>,
 }
 
@@ -211,7 +211,8 @@ struct NamedModel {
     model_id: String,
 }
 
-/// `ability.release_brake`: the owner has looked and lets a model go on, or everybody. What has failed up to now no longer counts.
+/// `ability.release_brake`: the owner has looked and lets a model go on, or everybody. What has failed up to now no longer counts. The answer
+/// says whether anybody was held. A model that is held for itself stays so when everybody may go on.
 pub fn release_brake(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     write(
         context,
@@ -222,8 +223,12 @@ pub fn release_brake(context: &Context<'_>, params: &Value) -> Result<Value, Ker
                 .model
                 .as_ref()
                 .map(|model| (model.provider_id.as_str(), model.model_id.as_str()));
-            brake::release_in(ledger, tx, model, brake::Why::Owner)?;
-            Ok(json!({"released": true}))
+            let most = Policy::built_in().map(|policy| match model {
+                None => policy.in_a_row.all,
+                Some(_) => policy.in_a_row.model,
+            });
+            let before = brake::release_in(ledger, tx, model, brake::Why::Owner)?;
+            Ok(json!({"released": most.is_none_or(|most| before.failed >= most)}))
         },
     )
 }

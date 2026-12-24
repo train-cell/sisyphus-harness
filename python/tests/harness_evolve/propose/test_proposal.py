@@ -54,7 +54,7 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
         "ring_2a",
     )
     assert contract["weakness"].startswith("Σε 3 ανεξάρτητες δουλειές")
-    assert contract["change"].startswith("Κράτα 700 αντί για 600 tokens")
+    assert contract["change"].startswith("Άφησε χώρο για 700 αντί για 600 tokens")
     assert [fix["task_id"] for fix in contract["expected_fixes"]] == ["case-one"]
     assert contract["expected_risks"][0]["task_id"] == "case-two"
     assert len(contract["expected_risks"]) == 3

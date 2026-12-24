@@ -12,6 +12,8 @@ type Values = { readonly [name: string]: unknown };
 /** A question on the screen. */
 export interface Shown {
   readonly runId: string;
+  /** What the person decides, when it is not whether a step may happen once. */
+  readonly title?: string;
   /** Closer, it is the whole record. */
   rows(now: number, isClose: boolean): Row[];
   /** What it would change in a file. */

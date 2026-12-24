@@ -1,0 +1,313 @@
+/**
+ * `undo`, `restore` and `evolve …`: what the harness changes in itself, in the hands of the person (plan §4 rule 6, §10.4, H12, Appendix J4).
+ * Whatever goes back asks no model and no switch.
+ */
+import { randomUUID } from "node:crypto";
+import { BRAND, type ContractTypes, type KernelClient } from "@harness/protocol";
+import { textOf } from "../arguments.ts";
+import type { Command, Invocation } from "../command.ts";
+import { UsageError } from "../errors.ts";
+import { EXIT } from "../exit.ts";
+import { fit, wrapped } from "../show/look.ts";
+import { afterYes, sayNo, sayYes, waiting } from "./approval.ts";
+import { mustAgree, YES } from "./ask.ts";
+import {
+  allChanges,
+  changeOf,
+  changeText,
+  findChange,
+  partName,
+  shortChange,
+  standingOf,
+  whatOf,
+} from "./changes.ts";
+import { languageOf } from "./language.ts";
+import { goodText, restoredText } from "./restore.ts";
+import { statusOf, statusText } from "./status.ts";
+import { takeBack, undoOf, undoText } from "./undo.ts";
+import { type Words, wordsIn } from "./words.ts";
+
+type Status = ContractTypes["CandidateStatus"];
+
+const CHANGE = `CHANGE is its ID or the beginning of it, as ${BRAND.command} history shows it, or "last".`;
+const YES_HELP = "  -y, --yes       do not ask again. Needed where there is no terminal";
+
+const wordsFor = ({ io }: Invocation): Words => wordsIn(languageOf(io.env));
+
+export const undo: Command = {
+  name: "undo",
+  places: ["CHANGE"],
+  options: { ...YES, reason: { type: "string" } },
+  summary: "take back a change that the harness has made in itself",
+  help: `${CHANGE}
+  --reason WORDS  why, for the record
+${YES_HELP}
+Changes that came later and stand on it go with it, and you see them first. A file that you have edited is not written over.`,
+  async run(invocation) {
+    const { given, output, kernel, look } = invocation;
+    const words = wordsFor(invocation);
+    const owner = await kernel.owner();
+    const change = await findChange(owner, given.places[0] ?? "", words, ["promoted", "canary"]);
+    const wish = await undoOf(owner, change, words);
+    const question = wish.later.length > 0 ? words.askUndoAll : words.askUndo;
+    await mustAgree(invocation, undoText(wish, words, look), question, words);
+    const { story, isEdited } = await takeBack(owner, wish, textOf(given, "reason"));
+    if (isEdited) {
+      output.result({ ...story, is_edited: true }, () => look.bad(`✗ ${words.edited}`));
+      return EXIT.reconcile;
+    }
+    output.result(story, () =>
+      [look.good(fit(words.undone(whatOf(change)), look.width)), words.undoneNow].join("\n"),
+    );
+    return EXIT.success;
+  },
+};
+
+export const restore: Command = {
+  name: "restore",
+  places: [],
+  options: { ...YES, "last-good": { type: "boolean" } },
+  summary: "bring the harness back to its last good state",
+  help: `  --last-good     the last state of all its parts that was known to be good
+${YES_HELP}
+It needs no model and works with every switch off. Files that you have edited are shown and stay as they are.`,
+  async run(invocation) {
+    const { given, output, kernel, look } = invocation;
+    if (given.options["last-good"] !== true)
+      throw new UsageError(`say which state: ${BRAND.command} restore --last-good`);
+    const words = wordsFor(invocation);
+    const owner = await kernel.owner();
+    const found = await owner.call("store.last_good", {});
+    const { state, back } = found;
+    const shown = goodText(found, words, look);
+    if (state === null || back === null || back.parts.length === 0) {
+      output.result({ ...found, restored: null }, () => shown);
+      return (back?.left.length ?? 0) > 0 ? EXIT.reconcile : EXIT.success;
+    }
+    await mustAgree(invocation, shown, words.askRestore, words);
+    const { state_id } = state;
+    const done = await owner.call("store.restore_good", { command_id: randomUUID(), state_id });
+    output.result(done, () => restoredText(done, words, look));
+    return done.left.length > 0 ? EXIT.reconcile : EXIT.success;
+  },
+};
+
+export const evolveKeep: Command = {
+  name: "evolve keep",
+  places: [],
+  options: YES,
+  summary: "keep the present state of the harness as the last good one",
+  help: `${YES_HELP}
+From then on ${BRAND.command} restore --last-good comes back to it.`,
+  async run(invocation) {
+    const { output, kernel, look } = invocation;
+    const words = wordsFor(invocation);
+    const owner = await kernel.owner();
+    const found = await owner.call("store.last_good", {});
+    await mustAgree(invocation, goodText(found, words, look), words.askKeep, words);
+    const { live_sha256 } = found;
+    const state = await owner.call("store.keep_good", { command_id: randomUUID(), live_sha256 });
+    output.result(state, () => look.good(words.kept));
+    return EXIT.success;
+  },
+};
+
+export const evolveShow: Command = {
+  name: "evolve show",
+  places: ["CHANGE"],
+  options: {},
+  summary: "what a change does, why, how it was tested and how it goes",
+  help: CHANGE,
+  async run(invocation) {
+    const { given, io, output, kernel, look } = invocation;
+    const system = await kernel.system();
+    const found = await findChange(system, given.places[0] ?? "", wordsFor(invocation));
+    const change = await changeOf(system, kernel.appHome, found);
+    const shown = await changeText(change, languageOf(io.env), look);
+    output.result(change, () => shown);
+    return EXIT.success;
+  },
+};
+
+export const evolveApprove: Command = {
+  name: "evolve approve",
+  places: ["CHANGE"],
+  options: YES,
+  summary: "say yes to a change of the harness that waits for you",
+  help: `${CHANGE}
+${YES_HELP}
+A correction of yours is in use at once. Every other change is watched first, then tried in some conversations, and goes back by itself
+when they go worse.`,
+  async run(invocation) {
+    const { given, io, output, kernel, look } = invocation;
+    const words = wordsFor(invocation);
+    const owner = await kernel.owner();
+    const change = await waiting(owner, given.places[0] ?? "", words);
+    const seen = await changeText(
+      await changeOf(owner, kernel.appHome, change),
+      languageOf(io.env),
+      look,
+    );
+    await mustAgree(invocation, seen, words.askYes, words);
+    const story = await sayYes(owner, change);
+    output.result(story, () =>
+      [
+        look.good(fit(words.accepted(whatOf(change)), look.width)),
+        wrapped(afterYes(story, words), look.width),
+      ].join("\n"),
+    );
+    return EXIT.success;
+  },
+};
+
+export const evolveReject: Command = {
+  name: "evolve reject",
+  places: ["CHANGE"],
+  options: { ...YES, reason: { type: "string" } },
+  summary: "say no to a change of the harness that waits for you",
+  help: `${CHANGE}
+  --reason WORDS  why, for the record. The same change does not come again
+${YES_HELP}`,
+  async run(invocation) {
+    const { given, output, kernel, look } = invocation;
+    const words = wordsFor(invocation);
+    const owner = await kernel.owner();
+    const change = await waiting(owner, given.places[0] ?? "", words);
+    const line = `${shortChange(change.candidate.candidate_id)}  ${whatOf(change)}`;
+    const shown = `${fit(line, look.width)}\n${fit(partName(change, words), look.width)}`;
+    await mustAgree(invocation, shown, words.askNo, words);
+    const done = await sayNo(owner, change, textOf(given, "reason"));
+    output.result(done, () => look.good(fit(words.refusedNow(whatOf(change)), look.width)));
+    return EXIT.success;
+  },
+};
+
+export const evolve: Command = {
+  name: "evolve",
+  places: [],
+  options: {},
+  summary: "whether the harness improves itself, and what waits for you",
+  help: `  ${BRAND.command} evolve on | off          whether it looks for improvements at all (off)
+  ${BRAND.command} evolve auto on | off     whether harmless changes that passed every test come into use without your yes (off)
+  ${BRAND.command} evolve show CHANGE       what a change does and how it was tested
+  ${BRAND.command} evolve approve CHANGE    say yes, or no with: evolve reject CHANGE
+  ${BRAND.command} undo CHANGE              take it back
+  ${BRAND.command} restore --last-good      bring everything back to the last good state`,
+  async run(invocation) {
+    const { output, kernel, look } = invocation;
+    const seen = await statusOf(await kernel.system());
+    output.result(seen, () => statusText(seen, languageOf(invocation.io.env), look));
+    return EXIT.success;
+  },
+};
+
+type Change = { readonly evolution_enabled: boolean; readonly growth_enabled: boolean };
+
+const switching = (name: string, to: Change, summary: string, more: string): Command => ({
+  name,
+  places: [],
+  options: {},
+  summary,
+  help: more,
+  async run(invocation) {
+    const { output, kernel, look } = invocation;
+    const owner = await kernel.owner();
+    await owner.call("guards.set_killswitch", { command_id: randomUUID(), ...to });
+    const seen = await statusOf(owner);
+    output.result(seen, () => statusText(seen, languageOf(invocation.io.env), look));
+    return EXIT.success;
+  },
+});
+
+export const evolveOn = switching(
+  "evolve on",
+  { evolution_enabled: true, growth_enabled: true },
+  "let the harness look for improvements of itself",
+  "It watches what goes wrong, and tests a change on its own examples. Nothing comes into use without your yes.",
+);
+export const evolveOff = switching(
+  "evolve off",
+  { evolution_enabled: false, growth_enabled: false },
+  "stop the harness from changing itself",
+  "What is in use stays. Taking a change back works all the time.",
+);
+
+export const evolveAuto: Command = {
+  name: "evolve auto",
+  places: ["on|off"],
+  options: {},
+  summary: "whether harmless changes that passed every test need your yes",
+  help: `With on they come into use without a question, and go back by themselves when they do harm. It counts only when Ring 0 is sealed
+and the harness improves itself (${BRAND.command} evolve on).`,
+  async run(invocation) {
+    const { given, output, kernel, look } = invocation;
+    const [word] = given.places;
+    if (word !== "on" && word !== "off")
+      throw new UsageError(`say on or off: ${BRAND.command} evolve auto off`);
+    const owner = await kernel.owner();
+    const wish = { command_id: randomUUID(), enabled: word === "on" };
+    await owner.call("guards.set_autopromote", wish);
+    const seen = await statusOf(owner);
+    output.result(seen, () => statusText(seen, languageOf(invocation.io.env), look));
+    return EXIT.success;
+  },
+};
+
+export const evolveRelease: Command = {
+  name: "evolve release",
+  places: ["MODEL"],
+  options: {},
+  summary: "let a model change the harness again after three bad changes",
+  help: `MODEL is PROVIDER/MODEL as ${BRAND.command} evolve shows it, or "all" for the stop that holds every model.
+A model that is stopped for itself has to be named.`,
+  async run(invocation) {
+    const { given, output, kernel, look } = invocation;
+    const words = wordsFor(invocation);
+    const typed = given.places[0] ?? "";
+    const at = typed.indexOf("/");
+    if (typed !== "all" && at < 1)
+      throw new UsageError(`MODEL is PROVIDER/MODEL or all, not "${typed}"`);
+    const model =
+      typed === "all" ? null : { provider_id: typed.slice(0, at), model_id: typed.slice(at + 1) };
+    const owner = await kernel.owner();
+    const done = await owner.call("ability.release_brake", { command_id: randomUUID(), model });
+    const who = typed === "all" ? words.everybody : typed;
+    const seen = await statusOf(owner);
+    // Another one may still be stopped, so the whole state comes with it.
+    output.result({ ...done, ...seen }, () =>
+      [
+        done.released ? look.good(words.released(who)) : words.notHeld(who),
+        statusText(seen, languageOf(invocation.io.env), look),
+      ].join("\n\n"),
+    );
+    return EXIT.success;
+  },
+};
+
+export const EVOLVING: readonly Command[] = [
+  undo,
+  restore,
+  evolve,
+  evolveOn,
+  evolveOff,
+  evolveAuto,
+  evolveShow,
+  evolveApprove,
+  evolveReject,
+  evolveKeep,
+  evolveRelease,
+];
+
+/** For `history`: the newest ones. */
+export async function newest(
+  system: Pick<KernelClient, "call">,
+  limit: number,
+  isShown: (status: Status) => boolean,
+) {
+  const found = [];
+  for await (const one of allChanges(system)) {
+    if (isShown(standingOf(one))) found.push(one);
+    if (found.length === limit) break;
+  }
+  return found;
+}
