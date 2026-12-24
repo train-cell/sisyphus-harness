@@ -192,14 +192,25 @@ describe("the private folder", () => {
 /** Ctrl-C in a terminal goes to every program there, so the kernel of the measurement ends at the same moment. */
 describe("the kernel of the measurement", () => {
   /** The program itself, and not the object: whoever asks it learns only from its answers that it is gone. */
-  function killKernelIn(folder: string): void {
+  async function killKernelIn(folder: string): Promise<void> {
     const all = execFileSync("ps", ["-Axo", "pid=,command="], {
       encoding: "utf8",
       maxBuffer: ALL_PROCESSES,
     }).split("\n");
     const found = all.filter((line) => line.includes(`--app-home ${folder}/`));
     expect(found).toHaveLength(1);
-    process.kill(Number.parseInt(found[0] ?? "", 10), "SIGKILL");
+    const pid = Number.parseInt(found[0] ?? "", 10);
+    process.kill(pid, "SIGKILL");
+    // On a busy computer it can still answer for a moment after the signal.
+    while (isThere(pid)) await new Promise((done) => setTimeout(done, 1));
+  }
+
+  function isThere(pid: number): boolean {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false; // intentionally ignored: nobody has this number any more, which is the answer
+    }
   }
 
   it.each([
@@ -212,7 +223,7 @@ describe("the kernel of the measurement", () => {
     const { signal } = stop;
     const kernel = await PrivateKernel.start(workshop, kernelBinary(), thisMachine(), signal);
     await ask(kernel, signal);
-    killKernelIn(workshop.folder);
+    await killKernelIn(workshop.folder);
     const asked = ask(kernel, signal);
     const refused = expect(asked).rejects.toThrow();
     await new Promise((done) => setTimeout(done, 200));
@@ -229,7 +240,7 @@ describe("the kernel of the measurement", () => {
     const refused = expect(start).rejects.toThrow();
     while (!existsSync(join(workshop.folder, "h/run/kernel.sock")))
       await new Promise((done) => setTimeout(done, 1));
-    killKernelIn(workshop.folder);
+    await killKernelIn(workshop.folder);
     const began = performance.now();
     stop.abort();
     await refused;

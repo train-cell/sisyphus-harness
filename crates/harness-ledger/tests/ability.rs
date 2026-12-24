@@ -609,6 +609,30 @@ fn no_wrong_bit_brings_an_older_and_better_measurement_back() {
 }
 
 #[test]
+fn a_new_measurement_helps_also_when_a_number_is_wrong() {
+    let (home, ledger) = fresh();
+    ability::record(&ledger, &measured(&ledger, "a", 2)).unwrap();
+    for (seed, wrong) in [("b", 66_i64), ("c", -7), ("d", 1 << 40)] {
+        let last = "SELECT max(receipt_number) FROM ability_seeds";
+        raw(&home)
+            .execute(
+                &format!(
+                    "UPDATE ability_seeds SET receipt_number = ?1 WHERE receipt_number = ({last})"
+                ),
+                [wrong],
+            )
+            .unwrap();
+        assert!(ability::standing(&ledger, &NAMED).is_err(), "{wrong}");
+        ability::record(&ledger, &measured(&ledger, seed, EACH)).unwrap();
+        assert_eq!(
+            newest(&ledger).receipt["results"][0]["passed"],
+            json!(EACH),
+            "{wrong}"
+        );
+    }
+}
+
+#[test]
 fn no_wrong_bit_takes_away_what_the_owner_has_lowered() {
     let (home, ledger) = fresh();
     ability::record(&ledger, &measured(&ledger, "a", EACH)).unwrap();

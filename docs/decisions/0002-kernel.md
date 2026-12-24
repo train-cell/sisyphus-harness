@@ -590,7 +590,8 @@ so a model that always says "not possible" fails like one that never does.
 one wrong bit, and one is enough to make 0.77 of 0.37. A wrong bit in the name of the version would bring an older and better measurement
 back, and one in the number of a lowering would take the lowering away. So the kernel looks from the newest row back, each row has to agree
 with its receipt, the newest number has to be the one of the newest seed, and the receipt keeps a digest of its lowering. Whatever does not agree
-is `damaged`, and that is level 0. A damaged row that is older than the one that was asked for does not matter, so a new measurement always helps.
+is `damaged`, and that is level 0. A damaged row that is older than the one that was asked for does not matter, and a new measurement gets a
+number above every other one, also above a wrong one, so it always helps.
 
 **What this does not prove.** The command line runs the exercises and says which of them were right, so the receipt is as honest as the
 command line is. The kernel sees that the runs took place, with this model, each with a goal of its own, and that neither a run nor a seed
@@ -604,7 +605,8 @@ is staged (M4.2) and again when it is promoted (M4.3), so the condition has to h
 2. The examiner takes the work and the last answer from the record of the run, and not from what the command line sends.
 3. The kernel sets the time of the measurement.
 4. A measurement that has begun leaves a row at once. One that was broken off counts as the newest one and gives level 0, or somebody
-   could drop the bad ones and keep the old level.
+   could drop the bad ones and keep the old level. It counts for the version that the server named at its beginning, and for every version
+   when the server named none.
 5. Receipts from before this change give no level any more.
 
 ## Which model a task was given to

@@ -31,6 +31,22 @@ export type {
   ResultReceipt,
   RunStore,
 } from "./kernel/run-store.ts";
+export { textFor } from "./learning/draft.ts";
+export {
+  LEARNING_FLAGS,
+  type LearningFlag,
+  learningFlagRows,
+  learningIsOn,
+} from "./learning/flags.ts";
+export type { Redact } from "./learning/guard.ts";
+export type { Act, Round } from "./learning/history.ts";
+export type { Learned, LearnedCode, Proposal } from "./learning/learned.ts";
+export { type Conversation, Learner, type LearnerDeps } from "./learning/learner.ts";
+export type { OriginOf } from "./learning/origin.ts";
+export type { OwnFile } from "./learning/place.ts";
+export type { IsOfPerson } from "./learning/record.ts";
+export { type MemoryCommand, MemoryProgram, type SkillDesk } from "./learning/skill-desk.ts";
+export { type Replayer, type ReplayPlace, type Room, replayIn } from "./learning/trial.ts";
 export { Cancelled } from "./loop/control.ts";
 export type { Observer } from "./loop/journal.ts";
 export type {
@@ -68,4 +84,28 @@ export {
   Secret,
 } from "./providers/credentials.ts";
 export type { ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
+export type { Draft } from "./record/draft.ts";
+export { change as changeDraft, type Edit as DraftEdit } from "./record/edit.ts";
+export type { RecordedEvent } from "./record/events.ts";
+export { RECORD_FLAG, recordFlagRows, screenMayBeRecorded } from "./record/flags.ts";
+export { macRecorder } from "./record/mac-recorder.ts";
+export {
+  MemoryFinder,
+  MemoryRules,
+  type PythonProgram,
+  type SkillFinder,
+  type SkillRules,
+} from "./record/memory.ts";
+export { KernelProbation, type Probation } from "./record/probation.ts";
+export type { BlockList } from "./record/protect.ts";
+export { FileRecorder, type Recorder, type RecordingOrder } from "./record/recorder.ts";
+export { Recordings } from "./record/recordings.ts";
+export {
+  type Approval,
+  type Look,
+  type Recorded,
+  type Review,
+  ShowOnce,
+  type ShowOnceDeps,
+} from "./record/show-once.ts";
 export { FAILURE_CLASSES, type FailureClass, failureIn } from "./retry/policy.ts";

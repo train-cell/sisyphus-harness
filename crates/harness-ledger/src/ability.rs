@@ -141,11 +141,13 @@ pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>, receipt: &Value) -> Resu
     let recorded_at = ledger.now();
     let model = &typed.model;
     let (provider_id, model_id) = (model.provider_id.0.as_str(), model.model_id.0.as_str());
+    let number = next_number(tx)?;
     tx.execute(
         "INSERT INTO ability_receipts
-             (provider_id, model_id, model_version, quantization, receipt_json, measured_utc, recorded_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+             (receipt_number, provider_id, model_id, model_version, quantization, receipt_json, measured_utc, recorded_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
+            number,
             provider_id,
             model_id,
             model.version,
@@ -155,7 +157,6 @@ pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>, receipt: &Value) -> Resu
             recorded_at
         ],
     )?;
-    let number = tx.last_insert_rowid();
     for attempt in &typed.attempts {
         tx.execute(
             "INSERT INTO ability_runs (run_id, receipt_number) VALUES (?1, ?2)",
@@ -183,6 +184,21 @@ pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>, receipt: &Value) -> Resu
         recorded_at,
         kept,
     })
+}
+
+/// One more than every number that stands anywhere, also a wrong one: then the new measurement is the newest, whatever was damaged.
+fn next_number(tx: &Transaction<'_>) -> Result<i64> {
+    let last: i64 = tx
+        .query_row(
+            "SELECT max(coalesce((SELECT max(receipt_number) FROM ability_receipts), 0),
+                        coalesce((SELECT max(receipt_number) FROM ability_seeds), 0),
+                        coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'ability_receipts'), 0))",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(unreadable)?;
+    last.checked_add(1)
+        .ok_or_else(|| damaged("has the largest number that there is"))
 }
 
 /// What is known about a model. A row that does not read is an error: it must not look like a model that nobody has measured.
