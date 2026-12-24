@@ -13,6 +13,8 @@ export interface CostsTold {
   readonly isWhole: boolean;
   /** Work that belongs to no single task. */
   readonly shared: { readonly tokens: number | null; readonly usd: number | null };
+  /** Tokens of requests whose use nobody has said in full. They count with the most that it can be, and so does their cost. */
+  readonly at_most_tokens: number;
   readonly limits: MethodResults["guards.owner_budget"]["limits"];
   /** Of the newest task. */
   readonly adds: readonly Added[] | null;
@@ -21,7 +23,7 @@ export interface CostsTold {
 const HEAD = ["kind", "tries", "finished", "read", "written", "cost", "a finished one"];
 
 export function costsText(told: CostsTold, look: Look): string {
-  const { report, since, isWhole, shared, adds } = told;
+  const { report, since, isWhole, shared, adds, at_most_tokens } = told;
   const { all, groups, allInUsdPerVerified } = report;
   if (all.tries === 0) return "No task has begun in this month.";
   const quiet = (text: string) => look.quiet(wrapped(text, look.width));
@@ -34,6 +36,12 @@ export function costsText(told: CostsTold, look: Look): string {
         : `${Math.round(all.cacheShare * 100)}% of what was read came from the cache of the provider.`,
     ),
   ];
+  if (at_most_tokens > 0)
+    lines.push(
+      quiet(
+        `${count(at_most_tokens, "token")} of this month are of requests that did not say what they have used, and count with the most that it can be.`,
+      ),
+    );
   if (shared.tokens === null || shared.tokens > 0) {
     const tokens = shared.tokens === null ? "unknown" : count(shared.tokens, "token");
     const whole = usdText(allInUsdPerVerified);

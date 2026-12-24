@@ -34,6 +34,7 @@ interface Costs {
     readonly groups: readonly { readonly taskClass: string }[];
   };
   readonly shared: { readonly tokens: number | null; readonly usd: number | null };
+  readonly at_most_tokens: number;
   readonly adds: readonly { readonly source: string; readonly tokens: number }[];
 }
 
@@ -80,6 +81,19 @@ describe("costs", () => {
     expect(all.usd.sum - before.usd.sum).toBeCloseTo((1_000 * 3 + 3_000 * 0.3 + 100 * 15) / 1e6, 9);
     expect(all.usd.unknown).toBe(0);
     shop.limits({});
+  });
+
+  it("say how much of it is only the most that requests can have used", async () => {
+    const before = (await costs()).at_most_tokens;
+    const server = await shop.scene([says(text("Ναι."))]);
+    await server.close();
+    expect((await shop.cli(["run", "Τι κάνει;", "--prefer", "economy"])).exit).not.toBe(0);
+    const { at_most_tokens } = await costs();
+    expect(at_most_tokens).toBeGreaterThan(before);
+    const { out } = await shop.cli(["costs"]);
+    expect(out.replaceAll(/\s+/g, " ")).toContain(
+      `${at_most_tokens.toLocaleString("en-US")} tokens of this month are of requests that did not say what they have used, and count with the most that it can be.`,
+    );
   });
 });
 
