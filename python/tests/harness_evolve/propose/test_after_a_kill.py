@@ -12,10 +12,17 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from harness_eval.gate.trial import FIX
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.part import of_model
-from tests.harness_evolve.propose.propose_support import Desk, a_case, held_tokens, runs_of
+from tests.harness_evolve.propose.propose_support import (
+    Desk,
+    a_case,
+    held_tokens,
+    runs_of,
+    whole_trial,
+)
 from tests.harness_memory.memory_support import PATIENCE_S
 
 SMALL = of_model("small")
@@ -99,9 +106,7 @@ def test_after_a_kill_the_same_call_goes_on_and_makes_nothing_twice(
 
 
 def whole_comparison(tokens: int) -> int:
-    """One example and the open tasks, three times with both versions."""
-    tasks = len(list((PYTHON_FOLDER.parent / "evals" / "dev" / "tasks").iterdir()))
-    return (tasks + 1) * 3 * 2 * tokens
+    return whole_trial(FIX) * tokens
 
 
 def test_a_trial_that_was_left_goes_on_with_the_numbers_with_which_it_began(desk: Desk) -> None:

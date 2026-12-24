@@ -169,6 +169,7 @@ class Bench:
         labels: RunLabels | None = None,
         prices: PriceTable | None = None,
         tell: Callable[[str], None] | None = None,
+        stops: Callable[[], str | None] | None = None,
     ) -> RunSummary:
         return run_suite(
             with_limits(load_suite(self.suite_dir), seconds=seconds, tokens=tokens),
@@ -182,6 +183,7 @@ class Bench:
             labels=labels,
             prices=prices,
             tell=tell,
+            stops=stops,
         )
 
     def command(self, *entries: dict[str, Any], more: tuple[str, ...] = ()) -> list[str]:

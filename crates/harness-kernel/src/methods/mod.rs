@@ -7,6 +7,7 @@ pub mod artifacts;
 pub mod code;
 pub mod cron;
 pub mod entries;
+pub mod gate;
 pub mod guarded;
 pub mod guards;
 pub mod guards_machine;
@@ -230,6 +231,12 @@ pub fn handler(name: &str) -> Option<Handler> {
         "promotion.propose" => Some(promotion::propose),
         "promotion.candidates" => Some(promotion::candidates),
         "promotion.reject" => Some(promotion::reject),
+        "promotion.evaluate" => Some(gate::evaluate),
+        "promotion.decision" => Some(gate::decision),
+        "promotion.ask_critic" => Some(gate::ask_critic),
+        "arena.look" => Some(gate::look),
+        "arena.finish_run" => Some(records::arena_finish_run),
+        "profiles.verify" => Some(gate::verify_profile),
         "ledger.query_gaps" => Some(ledger::query_gaps),
         "ledger.write_span" => Some(ledger::write_span),
         "ledger.query_trace" => Some(ledger::query_trace),

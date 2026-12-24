@@ -1,6 +1,6 @@
-/** The `promotion.*` methods: what the self-upgrade engine wants to change, and why something was rejected (plan §10.1, H10). */
+/** The `promotion.*` methods: what the self-upgrade engine wants to change, what the gate says about it and why (plan §10.1, §10.3, H10, H11). */
 import type { ContractTypes } from "../../contracts.generated.ts";
-import { contract, int, list, nullable, object, optional, str } from "../checks.ts";
+import { bool, contract, int, list, nullable, object, optional, str } from "../checks.ts";
 import { type Page, page } from "./page.ts";
 import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 
@@ -35,8 +35,10 @@ export interface Proposal {
   /** The digest of the new content without capitals and spaces, by which the same change is known again. */
   readonly change_key: string;
   readonly authors: ChangeAuthor[];
-  /** Why it was rejected. */
+  /** Why it was rejected, or why nobody could decide. */
   readonly reason: string | null;
+  /** Its trial was over before the last word of the gate. The same change may come again. */
+  readonly is_untried: boolean;
 }
 
 export interface CandidatesRequest {
@@ -50,13 +52,41 @@ export interface CandidatesRequest {
 export interface CandidateRejection {
   readonly candidate_id: string;
   readonly reason: string;
+  /** Its trial is over for a reason that is not about it. It makes room, and the same change may come again. */
+  readonly is_untried?: boolean;
+}
+
+/** A candidate, and the trial that was registered for it. */
+export interface TrialRef {
+  readonly candidate_id: string;
+  readonly experiment_id: string;
+}
+
+export interface EvaluateRequest extends TrialRef {
+  /** Nobody will do more for this trial. What is still open then stays undecided. */
+  readonly is_last?: boolean;
+}
+
+export interface Evaluated {
+  readonly decision: ContractTypes["GateDecision"];
+  readonly proposal: Proposal;
 }
 
 export interface PromotionMethods {
   "promotion.propose": { params: ProposeRequest; result: Proposal };
   "promotion.candidates": { params: CandidatesRequest; result: Page<Proposal> };
   "promotion.reject": { params: CandidateRejection; result: Proposal };
+  "promotion.evaluate": { params: EvaluateRequest; result: Evaluated };
+  /** The newest word of the gate. null: it has not said anything about this candidate. */
+  "promotion.decision": {
+    params: { readonly candidate_id: string };
+    result: ContractTypes["GateDecision"] | null;
+  };
+  "promotion.ask_critic": { params: TrialRef; result: { readonly goal: string } };
 }
+
+/** The gate reads every attempt of a trial and draws from them some thousand times. */
+const GATE_MS = 630_000;
 
 const author = object<ChangeAuthor>({
   provider_id: str,
@@ -73,6 +103,7 @@ const proposal = object<Proposal>({
   change_key: str,
   authors: list(author),
   reason: nullable(str),
+  is_untried: bool,
 });
 
 export const promotionSpecs: Specs<PromotionMethods> = {
@@ -112,7 +143,41 @@ export const promotionSpecs: Specs<PromotionMethods> = {
     writes: true,
     repeat: "command_id",
     types: { params: "CandidateRejection", result: "Proposal" },
-    params: object<CandidateRejection>({ candidate_id: str, reason: str }),
+    params: object<CandidateRejection>({
+      candidate_id: str,
+      reason: str,
+      is_untried: optional(bool),
+    }),
     result: proposal,
+  },
+  "promotion.evaluate": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "EvaluateRequest", result: "Evaluated" },
+    params: object<EvaluateRequest>({
+      candidate_id: str,
+      experiment_id: str,
+      is_last: optional(bool),
+    }),
+    result: object<Evaluated>({ decision: contract("GateDecision"), proposal }),
+    deadlineMs: GATE_MS,
+  },
+  "promotion.decision": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "CandidateRef", result: "GateDecision|null" },
+    params: object<{ readonly candidate_id: string }>({ candidate_id: str }),
+    result: nullable(contract("GateDecision")),
+  },
+  "promotion.ask_critic": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "TrialRef", result: "CriticQuestion" },
+    params: object<TrialRef>({ candidate_id: str, experiment_id: str }),
+    result: object<{ readonly goal: string }>({ goal: str }),
+    deadlineMs: GATE_MS,
   },
 };

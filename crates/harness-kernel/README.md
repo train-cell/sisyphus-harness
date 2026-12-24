@@ -172,12 +172,12 @@ with its exact members) and the notifications with their `type`. `params` and `r
 `[T]` for a list. `params` is `null` only for the twelve methods that take nothing; `result` is `none` for
 `store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 68
-methods are reads, 62 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 69
+methods are reads, 67 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
 `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
 
-Registered now, by namespace (141 methods):
+Registered now, by namespace (147 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), and the measurement of a model (system only):
   `exam_plan`, `begin_exam`, `next_exercise`, `judge`, `end_exam`.
@@ -200,10 +200,10 @@ Registered now, by namespace (141 methods):
 - `store.*`: `put_blob`, `get_blob`, `stage_candidate`, `get_manifest`, `list_artifacts`, `list_organs`,
   `check_drift`, `rollback`, `approve_and_promote`, `archive_organ`, `restore_organ`.
 - `cron.*`: `register`, `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
-- `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`. `ideas.*`: `add`, `resolve`, `list`.
-- `promotion.*`: `propose` (system only), `candidates`, `reject`.
+- `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`, `verify` (system only). `ideas.*`: `add`, `resolve`, `list`.
+- `promotion.*`: `propose`, `evaluate`, `ask_critic` (these three for the system only), `candidates`, `decision`, `reject`.
 - `memory.*`: `get_note`, `fts_search`, `index_sync` (system only), `list_probation`, `approve_probation`, `reject_probation`.
-- `arena.*`: `register_experiment`, `record_run`, `record_result`, `report`.
+- `arena.*`: `register_experiment`, `record_run`, `record_result`, `finish_run`, `look`, `report`.
 
 `store.approve_and_promote` needs the receipt of the promotion gate, which M4.4 brings: until then it is refused with
 `ERR_APPROVAL_REQUIRED` for every caller. `store.rollback` works for the owner, also when the kill switch is off.

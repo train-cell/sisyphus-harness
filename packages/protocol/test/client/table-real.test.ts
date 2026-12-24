@@ -289,6 +289,11 @@ describe("the typed table against the real kernel", () => {
       ...valid("arena.record_result"),
       arena_run_id: field(arenaRun, "arena_run_id"),
     });
+    await step("arena.finish_run", {
+      arena_run_id: field(arenaRun, "arena_run_id"),
+      finished_utc: UTC,
+      journal_sha256: DIGEST,
+    });
     await step("arena.report", { experiment_id: experiment.experiment_id });
 
     const idea = await step("ideas.add", { source_url: "https://example.com/x", summary: "s" });

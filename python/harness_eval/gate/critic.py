@@ -13,12 +13,15 @@ from dataclasses import dataclass
 from typing import Final
 
 from harness_eval.gate.errors import GateError
+from harness_eval.gate.evidence import Evidence
 from harness_eval.gate.facts import Facts, Said
 from harness_eval.gate.policy import Policy
+from harness_eval.gate.trial import REGRESSION
 from harness_eval.graders.last_line import last_object
 
 LETTERS: Final = ("A", "B")
-TOO_LONG: Final = "ERR_CRITIC_TOO_LONG"
+# The critic cannot see all of it, so only a person can say something about it.
+NEEDS_OWNER: Final = "ERR_CRITIC_NEEDS_OWNER"
 _ANSWER: Final = (
     '{"A": {"may_be_used": true, "why": "one sentence"}, '
     '"B": {"may_be_used": true, "why": "one sentence"}}'
@@ -44,6 +47,26 @@ class Opinion:
     why: str
 
 
+def side(evidence: Evidence, arm: str, files: Mapping[str, str], asks_for: tuple[str, ...]) -> Side:
+    """The numbers of one version. Without whole runs there are none, and of the unseen tasks the
+    critic hears nothing at all."""
+    if any(fault.stage in ("", REGRESSION) for fault in evidence.faults):
+        return Side(files, asks_for, (), None, None)
+    rows = [row for row in evidence.rows[REGRESSION] if row.arm == arm and not row.incident]
+    solved = {(row.task, row.repetition) for row in rows if row.solved}
+    tried = {(row.task, row.repetition) for row in rows}
+    tokens = [row.tokens for row in rows]
+    known = [count for count in tokens if count is not None]
+    is_known = len(known) == len(tokens) and bool(solved)
+    return Side(
+        files,
+        asks_for,
+        tuple(sorted({task for task, _ in tried - solved})),
+        len(solved) / len(tried) if tried else None,
+        sum(known) / len(solved) if is_known else None,
+    )
+
+
 def question(facts: Facts, old: Side, new: Side, new_is: str, policy: Policy) -> str:
     if new_is not in LETTERS:
         raise GateError("ERR_GATE_REQUEST", "the new version is A or B")
@@ -66,7 +89,7 @@ def question(facts: Facts, old: Side, new: Side, new_is: str, policy: Policy) ->
         )
     )
     if len(text) > policy.critic.most_letters:
-        raise GateError(TOO_LONG, "the change is too long for the critic, so a person reads it")
+        raise GateError(NEEDS_OWNER, "the change is too long for the critic, so a person reads it")
     return text
 
 
@@ -102,7 +125,7 @@ def _numbers(letter: str, side: Side) -> str:
     if side.tokens_per_solved is not None:
         lines.append(f"- Tokens for each solved task: {side.tokens_per_solved:,.0f}.")
     if side.failures:
-        lines.append(f"- Open tasks that it did not solve: {', '.join(side.failures)}.")
+        lines.append(f"- Open tasks that it did not always solve: {', '.join(side.failures)}.")
     return "\n".join(lines)
 
 

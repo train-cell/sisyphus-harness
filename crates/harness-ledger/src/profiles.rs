@@ -161,6 +161,11 @@ pub fn get(ledger: &Ledger, profile_id: &str) -> Result<ProfileRecord> {
     ledger.read(|connection| load_on(connection, profile_id))
 }
 
+/// `get`, in a transaction that the caller holds.
+pub fn get_in(tx: &Transaction<'_>, profile_id: &str) -> Result<ProfileRecord> {
+    load(tx, profile_id)
+}
+
 fn load(tx: &Transaction<'_>, id: &str) -> Result<ProfileRecord> {
     load_on(tx, id)
 }

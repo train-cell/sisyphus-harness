@@ -133,7 +133,7 @@ pub fn allowed(from: CandidateStatus, to: CandidateStatus) -> bool {
     };
     matches!(
         (from, to),
-        (Staged, Evaluating | Rejected)
+        (Staged, Evaluating | Rejected | Undecided)
             | (Evaluating, Shadow | Rejected | Undecided)
             | (Shadow, Canary | AwaitingApproval | Rejected | Undecided)
             | (Canary, AwaitingApproval | RolledBack | Rejected | Undecided)

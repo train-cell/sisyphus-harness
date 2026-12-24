@@ -182,6 +182,20 @@ pub fn arena_record_result(context: &Context<'_>, params: &Value) -> Result<Valu
     )
 }
 
+/// `arena.finish_run`: the end of a run that was recorded when it began, with the digest of its journal. The answer is the end as stored.
+pub fn arena_finish_run(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    write(
+        context,
+        "arena.finish_run",
+        params,
+        |_, tx, request: arena::EndOfRun| {
+            let stored = arena::finish_run_in(tx, &request)?;
+            serde_json::to_value(stored)
+                .map_err(|_| LedgerError::Internal("the end of a run does not serialize".into()))
+        },
+    )
+}
+
 #[derive(Serialize, Deserialize)]
 struct ExperimentRef {
     experiment_id: String,

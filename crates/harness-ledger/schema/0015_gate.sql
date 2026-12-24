@@ -8,6 +8,9 @@ CREATE INDEX idx_validation_candidate ON validation_queries(split, candidate_sha
 -- The digest of the journal of a run, once it has ended. What the gate reads later has to be exactly that.
 ALTER TABLE arena_runs ADD COLUMN journal_sha256 TEXT;
 
+-- 1 when a trial was over before the gate had its last word, for a reason that is not about the change. The same change may come again.
+ALTER TABLE evolution_candidates ADD COLUMN is_untried INTEGER NOT NULL DEFAULT 0 CHECK (is_untried IN (0, 1));
+
 -- Every word that the gate has said, in its order. The newest one about a candidate counts.
 CREATE TABLE gate_decisions (
   decision_number INTEGER PRIMARY KEY AUTOINCREMENT,

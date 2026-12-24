@@ -193,15 +193,21 @@ def _runs(evidence: Evidence) -> Check:
 
 
 def _open_suites(evidence: Evidence, policy: Policy, rules: RingRules) -> tuple[Check, ...]:
-    if any(fault.stage in ("", REGRESSION, REPAIR) for fault in evidence.faults):
-        text = "without whole runs there is nothing to compare"
-        return tuple(left_open(name, WAITS, text) for name in ("regression", "benefit", "cost"))
-    found = compared.on_open_tasks(evidence, policy)
-    if evidence.trial.benefit == FIX:
+    """The examples of the weakness count as soon as they are done. When they say no, nobody has to
+    pay for the open suites."""
+    broken = {fault.stage for fault in evidence.faults}
+    text = "without whole runs there is nothing to compare"
+    not_worse, benefit, cost = (
+        left_open(name, WAITS, text) for name in ("regression", "benefit", "cost")
+    )
+    is_repair = evidence.trial.benefit == FIX
+    if not broken & {"", REGRESSION}:
+        found = compared.on_open_tasks(evidence, policy)
+        not_worse, cost = found.not_worse, found.cost
+        benefit = benefit if is_repair else found.saving
+    if is_repair and not broken & {"", REPAIR}:
         benefit = compared.repair(evidence, policy, rules)
-    else:
-        benefit = found.saving
-    return (found.not_worse, benefit, found.cost)
+    return (not_worse, benefit, cost)
 
 
 def _unseen(evidence: Evidence, policy: Policy, stage: str) -> Check:

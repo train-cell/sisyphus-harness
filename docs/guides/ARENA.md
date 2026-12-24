@@ -154,6 +154,10 @@ lie in its own folders or become free with its end (files that it removed while 
 disk that is full for another reason is not its doing. The same rule tells whether judged code
 filled the disk of the grader (`ERR_JUDGED_DISK`).
 
+**A stop between two attempts.** Whoever starts a run from Python can hand in `stops`. It is asked before every attempt, and a reason
+ends the run there with `ERR_RUN_STOPPED`. The run stays open, and the same call goes on later. The trials of changes use this for the
+kill switch and for the end of their time (`docs/guides/PROMOTION.md`).
+
 **When the grader could not run** (`ERR_GRADER`), the attempt has no verdict. It counts as
 `crashed` until then, and the report says `"valid": false`. Repair the cause and grade the kept work
 again. The arm does not run again:

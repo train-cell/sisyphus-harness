@@ -5,8 +5,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import signal
+import subprocess
 import sys
-from collections.abc import Mapping
+import threading
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -14,7 +19,8 @@ from typing import Any
 from harness_eval.arena.adapters import Arm, load_arms
 from harness_eval.arena.record import utc_now
 from harness_eval.gate.facts import Facts, KnownRun, Look, Registration
-from harness_eval.gate.run import Ground, Size, Subject, declare, run_stage
+from harness_eval.gate.run import Ground, Subject, declare, run_stage
+from harness_eval.gate.size import Size
 from harness_eval.gate.trial import ARMS, CANDIDATE, PRIVATE, REGRESSION, SEALED, Trial
 from harness_eval.graders.authoring import write_task
 from tests.harness_eval.arena.arena_kit import last_line, question_draft
@@ -130,6 +136,34 @@ class Bench:
                             }
                         )
         return found
+
+
+@contextmanager
+def killed_graders(folder: Path, most: int) -> Iterator[list[int]]:
+    """Kills the first graders that work below this folder, as a system without memory does. Yields
+    their numbers."""
+    killed: list[int] = []
+    is_over = threading.Event()
+
+    def kill() -> None:
+        # The path is on the command line of our graders, and nobody else has it there.
+        # The one of the look before a run works elsewhere.
+        kept = f"{re.escape(str(folder))}/.*/evidence/"
+        words = ["/usr/bin/pgrep", "-f", f"harness_eval.graders.*--workspace {kept}"]
+        while not is_over.is_set() and len(killed) < most:
+            for pid in subprocess.run(words, capture_output=True, text=True).stdout.split():
+                if int(pid) not in killed and len(killed) < most:
+                    with suppress(ProcessLookupError):
+                        os.kill(int(pid), signal.SIGKILL)
+                        killed.append(int(pid))
+
+    killer = threading.Thread(target=kill)
+    killer.start()
+    try:
+        yield killed
+    finally:
+        is_over.set()
+        killer.join()
 
 
 def look_at(trial: Trial, *stages: str) -> tuple[Look, ...]:

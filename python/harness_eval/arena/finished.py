@@ -52,3 +52,17 @@ def read_finished(out: Path, tasks: Iterable[str]) -> Finished:
         raise ArenaError(NOT_FINISHED, f"the run in {out.name} is not complete")
     ends = [line["utc"] for line in lines if line["event"] == "end"]
     return Finished(same, run, journal.head["sha256"], ends[-1], tuple(attempts))
+
+
+def attempts_so_far(out: Path) -> tuple[tuple[Attempt, ...], bool]:
+    """Every attempt of a run that may still go on, and whether one has begun and has no end."""
+    journal = Journal(out)
+    journal.load()
+    lines = journal.lines[1:]
+    cells = {
+        (line["task"], line["repetition"], line["arm"])
+        for line in lines
+        if line["event"] == "start"
+    }
+    state = read_state(lines, cells)
+    return tuple(state.ordered()), state.open is not None

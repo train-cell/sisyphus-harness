@@ -10,13 +10,13 @@ The families here belong to the open split. The private and the sealed one have 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
 
 from harness_eval.arena.task import Task, load_suite
 from harness_eval.drafts import CLOSING, LEFT_OUT, Draft, choice, digest, pick, text_parts, token
 
-from harness_evolve.observe.cases import Case
 from harness_evolve.observe.diagnose import (
     CONTEXT_LOSS,
     FAILED_VERIFICATION,
@@ -45,8 +45,30 @@ CODE_OF: Final = {
 }
 
 
-def drafts_for(case: Case) -> list[Draft]:
-    """The made-up tasks of a case, or none when the cause asks for tasks of the open suite."""
+class Weakness(Protocol):
+    """What an example is made from. A case has it, and so has what was kept of one."""
+
+    @property
+    def case_id(self) -> str: ...
+    @property
+    def cause(self) -> str: ...
+    @property
+    def language(self) -> str | None: ...
+    @property
+    def project_type(self) -> str | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class About:
+    case_id: str
+    cause: str
+    language: str | None
+    project_type: str | None
+
+
+def drafts_for(case: Weakness, count: int = EXAMPLES) -> list[Draft]:
+    """The made-up tasks of a case, or none when the cause asks for tasks of the open suite. With a
+    larger count come more of them, and the first ones are the same."""
     family = FAMILIES.get(case.cause)
     if family is None:
         return []
@@ -54,7 +76,8 @@ def drafts_for(case: Case) -> list[Draft]:
         case.language or "", (GREEK, ENGLISH)
     )
     drafts = []
-    for index, language in enumerate(languages):
+    for index in range(count):
+        language = languages[index % len(languages)]
         seed = digest(case.case_id, str(index)).encode()
         name = case.cause.replace("_", "-")
         drafts.append(
@@ -71,7 +94,7 @@ def drafts_for(case: Case) -> list[Draft]:
     return drafts
 
 
-def tasks_for(case: Case, suite: Path) -> list[Task]:
+def tasks_for(case: Weakness, suite: Path, count: int = EXAMPLES) -> list[Task]:
     """Tasks of the open suite in the language of the project, first the ones that are asked for in
     the language of the person. None when the suite has nothing for this kind of project."""
     code = CODE_OF.get(case.project_type or "none")
@@ -79,7 +102,7 @@ def tasks_for(case: Case, suite: Path) -> list[Task]:
         return []
     alike = [task for task in load_suite(suite).tasks if task.spec.code_language == code]
     alike.sort(key=lambda task: (task.spec.request_language != case.language, task.spec.id))
-    return alike[:EXAMPLES]
+    return alike[:count]
 
 
 def _name(seed: bytes, label: str) -> str:

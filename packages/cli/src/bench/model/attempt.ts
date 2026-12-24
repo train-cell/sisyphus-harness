@@ -35,6 +35,18 @@ export interface Limits {
 export interface Options {
   readonly around?: (provider: ProviderAdapter) => ProviderAdapter;
   readonly editFormat?: EditFormat;
+  /** An exercise, when nothing else is said. */
+  readonly kind?: Kind;
+}
+
+/** What a run of the harness itself is for, and what the model may use in it. */
+export interface Kind {
+  readonly project_id: string;
+  readonly title: string;
+  readonly mode: TaskContract["mode"];
+  readonly tools: TaskContract["tool_classes"];
+  /** What happens to the work after the run. */
+  readonly judged: { readonly by: string; readonly how: string; readonly question: string };
 }
 
 /** What a model gets to do. */
@@ -53,7 +65,13 @@ export class BrokenOff extends Error {
 }
 
 const NOTHING = { instructions: [], skills: [], commands: [], servers: [], notes: [] };
-const PROJECT = "model-measurement";
+const EXERCISE: Kind = {
+  project_id: "model-measurement",
+  title: "Exercise",
+  mode: "sandbox_eval",
+  tools: ["read", "search", "session", "shell", "code", "edit", "write", "test"],
+  judged: { by: "examiner", how: "The work is judged after the run", question: "Is it right?" },
+};
 export const NO_MONEY = "the money that you have allowed is used up";
 /** A model that goes in circles has more turns than this only when nothing else has stopped it. */
 const MOST_TURNS = 60;
@@ -61,7 +79,7 @@ export async function attempt(
   bench: Bench,
   task: Task,
   limits: Limits,
-  options: Options = {},
+  { kind = EXERCISE, ...options }: Options = {},
 ): Promise<Attempted> {
   const { appHome, system, model, workshop, signal, look } = bench;
   signal.throwIfAborted();
@@ -70,30 +88,30 @@ export async function attempt(
   const base = (await workshop.run("git", ["-C", root, "rev-parse", "HEAD"], signal)).out.trim();
   const { session_id } = await system.call("ledger.session_create", {
     surface: "eval",
-    mode: "sandbox_eval",
+    mode: kind.mode,
     model_profile: model.name,
-    project_id: PROJECT,
+    project_id: kind.project_id,
     repo_root: root,
   });
   const contract: TaskContract = {
     run_id: runId,
     session_id,
-    project: { project_id: PROJECT, root, display_name: "Exercise" },
+    project: { project_id: kind.project_id, root, display_name: kind.title },
     base_revision: base,
     contract_revision: 1,
     goal: task.prompt,
     acceptance_checks: [
       {
-        check_id: "examiner",
+        check_id: kind.judged.by,
         kind: "person",
-        description: "The work is judged after the run",
-        target: "Is it right?",
+        description: kind.judged.how,
+        target: kind.judged.question,
         required: false,
       },
     ],
-    mode: "sandbox_eval",
-    editable_scope: ["."],
-    tool_classes: ["read", "search", "session", "shell", "code", "edit", "write", "test"],
+    mode: kind.mode,
+    editable_scope: kind.mode === "ask" ? [] : ["."],
+    tool_classes: kind.tools,
     privacy: model.privacy,
     caps: {
       max_tokens: limits.token_limit,

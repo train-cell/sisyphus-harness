@@ -11,6 +11,7 @@ use harness_ledger::evolution::candidates::{self, CandidateStatus as S, Evidence
 use harness_ledger::evolution::proposals::{self, Author, Filter, NewProposal, Proposal};
 use harness_ledger::runs::{self, CancelRun};
 use harness_ledger::{FixedClock, Ledger, LedgerError};
+use rusqlite::Transaction;
 use std::sync::Arc;
 
 struct World {
@@ -230,6 +231,30 @@ fn a_rejected_change_is_known_again_with_its_reason() {
     let mut elsewhere = proposal("cand-3", &world.trial("rule.other", "evolution"), "v2");
     elsewhere.candidate.artifact_id = "rule.other".into();
     world.propose(&elsewhere).unwrap();
+}
+
+/// The computer was off for a week. That says nothing about the change.
+#[test]
+fn a_change_that_nobody_has_tried_may_come_again() {
+    let world = world();
+    let next = || world.trial("rule.greek", "evolution");
+    let late = |id: &str| {
+        let work = |tx: &Transaction<'_>| {
+            proposals::lapse_in(&world.ledger, tx, id, "nobody has tried it")
+        };
+        world.ledger.write(work)
+    };
+    world.propose(&proposal("cand-1", &next(), "v2")).unwrap();
+    let ended = late("cand-1").unwrap();
+    assert_eq!(ended.candidate.status, S::Undecided);
+    assert_eq!(ended.reason.as_deref(), Some("nobody has tried it"));
+    assert!(ended.is_untried);
+    world.propose(&proposal("cand-2", &next(), "v2")).unwrap();
+    // What somebody has said no to does not come again, whatever was before.
+    world.reject("cand-2", "Χάνει την αλλαγή έργου").unwrap();
+    assert_eq!(code(late("cand-2")), "ERR_INVALID_TRANSITION");
+    let again = world.propose(&proposal("cand-3", &next(), "v2"));
+    assert_eq!(code(again), "ERR_CHANGE_KNOWN");
 }
 
 /// Whoever was asked for text in this run has written a part of it, as far as anybody can know.

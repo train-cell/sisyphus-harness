@@ -207,13 +207,11 @@ def check(trial: Trial) -> None:
 
 
 def _suites_apart(trial: Trial) -> bool:
-    """What a change was made with is not what it is judged by."""
-    tasks: set[str] = set()
-    for stage in trial.stages.values():
-        names = {task.task for task in stage.tasks}
-        if tasks & names or len(names) != len(stage.tasks):
-            return False
-        tasks |= names
+    """What a change was made with is not what it is judged by. An open task can be an example of
+    the weakness too, and then it answers two questions."""
+    names = [[task.task for task in stage.tasks] for stage in trial.stages.values()]
+    if any(len(set(one)) != len(one) for one in names):
+        return False
     families = {name: {task.family for task in stage.tasks} for name, stage in trial.stages.items()}
     return all(
         not families[unseen] & others

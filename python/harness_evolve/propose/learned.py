@@ -19,8 +19,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from harness_memory.errors import MemoryFailure
-from harness_memory.vault.files import read_below
 from harness_protocol.canonical import canonical_json
 from harness_protocol.client import KernelClient, KernelError
 
@@ -30,7 +28,7 @@ from harness_evolve.observe.record import Json
 from harness_evolve.observe.reproduce import Reproduction, Tries
 from harness_evolve.propose.one import TWO_CHANGES
 from harness_evolve.propose.operators import Draft, say
-from harness_evolve.propose.part import EDITED, FILE_OF, RULE, Part, files_of, part_of
+from harness_evolve.propose.part import EDITED, FILE_OF, RULE, Part, part_of, version_files
 from harness_evolve.propose.proposal import LESSON, NoProposal, Proposal, Proposer, none_for
 from harness_evolve.propose.runs import GONE
 from harness_evolve.propose.writer import Model
@@ -218,12 +216,12 @@ def _next(
     if not newer:
         return None
     # A later correction can take an earlier one back. Then the earlier one is not in the newest.
-    wanted = {lesson.key for lesson in lessons_in(_files(app_home, newer[-1]))}
+    wanted = {lesson.key for lesson in lessons_in(version_files(app_home, newer[-1]))}
     several: Waiting | None = None
     for manifest in newer:
         if manifest["sha256"] in tried or manifest["sha256"] == current:
             continue
-        files = _files(app_home, manifest)
+        files = version_files(app_home, manifest)
         new = [lesson for lesson in lessons_in(files) if lesson.key not in known]
         if any(lesson.key not in wanted for lesson in new):
             continue
@@ -345,21 +343,6 @@ def _manifests(system: KernelClient, app_home: Path, artifact_id: str) -> list[J
 def _number(one: Json | Part) -> tuple[int, ...]:
     version = one.version if isinstance(one, Part) else str(one["version"])
     return tuple(int(number) for number in version.split("-")[0].split("."))
-
-
-def _files(app_home: Path, manifest: Json) -> dict[str, bytes]:
-    root = app_home / "store" / "artifacts"
-    folder = f"{manifest['artifact_id']}/versions/{manifest['sha256']}"
-    files: dict[str, bytes] = {}
-    for one in manifest["files"]:
-        try:
-            files[one["path"]], _ = read_below(root, f"{folder}/{one['path']}")
-        except MemoryFailure:
-            raise EvolveFailure(EDITED, f"{manifest['artifact_id']} cannot be read") from None
-    wanted = [{**one, "executable": False} for one in manifest["files"]]
-    if files_of(files) != sorted(wanted, key=lambda one: str(one["path"])):
-        raise EvolveFailure(EDITED, f"{manifest['artifact_id']} is not what its manifest says")
-    return files
 
 
 # ---------- the task that taught it ----------

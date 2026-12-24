@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from harness_eval.arena.errors import ArenaError
 from harness_eval.gate.decide import decide
 from harness_eval.gate.errors import GateError
 from harness_eval.gate.evidence import (
@@ -25,11 +26,19 @@ from harness_eval.gate.evidence import (
     gather,
 )
 from harness_eval.gate.facts import KnownRun
-from harness_eval.gate.run import Size, declare, run_stage
+from harness_eval.gate.run import declare, run_stage
+from harness_eval.gate.size import Size
 from harness_eval.gate.trial import BASELINE, CANDIDATE, FILE, PRIVATE, REGRESSION, SEALED
 from harness_eval.gate.trial import parse as parse_trial
 from tests.harness_eval.gate.gate_kit import POLICY
-from tests.harness_eval.gate.runs_kit import SIZE, SUBJECT, Bench, look_at, script
+from tests.harness_eval.gate.runs_kit import (
+    SIZE,
+    SUBJECT,
+    Bench,
+    killed_graders,
+    look_at,
+    script,
+)
 
 
 @pytest.fixture(scope="module")
@@ -243,6 +252,34 @@ def test_a_trial_goes_on_where_it_stopped(tmp_path: Path) -> None:
     other = Size({**SIZE.repetitions, REGRESSION: 3}, usual=1, seed=7)
     with pytest.raises(GateError, match="another trial"):
         declare(bench.ground, bench.arms, other, SUBJECT, POLICY)
+
+
+def test_work_without_a_verdict_is_graded_again(tmp_path: Path) -> None:
+    """On a busy computer a grader can end without a word. That is no reason to wait for a person,
+    and the versions do not run again."""
+    bench = Bench(tmp_path)
+    with killed_graders(tmp_path, 2) as killed:
+        bench.run(REGRESSION)
+    assert len(killed) == 2
+    report = json.loads((bench.folder / "regression-0" / "report.json").read_text("utf-8"))
+    assert (report["valid"], len(report["regraded_attempts"])) == (True, 2)
+    assert {row.outcome for row in gather(bench.facts(), bench.folder).rows[REGRESSION]} == {
+        "solved"
+    }
+
+
+def test_a_grader_that_never_ends_well_stops_the_trial_and_it_goes_on_later(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    with (
+        killed_graders(tmp_path, 1000),
+        pytest.raises(ArenaError, match=r"ERR_GRADER: .* have no verdict.*same command goes on"),
+    ):
+        bench.run(REGRESSION)
+    [out] = [one for one in bench.folder.iterdir() if one.name == "regression-0"]
+    starts = (out / "attempts.jsonl").read_text("utf-8").count('"event": "start"')
+    bench.run(REGRESSION)
+    assert (out / "attempts.jsonl").read_text("utf-8").count('"event": "start"') == starts
+    assert codes(gather(bench.facts(), bench.folder)) == {WAITS}
 
 
 def test_a_candidate_that_answers_wrong_is_rejected(tmp_path: Path) -> None:

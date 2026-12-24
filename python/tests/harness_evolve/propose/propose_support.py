@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from harness_eval.gate.trial import FIX
 from harness_evolve.clock import SimClock
 from harness_evolve.observe.cases import CHANGE, FAILURE, Case, Occasion
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
@@ -131,6 +132,15 @@ def runs_of(desk: Desk) -> dict[str, str]:
     """The runs of the engine and their states."""
     rows = desk.system.call("run.list", {"limit": 500})["runs"]
     return {row["run_id"]: row["state"] for row in rows if row["run_id"].startswith("evolve-")}
+
+
+def whole_trial(benefit: str) -> int:
+    """All attempts that the rules of the gate ask for, counted here by hand: 36 open tasks four
+    times, because 125 pairs are wanted, 80 private ones five times, 5 sealed ones three times and
+    12 examples of a weakness three times, each with three arms. What is usual is seen three times
+    on the open and the private tasks."""
+    compared = 36 * 4 + 80 * 5 + 5 * 3 + (12 * 3 if benefit == FIX else 0)
+    return compared * 3 + (36 + 80) * 3
 
 
 def _day(desk: Desk) -> Json:

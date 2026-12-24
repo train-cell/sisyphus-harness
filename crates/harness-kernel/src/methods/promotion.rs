@@ -5,6 +5,7 @@
 use super::{Context, decode, write};
 use crate::ability::{Judged, Policy, Reason, judge};
 use crate::errors::{KernelError, short};
+use crate::gate::ring0_of;
 use harness_guards::killswitch::Part;
 use harness_ledger::ability::{self, ModelRef};
 use harness_ledger::evolution::candidates::{CandidateStatus, Mode, NewCandidate, TrustRing};
@@ -16,7 +17,6 @@ use harness_protocol::contracts_generated::artifact_generated::{
     ArtifactKind, ArtifactManifest, TrustRing as StoredRing,
 };
 use harness_store::Change;
-use harness_trust::paths::Ring0List;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -117,10 +117,7 @@ fn check_rights(
         StoredRing::Ring2a => TrustRing::Ring2a,
         StoredRing::Ring2b => TrustRing::Ring2b,
     };
-    // The files of the core have the paths of the checkout. A skill may have a folder `scripts` of its own.
-    let protected = Ring0List::built_in();
-    let judge = change.files.iter().find(|path| protected.contains(path));
-    if let Some(path) = judge.filter(|_| ring == TrustRing::Ring1) {
+    if let Some(path) = ring0_of(manifest, change).first() {
         return Err(is_ring0(path));
     }
     if ask.contract.mode != Mode::OrganicGrowth && !change.asks_for.is_empty() {
@@ -248,21 +245,24 @@ pub fn candidates(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
 struct RejectRequest {
     candidate_id: String,
     reason: String,
+    #[serde(default)]
+    is_untried: bool,
 }
 
-/// `promotion.reject`: ends a candidate for good. Its reason stays, so the same change is not tried again.
+/// `promotion.reject`: ends a candidate for good. Its reason stays, so the same change is not tried again. With `is_untried` it only
+/// makes room, and the same change may come again.
 pub fn reject(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     write(
         context,
         "promotion.reject",
         params,
         |ledger, tx, ask: RejectRequest| {
-            to_value(&proposals::reject_in(
-                ledger,
-                tx,
-                &ask.candidate_id,
-                &ask.reason,
-            )?)
+            let end = if ask.is_untried {
+                proposals::lapse_in
+            } else {
+                proposals::reject_in
+            };
+            to_value(&end(ledger, tx, &ask.candidate_id, &ask.reason)?)
         },
     )
 }

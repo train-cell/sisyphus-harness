@@ -9,6 +9,7 @@ use crate::evolution::candidates::{
 };
 use crate::evolution::contracts::{self, ChangeContract};
 use crate::evolution::economics::{self, Economics};
+use crate::evolution::gate;
 use crate::ledger::Ledger;
 use crate::lists::{Page, check_limit};
 use crate::runs::{self, is_terminal};
@@ -54,6 +55,8 @@ pub struct Proposal {
     pub authors: Vec<Author>,
     /// Why it was rejected, or why nobody could decide.
     pub reason: Option<String>,
+    /// Its trial was over before the last word of the gate. The same change may come again.
+    pub is_untried: bool,
 }
 
 /// Which proposals somebody wants to see. An absent member takes all.
@@ -182,13 +185,13 @@ fn check_authors(tx: &Transaction<'_>, new: &NewProposal, run_id: &str) -> Resul
     Ok(())
 }
 
-/// The same content was tried before and did not become the live version.
+/// The same content was tried before and did not become the live version. What nobody has tried to the end may come again.
 fn check_known(tx: &Transaction<'_>, new: &NewProposal) -> Result<()> {
     let known: Option<(String, String, Option<String>)> = tx
         .query_row(
             "SELECT candidate_id, status, reason FROM evolution_candidates
              WHERE artifact_id = ?1 COLLATE NOCASE AND change_key = ?2
-               AND status IN ('rejected', 'rolled_back', 'undecided')
+               AND status IN ('rejected', 'rolled_back', 'undecided') AND is_untried = 0
              ORDER BY updated_at DESC LIMIT 1",
             params![new.candidate.artifact_id, new.change_key],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -231,15 +234,44 @@ pub fn reject_in(
     candidate_id: &str,
     reason: &str,
 ) -> Result<Proposal> {
+    check_reason(reason)?;
+    let (to, none) = (CandidateStatus::Rejected, Evidence::default());
+    end_in(ledger, tx, candidate_id, to, reason, &none)?;
+    load(tx, candidate_id)
+}
+
+/// Makes room for the next change of the artifact when the trial of this one is over for a reason that is not about it: its time is over,
+/// or the judge has changed in the meantime. Nothing is known against it, so it stays undecided and the same change may come again. After
+/// the last word of the gate that is no longer true.
+pub fn lapse_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    reason: &str,
+) -> Result<Proposal> {
+    check_reason(reason)?;
+    let is_accepted =
+        gate::latest_on(tx, candidate_id)?.is_some_and(|last| last["decision"] == "accept");
+    if is_accepted {
+        return Err(rule("/is_untried", "the gate has accepted this change"));
+    }
+    let (to, none) = (CandidateStatus::Undecided, Evidence::default());
+    end_in(ledger, tx, candidate_id, to, reason, &none)?;
+    tx.execute(
+        "UPDATE evolution_candidates SET is_untried = 1 WHERE candidate_id = ?1",
+        [candidate_id],
+    )?;
+    load(tx, candidate_id)
+}
+
+fn check_reason(reason: &str) -> Result<()> {
     if reason.trim().is_empty() || reason.chars().count() > LONGEST_REASON {
         return Err(rule(
             "/reason",
             format!("a reason has between 1 and {LONGEST_REASON} letters"),
         ));
     }
-    let (to, none) = (CandidateStatus::Rejected, Evidence::default());
-    end_in(ledger, tx, candidate_id, to, reason, &none)?;
-    load(tx, candidate_id)
+    Ok(())
 }
 
 /// Moves a candidate to where it stays, with the reason.
@@ -308,15 +340,16 @@ pub fn page(
 pub(super) fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
     let candidate = candidates::load(connection, candidate_id)?;
     let missing = |what: &str| LedgerError::Corrupt(format!("{candidate_id} has no {what}"));
-    let (trial_id, change_key, authors, reason): (
+    let (trial_id, change_key, authors, reason, is_untried): (
         Option<String>,
         Option<String>,
         Option<String>,
         Option<String>,
+        bool,
     ) = connection.query_row(
-        "SELECT trial_id, change_key, authors_json, reason FROM evolution_candidates WHERE candidate_id = ?1",
+        "SELECT trial_id, change_key, authors_json, reason, is_untried FROM evolution_candidates WHERE candidate_id = ?1",
         [candidate_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
     )?;
     Ok(Proposal {
         candidate,
@@ -326,5 +359,6 @@ pub(super) fn load(connection: &Connection, candidate_id: &str) -> Result<Propos
         change_key: change_key.ok_or_else(|| missing("digest of its content"))?,
         authors: from_stored(&authors.ok_or_else(|| missing("authors"))?)?,
         reason,
+        is_untried,
     })
 }

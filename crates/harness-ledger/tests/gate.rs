@@ -13,6 +13,7 @@ use harness_ledger::evolution::candidates::CandidateStatus as Status;
 use harness_ledger::evolution::gate::{self, Known};
 use harness_ledger::evolution::proposals::{self, Proposal};
 use harness_ledger::{FixedClock, Ledger, LedgerError};
+use rusqlite::Transaction;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -78,9 +79,8 @@ impl World {
     }
 
     fn ask(&self, new_is: &str, question: &str) -> Result<(), LedgerError> {
-        let question = hash_of(question);
         self.ledger
-            .write(|tx| gate::ask_critic_in(&self.ledger, tx, ID, TRIAL, new_is, &question))
+            .write(|tx| gate::ask_critic_in(&self.ledger, tx, ID, TRIAL, new_is, question))
     }
 
     fn known(&self) -> Known {
@@ -243,6 +243,37 @@ fn not_enough_evidence_is_undecided_and_never_a_pass() {
         (Status::Evaluating, None)
     );
     assert_eq!(world.verdict().as_deref(), Some("better"));
+}
+
+#[test]
+fn after_the_last_word_of_the_gate_a_change_is_not_untried() {
+    let late = |world: &World| {
+        let work = |tx: &Transaction<'_>| proposals::lapse_in(&world.ledger, tx, ID, "late");
+        world.ledger.write(work)
+    };
+    // A first word that leaves something open is not the last one.
+    let world = world();
+    let few = decision("defer", &[("regression", "open", "DEFER_SAMPLE_TOO_SMALL")]);
+    world.decide(&few, false).unwrap();
+    assert!(late(&world).unwrap().is_untried);
+    // Whoever judges it again after all has tried it.
+    let judged = world.decide(&few, true).unwrap();
+    assert_eq!(
+        (judged.candidate.status, judged.is_untried),
+        (Status::Undecided, false)
+    );
+    assert_eq!(late(&world).unwrap_err().code(), "ERR_INVALID_TRANSITION");
+    // So the same change is known, although nobody has said no to it.
+    world.clock.advance(25 * 60 * 60 * 1000);
+    let trial_id = trial(&world.ledger, "rule.greek", "evolution");
+    let again = proposal("cand-2", &trial_id, "v2");
+    let refusal = world
+        .ledger
+        .write(|tx| proposals::propose_in(&world.ledger, tx, &again))
+        .unwrap_err();
+    assert_eq!(refusal.code(), "ERR_CHANGE_KNOWN");
+    world.decide(&decision("accept", &[]), true).unwrap();
+    assert_eq!(late(&world).unwrap_err().code(), "ERR_CONTRACT_RULE");
 }
 
 #[test]

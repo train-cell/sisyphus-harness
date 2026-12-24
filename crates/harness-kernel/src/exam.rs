@@ -11,7 +11,7 @@ use crate::ability::Policy;
 use crate::app::App;
 use crate::errors::KernelError;
 use examiner::{Question, ask, unmeasured};
-use harness_ledger::ability::runs::{Shown, Wanted, newest_run, shown};
+use harness_ledger::ability::runs::{Wanted, newest_run, shown};
 use harness_ledger::ability::{Attempt, NewExam, Outcome, Recorded, begin_in, finish_in};
 use harness_ledger::{Space, ability::Began};
 use order::{Family, Step};
@@ -361,7 +361,7 @@ impl Exam {
         };
         let work = json!({
             "family": given.family, "index": given.number, "work": folder,
-            "final_text": last_text(app, &seen)?, "ended": ended, "calls_together": seen.calls_together,
+            "final_text": last_text(app, &seen.last_answer, &seen.project_id)?, "ended": ended, "calls_together": seen.calls_together,
         });
         let said = ask(app, policy, &self.seed, Question::Grade, work)?;
         let Some(is_good) = said["passed"].as_bool() else {
@@ -450,12 +450,12 @@ impl Given {
     }
 }
 
-/// The words of the last answer of a run, as its record has them.
-fn last_text(app: &App, seen: &Shown) -> Result<String, KernelError> {
+/// The words of the last answer of a run, as its record has them: the pieces of one message.
+pub fn last_text(app: &App, pieces: &[String], project_id: &str) -> Result<String, KernelError> {
     let mut whole = Vec::new();
-    for piece in &seen.last_answer {
+    for piece in pieces {
         let digest = piece.strip_prefix("evidence://").unwrap_or(piece);
-        whole.extend(app.store.blobs.get(digest, &seen.project_id)?);
+        whole.extend(app.store.blobs.get(digest, project_id)?);
     }
     if whole.is_empty() {
         return Ok(String::new());

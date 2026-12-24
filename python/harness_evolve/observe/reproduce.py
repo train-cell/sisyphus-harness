@@ -18,7 +18,7 @@ import sys
 import tempfile
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Final
 
@@ -37,14 +37,14 @@ from harness_protocol.client import KernelClient
 
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.cases import CHANGE, CHECK_INPUT, Case
-from harness_evolve.observe.examples import drafts_for, tasks_for
+from harness_evolve.observe.examples import About, drafts_for, tasks_for
 from harness_evolve.observe.record import Json
+from harness_evolve.suites import OPEN_SUITE
 from harness_evolve.switches import PROPOSE, is_on
 
 REPEAT: Final = 3
+ABOUT: Final = "case.json"
 CASE_ID: Final = re.compile(r"case-[0-9a-f]{32}")
-# The examples of the open suite, in a checkout of this project.
-OPEN_SUITE: Final = Path(__file__).resolve().parents[3] / "evals" / "dev"
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +96,8 @@ def reproduce(
         raise EvolveFailure("ERR_CASE", "this is no ID of a case")
     folder = app_home / "evals" / "cases" / case.case_id
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # The case can be gone when its change is tried.
+    keep(folder / ABOUT, asdict(About(case.case_id, case.cause, case.language, case.project_type)))
     suite = _examples(case, folder, open_suite)
     if suite is None:
         return Reproduction(case.case_id, False, "there is no example for this kind of project")
@@ -116,6 +118,17 @@ def reproduce(
     words = ["--allow-live", "now"] if allow_live else []
     words += [] if prices is None else ["--prices", str(prices)]
     return _run(case, folder, suite, place, words, "live" if is_live else "tested-isolated")
+
+
+def about_in(app_home: Path, case_id: str) -> About:
+    """What was kept of a case when it was shown again."""
+    if CASE_ID.fullmatch(case_id) is None:
+        raise EvolveFailure("ERR_CASE", "nobody has shown this case again")
+    place = app_home / "evals" / "cases" / case_id / ABOUT
+    try:
+        return About(**json.loads(place.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        raise EvolveFailure("ERR_CASE", "nobody has shown this case again") from None
 
 
 def _examples(case: Case, folder: Path, open_suite: Path) -> Suite | None:

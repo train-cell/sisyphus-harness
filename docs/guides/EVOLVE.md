@@ -2,7 +2,7 @@
 
 The engine in `python/harness_evolve` looks at the work that was done, finds what goes wrong again and again, and proposes one change
 for it (`docs/PLAN.md` §10.1, H10). This guide covers the first half: watching (M4.1) and proposing (M4.2). A proposal changes nothing.
-Whether it is better is decided later, by the arena and the gate, and only then can it come into use.
+Whether it is better is decided later, by the arena and the gate (`docs/guides/PROMOTION.md`), and only then can it come into use.
 
 ## Switches
 
@@ -29,6 +29,7 @@ python -m harness_evolve <command> --app-home <folder>
 | `reproduce --case C --arm FILE` | tries the examples of a case in the arena |
 | `propose --case C --arm FILE` | shows the case again, and proposes one change for it |
 | `learned` | proposes the lessons that you have taught with your corrections and that wait |
+| `prove --candidate C --arm FILE` | tries a proposed change and says what the gate has decided (`docs/guides/PROMOTION.md`) |
 
 Every answer is JSON. A command that was stopped goes on where it was when it is started again.
 
@@ -70,4 +71,5 @@ whose price nobody knows does not fit into a limit of money. A model on this com
 
 Dollars, tokens and minutes of a person stand side by side. They are never added and never converted, and what nobody knows is
 "unknown" and not zero. Correctness and safety go first and need no payback. Everything else has to save more in 30 days than the
-trial, the review and the upkeep cost.
+trial, the review and the upkeep cost. A whole trial has about 2,000 attempts, and all of them are set aside before the first one. What
+nobody has tried after seven days makes room for the next change, and may be proposed again.

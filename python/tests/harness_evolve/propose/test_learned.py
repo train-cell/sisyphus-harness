@@ -12,7 +12,7 @@ from harness_evolve.propose.part import RULE, Part
 from harness_evolve.propose.stage import stage
 from harness_protocol.canonical import canonical_json
 from tests.harness_evolve.observe.evolve_support import Json
-from tests.harness_evolve.propose.propose_support import Desk
+from tests.harness_evolve.propose.propose_support import Desk, held_tokens
 
 NAME = "rule.learned-0123456789abcdef"
 PNPM = "Χρησιμοποίησε `pnpm`, όχι `npm`."
@@ -51,13 +51,16 @@ def answers(desk: Desk) -> list[Proposal | NoProposal]:
     return [answer for name, answer in found if name == NAME]
 
 
-def test_a_lesson_whose_conversation_is_gone_has_no_known_price_and_waits(desk: Desk) -> None:
+def test_a_lesson_costs_nothing_also_when_its_conversation_is_gone(desk: Desk) -> None:
+    """Nothing is compared: a person reads the lines and decides. So no price is needed."""
     waits(desk, "1.0.0", [PNPM], [lesson(PNPM)])
     [answer] = answers(desk)
-    assert isinstance(answer, NoProposal)
-    assert answer.code == "queued"
-    assert "price of this call is unknown" in answer.reason
-    assert desk.candidates() == []
+    assert isinstance(answer, Proposal), answer
+    economics = answer.kept["economics"]
+    # The lines are read with every task of 30 days. That is all it costs.
+    assert 0 < economics["trial_cost_tokens"] < 100
+    assert economics["trial_cost_usd"] == 0
+    assert held_tokens(desk) == (0, 0)
 
 
 def test_a_text_that_says_more_than_its_lesson_is_no_proposal(desk: Desk) -> None:

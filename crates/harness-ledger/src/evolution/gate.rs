@@ -85,25 +85,25 @@ pub struct Known {
 
 /// Reads what the ledger knows. A candidate that is decided already has no gate any more.
 pub fn known(ledger: &Ledger, candidate_id: &str, experiment_id: &str) -> Result<Known> {
-    ledger.read(|connection| {
-        let proposal = open_on(connection, candidate_id)?;
-        let asked = asked_on(connection, candidate_id, experiment_id)?;
-        let answered = match &asked {
-            Some(asked) => answered_on(connection, asked)?,
-            None => None,
-        };
-        Ok(Known {
-            registration: registration_on(connection, experiment_id)?,
-            runs: runs_on(connection, experiment_id)?,
-            looks: arena::looks_on(
-                connection,
-                experiment_id,
-                &proposal.candidate.candidate_sha256,
-            )?,
-            proposal,
-            asked,
-            answered,
-        })
+    ledger.read(|connection| known_on(connection, candidate_id, experiment_id))
+}
+
+/// `known`, for whoever holds a connection.
+pub fn known_on(connection: &Connection, candidate_id: &str, experiment_id: &str) -> Result<Known> {
+    let proposal = open_on(connection, candidate_id)?;
+    let asked = asked_on(connection, candidate_id, experiment_id)?;
+    let answered = match &asked {
+        Some(asked) => answered_on(connection, asked)?,
+        None => None,
+    };
+    let version = &proposal.candidate.candidate_sha256;
+    Ok(Known {
+        registration: registration_on(connection, experiment_id)?,
+        runs: runs_on(connection, experiment_id)?,
+        looks: arena::looks_on(connection, experiment_id, version)?,
+        proposal,
+        asked,
+        answered,
     })
 }
 
@@ -197,8 +197,9 @@ pub fn ask_critic_in(
     candidate_id: &str,
     experiment_id: &str,
     new_is: &str,
-    question_sha256: &str,
+    question: &str,
 ) -> Result<()> {
+    let question_sha256 = sha256_hex(question);
     let candidate_sha256 = open_on(tx, candidate_id)?.candidate.candidate_sha256;
     if registration_on(tx, experiment_id)?.is_none() {
         return Err(LedgerError::NotFound(format!("experiment {experiment_id}")));
@@ -281,7 +282,7 @@ pub fn decide_in(
 /// A candidate that goes on has the newest evidence and no reason.
 fn keep(tx: &Transaction<'_>, ledger: &Ledger, id: &str, evidence: &Evidence) -> Result<()> {
     tx.execute(
-        "UPDATE evolution_candidates SET eval_receipt_sha256 = ?2, critic_verdict = ?3, reason = NULL, updated_at = ?4
+        "UPDATE evolution_candidates SET eval_receipt_sha256 = ?2, critic_verdict = ?3, reason = NULL, is_untried = 0, updated_at = ?4
          WHERE candidate_id = ?1",
         params![
             id,

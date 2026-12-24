@@ -5,6 +5,7 @@ import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
 import { evalCompare } from "./commands/compare.ts";
 import { costs } from "./commands/costs.ts";
+import { evolveCritic } from "./commands/critic.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
 import { doctor } from "./commands/doctor.ts";
@@ -68,4 +69,5 @@ export const COMMANDS: readonly Command[] = [
   doctor,
   demo,
   workOn,
+  evolveCritic,
 ];

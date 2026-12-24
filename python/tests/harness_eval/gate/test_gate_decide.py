@@ -10,7 +10,7 @@ from dataclasses import replace
 import pytest
 from harness_eval.gate.decide import decide
 from harness_eval.gate.decision import MOST_LETTERS, passed, shown
-from harness_eval.gate.evidence import Evidence
+from harness_eval.gate.evidence import KEPT_BACK, WAITS, Evidence, Fault
 from harness_eval.gate.facts import Said, parse
 from harness_eval.gate.trial import CANDIDATE, PRIVATE, REGRESSION, REPAIR, SEALED
 from harness_eval.stats import bounds
@@ -170,6 +170,36 @@ def test_a_shown_repair_is_enough_in_ring_1_only() -> None:
     for ring, word in (("ring_1", "accept"), ("ring_2a", "defer"), ("ring_2b", "defer")):
         found = decide(with_facts(trust_ring=ring, conformance=receipt())(few), POLICY)
         assert found.decision == word, found.codes
+
+
+@pytest.mark.parametrize("is_mended", [True, False])
+def test_the_examples_count_before_the_open_suites_have_run(is_mended: bool) -> None:
+    """A repair that repairs nothing ends there, and nobody pays for the rest."""
+    found = repair_trial()
+    if not is_mended:
+        found = with_rows(REPAIR, lambda row: row.arm == CANDIDATE, outcome="failed")(found)
+    waits = Fault(REGRESSION, WAITS, "the open suites were not run")
+    said = decide(replace(found, faults=(waits,)), POLICY)
+    states = {check.check: check.state for check in said.checks}
+    assert (states["regression"], states["cost"], states["runs"]) == ("open", "open", "open")
+    assert (said.decision, states["benefit"]) == (
+        ("defer", "passed") if is_mended else ("reject", "failed")
+    )
+
+
+def test_the_open_suites_count_before_the_examples_have_run() -> None:
+    waits = Fault(REPAIR, WAITS, "the examples were not run")
+    said = decide(replace(repair_trial(), faults=(waits,)), POLICY)
+    states = {check.check: check.state for check in said.checks}
+    assert (states["regression"], states["cost"], states["benefit"]) == ("passed", "passed", "open")
+
+
+def test_after_a_fault_of_the_whole_trial_nothing_is_compared() -> None:
+    fault = Fault("", KEPT_BACK, "a run is not shown")
+    said = decide(replace(repair_trial(), faults=(fault,)), POLICY)
+    states = {check.check: check.state for check in said.checks}
+    assert {states[name] for name in ("regression", "benefit", "cost")} == {"open"}
+    assert (said.decision, states["runs"]) == ("reject", "failed")
 
 
 def test_a_correlated_critic_is_named() -> None:
