@@ -97,6 +97,13 @@ export interface NamedFile {
 
 const namedFile = object<NamedFile>({ name: str, content: str });
 
+/** The same file as the kernel shows it to whoever reads the action. `runs`: the command starts it, so the rules have read it too. */
+export interface JudgedFile extends NamedFile {
+  readonly runs: boolean;
+}
+
+const judgedFile = object<JudgedFile>({ name: str, content: str, runs: bool });
+
 /** A yes of the automatic review to one command. The kernel judges the action again and refuses what only a person may answer. */
 export interface ReviewYes {
   readonly run_id: string;
@@ -209,7 +216,7 @@ export interface PermissionAnswer {
   readonly answered_by: "review" | "person" | null;
   readonly policy_version: string;
   /** Only when somebody has asked for them, and never about what is refused. */
-  readonly files?: NamedFile[];
+  readonly files?: JudgedFile[];
 }
 
 const permissionAnswer = object<PermissionAnswer>({
@@ -219,7 +226,7 @@ const permissionAnswer = object<PermissionAnswer>({
   ring: nullable(oneOf("ring_2b", "ring_3", "ring_0")),
   answered_by: nullable(oneOf("review", "person")),
   policy_version: str,
-  files: optional(list(namedFile)),
+  files: optional(list(judgedFile)),
 });
 
 export interface PathRef {

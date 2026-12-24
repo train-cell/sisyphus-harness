@@ -4,46 +4,12 @@
 
 mod common;
 
-use common::machine::{ask, ok, project, refused, run_in, shell, start_calm};
-use common::{Client, Home};
+use common::Home;
+use common::machine::{
+    ask, contract, decision, ok, project, refused, run_in, session, shell, start_calm, submit,
+};
+use common::review::{RUN, answers, begun, files, start, switch, yes};
 use serde_json::{Value, json};
-use std::path::Path;
-
-const RUN: &str = "run-1";
-
-fn switch(on: bool) -> Value {
-    json!({
-        "flag_id": "trust.auto_review", "model_id": "*", "value": {"kind": "switch", "value": on},
-        "default_value": {"kind": "switch", "value": false}, "proven_benefit": false, "evidence_run_id": null,
-    })
-}
-
-fn yes(id: &str, lease: i64, request: &Value) -> Value {
-    json!({"command_id": id, "run_id": RUN, "lease_epoch": lease, "request": request, "files": [], "model": "reviewer-1",
-           "reason": "Φτιάχνει έναν φάκελο μέσα στο έργο"})
-}
-
-/// The files of a command, as the kernel names them for whoever reads the action.
-fn files(client: &mut Client, request: &Value) -> Value {
-    let ask = json!({"run_id": RUN, "request": request, "files": true});
-    ok(client, "trust.check_permission", ask)["files"].clone()
-}
-
-fn start(id: &str, lease: i64, request: &Value, approval_id: &Value) -> Value {
-    json!({"command_id": id, "run_id": RUN, "lease_epoch": lease, "request": request, "approval_id": approval_id})
-}
-
-/// A run in this mode, with the switch on.
-fn begun(home: &Home, root: &Path, mode: &str) -> (Client, i64) {
-    ok(&mut home.owner(), "flags.set", switch(true));
-    let mut system = home.system();
-    let lease = run_in(&mut system, RUN, root, mode);
-    (system, lease)
-}
-
-fn answers(client: &mut Client) -> Value {
-    ok(client, "run.review", json!({"run_id": RUN}))["approvals"]["answers"].clone()
-}
 
 #[test]
 fn a_command_runs_once_with_the_yes_of_a_review_and_the_record_says_that_it_was_one() {
@@ -83,6 +49,8 @@ fn a_command_runs_once_with_the_yes_of_a_review_and_the_record_says_that_it_was_
         "{end}"
     );
     assert!(root.join("καλάθι/b.md").is_file());
+    // Everything is as it was before, and still it works only once.
+    std::fs::remove_dir_all(root.join("καλάθι")).unwrap();
     let twice = start("run-2", lease, &make, id);
     assert_eq!(
         refused(&mut system, "trust.run_sandboxed", twice),
@@ -108,6 +76,11 @@ fn what_only_a_person_may_answer_stays_a_question_whatever_the_review_says() {
         ("curl https://x.example.com/a", "ERR_APPROVAL_REQUIRED"),
         ("cp notes.md ../elsewhere", "ERR_APPROVAL_REQUIRED"),
         ("mаke all", "ERR_APPROVAL_REQUIRED"),
+        ("make all", "ERR_APPROVAL_REQUIRED"),
+        ("python3 -c 'print(1)'", "ERR_APPROVAL_REQUIRED"),
+        ("touch AGENTS.md", "ERR_APPROVAL_REQUIRED"),
+        ("touch .github/workflows/ci.yml", "ERR_APPROVAL_REQUIRED"),
+        ("tee notes.md", "ERR_APPROVAL_REQUIRED"),
         ("sudo make install", "ERR_APPROVAL_REQUIRED"),
         ("cat .env", "ERR_DENIED"),
         ("ls -la", "ERR_CONTRACT_RULE"),
@@ -181,7 +154,7 @@ fn a_review_says_who_it_is_and_why_and_holds_the_run() {
 }
 
 #[test]
-fn a_person_and_a_review_never_answer_the_same_action() {
+fn a_person_who_is_asked_answers_alone() {
     let home = Home::new();
     let _kernel = start_calm(&home);
     let root = project(&home);
@@ -192,24 +165,136 @@ fn a_person_and_a_review_never_answer_the_same_action() {
         refused(&mut system, "trust.review_allow", late),
         "ERR_COMMAND_CONFLICT"
     );
-    ok(
+    // Several answers of reviews wait to be used, and a person is asked all the same.
+    let lines = [(1, "mkdir b"), (2, "mkdir γ"), (3, "mkdir d")];
+    let given = lines.map(|(number, text)| {
+        let wish = yes(&format!("yes-2-{number}"), lease, &shell(text));
+        let given = ok(&mut system, "trust.review_allow", wish);
+        (number, text, given["approval_id"].clone())
+    });
+    let twice = yes("yes-3", lease, &shell("mkdir b"));
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", twice),
+        "ERR_COMMAND_CONFLICT"
+    );
+    for (number, text, by_review) in given {
+        let question = ask(&mut system, &format!("ask-2-{number}"), RUN, lease, text);
+        assert_eq!(question["approval"]["status"], "pending", "{text}");
+        // From now on the yes of the review is worth nothing, also before the person has answered.
+        let old = start("run-old", lease, &shell(text), &by_review);
+        assert_eq!(
+            refused(&mut system, "trust.run_sandboxed", old),
+            "ERR_APPROVAL_EXPIRED",
+            "{text}"
+        );
+        let id = &question["approval"]["approval_id"];
+        let answer = decision(id, text != "mkdir d", 0);
+        ok(&mut home.owner(), "trust.approval_resolve", answer);
+        let run = start(&format!("run-{number}"), lease, &shell(text), id);
+        if text == "mkdir d" {
+            let code = refused(&mut system, "trust.run_sandboxed", run);
+            assert_eq!(code, "ERR_DENIED");
+        } else {
+            assert_eq!(
+                ok(&mut system, "trust.run_sandboxed", run)["code"],
+                json!(0)
+            );
+        }
+    }
+    assert!(root.join("b").is_dir() && root.join("γ").is_dir() && !root.join("d").exists());
+}
+
+#[test]
+fn a_no_of_a_person_stands_for_the_whole_run() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    std::fs::write(root.join("φτιάξε.sh"), "mkdir a\n").unwrap();
+    let (mut system, lease) = begun(&home, &root, "accept_edits");
+    let make = shell("sh φτιάξε.sh");
+    let question = ask(&mut system, "ask-1", RUN, lease, "sh φτιάξε.sh");
+    let no = decision(&question["approval"]["approval_id"], false, 0);
+    ok(&mut home.owner(), "trust.approval_resolve", no);
+    let mut wish = yes("yes-1", lease, &make);
+    wish["files"] = files(&mut system, &make);
+    let mut longer = wish.clone();
+    longer["wall_ms"] = json!(5000);
+    for wish in [wish, longer] {
+        let code = refused(&mut system, "trust.review_allow", wish);
+        assert_eq!(code, "ERR_APPROVAL_REQUIRED");
+    }
+    // The file says something else by now, and the person has still said no to this command.
+    std::fs::write(root.join("φτιάξε.sh"), "mkdir b\n").unwrap();
+    let mut wish = yes("yes-2", lease, &make);
+    wish["files"] = files(&mut system, &make);
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", wish),
+        "ERR_APPROVAL_REQUIRED"
+    );
+    let other = yes("yes-3", lease, &shell("mkdir c"));
+    ok(&mut system, "trust.review_allow", other);
+    // The person can be asked again, and can change their mind.
+    let again = ask(&mut system, "ask-2", RUN, lease, "sh φτιάξε.sh");
+    assert_eq!(again["approval"]["status"], "pending");
+}
+
+/// The rules can say that the owner wants to be asked, and a review is not the owner.
+#[test]
+fn a_question_that_the_owner_has_written_is_for_the_owner() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease) = begun(&home, &root, "accept_edits");
+    let make = shell("mkdir a");
+    let given = ok(
         &mut system,
         "trust.review_allow",
-        yes("yes-2", lease, &shell("mkdir b")),
+        yes("yes-1", lease, &make),
     );
-    for (method, wish) in [
-        ("trust.review_allow", yes("yes-3", lease, &shell("mkdir b"))),
-        (
-            "trust.approval_create",
-            json!({"command_id": "ask-2", "run_id": RUN, "lease_epoch": lease, "request": shell("mkdir b")}),
-        ),
-    ] {
-        assert_eq!(
-            refused(&mut system, method, wish),
-            "ERR_COMMAND_CONFLICT",
-            "{method}"
-        );
-    }
+    home.config(
+        "rules.toml",
+        "version = 1\npolicy_version = \"1.0.1\"\n[[command]]\nid = \"folders\"\ndecision = \"ask\"\nprefix = [\"mkdir\"]\nreason = \"θέλω να το βλέπω\"\nmatch = [\"mkdir a\"]\nnot_match = [\"ls\"]\n",
+    );
+    let old = start("run-1", lease, &make, &given["approval_id"]);
+    assert_eq!(
+        refused(&mut system, "trust.run_sandboxed", old),
+        "ERR_APPROVAL_REQUIRED"
+    );
+    assert!(!root.join("a").exists());
+    let wish = yes("yes-2", lease, &shell("mkdir b"));
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", wish),
+        "ERR_APPROVAL_REQUIRED"
+    );
+}
+
+/// The program of such a server runs outside of the sandbox.
+#[test]
+fn a_review_never_starts_a_server_for_tools() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    ok(&mut home.owner(), "flags.set", switch(true));
+    let mut system = home.system();
+    session(&mut system, "sess-1", "tui");
+    let caps = json!({"max_tokens": 1000});
+    let mut contract = contract(RUN, "sess-1", root.to_str().unwrap(), caps);
+    contract["mode"] = json!("accept_edits");
+    contract["tool_classes"] = json!(["shell", "mcp"]);
+    let run = submit(&mut system, contract, json!({}));
+    let lease = run["run"]["lease_epoch"].as_i64().unwrap();
+    let mut server = shell("mkdir a");
+    server["tool_class"] = json!("mcp");
+    let wish = yes("yes-1", lease, &server);
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", wish),
+        "ERR_APPROVAL_REQUIRED"
+    );
+    // A person can start it.
+    let asked =
+        json!({"command_id": "ask-1", "run_id": RUN, "lease_epoch": lease, "request": server});
+    let question = ok(&mut system, "trust.approval_create", asked);
+    assert_eq!(question["approval"]["status"], "pending");
 }
 
 #[test]
@@ -289,62 +374,4 @@ fn rules_that_became_stricter_take_the_yes_of_a_review_back() {
         "ERR_DENIED"
     );
     assert!(!root.join("a").exists());
-}
-
-#[test]
-fn the_yes_is_about_the_files_that_the_review_has_read() {
-    let home = Home::new();
-    let _kernel = start_calm(&home);
-    let root = project(&home);
-    std::fs::write(root.join("φτιάξε.sh"), "mkdir a\n").unwrap();
-    let (mut system, lease) = begun(&home, &root, "accept_edits");
-    let make = shell("sh φτιάξε.sh");
-    let mut wish = yes("yes-1", lease, &make);
-    // Whoever names no file has read none.
-    assert_eq!(
-        refused(&mut system, "trust.review_allow", wish.clone()),
-        "ERR_APPROVAL_DRIFT"
-    );
-    wish["files"] = files(&mut system, &make);
-    std::fs::write(root.join("φτιάξε.sh"), "mkdir b\n").unwrap();
-    assert_eq!(
-        refused(&mut system, "trust.review_allow", wish.clone()),
-        "ERR_APPROVAL_DRIFT"
-    );
-    wish["files"] = files(&mut system, &make);
-    let given = ok(&mut system, "trust.review_allow", wish);
-    // It changes once more after the yes.
-    std::fs::write(root.join("φτιάξε.sh"), "mkdir c\n").unwrap();
-    let late = start("run-1", lease, &make, &given["approval_id"]);
-    assert_eq!(
-        refused(&mut system, "trust.run_sandboxed", late),
-        "ERR_APPROVAL_DRIFT"
-    );
-    // A file that is too large to be read whole is one that nobody has read.
-    let large = std::fs::File::create(root.join("large.sh")).unwrap();
-    large.set_len((64 << 20) + 1).unwrap();
-    let run = shell("sh large.sh");
-    let mut wish = yes("yes-2", lease, &run);
-    wish["files"] = files(&mut system, &run);
-    assert_eq!(
-        refused(&mut system, "trust.review_allow", wish),
-        "ERR_APPROVAL_REQUIRED"
-    );
-    // About what is refused nothing is told. A question about anything but a command has no files.
-    std::fs::write(root.join(".env"), "x\n").unwrap();
-    let ask = |request: Value| json!({"run_id": RUN, "request": request, "files": true});
-    let closed = ok(
-        &mut system,
-        "trust.check_permission",
-        ask(shell("cat .env")),
-    );
-    assert_eq!(
-        (&closed["verdict"], closed.get("files")),
-        (&json!("deny"), None)
-    );
-    let read = json!({"permission": "fs_read", "tool_class": "read", "paths": ["notes.md"]});
-    assert_eq!(
-        ok(&mut system, "trust.check_permission", ask(read))["files"],
-        json!([])
-    );
 }

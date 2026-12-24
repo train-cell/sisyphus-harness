@@ -19,6 +19,7 @@ pub use seal::ApprovalKey;
 pub use store::{ApprovalStore, Effect, MemoryApprovals, Rows};
 
 use crate::error::{Code, Result, TrustError};
+use crate::permission::Answerer;
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalDecision, ApprovalDecisionKind, ApprovalKind, ApprovalRecord, ApprovalStatus, Mac,
@@ -236,6 +237,48 @@ impl Approvals {
             questions,
             tampered,
         })
+    }
+
+    /// Prepares the question to a person about an action that may have a yes already (`trust.approval_create`). What a review has said about it is
+    /// void from now on, and so is a yes to another state of the project: whoever is asked now gives the one answer that counts. The unused
+    /// yes of a person to exactly this action is that answer, and it comes back.
+    pub fn before_asking(&self, action: &Action, now_ms: i64) -> Result<Option<Question>> {
+        let is_the_answer = |record: &Sealed| {
+            let asked = Action {
+                principal: record.principal.clone(),
+                grant_id: record.grant_id.clone(),
+                ..action.clone()
+            };
+            record.answerer() == Answerer::Person
+                && !is_over(record, now_ms)
+                && asked.drift(record).is_none()
+                && asked.base_revision == record.base_revision
+        };
+        let mut answer = None;
+        for record in self.open()?.records {
+            if record.status != ApprovalStatus::Approved || !action.is_same_command(&record) {
+                continue;
+            }
+            if answer.is_none() && is_the_answer(&record) {
+                answer = Some(record);
+            } else {
+                self.end(&record, ApprovalStatus::Expired)?;
+            }
+        }
+        answer.map(|record| self.question(record)).transpose()
+    }
+
+    /// Whether a person has said no to this command in its run. When somebody has changed an answer of the run nobody knows, and that counts
+    /// as a no.
+    pub fn has_no(&self, action: &Action) -> Result<bool> {
+        let Some(run_id) = &action.run_id else {
+            return Ok(false);
+        };
+        let Answers { given, tampered } = self.answers(run_id)?;
+        let is_no = |record: &Sealed| {
+            record.status == ApprovalStatus::Denied && action.is_same_command(record)
+        };
+        Ok(!tampered.is_empty() || given.iter().any(is_no))
     }
 
     /// Finds the question that a person means by its short code. Wrong codes are counted for each person.

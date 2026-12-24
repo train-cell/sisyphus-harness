@@ -271,12 +271,11 @@ fn a_person_answers_and_a_program_does_not() {
         "ERR_COMMAND_CONFLICT"
     );
     assert_eq!(questions(&mut system)["questions"], json!([]));
-    // The yes waits to be used, so the same question is not asked again.
-    let again = json!({"command_id": "cmd-2", "run_id": RUN, "lease_epoch": lease, "request": shell("cp a b")});
-    assert_eq!(
-        refused(&mut system, "trust.approval_create", again),
-        "ERR_COMMAND_CONFLICT"
-    );
+    // The yes waits to be used, so it is the answer when the same question is asked again.
+    let again = ask(&mut system, "cmd-2", RUN, lease, "cp a b");
+    assert_eq!(again["approval"]["approval_id"], *id);
+    assert_eq!(again["approval"]["status"], "approved");
+    assert_eq!(questions(&mut system)["questions"], json!([]));
 }
 
 #[test]

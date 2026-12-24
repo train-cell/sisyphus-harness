@@ -159,6 +159,20 @@ impl Action {
         self.ring >= Some(Ring::Ring3) || self.kind == ApprovalKind::ExternalAction
     }
 
+    /// The same command in the same folder of the same run, whatever stands in its files and however long it may take. An action without a
+    /// command is never the same.
+    pub(super) fn is_same_command(&self, record: &ApprovalRecord) -> bool {
+        let words = |payload: &Map<String, Value>| {
+            let request = payload.get("request")?;
+            Some((
+                request.get("command")?.clone(),
+                request.get("folder").cloned(),
+            ))
+        };
+        let own = words(&self.payload);
+        own.is_some() && self.run_id == record.run_id && own == words(&record.payload)
+    }
+
     /// The first thing that is not as it was when the person said yes.
     pub(super) fn drift(&self, record: &ApprovalRecord) -> Option<&'static str> {
         let same_payload =

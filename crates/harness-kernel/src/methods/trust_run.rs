@@ -88,7 +88,7 @@ fn prepare(
             let stored = sealed_approvals::load(&app.ledger, approval_id)?
                 .ok_or_else(|| harness_ledger::LedgerError::NotFound("approval".into()))?;
             let to = Addressee::of(&stored.row.record);
-            let action = judge.action(&ask.command, &to, decision.ring, opened.as_ref())?;
+            let action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
             // Whether it is a yes, and to this, is decided when it is used, before the command starts. The yes of a review counts only
             // while the rules leave the action to a review.
             let approval = (Id(approval_id.clone()), action);

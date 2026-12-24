@@ -13,7 +13,7 @@ use harness_protocol::contracts_generated::eval_generated::{
     ApprovalDecision, ApprovalRecord, ApprovalStatus,
 };
 use harness_protocol::contracts_generated::rpc_generated::Id;
-use harness_protocol::contracts_generated::run_generated::RunMode;
+use harness_protocol::contracts_generated::run_generated::{RunMode, ToolClass};
 use harness_protocol::error::Code;
 use harness_protocol::validate;
 use harness_trust::TrustError;
@@ -47,7 +47,8 @@ struct CreateAsk {
 }
 
 /// `trust.approval_create`: asks a person about a command that the rules do not allow by themselves. The same question is asked once: while it
-/// is open the first one is the answer, and there are never two answers for one action.
+/// is open the first one is the answer, and there are never two answers for one action. A person can always answer: what a review has said about
+/// it before is void from now on. When a person has said yes to exactly this and nobody has used it, that yes is the answer.
 pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let ask: CreateAsk = decode(params)?;
     let app = context.app;
@@ -98,7 +99,7 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
         params,
         || Ok(json!({})),
         || {
-            let action = judge.action(&ask.command, &to, decision.ring, opened.as_ref())?;
+            let action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
             let approvals = app.trust.approvals()?;
             let now_ms = app.ledger.now_ms();
             let is_same = |record: &ApprovalRecord| {
@@ -112,25 +113,13 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
                     Err(taken("this question waits for somebody else already"))
                 };
             }
-            no_yes_waits(&app.ledger, is_same)?;
-            question(&call(|| approvals.create(&action, now_ms, life))?)
+            let answered = call(|| approvals.before_asking(&action, now_ms))?;
+            question(&match answered {
+                Some(answered) => answered,
+                None => call(|| approvals.create(&action, now_ms, life))?,
+            })
         },
     )
-}
-
-/// One action never has two answers.
-fn no_yes_waits(
-    ledger: &Ledger,
-    is_same: impl Fn(&ApprovalRecord) -> bool,
-) -> Result<(), KernelError> {
-    let is_answered = sealed_approvals::open(ledger)?
-        .good
-        .iter()
-        .any(|row| row.record.status == ApprovalStatus::Approved && is_same(&row.record));
-    if is_answered {
-        return Err(taken("this action has a yes that was not used yet"));
-    }
-    Ok(())
 }
 
 /// The switch of the automatic review. Only the owner turns it on (`flags.set`), and for every model or for none.
@@ -155,8 +144,8 @@ struct ReadFile {
     content: String,
 }
 
-/// The files of the command are the ones that the review has read, and each of them is bound by its content. What the kernel itself could not
-/// read, the review has not read either.
+/// The files of the command, and all that it starts, are the ones that the review has read, and each of them is bound by its content. What the
+/// kernel itself could not read, the review has not read either.
 fn check_files(read: &[ReadFile], bound: Option<&Value>) -> Result<(), KernelError> {
     let bound = bound.and_then(Value::as_object);
     let is_whole = |content: &Value| {
@@ -199,6 +188,10 @@ pub fn review_allow(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         RunMode::Worktree | RunMode::AcceptEdits
     ) {
         return Err(only_a_person("in this mode a person is asked"));
+    }
+    // The program of a server for tools runs outside of the sandbox.
+    if ask.command.request["tool_class"] == json!(ToolClass::Mcp) {
+        return Err(only_a_person("it starts a server for tools"));
     }
     let decision = judge.engine.check_value(&ask.command.request);
     match decision.verdict {
@@ -254,7 +247,7 @@ pub fn review_allow(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         || Ok(json!({})),
         || {
             let to = Addressee::owner();
-            let action = judge.action(&ask.command, &to, decision.ring, opened.as_ref())?;
+            let action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
             check_files(&ask.files, action.payload.get("files"))?;
             let approvals = app.trust.approvals()?;
             let now_ms = app.ledger.now_ms();
@@ -265,7 +258,14 @@ pub fn review_allow(context: &Context<'_>, params: &Value) -> Result<Value, Kern
             if waiting.questions.iter().any(|open| is_same(&open.record)) {
                 return Err(taken("a person is asked about this already"));
             }
-            no_yes_waits(&app.ledger, is_same)?;
+            if call(|| approvals.has_no(&action))? {
+                return Err(only_a_person("a person has said no to this"));
+            }
+            let rows = sealed_approvals::open(&app.ledger)?.good;
+            let mut unused = rows.iter().map(|row| &row.record);
+            if unused.any(|record| record.status == ApprovalStatus::Approved && is_same(record)) {
+                return Err(taken("this action has a yes that was not used yet"));
+            }
             let life = Duration::from_millis(LIFE_MS);
             let yes = call(|| approvals.by_review(&action, review.clone(), now_ms, life))?;
             given(&yes)

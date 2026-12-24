@@ -18,7 +18,7 @@ use harness_protocol::error::{Code, ContractError};
 use harness_trust::TrustError;
 use harness_trust::approvals::Action;
 use harness_trust::paths::{PathGuard, check_ring0_path as judge_path};
-use harness_trust::permission::{Engine, Request, Ring, RunRights};
+use harness_trust::permission::{Decision, Engine, Request, RunRights};
 use harness_trust::rules::Verdict;
 use harness_trust::secrets::{Secret, SecretName, SecretStatus};
 use serde::{Deserialize, Serialize};
@@ -56,28 +56,37 @@ impl Judge {
         })
     }
 
-    /// The files that a command names, by their content (`crate::named_files`).
-    fn files(&self, request: &Request, opened: Option<&SandboxSettings>) -> Map<String, Value> {
+    /// The files that a command names (`crate::named_files`), and those that the rules have read because it starts them, by their content.
+    fn files(
+        &self,
+        request: &Request,
+        decision: &Decision,
+        opened: Option<&SandboxSettings>,
+    ) -> Map<String, Value> {
         let results = opened.and_then(|opened| opened.results_of(&self.run));
-        crate::named_files::of(self.engine.guard(), results.as_ref(), request)
+        let mut files = crate::named_files::of(self.engine.guard(), results.as_ref(), request);
+        // What was judged is what is bound, also when the file has changed since.
+        let started = decision.started.iter();
+        files.extend(started.map(|file| (file.name.clone(), json!(file.sha256))));
+        files
     }
 
     pub fn project(&self) -> &str {
         self.run.project_id.as_deref().unwrap_or(HOME_PROJECT)
     }
 
-    /// The command as a person is asked about it, with the ring that the rules see in it and with what the owner has opened for every
+    /// The command as a person is asked about it, with what the rules have seen in it (`decision`) and with what the owner has opened for every
     /// command. The kernel builds it again right before the command runs, and a difference is a drift.
     pub fn action(
         &self,
         command: &Command,
         to: &Addressee,
-        ring: Option<Ring>,
+        decision: &Decision,
         opened: Option<&SandboxSettings>,
     ) -> Result<Action, KernelError> {
         let contract = &self.run.contract;
         let request = Request::parse(&command.request)?;
-        let files = self.files(&request, opened);
+        let files = self.files(&request, decision, opened);
         let mut payload = Map::new();
         payload.insert("request".into(), command.request.clone());
         payload.insert("files".into(), Value::Object(files));
@@ -105,7 +114,7 @@ impl Judge {
             project_id: Id(self.project().to_owned()),
             run_id: Some(contract.run_id.clone()),
             kind: ApprovalKind::ToolExec,
-            ring,
+            ring: decision.ring,
             summary: summary(&contract.project.display_name, &command.request),
             payload,
             principal: to.principal.clone(),
@@ -244,7 +253,7 @@ fn summary(project: &str, request: &Value) -> String {
 }
 
 /// `trust.check_permission`: what the rules of now say about an action of a run. Nothing is written down. With `files` the answer also has the
-/// files that a command names, with their content as an approval would bind it, so that a review reads the same ones.
+/// files that a command names or starts, with their content as an approval would bind it, so that a review reads the same ones.
 pub fn check_permission(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["run_id", "request", "files"])?;
     let judge = Judge::of(context, id_param(params, "run_id")?)?;
@@ -262,15 +271,14 @@ pub fn check_permission(context: &Context<'_>, params: &Value) -> Result<Value, 
     // About what is refused nothing is told, also not which of its files are there.
     if wants_files && decision.verdict != Verdict::Deny {
         let opened = SandboxSettings::of(context, &judge.run)?;
-        let files = judge.files(&Request::parse(request)?, opened.as_ref());
-        answer["files"] = files.iter().map(named_file).collect();
+        let files = judge.files(&Request::parse(request)?, &decision, opened.as_ref());
+        let runs = |name: &str| decision.started.iter().any(|file| file.name == name);
+        answer["files"] = files
+            .iter()
+            .map(|(name, content)| json!({"name": name, "content": content, "runs": runs(name)}))
+            .collect();
     }
     Ok(answer)
-}
-
-/// A file as an approval binds it: its name, and the SHA-256 of its content or why there is none.
-fn named_file((name, content): (&String, &Value)) -> Value {
-    json!({"name": name, "content": content})
 }
 
 /// `trust.check_ring0_path`: does only a person change this path? A path that cannot be judged counts as one.

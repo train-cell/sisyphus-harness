@@ -1690,6 +1690,14 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("job_id", "string"), ("event", "?string")],
     },
     Shape {
+        name: "JudgedFile",
+        fields: &[
+            ("name", "string"),
+            ("content", "string"),
+            ("runs", "boolean"),
+        ],
+    },
+    Shape {
         name: "LatestHandoff",
         fields: &[("session_id", "string")],
     },
@@ -2175,7 +2183,7 @@ pub const SHAPES: &[Shape] = &[
             ("ring", "string|null"),
             ("answered_by", "string|null"),
             ("policy_version", "string"),
-            ("files", "?[NamedFile]"),
+            ("files", "?[JudgedFile]"),
         ],
     },
     Shape {

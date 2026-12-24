@@ -1234,3 +1234,108 @@ fn nobody_makes_the_yes_of_a_review_pass_for_the_yes_of_a_person() {
     // A person who says yes is a person.
     assert_eq!(place.approved().answerer(), Answerer::Person);
 }
+
+/// Work that a review and a person can be asked about, with this content of its file.
+fn started(text: &str, content: &str) -> Action {
+    let request = json!({"command": {"shell": text}, "tool_class": "shell"});
+    let payload = json!({"request": request, "files": {"φτιάξε.sh": content}, "wall_ms": 1000});
+    Action {
+        payload: payload.as_object().unwrap().clone(),
+        ..ordinary()
+    }
+}
+
+#[test]
+fn whoever_asks_a_person_ends_every_other_yes_to_the_command() {
+    let place = place();
+    let approvals = &place.approvals;
+    let now = started("sh φτιάξε.sh", "one");
+    let by_review = |action: &Action| approvals.by_review(action, review(), NOW, LIFE).unwrap();
+    let by_person = |action: &Action| {
+        let asked = approvals.create(action, NOW, LIFE).unwrap().record;
+        let answer = decision(&asked, true);
+        approvals.decide(&owner(), &answer, NOW).unwrap()
+    };
+    let moved = Action {
+        base_revision: Some("d".repeat(40)),
+        ..now.clone()
+    };
+    let mut longer = now.clone();
+    longer.payload["wall_ms"] = json!(2000);
+    let ended = [
+        by_review(&now),
+        by_review(&now),
+        by_review(&started("sh φτιάξε.sh", "two")),
+        by_person(&started("sh φτιάξε.sh", "two")),
+        by_person(&moved),
+        by_person(&longer),
+    ];
+    let other_run = Action {
+        run_id: Some(id("r2")),
+        ..now.clone()
+    };
+    let kept = [
+        by_review(&started("sh άλλο.sh", "one")),
+        by_person(&action()),
+        by_review(&other_run),
+    ];
+    assert_eq!(approvals.before_asking(&now, NOW).unwrap(), None);
+    let status = |record: &Sealed| {
+        let stored = place.store.load(&record.approval_id).unwrap().unwrap();
+        stored.status
+    };
+    assert!(
+        ended
+            .iter()
+            .all(|one| status(one) == ApprovalStatus::Expired)
+    );
+    assert!(
+        kept.iter()
+            .all(|one| status(one) == ApprovalStatus::Approved)
+    );
+    // The yes of a person to exactly this is the answer, whoever the question would go to now.
+    let given = by_person(&now);
+    by_review(&now);
+    let to_a_device = Action {
+        principal: id("dev_1"),
+        grant_id: Some(id("dev_1")),
+        ..now.clone()
+    };
+    let answer = approvals.before_asking(&to_a_device, NOW).unwrap().unwrap();
+    assert_eq!(answer.record, given);
+    place.consume(&given, &now, NOW).unwrap();
+    assert_eq!(approvals.before_asking(&now, NOW).unwrap(), None);
+    // One whose time is over is none.
+    let late = by_person(&now);
+    let after = NOW + i64::try_from(LIFE.as_millis()).unwrap();
+    assert_eq!(approvals.before_asking(&now, after).unwrap(), None);
+    assert_eq!(status(&late), ApprovalStatus::Expired);
+    // Something that is no command has no other yes.
+    let sent = place.approved();
+    assert_eq!(approvals.before_asking(&action(), NOW).unwrap(), None);
+    assert_eq!(status(&sent), ApprovalStatus::Approved);
+}
+
+#[test]
+fn a_no_is_about_the_command_and_not_about_its_files() {
+    let place = place();
+    let approvals = &place.approvals;
+    let now = started("sh φτιάξε.sh", "one");
+    let asked = approvals.create(&now, NOW, LIFE).unwrap().record;
+    assert!(!approvals.has_no(&now).unwrap());
+    let no = decision(&asked, false);
+    approvals.decide(&owner(), &no, NOW).unwrap();
+    let mut longer = started("sh φτιάξε.sh", "two");
+    longer.payload["wall_ms"] = json!(2000);
+    longer.payload["request"]["tool_class"] = json!("test");
+    assert!(approvals.has_no(&now).unwrap() && approvals.has_no(&longer).unwrap());
+    let mut below = now.clone();
+    below.payload["request"]["folder"] = json!("sub");
+    let other_run = Action {
+        run_id: Some(id("r2")),
+        ..now
+    };
+    for other in [started("sh άλλο.sh", "one"), below, other_run] {
+        assert!(!approvals.has_no(&other).unwrap(), "{other:?}");
+    }
+}
