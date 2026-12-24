@@ -1,5 +1,6 @@
 //! The events of a run as codes, names of tools and numbers. What the events say in words stays where it is.
 
+use super::stored;
 use crate::clock::contract_millis;
 use crate::error::Result;
 use rusqlite::Connection;
@@ -80,11 +81,12 @@ pub(super) fn of(connection: &Connection, run_id: &str) -> Result<Done> {
     let mut retries = BTreeMap::new();
     let mut refused = BTreeMap::new();
     while let Some(row) = rows.next()? {
-        let (kind, at, text): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
         // An event that cannot be read says nothing, and the others still count.
-        let Ok(whole) = serde_json::from_str::<Value>(&text) else {
+        let Some(kind) = stored::text(row, 0) else {
             continue;
         };
+        let at = stored::text(row, 1).and_then(|at| contract_millis(&at));
+        let whole = stored::json(row, 2);
         let event = &whole["payload"];
         let place = event["turn"].as_i64().zip(event["call"].as_i64());
         let phase = event["phase"].as_str().unwrap_or_default();
@@ -92,21 +94,24 @@ pub(super) fn of(connection: &Connection, run_id: &str) -> Result<Done> {
             ("tool_start", _) => {
                 let class = event["tool_class"].as_str().unwrap_or_default().to_owned();
                 if let Some(place) = place {
-                    begun.insert(place, (contract_millis(&at), class));
+                    begun.insert(place, (at, class));
                 }
             }
             // This call never ran: the task was stopped, or another call of the same answer was no use. That says nothing about the tool.
             ("tool_result", _) if event["ok"] != true && event["failure_key"].is_null() => {}
             ("tool_result", _) | ("status", "inside_result") => {
-                let known = place.and_then(|place| begun.get(&place));
-                let taken = match phase {
-                    "inside_result" => event["ms"].as_i64(),
-                    _ => known
-                        .and_then(|(from, _)| contract_millis(&at)?.checked_sub((*from)?))
-                        .filter(|ms| *ms >= 0),
+                let is_inside = kind == "status";
+                // Only the runtime begins a call. What a script says about its own calls is the word of the worker.
+                let known = place
+                    .and_then(|place| begun.get(&place))
+                    .filter(|_| !is_inside);
+                let taken = if is_inside {
+                    event["ms"].as_i64()
+                } else {
+                    known.and_then(|(from, _)| at?.checked_sub((*from)?))
                 };
-                let is_there = known.is_some() || phase == "inside_result";
-                let tool = name_of(&event["tool"], is_there);
+                let taken = taken.unwrap_or(0).clamp(0, stored::MOST);
+                let tool = name_of(&event["tool"], known.is_some());
                 let works = event["ok"].as_bool() == Some(true);
                 let code = (!works).then(|| code_of(&event["code"]));
                 if works && let Some((_, class)) = known {
@@ -117,8 +122,8 @@ pub(super) fn of(connection: &Connection, run_id: &str) -> Result<Done> {
                     (OTHER.to_owned(), code.map(|_| OTHER.to_owned()))
                 });
                 calls.times += 1;
-                calls.total_ms = calls.total_ms.saturating_add(taken.unwrap_or(0));
-                calls.longest_ms = calls.longest_ms.max(taken.unwrap_or(0));
+                calls.total_ms = (calls.total_ms + taken).min(stored::MOST);
+                calls.longest_ms = calls.longest_ms.max(taken);
             }
             ("status", "request") => done.turns += 1,
             // A conversation that goes on from another one begins with its messages. That is no shortening.
@@ -162,24 +167,34 @@ impl Done {
     }
 }
 
-/// How the checks of the task ended, by the receipt.
-pub(super) fn checks(connection: &Connection, run_id: &str) -> Result<Vec<Decided>> {
-    let mut statement = connection.prepare_cached(
-        "SELECT coalesce(a.value ->> '$.kind', 'other'), coalesce(a.value ->> '$.required', 1), c.value ->> '$.outcome', count(*)
-         FROM runs r JOIN json_each(CASE WHEN json_valid(r.receipt_json) THEN r.receipt_json ELSE '{}' END, '$.checks') c
-         LEFT JOIN json_each(CASE WHEN json_valid(r.contract_json) THEN r.contract_json ELSE '{}' END, '$.acceptance_checks') a
-           ON a.value ->> '$.check_id' = c.value ->> '$.check_id'
-         WHERE r.run_id = ?1 GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
-    )?;
-    let rows = statement.query_map([run_id], |row| {
-        Ok(Decided {
-            kind: row.get(0)?,
-            is_required: row.get(1)?,
-            outcome: row.get(2)?,
-            times: row.get(3)?,
+/// How the checks of the task ended, by the receipt. A check of which nobody can say any more whether it had to pass had to.
+pub(super) fn checks(contract: &Value, receipt: &Value) -> Vec<Decided> {
+    let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
+    let asked = list(&contract["acceptance_checks"]);
+    let mut decided: BTreeMap<(String, bool, String), i64> = BTreeMap::new();
+    for check in list(&receipt["checks"]) {
+        let id = check["check_id"].as_str();
+        let wanted = asked
+            .iter()
+            .find(|one| id.is_some() && one["check_id"].as_str() == id);
+        let kind = wanted.map_or_else(|| OTHER.to_owned(), |one| word_of(&one["kind"]));
+        let is_required = wanted.and_then(|one| one["required"].as_bool());
+        let place = (
+            kind,
+            is_required.unwrap_or(true),
+            word_of(&check["outcome"]),
+        );
+        *decided.entry(place).or_default() += 1;
+    }
+    decided
+        .into_iter()
+        .map(|((kind, is_required, outcome), times)| Decided {
+            kind,
+            is_required,
+            outcome,
+            times,
         })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+        .collect()
 }
 
 /// The place where something is counted. When there are too many kinds already, it is the one of all others.
@@ -238,19 +253,26 @@ fn is_like_a_name(text: &str) -> bool {
         && text.split(['_', '-']).all(is_word)
 }
 
-/// A reason as the harness writes it: `provider_timeout`.
+/// A reason as the harness writes it: `provider_timeout`. A worker can write there what it wants.
 fn word_of(value: &Value) -> String {
-    known(value, |text| {
-        text.chars()
-            .all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == '_')
-    })
+    word(value.as_str().unwrap_or_default())
+}
+
+pub(super) fn word(text: &str) -> String {
+    let fits = |text: &str| {
+        is_like_a_name(text) && !text.contains(|l: char| l.is_ascii_uppercase() || l == '-')
+    };
+    fitting(text, fits)
 }
 
 fn known(value: &Value, fits: impl Fn(&str) -> bool) -> String {
-    match value.as_str() {
-        Some(text) if !text.is_empty() && text.len() <= LONGEST_NAME && fits(text) => {
-            text.to_owned()
-        }
-        _ => OTHER.to_owned(),
+    fitting(value.as_str().unwrap_or_default(), fits)
+}
+
+fn fitting(text: &str, fits: impl Fn(&str) -> bool) -> String {
+    if !text.is_empty() && text.len() <= LONGEST_NAME && fits(text) {
+        text.to_owned()
+    } else {
+        OTHER.to_owned()
     }
 }

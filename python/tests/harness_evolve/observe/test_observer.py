@@ -159,6 +159,20 @@ def test_one_request_and_one_conversation_are_one_occasion(work: Work) -> None:
     assert (overview.cases, overview.watched) == ((), 2)
 
 
+def test_the_parts_of_a_large_task_hide_no_request(work: Work) -> None:
+    work.run("Φτιάξε την αναφορά", MISSED)
+    lead = work.begin("Ένα μεγάλο έργο")
+    for number in range(200):
+        work.does(work.begin(f"μέρος {number}", above=lead), Task())
+    work.does(lead, Task())
+    work.look()
+    # The same request fails again. It is still one problem, however much was done in between.
+    work.run("Φτιάξε την αναφορά", MISSED)
+    work.look()
+    overview = work.cases()
+    assert (overview.cases, overview.watched) == ((), 1)
+
+
 def test_two_failures_open_a_case_in_each_language(work: Work) -> None:
     for language, goal in (("el", "Διόρθωσε το αρχείο"), ("en", "Repair the file")):
         for number in range(2):

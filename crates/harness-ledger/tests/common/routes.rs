@@ -27,6 +27,11 @@ impl World {
         }
     }
 
+    /// The file of the ledger, for a test that damages it.
+    pub fn file(&self) -> std::path::PathBuf {
+        self._home.ledger_path()
+    }
+
     pub fn run(&self, run: &str, parent: Option<&str>, privacy: &Value) {
         self.run_in("session-one", run, parent, privacy);
     }
