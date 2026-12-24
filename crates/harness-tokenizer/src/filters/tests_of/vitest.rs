@@ -20,8 +20,8 @@ enum Part {
     /// The tree of all checks.
     Tree,
     Printed,
-    /// The first line after the name of a failing check.
-    Message,
+    /// The first line after the name of a failing check, with the number of changed lines that its block has already.
+    Message(u32),
     /// The rest of its block, with the number of its changed lines so far.
     Block(u32),
 }
@@ -33,17 +33,19 @@ pub(in crate::filters) fn mark(sheet: &mut Sheet<'_>) {
         let text = line.trim_start();
         let is_new = sheet.lines.begins_block(at);
         let (weight, kind, then) = if line.starts_with(" FAIL  ") {
-            (weight::NAME, Kind::Failure, Part::Message)
+            (weight::NAME, Kind::Failure, Part::Message(0))
         } else if line.starts_with(" Test Files  ") || text.starts_with("Tests  ") {
             (weight::TOTAL, Kind::Other, Part::Tree)
         } else if line.starts_with('⎯') {
-            let is_title = line.contains(" Failed ") || line.contains(" Unhandled ");
-            let weight = if is_title {
-                weight::CODE
+            // `⎯⎯ Uncaught Exception ⎯⎯`: an error that belongs to no check comes at once, and it has no difference.
+            let is_loose = line.contains(" Unhandled ") || line.contains(" Uncaught ");
+            if is_loose {
+                (weight::CODE, Kind::Other, Part::Message(CHANGES))
+            } else if line.contains(" Failed ") {
+                (weight::CODE, Kind::Other, Part::Tree)
             } else {
-                weight::FAINT
-            };
-            (weight, Kind::Other, Part::Tree)
+                (weight::FAINT, Kind::Other, Part::Tree)
+            }
         } else if text.starts_with("✓ ") || text.starts_with("√ ") {
             (weight::NOISE, Kind::Passed, Part::Tree)
         } else if line.starts_with("stdout | ") || line.starts_with("stderr | ") {
@@ -51,7 +53,7 @@ pub(in crate::filters) fn mark(sheet: &mut Sheet<'_>) {
         } else {
             match part {
                 Part::Printed if !is_new => (weight::PRINTED, Kind::Printed, part),
-                Part::Message => (weight::FAULT, Kind::Error, Part::Block(0)),
+                Part::Message(changes) => (weight::FAULT, Kind::Error, Part::Block(changes)),
                 Part::Block(changes) => {
                     let (weight, kind) = in_block(sheet, at, changes);
                     let is_change = weight == weight::DIFFERENCE;

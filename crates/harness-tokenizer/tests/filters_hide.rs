@@ -184,3 +184,47 @@ fn a_trace_of_javascript_goes_on_after_the_frames_that_were_joined() {
     );
     assert!(!shown.contains("lines matching"), "{shown}");
 }
+
+#[test]
+fn a_check_of_vitest_that_nobody_waited_for_is_shown_with_its_place() {
+    let mut text = String::from(" RUN  v5.1.2 /Users/example/demo\n\n");
+    for at in 0..400 {
+        let _ = writeln!(text, " ✓ a.test.ts > περνά {at} 0ms");
+    }
+    for line in 0..60 {
+        let _ = writeln!(text, "stdout | a.test.ts > περνά {line}\nτυπώνει {line}\n");
+    }
+    text.push_str("⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯\n\nVitest caught 2 unhandled errors during the test run.\nThis might cause false positive tests.\n\n");
+    for (title, error, place) in [
+        (
+            "Uncaught Exception",
+            "Error: δεν το έπιασε κανείς",
+            "Timeout._onTimeout b.test.ts:3:28",
+        ),
+        (
+            "Unhandled Rejection",
+            "TypeError: nobody waits",
+            "c.test.ts:7:54",
+        ),
+    ] {
+        let _ = write!(
+            text,
+            "⎯⎯⎯⎯⎯ {title} ⎯⎯⎯⎯⎯\n{error}\n ❯ {place}\n      1| import {{ it }} from \"vitest\";\n      2|   later();\n       |   ^\n ❯ listOnTimeout node:internal/timers:685:17\n\nThe last test to run before this error was \"περνά 3\". This means either:\n- the error was thrown while Vitest was running this test, or\n- the error was thrown after the test completed.\n"
+        );
+    }
+    text.push_str("⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯\n\n\n Test Files  1 passed (1)\n      Tests  400 passed (400)\n     Errors  2 errors\n");
+    let shown = short(
+        &text,
+        900,
+        Format::Vitest,
+        &[
+            "caught 2 unhandled errors",
+            "Error: δεν το έπιασε κανείς",
+            "b.test.ts:3:28",
+            "TypeError: nobody waits",
+            "c.test.ts:7:54",
+            "Errors  2 errors",
+        ],
+    );
+    assert!(!shown.contains("node:internal"), "{shown}");
+}
