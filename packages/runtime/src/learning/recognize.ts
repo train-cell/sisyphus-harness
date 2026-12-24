@@ -6,7 +6,8 @@
 import type { Round } from "./history.ts";
 import { holds, languageOf, names, placesOf, placesOfWork } from "./judge.ts";
 import type { Expectation, Lesson } from "./lesson.ts";
-import { type Reading, read, type Signal, type Wish } from "./wishes.ts";
+import { type Reading, read, type Signal } from "./reading.ts";
+import type { Wish } from "./wishes.ts";
 import { endsOf, isGreek, sameRequest } from "./words.ts";
 
 export type Verdict = "correction" | "unclear" | "none";
@@ -19,7 +20,6 @@ export type Reason =
   | "asked_for_it_before"
   | "nothing_done_goes_against_it"
   | "no_wish_in_the_words"
-  | "may_be_new_work"
   | "only_a_question"
   | "answers_a_question"
   | "content"
@@ -85,8 +85,12 @@ export function recognize(heard: Heard): Finding {
     if (reading.wishes.some((wish) => wasAskedFor(wish, request.said))) {
       return tell("unclear", "asked_for_it_before");
     }
-    const lesson = { language: reading.language, expects: broken.flat(), when: reading.when };
-    return tell("correction", "goes_against_what_was_done", { lesson, span: spanOf(reading) });
+    // `Our CI uses pnpm, not npm. Does this matter?`
+    if (says("question") && !isStrong) return tell("unclear", "only_a_question");
+    const expects = broken.flat();
+    const lesson = { language: reading.language, expects, when: reading.when };
+    const span = spanOf(reading, isContent(expects, about));
+    return tell("correction", "goes_against_what_was_done", { lesson, span });
   }
   if (says("undo")) return tell("correction", "took_the_change_back");
   if (says("wrong", "take_back") && !isAnswer) return tell("correction", "says_it_is_wrong");
@@ -175,9 +179,20 @@ function speaksOfWork(said: string, about: Round): boolean {
   return words.some((word) => !isGreek(word) && names(work, word));
 }
 
-function spanOf(reading: Reading): Finding["span"] {
+/** Files with text for people. */
+const PROSE = /\.(?:md|markdown|txt|rst|adoc|tex)$/iu;
+
+/**
+ * `Canberra, not Sydney` is the right answer to one question and no way to work. As a rule it would only repeat that answer,
+ * and a test with the same question would let every such rule pass.
+ */
+const isContent = (expects: readonly Expectation[], { acts }: Round): boolean =>
+  expects.some((item) => item.kind === "uses" && !item.places.includes("command")) &&
+  acts.every((act) => act.kind !== "write" || PROSE.test(act.target));
+
+function spanOf(reading: Reading, content: boolean): Finding["span"] {
   if (reading.signals.has("standing")) return "always";
-  if (reading.signals.has("one_time")) return "once";
+  if (reading.signals.has("one_time") || (content && reading.when === null)) return "once";
   // `Again, without tables` is about this kind of request. `Not npm` is about the project.
   return reading.wishes.some(isDirect) || reading.wishes.some((wish) => wish.kind === "use")
     ? "always"

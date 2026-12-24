@@ -31,6 +31,7 @@ import {
 import type { Expectation, Language, Lesson } from "./lesson.ts";
 import { isWorkOfPerson, type KnownRuns, type OriginOf } from "./origin.ts";
 import { type OwnFile, placeFor } from "./place.ts";
+import { read } from "./reading.ts";
 import { type Finding, recognize } from "./recognize.ts";
 import { type IsOfPerson, recordedInKernel, roundsOf } from "./record.ts";
 import { type Claim, claimOf, ruleOf } from "./rule.ts";
@@ -38,7 +39,6 @@ import { StoreShelf } from "./shelf.ts";
 import type { SkillDesk } from "./skill-desk.ts";
 import { type Replayer, testOf, tryLesson } from "./trial.ts";
 import { changesOf, type DigestNow, digestsBelow, undoneIn } from "./undone.ts";
-import { read } from "./wishes.ts";
 import { isGreek, plain } from "./words.ts";
 
 export interface LearnerDeps {

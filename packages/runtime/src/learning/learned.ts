@@ -135,8 +135,8 @@ const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: str
     "Αυτό δεν ονομάζει κάτι που να μπορώ να ελέγξω, οπότε δεν έγραψα τίποτα.",
   ],
   no_clean_example: [
-    "The request has private things in it, so it cannot be a test, and I wrote nothing.",
-    "Το αίτημα έχει ιδιωτικά στοιχεία και δεν γίνεται τεστ, οπότε δεν έγραψα τίποτα.",
+    "The request may have private things in it, such as a name, so it cannot be a test, and I wrote nothing.",
+    "Το αίτημα ίσως έχει ιδιωτικά στοιχεία, όπως ένα όνομα, και δεν γίνεται τεστ, οπότε δεν έγραψα τίποτα.",
   ],
   already_known: [
     "This rule is there already. I did not keep to it, and a second one would not help.",

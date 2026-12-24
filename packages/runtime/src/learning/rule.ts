@@ -4,7 +4,8 @@
  */
 import { canonicalJson } from "@harness/protocol";
 import type { Expectation, Language, Lesson, Unit } from "./lesson.ts";
-import { read, type Wish } from "./wishes.ts";
+import { read } from "./reading.ts";
+import type { Wish } from "./wishes.ts";
 import { plain } from "./words.ts";
 
 const LANGUAGE_NAMES: { readonly [language in Language]: { readonly [name in Language]: string } } =

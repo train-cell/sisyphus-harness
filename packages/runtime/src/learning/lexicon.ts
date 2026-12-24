@@ -40,6 +40,10 @@ export const TOUCH = new WordList(
    πειραζ* πειραξ* αγγιζ* αγγιξ* αλλαζ* αλλαξ* τροποποι* σβην* σβησ* διαγραφ* επεξεργ*
    ξαναπειρα* ξαναγγι* ξανααλλα* ξαναλλα* ξανασβη*`,
 );
+/** `You should not have changed it.` */
+export const TOUCHED = new WordList(
+  "touched changed edited modified altered rewritten deleted removed moved renamed",
+);
 /** These put something away: `drop X and use Y`, `replace X with Y`. */
 export const DROP = new WordList(
   "drop remove replace ditch swap βγαλε βγαλτε πεταξε σβησε αντικαταστησε αλλαξε",
@@ -77,7 +81,25 @@ export const JUDGES = new WordList(
 /** `Πολύ μεγάλο.` The word before it is also in `πολύ ωραία`, so the size has to follow. */
 export const SIZES = new WordList("μεγαλ* μακρ* αναλυτικ* περιπλοκ* long big verbose");
 /** Somebody else speaks: `the error says: do not use npm`. */
-export const TELLS = new WordList("says writes reads states claims reports λεει γραφει αναφερει");
+export const TELLS = new WordList(
+  `says writes reads states claims reports tells recommend recommends suggest suggests advises according
+   λεει λενε γραφει γραφουν αναφερει ειπε ειπαν προτειν* συνιστ* συμφωνα`,
+);
+export const TOLD: readonly (readonly string[])[] = [
+  ["told", "me"],
+  ["told", "us"],
+  ["docs", "say"],
+  ["people", "say"],
+  ["they", "say"],
+];
+/** The sentence is about another place or another time: `the other project has yarn, not npm`. */
+export const ELSEWHERE = new WordList(
+  "other another elsewhere previous old had used αλλο αλλη αλλον αλλην αλλοι αλλεσ αλλου παλιο παλια ειχε ειχαν ειχαμε",
+);
+/** `Show me how … with pnpm instead of npm`: the words after it say what the text is about. */
+export const SHOWS = new WordList(
+  "show explain describe compare tell δειξε δειξ' εξηγησ* περιγραψ* συγκριν*",
+);
 /** The person asks for the old state. */
 export const TAKE_BACK = new WordList("undo revert αναιρεσε αναιρεση επανεφερε ξεκανε");
 export const TOO = new WordList("too shorter longer συντομα συντομοτερα πιο υπερβολικα");
@@ -104,9 +126,12 @@ const JOINT_WORDS = new WordList(JOINTS);
 const VERBS = [USE, TOUCH, ANSWER, WANT, POLITE, TAKE_BACK, FORBIDS];
 const SIGNS = [NOT, NO, AGAIN, INSTEAD, WITHOUT, ONLY, ALWAYS, WHEN, WHY, WRONG, ONE_TIME, FILLERS];
 
+/** A word without a meaning of its own. */
+export const isSmall = (plain: string): boolean => JOINT_WORDS.has(plain) || ARTICLES.has(plain);
+
 /** True for a word that ends a name. */
 export function endsName(plain: string): boolean {
-  if (JOINT_WORDS.has(plain) || ARTICLES.has(plain)) return true;
+  if (isSmall(plain)) return true;
   return [...VERBS, ...SIGNS].some((list) => list.has(plain));
 }
 
@@ -235,6 +260,14 @@ export const NUMBERS: { readonly [plain: string]: number } = {
   εννια: 9,
   δεκα: 10,
 };
+/** What may stand after a limit: `two sentences max`. */
+export const MOST: readonly (readonly string[])[] = [
+  ["max"],
+  ["maximum"],
+  ["at", "most"],
+  ["το", "πολυ"],
+  ["μαξιμουμ"],
+];
 /** The words before the number of a limit. */
 export const AT_MOST: readonly (readonly string[])[] = [
   ["at", "most"],

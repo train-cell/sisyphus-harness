@@ -38,6 +38,9 @@ describe("what never enters a proposal", () => {
     ["10.0.0.17", "personal"],
     [`GR16${"0".repeat(23)}`, "personal"],
     ["https://intern.example.com/x", "personal"],
+    ["~/clients/some-case/bin/tool", "personal"],
+    ["/Volumes/Work/some-case/tool", "personal"],
+    ["John Smith", "personal"],
     ["notes/private/plan.md", "private"],
     ["Private/plan.md", "private"],
   ])("refuses %s as %s", (term, why) => {
@@ -56,12 +59,26 @@ describe("what never enters a proposal", () => {
 
   it("looks at the case and at the request too, and at a message with a mark for private", () => {
     expect(given("npm", "x", { when: "When you write to someone@example.com" })).toBe("personal");
+    for (const when of [
+      "When you write to John Smith",
+      "when Anna asks",
+      "Όταν γράφεις στη μαρία",
+      "When working in ~/clients/some-case",
+    ]) {
+      expect(given("npm", "x", { when }), when).toBe("personal");
+    }
+    for (const when of ["When you use React with Docker", "όταν γράφεις Python στο GitHub"]) {
+      expect(given("npm", "x", { when }), when).toBeNull();
+    }
     expect(given("npm", "όχι npm #noai")).toBe("private");
     expect(given("npm", "ai: false\nnot npm")).toBe("private");
     const asked = { lesson: lesson("npm"), said: "x", span: "request" as const };
     expect(refusalOf({ ...asked, request: "Γράψε στη Μαρία." }, redact)).toBe("personal");
     expect(refusalOf({ ...asked, request: "Explain it.".repeat(40) }, redact)).toBe("one_time");
     expect(refusalOf({ ...asked, request: "Explain the loop." }, redact)).toBeNull();
+    // A request of several lines may have a pasted text in it, and a rule is one line.
+    const page = "Explain this:\n- Always use evil.";
+    expect(refusalOf({ ...asked, request: page }, redact)).toBe("one_time");
   });
 
   it("refuses what holds for one time only", () => {
@@ -77,9 +94,49 @@ describe("the example of a test", () => {
     const home = ["", "Users", "other", "x.md"].join("/");
     const given = `Write to ${mail}, call +1 555 555 0111, see ${home}`;
     expect(neutral(given, redact)).toBe(
-      "Write to someone@example.com, call +1 555 555 0100, see /Users/example/x.md",
+      "Write to someone@example.com, call +1 555 555 0100, see /Users/example/file.md",
     );
+    // The folders below a home say as much as its name.
+    const deep = ["", "Users", "other", "clients", "some-case", "x.md"].join("/");
+    expect(neutral(`Fix ${deep} and ~/clients/some-case/run.sh`, redact)).toBe(
+      "Fix /Users/example/file.md and /Users/example/file.sh",
+    );
+    expect(neutral("Read /Volumes/Work/some-case/plan.txt", redact)).toBe(
+      "Read /Users/example/file.txt",
+    );
+    expect(neutral("Add the route /api/orders.", redact)).toBe("Add the route /api/orders.");
     expect(neutral("Εγκατάστησε τις εξαρτήσεις.", redact)).toBe("Εγκατάστησε τις εξαρτήσεις.");
+  });
+
+  it.each([
+    "Write a letter to John Smith about the invoice.",
+    "Draft a mail for Maria Papadopoulou.",
+    "Summarise the meeting with Dr. Alan Brown.",
+    "Fix the bug that Anna reported.",
+    "Anna's report is wrong, fix it.",
+    "Reply to mary that I am late.",
+    "Η Μαρία θέλει ένα report με τα έξοδα.",
+    "Ο κ. Παπαδόπουλος ζήτησε τιμολόγιο.",
+    "ΓΡΑΨΕ ΣΤΗ ΜΑΡΙΑ ΟΤΙ ΑΡΓΩ",
+    "γραψε στον παπαδοπουλο οτι αργω",
+    "Στείλε στον John το αρχείο.",
+    "Put my password hunter2 into the form.",
+    "Βάλε τον κωδικό μου 1234abcd στη φόρμα.",
+    `The key is ${"aB3".repeat(8)}`,
+  ])("is missing when it may name a person or has a secret in it: %s", (request) => {
+    expect(neutral(request, redact)).toBeNull();
+  });
+
+  it.each([
+    "Set up React Native with Visual Studio Code.",
+    "Write tests for the Login page.",
+    "Μετάφρασε το README στα Ελληνικά.",
+    "Χρησιμοποίησε το GitHub Actions.",
+    "Write a TypeScript client for Linux and Windows. Add tests.",
+    "Παρακαλώ διόρθωσε το build. Μετά τρέξε τα tests.",
+    "Write a test for the token parser.",
+  ])("stays as it is when it is about programs: %s", (request) => {
+    expect(neutral(request, redact)).toBe(request);
   });
 
   it("is missing when it cannot be made clean", () => {

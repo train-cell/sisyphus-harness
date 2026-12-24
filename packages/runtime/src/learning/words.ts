@@ -4,6 +4,7 @@
  *
  * The package `context` folds words too, but it is built on this one, so it cannot be used from here.
  */
+import { isSmall } from "./lexicon.ts";
 
 export interface Word {
   readonly plain: string;
@@ -18,6 +19,10 @@ export interface Word {
 export interface Sentence {
   readonly words: readonly Word[];
   readonly isQuestion: boolean;
+  /** Where it has a colon: what comes after it may be a text that the person shows. */
+  readonly colon: "none" | "inside" | "at_end_of_line";
+  /** The number of the part. A block of code or a quote ends a part, and after it the person speaks again. */
+  readonly part: number;
 }
 
 /** Longer quotes are somebody else's words, or a paste. A command as code may have more words. */
@@ -63,19 +68,39 @@ const MAX_END = 4_000;
 export const endsOf = (text: string): string =>
   text.length <= 2 * MAX_END ? text : `${text.slice(0, MAX_END)}\n${text.slice(-MAX_END)}`;
 
+const BLOCKS = /```[\s\S]*?(?:```|$)|^[ \t]*>.*$/gmu;
+const MAX_TYPED_LINES = 8;
+const MAX_TYPED_LETTERS = 800;
+
+/** What a person types to correct something is short. In a longer message nobody can tell whose words an order is. */
+export function isTyped(message: string): boolean {
+  const own = message.replace(BLOCKS, "\n");
+  const lines = own.split("\n").filter((line) => line.trim() !== "").length;
+  return lines <= MAX_TYPED_LINES && own.length <= MAX_TYPED_LETTERS;
+}
+
 /** The sentences of a message. Pasted text, long quotes and blocks of code leave only a mark behind. */
 export function sentencesOf(message: string): Sentence[] {
   const sentences: Sentence[] = [];
   let words: Word[] = [];
+  let colon: Sentence["colon"] = "none";
+  let part = 0;
   const close = (end: string) => {
     if (words.some((word) => word.kind !== "mark")) {
       const greek = words.some((word) => isGreek(word.text));
-      sentences.push({ words, isQuestion: end === "?" || (end === ";" && greek) });
+      const isQuestion = end === "?" || (end === ";" && greek);
+      if (end === "\n" && words.at(-1)?.text === ":") colon = "at_end_of_line";
+      sentences.push({ words, isQuestion, colon, part });
     } else if (end === "?" && sentences.length > 0) {
       // A question whose words were all a quote.
-      sentences.push({ words: [], isQuestion: true });
+      sentences.push({ words: [], isQuestion: true, colon, part });
     }
     words = [];
+    colon = "none";
+  };
+  const addColon = (at: number) => {
+    words.push(wordAt(":", at, "mark"));
+    colon = "inside";
   };
   for (const found of message.normalize("NFC").matchAll(PIECES)) {
     const { word, mark, line, fence, cited, code } = found.groups ?? {};
@@ -88,7 +113,7 @@ export function sentencesOf(message: string): Sentence[] {
       if (isWord) words.push(wordAt(text, at, "word"));
       else if (text !== "") words.push(wordAt(",", at, "mark"));
       if (/[.…]/u.test(dots)) close(".");
-      else if (dots.includes(":")) words.push(wordAt(",", at + text.length, "mark"));
+      else if (dots.includes(":")) addColon(at + text.length);
     } else if (
       quoted !== undefined &&
       isName(quoted, code === undefined ? MAX_NAME_WORDS : MAX_CODE_WORDS)
@@ -98,6 +123,9 @@ export function sentencesOf(message: string): Sentence[] {
       close(mark);
     } else if (line !== undefined || fence !== undefined || cited !== undefined) {
       close("\n");
+      if (line === undefined) part += 1;
+    } else if (mark === ":") {
+      addColon(at);
     } else {
       words.push(wordAt(",", at, "mark"));
     }
@@ -136,7 +164,9 @@ function stems(text: string): Set<string> {
   const words = sentencesOf(endsOf(text)).flatMap((sentence) => sentence.words);
   return new Set(
     words
-      .filter((word) => word.kind !== "mark" && word.plain.length >= MIN_WORD)
+      .filter(
+        ({ kind, plain: word }) => kind !== "mark" && word.length >= MIN_WORD && !isSmall(word),
+      )
       .map((word) => word.plain.slice(0, STEM)),
   );
 }
