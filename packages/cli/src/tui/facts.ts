@@ -20,7 +20,7 @@ import type { Caps } from "../work/budget.ts";
 import type { Mode } from "../work/contract.ts";
 import { hookFolders } from "../work/hook-places.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
-import { adapterOf, type ChosenModel, chooseModel } from "../work/provider.ts";
+import { type ChosenModel, chooseModel, mustBeUsable } from "../work/provider.ts";
 
 export interface KernelFacts {
   readonly version: string;
@@ -69,8 +69,8 @@ export async function fileFacts(
     orWhy(() => projectAt(wanted.folder ?? cwd, env)),
     orWhy(async () => {
       const found = chooseModel(await readModels(appHome), wanted.model);
-      // A model that needs what this build does not have is found out before the first task.
-      adapterOf(found);
+      // A model that nobody can ask is found out before the first task.
+      mustBeUsable(found);
       return found;
     }),
     readOwn(appHome),

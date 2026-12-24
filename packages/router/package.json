@@ -1,0 +1,18 @@
+{
+  "name": "@harness/router",
+  "version": "0.1.0",
+  "private": true,
+  "description": "What is known about each model: who it is, which settings work for it, and what it was measured to do",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@harness/protocol": "workspace:*",
+    "@harness/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@harness/testkit": "workspace:*"
+  }
+}

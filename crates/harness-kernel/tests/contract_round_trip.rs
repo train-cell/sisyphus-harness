@@ -1,10 +1,12 @@
 //! Contract round trip (decision 0002, "Contracts"; round-3 point 4). Every contract type that a method names, in
 //! its parameters or its answer (directly, or through a shape's field), has an example in `schemas/examples`. Each
 //! example is checked as written and with only its required members: it validates, decodes into the generated type,
-//! encodes again, and validates again; every member that is not null comes back unchanged.
+//! encodes again, and validates again; every member that is not null comes back unchanged, in the canonical form in which contracts
+//! are stored and compared: there 0 and 0.0 are the same number.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 use harness_kernel::table::{Answer, METHODS, Params, SHAPES};
+use harness_protocol::canonical::canonical_json;
 use harness_protocol::contracts_generated::{SCHEMA_FILES, roundtrip_named};
 use harness_protocol::validate::validate;
 use serde_json::{Value, json};
@@ -120,14 +122,18 @@ fn round_trip(contract: &str, label: &str, value: &Value) {
             for (key, member) in given {
                 if !member.is_null() {
                     assert_eq!(
-                        back.get(key),
-                        Some(member),
+                        back.get(key).map(canonical_json),
+                        Some(canonical_json(member)),
                         "{contract} ({label}): member {key} changed"
                     );
                 }
             }
         }
-        _ => assert_eq!(&decoded, value, "{contract} ({label}) changed"),
+        _ => assert_eq!(
+            canonical_json(&decoded),
+            canonical_json(value),
+            "{contract} ({label}) changed"
+        ),
     }
 }
 

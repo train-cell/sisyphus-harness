@@ -10,6 +10,10 @@ type Payload = { readonly [name: string]: JsonValue | undefined };
 export interface Setup {
   /** `provider/model`. */
   readonly model: string;
+  /** The exact model as its server told it. Absent in the record of an older program. */
+  readonly model_version?: string;
+  /** The profile that the run worked with, and who made it. */
+  readonly profile?: { readonly id: string; readonly source: string; readonly status: string };
   readonly is_local: boolean;
   /** Files whose words the model gets, below the project. The ones of the person have no path here. */
   readonly instructions: readonly string[];
@@ -57,6 +61,16 @@ export interface Story {
 }
 
 const PAGE = 500;
+
+/** What the last run of a conversation was given. Null when its first events are gone, or when it had not begun. */
+export async function setupOfRun(
+  kernel: Pick<KernelClient, "call">,
+  run_id: string,
+): Promise<Setup | null> {
+  const { events } = await kernel.call("run.events", { run_id, after_seq: 0, limit: 20 });
+  const found = events.find(({ payload }) => (payload as Payload).phase === "setup");
+  return found === undefined ? null : (found.payload as unknown as Setup);
+}
 
 export async function storyOf(kernel: Pick<KernelClient, "call">, run_id: string): Promise<Story> {
   const events: RunEvent[] = [];

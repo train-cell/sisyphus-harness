@@ -21,6 +21,7 @@ export {
 export { type ContractFor, type NextTask, runOf, SessionQueue } from "./interaction/queue.ts";
 export { SessionTree, SessionTrees } from "./interaction/tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
+export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
 export { KernelRunStore, type RunGrant } from "./kernel/kernel-store.ts";
 export { MemoryRunStore } from "./kernel/memory-store.ts";
 export type {

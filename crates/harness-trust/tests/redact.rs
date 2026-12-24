@@ -8,6 +8,7 @@ use harness_trust::redact::Redactor;
 use harness_trust::secrets::Secret;
 use proptest::prelude::*;
 use serde_json::json;
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
 fn secret(text: &str) -> Secret {
@@ -164,6 +165,147 @@ fn a_beginning_of_a_secret_is_gone_and_a_few_letters_are_not() {
     assert_eq!(redactor.text(&format!("POST {hook} 200")), "POST *** 200");
     for harmless in ["https://example.com/a", "https://hooks.example.com/help"] {
         assert_eq!(redactor.text(harmless), harmless);
+    }
+}
+
+/// Writes a text in one form.
+type Writer<'a> = &'a dyn Fn(&str) -> String;
+
+/// Somebody who can have a text cleaned writes the beginning of a key that every key has, and tries one letter after the other. What
+/// comes back must be the same for a right letter and a wrong one, whatever stands around it, or the key can be read off.
+#[test]
+fn a_mark_does_not_say_whether_the_next_letter_was_right() {
+    let key = ["sk", "test", "Zx81QvLm2Rk09pTqWe"].join("-");
+    let redactor = Redactor::new([&secret(&key)]);
+    let json = |text: &str| {
+        let text = serde_json::to_string(text).unwrap();
+        text[1..text.len() - 1].to_owned()
+    };
+    let writers: [(&str, Writer<'_>); 7] = [
+        ("plain", &|text| text.to_owned()),
+        ("percent", &|text| percent(text, true)),
+        ("escaped", &|text| escaped(text)),
+        ("hex", &|text| hex(text)),
+        ("base64", &|text| STANDARD_NO_PAD.encode(text)),
+        ("base64 after one", &|text| {
+            STANDARD_NO_PAD.encode(format!("u{text}"))
+        }),
+        ("base64 after two", &|text| {
+            STANDARD_NO_PAD.encode(format!("us{text}"))
+        }),
+    ];
+    for (name, write) in writers {
+        for before in ["", "\n", "\\n", "\r\n"] {
+            if !before.is_empty() && !(name == "hex" || name.starts_with("base64")) {
+                continue;
+            }
+            for after in ["", " and", "\"}", "\nnext line", "zz9", "!", "\u{3b1}"] {
+                // Eight letters are what makes a beginning a secret. The ninth is the first one that nobody may learn.
+                for at in 8..key.len() - 1 {
+                    // The last bits of an encoded text belong to the next letter, so one more follows.
+                    // The right letter, and wrong ones of each kind.
+                    let right = char::from(key.as_bytes()[at]);
+                    let shown: BTreeSet<String> = [right, 'a', 'Z', '0', '-', '_']
+                        .iter()
+                        .map(|letter| {
+                            let known = write(&key[..at]);
+                            let whole = write(&format!("{}{letter}zz", &key[..at]));
+                            // The last character of base64 has bits of the next letter, unless three letters are full.
+                            let whole_letters = !name.starts_with("base64") || {
+                                let first = usize::from(name.ends_with("one"))
+                                    + 2 * usize::from(name.ends_with("two"));
+                                (first + at) % 3 == 0
+                            };
+                            let cut = known.len() - usize::from(!whole_letters);
+                            let (known, tried) = whole.split_at(cut);
+                            redactor.text(&format!("a {known}{before}{tried}{after} b"))
+                        })
+                        .collect();
+                    assert_eq!(
+                        shown.len(),
+                        1,
+                        "{name}, {before:?}, {after:?}, letter {at}: {shown:?}"
+                    );
+                }
+            }
+        }
+    }
+    // The same in the escapes of a JSON text, with the end of the text behind it.
+    for at in 8..key.len() - 1 {
+        for wrong in ["!", "\"", "\\", "\n", " ", "}", "\u{3b1}"] {
+            let shown = redactor.text(&json(&format!("{}{wrong} b", &key[..at])));
+            assert_eq!(shown, format!("***{} b", json(wrong)));
+        }
+    }
+}
+
+/// The marks take nothing with them that somebody has to read afterwards: the text around a key, the syntax that it stands in, and the
+/// lines after it.
+#[test]
+fn what_stands_around_a_secret_stays() {
+    let key = ["sk", "test", "Zx81QvLm2Rk09pTqWe"].join("-");
+    let redactor = Redactor::new([&secret(&key)]);
+    for own in [&key[..], &key[..12]] {
+        for (before, after) in [
+            ("", ""),
+            ("key=", "&model=big"),
+            ("key: ", ", and more"),
+            ("(", ")"),
+            ("'", "'."),
+            ("`", "`; then"),
+            ("<b>", "</b>"),
+            ("", "\nnext line"),
+            ("", "\\nnext line"),
+            ("", "\r\n\r\ndata: x"),
+            ("το κλειδί ", "· και άλλα"),
+            ("«", "»ναι"),
+            ("", "ναι"),
+            ("https://", "@example.com/a?b=c"),
+            ("{\"a\": \"", "\", \"b\": [1, 2]}"),
+            (
+                "{\"a\": \"{\\\"k\\\":\\\"",
+                "\\\",\\\"n\\\":\\\"x\\ty\\\"}\"}",
+            ),
+            ("%22", "%22%2C%20next"),
+        ] {
+            assert_eq!(
+                redactor.text(&format!("{before}{own}{after}")),
+                format!("{before}***{after}"),
+            );
+        }
+    }
+    // The rest of the word goes with the key, and nothing after it does.
+    let word = format!("{key}-and_more/of+it= stays");
+    assert_eq!(redactor.text(&word), "*** stays");
+    // A stream of the same length keeps each place.
+    let mut stream = redactor.stream_of_same_length();
+    let text = format!("a {}xyz, b", &key[..10]);
+    let mut shown = stream.push(text.as_bytes());
+    shown.extend(stream.finish());
+    assert_eq!(
+        String::from_utf8(shown).unwrap(),
+        format!("a {}, b", "*".repeat(13))
+    );
+}
+
+/// A passphrase has spaces. After its beginning no more is hidden than it could be long, and no letter is cut in two.
+#[test]
+fn a_mark_does_not_swallow_a_whole_text() {
+    let own = "κωδικός με κενά, 24";
+    let redactor = Redactor::new([&secret(own)]);
+    let text = format!("κωδικ {}", "και μετά ένα μεγάλο κείμενο 😀 ".repeat(9));
+    let shown = redactor.text(&text);
+    let rest = shown.strip_prefix("***").unwrap();
+    assert!(text.ends_with(rest), "{shown}");
+    // As long as the secret, and the word that stands there then.
+    let hidden = text.len() - rest.len();
+    assert!(hidden <= own.len() + "κείμενο".len(), "{hidden}: {shown}");
+    for cut in [
+        "κωδικ😀😀😀😀😀😀😀😀",
+        "κωδικ€€€€€€€€€€€€€€€",
+        "κωδικzzzzzzzzzzzzzzzzzzzzzzzzzz",
+    ] {
+        assert!(!redactor.text(cut).contains('\u{fffd}'), "{cut}");
     }
 }
 

@@ -22,12 +22,15 @@ export interface Wait {
   readonly say: (text: string) => void;
   readonly signal: AbortSignal;
   readonly everyMs?: number;
+  /** The command that waits, for the hint how to go on without it. */
+  readonly command?: string;
   /** True between two parts of the measurement. */
   readonly isOwnWork?: boolean;
 }
 
 export async function waitForRoom(wait: Wait): Promise<void> {
   const { ask, say, signal, everyMs = 2_000, isOwnWork = false } = wait;
+  const { command = "bench hardware" } = wait;
   let last = "";
   for (;;) {
     signal.throwIfAborted();
@@ -35,7 +38,7 @@ export async function waitForRoom(wait: Wait): Promise<void> {
     if (reasons.length === 0) return;
     const why = reasons.map((reason) => WORDS[reason] ?? reason).join(", and ");
     if (why !== last)
-      say(`Waiting, because ${why}. Without waiting: ${BRAND.command} bench hardware --now`);
+      say(`Waiting, because ${why}. Without waiting: ${BRAND.command} ${command} --now`);
     last = why;
     await pause(everyMs, undefined, { signal });
   }

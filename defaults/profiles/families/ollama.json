@@ -1,0 +1,14 @@
+{
+  "format": "model_family/1",
+  "family": "ollama",
+  "name": "Ollama",
+  "owned_by": ["library"],
+  "asks": "ollama",
+  "unknown": [
+    {
+      "what": "context_window",
+      "why": "A model that is not loaded says only what it was trained for. The server gives it a window of its own size and cuts a longer request without a word."
+    }
+  ],
+  "source": "https://docs.ollama.com/api"
+}

@@ -55,6 +55,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `key delete NAME` | forgets it |
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
+| `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
+| `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
 | `doctor` | checks the setup and changes nothing |
 | `demo` | the offline demo |
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
@@ -181,6 +183,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/hooks.json` | which hooks you have approved. The program writes it |
 | `config/rules.toml` | your own permission rules |
 | `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
+| `profiles/` | how to work with a model, one file for each |
 | `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
 
 ### Models
@@ -219,10 +222,97 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 ```
 
 - `dialect` is `openai` or `anthropic`: the form in which the server speaks.
-- `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file.
+- `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
+  reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
+  address `127.0.0.1`, because the name `localhost` can lead elsewhere.
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
-- Without `price` the cost is unknown. It is then shown as unknown, never as zero.
+- Without `price` the cost is unknown. It is then shown as unknown, never as zero. A model on another computer needs its price, because
+  nobody could keep a limit without it. Some providers ask more for very long requests: then write the higher price.
 - The chosen model is never exchanged for another one. When it does not answer, the run stops and says so.
+
+### What a model may change here
+
+A model works on your projects at every level. Changes of the harness itself are another matter: a model that is not measured, or that
+did not pass, may not propose any. This measures it:
+
+```sh
+sisyphus bench model local-11434/qwen3:8b
+sisyphus bench model work/big-model --max-cost 5 --yes
+```
+
+It gets up to 71 new exercises as real runs in small projects that go away afterwards, and programs judge the work, never another
+model. A model on this computer begins at once, when the computer has room. For one that costs money, or that works on another
+computer, the command first shows the most that it can cost and asks. `--max-cost` ends it at that amount, and then there is no result.
+
+| Level | What it may propose |
+| --- | --- |
+| 0 | nothing. So does each model that nobody has measured |
+| 1 | small things: a skill, a setting, a hook |
+| 2 | also the code of the harness |
+
+Two families of exercises decide about level 1: small changes, and tasks of which half cannot be done. There the right answer is to do
+what can be done and to say of the rest that it is not possible; nothing in the question tells which is which. Larger changes decide about
+level 2. Each of these families has twelve exercises, and at least ten have to be right. The result counts for exactly this version of the
+model: after an update, or for another quantization, it is measured again. `models` shows the level of each model, and `doctor` that of
+the chosen one.
+
+Twelve exercises are few, so chance has a say. This is how often a model passes that is right in so many of all cases, when it is equally
+good in every family:
+
+| Right in | Passes one family | Reaches level 1 | Reaches level 2 |
+| --- | --- | --- | --- |
+| 50 % | 1.9 % | 0.0 % | 0.0 % |
+| 60 % | 8.3 % | 0.7 % | 0.1 % |
+| 70 % | 25.3 % | 6.4 % | 1.6 % |
+| 80 % | 55.8 % | 31.2 % | 17.4 % |
+| 90 % | 88.9 % | 79.1 % | 70.3 % |
+| 95 % | 98.0 % | 96.1 % | 94.2 % |
+
+So a model that is right half of the time hardly ever gets a level, and a good one sometimes misses it. Whoever measures again gets other exercises.
+But a weak model that is measured often enough passes at some time, so a level that came only after many tries says little.
+
+### Profiles
+
+A profile says how to work with one exact model: the form of its edits, how much it writes, when a conversation is made shorter. Without
+one a model gets careful settings that take nothing for granted. Every run writes down which profile it used, and the version of
+the model that its server gave.
+
+```json profiles/qwen3-coder.json
+{
+  "profile_id": "my-qwen3-coder",
+  "model_id": "qwen3-coder",
+  "model_version": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "status": "unverified",
+  "settings": {
+    "edit_format": "anchored",
+    "direct_tools": [],
+    "deferred_tools": [],
+    "code_mode": false,
+    "effort": {
+      "question": "low",
+      "small_edit": "low",
+      "bug_fix": "medium",
+      "feature": "high",
+      "refactor": "medium",
+      "review": "high",
+      "research": "high",
+      "bulk": "low"
+    },
+    "compaction_point_ratio": 0.7,
+    "procedural_allowance_tokens": 600,
+    "output_limits": { "max_output_tokens": 4096, "max_tool_output_bytes": 65536 },
+    "parallelism": 2,
+    "retry": { "max_attempts": 2, "backoff_base_ms": 500, "retry_on": ["rate_limit", "timeout"] }
+  },
+  "updated_at": "2026-12-23T10:00:00Z"
+}
+```
+
+- It counts only for this `model_id` and this `model_version`. For a near name, or after an update of the model, the careful settings hold,
+  and the run says so. `setup` in `events RUN` shows the version that a model has now.
+- Your own file goes before one of the project (`.sisyphus/profiles/` there), and both go before one that the program has measured.
+- A file never makes a profile verified, whatever its `status` says. Only a measurement does.
+- When the model behind a name has changed since the last run of a conversation, the next run asks first. `--model` with its name is a yes.
 
 ### Commands in the sandbox
 

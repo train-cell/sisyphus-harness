@@ -1,0 +1,18 @@
+{
+  "format": "model_family/1",
+  "family": "omlx",
+  "name": "oMLX",
+  "owned_by": ["omlx"],
+  "asks": "list",
+  "unknown": [
+    {
+      "what": "revision",
+      "why": "The server names no digest."
+    },
+    {
+      "what": "quantization",
+      "why": "The list of models does not say it. The name often does, and a name proves nothing."
+    }
+  ],
+  "source": "https://github.com/jundot/omlx"
+}
