@@ -732,31 +732,37 @@ sisyphus restore --last-good       # everything back to the last good state
 ```
 
 A correction that you gave twice, or a weakness that comes again and again, can become a line for the model, a setting for one model, or
-another moment for a skill. Nothing of it comes into use before you have said yes. How such a change is tested, watched and tried first
-stands in `docs/guides/PROMOTION.md`.
+another moment for a skill. Nothing of it comes into use before you have said yes, unless you have switched on `evolve auto on` for the
+harmless ones. How such a change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 
 - **`evolve on`** is one switch for four: the features `evolve.observe` and `evolve.propose`, and both halves of the kill switch that the
   kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once.
 - **A conversation keeps the version with which it began.** A change counts from the next conversation on. Only what is taken back goes at
   once: from the next answer on nobody works with it.
 - **`undo` shows what goes with it.** Later changes of the same part stand on the one that you take back, so they go too, and you see
-  them before the question. The version before comes back byte for byte.
+  them before the question. When another one has come while the question stood there, nothing is taken back and you are asked anew. The
+  version before comes back byte for byte.
 - **What you have edited stays.** When you have changed a file of a part by hand, `undo` and `restore` write nothing over it. They name it
   and end with 7.
 - **The way back needs nothing.** `undo` and `restore` work without a model, without a network, and with every switch off.
 - **`restore --last-good`** goes back to the state before the first change, to one that has passed a comparison of everything, or to one
-  that you have kept with `evolve keep`.
+  that you have kept with `evolve keep`. When a comparison could not say whether all changes together do good, `evolve` tells you, and
+  you decide between these two.
+- **A damaged change** stands in `history` with its part. It gets no yes and goes no further, and `undo` takes it back like every other one.
+  `doctor` names what the harness found damaged in its own parts ("Its own parts").
 - **After three bad changes** in a row a model may change nothing more, and after five nobody may, until you let them go on
   (`evolve release`). Changes that you have refused count too. What you teach is held by none of this.
 - `explain RUN` names the parts that a run worked with, and their versions.
 
 In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/history` and `/undo`, with one key
-for the answer. All of this speaks Greek when the language of your terminal is Greek (`LC_ALL`, `LC_MESSAGES` or `LANG` begins with
-`el`), and English otherwise. `--json` has the same names in every language.
+for the answer, and with a whole word (`yes`, `no`, `ναι`, `όχι`) in the plain mode. What is said about the changes comes in Greek when the
+language of your terminal is Greek (`LC_ALL`, `LC_MESSAGES` or `LANG` begins with `el`), and in English otherwise. The names of the keys
+and the rest of the interface are English. `--json` has the same names in every language.
 
 What the harness has learned about this project and this model stands in front of each conversation, your own corrections first. All of
 it together gets at most as many tokens as the profile of the model allows (`procedural_allowance_tokens`), and `explain` says what had no
-room. A profile that you or the project have written goes before a setting that the harness has found. The flag `skills.fitting` lets it
+room. What was learned in one project never reaches another one. A file of a rule or a skill that you have written over by hand counts as
+it stands. What is damaged is named, and the task goes on without it. A profile that you or the project have written goes before a setting that the harness has found. The flag `skills.fitting` lets it
 also pick a skill by the words of your task and send it along. That flag is off, because no measurement has shown a benefit yet.
 
 `run --parts FOLDER` is for trials: the run takes its parts from this folder and not from the store. Below it stands one folder for each

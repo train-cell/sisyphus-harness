@@ -293,6 +293,7 @@ pub fn decide_in(
     } else {
         proposals::end_in(ledger, tx, id, to, &reason(decision), &evidence)?;
         if to == Status::Rejected {
+            let before = candidates::must_have(tx, id)?;
             brake::note_in(ledger, tx, &before, Outcome::Failed)?;
         }
         let failed = codes(decision, "failed");

@@ -144,6 +144,7 @@ fn a_receipt_from_before_gives_nothing() {
          DROP TABLE change_ends;
          DROP TABLE shadow_choices;
          DROP TABLE session_versions;
+         DROP TABLE undos;
          DROP TABLE rollouts;
          DROP TABLE critic_questions;
          DROP TABLE gate_decisions;

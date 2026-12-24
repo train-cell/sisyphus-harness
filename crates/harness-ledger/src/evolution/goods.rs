@@ -5,7 +5,7 @@
 //! an error, and then nothing goes on by itself.
 
 use crate::codec::{canonical, digest, parse_stored};
-use crate::error::{LedgerError, Result};
+use crate::error::{LedgerError, Result, is_unreadable};
 use crate::evolution::brake;
 use crate::evolution::gate;
 use crate::evolution::rollout::is_over;
@@ -158,9 +158,13 @@ pub fn since_on(connection: &Connection, state: &GoodState) -> Result<Since> {
     Ok(since)
 }
 
-/// The difference in success that the gate has seen, or nothing for a change that it has not measured.
+/// The difference in success that the gate has seen, or nothing for a change that it has not measured. A word that does not read counts as the
+/// loss of everything: nothing goes on by itself then, and the owner can still see the way back.
 fn measured(connection: &Connection, candidate_id: &str) -> Result<f64> {
-    let said = gate::latest_on(connection, candidate_id)?.unwrap_or_default();
+    let said = match gate::latest_on(connection, candidate_id) {
+        Err(error) if is_unreadable(&error) => return Ok(-1.0),
+        said => said?.unwrap_or_default(),
+    };
     let checks = said["checks"].as_array().map_or(&[][..], Vec::as_slice);
     let found = checks.iter().find(|check| check["check"] == "regression");
     Ok(found
@@ -399,7 +403,8 @@ pub fn begin_restore_in(
             }
             // A version that a person has put there has no change, and nothing is said about it.
             if let Some(id) = &one.candidate_id {
-                crate::evolution::rollout::intend_undo_in(tx, id, text, None)?;
+                let to = step.to_sha256.as_deref();
+                crate::evolution::rollout::intend_undo_in(tx, id, text, to, None)?;
             }
         }
     }

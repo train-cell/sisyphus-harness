@@ -10,7 +10,7 @@ import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { afterYes, sayYes, waiting } from "../history/approval.ts";
 import { mustAgree } from "../history/ask.ts";
-import { allChanges, changeOf, changeText, whatOf } from "../history/changes.ts";
+import { allChanges, changeOf, changeText, isDamaged, whatOf } from "../history/changes.ts";
 import { languageOf } from "../history/language.ts";
 import { setFlagsAll } from "../history/status.ts";
 import { type Words, wordsIn } from "../history/words.ts";
@@ -145,13 +145,15 @@ async function yesCommand(invocation: Invocation): Promise<ExitCode> {
     (await proposalOf(invocation, artifact_id, digest, words)).candidate.candidate_id,
     words,
   );
+  // A change that nobody can read cannot be said yes to.
+  if (isDamaged(change)) throw new UsageError(whatOf(change, words));
   // The person sees the exact line and the digest before the yes counts (plan §10.1).
   const seen = await changeText(await changeOf(owner, kernel.appHome, change), language, look);
   await mustAgree(invocation, seen, words.askYes, words);
-  const story = await sayYes(owner, change);
+  const story = await sayYes(owner, change, words);
   output.result(story, () =>
     [
-      look.good(fit(words.accepted(whatOf(change)), look.width)),
+      look.good(fit(words.accepted(whatOf(change, words)), look.width)),
       wrapped(afterYes(story, words), look.width),
     ].join("\n"),
   );
@@ -191,6 +193,7 @@ async function proposalIn(
   digest: string,
 ): Promise<Proposal | null> {
   for await (const change of allChanges(owner)) {
+    if (isDamaged(change)) continue;
     if (
       change.candidate.artifact_id === artifact_id &&
       change.candidate.candidate_sha256 === digest

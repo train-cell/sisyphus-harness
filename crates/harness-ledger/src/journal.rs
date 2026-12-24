@@ -2,12 +2,12 @@
 //! is compared with the disk by digest: the new digest means switched, the old one means reverted, anything
 //! else means it needs a person (plan Appendix A "Durable rules", recovery protocol).
 
-use crate::codec::{enum_of, text_of};
-use crate::error::{LedgerError, Result};
+use crate::codec::{check_id, enum_of, is_sha256_hex, text_of};
+use crate::error::{LedgerError, Result, is_unreadable};
 use crate::evolution::rollout;
 use crate::ledger::{Ledger, Space};
 use crate::migrate::sha256_hex;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 /// The states of a switch.
@@ -57,7 +57,8 @@ pub fn allowed(from: JournalState, to: JournalState) -> bool {
     )
 }
 
-/// Writes the intent of a switch before it runs.
+/// Writes the intent of a switch before it runs. A switch that brings a change is only begun when the change may still take this step: whoever
+/// has said no since the last check is heard here. A switch without a change goes back, and that works on low disk too.
 pub fn prepare(
     ledger: &Ledger,
     artifact_id: &str,
@@ -67,7 +68,15 @@ pub fn prepare(
 ) -> Result<JournalRow> {
     let now = ledger.now();
     let id = ledger.new_id("journal");
-    ledger.write(|tx| {
+    let space = if candidate_id.is_some() {
+        Space::Normal
+    } else {
+        Space::Reserve
+    };
+    ledger.write_with(space, |tx| {
+        if let Some(candidate_id) = candidate_id {
+            rollout::check_switch(tx, candidate_id, artifact_id, old_sha256, new_sha256)?;
+        }
         tx.execute(
             "INSERT INTO promotion_journal (journal_id, artifact_id, candidate_id, old_sha256, new_sha256, state, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, 'prepared', ?6)",
@@ -80,6 +89,19 @@ pub fn prepare(
 /// Moves a row to a new state, if the table allows it. When a switch is done, the change that it brought or took away has its new state in
 /// the same transaction, so a program that is killed never leaves the two apart.
 pub fn move_to(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<JournalRow> {
+    settle(ledger, journal_id, to).map(|settled| settled.row)
+}
+
+/// What a move of a row has met.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settled {
+    pub row: JournalRow,
+    /// The changes that were moved by their columns alone, because something else in their record does not read.
+    pub unreadable: Vec<String>,
+}
+
+/// `move_to`, for whoever tells people what does not read.
+pub fn settle(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<Settled> {
     let now = ledger.now();
     // The switch has begun: its row can be settled on low disk too.
     ledger.write_with(Space::Reserve, |tx| {
@@ -94,11 +116,31 @@ pub fn move_to(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<Jo
             "UPDATE promotion_journal SET state = ?2, updated_at = ?3 WHERE journal_id = ?1",
             params![journal_id, text_of(&to)?, now],
         )?;
-        if to == JournalState::Finalized {
-            rollout::switched_in(ledger, tx, &current)?;
-        }
-        load(tx, journal_id)
+        let unreadable = if to == JournalState::Finalized {
+            rollout::switched_in(ledger, tx, &current)?
+        } else {
+            Vec::new()
+        };
+        Ok(Settled {
+            row: load(tx, journal_id)?,
+            unreadable,
+        })
     })
+}
+
+/// The state of the switch that brings this change, while it is not at its end.
+pub fn open_for(
+    connection: &rusqlite::Connection,
+    candidate_id: &str,
+) -> Result<Option<JournalState>> {
+    let state: Option<String> = connection
+        .query_row(
+            "SELECT state FROM promotion_journal WHERE candidate_id = ?1 AND state NOT IN ('finalized', 'reverted') ORDER BY rowid DESC LIMIT 1",
+            [candidate_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    state.map(|state| enum_of(&state)).transpose()
 }
 
 /// Compares an open row with the digest found on disk and moves it: new digest → switched; old digest →
@@ -129,8 +171,13 @@ pub struct Live {
 
 /// The digest of an empty list of files. A switch to it takes the part away (`harness_store::artifacts::nothing_digest`).
 #[must_use]
+pub fn nothing() -> String {
+    sha256_hex("[]")
+}
+
+#[must_use]
 pub fn is_nothing(sha256: &str) -> bool {
-    sha256 == sha256_hex("[]")
+    sha256 == nothing()
 }
 
 /// The versions that lead to the live one, the oldest first and the live one last. Who goes back to a version leaves what came after it,
@@ -204,6 +251,11 @@ pub fn line(ledger: &Ledger, artifact_id: &str) -> Result<Vec<Live>> {
     ledger.read(|connection| line_on(connection, artifact_id))
 }
 
+/// One row.
+pub fn get(ledger: &Ledger, journal_id: &str) -> Result<JournalRow> {
+    ledger.read(|connection| load_on(connection, journal_id))
+}
+
 /// The rows that are not settled yet. Recovery looks at these first.
 pub fn open_rows(ledger: &Ledger) -> Result<Vec<JournalRow>> {
     ledger.read(|connection| {
@@ -215,6 +267,96 @@ pub fn open_rows(ledger: &Ledger) -> Result<Vec<JournalRow>> {
             .collect::<rusqlite::Result<_>>()?;
         ids.iter().map(|id| load_on(connection, id)).collect()
     })
+}
+
+/// An open row that did not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mended {
+    pub artifact_id: Option<String>,
+    pub candidate_id: Option<String>,
+    /// Its change says from which version to which one the switch went. Without that the row is closed, and what is live stays live.
+    pub is_whole_again: bool,
+}
+
+/// Puts the open rows in order that do not read, before anybody goes on with them. A row that stayed as it is would close its part for ever,
+/// also for the way back.
+pub fn mend_open(ledger: &Ledger) -> Result<Vec<Mended>> {
+    // Almost every start finds nothing here, and then it writes nothing.
+    if ledger.read(damaged_on)?.is_empty() {
+        return Ok(Vec::new());
+    }
+    let now = ledger.now();
+    ledger.write_with(Space::Reserve, |tx| {
+        let rows = damaged_on(tx)?.into_iter();
+        rows.map(|number| mend_in(tx, number, &ledger.new_id("journal"), &now))
+            .collect()
+    })
+}
+
+/// The open rows that do not read, by their place in the table.
+fn damaged_on(connection: &Connection) -> Result<Vec<i64>> {
+    let mut statement = connection.prepare(
+        "SELECT rowid, journal_id FROM promotion_journal WHERE state NOT IN ('finalized', 'reverted') ORDER BY rowid",
+    )?;
+    let rows: Vec<(i64, Option<String>)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1).ok())))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut damaged = Vec::new();
+    for (number, id) in rows {
+        let is_well = match id.map(|id| load_on(connection, &id)) {
+            Some(Ok(row)) => is_whole(&row),
+            Some(Err(error)) if !is_unreadable(&error) => return Err(error),
+            _ => false,
+        };
+        if !is_well {
+            damaged.push(number);
+        }
+    }
+    Ok(damaged)
+}
+
+fn mend_in(tx: &rusqlite::Transaction<'_>, number: i64, id: &str, now: &str) -> Result<Mended> {
+    let sql = "SELECT artifact_id, candidate_id FROM promotion_journal WHERE rowid = ?1";
+    // A name that does not read is told as none.
+    let (artifact_id, candidate_id): (Option<String>, Option<String>) =
+        tx.query_row(sql, [number], |row| Ok((row.get(0).ok(), row.get(1).ok())))?;
+    let sql = "SELECT artifact_id, baseline_sha256, candidate_sha256 FROM evolution_candidates WHERE candidate_id = ?1";
+    let of_the_change = tx.query_row(sql, [&candidate_id], |row| {
+        Ok(JournalRow {
+            journal_id: id.to_owned(),
+            artifact_id: row.get(0)?,
+            candidate_id: candidate_id.clone(),
+            old_sha256: row.get(1)?,
+            new_sha256: row.get(2)?,
+            state: JournalState::Prepared,
+        })
+    });
+    // intentionally ignored: a change that does not read either is the same as none.
+    let row = of_the_change.ok().filter(is_whole);
+    if let Some(row) = &row {
+        tx.execute(
+            "UPDATE promotion_journal SET journal_id = ?2, artifact_id = ?3, old_sha256 = ?4, new_sha256 = ?5, updated_at = ?6 WHERE rowid = ?1",
+            params![number, id, row.artifact_id, row.old_sha256, row.new_sha256, now],
+        )?;
+    } else {
+        tx.execute(
+            "UPDATE promotion_journal SET state = 'reverted', updated_at = ?2 WHERE rowid = ?1",
+            params![number, now],
+        )?;
+    }
+    Ok(Mended {
+        artifact_id: row
+            .as_ref()
+            .map_or(artifact_id, |row| Some(row.artifact_id.clone())),
+        candidate_id,
+        is_whole_again: row.is_some(),
+    })
+}
+
+fn is_whole(row: &JournalRow) -> bool {
+    check_id("/artifact_id", &row.artifact_id).is_ok()
+        && is_sha256_hex(&row.new_sha256)
+        && row.old_sha256.as_deref().is_none_or(is_sha256_hex)
 }
 
 fn load(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<JournalRow> {

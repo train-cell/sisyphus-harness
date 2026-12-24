@@ -158,6 +158,9 @@ export function withSection(
 const inProject = ({ project_id, line }: KeptLesson, greek: boolean): string =>
   greek ? `Στο project \`${project_id}\`: ${line}` : `In the project \`${project_id}\`: ${line}`;
 
+/** A line that `inProject` has written, with its project. */
+const IN_PROJECT = /^\s*- (?:Στο project|In the project) `([^`]+)`:/u;
+
 /** An artifact with its files, as the store keeps it. A trial puts it in place of the store's copy. */
 export type Artifact = Pick<Version, "artifact_id" | "kind" | "files">;
 type Text = Artifact;
@@ -191,16 +194,21 @@ const linesOf = (version: Text, project_id: string): string[] =>
 
 /**
  * What a model may read of a rule or a skill in a project, without its header. A lesson of another project is not in it, and
- * null says that nothing is left. Whoever puts such a text into a prompt has to take it from here.
+ * null says that nothing is left. Whoever puts such a text into a prompt has to take it from here. What a person has written over by hand
+ * counts as it stands (`isEdited`).
  */
-export function textFor(version: Text, project_id: string): string | null {
+export function textFor(version: Text, project_id: string, isEdited = false): string | null {
   const { artifact_id, kind, files } = version;
   const lessons = lessonsFor(version, project_id);
-  if (kind !== "skill") {
-    return lessons.length === 0 ? null : lessons.map((lesson) => `- ${lesson.line}`).join("\n");
+  const isSkill = kind === "skill";
+  if (lessons.length === 0 && (!isSkill || artifact_id.startsWith(SKILL_PREFIX))) return null;
+  const file = files.get(isSkill ? SKILL_FILE : RULE_FILE);
+  const text = (file?.toString("utf8") ?? "").replace(HEADER, "");
+  if (isEdited) {
+    const isMine = (line: string) => (IN_PROJECT.exec(line)?.[1] ?? project_id) === project_id;
+    return text.split("\n").filter(isMine).join("\n").trim();
   }
-  if (artifact_id.startsWith(SKILL_PREFIX) && lessons.length === 0) return null;
-  const text = (files.get(SKILL_FILE)?.toString("utf8") ?? "").replace(HEADER, "");
+  if (!isSkill) return lessons.map((lesson) => `- ${lesson.line}`).join("\n");
   const { above, isGreek } = partsOf(text);
   const whole =
     isGreek === null || lessons.length === 0

@@ -1,17 +1,17 @@
 //! `promotion.drift_check`, `promotion.settle_drift`, `store.last_good`, `store.restore_good`, `store.keep_good`, `ability.brake` and
 //! `ability.release_brake`: the last good state, the way back to it, and the brake (plan §10.4, Appendix J4).
 
-use super::{Context, command_key, decode, only_keys, write};
+use super::{Context, command_key, decode, only_keys, write, write_with};
 use crate::ability::Policy;
 use crate::app::App;
 use crate::errors::KernelError;
 use crate::rollout::{live_items, when};
 use crate::{gate, goods as back};
-use harness_ledger::LedgerError;
 use harness_ledger::evolution::brake;
 use harness_ledger::evolution::goods::{
-    self, Compared, GoodState, Reason, Verdict, Why, digest_of,
+    self, Compared, GoodState, Items, Reason, Verdict, Why, digest_of,
 };
+use harness_ledger::{LedgerError, Space};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::PoisonError;
@@ -59,38 +59,65 @@ pub fn settle_drift(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     const NAME: &str = "promotion.settle_drift";
     let ask: SettleRequest = decode(params)?;
     let app = context.app;
+    let known = || -> Result<Option<Value>, KernelError> {
+        let Some(command_id) = context.command_id.as_deref() else {
+            return Ok(None);
+        };
+        let key = command_key(context, NAME, params, command_id);
+        Ok(app.ledger.command_replay(&key, params)?)
+    };
+    let both_states = || -> Result<(GoodState, Items), KernelError> {
+        let state = back::seen(app, &ask.state_id)?;
+        let live = live_items(app)?;
+        if digest_of(&live) != ask.live_sha256 {
+            return Err(LedgerError::StaleBase.into());
+        }
+        Ok((state, live))
+    };
+    if let Some(answer) = known()? {
+        return Ok(answer);
+    }
+    let (state, live) = both_states()?;
+    // The gate reads many runs, and that can take minutes. Whoever wants to take a change back meanwhile does not wait for it.
+    let fresh = match compared(app, Some(&state), &ask.live_sha256)? {
+        Some(_) => None,
+        None => {
+            crate::fault::point("kernel.settle_drift.before_compare");
+            let found = gate::compare_states(app, &ask.experiment_id, &state, &live)?;
+            Some(found)
+        }
+    };
     let _one_at_a_time = app
         .store_acts
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    if let Some(command_id) = context.command_id.as_deref()
-        && let Some(answer) = app
-            .ledger
-            .command_replay(&command_key(context, NAME, params, command_id), params)?
-    {
+    // Everything can be another one by now, and then the comparison says nothing about it.
+    if let Some(answer) = known()? {
         return Ok(answer);
     }
-    let state = back::seen(app, &ask.state_id)?;
-    let live = live_items(app)?;
-    if digest_of(&live) != ask.live_sha256 {
-        return Err(LedgerError::StaleBase.into());
-    }
-    let found = match compared(app, Some(&state), &ask.live_sha256)? {
-        Some(known) => known,
-        None => {
-            let found = gate::compare_states(app, &ask.experiment_id, &state, &live)?;
-            app.ledger.write(|tx| {
-                let id = &state.state_id;
-                goods::note_compared_in(&app.ledger, tx, id, &ask.live_sha256, &found)
-            })?;
-            found
-        }
+    let (state, live) = both_states()?;
+    let found = compared(app, Some(&state), &ask.live_sha256)?;
+    let is_known = found.is_some();
+    let found = found
+        .or(fresh)
+        .ok_or_else(|| LedgerError::Internal("a comparison that was there is gone".into()))?;
+    // Going back works on a full disk too, and staying does not need to.
+    let space = if found.verdict == Verdict::Worse {
+        Space::Reserve
+    } else {
+        Space::Normal
     };
+    if !is_known {
+        app.ledger.write_with(space, |tx| {
+            let id = &state.state_id;
+            goods::note_compared_in(&app.ledger, tx, id, &ask.live_sha256, &found)
+        })?;
+    }
     let mut answer = json!({"compared": found, "state": state, "restore": Value::Null});
     if found.verdict == Verdict::Worse {
         answer["restore"] = back::restore(app, &state, Reason::DriftCheck)?;
     }
-    write(context, NAME, params, |ledger, tx, _: Value| {
+    write_with(space, context, NAME, params, |ledger, tx, _: Value| {
         if found.verdict == Verdict::Fine {
             let experiment = Some(found.experiment_id.as_str());
             let state = goods::keep_in(ledger, tx, Why::DriftCheck, &live, experiment)?;
@@ -141,7 +168,9 @@ pub fn restore_good(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     }
     let state = back::seen(app, &ask.state_id)?;
     let done = back::restore(app, &state, Reason::Owner)?;
-    write(context, NAME, params, |_, _, _: Value| Ok(done))
+    write_with(Space::Reserve, context, NAME, params, |_, _, _: Value| {
+        Ok(done)
+    })
 }
 
 #[derive(Deserialize, Serialize)]

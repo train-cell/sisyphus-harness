@@ -16,7 +16,7 @@ use harness_protocol::contracts_generated::artifact_generated::{
 };
 use harness_protocol::contracts_generated::rpc_generated::{Id, Sha256 as DigestText, UtcTime};
 use harness_store::ports::Journal;
-use harness_store::{ErrorCode, RecoveryAction};
+use harness_store::{ErrorCode, RecoveryAction, RecoveryReport};
 
 /// Stages v1 and v2 of an artifact and promotes v1. Returns (v1, v2).
 fn setup(env: &Env, artifact: &str) -> (String, String) {
@@ -207,6 +207,38 @@ fn recover_marks_a_human_edit_as_needs_review_and_keeps_it() {
         .promote("rec-d", &v2)
         .expect_err("refused while open");
     assert_eq!(refused.code(), ErrorCode::ReconcileRequired);
+}
+
+/// A version that is gone from the disk cannot be put in place. That is the trouble of one artifact.
+#[test]
+fn one_switch_that_cannot_be_ended_keeps_no_other_one_open() {
+    let mut env = Env::new();
+    let (a1, a2) = setup(&env, "rec-f");
+    let (b1, b2) = setup(&env, "rec-g");
+    let first = open_row(&env, "rec-f", Some(&a1), &a2);
+    let second = open_row(&env, "rec-g", Some(&b1), &b2);
+    let version = env.root.join("artifacts/rec-f/versions").join(&a1);
+    let aside = env.dir.path().join("aside");
+    fs::rename(&version, &aside).expect("the version is gone");
+    fs::remove_dir_all(live_dir(&env.root, "rec-f")).expect("live is gone");
+    env.reopen();
+    let store = env.store();
+    let report = store.recover().expect("recovery goes on");
+    let action = |report: &RecoveryReport, row: &str| {
+        let mut entries = report.entries.iter();
+        let found = entries.find(|item| item.journal_id == row);
+        found.map(|item| item.action)
+    };
+    assert!(
+        matches!(action(&report, &first), Some(RecoveryAction::Failed(_))),
+        "{report:?}"
+    );
+    assert_eq!(action(&report, &second), Some(RecoveryAction::Reverted));
+    // It stays open until it can be done.
+    fs::rename(&aside, &version).expect("the version is there again");
+    let report = store.recover().expect("recovery goes on");
+    assert_eq!(action(&report, &first), Some(RecoveryAction::Reverted));
+    assert_eq!(action(&report, &second), None);
 }
 
 #[test]

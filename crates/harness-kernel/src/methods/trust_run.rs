@@ -16,7 +16,7 @@ use crate::room::{self, Place, WAIT_FOR_PLACE};
 use crate::trust::{answerer_of, call};
 use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::effects::{self, NewEffect};
-use harness_ledger::{LedgerError, blobs, runs, sealed_approvals};
+use harness_ledger::{LedgerError, Space, blobs, runs, sealed_approvals};
 use harness_protocol::contracts_generated::rpc_generated::Id;
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::error::Code;
@@ -173,7 +173,10 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         "effects": before,
         "changes": changes,
     });
-    if let Begun::Replayed(answer) = app.ledger.command_begin(&key, params, &decision)? {
+    if let Begun::Replayed(answer) =
+        app.ledger
+            .command_begin(Space::Normal, &key, params, &decision)?
+    {
         return Ok(answer);
     }
     fault::point("kernel.sandbox.after_intent");

@@ -28,7 +28,10 @@ pub fn once(
         return Ok(answer);
     }
     let decision = decision()?;
-    if let Begun::Replayed(answer) = app.ledger.command_begin(&key, params, &decision)? {
+    if let Begun::Replayed(answer) =
+        app.ledger
+            .command_begin(Space::Normal, &key, params, &decision)?
+    {
         return Ok(answer);
     }
     crate::fault::point("kernel.guarded_intent.after_intent");
