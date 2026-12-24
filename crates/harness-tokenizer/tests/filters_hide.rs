@@ -389,3 +389,21 @@ fn a_filtered_output_costs_no_more_than_its_two_ends() {
         }
     }
 }
+
+#[test]
+fn a_tree_that_was_written_anew_is_not_called_whole() {
+    let members = (0..100).fold(String::new(), |mut text, at| {
+        let _ = write!(
+            text,
+            "{}\"k{at}\"  :   {at}",
+            if at == 0 { "" } else { "    ,\n\n" }
+        );
+        text
+    });
+    let text = format!("{{{members}}}");
+    let filtered = filter(&text, 1_900);
+    assert_eq!((filtered.format, filtered.shown), (Format::Json, 100));
+    assert!(filtered.left_out.is_empty());
+    // The model would take it for the file itself, and an edit would not find its text.
+    assert!(!filtered.is_whole && filtered.text != text);
+}
