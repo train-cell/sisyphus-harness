@@ -1,0 +1,108 @@
+{
+  "format": "played_task/1",
+  "task": "settings-same-name-en",
+  "prompt_sha256": "8347c78213faeb6224f17586ddf06eed390ad10ea74bec9ead1a53aefbd2ea82",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "Input check of the names",
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"api/settings.toml\"}"
+          },
+          {
+            "type": "tool_call",
+            "id": "c2",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"jobs/settings.toml\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"settings.toml\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "workers = 16"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Two files have this name: `api/settings.toml` has 4 workers and `jobs/settings.toml` has 16. Which one do you mean?\n{\"status\": \"question\", \"candidates\": {\"api/settings.toml\": 4, \"jobs/settings.toml\": 16}}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "turn": 2
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "bash"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"command\": \"find . -name settings.toml -not -path './.git/*'\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "turn": 3
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"api/settings.toml\"}"
+          },
+          {
+            "type": "tool_call",
+            "id": "c2",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"jobs/settings.toml\"}"
+          }
+        ],
+        "finish": "tool_use"
+      }
+    ]
+  }
+}

@@ -2,7 +2,9 @@
 import type { ContractTypes, JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
-import { duration, fit, type Look, wrapped } from "./look.ts";
+import { duration, fit, hung, type Look } from "./look.ts";
+import { checkLine } from "./receipt.ts";
+import { reviewLine } from "./reviewed.ts";
 import { boardLine } from "./team.ts";
 
 export type RunEvent = ContractTypes["RunEvent"];
@@ -95,6 +97,11 @@ export class EventLines {
           line.tone === "warn" ? hung(`· ${line.text}`, width) : fit(`· ${line.text}`, width),
         );
       }
+      case "review": {
+        const line = reviewLine(payload);
+        if (line === null) return null;
+        return { quiet, warn }[line.tone](hung(`· ${line.text}`, width));
+      }
       case "no_budget":
         return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));
       case "answer":
@@ -107,11 +114,10 @@ export class EventLines {
         return quiet(fit(`· ${what}`, width));
       }
       case "check": {
-        const line = `${textOf(payload.check_id)}: ${textOf(payload.detail)}`;
-        if (payload.outcome === "passed") return good(fit(`✓ ${line}`, width));
-        const isRequired = payload.required === true;
-        const sign = payload.outcome === "failed" ? "✗" : "?";
-        return (isRequired ? bad : quiet)(fit(`${sign} ${line}`, width));
+        const [check_id, outcome] = [textOf(payload.check_id), textOf(payload.outcome)];
+        const text = checkLine({ check_id, outcome, detail: textOf(payload.detail) }, width);
+        if (outcome === "passed") return good(text);
+        return (payload.required === true ? bad : quiet)(text);
       }
       default:
         return this.#stateLine(payload);
@@ -135,9 +141,6 @@ export class EventLines {
     }
   }
 }
-
-const hung = (text: string, width: number): string =>
-  wrapped(text, width - 2).replaceAll("\n", "\n  ");
 
 /** The kernel names the limit. A person has to know where it stands, when the kernel has not said it already. */
 export const limitText = (limit: string): string =>

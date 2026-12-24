@@ -301,12 +301,22 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
             folders.map(move |folder| (folder, unless.clone()))
         })
         .collect();
-    // The top of a checkout can lie deeper than the folder that is writable.
-    let ring0: Vec<String> = plan.ring0.iter().map(|pattern| anywhere(pattern)).collect();
-    let ring0_folders: Vec<String> = ring0
+    // The top of a checkout can lie deeper than the folder that is writable. A folder of Ring 0 belongs to it too: whoever moves
+    // another one to its name brings what is in it.
+    let ring0: Vec<String> = plan
+        .ring0
         .iter()
-        .flat_map(|pattern| folders_of(pattern))
+        .map(|pattern| with_folder(&(anywhere(pattern), Vec::new())).0)
         .collect();
+    // Beside a file that a name with `*` finds, others come and go all the time, as in a folder of builds. Only the way to it stays.
+    let (among_others, alone): (Vec<&String>, Vec<&String>) = ring0
+        .iter()
+        .partition(|pattern| pattern.trim_start_matches("**/").contains("*/"));
+    let folders = |patterns: &[&String]| -> Vec<String> {
+        let all = patterns.iter().flat_map(|pattern| folders_of(pattern));
+        all.collect()
+    };
+    let (ring0_folders, ring0_ways) = (folders(&alone), folders(&among_others));
     let programs = |lines: &mut Vec<Line>| {
         let mut places = below(&READABLE);
         places.extend(below(opened.iter().copied()));
@@ -375,6 +385,7 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
         &[CREATE],
         without(&ways(&plan.unwritable), &tops, Reach::Folder),
     ));
+    lines.push(deny(&[WRITE], without(&plan.frozen, &tops, Reach::Wide)));
     lines.push(deny(
         &[WRITE],
         patterns(
@@ -391,6 +402,15 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
             &in_project,
             Star::Everything,
             Reach::Wide,
+        ),
+    ));
+    lines.push(deny(
+        &[MOVE],
+        patterns(
+            &mut ring0_ways.iter(),
+            &in_project,
+            Star::OneName,
+            Reach::Folder,
         ),
     ));
     lines.push(deny(

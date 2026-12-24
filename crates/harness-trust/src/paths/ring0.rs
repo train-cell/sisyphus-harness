@@ -68,8 +68,13 @@ impl Ring0List {
 
     /// True when a folder holds paths of Ring 0. To move or delete it would change them.
     fn holds(&self, folder: &str) -> bool {
-        let inside = format!("{}/", fold(folder));
-        self.patterns.iter().any(|rule| rule.starts_with(&inside))
+        let names: Vec<&str> = folder.split('/').collect();
+        self.patterns.iter().any(|rule| {
+            let rule: Vec<&str> = rule.split('/').collect();
+            let fits =
+                |(name, rule): (&&str, &&str)| glob_matches(rule, &fold(name), Star::OneName);
+            rule[0] != "**" && names.len() < rule.len() && names.iter().zip(&rule).all(fits)
+        })
     }
 }
 
@@ -209,6 +214,12 @@ mod tests {
             ".cargo/config.toml",
             "crates/harness-edit/.cargo/config.toml",
             "crates/harness-edit/clippy.toml",
+            // The Python that judges, and the kernel that starts it.
+            ".venv",
+            ".venv/bin/python",
+            ".venv/lib/python3.12/site-packages/zz.pth",
+            ".cache/target/debug/harness-kernel",
+            ".cache/target/release/Harness-Kernel",
         ] {
             assert!(list.contains(name), "{name} must be protected");
         }
@@ -218,8 +229,37 @@ mod tests {
             "defaults/skills/a/SKILL.md",
             "docs/σημειώσεις.md",
             "policyx/a",
+            ".cache/target/debug/harness-code",
+            ".cache/target/debug/deps/a.o",
+            ".cache/scratch/a.txt",
         ] {
             assert!(!list.contains(name), "{name} is free");
+        }
+    }
+
+    /// To move one of them would take a part of Ring 0 along, or bring another one.
+    #[test]
+    fn a_folder_that_holds_a_protected_file_is_known_by_a_name_with_a_star_too() {
+        let list = Ring0List::built_in();
+        for name in [
+            "crates",
+            "Python",
+            "python/tests",
+            ".cache",
+            ".cache/target",
+            ".cache/target/debug",
+            ".cache/target/ό,τι",
+        ] {
+            assert!(list.holds(name), "{name}");
+        }
+        for name in [
+            "docs",
+            "crate",
+            ".cache/scratch",
+            ".cache/target/debug/build",
+            ".cache/target/debug/harness-kernel",
+        ] {
+            assert!(!list.holds(name), "{name}");
         }
     }
 

@@ -76,6 +76,11 @@ def a_case(cause: str = CONTEXT_LOSS, times: int = 2, **more: Any) -> Case:
     return replace(made, **more)
 
 
+def using(case: Case, tokens: int) -> Case:
+    """The same case when each of its tasks has used so many tokens."""
+    return replace(case, occasions=tuple(replace(one, tokens=tokens) for one in case.occasions))
+
+
 def shown(case: Case, *, wrong: tuple[str, ...] = ("case-one",)) -> Reproduction:
     tries = tuple(Tries(task, 0 if task in wrong else 3, 3 if task in wrong else 0, 0)
                   for task in ("case-one", "case-two"))  # fmt: skip
@@ -191,6 +196,11 @@ def used_tokens(desk: Desk) -> int:
     return found
 
 
+def whole_comparison(tokens: int) -> int:
+    """What a whole trial of a repair may use when each attempt uses so many."""
+    return whole_trial(FIX) * tokens
+
+
 # ---------- a model that has been measured, and one that writes ----------
 
 FAMILIES = ("small_change", "no_solution", "large_change")
@@ -280,3 +290,17 @@ def writes(
 def asked(folder: Path) -> Json:
     found: Json = json.loads((folder / "asked.json").read_text())
     return found
+
+
+def stored(desk: Desk, made: Proposal, name: str) -> str:
+    folder = desk.home / "store" / "artifacts" / made.artifact_id / "versions" / made.sha256
+    return (folder / name).read_text()
+
+
+def left_to_a_model(desk: Desk, artifact_id: str, case: Case) -> None:
+    """The owner takes back every change that the fixed rules know for this part."""
+    desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
+    while isinstance(made := desk.propose(case, artifact_id=artifact_id), Proposal):
+        wish: Json = {"candidate_id": made.candidate_id, "reason": "δεν βοήθησε"}
+        desk.owner.call("promotion.reject", wish)
+    assert made.code == "nothing_left", made

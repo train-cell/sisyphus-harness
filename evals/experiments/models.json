@@ -1,0 +1,26 @@
+{
+  "format": "played_models/1",
+  "note": "Played models. No model behind these names exists: windows and prices are made up, so that the accounts have numbers to add.",
+  "models": {
+    "small": {
+      "context_window": 64000,
+      "max_output_tokens": 4096,
+      "price": {
+        "input_per_mtok": 0.5,
+        "cached_input_per_mtok": 0.05,
+        "output_per_mtok": 2,
+        "as_of": "2026-12-24"
+      }
+    },
+    "large": {
+      "context_window": 128000,
+      "max_output_tokens": 4096,
+      "price": {
+        "input_per_mtok": 5,
+        "cached_input_per_mtok": 0.5,
+        "output_per_mtok": 20,
+        "as_of": "2026-12-24"
+      }
+    }
+  }
+}

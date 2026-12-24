@@ -11,6 +11,7 @@ use common::{Home, fresh_clocked, hash_of, seed_session_on};
 use harness_ledger::arena::{self, Allowance, NewExperiment, Split};
 use harness_ledger::evolution::candidates::CandidateStatus as Status;
 use harness_ledger::evolution::gate::{self, Known};
+use harness_ledger::evolution::pages::{self, Filter};
 use harness_ledger::evolution::proposals::{self, Proposal};
 use harness_ledger::{FixedClock, Ledger, LedgerError};
 use rusqlite::Transaction;
@@ -85,6 +86,12 @@ impl World {
 
     fn known(&self) -> Known {
         gate::known(&self.ledger, ID, TRIAL).unwrap()
+    }
+
+    /// The change as everybody reads it.
+    fn kept(&self) -> Proposal {
+        let page = pages::page(&self.ledger, &Filter::default(), 1, None).unwrap();
+        page.items.into_iter().next().unwrap()
     }
 
     /// What stands in the file, also about a change that is over.
@@ -270,7 +277,8 @@ fn after_the_last_word_of_the_gate_a_change_is_not_untried() {
     let world = world();
     let few = decision("defer", &[("regression", "open", "DEFER_SAMPLE_TOO_SMALL")]);
     world.decide(&few, false).unwrap();
-    assert!(late(&world).unwrap().is_untried);
+    assert_eq!(late(&world).unwrap().status, Status::Undecided);
+    assert!(world.kept().is_untried);
     // Whoever judges it again after all has tried it.
     let judged = world.decide(&few, true).unwrap();
     assert_eq!(

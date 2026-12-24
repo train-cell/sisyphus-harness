@@ -1,0 +1,6 @@
+{
+  "mail": {"value": 3},
+  "cache": {"value": 300},
+  "search": {"value": 25},
+  "log": {"value": "info"}
+}

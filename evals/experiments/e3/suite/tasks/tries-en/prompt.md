@@ -1,0 +1,1 @@
+Change the most tries in `net/retry.py` from 3 to 5. Everything else stays as it is.

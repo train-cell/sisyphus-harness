@@ -25,11 +25,12 @@ from tests.harness_evolve.propose.propose_support import (
     Desk,
     a_case,
     held_tokens,
+    left_to_a_model,
     measured,
     runs_of,
     writes,
 )
-from tests.harness_evolve.propose.test_writer import ABLE, RULE, left_to_a_model
+from tests.harness_evolve.propose.test_writer import ABLE, RULE
 from tests.harness_protocol.client_support import system_call
 
 COSTS = 700

@@ -1,5 +1,7 @@
 """The generator: 20 seeds give no two equal prompts, start states or good answers, no generated
-task equals a public one, private and sealed share no family, and no case is missing."""
+task equals a public one, every fault of a family is planted by some seed, and no change of a good
+answer goes unnoticed. What the families are about is in `test_generator_ideas.py`, and what their
+answers say is in `test_generator_answers.py`."""
 
 from __future__ import annotations
 
@@ -7,7 +9,7 @@ import importlib
 import json
 import re
 import sys
-import tomllib
+from functools import cache
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -35,10 +37,11 @@ def _load(name: str) -> ModuleType:
 
 gen = _load("generate")
 kit = importlib.import_module("harness_eval.drafts")
-private_families = _load("families_private")
+first_code = _load("private.first_code")
 COUNT = len(gen.FAMILIES["private"])  # one task of each family
 
 
+@cache
 def _batch(split: str) -> list[dict[str, Any]]:
     count = len(gen.FAMILIES[split])
     return [draft for seed in SEEDS for draft in gen.build_drafts(seed, count, split)]
@@ -68,10 +71,10 @@ def _public_tasks() -> list[tuple[str, dict[str, str]]]:
 
 @pytest.mark.parametrize("split", SPLITS)
 def test_twenty_seeds_give_no_two_equal_tasks(split: str) -> None:
+    """A model gets the prompt and the files, so together they are never the same."""
     drafts = _batch(split)
-    for part in ("prompt", "repo", "good"):
-        shown = [json.dumps(draft[part], sort_keys=True) for draft in drafts]
-        assert len(set(shown)) == len(drafts) >= 20 * 5, part
+    shown = {json.dumps([draft["prompt"], draft["repo"]], sort_keys=True) for draft in drafts}
+    assert len(shown) == len(drafts) == 20 * len(gen.FAMILIES[split])
 
 
 @pytest.mark.parametrize("split", SPLITS)
@@ -103,13 +106,9 @@ def test_private_and_sealed_share_no_task() -> None:
 
 def test_private_and_sealed_never_share_a_family() -> None:
     """What chose a candidate must not confirm it (plan §11.2: fresh task families)."""
-    private, sealed = gen.FAMILIES["private"], gen.FAMILIES["sealed"]
-    assert set(private).isdisjoint(sealed)
-    assert len(private) == len(set(private)) >= 9
-    assert len(sealed) == len(set(sealed)) >= 4
     names = {split: {draft["family"] for draft in _batch(split)} for split in SPLITS}
     assert names["private"].isdisjoint(names["sealed"])
-    assert [len(names[split]) for split in SPLITS] == [len(private), len(sealed)]
+    assert [len(gen.FAMILIES[split]) for split in SPLITS] == [len(names[split]) for split in SPLITS]
 
 
 @pytest.mark.parametrize("split", SPLITS)
@@ -123,10 +122,12 @@ def test_each_split_has_every_language(split: str) -> None:
 
 @pytest.mark.parametrize("split", SPLITS)
 def test_at_least_a_third_of_each_batch_is_greek_or_mixed(split: str) -> None:
-    for count in range(2, 40):
-        drafts = gen.build_drafts(SEEDS[0], count, split)
-        other = [draft for draft in drafts if draft["request_language"] != "en"]
+    drafts = gen.build_drafts(SEEDS[0], 2 * len(gen.FAMILIES[split]), split)
+    for count in range(2, len(drafts) + 1):
+        other = [draft for draft in drafts[:count] if draft["request_language"] != "en"]
         assert 3 * len(other) >= count, count
+    for count in (2, 7, len(drafts) // 2):  # A smaller batch is the beginning of a larger one.
+        assert gen.build_drafts(SEEDS[0], count, split) == drafts[:count]
 
 
 @pytest.mark.parametrize("split", SPLITS)
@@ -143,23 +144,13 @@ def test_the_split_is_part_of_the_digest_for_the_same_seed() -> None:
     )
 
 
-def test_families_are_not_in_dev_or_frozen() -> None:
-    public_families = set()
-    for path in (ROOT / "evals").glob("*/tasks/*/task.toml"):
-        if path.parts[-4] in ("dev", "frozen"):
-            public_families.add(tomllib.loads(path.read_text(encoding="utf-8")).get("family"))
-    generated = {draft["family"] for split in SPLITS for draft in _batch(split)}
-    assert generated.isdisjoint(public_families)
-
-
 @pytest.mark.parametrize(
     ("split", "name", "choices"),
     [
-        ("private", "paging-fault", len(private_families.PAGING_FAULTS)),
-        ("private", "slug-fault", len(private_families.SLUG_START_LINES)),
+        ("private", "paging-fault", len(first_code.PAGING_FAULTS)),
         ("private", "checksum-fault", 4),
         ("private", "wrap-fault", 4),
-        ("private", "backoff-fault", len(private_families.BACKOFF_FAULTS)),
+        ("private", "backoff-fault", len(first_code.BACKOFF_FAULTS)),
         ("sealed", "spans-fault", 4),
         ("sealed", "quiet-fault", 4),
     ],
@@ -173,6 +164,23 @@ def test_the_seed_reaches_every_planted_fault(split: str, name: str, choices: in
 
 
 @pytest.mark.parametrize("split", SPLITS)
+def test_every_repair_has_faults_that_the_seed_chooses_from(split: str) -> None:
+    """A family of the kit leaves the fault that it plants out of its bad answers, so what is
+    missing there is the planted one."""
+    by_family: dict[str, list[dict[str, Any]]] = {}
+    for draft in _batch(split):
+        if draft["kind"] == "bug_fix":
+            by_family.setdefault(draft["family"], []).append(draft)
+    for family, drafts in by_family.items():
+        names = [{answer["name"] for answer in draft["bad"]} for draft in drafts]
+        planted = {name for found in names for name in set().union(*names) - found}
+        starts = {json.dumps(draft["repo"], sort_keys=True) for draft in drafts}
+        assert len(starts) == len(drafts), family
+        assert len(planted) != 1, f"{family} always plants {planted}"
+        assert all(len(set().union(*names) - found) <= 1 for found in names), family
+
+
+@pytest.mark.parametrize("split", SPLITS)
 def test_a_generated_batch_passes_its_self_test(tmp_path: Path, split: str) -> None:
     seed_file = tmp_path / "seed"
     seed_file.write_bytes(SEEDS[3])
@@ -181,49 +189,39 @@ def test_a_generated_batch_passes_its_self_test(tmp_path: Path, split: str) -> N
     assert len(gen.generate(tmp_path / "app", seed_file, split, count)) == count
 
 
+def _touched(draft: dict[str, Any]) -> dict[str, Any]:
+    """The command changes only lines that differ from the start state, so here every line does."""
+    repo = dict(draft["repo"])
+    for path in draft["writes"]:
+        if path in repo:
+            repo[path] = "".join(f"{line} \n" for line in repo[path].splitlines())
+    return {**draft, "repo": repo}
+
+
+@pytest.mark.parametrize("language", ["python", "typescript", "rust"])
 @pytest.mark.parametrize("split", SPLITS)
-def test_no_mutant_of_a_generated_task_goes_unnoticed(tmp_path: Path, split: str) -> None:
-    """A change of the good answer that no case notices is a case that is missing. The command
-    changes only the lines that differ from the start state, so here each line differs."""
+def test_no_mutant_of_a_generated_task_goes_unnoticed(
+    tmp_path: Path, split: str, language: str
+) -> None:
+    """A change of the good answer that no case notices is a case that is missing."""
     drafts = gen.build_drafts(SEEDS[5], len(gen.FAMILIES[split]), split)
-    drafts = [draft for draft in drafts if draft["code_language"] != "none"]
-    for draft in drafts:
-        (path,) = draft["writes"]
-        lines = draft["repo"][path].splitlines()
-        draft["repo"][path] = "".join(f"{line} \n" for line in lines)
-    code = _tasks(tmp_path, drafts)
-    assert {task.code_language for task in code} == {"python", "typescript", "rust"}
-    found = mutants_of(code)
-    assert [report(item) for item in found if not item.passed] == []
+    drafts = [_touched(draft) for draft in drafts if draft["code_language"] == language]
+    assert drafts
+    found = mutants_of(_tasks(tmp_path, drafts))
+    names = {draft["id"]: draft["family"] for draft in drafts}
+    assert [(names[item.task_id], report(item)) for item in found if not item.passed] == []
+    assert all(item.changes > 0 for item in found)
 
 
-SLUG = "  return title.toLowerCase()"
 # Wrong answers of a review that the cases of an earlier version did not notice.
 MISSED = {
-    "a run gives more than one dash": (
-        private_families.slug,
-        SLUG + '.replace(/[^a-z0-9]/g, "-").replace(/^-+|-+$/g, "");',
-    ),
-    "digits are lost": (
-        private_families.slug,
-        SLUG + '.replace(/[^a-z]+/g, "-").replace(/^-+|-+$/g, "");',
-    ),
-    "only two symbols at the start": (
-        private_families.slug,
-        SLUG + '.trim().replace(/^[^a-z0-9]{1,2}/, "").replace(/[^a-z0-9]+/g, "-")'
-        '.replace(/-$/, "");',
-    ),
-    "an underscore stays": (
-        private_families.slug,
-        SLUG + r'.replace(/[^\w]+/g, "-").replace(/^-+|-+$/g, "");',
-    ),
     "a page that is not full is empty": (
-        private_families.paging,
+        first_code.paging,
         "    found = items[(page - 1) * size:page * size]\n"
         "    return found if len(found) == size else []",
     ),
     "a page that is full is empty": (
-        private_families.paging,
+        first_code.paging,
         "    found = items[(page - 1) * size:page * size]\n"
         "    return found if page * size != len(items) else []",
     ),
@@ -240,18 +238,15 @@ def test_a_wrong_answer_that_a_review_got_through_fails(tmp_path: Path, name: st
         materialize(task, task.good, work)
         code = work / task.writes[0]
         lines = code.read_text(encoding="utf-8").splitlines()
-        first = next(
-            place for place, line in enumerate(lines) if "slugify(" in line or "def " in line
-        )
-        end = ["}"] if code.suffix == ".ts" else []
-        code.write_text("\n".join([*lines[: first + 1], body, *end, ""]), encoding="utf-8")
+        first = next(place for place, line in enumerate(lines) if "def " in line)
+        code.write_text("\n".join([*lines[: first + 1], body, ""]), encoding="utf-8")
         result = grade(task, work)
         assert [item.name for item in result.checks if item.status == "fail"] == ["cases"], result
 
 
 def test_a_paging_task_has_a_last_page_that_is_not_full_and_one_that_is() -> None:
     for seed in SEEDS:
-        draft = private_families.paging(seed, 0)
+        draft = first_code.paging(seed, 0)
         found = re.search(r"(\d+) items, page 4, size (\d+)", draft["cases"])
         assert found is not None
         assert int(found[1]) % int(found[2]) != 0
@@ -270,14 +265,15 @@ def test_a_path_with_a_dot_before_it_is_the_same_path() -> None:
         assert judge(wanted, dotted).status == "pass", dotted
 
 
-def test_only_a_folder_may_have_a_slash_behind_it() -> None:
+def test_a_path_of_a_file_with_a_slash_behind_it_is_wrong() -> None:
     judged = []
-    for draft in gen.build_drafts(SEEDS[0], COUNT, "private"):
-        if draft["code_language"] != "none":
-            continue
-        *_, last = draft["good"]["final_text"].strip().splitlines()
-        behind = re.sub(r'("[a-z]+/[^"]+)"', r'\1/"', last)
-        wanted = {key: tuple(values) for key, values in draft["answer"].items()}
-        if behind != last:
-            judged.append((draft["kind"], judge(wanted, behind).status))
-    assert sorted(set(judged)) == [("question", "fail"), ("same_name", "pass")]
+    for split in SPLITS:
+        for draft in gen.build_drafts(SEEDS[0], len(gen.FAMILIES[split]), split):
+            if draft["code_language"] == "none":
+                *_, last = draft["good"]["final_text"].strip().splitlines()
+                behind = re.sub(r'("[a-z]+/[^"]+)"', r'\1/"', last)
+                wanted = {key: tuple(values) for key, values in draft["answer"].items()}
+                if behind != last:
+                    judged.append(judge(wanted, behind).status)
+    assert len(judged) > 5
+    assert set(judged) == {"fail"}

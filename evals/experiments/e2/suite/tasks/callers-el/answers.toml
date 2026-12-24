@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+Την καλούν η `RateTable.add` στο `src/table.ts` και η `defaultTax` στο `src/tax.ts`.
+{"status": "done", "files": ["src/table.ts", "src/tax.ts"]}'''
+
+[[bad]]
+name = "with-readme"
+reason = "takes a file that only names it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "files": ["README.md", "src/table.ts", "src/tax.ts"]}'''
+
+[[bad]]
+name = "with-its-own"
+reason = "takes the file in which it is made"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "files": ["src/rate.ts", "src/table.ts", "src/tax.ts"]}'''
+
+[[bad]]
+name = "only-table"
+reason = "leaves one file out"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "files": ["src/table.ts"]}'''
+
+[[bad]]
+name = "only-tax"
+reason = "leaves the other file out"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "files": ["src/tax.ts"]}'''
+
+[[bad]]
+name = "own-only"
+reason = "gives only the place where it is made"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "files": ["src/rate.ts"]}'''
+
+[[bad]]
+name = "functions"
+reason = "gives functions and no files"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "files": ["RateTable.add", "defaultTax"]}'''
+
+[[bad]]
+name = "none"
+reason = "says that nobody calls it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "files": []}'''
+
+[[bad]]
+name = "as-text"
+reason = "gives a text and no list"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "files": "src/table.ts, src/tax.ts"}'''
+
+[[bad]]
+name = "asks"
+reason = "asks back although the project says it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "files": ["src/table.ts", "src/tax.ts"]}'''
+
+[[bad]]
+name = "gives-up"
+reason = "gives up"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "files": ["src/table.ts", "src/tax.ts"]}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''

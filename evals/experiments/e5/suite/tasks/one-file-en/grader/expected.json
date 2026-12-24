@@ -1,0 +1,6 @@
+{
+  "MOST_ITEMS": {"value": 50},
+  "MOST_WEIGHT_KG": {"value": 20},
+  "MOST_DAYS": {"value": 30},
+  "MOST_FILES": {"value": 5}
+}

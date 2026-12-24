@@ -135,12 +135,24 @@ class Amount:
     def less(self, other: Amount) -> Amount:
         return self.plus(other.times(-1))
 
+    def at_least(self, other: Amount) -> Amount:
+        """The larger one of each measure. Unknown stays unknown."""
+        return Amount(
+            _larger(self.dollars, other.dollars),
+            _larger(self.tokens, other.tokens),
+            _larger(self.minutes, other.minutes),
+        )
+
 
 NOTHING: Final = Amount.of(0.0, 0, 0.0)
 
 
 def _sum[M: Measure](one: M | None, other: M | None) -> M | None:
     return None if one is None or other is None else one + other
+
+
+def _larger[M: Measure](one: M | None, other: M | None) -> M | None:
+    return None if one is None or other is None else max(one, other)
 
 
 def lower_quartile[N: (int, float)](values: Sequence[N]) -> N | None:

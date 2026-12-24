@@ -38,9 +38,9 @@ function reviewText({ run, effects, approvals }: Review, look: Look): string {
   if (approvals.answers.length > 0) {
     const rows = approvals.answers.map((answer) => [
       answer.status,
-      answer.answered_by?.kind ?? "nobody",
+      answer.review === null ? (answer.answered_by?.kind ?? "nobody") : answer.review.model,
       answer.used_at === null ? "not used" : localTime(answer.used_at),
-      answer.summary,
+      answer.review === null ? answer.summary : `${answer.summary} (${answer.review.reason})`,
     ]);
     parts.push(`${look.strong("Answers")}\n${table(rows, look.width)}`);
   }

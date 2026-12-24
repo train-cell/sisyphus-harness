@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import sys
 import textwrap
@@ -33,6 +34,7 @@ from tests.harness_evolve.propose.propose_support import (
     held_tokens,
     runs_of,
     shown,
+    whole_comparison,
     whole_trial,
 )
 from tests.harness_memory.memory_support import PATIENCE_S
@@ -322,3 +324,33 @@ def test_checks_that_fail_ask_first_for_the_skill(desk: Desk) -> None:
     )
     stored = desk.home / "store" / "artifacts" / made.artifact_id
     assert stored.is_dir()
+
+
+def test_a_task_that_nobody_has_counted_is_not_free(desk: Desk) -> None:
+    case = a_case(CONTEXT_LOSS)
+    one, other = case.occasions
+    case = replace(case, occasions=(replace(one, tokens=10), replace(other, tokens=None)))
+    made = desk.propose(case)
+    assert isinstance(made, Proposal), made
+    assert held_tokens(desk) == (whole_comparison(30_000), 0)
+
+
+def test_a_proposal_that_nobody_can_read_holds_its_own_part_only(desk: Desk) -> None:
+    desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
+    case = a_case(CONTEXT_LOSS)
+    broken = desk.propose(case)
+    assert isinstance(broken, Proposal), broken
+    with desk.work.lab.stopped(), sqlite3.connect(desk.home / "state" / "ledger.sqlite") as ledger:
+        ledger.execute("UPDATE evolution_candidates SET authors_json = '[{'")
+    waits = desk.propose(case, artifact_id=broken.artifact_id)
+    assert isinstance(waits, NoProposal)
+    assert broken.candidate_id in waits.reason
+    other = desk.propose(case)
+    assert isinstance(other, Proposal), other
+    assert other.artifact_id != broken.artifact_id
+    wish: Json = {"candidate_id": broken.candidate_id, "reason": "χάλασε"}
+    desk.owner.call("promotion.reject", wish)
+    # The same change does not come again, also when nobody can read what it was.
+    again = desk.propose(case, artifact_id=broken.artifact_id)
+    assert isinstance(again, Proposal), again
+    assert again.sha256 != broken.sha256

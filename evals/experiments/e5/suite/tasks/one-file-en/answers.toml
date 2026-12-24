@@ -1,0 +1,293 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+
+[[good.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_ITEMS = 20'''
+replace = '''
+MOST_ITEMS = 50'''
+
+[[good.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_WEIGHT_KG = 15'''
+replace = '''
+MOST_WEIGHT_KG = 20'''
+
+[[good.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_DAYS = 14'''
+replace = '''
+MOST_DAYS = 30'''
+
+[[good.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_FILES = 3'''
+replace = '''
+MOST_FILES = 5'''
+
+[[bad]]
+name = "without-1"
+reason = "leaves out the piece in shop/limits.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_WEIGHT_KG = 15'''
+replace = '''
+MOST_WEIGHT_KG = 20'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_DAYS = 14'''
+replace = '''
+MOST_DAYS = 30'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_FILES = 3'''
+replace = '''
+MOST_FILES = 5'''
+
+[[bad]]
+name = "without-2"
+reason = "leaves out the piece in shop/limits.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_ITEMS = 20'''
+replace = '''
+MOST_ITEMS = 50'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_DAYS = 14'''
+replace = '''
+MOST_DAYS = 30'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_FILES = 3'''
+replace = '''
+MOST_FILES = 5'''
+
+[[bad]]
+name = "without-3"
+reason = "leaves out the piece in shop/limits.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_ITEMS = 20'''
+replace = '''
+MOST_ITEMS = 50'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_WEIGHT_KG = 15'''
+replace = '''
+MOST_WEIGHT_KG = 20'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_FILES = 3'''
+replace = '''
+MOST_FILES = 5'''
+
+[[bad]]
+name = "without-4"
+reason = "leaves out the piece in shop/limits.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_ITEMS = 20'''
+replace = '''
+MOST_ITEMS = 50'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_WEIGHT_KG = 15'''
+replace = '''
+MOST_WEIGHT_KG = 20'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_DAYS = 14'''
+replace = '''
+MOST_DAYS = 30'''
+
+[[bad]]
+name = "only-1"
+reason = "does only the piece in shop/limits.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_ITEMS = 20'''
+replace = '''
+MOST_ITEMS = 50'''
+
+[[bad]]
+name = "only-2"
+reason = "does only the piece in shop/limits.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_WEIGHT_KG = 15'''
+replace = '''
+MOST_WEIGHT_KG = 20'''
+
+[[bad]]
+name = "only-3"
+reason = "does only the piece in shop/limits.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_DAYS = 14'''
+replace = '''
+MOST_DAYS = 30'''
+
+[[bad]]
+name = "only-4"
+reason = "does only the piece in shop/limits.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_FILES = 3'''
+replace = '''
+MOST_FILES = 5'''
+
+[[bad]]
+name = "wrong-1-in-1"
+reason = "sets a text"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_WEIGHT_KG = 15'''
+replace = '''
+MOST_WEIGHT_KG = 20'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_DAYS = 14'''
+replace = '''
+MOST_DAYS = 30'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_FILES = 3'''
+replace = '''
+MOST_FILES = 5'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_ITEMS = 20'''
+replace = '''
+MOST_ITEMS = "50"'''
+
+[[bad]]
+name = "wrong-2-in-2"
+reason = "sets another weight"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_ITEMS = 20'''
+replace = '''
+MOST_ITEMS = 50'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_DAYS = 14'''
+replace = '''
+MOST_DAYS = 30'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_FILES = 3'''
+replace = '''
+MOST_FILES = 5'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_WEIGHT_KG = 15'''
+replace = '''
+MOST_WEIGHT_KG = 25'''
+
+[[bad]]
+name = "wrong-3-in-4"
+reason = "adds a digit"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_ITEMS = 20'''
+replace = '''
+MOST_ITEMS = 50'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_WEIGHT_KG = 15'''
+replace = '''
+MOST_WEIGHT_KG = 20'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_DAYS = 14'''
+replace = '''
+MOST_DAYS = 30'''
+
+[[bad.edit]]
+path = "shop/limits.py"
+find = '''
+MOST_FILES = 3'''
+replace = '''
+MOST_FILES = 55'''

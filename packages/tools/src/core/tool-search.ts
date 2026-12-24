@@ -102,6 +102,33 @@ function found(shelf: Shelf, words: string): string {
   return [...hits.map(lineOf), "Load the ones you need."].join("\n");
 }
 
+/** So many tools are given before anybody has asked for one. More of them would be the whole catalog again. */
+const MOST_LISTED = 3;
+
+/** The tools whose words fit the goal, with their definitions. The model has seen them then, so it can call them at once. */
+export function shortlist(
+  shelf: Shelf,
+  goal: string,
+  outputBytes: number,
+): { readonly names: readonly string[]; readonly text: string } | null {
+  let room = outputBytes - FRAME_BYTES;
+  const names: string[] = [];
+  const shown: string[] = [];
+  for (const tool of shelf.search(goal, MOST_LISTED)) {
+    const text = define(tool);
+    const size = Buffer.byteLength(text) + 1;
+    // One that is too long can still be found and loaded.
+    if (size > room) continue;
+    room -= size;
+    shelf.load(tool.name);
+    names.push(tool.name);
+    shown.push(text);
+  }
+  if (names.length === 0) return null;
+  const head = `[harness] These tools may fit this task. They are loaded: ${TOOL_SEARCH} runs them with call and arguments.`;
+  return { names, text: [head, ...shown].join("\n") };
+}
+
 async function loaded(shelf: Shelf, names: readonly string[], room: number): Promise<string> {
   // All of them or none, so a wrong name is not lost behind the others.
   const found = names.map((name) => ({ name, text: define(shelf.find(name)) }));

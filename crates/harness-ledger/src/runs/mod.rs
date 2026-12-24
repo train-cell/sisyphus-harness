@@ -17,7 +17,7 @@ mod places;
 mod transitions;
 
 pub use crate::stream::{Feed, feed};
-pub use below::{ABOVE_ENDED, WRITE_TAKEN, Workplace, below};
+pub use below::{ABOVE_ENDED, WRITE_TAKEN, Workplace, below, of_task};
 pub use commands::{Answer, CommandKey};
 pub use events::{
     EventDraft, EventReceipt, RunEventRequest, append_event, append_event_with, events_after,

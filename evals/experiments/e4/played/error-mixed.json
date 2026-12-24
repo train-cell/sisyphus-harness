@@ -1,0 +1,54 @@
+{
+  "format": "played_task/1",
+  "task": "error-mixed",
+  "prompt_sha256": "83a52ed42bee29614f97f1de1cf14def1aaf04294cf29adad5cde69767eb919d",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "14 Απριλίου"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Στις 14 Απριλίου.\n{\"status\": \"done\", \"value\": 14}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "kept for 90 days"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "They are kept for 90 days.\n{\"status\": \"done\", \"value\": 90}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "μετά από 5 δευτερόλεπτα"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Δεύτερο πρόγραμμα κρατά το αρχείο. Μετά από 5 δευτερόλεπτα δοκίμασε ξανά.\n{\"status\": \"done\", \"value\": 5}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Οι σημειώσεις δεν το λένε.\n{\"status\": \"not_possible\", \"value\": null}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

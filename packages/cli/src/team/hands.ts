@@ -18,15 +18,7 @@ import { codeOf, messageOf } from "../cause.ts";
 import { BudgetGone, NotAvailable, UsageError } from "../errors.ts";
 import { readModels } from "../models/settings.ts";
 import { followerOf } from "../runs.ts";
-import {
-  closeQuestions,
-  historyOf,
-  pause,
-  placeAfter,
-  takeAgain,
-  WRITE_TAKEN,
-  whenGone,
-} from "../work/again.ts";
+import { historyOf, pause, placeAfter, takeAgain, WRITE_TAKEN, whenGone } from "../work/again.ts";
 import { type WorkOptions, type WorkResult, work } from "../work/assemble.ts";
 import { type Job, newRunId } from "../work/begin.ts";
 import { checksFor } from "../work/checks.ts";
@@ -46,7 +38,7 @@ type Receipt = ContractTypes["ResultReceipt"];
 /** What every agent gets as the run that leads the task has it. */
 export type Around = Pick<
   WorkOptions,
-  "appHome" | "own" | "hookFolders" | "asking" | "note" | "preference" | "parts"
+  "appHome" | "own" | "hookFolders" | "asking" | "note" | "preference" | "reviewer" | "parts"
 >;
 
 export interface HandsOptions {
@@ -145,11 +137,9 @@ export class KernelHands implements Hands {
         return { answer, session_id, outcome: "stopped", why: "it was stopped with the task" };
       return endedOf(receipt, answer, session_id);
     }
-    const { note, asking } = this.#options.around;
     const story = await storyOf(system, run_id);
     const after = await placeAfter(system, run, story);
-    const grant = await takeBack(system, run, signal);
-    await closeQuestions(await asking.owner(), run_id, note);
+    const grant = await takeBack(system, run, this.#options.around.note, signal);
     const model = story.setup?.model ?? this.#nameFor(errand);
     return this.#toEnd(this.#jobOf(grant, model, after), errand, listening, signal);
   }
@@ -295,7 +285,7 @@ export class KernelHands implements Hands {
     signal: AbortSignal,
   ): Promise<WorkResult> {
     const { around, system, rooms, tell } = this.#options;
-    const { appHome, own, hookFolders, preference, parts, note } = around;
+    const { appHome, own, hookFolders, preference, note, reviewer, parts } = around;
     const [model, setup] = [await this.#model(name), await readProject(folder)];
     const history = await historyOf(system, grant.run.session_id, after);
     const stop = new AbortController();
@@ -306,8 +296,10 @@ export class KernelHands implements Hands {
       return await work({
         ...{ appHome, hookFolders, grant, model, tools, signal: stop.signal },
         ...(preference === undefined ? {} : { preference }),
+        ...(reviewer === undefined ? {} : { reviewer }),
         ...(parts === undefined ? {} : { parts }),
         line: await rooms.at(model),
+        lineOf: (one) => rooms.at(one),
         setup: hasServers ? setup : { ...setup, servers: [] },
         own: hasServers ? own : { ...own, servers: [] },
         asking: { ...this.#asking, sitting: this.#sitting?.of(title) ?? null },
@@ -369,8 +361,9 @@ export function submitBelow(
 export const takeBack = (
   system: Pick<KernelClient, "call">,
   run: Run,
+  note: (text: string) => void,
   signal: AbortSignal,
-): Promise<RunGrant> => whenGone("ERR_WORKER_ALIVE", () => takeAgain(system, run), signal);
+): Promise<RunGrant> => whenGone("ERR_WORKER_ALIVE", () => takeAgain(system, run, note), signal);
 
 export const notDone = (why: string): Ended => ({
   ...{ outcome: "failed", why, answer: "", session_id: null },

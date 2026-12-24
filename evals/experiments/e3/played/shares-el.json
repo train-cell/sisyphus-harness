@@ -1,0 +1,137 @@
+{
+  "format": "played_task/1",
+  "task": "shares-el",
+  "prompt_sha256": "de21971ea7bfc0199c698df08485cf65c383b2bee5b9f86537c8132199d21012",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"money/shares.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "turn": 2
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"money/shares.py\", \"digest\": \"e2530dddc17a\", \"edits\": [{\"old\": \"    part = cents // people\\n    return [part for _ in range(people)]\", \"text\": \"    part = cents // people\\n    return [part + cents % people, *(part for _ in range(people - 1))]\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "turn": 3
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "bash"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"command\": \"python3 -m unittest tests/test_shares.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "\n\nOK"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Διορθώθηκε: ό,τι περισσεύει το παίρνει ο πρώτος. Οι δοκιμές περνούν."
+          }
+        ],
+        "finish": "stop"
+      }
+    ],
+    "large": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"money/shares.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "turn": 2
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"money/shares.py\", \"digest\": \"e2530dddc17a\", \"edits\": [{\"old\": \"    part = cents // people\\n    return [part for _ in range(people)]\", \"text\": \"    part, left = divmod(cents, people)\\n    return [part + (1 if number < left else 0) for number in range(people)]\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "turn": 3
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "bash"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"command\": \"python3 -m unittest tests/test_shares.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "\n\nOK"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Τώρα κάθε σεντ που περισσεύει πηγαίνει στους πρώτους. Οι δοκιμές περνούν."
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

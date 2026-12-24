@@ -566,14 +566,23 @@ fn newest(connection: &Connection, limit: i64) -> Result<Vec<Account>> {
     Ok(found)
 }
 
+/// What the run of a trial and all runs below it have used for certain. What is only put aside, or what nobody has reported, is no cost yet.
+pub(super) fn used_in(connection: &Connection, run_id: &str) -> Result<Spent> {
+    Ok(sums_of(connection, run_id, ["settled", "settled"])?)
+}
+
 /// What the run of a trial and all runs below it have used, and what is still put aside for them.
 fn cost_of(connection: &Connection, run_id: &str) -> Result<(Spent, i64)> {
+    let cost = sums_of(connection, run_id, ["settled", "uncertain"])?;
+    let open = sums_of(connection, run_id, ["reserved", "reserved"])?;
+    Ok((cost, open.tokens))
+}
+
+fn sums_of(connection: &Connection, run_id: &str, kinds: [&str; 2]) -> rusqlite::Result<Spent> {
     let sql = format!(
         "WITH RECURSIVE tree(run_id) AS (SELECT ?1 UNION SELECT r.run_id FROM runs r JOIN tree t ON r.parent_run_id = t.run_id)
          SELECT {SUMS} FROM tree t CROSS JOIN budget_entries b ON b.run_id = t.run_id WHERE b.kind IN (?2, ?3)"
     );
     let mut statement = connection.prepare_cached(&sql)?;
-    let cost = statement.query_row(params![run_id, "settled", "uncertain"], spent)?;
-    let open = statement.query_row(params![run_id, "reserved", "reserved"], spent)?;
-    Ok((cost, open.tokens))
+    statement.query_row(params![run_id, kinds[0], kinds[1]], spent)
 }

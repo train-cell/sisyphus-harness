@@ -7,6 +7,7 @@ import { oneLine, visible } from "@harness/tools/text";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
 import { duration } from "../show/look.ts";
 import type { Receipt } from "../show/receipt.ts";
+import { reviewLine } from "../show/reviewed.ts";
 import { boardLine } from "../show/team.ts";
 import type { FileChange } from "./changes.ts";
 
@@ -287,6 +288,11 @@ export class View {
         break;
       case "board": {
         const line = boardLine(payload);
+        if (line !== null) this.#say(line.tone, line.text);
+        break;
+      }
+      case "review": {
+        const line = reviewLine(payload);
         if (line !== null) this.#say(line.tone, line.text);
         break;
       }

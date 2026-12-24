@@ -401,19 +401,47 @@ of JSON that the prompt asks for in its own language.
 
 | Split | Families | For |
 |---|---|---|
-| `private` | nine in `families_private.py`: Python, TypeScript, Rust and text | choosing between candidates, as often as the plan allows |
-| `sealed` | five others in `families_sealed.py`: Python, TypeScript, Rust and two of text | one confirmation of one chosen candidate |
+| `private` | 92 in `families_private.py`: 35 Python, 22 TypeScript, 17 Rust, 18 of text | choosing between candidates, as often as the plan allows |
+| `sealed` | 13 others in `families_sealed.py`: 3 Python, 3 TypeScript, 3 Rust, 4 of text | one confirmation of one chosen candidate |
+
+Both lists say in one sentence what each family is about. The families themselves are in
+`evals/generator/private/` and `evals/generator/sealed/`, one file for each kind of work. A batch takes
+the families in the order of the list, so a batch of 80 private tasks has 80 different ones, and the
+languages take turns. On a Mac that also did other work, 80 private tasks took 82 seconds and 12 sealed
+ones 16, nearly all of it for the self-test.
 
 - **The two splits never share a family**, and a test holds that. A new family goes into exactly one of
   the two lists.
+- **No two families are the same work.** A test compares the prompts and the good answers of every two
+  of them without their names, texts and numbers, and also with the open tasks, the exercises that
+  measure a model and the examples of the self-improvement. Two that are too much alike turn it red.
 - At least a third of each batch of two or more tasks is Greek or mixed, also among the code tasks.
 - **A public generator makes its families public.** A secret seed hides names, numbers and the planted
   fault, not the kind of the task. So a private or sealed result says how a candidate does on tasks
   that it has not seen, and not on kinds of tasks that nobody could know. The owner's own tasks do that.
 - **A sealed batch is used once.** After its confirmation it is retired, whatever the result, and the
   next one needs a new seed. The generator cannot know what was used; the command of M4.3 enforces it.
-- After a change of a family, read its prompt sentence by sentence and name the case of each. The tests
-  of the generator run the mutants on every line of a small batch.
+
+### Add a family
+
+`evals/generator/kit.py` has what all families share: `Draw` takes names and numbers from the seed,
+`code_task` and `text_task` make a whole task from its parts.
+
+1. Look for a kind of work that no family has, and write it as one sentence.
+2. Write the good answer as a text with `%places%` that the seed fills. For a repair, `plant` names the
+   wrong answers that the seed chooses the fault from. For a feature or a refactoring, `start` has the
+   files as they are before.
+3. Write the wrong answers as pairs: what stands in the good answer, and what stands there instead. Each
+   text to look for has to be there exactly once.
+4. Let a second, simpler way calculate the values that the cases expect, not the good answer itself.
+5. Read the prompt sentence by sentence and name the case of each. For a task of text, read the files
+   too, and let another program come to the same answer in `test_generator_answers.py`. The self-test
+   does not see an answer that is wrong in the family itself.
+6. Put the family into one of the two lists and run the three test files `test_generator_*.py` in
+   `python/tests/harness_eval/tasks/`. They run the self-test and the mutants of every family.
+
+A wrong answer whose loop never ends is refused only after its time is over, and until then it can fill
+many gigabytes of memory. Let a case take at most some values from anything that can go on for ever.
 
 ## Limits
 

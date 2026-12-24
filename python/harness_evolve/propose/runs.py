@@ -54,10 +54,11 @@ def writes_of(asks: str) -> str:
 
 def tidy(
     system: KernelClient, app_home: Path, clock: Clock, candidates: Callable[[], Iterable[Json]]
-) -> None:
-    """Ends the trials whose change is in use or did not stay, and those that nobody can finish in
+) -> list[str]:
+    """Ends the trials whose change is in use or did not stay and those that nobody can finish in
     time, and gives back the money that they did not use. The owner can reject a candidate whenever
     they want, and then nobody of ours is there. `candidates` reads all of them, the newest first.
+    Answers with the runs of the trials that still have no candidate.
 
     A change whose time is over does not stay open, because no other one could take its turn. Only a
     lesson does: it waits for a person, and a person has time."""
@@ -65,7 +66,7 @@ def tidy(
     runs = system.call("run.list", ask)["runs"]
     waits = {candidate_of(run["run_id"]): run for run in runs if run["parent_run_id"] is None}
     if not waits:
-        return
+        return []
     for one in candidates():
         candidate = one["candidate"]
         run = waits.pop(candidate["candidate_id"], None)
@@ -75,10 +76,14 @@ def tidy(
         elif run is not None and is_late(system, clock, run["run_id"]):
             _too_late(system, app_home, candidate, run["run_id"])
         if not waits:
-            return
+            return []
+    still_open = []
     for run in waits.values():
         if is_late(system, clock, run["run_id"]):
             close(system, app_home, run["run_id"], TOO_LATE)
+        else:
+            still_open.append(str(run["run_id"]))
+    return still_open
 
 
 def is_late(system: KernelClient, clock: Clock, asks: str) -> bool:

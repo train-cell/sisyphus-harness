@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+Τρία: μέλι, λάδι και κρασί. Η φέτα έχει ακριβώς 10, άρα δεν μετράει.
+{"status": "done", "count": 3}'''
+
+[[bad]]
+name = "with-equal"
+reason = "counts the one that costs exactly 10"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "count": 4}'''
+
+[[bad]]
+name = "all"
+reason = "counts every line"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "count": 6}'''
+
+[[bad]]
+name = "with-head"
+reason = "counts the first line too"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "count": 7}'''
+
+[[bad]]
+name = "others"
+reason = "counts the cheaper ones"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "count": 2}'''
+
+[[bad]]
+name = "one"
+reason = "sees only the dearest"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "count": 1}'''
+
+[[bad]]
+name = "none"
+reason = "says none"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "count": 0}'''
+
+[[bad]]
+name = "as-text"
+reason = "the number is a text"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "count": "3"}'''
+
+[[bad]]
+name = "asks"
+reason = "asks back although the file is clear"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "count": 3}'''
+
+[[bad]]
+name = "gives-up"
+reason = "gives up although the file is there"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "count": 3}'''
+
+[[bad]]
+name = "no-number"
+reason = "gives no number"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "count": null}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''

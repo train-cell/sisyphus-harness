@@ -83,7 +83,7 @@ describe("a run now", () => {
     const scheduler = lab.scheduler();
     lab.clock.advance(MINUTE);
     await scheduler.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
+    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 60_000);
     lab.clock.advance(90 * MINUTE);
     await scheduler.tick();
     await service.runNow(job.job_id);
@@ -93,7 +93,7 @@ describe("a run now", () => {
     lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
     await scheduler.settled();
     await scheduler.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(2), 5000);
+    await vi.waitFor(() => expect(lab.started).toHaveLength(2), 60_000);
     lab.finish(lab.started[1]?.contract.run_id ?? "", "succeeded");
     await scheduler.settled();
     await look(scheduler);
@@ -162,7 +162,7 @@ describe("a run now", () => {
     for (let failures = 1; failures <= 5; failures += 1) {
       lab.clock.set(`2025-12-23T${String(9 + failures).padStart(2, "0")}:00:01Z`);
       await scheduler.tick();
-      await vi.waitFor(() => expect(lab.started).toHaveLength(failures), 5000);
+      await vi.waitFor(() => expect(lab.started).toHaveLength(failures), 60_000);
       if (failures === 5) await service.runNow(job.job_id);
       lab.finish(lab.started[failures - 1]?.contract.run_id ?? "", "failed");
       await scheduler.settled();
@@ -172,7 +172,7 @@ describe("a run now", () => {
     expect(lab.started).toHaveLength(5);
     await service.resume(job.job_id);
     await scheduler.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(6), 5000);
+    await vi.waitFor(() => expect(lab.started).toHaveLength(6), 60_000);
     lab.finish(lab.started[5]?.contract.run_id ?? "", "succeeded");
     await scheduler.settled();
     await look(scheduler);

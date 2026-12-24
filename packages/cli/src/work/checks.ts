@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import type { AcceptanceCheck, CheckResult, CheckRunner, TaskContract } from "@harness/runtime";
 import type { Approver, CommandEnd, KernelAccess } from "@harness/tools";
+import { fileCheck, type GoalChecks } from "../review/goal.ts";
 import type { Triage } from "./triage.ts";
 
 type Mode = TaskContract["mode"];
@@ -145,31 +146,64 @@ export interface CommandChecksOptions {
   readonly hasChanged: () => Promise<boolean>;
   /** Finds the first failure in what a check has written, or null when that is switched off. */
   readonly triage: Pick<Triage, "of"> | null;
+  /** The end condition of the person, or null when there is none. */
+  readonly goal: Pick<GoalChecks, "tests" | "opinion"> | null;
 }
 
 export class CommandChecks implements CheckRunner {
   readonly #options: CommandChecksOptions;
+  /** Checks of the contract that have passed since the first one was run. */
+  readonly #passed = new Set<string>();
 
   constructor(options: CommandChecksOptions) {
     this.#options = options;
   }
 
   async run(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult> {
+    const { check_id } = check;
+    if (check_id === this.#options.contract.acceptance_checks[0]?.check_id) this.#passed.clear();
+    this.#passed.delete(check_id);
+    const result = await this.#decide(check, signal);
+    if (result.outcome === "passed") this.#passed.add(check_id);
+    return result;
+  }
+
+  async #decide(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult> {
+    const { contract, goal, hasChanged } = this.#options;
     const { check_id, kind, target, required } = check;
-    if (kind === "person") {
+    if (kind === "person")
       return { check_id, outcome: "missing", detail: "Nobody but you can say this." };
+    if (kind === "file") return fileCheck(contract.project.root, check);
+    if (kind === "model") {
+      if (goal === null)
+        return { check_id, outcome: "missing", detail: "Nobody is here who could judge this." };
+      if (!this.#isLast(check_id))
+        return {
+          ...{ check_id, outcome: "skipped" },
+          detail: "No model is asked while a check before this one has not passed.",
+        };
+      return goal.opinion(check, signal);
     }
-    if (kind !== "command" && kind !== "test") {
-      return {
-        check_id,
-        outcome: "missing",
-        detail: `Nothing here can decide a check of the kind ${kind}.`,
-      };
-    }
-    if (!required && !(await this.#options.hasChanged())) {
+    if (!required && !(await hasChanged()))
       return { check_id, outcome: "skipped", detail: "The run has changed nothing." };
-    }
-    return this.#command(check_id, target, signal);
+    if (kind === "command") return this.#command(check_id, target, signal);
+    if (goal === null)
+      return { check_id, outcome: "missing", detail: "Nobody here watches over the tests." };
+    const wrong = await goal.tests(check, false);
+    if (wrong !== null) return wrong;
+    const result = await this.#command(check_id, target, signal);
+    // What the tests start could change them too, also when they do not pass.
+    return (await goal.tests(check, true)) ?? result;
+  }
+
+  /** Everything that has to pass before this one has done so. */
+  #isLast(check_id: string): boolean {
+    const { acceptance_checks: all } = this.#options.contract;
+    const before = all.slice(
+      0,
+      all.findIndex((one) => one.check_id === check_id),
+    );
+    return before.every((one) => !one.required || this.#passed.has(one.check_id));
   }
 
   async #command(check_id: string, shell: string, signal: AbortSignal): Promise<CheckResult> {

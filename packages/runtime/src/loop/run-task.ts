@@ -45,7 +45,16 @@ import { RefusedAnswers } from "./refused.ts";
 import { Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
 import { DEFAULT_SETTINGS, type RunSettings } from "./settings.ts";
-import { type AttemptUse, endOfTime, NO_USE, Sizes, type Spend, timeForChecks } from "./spend.ts";
+import {
+  type AttemptUse,
+  endOfTime,
+  NO_USE,
+  Sizes,
+  type Spend,
+  timeForChecks,
+  totalUse,
+  type Usage,
+} from "./spend.ts";
 import { StoppedAnswers } from "./stopped.ts";
 import { ToolRunner } from "./tools.ts";
 import { repairText, runChecks, verdict } from "./verify.ts";
@@ -72,6 +81,8 @@ export interface RunDeps {
   readonly context?: ContextDoor;
   /** Where the requests of several runs wait for one model. Without it nobody waits. */
   readonly line?: Line;
+  /** What runs below this one have used, for example a review. It is asked once, before the receipt, which counts it too. */
+  readonly usageBelow?: () => Promise<readonly Usage[]>;
   /** Reads along while the model answers. */
   readonly watch?: StreamWatch;
   /** Cancels the run. Abort it with `Cancelled` to say why. */
@@ -721,6 +732,8 @@ class TaskRun {
     }
     await this.#journal.flush();
     const { openEffects, approvals } = await store.account();
+    const own = this.#spend?.usage ?? NO_USE;
+    const below = (await this.#deps.usageBelow?.()) ?? [];
     return store.finish(
       receiptOf(this.#contract, {
         stop,
@@ -728,7 +741,7 @@ class TaskRun {
         answer: this.#answerHandles,
         openEffects,
         approvals,
-        usage: this.#spend?.usage ?? NO_USE,
+        usage: below.length === 0 ? own : totalUse([own, ...below]),
         startedUtc,
         nowMs: this.#clock.now(),
       }),

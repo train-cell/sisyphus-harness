@@ -23,6 +23,7 @@ pub mod store;
 pub use artifacts::{
     ArtifactStore, Change, DriftReport, OrganState, PromotionReceipt, RecoveryAction,
     RecoveryEntry, RecoveryReport, RollbackPlan, StagedState, effective_ring, nothing_digest,
+    stricter,
 };
 pub use blobs::{BlobStore, PutOptions, RangeRead};
 pub use clock::{Clock, FixedClock, IdSource, RandomIds, SequentialIds, SystemClock};

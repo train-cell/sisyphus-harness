@@ -99,7 +99,11 @@ fn whatever_asks_for_more_is_named() {
     assert_eq!(from("ws+session://evil.example"), ["address: evil.example"]);
     // Less, and the same in another order, ask for nothing.
     assert_eq!(more(&SKILL.replace("allowed-tools: read\n", "")), [""; 0]);
+}
 
+/// What two versions of a JSON file differ in, as the person reads it who decides about it.
+#[test]
+fn a_setting_is_named_with_its_place() {
     let json = |old: &str, new: &str| {
         between(
             &[part("hook.json", old.as_bytes())],
@@ -107,25 +111,116 @@ fn whatever_asks_for_more_is_named() {
         )
         .asks_for
     };
-    let hook = r#"{"command":["sh","guard.sh"],"security":true,"timeout_ms":1000}"#;
-    assert_eq!(json(hook, &hook.replace("1000", "2000")), [""; 0]);
-    assert_eq!(
-        json(hook, &hook.replace("true", "false")),
-        ["security: false"]
-    );
-    assert_eq!(
-        json(hook, &hook.replace("guard.sh", "other.sh")),
-        ["command: other.sh"]
-    );
+    let hook = r#"{"command":["sh","guard.sh"],"security":true,"title":"Α"}"#;
+    assert_eq!(json(hook, &hook.replace('Α', "Β")), [""; 0]);
+    // The same members in another order and with other spaces.
     assert_eq!(
         json(
-            r#"{"permissions":[{"permission":"fs_read","scopes":["docs"]}]}"#,
-            r#"{"permissions":[{"permission":"fs_read","scopes":["docs",".."]}]}"#
+            hook,
+            "{\"title\": \"Α\", \"security\": true,\n\"command\": [\"sh\", \"guard.sh\"]}"
         ),
-        ["scopes: .."]
+        [""; 0]
     );
-    // What nobody can read could ask for anything.
-    assert_eq!(json("{}", "{\"permissions\": ["), ["hook.json: unreadable"]);
+    for (new, wanted) in [
+        (hook.replace("true", "false"), "hook.json /security: false"),
+        (
+            hook.replace("guard.sh", "other.sh"),
+            "hook.json /command/1: other.sh",
+        ),
+        (
+            hook.replace(r#","security":true"#, ""),
+            "hook.json /security: gone",
+        ),
+        // A text that says what something is holds no right, and an object there could.
+        (
+            hook.replace(r#""Α""#, r#"{"allow":"bash"}"#),
+            "hook.json /title/allow: bash",
+        ),
+        (
+            hook.replace("guard.sh", "--token=abc"),
+            "hook.json /command/1: --token=…",
+        ),
+        (
+            hook.replace("guard.sh", "rm -rf /"),
+            "hook.json /command/1: a text of 8 letters",
+        ),
+        (
+            hook.replace("guard.sh", "/Users/example/x"),
+            "hook.json /command/1: a place in the folder of a person",
+        ),
+    ] {
+        assert_eq!(json(hook, &new).first().unwrap(), wanted, "{new}");
+    }
+    // The first item of a list and a member with the name `0` are two things.
+    assert_eq!(
+        json(r#"{"a":["x"]}"#, r#"{"a":{"0":"x"}}"#),
+        ["hook.json /a/0: gone", "hook.json /a/0: x"]
+    );
+    // Only the names of what is private.
+    assert_eq!(
+        json("{}", r#"{"env":{"PATH_X":"abc"},"api_key":"abc"}"#),
+        ["hook.json /api_key", "hook.json /env/PATH_X"]
+    );
+    // What nobody can read could ask for anything, also when it could not be read before.
+    for (old, new) in [("{}", "{\"permissions\": ["), ("{", "{ "), ("{", "{}")] {
+        assert_eq!(json(old, new), ["hook.json: unreadable"], "{new}");
+    }
+}
+
+/// The few settings that the engine changes, and only in their own file.
+#[test]
+fn a_few_settings_are_known_to_be_harmless() {
+    let of = |file: &str, old: &str, new: &str| {
+        between(&[part(file, old.as_bytes())], &[part(file, new.as_bytes())]).asks_for
+    };
+    let old = r#"{"procedural_allowance_tokens":1500,"template_id":"a","trigger_ratio":0.8}"#;
+    let new = r#"{"procedural_allowance_tokens":2000,"template_id":"b","trigger_ratio":0.7}"#;
+    assert_eq!(of("compaction.json", old, new), [""; 0]);
+    assert_eq!(of("policy.json", old, new).len(), 3);
+    // What a person taught, with the place where they said it.
+    let lessons =
+        |line: &str| format!(r#"{{"lessons":[{{"line":"{line}","from":"session://s/0/e"}}]}}"#);
+    assert_eq!(of("lessons.json", &lessons("α"), &lessons("β")), [""; 0]);
+    assert_eq!(
+        of("lessons.json", &lessons("α"), &lessons("https://x.example")),
+        ["address: x.example"]
+    );
+    for file in ["hook.toml", "a/settings.YAML", ".env"] {
+        assert_eq!(
+            of(file, "a", "b"),
+            [format!("{file}: settings that the kernel does not read")]
+        );
+    }
+    let raw = between(&[part("a", b"a\n")], &[part("a", &[0xff])]);
+    assert_eq!(raw.asks_for, ["a: unreadable"]);
+}
+
+/// The phrases of a skill and what it is for may change. Who may start it may not.
+#[test]
+fn the_head_of_a_skill_is_read_member_by_member() {
+    let skill = "---\nname: s\ndescription: d\ndisable-model-invocation: true\nmetadata:\n  triggers-en: \"a\"\n---\n\nx\n";
+    let more = |old: &str, new: &str| text(skill, &skill.replace(old, new)).asks_for;
+    assert_eq!(more("\"a\"", "\"a; b\""), [""; 0]);
+    assert_eq!(more("n: d", "n: e"), [""; 0]);
+    assert_eq!(more("name: s", "name: t"), ["SKILL.md /name: t"]);
+    assert_eq!(
+        more("disable-model-invocation: true\n", ""),
+        ["SKILL.md /disable-model-invocation: gone"]
+    );
+    assert_eq!(
+        more("  triggers-en: \"a\"", "  other: x"),
+        ["SKILL.md /metadata/other: x"]
+    );
+    assert_eq!(
+        more("metadata:", "\"metadata\":"),
+        ["SKILL.md: a head that is not written plainly"]
+    );
+    // It was like that before, and only the text below it changes.
+    let strange = skill.replace("name: s", "{name: s}");
+    assert_eq!(
+        text(&strange, &strange.replace("\nx\n", "\ny\n")).asks_for,
+        [""; 0]
+    );
 }
 
 #[test]
@@ -138,6 +233,7 @@ fn a_file_that_can_run_asks_for_that() {
     ] {
         let change = between(&[text()], &[text(), new]);
         assert_eq!(change.asks_for, [wanted]);
+        assert_eq!(change.new_files.len(), 1);
     }
     // The bit alone is a change, and a program that was there before asks for nothing new.
     let (old, new) = (part("x", b"echo 1\n"), exec_part("x", b"echo 1\n"));
@@ -151,27 +247,79 @@ fn a_file_that_can_run_asks_for_that() {
 }
 
 #[test]
-fn the_same_words_in_other_letters_and_spaces_are_the_same_change() {
-    let key = |new: &str| text("old\n", new).key;
-    let first = key("Ψάξε  πάντα\nχωρίς τόνους.\n");
-    assert_eq!(first, key("ψάξε πάντα χωρίς ΤΌΝΟΥΣ.\n\n"));
-    // The same letters in the other form of Unicode.
-    assert_eq!(
-        first,
-        key("Ψα\u{301}ξε πα\u{301}ντα χωρι\u{301}ς το\u{301}νους.")
+fn a_change_says_what_came_and_what_is_new() {
+    let change = between(
+        &[part("a.md", b"1\n2\n3\n"), part("b.md", b"1\n2\n")],
+        &[part("a.md", b"1\n3\n4\n"), part("c.md", b"")],
     );
-    assert_ne!(first, key("Ψάξε ποτέ χωρίς τόνους.\n"));
-    let json = |new: &str| {
+    assert_eq!((change.lines, change.came), (4, 1));
+    assert_eq!(change.files, ["a.md", "b.md", "c.md"]);
+    assert_eq!(change.new_files, ["c.md"]);
+}
+
+/// Whoever reads both reads the same.
+#[test]
+fn a_content_is_known_again_however_it_is_written() {
+    let key = |new: &str| text("old\n", new).key;
+    let words = "Κράτα το έργο. Πάντα ΐδια, μαΐου ναι.\n";
+    let first = key(words);
+    for (what, same) in [
+        ("capitals", words.to_uppercase()),
+        ("spaces", words.replace(' ', "\u{a0}\n ")),
+        ("no accents", words.replace('έ', "ε").replace('ά', "α")),
+        ("the other form of Unicode", words.replace('ά', "α\u{301}")),
+        (
+            "a sign without a width",
+            words.replace("έργο", "έρ\u{200b}γο"),
+        ),
+        ("a soft hyphen", words.replace("έργο", "έρ\u{ad}γο")),
+        ("a mark of the byte order", format!("\u{feff}{words}")),
+        ("a Latin o", words.replace('ο', "o")),
+        ("a whole word in Latin", words.replace("το", "to")),
+        ("a Latin v", words.replace("ναι", "vαι")),
+        ("a Cyrillic a", words.replace('α', "а")),
+    ] {
+        assert_ne!(same, words, "{what}");
+        assert_eq!(key(&same), first, "{what}");
+    }
+    for (what, other) in [
+        ("another word", words.replace("Πάντα", "Ποτέ")),
+        ("another sign", words.replace('.', "!")),
+        ("one word more", words.replace("ναι", "ναι ναι")),
+    ] {
+        assert_ne!(key(&other), first, "{what}");
+    }
+    // Between Latin letters each one is itself.
+    assert_ne!(key("grep -n x\n"), key("grep -v x\n"));
+}
+
+/// A new part with another name is the same idea when the same stands in it.
+#[test]
+fn a_content_is_known_again_under_another_name() {
+    let of = |file: &str, text: &str| {
         let env = Env::new();
-        let to = stage(&env, "new", &[part("policy.json", new.as_bytes())]);
+        let to = stage(&env, "new", &[part(file, text.as_bytes())]);
         let change = env.store().artifacts.change("skill.one", None, &to);
         change.unwrap().key
     };
+    let skill = "---\nname: one\ndescription: d\n---\n\nΒήμα.\n";
+    assert_eq!(of("SKILL.md", skill), of("RULE.md", skill));
     assert_eq!(
-        json(r#"{"a":1,"b":2}"#),
-        json("{\n \"b\": 2,\n \"a\": 1\n}\n")
+        of("SKILL.md", skill),
+        of("SKILL.md", &skill.replace("one", "two"))
     );
-    assert_ne!(json(r#"{"a":1,"b":2}"#), json(r#"{"a":1,"b":3}"#));
+    assert_ne!(
+        of("SKILL.md", skill),
+        of("SKILL.md", &skill.replace("n: d", "n: e"))
+    );
+    assert_eq!(
+        of("hook.json", r#"{"hook_id":"x","b":2}"#),
+        of("policy.json", "{\n \"b\": 2,\n \"hook_id\": \"y\"\n}\n")
+    );
+    assert_ne!(
+        of("policy.json", r#"{"a":1,"b":2}"#),
+        of("policy.json", r#"{"a":1,"b":3}"#)
+    );
 }
 
 #[test]

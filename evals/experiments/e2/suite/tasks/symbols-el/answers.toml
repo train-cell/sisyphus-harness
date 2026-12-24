@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+Η `show_cents` στο `shop/money.py`, γραμμή 9.
+{"status": "done", "name": "show_cents", "line": 9}'''
+
+[[bad]]
+name = "next-line"
+reason = "gives the line after it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "name": "show_cents", "line": 10}'''
+
+[[bad]]
+name = "line-of-use"
+reason = "gives the line where it is used"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "name": "refund_text", "line": 9}'''
+
+[[bad]]
+name = "other-function"
+reason = "names the other function of the file"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "name": "round_half_up", "line": 4}'''
+
+[[bad]]
+name = "use"
+reason = "gives the place of the call"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "name": "show_cents", "line": 8}'''
+
+[[bad]]
+name = "with-path"
+reason = "gives a place and no name"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "name": "shop/money.py:9", "line": 9}'''
+
+[[bad]]
+name = "line-as-text"
+reason = "the line is a text"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "name": "show_cents", "line": "9"}'''
+
+[[bad]]
+name = "no-line-number"
+reason = "gives no line"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "name": "show_cents", "line": null}'''
+
+[[bad]]
+name = "first"
+reason = "says the first line"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "name": "show_cents", "line": 1}'''
+
+[[bad]]
+name = "asks"
+reason = "asks back although the project says it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "name": "show_cents", "line": 9}'''
+
+[[bad]]
+name = "gives-up"
+reason = "gives up"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "name": "show_cents", "line": 9}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''

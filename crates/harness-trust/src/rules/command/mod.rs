@@ -61,6 +61,8 @@ pub struct Part {
     pub words: Vec<Word>,
     /// The files of its redirections.
     pub files: Vec<(Access, Word)>,
+    /// All that these files get is put at their end (`>>`), so nothing in them is lost.
+    pub adds: bool,
     /// The names of variables that are set only for it.
     pub environment: Vec<String>,
     /// The same with their values, as `NAME=value`.

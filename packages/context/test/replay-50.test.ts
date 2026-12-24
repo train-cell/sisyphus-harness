@@ -158,5 +158,5 @@ describe.each(DIALECTS)("fifty turns through %s", (dialect) => {
     expect(later.size).toBe(1);
     expect([...later][0]).not.toBe([...heads][0]);
     expect(after.bodies[0]).toContain("session_state");
-  }, 60_000);
+  });
 });

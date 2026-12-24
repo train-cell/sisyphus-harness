@@ -54,6 +54,7 @@ import {
   type Schema,
   type SkillLine,
   systemPrompt,
+  TOOL_FLAGS,
   type Tool,
   ToolRegistry,
   toolSettings,
@@ -62,12 +63,16 @@ import { NotAvailable } from "../errors.ts";
 import type { UsedPart } from "../parts/in-use.ts";
 import { RunParts } from "../parts/run-parts.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
+import { reviewedBy, reviewIsOn } from "../review/desk.ts";
+import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
+import { usesBelow } from "../runs.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
 import { isOn, storedFlags } from "./flags.ts";
+import { inputCheck } from "./input-check.ts";
 import { isCall } from "./named.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
@@ -86,7 +91,7 @@ export interface WorkOptions {
   readonly own: ProjectSetup;
   /** Folders with hooks of the program and of the person. Only approved ones run. */
   readonly hookFolders: readonly string[];
-  readonly asking: Pick<RunApproverOptions, "owner" | "sitting" | "look" | "patienceMs">;
+  readonly asking: Pick<RunApproverOptions, "owner" | "sitting" | "look" | "patienceMs" | "word">;
   readonly note: (text: string) => void;
   readonly signal: AbortSignal;
   readonly observe?: Observer;
@@ -99,6 +104,12 @@ export interface WorkOptions {
   readonly tools?: readonly Tool[];
   /** Where several runs wait for one model. */
   readonly line?: Line;
+  /** The same for any model, when this run is one of several. */
+  readonly lineOf?: (model: KnownModel) => Promise<Line>;
+  /** `provider/model` of whoever answers for the person. Absent when it is the model of the run. */
+  readonly reviewer?: string;
+  /** For a run with an end condition. */
+  readonly goal?: GoalAround;
   /** For a run below another one: the questions of this one, for whoever follows the other. */
   readonly tellAbove?: (event: NewEvent) => Promise<unknown>;
   /** For a measurement: whoever wants to see how fast the model answers stands between it and the run. */
@@ -170,16 +181,20 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
-  const approver = new RunApprover({
-    ...options.asking,
-    system,
-    run,
-    note,
-    async tell(event) {
-      await store.append(event);
-      await options.tellAbove?.(event);
+  const tell = async (event: NewEvent) => {
+    await store.append(event);
+    await options.tellAbove?.(event);
+  };
+  const person = new RunApprover({ ...options.asking, system, run, note, tell });
+  const { reviewer, lineOf } = options;
+  const approver = reviewedBy(
+    {
+      ...{ appHome, system, run, rows, model, tell },
+      ...(reviewer === undefined ? {} : { reviewer }),
+      ...(lineOf === undefined ? {} : { lineOf }),
     },
-  });
+    person,
+  );
 
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
@@ -245,7 +260,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const skill = isWanted ? await parts.skill() : null;
   const learned = await parts.words(profile);
   // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
-  const skills = setup.skills.filter((one) => !one.isOnlyByName).map(lineOf);
+  const skills = setup.skills.filter((one) => !one.isOnlyByName).map(skillLine);
   const prefix = buildPrefix({
     version: PROMPT_VERSION,
     system: systemPrompt({
@@ -313,6 +328,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     kernel,
     approver,
     hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
+    goal: await goalFor(store, system, contract, options.goal),
   });
   const context = opened.add(
     runContext({
@@ -332,6 +348,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     close,
   );
   const watch = await ruleWatch({ appHome, root, flags: contextFlags, note });
+  const flags = new FlagSet(model.info.id, rows);
+  const asksOthers = reviewIsOn(rows) || asksForOpinion(contract);
   const deps: RunDeps = {
     provider,
     modelId: model.info.id,
@@ -343,14 +361,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     steering: withNotices(
       notices,
       async () => ({ date: today(), git: await look.read() }),
-      once(skill, tools.steering()),
+      once(skill, tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal }))),
     ),
     inbox: messages.inboxOf(run.run_id),
     context: context.door,
     ...(watch === null ? {} : { watch }),
     signal,
     ...(options.line === undefined ? {} : { line: options.line }),
-    flags: new FlagSet(model.info.id, rows),
+    flags: isGoal(contract) ? flags.atLeast("check_repair", ROUNDS) : flags,
+    ...(asksOthers ? { usageBelow: () => usesBelow(system, run) } : {}),
     settings: {
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,
@@ -387,14 +406,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
         });
   const flagsFired = {
     ...{ ...result.flagsFired, ...contextFlags.uses(), ...triage?.uses() },
+    ...(tools.shortlisted.length === 0 ? {} : { [TOOL_FLAGS.shortlist.flag_id]: 1 }),
     ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
   };
-  return { ...result, flagsFired, unanswered: approver.unanswered };
+  return { ...result, flagsFired, unanswered: person.unanswered };
 }
 
 /** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
 function setupOf(
-  { model, own, setup }: WorkOptions,
+  { model, own, setup, reviewer }: WorkOptions,
   tools: RunTools,
   profile: RunProfile,
   adds: readonly Added[],
@@ -406,6 +426,7 @@ function setupOf(
     model_quantization: model.facts.quantization,
     profile: { id: profile.id, source: profile.source, status: profile.status },
     is_local: model.isLocal,
+    ...(reviewer === undefined ? {} : { reviewer }),
     instructions: setup.instructions.map(({ path }) => path),
     own_instructions: own.instructions.length,
     skills: setup.skills.filter(({ isOnlyByName }) => !isOnlyByName).map(({ name }) => name),
@@ -425,7 +446,7 @@ function wordsFor({ own, setup }: WorkOptions): { path: string; text: string }[]
   ].filter(({ text }) => text !== "");
 }
 
-const lineOf = ({ name, description, folder }: FoundSkill): SkillLine => ({
+const skillLine = ({ name, description, folder }: FoundSkill): SkillLine => ({
   name,
   trigger: `${description} (read ${folder}/SKILL.md first)`,
 });

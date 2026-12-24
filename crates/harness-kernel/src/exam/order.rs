@@ -1,8 +1,7 @@
 //! Which exercise a model gets next, and when more of them could not change the result any more (plan Appendix J2). What decides about
 //! small changes comes first, and the expensive exercises come last.
 
-use crate::ability::Policy;
-use harness_ledger::ability::lower_bound;
+use crate::ability::{Evidence, Policy};
 use serde::{Deserialize, Serialize};
 
 /// What gives no right only has to show whether the model can do it at all. What decides has as many as the rules ask for.
@@ -67,17 +66,26 @@ fn counted(name: &str, seen: &[Seen<'_>]) -> (u32, u32) {
         })
 }
 
-/// The kind and the number of the next exercise, or nothing when the measurement has all that it needs.
-pub fn next<'a>(steps: &'a [Step], policy: &Policy, seen: &[Seen<'_>]) -> Option<(&'a Step, u32)> {
+/// The kind and the number of the next exercise, or nothing when the measurement has all that it needs. `before` is what earlier
+/// measurements have shown that count together with this one.
+pub fn next<'a>(
+    steps: &'a [Step],
+    policy: &Policy,
+    before: &Evidence,
+    seen: &[Seen<'_>],
+) -> Option<(&'a Step, u32)> {
     steps.iter().find_map(|step| {
         let (attempts, passed) = counted(&step.name, seen);
         let is_open = attempts < step.attempts
             && match step.decides {
                 None => true,
                 Some(level) => {
+                    // A model with a bad measurement behind it can still show more, so this one alone has to be hopeless too.
                     let best = step.attempts - (attempts - passed);
-                    lower_bound(best, step.attempts) >= policy.least_bound
-                        && (level == 1 || has_small(policy, seen))
+                    let (had, good) = before.of(&step.name);
+                    let is_possible = policy.is_enough(step.attempts, best)
+                        || policy.is_enough(had + step.attempts, good + best);
+                    is_possible && (level == 1 || has_small(policy, before, seen))
                 }
             };
         is_open.then_some((step, attempts))
@@ -85,17 +93,18 @@ pub fn next<'a>(steps: &'a [Step], policy: &Policy, seen: &[Seen<'_>]) -> Option
 }
 
 /// Whether the results so far reach level 1. Without it the exercises for level 2 could give nothing.
-fn has_small(policy: &Policy, seen: &[Seen<'_>]) -> bool {
+fn has_small(policy: &Policy, before: &Evidence, seen: &[Seen<'_>]) -> bool {
     policy.small.iter().all(|name| {
         let (attempts, passed) = counted(name, seen);
-        i64::from(attempts) >= policy.min_attempts
-            && lower_bound(passed, attempts) >= policy.least_bound
+        let (had, good) = before.of(name);
+        policy.is_enough(had + attempts, good + passed)
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use harness_ledger::ability::{Measurement, Verdict};
 
     fn all() -> Vec<Step> {
         let families = [
@@ -115,10 +124,14 @@ mod tests {
 
     /// Goes through a measurement of a model that fails these exercises, and gives back what it got: how many of each kind.
     fn held(fails: &dyn Fn(&str, u32) -> bool) -> Vec<(String, u32)> {
+        held_after(&Evidence::default(), fails)
+    }
+
+    fn held_after(before: &Evidence, fails: &dyn Fn(&str, u32) -> bool) -> Vec<(String, u32)> {
         let (steps, policy) = (all(), Policy::built_in().unwrap());
         let mut seen: Vec<Seen<'_>> = Vec::new();
         let mut got: Vec<(String, u32)> = Vec::new();
-        while let Some((step, exercise)) = next(&steps, policy, &seen) {
+        while let Some((step, exercise)) = next(&steps, policy, before, &seen) {
             seen.push((&step.name, !fails(&step.name, exercise)));
             match got.last_mut() {
                 Some((name, count)) if *name == step.name => {
@@ -181,6 +194,51 @@ mod tests {
         assert_eq!(
             held(&|name, exercise| name == "large_change" && exercise > 0),
             large
+        );
+    }
+
+    /// Earlier exercises of these kinds: how many there were, and how many passed.
+    fn before(all: &[(&str, u32, u32)]) -> Evidence {
+        let verdicts = all.iter().flat_map(|&(name, attempts, passed)| {
+            (0..attempts).map(move |exercise| Verdict {
+                run_id: format!("{name}-{exercise}"),
+                family: name.to_owned(),
+                exercise,
+                passed: exercise < passed,
+            })
+        });
+        let one = Measurement {
+            began_ms: 0,
+            has_result: true,
+            verdicts: verdicts.collect(),
+        };
+        Evidence::counted(Policy::built_in().unwrap(), &[one], 0)
+    }
+
+    #[test]
+    fn what_was_shown_before_counts_together_with_this_one() {
+        let small = [("small_change", 12), ("no_solution", 12)];
+        let telling = [("tool_calls", 5), ("exact_edit", 5)];
+        let with_large = told(&[&small[..], &telling, &[("large_change", 12)]].concat());
+        // Everything is right now, and with the bad ones of before it is not enough yet. All the same it can show all that it can.
+        let bad = before(&[("small_change", 12, 4), ("no_solution", 12, 12)]);
+        assert_eq!(
+            held_after(&bad, &|_, _| false),
+            told(&[&small[..], &telling].concat())
+        );
+        let better = before(&[("small_change", 24, 16), ("no_solution", 24, 24)]);
+        assert_eq!(held_after(&better, &|_, _| false), with_large);
+        // Three wrong ones are too many for this one alone, and not together with those of before.
+        let good = before(&[("small_change", 12, 12), ("no_solution", 12, 12)]);
+        assert_eq!(
+            held_after(&good, &|name, exercise| name == "small_change"
+                && exercise < 3),
+            with_large
+        );
+        let nothing = [("small_change", 8), ("no_solution", 12)];
+        assert_eq!(
+            held_after(&good, &|name, _| name == "small_change"),
+            told(&[&nothing[..], &telling].concat())
         );
     }
 }

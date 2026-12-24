@@ -258,7 +258,7 @@ def test_work_without_a_verdict_is_graded_again(tmp_path: Path) -> None:
     """On a busy computer a grader can end without a word. That is no reason to wait for a person,
     and the versions do not run again."""
     bench = Bench(tmp_path)
-    with killed_graders(tmp_path, 2) as killed:
+    with killed_graders(bench, REGRESSION, 2) as killed:
         bench.run(REGRESSION)
     assert len(killed) == 2
     report = json.loads((bench.folder / "regression-0" / "report.json").read_text("utf-8"))
@@ -271,7 +271,7 @@ def test_work_without_a_verdict_is_graded_again(tmp_path: Path) -> None:
 def test_a_grader_that_never_ends_well_stops_the_trial_and_it_goes_on_later(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
     with (
-        killed_graders(tmp_path, 1000),
+        killed_graders(bench, REGRESSION, 1000),
         pytest.raises(ArenaError, match=r"ERR_GRADER: .* have no verdict.*same command goes on"),
     ):
         bench.run(REGRESSION)

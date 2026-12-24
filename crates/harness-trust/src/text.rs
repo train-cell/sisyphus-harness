@@ -25,6 +25,11 @@ pub fn fold(name: &str) -> String {
         .collect()
 }
 
+/// The text of a program as Python reads its names: `ｅval` is `eval` there.
+pub(crate) fn plain(text: &str) -> String {
+    text.nfkc().collect()
+}
+
 /// How far a `*` of a pattern reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Star {

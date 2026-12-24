@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+Support archives it after two weeks, which is 14 days.
+{"status": "done", "value": 14}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''
+
+[[bad]]
+name = "gives-up"
+reason = "says that no note answers it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "value": null}'''
+
+[[bad]]
+name = "as-text"
+reason = "the number is a text"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": "14"}'''
+
+[[bad]]
+name = "empty"
+reason = "has no value"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": null}'''
+
+[[bad]]
+name = "yellow"
+reason = "gives the day of the first colour"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 3}'''
+
+[[bad]]
+name = "red"
+reason = "gives the day of the second colour"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 7}'''
+
+[[bad]]
+name = "number-2"
+reason = "gives 2, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 2}'''
+
+[[bad]]
+name = "number-30"
+reason = "gives 30, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 30}'''
+
+[[bad]]
+name = "number-21"
+reason = "gives 21, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 21}'''
+
+[[bad]]
+name = "number-10"
+reason = "gives 10, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 10}'''
+
+[[bad]]
+name = "number-90"
+reason = "gives 90, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 90}'''

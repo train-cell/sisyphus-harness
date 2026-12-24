@@ -62,7 +62,7 @@ ENOUGH_TIME: Final = timedelta(days=1)
 
 @dataclass(frozen=True, slots=True)
 class Refused(Exception):
-    """The trial does not begin now. `code` is one of `REASONS` in `proposal.py`."""
+    """The trial does not begin now. `code` is one of `REASONS` in `words.py`."""
 
     code: str
     why: str
@@ -110,6 +110,8 @@ class Trial:
         # The run that asks, and the one below it that compares.
         self.asks = ""
         self.works = ""
+        # What stands in the budget for it: the kernel lets nobody say less.
+        self.spent = NOTHING
 
     def __enter__(self) -> Trial:
         return self
@@ -170,6 +172,17 @@ class Trial:
         purse = purse_for(self._system, run_id, writing.provider_id, writing.model_id)
         need = Need(int(number_of(writing.most.tokens) or 0), number_of(writing.most.dollars))
         return purse, purse.set_aside(run_id, need)
+
+    def wrote(self, used: Amount) -> None:
+        """What the answer of a model has used. It can be more than was set aside for it, and when
+        nobody knows it, all of that stays charged."""
+        assert self._writing is not None
+        most = self._writing.most
+        self.spent = Amount(
+            most.dollars if used.dollars is None else used.dollars,
+            most.tokens if used.tokens is None else used.tokens,
+            NOTHING.minutes,
+        )
 
     def end(self, why: str) -> None:
         """No candidate comes of it."""

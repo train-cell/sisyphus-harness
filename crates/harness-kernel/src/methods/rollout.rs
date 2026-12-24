@@ -11,7 +11,7 @@ use crate::gate;
 use crate::rollout::{self as steps, Way};
 use crate::session::Principal;
 use harness_ledger::evolution::candidates::{self, CandidateStatus as Status};
-use harness_ledger::evolution::proposals::{self, Filter};
+use harness_ledger::evolution::pages::{self, Filter};
 use harness_ledger::evolution::rollout::{self, Choice, Served};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -191,19 +191,27 @@ fn open_change(context: &Context<'_>, ask: &VersionRef) -> Result<String, Kernel
         artifact_id: Some(ask.artifact_id.clone()),
         ..Filter::default()
     };
-    let page = proposals::page(&context.app.ledger, &filter, 100, None)?;
-    let found = page
-        .items
-        .into_iter()
-        .map(|one| one.candidate)
-        .find(|one| one.candidate_sha256 == ask.sha256);
-    found.map(|one| one.candidate_id).ok_or_else(|| {
-        KernelError::new(
-            -32005,
-            "ERR_APPROVAL_REQUIRED",
-            "no change has brought this version, so nobody has judged it",
-        )
-    })
+    let mut after: Option<String> = None;
+    loop {
+        let page = pages::page(&context.app.ledger, &filter, 100, after.as_deref())?;
+        let brought = page
+            .items
+            .into_iter()
+            .map(|one| one.candidate)
+            .find(|one| one.candidate_sha256 == ask.sha256);
+        if let Some(found) = brought {
+            return Ok(found.candidate_id);
+        }
+        after = page.next_cursor;
+        if after.is_none() {
+            break;
+        }
+    }
+    Err(KernelError::new(
+        -32005,
+        "ERR_APPROVAL_REQUIRED",
+        "no change has brought this version, so nobody has judged it",
+    ))
 }
 
 #[derive(Deserialize, Serialize)]
