@@ -196,7 +196,7 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 59 reads, 57 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 60 reads, 57 writes with a
 `command_id`, one same-key write and five `not_safe` methods.
 
 - `command_id` (57 writes, every write except the six below): the call takes an optional `command_id`, an ID. With it, the write
@@ -442,6 +442,15 @@ Rules:
 `tokenizer.tokenize_search` (system, Appendix B) gives the words of up to 1000 texts as the search reads them: without accents and capitals,
 each with its other forms and aliases, and a mark for a word that says little. A program that compares words of its own uses this, so Greek
 is handled at one place.
+
+`tokenizer.compress_tool_output` (system, Appendix B, plan §8.4) gives a stored output of a run within `room` bytes (400 bytes to 1 MiB): test
+logs, compilers, stack traces, diffs, JSON and logs by what they are, and any other text without its middle.
+
+- **It only reads.** The whole output stays in the store. The answer says what the output is, how many lines are shown, and what is missing by
+  its kind. Whoever asks shows the digest beside it.
+- **The run decides what may be read.** The output has to belong to the project of the run, as for `store.get_blob`.
+- **The kernel does not look into the output itself.** It belongs to somebody else. The process that counts tokens does it, with its limits
+  of time and memory. An output above 64 MiB is `ERR_BLOB_TOO_LARGE`.
 
 ## Not in this build
 

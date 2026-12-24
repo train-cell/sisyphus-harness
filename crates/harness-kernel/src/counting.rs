@@ -9,10 +9,13 @@
 //! The kernel does not count on these limits. Whoever asks waits for a turn and for the answer only so long, also when the
 //! process stands still, and then the kernel ends it. The kernel ends nothing but its own child, by the handle of that child.
 //!
+//! Long outputs of tools are shortened here too (plan 8.4), because their text also belongs to somebody else.
+//!
 //! What this does not do: the process has the rights of the user. Its limits help against a hostile file, and not against a
 //! file that takes the process over by a fault of the library. For that it has to run in the sandbox (plan 5.4, Appendix B).
 
 use harness_tokenizer::count::{Counted, Found, Here, ReadError, Reader, SearchError};
+use harness_tokenizer::filters::Filtered;
 use harness_trust::sandbox::only_streams;
 use nix::sys::resource::{UsageWho, getrusage};
 use nix::sys::time::TimeValLike;
@@ -62,6 +65,10 @@ enum Question {
         sha256: String,
         texts: Vec<String>,
     },
+    Filter {
+        output: String,
+        room: usize,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -69,6 +76,7 @@ enum Question {
 enum Reply {
     Found(Found),
     Counted(Vec<Counted>),
+    Filtered(Filtered),
     /// The folder cannot be searched.
     NoFolder,
     Failed(String),
@@ -82,7 +90,7 @@ pub struct CountProcess {
     counting: Mutex<Option<Running>>,
     /// A search may take a minute, so it has a process of its own, and nobody who counts waits for it.
     searching: Mutex<()>,
-    /// The digests of the tokenizers at which a process ended, with the reason.
+    /// The digests of the tokenizers and outputs at which a process ended, with the reason.
     refused: Mutex<BTreeMap<String, String>>,
 }
 
@@ -126,6 +134,7 @@ impl Ended {
 
 const TOKENIZER: &str = "the tokenizer";
 const SEARCH: &str = "the search";
+const OUTPUT: &str = "the output";
 
 impl CountProcess {
     /// `program` is the kernel itself. The process starts with the first question.
@@ -149,8 +158,9 @@ impl CountProcess {
         self.refused.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Asks the process that counts. A reason that lies in the file is kept, and the file is not tried again.
-    fn ask(&self, question: &Question, sha256: &str) -> Result<Reply, String> {
+    /// Asks the process that counts. A reason that lies in the file is kept, and the file is not tried again. `what` is the file
+    /// for people.
+    fn ask(&self, question: &Question, sha256: &str, what: &str) -> Result<Reply, String> {
         let line = line_of(question)?;
         let began = Instant::now();
         let mut running =
@@ -164,7 +174,7 @@ impl CountProcess {
             let (mut process, is_new) = match running.take() {
                 Some(process) => (process, false),
                 None => (
-                    Running::start(&self.program).map_err(|ended| ended.reason(TOKENIZER))?,
+                    Running::start(&self.program).map_err(|ended| ended.reason(what))?,
                     true,
                 ),
             };
@@ -180,11 +190,11 @@ impl CountProcess {
                 Ended::Broken => {}
                 // The memory is also that of the files before this one. A new process says whether it is this one.
                 Ended::TooLarge if !is_new => {}
-                Ended::Late | Ended::NotStarted => return Err(ended.reason(TOKENIZER)),
+                Ended::Late | Ended::NotStarted => return Err(ended.reason(what)),
                 Ended::TooSlow | Ended::TooLarge | Ended::TooLong => break,
             }
         }
-        let reason = ended.reason(TOKENIZER);
+        let reason = ended.reason(what);
         self.refused().insert(sha256.to_owned(), reason.clone());
         Err(reason)
     }
@@ -232,7 +242,7 @@ impl Reader for CountProcess {
             }
             Reply::NoFolder => Err(SearchError::Root.into()),
             Reply::Failed(reason) => Err(ReadError::Failed(reason)),
-            Reply::Counted(_) => Err(ReadError::Failed("a search gave counts".to_owned())),
+            _ => Err(ReadError::Failed("a search gave no models".to_owned())),
         }
     }
 
@@ -246,10 +256,28 @@ impl Reader for CountProcess {
             sha256: sha256.to_owned(),
             texts: texts.iter().map(|text| (*text).to_owned()).collect(),
         };
-        match self.ask(&question, sha256).map_err(ReadError::Failed)? {
+        match self
+            .ask(&question, sha256, TOKENIZER)
+            .map_err(ReadError::Failed)?
+        {
             Reply::Counted(counts) => Ok(counts),
             Reply::Failed(reason) => Err(ReadError::Failed(reason)),
             _ => Err(ReadError::Failed("a count gave no counts".to_owned())),
+        }
+    }
+
+    fn filter(&self, sha256: &str, output: &str, room: usize) -> Result<Filtered, ReadError> {
+        let question = Question::Filter {
+            output: output.to_owned(),
+            room,
+        };
+        match self
+            .ask(&question, sha256, OUTPUT)
+            .map_err(ReadError::Failed)?
+        {
+            Reply::Filtered(filtered) => Ok(filtered),
+            Reply::Failed(reason) => Err(ReadError::Failed(reason)),
+            _ => Err(ReadError::Failed("a filter gave no output".to_owned())),
         }
     }
 }
@@ -390,6 +418,9 @@ fn answer(here: &Here, question: &Question) -> Reply {
             here.count(path, sha256, &texts)
                 .map_or_else(failed, Reply::Counted)
         }
+        Question::Filter { output, room } => here
+            .filter("", output, *room)
+            .map_or_else(failed, Reply::Filtered),
     }
 }
 
@@ -398,7 +429,7 @@ fn within_limits<T>(kernel: Pid, question: &Question, work: impl FnOnce() -> T) 
     let (clock, began) = (Instant::now(), used().0);
     let is_over = |time: Duration| match question {
         Question::Search { .. } => time > SEARCH_TIME,
-        Question::Count { .. } => {
+        Question::Count { .. } | Question::Filter { .. } => {
             time > COUNT_TIME || time > KNOWN_TIME && clock.elapsed() > COUNT_CLOCK
         }
     };

@@ -1,11 +1,18 @@
 //! `tokenizer.count`, `tokenizer.discover_local` and `tokenizer.list_profiles` (plan H6, "Model accounting"). The profiles
 //! are known from the search to the end of this start. Nothing of them is written down.
+//!
+//! `tokenizer.compress_tool_output` (plan 8.4) shortens a stored output of a run. It only reads: the whole output stays behind its
+//! digest, and whoever asks shows both.
 
+use super::store::sha256_param;
 use super::{Context, decode};
 use crate::errors::KernelError;
 use crate::rules;
+use crate::session::HOME_PROJECT;
+use harness_ledger::runs;
 use harness_protocol::error::{Code, ContractError};
 use harness_tokenizer::count::{CountError, CountRequest, Sample};
+use harness_tokenizer::filters::LEAST_ROOM;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -57,6 +64,49 @@ pub fn list_profiles(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         .list(request.model_id.as_deref())
         .map_err(refusal)?;
     Ok(json!({ "profiles": profiles }))
+}
+
+/// The largest output that is shortened. A command may write less than this.
+const MOST_OUTPUT: usize = 64 << 20;
+/// A longer answer would not be a short one.
+const MOST_ROOM: usize = 1 << 20;
+
+#[derive(Serialize, Deserialize)]
+struct OutputRequest {
+    run_id: String,
+    /// The digest of the stored output.
+    sha256: String,
+    /// The bytes that the short one may have.
+    room: usize,
+}
+
+pub fn compress_tool_output(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let digest = sha256_param(params)?;
+    let request: OutputRequest = decode(params)?;
+    if !(LEAST_ROOM..=MOST_ROOM).contains(&request.room) {
+        return Err(KernelError::params(&ContractError::new(
+            Code::SchemaRange,
+            "/room",
+            format!("room is {LEAST_ROOM} to {MOST_ROOM} bytes"),
+        )));
+    }
+    let run = runs::get(&context.app.ledger, &request.run_id)?;
+    let project = run.project_id.as_deref().unwrap_or(HOME_PROJECT);
+    context.check_project_claim(project)?;
+    let output = context.app.store.blobs.get(&digest, project)?;
+    if output.len() > MOST_OUTPUT {
+        return Err(KernelError::new(
+            -32004,
+            "ERR_BLOB_TOO_LARGE",
+            "the output is too large to be shortened",
+        ));
+    }
+    let filtered = context
+        .app
+        .tokenizers
+        .filter(&digest, &String::from_utf8_lossy(&output), request.room)
+        .map_err(refusal)?;
+    Ok(json!(filtered))
 }
 
 /// The rules between the fields, which the schema cannot say. One that does not hold is a fault of the counting.

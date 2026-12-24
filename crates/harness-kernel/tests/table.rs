@@ -15,7 +15,6 @@ use std::path::Path;
 /// Methods of Appendix B that this build does not register, with the chunk that brings each one.
 const MISSING_UNTIL: &[(&str, &str)] = &[
     ("tokenizer.calibrate_drift", "M5.6"),
-    ("tokenizer.compress_tool_output", "M2.5"),
     ("profiles.verify", "M2.1"),
     ("promotion.start_shadow", "M4.4"),
     ("promotion.start_canary", "M4.4"),
