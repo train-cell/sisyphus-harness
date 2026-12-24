@@ -100,6 +100,8 @@ describe("a model that fails again and again", () => {
       escalationFrom(known(bound) as RouteChoice, TIMES, [large.routeId], rules).to;
     expect(after(0.9)?.route.modelId).toBe("small");
     expect(after(0)).toBeNull();
+    // A smaller one that finishes half of such tasks is not stronger than one that nobody has measured.
+    expect(after(0.5)).toBeNull();
   });
 });
 

@@ -62,12 +62,15 @@ export function escalationFrom(
   const open = openAfter(choice, tried, rules.escalation.most);
   if (typeof open === "string") return no(open);
   const from = choice.eligible.findIndex(({ route }) => route.routeId === tried.at(-1));
-  const weak = choice.eligible[from]?.record?.bound ?? 0;
+  const weak = choice.eligible[from]?.record ?? null;
+  const isStronger = (one: Candidate, place: number): boolean => {
+    if (one.record === null) return place > from;
+    if (weak !== null) return one.record.bound > weak.bound;
+    // Nobody has measured the one that failed. A later one has done something at least, and an earlier one has proven that it can do it.
+    return place > from ? one.record.bound > 0 : isProven(choice)(one);
+  };
   // The order of the owner says who is stronger, unless the finished tasks say otherwise.
-  const [to] = choice.eligible.filter(
-    (one, place) =>
-      open.includes(one) && (one.record === null ? place > from : one.record.bound > weak),
-  );
+  const [to] = choice.eligible.filter((one, place) => open.includes(one) && isStronger(one, place));
   if (to === undefined) return no("no stronger model that you allow may do this work");
   return {
     kind: "escalation",
