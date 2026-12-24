@@ -797,7 +797,8 @@ change of the artifact (`ERR_CANDIDATE_OPEN`, also an index of the table), a tri
 contract with a gap. A contract names at least one task that the change should put right; only the removal of a part that nobody uses has none.
 
 **The same change** is known by its content without capitals, spaces and the order of JSON members. When it was rejected, taken back or left undecided,
-it is refused with the reason of then (`ERR_CHANGE_KNOWN`). Other words around it change nothing.
+it is refused with the reason of then (`ERR_CHANGE_KNOWN`). It may come again only when its trial said nothing about it: its time was over,
+or the harness, the live version or the level of its model had changed. A trial with damaged runs, or with one that was kept back, gives no second try. Other words around it change nothing.
 
 **Who wrote it.** A change has the lowest level of all its models (plan J3): 1 for Ring 2A and 2B, 2 for Ring 1, else `ERR_ABILITY_LEVEL`. With
 level 1 it has to be small (`small_size` in `policy/ability.json`, else `ERR_CHANGE_TOO_LARGE`). A model that was asked in the run of the trial, or

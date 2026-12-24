@@ -257,11 +257,17 @@ pub fn lapse_in(
     }
     let (to, none) = (CandidateStatus::Undecided, Evidence::default());
     end_in(ledger, tx, candidate_id, to, reason, &none)?;
+    may_come_again(tx, candidate_id)?;
+    load(tx, candidate_id)
+}
+
+/// Nothing is known against a candidate that has ended, so its reason does not stand in the way of the same change.
+pub(super) fn may_come_again(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
     tx.execute(
         "UPDATE evolution_candidates SET is_untried = 1 WHERE candidate_id = ?1",
         [candidate_id],
     )?;
-    load(tx, candidate_id)
+    Ok(())
 }
 
 fn check_reason(reason: &str) -> Result<()> {
@@ -285,7 +291,7 @@ pub(super) fn end_in(
 ) -> Result<()> {
     candidates::move_to_in(ledger, tx, candidate_id, to, evidence)?;
     tx.execute(
-        "UPDATE evolution_candidates SET reason = ?2 WHERE candidate_id = ?1",
+        "UPDATE evolution_candidates SET reason = ?2, is_untried = 0 WHERE candidate_id = ?1",
         [candidate_id, reason],
     )?;
     Ok(())

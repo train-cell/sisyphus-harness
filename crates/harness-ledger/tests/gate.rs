@@ -209,16 +209,31 @@ fn a_reject_ends_the_change_only_when_it_is_about_the_change() {
         assert_eq!(ended.candidate.status, status, "{code}");
         assert_eq!(ended.reason, Some(format!("{code}: για το {check}")));
         assert_eq!(world.verdict().as_deref(), Some(verdict), "{code}");
+        // A second try is there when the world has changed, and never because a run is damaged or was kept back.
+        let is_the_world = ["REJECT_SCORER_CHANGED", "REJECT_STALE_BASE"].contains(&code);
+        assert_eq!(ended.is_untried, is_the_world, "{code}");
     }
     // Two faults, and one of them is about the change.
-    let world = world();
+    let changed = world();
     let both = [
         ("runs", "failed", "REJECT_NO_WALL"),
         ("rights", "failed", "REJECT_MORE_RIGHTS"),
     ];
-    let ended = world.decide(&decision("reject", &both), false).unwrap();
+    let ended = changed.decide(&decision("reject", &both), false).unwrap();
     assert_eq!(ended.candidate.status, Status::Rejected);
+    // A damaged run takes the second try away that another live version would give.
+    let world = world();
+    let damaged = [
+        ("base", "failed", "REJECT_STALE_BASE"),
+        ("runs", "failed", "REJECT_EVIDENCE_CHANGED"),
+    ];
+    let ended = world.decide(&decision("reject", &damaged), false).unwrap();
+    assert_eq!(
+        (ended.candidate.status, ended.is_untried),
+        (Status::Undecided, false)
+    );
     // It is over: the gate says nothing more about it.
+    let world = changed;
     let again = world.decide(&decision("accept", &[]), true).unwrap_err();
     assert_eq!(again.code(), "ERR_INVALID_TRANSITION");
     let known = gate::known(&world.ledger, ID, TRIAL).unwrap_err();

@@ -47,6 +47,14 @@ const ABOUT_THE_TRIAL: [&str; 11] = [
     "REJECT_STALE_BASE",
     "REJECT_TOO_MANY_LOOKS",
 ];
+/// Of these nobody has to be blamed: the world is another one than at the beginning of the trial. The same change may come again. Whoever
+/// could get a second try with damaged runs or runs that were kept back would try until the numbers are good by chance.
+const OF_THE_WORLD: [&str; 4] = [
+    "REJECT_ABILITY_LEVEL",
+    "REJECT_NO_WALL",
+    "REJECT_SCORER_CHANGED",
+    "REJECT_STALE_BASE",
+];
 
 /// What the critic was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -272,6 +280,10 @@ pub fn decide_in(
         keep(tx, ledger, id, &evidence)?;
     } else {
         proposals::end_in(ledger, tx, id, to, &reason(decision), &evidence)?;
+        let failed = codes(decision, "failed");
+        if !failed.is_empty() && failed.iter().all(|code| OF_THE_WORLD.contains(code)) {
+            proposals::may_come_again(tx, id)?;
+        }
     }
     if to != Status::Evaluating || decision["decision"] == "accept" {
         set_verdict(tx, decision)?;
