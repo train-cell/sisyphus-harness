@@ -13,8 +13,7 @@ export const gatewayToken: Command = {
   help: `NAME says for you which program it is. The token is shown once: the kernel keeps only its fingerprint.
 Take it back at any time: ${BRAND.command} gateway revoke NAME`,
   async run({ given, output, kernel, look }) {
-    const [owner, system] = [await kernel.owner(), await kernel.system()];
-    const made = await makeToken({ owner, system }, given.places[0] ?? "");
+    const made = await makeToken(await kernel.owner(), given.places[0] ?? "");
     output.result(made, () => made.token);
     output.note(look.quiet(`· this is the token of ${made.name}. It is not shown again`));
     return EXIT.success;

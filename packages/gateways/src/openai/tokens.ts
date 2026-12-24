@@ -1,7 +1,7 @@
 /**
- * The tokens of the local API (plan §B, D42). A token is a paired device of the kernel with a name of its own kind: the owner invites it, the
- * kernel makes the token and keeps only its digest, and taking it back counts at once. A phone is a device too, and its token opens nothing
- * here, as a token of a program answers no question.
+ * The tokens of the local API (plan §B, D42). A token is a paired device of the kernel with a name of its own kind. The kernel gives such a name
+ * only on the word of the owner, makes the token and keeps only its digest, and taking it back counts at once. A phone is a device too, but
+ * whoever comes with an invitation cannot get such a name. So its token opens nothing here, as a token of a program answers no question.
  */
 import { type KernelClient, KernelError } from "@harness/protocol";
 import { GatewayError } from "../core/errors.ts";
@@ -17,20 +17,14 @@ export interface ApiToken {
 
 /** Makes a token for one program. It is in the answer, and nobody can read it again. */
 export async function makeToken(
-  { owner, system }: { readonly owner: KernelClient; readonly system: KernelClient },
+  owner: KernelClient,
   typed: string,
 ): Promise<ApiToken & { readonly token: string }> {
   const name = nameIn(typed);
-  if ((await listTokens(system)).some((one) => one.name === name))
+  if ((await listTokens(owner)).some((one) => one.name === name))
     throw new GatewayError("ERR_TOKEN_NAME", `there is a token for ${name} already`);
-  // Only the owner can invite. Whoever has a connection of a program alone gets no further than here.
-  const { invitation } = await owner.call("trust.device_pair", {});
-  if (invitation === null)
-    throw new GatewayError("ERR_TOKEN", "the kernel has given no invitation");
-  const { device, device_token } = await system.call("trust.device_pair", {
-    invitation: invitation.code,
-    name: `${KIND}${name}`,
-  });
+  // The kernel takes this from the owner alone. Whoever has a connection of a program gets no further than here.
+  const { device, device_token } = await owner.call("trust.device_pair", { name: KIND + name });
   if (device === null || device_token === null)
     throw new GatewayError("ERR_TOKEN", "the kernel has given no token");
   return { device_id: device.device_id, name, made_at: device.paired_at, token: device_token };

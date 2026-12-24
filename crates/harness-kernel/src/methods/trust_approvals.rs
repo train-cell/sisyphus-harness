@@ -17,7 +17,7 @@ use harness_protocol::contracts_generated::run_generated::{RunMode, ToolClass};
 use harness_protocol::error::Code;
 use harness_protocol::validate;
 use harness_trust::TrustError;
-use harness_trust::approvals::{Decider, DeviceToken, Question, Review, Sealed};
+use harness_trust::approvals::{Decider, DeviceToken, PROGRAM, Question, Review, Sealed};
 use harness_trust::rules::Verdict;
 use harness_trust::sandbox::Stop;
 use serde::{Deserialize, Serialize};
@@ -528,9 +528,9 @@ struct PairAsk {
     acts_for_owner: Option<bool>,
 }
 
-/// `trust.device_pair`, in three forms. The owner gets an invitation, which may be for a device that acts for the owner. With it a device gets its
-/// token. And the owner says of a device that is paired already whether it acts for the owner. An invitation and a token are shown once and kept
-/// nowhere, so a repeat cannot give them again.
+/// `trust.device_pair`, in four forms. The owner gets an invitation, which may be for a device that acts for the owner. With it a device gets its
+/// token. The owner says of a device that is paired already whether it acts for the owner. And the owner makes a token for a program, with a name
+/// that no invitation accepts. An invitation and a token are shown once and kept nowhere, so a repeat cannot give them again.
 pub fn device_pair(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let ask: PairAsk = decode(params)?;
     let trust = &context.app.trust;
@@ -556,6 +556,15 @@ pub fn device_pair(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
         (Some(invitation), Some(name), None, None) => {
             let key = || trust.approvals();
             let (device, token) = call(|| trust.devices.pair(&invitation, &name, key, now_ms))?;
+            Ok(
+                json!({"invitation": null, "device": device_value(context, &device.device_id)?, "device_token": once_shown(token)}),
+            )
+        }
+        (None, Some(name), None, None) if name.starts_with(PROGRAM) => {
+            if !is_owner {
+                return Err(KernelError::denied());
+            }
+            let (device, token) = trust.devices.let_program_in(&name, now_ms)?;
             Ok(
                 json!({"invitation": null, "device": device_value(context, &device.device_id)?, "device_token": once_shown(token)}),
             )

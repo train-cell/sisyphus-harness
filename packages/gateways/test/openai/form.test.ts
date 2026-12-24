@@ -141,10 +141,10 @@ describe("who may ask", () => {
 
   it("a token is one device of the kernel: it is told once, taken back at once, and can answer nothing", async () => {
     const { owner, system, home } = lab.shop.at;
-    const made = await makeToken({ owner, system }, "Επεξεργαστής 2");
-    await expect(makeToken({ owner, system }, "Επεξεργαστής 2")).rejects.toThrow(/ERR_TOKEN_NAME/);
+    const made = await makeToken(owner, "Επεξεργαστής 2");
+    await expect(makeToken(owner, "Επεξεργαστής 2")).rejects.toThrow(/ERR_TOKEN_NAME/);
     // The system alone cannot let a program in.
-    await expect(makeToken({ owner: system, system }, "other")).rejects.toMatchObject({
+    await expect(makeToken(system, "other")).rejects.toMatchObject({
       code: "ERR_DENIED",
     });
     const status = async (token: string) =>
@@ -175,14 +175,17 @@ describe("who may ask", () => {
     expect([await status(made.token), await status(lab.token)]).toEqual([401, 200]);
   });
 
-  it("the token of a phone opens nothing here, with or without the mark of the owner", async () => {
+  it("the token of a phone opens nothing here, whatever the phone calls itself, with or without the mark of the owner", async () => {
     const { owner, system } = lab.shop.at;
     for (const acts_for_owner of [false, true]) {
       const { invitation } = await owner.call("trust.device_pair", { acts_for_owner });
-      const phone = {
-        invitation: invitation?.code ?? "",
-        name: acts_for_owner ? "api:κινητό" : "κινητό",
-      };
+      const code = invitation?.code ?? "";
+      // The holder of the invitation chooses the name, over whatever connection it comes in.
+      for (const client of [system, owner])
+        await expect(
+          client.call("trust.device_pair", { invitation: code, name: " api:κινητό" }),
+        ).rejects.toMatchObject({ code: "ERR_INVALID_INPUT" });
+      const phone = { invitation: code, name: "κινητό api:" };
       const { device_token } = await system.call("trust.device_pair", phone);
       const headers = set("authorization", `Bearer ${device_token}`);
       expect(said(await send({ headers }))).toBe("401 invalid_api_key");

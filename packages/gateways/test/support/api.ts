@@ -46,9 +46,9 @@ export class ApiLab {
     const lab = new ApiLab(await Workshop.open());
     if (Array.isArray(scene)) await lab.shop.scene(scene);
     else await scene(lab.shop);
-    const { owner, system } = lab.shop.at;
+    const { owner } = lab.shop.at;
     await turn(owner, "api", true);
-    lab.token = (await makeToken({ owner, system }, "δοκιμή")).token;
+    lab.token = (await makeToken(owner, "δοκιμή")).token;
     await lab.start(wish);
     return lab;
   }
