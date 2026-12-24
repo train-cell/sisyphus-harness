@@ -29,6 +29,7 @@ from tests.harness_evolve.propose.propose_support import (
     stored,
     used_tokens,
     using,
+    whole_comparison,
     writes,
 )
 
@@ -205,8 +206,9 @@ def test_a_model_that_uses_more_than_it_may_is_charged_for_all_of_it(
     made = desk.propose(case, artifact_id=RULE, writer=writer)
     assert isinstance(made, Proposal), made
     assert used_tokens(desk) == 50_000
-    held, _ = held_tokens(desk)
-    assert made.kept["economics"]["trial_cost_tokens"] >= held + 50_000
+    # The kernel hears what the comparison will probably cost, and all that the answer has used.
+    told = made.kept["economics"]["trial_cost_tokens"]
+    assert told == whole_comparison(1_000) + 50_000
 
 
 def test_the_lessons_of_a_person_in_a_skill_stay_and_the_model_does_not_see_them(

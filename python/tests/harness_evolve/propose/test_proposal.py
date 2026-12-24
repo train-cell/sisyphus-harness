@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from harness_eval.gate.trial import FIX
+from harness_evolve.economics.amounts import Tokens
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.cases import CHECK_INPUT, EXPLAIN, GROW, LEARN
 from harness_evolve.observe.diagnose import (
@@ -31,6 +32,7 @@ from tests.harness_evolve.observe.evolve_support import PROPOSE, Json, Task
 from tests.harness_evolve.propose.propose_support import (
     Desk,
     a_case,
+    dollars_of_the_day,
     held_tokens,
     runs_of,
     shown,
@@ -215,9 +217,13 @@ def test_what_saves_more_than_it_costs_goes_and_says_no_exception(desk: Desk) ->
     economics = made.kept["economics"]
     assert "exempt_reason" not in economics
     assert economics["expected_saving_30d_tokens"] == 2_300_000
-    # What it will probably cost decides whether it goes. The kernel hears the most it may cost.
-    assert made.worth.costs.trial.tokens == whole_trial("tokens") * 1_000 < 2_300_000
-    assert economics["trial_cost_tokens"] >= whole_trial("tokens") * 30_000
+    # What it will probably cost decides whether it goes, and the kernel hears the same number. The
+    # budget holds the most that it may cost.
+    probable = whole_trial("tokens") * 1_000
+    assert probable < 2_300_000
+    assert made.worth.costs.trial.tokens == Tokens(probable)
+    assert economics["trial_cost_tokens"] == probable
+    assert held_tokens(desk) == (whole_trial("tokens") * 30_000, 0)
     assert economics["expected_saving_30d_usd"] == 0
 
 
@@ -229,18 +235,19 @@ def test_small_tasks_of_a_person_leave_room_for_an_ordinary_one(desk: Desk) -> N
     made = desk.propose(replace(case, occasions=dear))
     assert isinstance(made, Proposal), made
     assert held_tokens(desk) == (whole_comparison(30_000), 0)
-    assert made.worth.costs.trial.tokens == whole_comparison(3_239)
-    # The money grows with the tokens, and what is probable stays what was seen.
-    assert made.worth.costs.trial.dollars == pytest.approx(whole_trial(FIX) * 0.01)
-    told = made.kept["economics"]["trial_cost_usd"]
-    assert told == pytest.approx(whole_trial(FIX) * 0.01 * 30_000 / 3_239)
+    # What is probable stays what was seen, and the kernel hears that. The money that is set aside
+    # grows with the tokens.
+    assert made.worth.costs.trial.tokens == Tokens(whole_comparison(3_239))
+    seen = whole_trial(FIX) * 0.01
+    assert made.kept["economics"]["trial_cost_usd"] == pytest.approx(seen)
+    assert dollars_of_the_day(desk) == pytest.approx(seen * 30_000 / 3_239)
 
 
 def test_a_large_task_is_set_aside_as_it_was_seen(desk: Desk) -> None:
     made = desk.propose(using(a_case(CONTEXT_LOSS), 40_000))
     assert isinstance(made, Proposal), made
     assert held_tokens(desk) == (whole_comparison(40_000), 0)
-    assert made.worth.costs.trial.tokens == whole_comparison(40_000)
+    assert made.worth.costs.trial.tokens == Tokens(whole_comparison(40_000))
 
 
 def test_the_switches_of_the_owner_hold(desk: Desk) -> None:

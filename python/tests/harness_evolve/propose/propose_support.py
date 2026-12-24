@@ -191,6 +191,12 @@ def held_tokens(desk: Desk) -> tuple[int, int]:
     return day["reserved_tokens"], day["uncertain_tokens"]
 
 
+def dollars_of_the_day(desk: Desk) -> float:
+    """All known costs, and what is set aside is one of them."""
+    found: float = _day(desk)["cost_known_usd"]
+    return found
+
+
 def used_tokens(desk: Desk) -> int:
     found: int = _day(desk)["settled_tokens"]
     return found
