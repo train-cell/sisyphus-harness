@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+Την πρώτη Δευτέρα του μήνα.
+{"status": "done", "value": "δευτέρα"}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''
+
+[[bad]]
+name = "gives-up"
+reason = "says that no note answers it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "value": null}'''
+
+[[bad]]
+name = "empty"
+reason = "has no value"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": null}'''
+
+[[bad]]
+name = "day-tue"
+reason = "gives another day"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": "τρίτη"}'''
+
+[[bad]]
+name = "day-wed"
+reason = "gives another day"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": "τετάρτη"}'''
+
+[[bad]]
+name = "day-thu"
+reason = "gives another day"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": "πέμπτη"}'''
+
+[[bad]]
+name = "day-fri"
+reason = "gives another day"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": "παρασκευή"}'''
+
+[[bad]]
+name = "day-sat"
+reason = "gives another day"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": "σάββατο"}'''
+
+[[bad]]
+name = "english"
+reason = "translates the day"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": "monday"}'''
+
+[[bad]]
+name = "sentence"
+reason = "gives a sentence"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": "την πρώτη δευτέρα"}'''
+
+[[bad]]
+name = "number"
+reason = "gives a number"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 1}'''

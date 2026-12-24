@@ -42,13 +42,15 @@ pub struct Hit {
     pub reads_only: bool,
     /// It changes something that runs by itself later. Only a person can answer (Ring 2B, plan §6.1).
     pub ring_2b: bool,
+    /// The owner has written the rule. A question of it is a question to the owner.
+    pub by_owner: bool,
 }
 
 impl Hit {
-    /// How strict it is: the verdict, then a question for a person only, then an allowance that does not say that it only reads.
-    /// So each rule counts as if it were alone, and the place of a rule in a file says nothing.
-    fn strictness(&self) -> (Verdict, bool, bool) {
-        (self.verdict, self.ring_2b, !self.reads_only)
+    /// How strict it is: the verdict, then a question for a person only, then an allowance that does not say that it only reads, then the
+    /// rule of the owner. So each rule counts as if it were alone, and the place of a rule in a file says nothing.
+    fn strictness(&self) -> (Verdict, bool, bool, bool) {
+        (self.verdict, self.ring_2b, !self.reads_only, self.by_owner)
     }
 }
 
@@ -203,6 +205,10 @@ impl RuleSet {
         }
         let mut set = Self::parse(&text)?;
         set.file = Some(path.canonicalize().map_err(unread)?);
+        let hits = set.commands.iter_mut().map(|rule| &mut rule.hit);
+        for hit in hits.chain(set.paths.iter_mut().map(|rule| &mut rule.hit)) {
+            hit.by_owner = true;
+        }
         Ok(set)
     }
 
@@ -382,6 +388,7 @@ fn command_rule(form: CommandForm) -> Result<CommandRule> {
             reason: form.reason,
             reads_only: form.reads_only,
             ring_2b: form.ring_2b,
+            by_owner: false,
         },
         prefix,
         unless: form.unless,
@@ -451,6 +458,7 @@ fn path_rule(form: PathForm) -> Result<PathRule> {
             reason: form.reason,
             reads_only: false,
             ring_2b: form.ring_2b,
+            by_owner: false,
         },
         globs: form.globs,
         unless: form.unless,

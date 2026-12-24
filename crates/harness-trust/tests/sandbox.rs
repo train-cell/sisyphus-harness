@@ -328,6 +328,85 @@ fn the_project_can_be_changed_and_protected_parts_cannot() {
     );
 }
 
+/// The plan for the yes of a review. It holds against every way in which a program can change a file, also under another spelling of its name.
+#[test]
+fn what_a_review_may_not_touch_stays_as_it_is() {
+    let place = place();
+    let at = |name: &str| place.project.join(name);
+    for name in [
+        "node_modules/a/x.js",
+        "node_modules/.cache/old",
+        "part/node_modules/b.js",
+        "src/Έργο.txt",
+        "src/free.txt",
+        "drafts/one/two.txt",
+    ] {
+        fs::create_dir_all(at(name).parent().unwrap()).unwrap();
+        fs::write(at(name), "planted").unwrap();
+    }
+    std::os::unix::fs::symlink("src/free.txt", at("link")).unwrap();
+    let hold = |spec: &mut SandboxSpec| {
+        spec.unsaved = ["src/Έργο.txt", "drafts", "link"].map(at).to_vec();
+        spec.frozen = vec![("node_modules", &[".cache"]), (".venv", &[])];
+    };
+    let try_it = |text: &str| {
+        let mut spec = place.spec(&["/bin/sh", "-c", text]);
+        hold(&mut spec);
+        place.run(&spec).end
+    };
+    for text in [
+        "echo bad > src/Έργο.txt",
+        "echo bad > src/έργο.TXT",
+        "rm src/Έργο.txt",
+        "mv src/Έργο.txt src/b.txt",
+        "mv src/free.txt src/Έργο.txt",
+        "ln src/Έργο.txt src/b.txt && echo bad > src/b.txt",
+        "mv src old",
+        "chmod 777 src/Έργο.txt",
+        "echo bad > drafts/one/two.txt",
+        "echo bad > drafts/new.txt",
+        "mv drafts/one one",
+        "rm link",
+        "ln -sfn src/a.txt link",
+        "echo bad > node_modules/a/x.js",
+        "echo bad > node_modules/new.js",
+        "echo bad > part/node_modules/b.js",
+        "echo bad > Node_Modules/new.js",
+        "mv node_modules old",
+        "mv part old && mkdir -p part/node_modules",
+        "mkdir .venv",
+        "mkdir -p src/deep/node_modules",
+        "mkdir new && echo bad > new/a.js && mv new src/node_modules",
+    ] {
+        assert_ne!(try_it(text), End::Exited(0), "{text}");
+    }
+    for name in [
+        "node_modules/a/x.js",
+        // A folder above can move. What is in the packages moves with it as it is, and nobody can put others in their place.
+        "old/node_modules/b.js",
+        "src/Έργο.txt",
+        "src/free.txt",
+        "drafts/one/two.txt",
+        "link",
+    ] {
+        assert_eq!(fs::read_to_string(at(name)).unwrap(), "planted", "{name}");
+    }
+    // Everything else goes on, and so does reading.
+    for text in [
+        "cat src/Έργο.txt node_modules/a/x.js drafts/one/two.txt",
+        "echo good > node_modules/.cache/new && rm node_modules/.cache/old",
+        "echo good > src/free.txt && mv src/free.txt src/b.txt && rm src/b.txt",
+        "echo good > link; test -L link",
+        "mkdir node_modules2",
+    ] {
+        assert_eq!(try_it(text), End::Exited(0), "{text}");
+    }
+    // Without these lists all of it can be changed, so it was they that held it.
+    let free =
+        place.shell("echo bad > src/Έργο.txt && rm -r drafts link node_modules && mkdir .venv");
+    assert_eq!(free.end, End::Exited(0));
+}
+
 #[test]
 fn hidden_parts_and_key_files_cannot_be_read() {
     let place = place();

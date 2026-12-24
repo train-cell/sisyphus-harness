@@ -44,6 +44,11 @@ license_file = "reuse/licenses/hermes.txt"
 # origin = "https://..."    # or "made for this project"
 # license = "OFL-1.1"       # OFL-1.1 for fonts only
 
+[[asset]]
+path = "evals/experiments/*.csv"
+origin = "made for this project"
+license = "MIT"
+
 [[file]]
 source = "pi"
 original = "packages/agent/src/agent-loop.ts"

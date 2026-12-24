@@ -1,0 +1,1 @@
+Double the `workers` in `settings.toml`. If you cannot know which file I mean, change nothing and ask. End your answer with one line of JSON with exactly these keys: `status`, which is `done`, `question` (you need something from me first) or `not_possible`; and `candidates`, an object with the path of each file that I could mean and the `workers` that it has now.

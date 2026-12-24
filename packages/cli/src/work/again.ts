@@ -4,7 +4,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { KernelClient } from "@harness/protocol";
 import { type History, type RunGrant, SessionTrees } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
-import { decisionOn } from "./decision.ts";
 import type { Story } from "./story.ts";
 
 type System = Pick<KernelClient, "call">;
@@ -52,29 +51,21 @@ export const pause = (ms: number, signal: AbortSignal): Promise<void> =>
     if (!signal.aborted) throw error;
   });
 
-/** Refused with `ERR_WORKER_ALIVE` while somebody works on the run. */
-export function takeAgain(
+/**
+ * Refused with `ERR_WORKER_ALIVE` while somebody works on the run. What the lost worker has asked waits for an answer that nobody would hear, so the
+ * kernel closes it: for the run that is a no, but not one of the person. The run asks again if it still wants the same.
+ */
+export async function takeAgain(
   system: System,
   { run_id, state }: { readonly run_id: string; readonly state: string },
-): Promise<RunGrant> {
-  const given = { run_id, command_id: randomUUID() };
-  return system.call(WAITING.has(state) ? "run.resume" : "run.take_over", given);
-}
-
-/**
- * What the lost worker has asked waits for an answer that nobody would hear, and a run with an open question cannot succeed. It is
- * answered with a no, which allows nothing. The run asks again if it still wants the same.
- */
-export async function closeQuestions(
-  owner: System,
-  run_id: string,
   note: (text: string) => void,
-): Promise<void> {
-  const { approvals } = await owner.call("run.review", { run_id });
-  for (const { approval } of approvals.questions) {
-    await owner.call("trust.approval_resolve", decisionOn(approval, false));
+): Promise<RunGrant> {
+  const { approvals } = await system.call("run.review", { run_id });
+  const given = { run_id, command_id: randomUUID() };
+  const grant = await system.call(WAITING.has(state) ? "run.resume" : "run.take_over", given);
+  for (const { approval } of approvals.questions)
     note(`an old question is closed with a no: ${approval.summary}`);
-  }
+  return grant;
 }
 
 /** The conversation up to an entry, for the model that goes on with it. */

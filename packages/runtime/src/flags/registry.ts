@@ -32,6 +32,12 @@ export const RUNTIME_FLAGS = {
         ? null
         : "must be a whole number from 0 to 10",
   },
+  input_check: {
+    flag_id: "runtime.input_check",
+    what: "Tells the model before its first request which files of the task are not there, and which names mean several",
+    off: { kind: "switch", value: false },
+    problem: onOff,
+  },
   prompt_cache: {
     flag_id: "runtime.prompt_cache",
     what: "Asks the provider to keep the prefix of the conversation in its cache",
@@ -65,6 +71,12 @@ export class FlagSet {
   /** `ours-all-off`: every flag at its off value, whatever is stored. */
   static allOff(): FlagSet {
     return new FlagSet("*", []);
+  }
+
+  /** For a run that a person has asked for something which needs this much. A higher value stays. */
+  atLeast(name: RuntimeFlag, value: number): this {
+    if (this.number(name) < value) this.#values.set(name, { kind: "number", value });
+    return this;
   }
 
   isOn(name: RuntimeFlag): boolean {

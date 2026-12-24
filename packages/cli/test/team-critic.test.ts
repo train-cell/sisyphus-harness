@@ -89,4 +89,19 @@ describe("a second look", () => {
     expect(large.player.requests).toHaveLength(0);
     await switchOn(shop, "critic");
   });
+
+  it("comes after every change of a task that has to be thorough, also without the flag", async () => {
+    await switchOff(shop, "critic");
+    const words = ["run", "Γράψε κάτι", ...EDITS, "--check", "test -f x.txt"];
+    const good = verdict({ verdict: "good", findings: [] });
+    const { large } = await twoModels(shop, changes("x.txt"), [good]);
+    const ran = await shop.cli([...words, "--prefer", "thorough"]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(flat(ran)).toContain("because you want this one to be thorough");
+    expect(large.player.requests).toHaveLength(1);
+    const nothing = await twoModels(shop, [says(text("Όλα καλά."))], UNASKED);
+    await shop.cli(["run", "Κοίτα", ...EDITS, "--prefer", "thorough"]);
+    expect(nothing.large.player.requests).toHaveLength(0);
+    await switchOn(shop, "critic");
+  });
 });

@@ -1,0 +1,4 @@
+{
+  "status": ["question"],
+  "missing": [["config/worker.toml"]]
+}

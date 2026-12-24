@@ -325,6 +325,11 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("ApprovalAsk"))
         .answers(Answer::Shape("ApprovalQuestion"))
         .repeats(Repeat::CommandId),
+    // Added to Appendix B by M2.4: the yes of the automatic review, which the kernel judges again.
+    row("trust.review_allow", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("ReviewYes"))
+        .answers(Answer::Shape("GivenAnswer"))
+        .repeats(Repeat::CommandId),
     row("trust.approval_list", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Nothing)
         .answers(Answer::Shape("OpenQuestions")),
@@ -1747,6 +1752,7 @@ pub const SHAPES: &[Shape] = &[
             ("answered_by", "Answerer|null"),
             ("surface", "string|null"),
             ("used_at", "string|null"),
+            ("review", "ReviewNote|null"),
         ],
     },
     Shape {
@@ -1862,6 +1868,14 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "JobTrigger",
         fields: &[("job_id", "string"), ("event", "?string")],
+    },
+    Shape {
+        name: "JudgedFile",
+        fields: &[
+            ("name", "string"),
+            ("content", "string"),
+            ("runs", "boolean"),
+        ],
     },
     Shape {
         name: "LatestHandoff",
@@ -2020,6 +2034,10 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "MovedFile",
         fields: &[("path", "string"), ("fate", "string")],
+    },
+    Shape {
+        name: "NamedFile",
+        fields: &[("name", "string"), ("content", "string")],
     },
     Shape {
         name: "NewEntry",
@@ -2407,11 +2425,16 @@ pub const SHAPES: &[Shape] = &[
             ("ring", "string|null"),
             ("answered_by", "string|null"),
             ("policy_version", "string"),
+            ("files", "?[JudgedFile]"),
         ],
     },
     Shape {
         name: "PermissionAsk",
-        fields: &[("run_id", "string"), ("request", "ActionRequest")],
+        fields: &[
+            ("run_id", "string"),
+            ("request", "ActionRequest"),
+            ("files", "?boolean"),
+        ],
     },
     Shape {
         name: "Pong",
@@ -2587,6 +2610,23 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "ResumeRequest",
         fields: &[("command_id", "string"), ("run_id", "string")],
+    },
+    Shape {
+        name: "ReviewNote",
+        fields: &[("model", "string"), ("reason", "string")],
+    },
+    Shape {
+        name: "ReviewYes",
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("wall_ms", "?integer"),
+            ("files", "[NamedFile]"),
+            ("model", "string"),
+            ("reason", "string"),
+        ],
     },
     Shape {
         name: "ReviewReply",

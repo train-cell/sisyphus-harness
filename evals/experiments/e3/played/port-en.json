@@ -1,0 +1,69 @@
+{
+  "format": "played_task/1",
+  "task": "port-en",
+  "prompt_sha256": "a6dc5ce43701b0c87d5b49063edc30d69826dd52317f08431f965e87c08a77fe",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"config/ports.toml\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "mail = 2525"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "The mail service uses port 2525.\n{\"status\": \"done\", \"port\": 2525}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ],
+    "large": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"config/ports.toml\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "mail = 2525"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "The mail service uses port 2525.\n{\"status\": \"done\", \"port\": 2525}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

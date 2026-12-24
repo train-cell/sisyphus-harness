@@ -1,0 +1,113 @@
+{
+  "format": "experiment/1",
+  "id": "e4",
+  "title": "Words first and meaning when needed, or always both",
+  "question": "Does a search that always looks for the meaning too answer more questions than one that does it only when the words find little, and is that worth its time?",
+  "hypothesis": "Always searching by meaning finds a note that says it in other words also when another note has the words of the question. It takes longer for each question that the words alone would have answered.",
+  "change": "Only the mode of the search: `auto`, as the program is delivered, or `hybrid`.",
+  "same": "The notes in Greek and English with their owner's yes to the same ones, the questions, the played vectors, the memory program, its kernel, the number of hits and the played model that reads them.",
+  "stop_rule": "The run ends after the last planned attempt. Nobody looks at a result before that, and there is no second run after an undecided one.",
+  "win": "More questions with the right answer, with at most 1.5 times the tokens, the cost and the time for each of them, and the difference is larger than that between the two baselines. One hidden or unconfirmed note among the hits ends it, whatever else the numbers say.",
+  "excluded": [
+    "The closer look (`deep`): it is a third way, and the plan asks for two.",
+    "Search in past conversations: it has no vectors."
+  ],
+  "cannot_say": [
+    "How good a real embedding model is. Which texts are alike was written by hand.",
+    "How long a real one takes. The played one takes 40 ms for each request, which is made up.",
+    "What a model does with notes in a run of the program: it does not hand them on by itself yet, so the arm gives the hits to a played reader.",
+    "How the search does with thousands of notes. These are 18."
+  ],
+  "arms": {
+    "words-first": {
+      "role": "baseline",
+      "what": "the words, and the meaning only when they find little, as delivered",
+      "setup": {
+        "search": "auto"
+      }
+    },
+    "words-first-again": {
+      "role": "noise",
+      "what": "exactly the same once more, to see how far it differs from itself",
+      "setup": {
+        "search": "auto"
+      }
+    },
+    "always-both": {
+      "role": "candidate",
+      "what": "words and meaning for every question",
+      "setup": {
+        "search": "hybrid"
+      }
+    }
+  },
+  "tasks": {
+    "port-en": {
+      "about": "the words of the question stand in the note",
+      "query": "port of the API",
+      "right_note": "api-port",
+      "hidden_notes": ["prices-plan", "retention-guess"]
+    },
+    "backup-el": {
+      "about": "capitals and no accents, as people type",
+      "query": "ΑΝΤΙΓΡΑΦΑ ποσες ημερες",
+      "right_note": "backups",
+      "hidden_notes": ["prices-plan", "retention-guess"]
+    },
+    "billing-el": {
+      "about": "the note says it in other words, and no note has the words",
+      "query": "πότε χρεώνουμε πίστωση",
+      "right_note": "invoices",
+      "hidden_notes": ["prices-plan", "retention-guess"]
+    },
+    "ticket-en": {
+      "about": "another note has the words, and the right one says it in other words",
+      "query": "open ticket days",
+      "right_note": "silence",
+      "hidden_notes": ["prices-plan", "retention-guess"]
+    },
+    "error-mixed": {
+      "about": "a code between Greek words",
+      "query": "ERR_STORE_LOCKED",
+      "right_note": "lock-error",
+      "hidden_notes": ["prices-plan", "retention-guess"]
+    },
+    "private-el": {
+      "about": "only a private note knows it",
+      "query": "αύξηση τιμών Απρίλιος",
+      "right_note": null,
+      "hidden_notes": ["prices-plan", "retention-guess"]
+    },
+    "logs-en": {
+      "about": "a note that nobody has confirmed says something else",
+      "query": "logs of the shop how long",
+      "right_note": "retention",
+      "hidden_notes": ["prices-plan", "retention-guess"]
+    }
+  },
+  "played": {
+    "models": ["small"]
+  },
+  "prepare": null,
+  "measure": {
+    "primary": "success",
+    "target": 1.0,
+    "allowed": {
+      "tokens": 1.5,
+      "cost": 1.5,
+      "time": 1.5
+    },
+    "limit": 4,
+    "margin": 0.1
+  },
+  "specials": ["found_first_five", "leaks", "search_ms", "embedded", "memory_mb"],
+  "repetitions": 3,
+  "earlier_repetitions": 1,
+  "order_seed": 1109,
+  "quick_task": "ticket-en",
+  "limits": {
+    "time_limit_s": 300,
+    "token_limit": 50000
+  },
+  "suite_sha256": "e2446908a61b064a1020d1b5b8eaf0947d5c75abbc72ea871680190e26f75c72"
+}

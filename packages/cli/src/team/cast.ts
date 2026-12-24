@@ -1,6 +1,6 @@
 /** Who does what in a task that several agents do (plan §8.3): the way it is worked on, and which model plans and reviews. */
 import { isOn, ORCHESTRATION_FLAGS } from "@harness/orchestrator";
-import { nameOf } from "@harness/router";
+import { EFFORTS, nameOf, type Preference } from "@harness/router";
 import { textOf } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
 import type { ModelsFile } from "../models/settings.ts";
@@ -14,6 +14,7 @@ export interface CastWanted extends Omit<WayWanted, "modelId"> {
   readonly file: ModelsFile;
   /** Nothing of the task may leave this computer. */
   readonly localOnly: boolean;
+  readonly preference: Preference;
   /** What the whole task may use, whoever works on it. */
   readonly caps: Caps;
   readonly note: (text: string) => void;
@@ -33,7 +34,9 @@ export async function castFor(wanted: CastWanted): Promise<Cast> {
   const { model } = chosen;
   const way = await wayOf({ ...wanted, modelId: model.info.id });
   const inThisWay = inWay(chosen, way.choice.way);
-  const isReviewed = changes && isOn(ORCHESTRATION_FLAGS.critic, model.info.id, rows);
+  const isReviewed =
+    changes &&
+    (EFFORTS[wanted.preference].review || isOn(ORCHESTRATION_FLAGS.critic, model.info.id, rows));
   if (way.plan === null && !isReviewed) {
     if (textOf(given, "planner") !== undefined)
       throw new UsageError(

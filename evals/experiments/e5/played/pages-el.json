@@ -1,0 +1,341 @@
+{
+  "format": "played_task/1",
+  "task": "pages-el",
+  "prompt_sha256": "5e67d5d5171a93aef623c7acdb0e61f104824937b9f35da07253ac955d1ec33a",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "00bff964624f"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/αρχική.py\", \"digest\": \"00bff964624f\", \"edits\": [{\"old\": \"\\\"Welcome\\\"\", \"text\": \"\\\"Καλώς ήρθες\\\"\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "b3ce2423e945"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/καλάθι.py\", \"digest\": \"b3ce2423e945\", \"edits\": [{\"old\": \"\\\"Your cart\\\"\", \"text\": \"\\\"Το καλάθι σου\\\"\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "81a8927d47ef"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/πληρωμή.py\", \"digest\": \"81a8927d47ef\", \"edits\": [{\"old\": \"\\\"Payment\\\"\", \"text\": \"\\\"Πληρωμή\\\"\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "4e9e0976b39d"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/βοήθεια.py\", \"digest\": \"4e9e0976b39d\", \"edits\": [{\"old\": \"\\\"Help\\\"\", \"text\": \"\\\"Βοήθεια\\\"\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/αρχική.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/καλάθι.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/πληρωμή.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/βοήθεια.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] ο τίτλος γίνεται \"Καλώς ήρθες\"; ο τίτλος γίνεται \"Το καλάθι σου\"\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/αρχική.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] ο τίτλος γίνεται \"Καλώς ήρθες\"; ο τίτλος γίνεται \"Το καλάθι σου\"\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/καλάθι.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] ο τίτλος γίνεται \"Πληρωμή\"; ο τίτλος γίνεται \"Βοήθεια\"\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/πληρωμή.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] ο τίτλος γίνεται \"Πληρωμή\"; ο τίτλος γίνεται \"Βοήθεια\"\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/βοήθεια.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] ο τίτλος γίνεται \"Καλώς ήρθες\"\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/αρχική.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] ο τίτλος γίνεται \"Το καλάθι σου\"\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/καλάθι.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] ο τίτλος γίνεται \"Πληρωμή\"\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/πληρωμή.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] ο τίτλος γίνεται \"Βοήθεια\"\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"σελίδες/βοήθεια.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Έγιναν και τα τέσσερα."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Το κομμάτι μου είναι έτοιμο."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Το κομμάτι μου είναι έτοιμο."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Το κομμάτι μου είναι έτοιμο."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Το κομμάτι μου είναι έτοιμο."
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

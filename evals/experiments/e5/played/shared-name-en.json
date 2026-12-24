@@ -1,0 +1,729 @@
+{
+  "format": "played_task/1",
+  "task": "shared-name-en",
+  "prompt_sha256": "3e9ed13abb322b9fae0a1fd12aa0cf2d9bbf0e809965d18a99048838a66e948f",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "8486a23fbcb6"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/rates.py\", \"digest\": \"8486a23fbcb6\", \"edits\": [{\"old\": \"RATE = 24\", \"text\": \"TAX_PERCENT = 24\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "cf87d0021620"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/invoice.py\", \"digest\": \"cf87d0021620\", \"edits\": [{\"old\": \"rates.RATE\", \"text\": \"rates.TAX_PERCENT\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "003cafebde9a"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/receipt.py\", \"digest\": \"003cafebde9a\", \"edits\": [{\"old\": \"Thanks {name}\", \"text\": \"Thank you, {name}\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "88598686c398"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/offer.py\", \"digest\": \"88598686c398\", \"edits\": [{\"old\": \"cents * 90 // 100\", \"text\": \"cents * 85 // 100\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/rates.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/invoice.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/receipt.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/offer.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] rename RATE to TAX_PERCENT; take TAX_PERCENT in total\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/rates.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] rename RATE to TAX_PERCENT; take TAX_PERCENT in total\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/invoice.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] say Thank you in line; take 15 percent off in reduced\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/receipt.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] say Thank you in line; take 15 percent off in reduced\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/offer.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] rename RATE to TAX_PERCENT\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/rates.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] take TAX_PERCENT in total\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/invoice.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] say Thank you in line\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/receipt.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] take 15 percent off in reduced\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/offer.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "All four pieces are done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[rest]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/rates.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[rest]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/rates.py\", \"digest\": \"8486a23fbcb6\", \"edits\": [{\"old\": \"RATE = 24\", \"text\": \"TAX_PERCENT = 24\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[rest]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/invoice.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[rest]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/invoice.py\", \"digest\": \"cf87d0021620\", \"edits\": [{\"old\": \"rates.RATE\", \"text\": \"rates.TAX_PERCENT\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[rest]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/receipt.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[rest]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/receipt.py\", \"digest\": \"003cafebde9a\", \"edits\": [{\"old\": \"Thanks {name}\", \"text\": \"Thank you, {name}\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[rest]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/offer.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[rest]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/offer.py\", \"digest\": \"88598686c398\", \"edits\": [{\"old\": \"cents * 90 // 100\", \"text\": \"cents * 85 // 100\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[rest]\n"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "All four pieces are done."
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

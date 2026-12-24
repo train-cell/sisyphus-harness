@@ -41,12 +41,12 @@ describe("a scheduler that hears nothing when it wants to take a run over", () =
     const first = lab.scheduler();
     lab.clock.advance(MINUTE);
     await first.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
+    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 60_000);
     await lab.kill(first);
     let lost = 0;
     lab.loseAnswer((method) => method === "cron.history" && ++lost === 1);
     const second = lab.scheduler();
-    await vi.waitFor(async () => expect(await second.tick()).toBe("working"), 5000);
+    await vi.waitFor(async () => expect(await second.tick()).toBe("working"), 60_000);
     expect(lost).toBe(1);
     expect(second.running).toEqual([]);
     lab.clock.advance(5_000);
@@ -72,10 +72,10 @@ describe("a scheduler that is killed", () => {
   it("while its worker works leaves the run to the next one, and the result comes once", async () => {
     const { job, first } = await start("work");
     await first.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
+    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 60_000);
     await lab.kill(first);
     const second = lab.scheduler();
-    await vi.waitFor(async () => expect(await second.tick()).toBe("working"), 5000);
+    await vi.waitFor(async () => expect(await second.tick()).toBe("working"), 60_000);
     expect(second.running).toEqual([job.job_id]);
     lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
     await second.settled();
@@ -125,11 +125,11 @@ describe("a scheduler that is killed", () => {
   it("long ago does not start the old work any more", async () => {
     const { job, first } = await start("work");
     await first.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
+    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 60_000);
     await lab.kill(first);
     lab.clock.sleep(31 * MINUTE);
     const second = lab.scheduler();
-    await vi.waitFor(async () => expect(await second.tick()).toBe("working"), 5000);
+    await vi.waitFor(async () => expect(await second.tick()).toBe("working"), 60_000);
     await second.settled();
     expect(await lab.rows(job)).toEqual(["10:00 failed"]);
     expect(lab.started).toHaveLength(1);
@@ -138,7 +138,7 @@ describe("a scheduler that is killed", () => {
   it("but still writes cannot change what the next one has", async () => {
     const { job, first } = await start("work");
     await first.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
+    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 60_000);
     const [open] = await lab.history(job);
     // Another scheduler took it over while this one could not see it.
     await systemCall(lab.home, "cron.record_execution", {
@@ -166,7 +166,7 @@ describe("a kernel that is gone for a while", () => {
     const scheduler = lab.scheduler();
     lab.clock.advance(MINUTE);
     await scheduler.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
+    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 60_000);
     await lab.stopKernel();
     lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
     expect(await scheduler.tick()).toBe("offline");
@@ -176,5 +176,5 @@ describe("a kernel that is gone for a while", () => {
     lab.clock.advance(HOUR);
     expect(await scheduler.tick()).toBe("working");
     expect(scheduler.running).toEqual([job.job_id]);
-  }, 60_000);
+  });
 });

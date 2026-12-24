@@ -116,11 +116,10 @@ export async function leadTask(
     const timing = { clock, graceMs };
     const checks = contract.acceptance_checks;
     results = await runChecks(checks, deps.checks, journal, control.signal, timing);
-    const problem = verdict(checks, results);
-    if (problem === null) return null;
-    return problem === "check_failed"
-      ? repairText(checks, results)
-      : "Nobody could run the checks.";
+    if (verdict(checks, results) === "check_failed") return repairText(checks, results);
+    // No work brings an opinion that a model did not give. The receipt says that it is missing.
+    const others = checks.filter(({ kind }) => kind !== "model");
+    return verdict(others, results) === null ? null : "Nobody could run the checks.";
   };
   const goOn = async () => {
     if (results === null) return;
