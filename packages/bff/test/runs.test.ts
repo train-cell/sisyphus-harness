@@ -10,7 +10,7 @@ import type {
   RunView,
   SessionView,
 } from "../src/wire.ts";
-import { Lab } from "./support/lab.ts";
+import { gone, Lab } from "./support/lab.ts";
 import { Browser, codeOf, dataOf } from "./support/web.ts";
 
 let lab: Lab;
@@ -77,6 +77,23 @@ describe("a new run", () => {
     expect(tries).toBe(2);
   });
 
+  it("does not begin a second time when nobody knows how the first one went", async () => {
+    let tries = 0;
+    const begin: Ports["begin"] = () => {
+      tries += 1;
+      return Promise.reject(gone());
+    };
+    const browser = await Browser.signIn(
+      await lab.serve({ ports: { ...lab.ports, begin, project } }),
+    );
+    const body = { command_id: "begin-unknown", goal: "x", mode: "plan" };
+    for (const _ of [1, 2]) {
+      const answer = await browser.post("/runs", body);
+      expect([answer.status, codeOf(answer)]).toEqual([504, "ERR_CONNECTION_LOST"]);
+    }
+    expect(tries).toBe(1);
+  });
+
   it("is not possible when the server stands in no project", async () => {
     const browser = await Browser.signIn(await lab.serve());
     const answer = await browser.post("/runs", {
@@ -135,6 +152,20 @@ describe("a run", () => {
     });
     expect(late.status).toBeGreaterThanOrEqual(200);
     expect((await browser.read<RunView>("/runs/run-stop")).run.state_reason).toBe("user_cancelled");
+  });
+});
+
+describe("stopping a run", () => {
+  it("can be asked for again when nobody knows whether it has arrived", async () => {
+    await lab.run("run-stop-unknown");
+    const browser = await Browser.signIn(
+      await lab.serve({ ports: lab.losing("run.cancel", false) }),
+    );
+    const { run } = await browser.read<RunView>("/runs/run-stop-unknown");
+    const body = { command_id: "stop-unknown", expected_revision: run.lease_epoch };
+    const stop = () => browser.post("/runs/run-stop-unknown/cancel", body);
+    expect((await stop()).status).toBe(504);
+    expect(dataOf<{ run: Run }>(await stop()).run.state).toBe("cancelled");
   });
 });
 

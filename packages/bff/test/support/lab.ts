@@ -3,7 +3,7 @@ import { mkdirSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { KernelClient, type MethodParams, Token } from "@harness/protocol";
+import { KernelClient, KernelError, type MethodParams, Token } from "@harness/protocol";
 import { killKernel, startKernel } from "../../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome } from "../../../runtime/test/support/kernel-run.ts";
 import { contractOf } from "../../../runtime/test/support/task.ts";
@@ -37,6 +37,23 @@ export class Lab {
     const branch = async ({ session_id }: Run) =>
       (await this.at.system.call("ledger.session_get", { session_id })).git_branch ?? null;
     return { ...NO_PORTS, openKernel, branch };
+  }
+
+  /** The first call of this method gets no answer, and nobody knows whether the kernel has it. `arrives`: it has. */
+  losing(method: keyof MethodParams, arrives: boolean): Ports {
+    let isLost = true;
+    const openKernel = async () => {
+      const client = await this.ports.openKernel();
+      const call = client.call.bind(client);
+      client.call = (async (...given: Parameters<typeof call>) => {
+        if (!isLost || given[0] !== method) return call(...given);
+        isLost = false;
+        if (arrives) await call(...given);
+        throw gone();
+      }) as typeof client.call;
+      return client;
+    };
+    return { ...this.ports, openKernel };
   }
 
   serve(given: Partial<WebOptions> = {}): Promise<WebServer> {
@@ -148,6 +165,10 @@ export class Worker {
     await this.#system.call("run.cancel", { run_id, reason: "the test is over" });
   }
 }
+
+/** The kernel was asked, and no answer came. */
+export const gone = () =>
+  new KernelError({ code: "ERR_CONNECTION_LOST", message: "gone", outcome: "unknown_outcome" });
 
 export const count = (length: number, word = "λέξη"): string[] =>
   Array.from({ length }, (_, at) => `${word} ${at + 1} `);

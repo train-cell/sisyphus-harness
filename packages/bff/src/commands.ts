@@ -8,6 +8,12 @@ import type { Session } from "./sessions.ts";
 
 const MOST = 1_000;
 
+/**
+ * What a command does when it is sent again after a failure that says nothing about what was done. `asks`: the act looks first at how things
+ * stand, and the kernel knows the number of the command, so it is tried again. `stays`: it could be done twice, so the failure is the answer.
+ */
+type Again = "asks" | "stays";
+
 export class Commands {
   readonly #known = new Map<
     string,
@@ -15,7 +21,13 @@ export class Commands {
   >();
 
   /** `content` says what the command does. The same ID with another content is refused. */
-  once<T>(session: Session, id: string, content: JsonValue, act: () => Promise<T>): Promise<T> {
+  once<T>(
+    session: Session,
+    id: string,
+    content: JsonValue,
+    again: Again,
+    act: () => Promise<T>,
+  ): Promise<T> {
     const key = `${session.id}/${id}`;
     const digest = canonicalSha256(content);
     const known = this.#known.get(key);
@@ -29,10 +41,10 @@ export class Commands {
     }
     const answer = act();
     this.#known.set(key, { digest, answer });
-    // What was refused did nothing, so the same command may be tried again. After any other failure nobody knows, and the answer stays.
+    // What was refused did nothing, so the same command may be tried again. After any other failure nobody knows.
     answer.catch((error: unknown) => {
       const { status, retry } = apiErrorOf(error);
-      if (retry === "safe" || status < 500) this.#known.delete(key);
+      if (again === "asks" || retry === "safe" || status < 500) this.#known.delete(key);
     });
     const [oldest] = this.#known.keys();
     if (this.#known.size > MOST && oldest !== undefined) this.#known.delete(oldest);

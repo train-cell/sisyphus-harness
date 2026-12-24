@@ -168,6 +168,26 @@ describe("the same answer twice", () => {
     }
   });
 
+  it.each([
+    ["never reached the kernel", false],
+    ["was lost only as an answer of the kernel", true],
+  ])("can be sent again when nobody knows how it went and it %s", async (_what, arrived) => {
+    const runId = `run-unknown-${arrived}`;
+    await lab.run(runId);
+    const question = await lab.question(runId, "git push origin main");
+    const ports = lab.losing("trust.approval_resolve", arrived);
+    const own = await Browser.signIn(await lab.serve({ ports }));
+    const body = seen(question);
+    const first = await decide(own, question, "approve", body);
+    expect([first.status, JSON.parse(first.text).error.retry]).toEqual([504, "after_reconcile"]);
+    const open = (await own.read<RunView>(`/runs/${runId}`)).approvals.questions;
+    expect(open).toHaveLength(arrived ? 0 : 1);
+    // The page offers the question again when it still waits, with the same number.
+    const again = await decide(own, question, "approve", body);
+    expect([again.status, codeOf(again)]).toEqual(arrived ? [409, "ERR_NOT_OPEN"] : [200, "ok"]);
+    expect((await answersOf(runId)).map(({ status }) => status)).toEqual(["approved"]);
+  });
+
   it("does not come from the terminal and the page together", async () => {
     await lab.run("run-terminal");
     const question = await lab.question("run-terminal", "git push origin main");

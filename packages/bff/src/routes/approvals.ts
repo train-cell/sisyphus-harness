@@ -38,6 +38,7 @@ export function approvalRoutes(app: App, server: Server): void {
       session,
       command_id,
       { act: decision, approval_id, ...seen },
+      "asks",
       async (): Promise<Decided> => {
         const { approval } = await openQuestion(session, approval_id);
         if (approval.decision_revision !== seen.revision || approval.payload_sha256 !== seen.digest)

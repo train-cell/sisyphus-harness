@@ -22,7 +22,7 @@ export function runRoutes(app: App, server: Server): void {
     const { begin, project } = ports;
     if (begin === null || project === null)
       throw new ApiError(501, "ERR_UNAVAILABLE", "this server was not started in a project");
-    const begun = await commands.once(session, command, { act: "begin", ...wish }, () =>
+    const begun = await commands.once(session, command, { act: "begin", ...wish }, "stays", () =>
       begin(wish),
     );
     return answer(c, begun, 201);
@@ -65,7 +65,7 @@ export function runRoutes(app: App, server: Server): void {
       fields.reason === undefined ? {} : { reason: textIn(fields, "reason", LONGEST_REASON) };
     const { run_id } = await runFor(session, idIn(c));
     const content = { act: "cancel", run_id, expected, ...reason };
-    const { run } = await commands.once(session, command_id, content, async () => {
+    const { run } = await commands.once(session, command_id, content, "asks", async () => {
       // Somebody has resumed the run since the page looked at it. Then the person has not seen what would be stopped.
       if ((await runFor(session, run_id)).lease_epoch !== expected)
         throw new ApiError(
