@@ -2,8 +2,7 @@
 import { ContractError, KernelError } from "@harness/protocol";
 import type { ApiFailure, Retry } from "./wire.ts";
 
-export type Status =
-  400 | 401 | 403 | 404 | 409 | 413 | 415 | 421 | 426 | 429 | 500 | 501 | 503 | 504;
+type Status = 400 | 401 | 403 | 404 | 409 | 413 | 415 | 421 | 426 | 429 | 500 | 501 | 503 | 504;
 
 export class ApiError extends Error {
   readonly status: Status;

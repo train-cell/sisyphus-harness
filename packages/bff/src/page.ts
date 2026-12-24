@@ -16,7 +16,7 @@ const TYPES: Readonly<Record<string, string>> = {
 /** Where the build puts the page, in a checkout and in an installation. */
 export const PAGE_FOLDER = fileURLToPath(new URL("../../../apps/web/dist", import.meta.url));
 
-export interface PageFile {
+interface PageFile {
   readonly bytes: Buffer;
   readonly type: string;
   readonly etag: string;

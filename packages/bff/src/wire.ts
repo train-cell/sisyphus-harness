@@ -16,7 +16,7 @@ export const CSRF_HEADER = "x-csrf-token";
 export type Run = ContractTypes["Run"];
 export type RunEvent = ContractTypes["RunEvent"];
 export type Receipt = ContractTypes["ResultReceipt"];
-export type Approval = ContractTypes["ApprovalRecord"];
+type Approval = ContractTypes["ApprovalRecord"];
 export type GivenAnswer = MethodResults["run.review"]["approvals"]["answers"][number];
 
 /** `never`: the same request fails again. `safe`: it can be sent again as it is. `after_reconcile`: look first at how things stand. */

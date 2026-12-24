@@ -16,9 +16,9 @@ export interface Grant {
 export const allows = (grant: Grant, projectId: string | undefined): boolean =>
   grant.projects === null || (projectId !== undefined && grant.projects.has(projectId));
 
-export const CODE_MS = 10 * 60_000;
-export const SESSION_MS = 12 * 60 * 60_000;
-export const TICKET_MS = 15_000;
+const CODE_MS = 10 * 60_000;
+const SESSION_MS = 12 * 60 * 60_000;
+const TICKET_MS = 15_000;
 const MOST_TRIES = 5;
 const MOST_SESSIONS = 8;
 const MOST_TICKETS = 32;

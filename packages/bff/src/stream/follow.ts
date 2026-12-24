@@ -10,7 +10,7 @@ import type { ResetReason, Run, RunEvent, StreamMessage } from "../wire.ts";
 import { type Held, type Limits, LiveBuffer } from "./buffer.ts";
 
 /** Like the kernel does it for its own readers, and a limit for long events. */
-export const LIMITS: Limits = { events: 1_000, bytes: 8 << 20 };
+const LIMITS: Limits = { events: 1_000, bytes: 8 << 20 };
 const PAGE = 500;
 /** So often in a row the kernel is looked for before the reader is told that it is not there. */
 const MOST_LOSSES = 10;

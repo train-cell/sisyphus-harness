@@ -297,7 +297,7 @@ function CheckLine({ check, runId }: { check: Checked; runId: string }) {
   );
 }
 
-export const CHECKS: Readonly<Record<string, readonly [Sign, Tone]>> = {
+const CHECKS: Readonly<Record<string, readonly [Sign, Tone]>> = {
   passed: ["check", "good"],
   failed: ["cross", "bad"],
   skipped: ["skip", "warn"],

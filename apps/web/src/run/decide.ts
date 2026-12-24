@@ -6,7 +6,7 @@ import type { Decided, DecisionBody, GivenAnswer, Question, RunView } from "@har
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiFailed, change, isSignedOut, isUncertain, newCommand } from "./api.ts";
 
-export type Word = "approve" | "deny";
+type Word = "approve" | "deny";
 
 export type Step =
   | { readonly at: "open"; readonly note: "stale" | "notYet" | null }

@@ -5,7 +5,7 @@ import { Button } from "./parts.tsx";
 import { firstLines, partsOf, plain } from "./text.ts";
 import { useWords } from "./words/index.ts";
 
-export const SafeText = memo(function SafeText({ text }: { text: string }) {
+const SafeText = memo(function SafeText({ text }: { text: string }) {
   const words = useWords();
   const parts = useMemo(() => partsOf(plain(text)), [text]);
   return parts.map((part, at) =>

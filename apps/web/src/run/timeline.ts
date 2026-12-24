@@ -35,7 +35,7 @@ export interface Checked {
 }
 
 /** What the page says itself about the course of a run. */
-export type Remark =
+type Remark =
   | "resumed"
   | "retry"
   | "refused"

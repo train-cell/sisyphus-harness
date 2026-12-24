@@ -81,7 +81,7 @@ GET /files/tree
 GET /files/content
 `;
 
-export interface Missing {
+interface Missing {
   readonly method: Method;
   /** Below `/api/v1`. */
   readonly path: string;

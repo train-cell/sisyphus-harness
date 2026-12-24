@@ -25,7 +25,7 @@ export function exposed(text: string): string {
   return shown;
 }
 
-export interface Link {
+interface Link {
   /** The words as they stand in the text. */
   readonly text: string;
   readonly href: string;

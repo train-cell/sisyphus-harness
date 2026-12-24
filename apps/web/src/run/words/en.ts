@@ -240,7 +240,6 @@ export const en = {
         : `${n} questions were changed after they were asked. They cannot be answered.`,
     tamperedNext: "Look for the reason in the terminal:",
     fault: "The questions cannot be read now",
-    showActivity: "See what happens",
   },
   statuses: {
     pending: "waiting",

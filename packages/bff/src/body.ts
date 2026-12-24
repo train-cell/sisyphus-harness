@@ -4,7 +4,7 @@ import { ApiError, badRequest } from "./errors.ts";
 
 export const MOST_BYTES = 1 << 20;
 
-export type Fields = { readonly [name: string]: JsonValue | undefined };
+type Fields = { readonly [name: string]: JsonValue | undefined };
 
 /** A form of another page cannot send this type without a question of the browser, and that question is refused. */
 const JSON_TYPE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;

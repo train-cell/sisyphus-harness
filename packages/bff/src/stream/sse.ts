@@ -26,7 +26,7 @@ export function sseOf(message: StreamMessage): string {
   return `${id === null ? "" : `id: ${id}\n`}event: ${type}\ndata: ${JSON.stringify(rest)}\n\n`;
 }
 
-export interface SseEnds {
+interface SseEnds {
   /** Aborted here when the stream is over, for whatever reason. The caller stops its source then. */
   readonly end: AbortController;
   /** The session has ended, and the stream with it. */

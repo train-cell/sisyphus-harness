@@ -1,7 +1,7 @@
 /** What the page looks like, and nothing about any run (plan H13: the store of the layout owns only this). */
 import { create } from "zustand";
 
-export type Theme = "dark" | "light";
+type Theme = "dark" | "light";
 export type Language = "en" | "el";
 export type Panel = "activity" | "changes" | "checks" | "details";
 

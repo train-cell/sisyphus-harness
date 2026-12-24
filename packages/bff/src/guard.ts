@@ -19,7 +19,7 @@ export const addressOf = (port: number): Address => ({
   origin: `http://127.0.0.1:${port}`,
 });
 
-export type Incoming = Pick<IncomingMessage, "method" | "url" | "rawHeaders" | "httpVersion">;
+type Incoming = Pick<IncomingMessage, "method" | "url" | "rawHeaders" | "httpVersion">;
 
 const READS = new Set(["GET", "HEAD"]);
 const METHODS = new Set([...READS, "POST", "PUT", "DELETE"]);
