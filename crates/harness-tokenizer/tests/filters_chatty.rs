@@ -177,3 +177,32 @@ fn an_error_in_a_list_of_sentences_is_shown() {
         &["\"row 0 is there\"", "ERROR: ο δίσκος γέμισε"],
     );
 }
+
+#[test]
+fn a_step_that_failed_is_no_step() {
+    let bad = "  Building wheel for bad (setup.py): finished with status 'error'";
+    let text = format!(
+        "{}{bad}\nsrc/bad.c:3:10: fatal error: 'x.h' file not found\n{}",
+        each(150, |at| format!(
+            "  Building wheel for pkg{at} (setup.py): finished with status 'done'"
+        )),
+        each(150, |at| format!("Installing pkg{at}")),
+    );
+    says(
+        &text,
+        Format::Compiler,
+        &[bad, "src/bad.c:3:10: fatal error"],
+    );
+    assert!(!filter(&text, 7_000).text.contains("Installing pkg7"));
+
+    let bad = "Linking CXX executable app failed: undefined symbol _σύνολο";
+    let text = format!(
+        "{}{bad}\na.c:1:2: warning: unused\n{}",
+        each(290, |at| format!(
+            "[ {}%] Building C object f{at}.c.o",
+            at / 3
+        )),
+        each(2_000, |at| format!("line {at} of a script")),
+    );
+    says(&text, Format::Compiler, &[bad]);
+}

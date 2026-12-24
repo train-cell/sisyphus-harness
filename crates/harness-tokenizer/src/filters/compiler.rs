@@ -3,7 +3,7 @@
 
 use super::lines::Lines;
 use super::sheet::{Kind, Sheet, weight};
-use super::signs::{Severity, head, is_code, place, severity};
+use super::signs::{Level, Severity, head, is_code, level, place, severity};
 
 /// The words with which a build tells what it does. They matter only while somebody waits.
 const STEPS: [&str; 12] = [
@@ -165,7 +165,8 @@ fn of_body(line: &str, severity: Severity) -> Option<(u8, Kind)> {
     Some((weight, Kind::Code))
 }
 
+/// `Linking CXX executable app failed: ...` is what somebody looks for, and no step.
 fn is_step(line: &str) -> bool {
-    let line = line.trim_start();
-    STEPS.iter().any(|step| line.starts_with(step))
+    let text = line.trim_start();
+    STEPS.iter().any(|step| text.starts_with(step)) && level(line) < Level::Trouble
 }
