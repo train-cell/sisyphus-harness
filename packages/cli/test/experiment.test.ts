@@ -3,7 +3,7 @@
  * ones. stands in: the played models of the experiments, for real ones, which would cost money.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -11,7 +11,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { cells } from "../src/show/look.ts";
 import { cli } from "./support/terminal.ts";
 
-const folder = mkdtempSync(join(tmpdir(), "experiment-"));
+// The program names the folder without links, and on macOS the usual temporary folder is behind one.
+const folder = realpathSync(mkdtempSync(join(tmpdir(), "experiment-")));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 const experiment = (words: readonly string[], interrupted?: AbortSignal) =>
