@@ -435,8 +435,9 @@ describe("a learn that cannot try says why, and proposes nothing", () => {
 
   for (const { name, correction, budget } of LANGUAGES) {
     it(`${name}: a budget that is used up makes no try, says so, and proposes nothing`, async () => {
-      // The correction is made while the budget still allows it, and the learn command asks for the try afterwards.
+      // Learning on would try the correction by itself, while the budget still allows it. Here the learn command is the only try.
       expect((await shop.cli(["learn", "on"])).exit).toBe(0);
+      expect((await shop.cli(["flags", "set", "learning.corrections", "off"])).exit).toBe(0);
       await shop.scene([bash("npm install"), says(text("Έγινε."))]);
       expect((await runWithYes(["run", "Εγκατάστησε τις εξαρτήσεις.", "--json"])).exit).toBe(0);
       await shop.modelSays([says(text("Εντάξει."))]);
@@ -446,7 +447,8 @@ describe("a learn that cannot try says why, and proposes nothing", () => {
       expect(learned.exit).not.toBe(0);
       expect(`${learned.out}${learned.err}`).toContain(budget);
       expect(`${learned.out}${learned.err}`).not.toMatch(/learn yes/);
-      expect(await learningNotes()).toContain("budget_is_out");
+      // One refused try is one stored event, and it is the budget.
+      expect(await learningNotes()).toEqual(["budget_is_out"]);
     }, 120_000);
   }
 });
