@@ -204,7 +204,7 @@ def _grow(
         if not judged.passed:
             trial.end(KIT_REFUSED)
             return NoGrowth(KIT_REFUSED, ", ".join(judged.failed) or "the kit refused", looked)
-        what = say(_WHAT, case.language).format(capability=ask.capability)
+        what = say(_WHAT, case.language).format(capability=_shown(ask.capability))
         draft = Draft(part, _folder_files(folder), what)
         stage(system, app_home, draft, case.case_id)
         return _propose(system, case, part, draft, trial, writer, judged, looked)
@@ -220,10 +220,18 @@ def _grow(
         raise
 
 
+def _shown(name: str) -> str:
+    """The name of a gap or of a tool as a person reads it: the observer's `tool:` prefix is for the
+    observer, and the model and the kernel get the name itself."""
+    return name.removeprefix("tool:")
+
+
 def _weakness_of(case: Case) -> str:
     if case.at is None:
         return say(_ASKED, case.language).format(independent=case.independent)
-    return say(_MISSING, case.language).format(independent=case.independent, at=case.at)
+    return say(_MISSING, case.language).format(
+        independent=case.independent, at=_shown(case.at)
+    )
 
 
 def case_of_wish(found: Trigger) -> Case:
