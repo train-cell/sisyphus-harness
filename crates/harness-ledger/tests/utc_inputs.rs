@@ -17,6 +17,8 @@ use serde_json::json;
 
 const SHORT: &str = "2026-12-23T17:00:00Z";
 const LONG: &str = "2026-12-23T17:00:00.123456789Z";
+/// After the time that the ledger of a test shows.
+const LATER: &str = "2026-12-23T18:30:00.123456789Z";
 const WRONG: [&str; 6] = [
     "soon",
     "2026-12-23",
@@ -29,6 +31,7 @@ const WRONG: [&str; 6] = [
 fn experiment(id: &str, registered: &str) -> NewExperiment {
     NewExperiment {
         experiment_id: id.into(),
+        candidate_id: None,
         hypothesis: "η νέα εντολή λύνει περισσότερα".into(),
         primary_outcome: "solved".into(),
         margin: 0.05,
@@ -124,9 +127,13 @@ fn a_time_of_the_contract_form_is_stored_in_the_one_form_of_the_ledger() {
     let (home, ledger) = common::fresh();
     common::seed_session(&home, "session-one");
     let stored = arena::register(&ledger, &experiment("exp-one", SHORT)).unwrap();
-    assert_eq!(stored.registered_utc, "2026-12-23T17:00:00.000Z");
-    let run = arena::record_run(&ledger, &arena_run("run-one", "exp-one", LONG)).unwrap();
-    assert_eq!(run.started_utc, "2026-12-23T17:00:00.123Z");
+    assert_eq!(
+        stored.registered_utc,
+        ledger.now(),
+        "the ledger has seen it"
+    );
+    let run = arena::record_run(&ledger, &arena_run("run-one", "exp-one", LATER)).unwrap();
+    assert_eq!(run.started_utc, "2026-12-23T18:30:00.123Z");
     let registered = cron::register(&ledger, &job("πρωινό", SHORT)).unwrap();
     assert_eq!(
         registered.next_run_utc.as_deref(),

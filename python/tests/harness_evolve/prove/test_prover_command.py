@@ -8,21 +8,28 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import held_tokens
 from tests.harness_evolve.prove.prove_support import (
     PYTHON_FOLDER,
     Bench,
+    a_bench,
     attempts_in,
-    bench,
     codes,
 )
 from tests.harness_memory.memory_support import PATIENCE_S
 
-__all__ = ["bench"]
 EVALS = PYTHON_FOLDER.parent / "evals"
+
+
+@pytest.fixture
+def bench(tmp_path: Path) -> Iterator[Bench]:
+    """The kernel of this checkout, whose gate reads the open suites of this project."""
+    yield from a_bench(tmp_path, (EVALS / "dev", EVALS / "frozen"))
 
 
 def started(bench: Bench, *more: str, given: Json | None = None) -> subprocess.Popen[str]:
@@ -47,8 +54,7 @@ def begun(bench: Bench, count: int) -> Path:
 
 
 def test_the_command_tries_a_change_on_the_real_open_suites(bench: Bench) -> None:
-    roots = [bench.folder, bench.desk.home / "evals", EVALS / "dev", EVALS / "frozen"]
-    bench.does(cured_from=900, roots=[str(one) for one in roots])
+    bench.does(cured_from=900)
     first = started(bench)
     folder = begun(bench, 5)
     first.send_signal(signal.SIGINT)

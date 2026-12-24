@@ -13,8 +13,8 @@ from typing import Any, Final
 from harness_eval.arena.adapters import Arm
 from harness_eval.arena.finished import read_finished
 from harness_eval.arena.record import arena_runs
-from harness_eval.gate.run import Ground, run_stage
-from harness_eval.gate.trial import Trial, folder_of
+from harness_eval.gate.run import Ground, run_stage, to_do
+from harness_eval.gate.trial import STEADY, Trial, arms_of, folder_of
 from harness_memory.distill.place import keep
 from harness_protocol.arena_run_generated import ArenaAttempt
 from harness_protocol.client import KernelClient
@@ -38,11 +38,11 @@ class Told:
         kept = folder / REGISTERED
         name = trial.experiment_id
         attempts = sum(
-            sum(len(suite.tasks) for suite in stage.suites) * stage.repetitions * len(trial.arms)
-            for stage in trial.stages.values()
+            len(one.tasks) * one.repetitions * len(arms_of(stage))
+            for stage, one in trial.stages.items()
         )
         if not kept.is_file():
-            wish = {
+            wish: Json = {
                 "experiment_id": name,
                 "hypothesis": hypothesis,
                 "primary_outcome": trial.benefit,
@@ -53,13 +53,15 @@ class Told:
                 "registered_utc": utc_text(self.clock.now()),
                 "verdict": None,
             }
+            if trial.benefit != STEADY:
+                wish["candidate_id"] = trial.candidate_id
             keep(kept, wish)
         wish = read_json(kept)
         self.system.call("arena.register_experiment", {"command_id": f"{name}.register", **wish})
 
     def run(self, ground: Ground, trial: Trial, arms: Sequence[Arm], stage: str) -> None:
         run_stage(ground, trial, arms, stage, began=self._began)
-        for index, suite in enumerate(trial.stages[stage].suites):
+        for index, suite in enumerate(to_do(ground.folder, trial, stage).suites):
             out = ground.folder / folder_of(stage, index)
             self._ended(out, [task.task for task in suite.tasks])
 

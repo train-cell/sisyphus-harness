@@ -64,7 +64,7 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
                 "--critic",
                 type=Path,
                 help="a program, as a JSON list of words, that lets a model look for a reason "
-                "against the change. Without one the change stays undecided",
+                "against the change. Without one the change waits, and no unseen task is used up",
             )
         elif name in OF_A_CASE:
             command.add_argument("--case", required=True)

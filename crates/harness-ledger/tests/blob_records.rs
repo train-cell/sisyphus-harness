@@ -138,6 +138,7 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
         &ledger,
         &NewExperiment {
             experiment_id: "exp-1".into(),
+            candidate_id: None,
             hypothesis: "ο βοηθός απαντά σωστά".into(),
             primary_outcome: "pass".into(),
             margin: 0.05,
@@ -161,7 +162,7 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
             suite_sha256: suite,
             settings: json!({ "temperature": 0, "profile": format!("evidence://{settings}") }),
             cache_state: "unknown".into(),
-            started_utc: "2026-12-23T10:01:00.000Z".into(),
+            started_utc: ledger.now(),
             finished_utc: None,
             attempts: Vec::new(),
             report: None,
@@ -196,7 +197,7 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
     let report = json!({ "full": format!("evidence://{report}") });
     let end = EndOfRun {
         arena_run_id: "arun-1".into(),
-        finished_utc: "2026-12-23T10:05:00.000Z".into(),
+        finished_utc: ledger.now(),
         journal_sha256: journal,
         report: Some(report),
     };

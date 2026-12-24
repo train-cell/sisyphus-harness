@@ -103,6 +103,7 @@ def states(runs: Runs, **changes: Any) -> States:
         max_attempts=10_000,
         scorer_sha256=JUDGE,
         registered_utc="2026-12-24T08:00:00.000Z",
+        candidate_id=None,
     )
     return replace(States("good-1", GOOD, LIVE, registration, ()), **changes)
 

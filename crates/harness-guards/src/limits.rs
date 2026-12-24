@@ -28,7 +28,12 @@ pub struct Trials {
     pub max_per_cluster: u32,
     pub cooldown_hours: u32,
     pub max_per_day: u32,
+    /// How long one trial may take. After that its change makes room for the next one.
+    pub max_days: u32,
 }
+
+/// The money of a trial is held as long as it is open, so nobody may keep one open for ever.
+const DAYS_OF_A_TRIAL: std::ops::RangeInclusive<u32> = 1..=60;
 
 impl Default for Trials {
     fn default() -> Self {
@@ -37,6 +42,8 @@ impl Default for Trials {
             cooldown_hours: 24,
             // The plan asks for a daily limit and names no number. This one is enough for four cases.
             max_per_day: 12,
+            // 2,178 attempts of five minutes take eight days, and a computer is not on all the time.
+            max_days: 14,
         }
     }
 }
@@ -212,6 +219,9 @@ impl Limits {
         if !is_usable {
             return Err(unusable("a limit below zero"));
         }
+        if !DAYS_OF_A_TRIAL.contains(&limits.trials.max_days) {
+            return Err(unusable("trials/max_days is a number from 1 to 60"));
+        }
         if !limits.wrong_days.iter().all(|day| is_a_day(day)) {
             return Err(unusable("a wrong day is not written like 2099-01-01"));
         }
@@ -267,6 +277,7 @@ impl Limits {
             ("max_per_cluster", trials.max_per_cluster),
             ("cooldown_hours", trials.cooldown_hours),
             ("max_per_day", trials.max_per_day),
+            ("max_days", trials.max_days),
         ] {
             shown.push(one(format!("/trials/{name}"), json!(value)));
         }

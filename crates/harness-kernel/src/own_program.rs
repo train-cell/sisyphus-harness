@@ -50,6 +50,18 @@ impl Program {
         KernelError::new(-32005, self.code, why)
     }
 
+    /// The folder of this installation.
+    pub fn root(&self) -> Result<PathBuf, KernelError> {
+        let own = std::env::current_exe().ok();
+        own.and_then(|own| installation(&own, self.file))
+            .ok_or_else(|| {
+                self.silent(&format!(
+                    "{} is not there. In a checkout: scripts/setup.sh",
+                    self.who
+                ))
+            })
+    }
+
     /// Starts the program of this installation and asks it one thing. `path` is where it finds other programs, for one that needs any.
     pub fn ask(
         &self,
@@ -58,13 +70,7 @@ impl Program {
         path: &str,
         limit: Duration,
     ) -> Result<Value, KernelError> {
-        let own = std::env::current_exe().ok();
-        let Some(root) = own.and_then(|own| installation(&own, self.file)) else {
-            return Err(self.silent(&format!(
-                "{} is not there. In a checkout: scripts/setup.sh",
-                self.who
-            )));
-        };
+        let root = self.root()?;
         let place = Place::new(&app.home).map_err(|error| {
             self.silent(&format!("there is no place to judge: {}", error.kind()))
         })?;

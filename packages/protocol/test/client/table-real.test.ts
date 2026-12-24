@@ -15,6 +15,7 @@ import { sample } from "./support/samples.ts";
 /** A SHA-256 of nothing: a valid digest for the calls that need one. */
 const DIGEST = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const UTC = "2020-01-01T00:00:00.000Z";
+const now = (): string => new Date().toISOString();
 
 /** The object without the named keys: a run that starts has no finish time and no report. */
 function without(value: Record<string, unknown>, ...keys: string[]): Record<string, unknown> {
@@ -278,7 +279,8 @@ describe("the typed table against the real kernel", () => {
         {
           ...valid("arena.record_run"),
           experiment_id: experiment.experiment_id,
-          started_utc: UTC,
+          // A run begins after its experiment was registered, and the kernel says when that was.
+          started_utc: now(),
           attempts: [],
         },
         "finished_utc",
@@ -291,7 +293,7 @@ describe("the typed table against the real kernel", () => {
     });
     await step("arena.finish_run", {
       arena_run_id: field(arenaRun, "arena_run_id"),
-      finished_utc: UTC,
+      finished_utc: now(),
       journal_sha256: DIGEST,
     });
     await step("arena.report", { experiment_id: experiment.experiment_id });

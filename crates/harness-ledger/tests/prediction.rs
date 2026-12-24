@@ -29,6 +29,7 @@ fn decided(world: &World, id: &str, benefit: &str, word: &str, checks: &[(&str, 
         stopping_rule: "every stage".into(),
         scorer_sha256: hash_of("judge"),
         registered_utc: "2026-10-01T00:00:00Z".into(),
+        candidate_id: None,
         verdict: None,
     };
     arena::register(&world.ledger, &new).unwrap();

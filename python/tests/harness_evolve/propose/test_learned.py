@@ -109,6 +109,7 @@ def test_a_text_that_says_more_than_its_lesson_is_no_proposal(desk: Desk) -> Non
 @pytest.mark.parametrize(
     ("text", "code"),
     [
+        # Only the line of the old lesson is another one.
         ([YARN, ENGLISH, TESTS], None),
         # Another line went than the one of the old lesson.
         ([YARN, PNPM, TESTS], "unfit"),
@@ -126,7 +127,12 @@ def test_the_text_changes_in_the_line_of_the_lesson_and_nowhere_else(
     goes_live(desk, NAME, in_use)
     waits(desk, "1.1.0", text, [lesson(YARN, "says_the_opposite", 3), *others])
     [answer] = answers(desk)
-    assert (answer.code if isinstance(answer, NoProposal) else None) == code, answer
+    if code is None:
+        assert isinstance(answer, Proposal), answer
+        assert answer.change == YARN
+        return
+    assert isinstance(answer, NoProposal)
+    assert answer.code == code, answer.reason
 
 
 def test_a_refused_lesson_gives_the_old_one_its_place_back(desk: Desk) -> None:

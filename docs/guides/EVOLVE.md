@@ -81,15 +81,15 @@ The answer has a code and a sentence.
 | `nothing_left` | no rule has another change for this case |
 | `unfit` | the text of the model or of the lesson does not fit: more than one change, private data, a new address, other letters than Greek and Latin, or no answer |
 
-The limits stand in `config/limits.json` under `trials`: `max_per_cluster`, `cooldown_hours`, `max_per_day`. A comparison with a model
+The limits stand in `config/limits.json` under `trials`: `max_per_cluster`, `cooldown_hours`, `max_per_day` and `max_days`. A comparison with a model
 whose price nobody knows does not fit into a limit of money. A model on this computer costs none.
 
 ## What it costs
 
 Dollars, tokens and minutes of a person stand side by side. They are never added and never converted, and what nobody knows is
 "unknown" and not zero. Correctness and safety go first and need no payback. Everything else has to save more in 30 days than the
-trial, the review and the upkeep cost. A whole trial has about 2,000 attempts, and all of them are set aside before the first one. What
-nobody has tried after seven days makes room for the next change, and may be proposed again. None of the cases that the engine finds
+trial, the review and the upkeep cost. A whole trial has about 2,200 attempts, and all of them are set aside before the first one. What
+nobody has tried after 14 days (`max_days`) makes room for the next change, and may be proposed again. None of the cases that the engine finds
 today is one of safety, so that lane is empty for now.
 
 A proposal that cannot be read any more, because its row is damaged, is named by the kernel with its state. The others go on, and

@@ -67,14 +67,34 @@ class Work:
     def total(self, metric: Metric) -> float:
         return math.fsum(value_of(row, metric) or 0 for row in self.rows)
 
-    def spent(self, metric: Metric, typical: float) -> float:
-        """Every attempt, for each repetition, in units of the typical value."""
-        return self.total(metric) / typical / self.repetitions
+    def without(self, metric: Metric) -> list[AttemptRow]:
+        """The attempts whose number is missing. One that a kill has cut off and that was made again
+        is not among them: the one after it says what the work takes."""
+        return [
+            row
+            for row in self.rows
+            if value_of(row, metric) is None and not self._was_made_again(row)
+        ]
+
+    def _was_made_again(self, row: AttemptRow) -> bool:
+        """Only an incident can have a result after it: a second result is refused (`rows.py`)."""
+        return any(
+            other.repetition == row.repetition
+            and other.attempt > row.attempt
+            and not other.incident
+            for other in self.rows
+        )
+
+    def spent(self, metric: Metric, typical: float, limit: float = math.inf) -> float:
+        """Every attempt, for each repetition, in units of the typical value and none of them with
+        more than the limit."""
+        values = (value_of(row, metric) or 0 for row in self.rows)
+        return math.fsum(min(value / typical, limit) for value in values) / self.repetitions
 
     def spent_at_least(self, metric: Metric, typical: float, limit: float) -> float:
-        """The same with no attempt above the limit, and without the repetitions that an incident of
-        ours has touched. The attempt after an incident says nothing safe either: whoever calls a
-        cheap attempt an incident until a dear one comes would make this arm look dear."""
+        """The same without the repetitions that an incident of ours has touched. The attempt after
+        an incident says nothing safe either: whoever calls a cheap attempt an incident until a dear
+        one comes would make this arm look dear."""
         values = (
             value_of(row, metric) or 0 for row in self.rows if row.repetition not in self._cut_in
         )

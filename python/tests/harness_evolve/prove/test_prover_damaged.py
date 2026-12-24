@@ -27,8 +27,11 @@ SOLVED = '"verdict": "solved"'
 
 
 def test_before_the_new_version_did_anything_the_change_may_come_again(bench: Bench) -> None:
-    """Nothing is known about it then."""
-    _damage(_killed_in(bench, "usual-regression-0"))
+    """Nothing is known about it then. The driver asks for the switches once at its start and once
+    before each attempt, so it is killed after the first one."""
+    killed(bench, "guards.killswitch_status", "before", 3)
+    assert len(attempts_in(bench.trial_folder())) == 1
+    _damage(bench.trial_folder() / "usual-regression-0" / "attempts.jsonl")
     set_aside, _ = held_tokens(bench.desk)
     said = bench.prover().prove(bench.candidate_id)
     assert said["decision"] is None

@@ -1,5 +1,6 @@
 """A proposed change in a real kernel, with small suites and an arm that a test can tell what to
-do. The arena, the grader, the gate and the store are the real ones."""
+do. The arena, the grader, the gate and the store are the real ones. The kernel belongs to an
+installation of its own with those suites, because its gate reads no others."""
 
 from __future__ import annotations
 
@@ -23,15 +24,19 @@ from harness_evolve.propose.part import CAREFUL, of_model
 from harness_evolve.prove import PLACE, Critic, Prover, Tasks, Tried
 from harness_evolve.switches import OBSERVE, PROPOSE
 from tests.harness_eval.arena.arena_kit import question_draft
+from tests.harness_eval.gate.own_tree import Tree
 from tests.harness_evolve.observe.evolve_support import Json, a_work
-from tests.harness_evolve.propose.propose_support import Desk, a_case
+from tests.harness_evolve.propose.propose_support import Desk, a_case, using
 from tests.harness_memory.memory_support import PATIENCE_S
 
 PYTHON_FOLDER = Path(__file__).parents[3]
 PLAYED: Path = Path(__file__).with_name("played_arm.py")
 CASE_ID = "case-" + "ab" * 16
 SETTING = f"context.for-{of_model('small')}"
-A_TASK = 1_000
+# A process makes up to some hundred attempts, on a computer that may do other work at that time.
+LONG_S = 10 * PATIENCE_S
+# What each of the two tasks used in which the weakness was seen.
+SEEN = 3_239
 
 
 def tasks_at(root: Path, stage: str, count: int) -> Path:
@@ -48,15 +53,12 @@ def tasks_at(root: Path, stage: str, count: int) -> Path:
 class Bench:
     desk: Desk
     folder: Path
+    open_suites: tuple[Path, ...]
     made: Proposal
 
     @property
     def candidate_id(self) -> str:
         return self.made.candidate_id
-
-    @property
-    def open_suite(self) -> Path:
-        return self.folder / "open"
 
     @property
     def told(self) -> Path:
@@ -77,7 +79,7 @@ class Bench:
     def does(self, **what: Any) -> None:
         """What the arm does from now on."""
         said = {
-            "roots": [str(self.folder), str(self.desk.home / "evals")],
+            "roots": [*map(str, self.open_suites), str(self.desk.home / "evals")],
             "below": "**/tasks/*",
             "cured_from": 700,
             "only_old": [],
@@ -95,7 +97,7 @@ class Bench:
 
     def prover(self, critic: Critic | None = None) -> Prover:
         desk = self.desk
-        tasks = Tasks(desk.home, load_policy(), (self.open_suite,))
+        tasks = Tasks(desk.home, load_policy(), self.open_suites)
         return Prover(desk.system, desk.home, desk.clock, Tried(self.arm()), critic, tasks=tasks)
 
     def candidate(self) -> Json:
@@ -116,7 +118,7 @@ TRIES = """
     from harness_evolve.prove import Prover, Tasks, Tried
     from harness_protocol.client import KernelClient
 
-    home, name, arm, suite, method, when, times = sys.argv[1:]
+    home, name, arm, suites, method, when, times = sys.argv[1:]
     left = int(times)
 
     class Line(KernelClient):
@@ -131,7 +133,7 @@ TRIES = """
                 os.kill(os.getpid(), signal.SIGKILL)
             return answer
 
-    tasks = Tasks(Path(home), load(), (Path(suite),))
+    tasks = Tasks(Path(home), load(), tuple(map(Path, json.loads(suites))))
     with Line.connect(Path(home), "system") as system:
         said = Prover(system, Path(home), SystemClock(), Tried(json.loads(arm)), tasks=tasks)
         print(json.dumps(said.prove(name)))
@@ -141,14 +143,14 @@ TRIES = """
 def another(bench: Bench, method: str = "", when: str = "", times: int = 0) -> list[str]:
     """A process of its own that tries the change, and dies at this call when there is one."""
     given = (str(bench.desk.home), bench.candidate_id, json.dumps(bench.arm()))
-    call = (str(bench.open_suite), method, when, str(times))
+    call = (json.dumps([*map(str, bench.open_suites)]), method, when, str(times))
     return [sys.executable, "-c", textwrap.dedent(TRIES), *given, *call]
 
 
 def killed(bench: Bench, method: str, when: str, times: int = 1) -> None:
     done = subprocess.run(
         another(bench, method, when, times),
-        cwd=PYTHON_FOLDER, capture_output=True, text=True, check=False, timeout=PATIENCE_S,
+        cwd=PYTHON_FOLDER, capture_output=True, text=True, check=False, timeout=LONG_S,
     )  # fmt: skip
     assert done.returncode == -signal.SIGKILL, done.stderr
 
@@ -168,20 +170,31 @@ def codes(said: Json, state: str) -> set[str]:
 
 
 @pytest.fixture
-def bench(tmp_path: Path) -> Iterator[Bench]:
-    """A weakness that was really shown in the arena, and one change that is proposed for it."""
+def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Bench]:
+    """In an installation with three open tasks."""
+    tree = Tree(tmp_path / "tree")
+    dev, frozen = tree.open_suites
+    tasks_at(dev, "open", 2)
+    tasks_at(frozen, "frozen", 1)
+    tree.freeze()
+    monkeypatch.setenv("HARNESS_KERNEL_BIN", str(tree.kernel()))
+    yield from a_bench(tmp_path, tree.open_suites)
+
+
+def a_bench(tmp_path: Path, open_suites: tuple[Path, ...]) -> Iterator[Bench]:
+    """A weakness that was really shown in the arena, and one change that is proposed for it. The
+    suites are those of the installation of the kernel."""
     for work in a_work():
         work.switch(OBSERVE)
         work.switch(PROPOSE)
         desk = Desk(work)
         desk.switches(True, True)
-        made = Bench(desk, tmp_path, None)  # type: ignore[arg-type]
-        tasks_at(made.open_suite, "open", 3)
+        made = Bench(desk, tmp_path, open_suites, None)  # type: ignore[arg-type]
         now = tmp_path / "now"
         (now / SETTING).mkdir(parents=True)
         (now / SETTING / "compaction.json").write_text(json.dumps(CAREFUL))
         made.does()
-        case = a_case(CONTEXT_LOSS, case_id=CASE_ID)
+        case = using(a_case(CONTEXT_LOSS, case_id=CASE_ID), SEEN)
         shown = reproduce(desk.system, desk.home, case, made.arm(str(now)))
         assert len(shown.shown_by) == 2, shown
         proposed = desk.proposer().propose(case, shown, artifact_id=SETTING)

@@ -38,7 +38,7 @@ use crate::names::{check_distinct, is_id, safe_relative_path};
 use crate::store::Deps;
 
 pub use archive::OrganState;
-pub use change::Change;
+pub use change::{Change, asked_by};
 use change::{Part, Parts};
 pub use drift::DriftReport;
 pub use recover::{RecoveryAction, RecoveryEntry, RecoveryReport};
