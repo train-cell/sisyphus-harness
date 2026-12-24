@@ -252,6 +252,7 @@ Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.se
 `docs/decisions/guards.md` has the reasons. The order for a command:
 
 1. `trust.check_permission` answers `allow`, `ask` or `deny` with the reason, and says who may answer (`review` or `person`). It writes nothing.
+   With `files: true` it has asked git too: where something would be lost that git does not have, only a person may answer.
 2. When a person has to answer, `trust.approval_create` gives the question and its short code. `run.review` shows what waits: `approvals.questions`,
    and in `approvals.tampered` the ID of every open row that somebody changed. Show these to the person; a changed row is never shown as a question.
    When a person has said yes to exactly this action and nobody has used it, that approval is the answer, with the status `approved`.

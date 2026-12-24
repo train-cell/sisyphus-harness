@@ -149,6 +149,8 @@ These always come to you, whatever the model would say:
 - `make` and its relatives, and installing packages. When you do one of them often, allow it in `config/rules.toml`
 - `git push`, publishing, messages, `sudo`, secrets, more rights, deleting a file or a folder that no build makes again, its own switch
 - writing over a file that is there, and a command that changes a file and starts one
+- changing, moving or deleting a file whose content git does not have. Commit or `git add` your work, and a formatter runs without a question again
+- everything, when the project has no git. Name the results of your builds in `.gitignore`, or the second build cannot write over the first one
 - a script that does one of these, however deep it is
 - whatever one of your own rules asks about: `decision = "ask"` means you
 - what you have said no to before in the same task
@@ -160,7 +162,9 @@ questions in a row without a yes, you are asked as before. Without the switch no
 not used for work that stays here. Its tokens and its cost count for the task.
 
 What it cannot do: it can be wrong about a command that looks harmless. The sandbox holds such a command to the project and keeps it off the
-network. What a tool loads by itself, like its settings, your tests and everything in `node_modules`, is not read and can change after the yes.
+network, and nothing that it starts can change what git does not have, `node_modules` or the hooks of git. Files that you have committed
+it can change, and git brings them back. What a tool loads by itself, like its settings, your tests and everything in `node_modules`, is not
+read and can change after the yes.
 
 ## Several agents on one task
 

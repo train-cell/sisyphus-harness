@@ -583,30 +583,55 @@ ordinary work of the run can come of it:
   `ERR_APPROVAL_REQUIRED`.
 - The run is open, the caller holds its lease, and its mode is `worktree` or `accept_edits`. In `ask`, `plan` and `sandbox_eval` a review has no word.
 - The switch `trust.auto_review` is on. It is off by default. Flags whose names begin with `trust.` or `record.` are set only over a connection of
-  the owner, and for every model (`*`): the harness cannot turn them on by itself.
+  the owner, and for every model (`*`): the harness cannot turn them on by itself. A yes belongs to the switch as it was then, so off and on again
+  makes it void.
 - The review has read what will run (see below).
-- No person has said no to this command in this run. Their no is about the command and its folder, so another text in a file or another time
-  changes nothing. When a row of the run was changed by somebody, that counts as a no.
+- No person has said no to this command in this run. Their no is about what the command does: each program, its words and the places that they mean
+  (`permission/command/steps.rs`). So another folder, other quotes, a list of words instead of a line, another text in a file or another time change
+  nothing. When a row of the run was changed by somebody, that counts as a no.
 - When the command starts, all of it is asked again: the rules, the switch, the seal, the base, the exact action. The yes of a review never counts
   for the yes of a person, also when the rules became stricter in between.
 
 **The list says what a review may answer, not what it may not** (`crates/harness-trust/src/rules/known.rs`). A list of dangerous commands is never
 complete, so there is none that anything rests on. Every part of a command has to be a program that the list knows, with words and options that it
 knows. Everything else is for a person: an unknown program, subcommand, option or wrapper, a word that only the shell knows, a program that is written
-into the command (`-c`, `-e`, a here-document, a pipe into an interpreter), `make` and what is like it, and what brings packages into the project.
+into the command (`-c`, `-e`, a here-document, a pipe into an interpreter), `make` and what is like it, what brings packages into the project, and an
+option that names more code or more options (`@file`, a reporter that the tool does not bring itself).
 `review.rs` beside it gives the person a better reason than "nobody knows it", and keeps nothing back by itself. A line that somebody forgets costs a
 question.
 
-**What only the project can say, the kernel looks up** (`crates/harness-trust/src/permission/command/looks.rs`). A file that the command starts has to
-be named literally and is read: at most 32 KiB, 64 KiB and 16 files for one command, no hidden signs. A shell script is judged part by part by the
-same rules, and what it starts too, four steps deep. A program in Python or JavaScript is searched for words that reach beyond it, and it loads no
-other file of the project. Of `npm run X` (`pnpm`, `yarn`, `bun`) the text of X is judged, with what runs before and after it. What is there is not
-written over: a target of `cp`, `mv`, `tee` or `>` that exists is for a person, unless a build makes it again, and nothing is moved into a folder that
-goes away without a question. The same holds for `rm`: a file or a folder is deleted by the yes of a person only, unless a build makes it again.
-Nobody else can say whether somebody still needs it, and git has nothing of a file that was never committed. A command that changes files and
-starts one is for a person, because nobody has read what will run, and so is one that starts a program out of `dist` or a folder like it after
-another command that can build it again. Files of Ring 0 and Ring 2B are for a person as
-targets and as programs, by the ring map that the file tools use.
+**What only the project can say, the kernel looks up** (`looks.rs` and `programs.rs` in `crates/harness-trust/src/permission/command/`). A file that
+the command starts has to be named literally and is read: at most 32 KiB, 64 KiB and 16 files for one command, no hidden signs. A shell script is
+judged part by part by the same rules, and what it starts too, four steps deep. A program in Python or JavaScript is searched for words that reach
+beyond it, and it loads no other file of the project, also not by the name of its package, by a name that it puts together, or instead of a module of
+Python. Of `npm run X` (`pnpm`, `yarn`, `bun`) the text of X is judged, with what runs before and after it. What is there is not written over: a
+target of `cp`, `mv`, `tee` or `>` that exists is for a person, unless a build makes it again, and nothing is moved into a folder that goes away
+without a question. The same holds for `rm`: a file or a folder is deleted by the yes of a person only, unless a build makes it again. A command that
+changes files and starts one is for a person, because nobody has read what will run, and so is one that starts a program out of `dist` or a folder
+like it after another command that can build it again. Files of Ring 0 and Ring 2B are for a person as targets and as programs, by the ring map that
+the file tools use.
+
+**What git does not have stays as it is** (`permission/saved.rs`). A list cannot know everything that a program does, so the sandbox does not ask. When a
+review has said yes, and no person and no rule, the command runs with a tighter plan:
+
+- No file is written, renamed or deleted whose content git does not have: changed or new, and not left out by `.gitignore`. The kernel asks git when
+  it looks at the command, when the review says yes, and once more right before the start. Git runs in the sandbox too, reads only, and gets none of
+  the settings that would let it trust a file too easily. What was added (`git add`) and not changed since then counts as saved.
+- Nothing is written in the places whose files start later by themselves: `.git`, all of Ring 2B (`.husky`, `.github/workflows`, `.vscode` …), and the
+  folders of packages (`FROZEN` in `rules/review.rs`: `node_modules`, `.venv`, `site-packages` …), at any depth, also when they are not there yet.
+  Five folders for results in `node_modules` stay open (`.cache`, `.tmp`, `.vite`, `.vite-temp`, `.vitest-cache`). Tried with the real programs: without
+  them `vite build`, `vitest run` and `tsc -b` end with an error. `biome`, `tsc --noEmit`, `npm run`, `pnpm run` and `uv run` need nothing there.
+- What git has can be written, renamed and deleted. Formatters, `sed -i`, code generators and `mv` need it, `git diff` shows it, and git has the content.
+  What git leaves out can be written too, because builds and tests keep their results there.
+- The plan holds a new `.DS_Store`, and a new file that no command can read (`.env`), like every other new file. They are no reason to ask a person when
+  a formatter goes through the whole folder.
+- A person is asked when git gives no clear answer: no git, broken data, more than 1000 such files (a plan with a thousand names starts 0.4 s later), a
+  name that no plan can hold. They are asked too when the text of the command says already that it changes such a file, or that it throws away a folder
+  that git does not leave out: `src/build` can be written by hand. Under a new or changed `.gitignore` nobody knows which folders a build makes.
+
+The price: after a formatter has changed a file, git does not have the new state, and the next command that changes the same file asks a person until
+somebody adds or commits it. The results of a build that `.gitignore` does not name are new files like others, so the second build cannot write over
+them. A script that nobody can see through fails there with "Operation not permitted".
 
 **What a yes is bound to.** `trust.check_permission` with `files` gives every file that the command names or starts, with the SHA-256 of its content;
 `runs` says that the command starts it. The review gives the same list back. `ERR_APPROVAL_DRIFT` says that one of them is another one by now. When
@@ -626,8 +651,13 @@ servers is as it was before there was a review.
 - What a tool loads by itself is not in the command, so nobody has read it and no yes is bound to it: the settings and the tests of the project,
   a configuration of a linter or of a package manager, everything in `node_modules`.
 - The search of a program for words finds what is written plainly. A program can hide what it does.
-- An edit in the place of a file (`sed -i`, a formatter) is an edit, and a model may allow it like the edit tool does. Git has the state before it only when
-  somebody has committed it.
+- Between the answer of git and the start there is a moment too. What a person writes then, or while the command runs, is not in the plan.
+- A file that somebody has written by hand and that `.gitignore` leaves out (`config.local.json`) looks like a result of a build. A script that a review
+  has allowed can write over it. Where the text of the command says that it writes over it or deletes it, a person is asked.
+- A result that git leaves out can be started later (`dist`, `__pycache__`, the folders for results in `node_modules`), and a command that a review has allowed can write there.
+  A command that starts such a file is judged by what is in it then.
+- On Linux nothing can be bound over a name that is not there. So a new `node_modules` can be made there, and a link that git does not have is a
+  question for a person.
 - A pattern (`*.md`) or a folder that a program walks through by itself can reach a file of Ring 0 or Ring 2B. The sandbox keeps these closed for
   every command.
 
