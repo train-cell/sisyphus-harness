@@ -201,7 +201,7 @@ pub(super) fn value_of(value: &impl Serialize) -> Result<Value, KernelError> {
 }
 
 /// Text as a person can read it: what has no shape on a screen, or turns the direction of the text, is written as its number.
-fn visible(text: &str) -> String {
+pub(super) fn visible(text: &str) -> String {
     let is_hidden = |c: char| {
         c.is_control()
             || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'

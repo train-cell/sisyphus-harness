@@ -67,15 +67,45 @@ const approvalQuestion = object<ApprovalQuestion>({
   owner_devices: list(str),
 });
 
-/** Who gave an answer, as the connection had proved it: the owner, or a paired device by its ID. */
+/**
+ * Who gave an answer, as the connection had proved it: the owner, or a paired device by its ID. `system` is the automatic review, which
+ * is no person.
+ */
 export interface Answerer {
-  readonly kind: "owner" | "device" | "channel";
+  readonly kind: "owner" | "device" | "channel" | "system";
   readonly id: string;
 }
 
 const answerer = object<Answerer>({
-  kind: oneOf("owner", "device", "channel"),
+  kind: oneOf("owner", "device", "channel", "system"),
   id: str,
+});
+
+/** The model that said yes instead of a person, and why. */
+export interface ReviewNote {
+  readonly model: string;
+  readonly reason: string;
+}
+
+const reviewNote = object<ReviewNote>({ model: str, reason: str });
+
+/** A yes of the automatic review to one command. The kernel judges the action again and refuses what only a person may answer. */
+export interface ReviewYes {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  readonly request: ActionRequest;
+  readonly wall_ms?: number;
+  readonly model: string;
+  readonly reason: string;
+}
+
+const reviewYes = object<ReviewYes>({
+  run_id: contract("Id"),
+  lease_epoch: int,
+  request: actionRequest,
+  wall_ms: optional(int),
+  model: contract("ModelId"),
+  reason: str,
 });
 
 /** An answer that was given in a run, and who gave it: the owner, or a device in the place of the owner. */
@@ -87,6 +117,8 @@ export interface GivenAnswer {
   readonly answered_by: Answerer | null;
   readonly surface: string | null;
   readonly used_at: string | null;
+  /** Null when a person has answered. */
+  readonly review: ReviewNote | null;
 }
 
 const givenAnswer = object<GivenAnswer>({
@@ -96,6 +128,7 @@ const givenAnswer = object<GivenAnswer>({
   answered_by: nullable(answerer),
   surface: nullable(str),
   used_at: nullable(str),
+  review: nullable(reviewNote),
 });
 
 /**
@@ -390,6 +423,7 @@ export interface TrustMethods {
   "trust.device_revoke": { params: DeviceDrop; result: DeviceDropped };
   "trust.device_verify": { params: DeviceProof; result: PairedDevice };
   "trust.kill_sandbox": { params: SandboxStop; result: SandboxStopped };
+  "trust.review_allow": { params: ReviewYes; result: GivenAnswer };
   "trust.run_sandboxed": { params: SandboxRun; result: SandboxEnd };
   "trust.secret_delete": { params: SecretDrop; result: SecretDropped };
   "trust.secret_set": { params: SecretValue; result: SecretState };
@@ -468,6 +502,14 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "SandboxStop", result: "SandboxStopped" },
     params: sandboxStop,
     result: sandboxStopped,
+  },
+  "trust.review_allow": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "ReviewYes", result: "GivenAnswer" },
+    params: reviewYes,
+    result: givenAnswer,
   },
   "trust.run_sandboxed": {
     principals: SYSTEM,

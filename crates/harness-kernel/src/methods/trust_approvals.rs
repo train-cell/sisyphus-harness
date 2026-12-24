@@ -3,19 +3,21 @@
 
 use super::guarded::once;
 use super::sandbox_settings::SandboxSettings;
-use super::trust::{Addressee, Command, Judge, value_of, wrong};
+use super::trust::{Addressee, Command, Judge, value_of, visible, wrong};
 use super::{Context, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::session::Principal;
 use crate::trust::{call, owner};
-use harness_ledger::{Ledger, devices, runs, sealed_approvals};
+use harness_ledger::{Ledger, devices, flags, runs, sealed_approvals};
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalDecision, ApprovalRecord, ApprovalStatus,
 };
 use harness_protocol::contracts_generated::rpc_generated::Id;
+use harness_protocol::contracts_generated::run_generated::RunMode;
 use harness_protocol::error::Code;
 use harness_protocol::validate;
-use harness_trust::approvals::{Decider, DeviceToken, Question, Sealed};
+use harness_trust::TrustError;
+use harness_trust::approvals::{Decider, DeviceToken, Question, Review, Sealed};
 use harness_trust::rules::Verdict;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -110,16 +112,139 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
                     Err(taken("this question waits for somebody else already"))
                 };
             }
-            let is_answered = sealed_approvals::open(&app.ledger)?
-                .good
-                .iter()
-                .any(|row| row.record.status == ApprovalStatus::Approved && is_same(&row.record));
-            if is_answered {
-                return Err(taken("this action has a yes that was not used yet"));
-            }
+            no_yes_waits(&app.ledger, is_same)?;
             question(&call(|| approvals.create(&action, now_ms, life))?)
         },
     )
+}
+
+/// One action never has two answers.
+fn no_yes_waits(
+    ledger: &Ledger,
+    is_same: impl Fn(&ApprovalRecord) -> bool,
+) -> Result<(), KernelError> {
+    let is_answered = sealed_approvals::open(ledger)?
+        .good
+        .iter()
+        .any(|row| row.record.status == ApprovalStatus::Approved && is_same(&row.record));
+    if is_answered {
+        return Err(taken("this action has a yes that was not used yet"));
+    }
+    Ok(())
+}
+
+/// The switch of the automatic review. Only the owner turns it on (`flags.set`), and for every model or for none.
+const AUTO_REVIEW: &str = "trust.auto_review";
+/// How much a review may say about its yes.
+const LONGEST_REASON: usize = 600;
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ReviewAsk {
+    #[serde(flatten)]
+    command: Command,
+    model: String,
+    reason: String,
+}
+
+/// `trust.review_allow`: the yes of the automatic review to one command (plan §6.2). The kernel cannot know whether a model has really read
+/// the action, so nothing rests on it: whatever a review may never answer is decided here again, by the rules of now, and a review that
+/// always says yes gets no further than ordinary work of the run, in the sandbox and in its scope. The approval works once, and `run.review`
+/// says that a program gave it, which model that was and why.
+pub fn review_allow(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: ReviewAsk = decode(params)?;
+    let app = context.app;
+    let judge = Judge::of(context, &ask.command.run_id)?;
+    ask.command.check(context, &judge.run)?;
+    check_review_is_on(&app.ledger)?;
+    if !matches!(
+        judge.run.contract.mode,
+        RunMode::Worktree | RunMode::AcceptEdits
+    ) {
+        return Err(only_a_person("in this mode a person is asked"));
+    }
+    let decision = judge.engine.check_value(&ask.command.request);
+    match decision.verdict {
+        Verdict::Ask if decision.review_may_answer() => {}
+        Verdict::Ask => return Err(only_a_person(&decision.reason)),
+        Verdict::Deny => {
+            decision.clone().into_result()?;
+        }
+        Verdict::Allow => {
+            return Err(KernelError::contract_rule(
+                "/request",
+                "the rules allow this, so there is nothing to answer",
+            ));
+        }
+    }
+    if ask.command.request.get("command").is_none() {
+        return Err(KernelError::contract_rule(
+            "/request/command",
+            "this build uses an approval only for a command in the sandbox",
+        ));
+    }
+    validate("ModelId", &json!(ask.model)).map_err(|error| {
+        wrong(
+            error.code,
+            "/model",
+            "the review names the model that read the action",
+        )
+    })?;
+    let length = ask.reason.trim().chars().count();
+    if !(1..=LONGEST_REASON).contains(&length) {
+        return Err(wrong(
+            Code::SchemaRange,
+            "/reason",
+            "a yes has a reason in a few words",
+        ));
+    }
+    if app.trust.reveals(&json!(ask.reason))? {
+        return Err(KernelError::new(
+            -32001,
+            "ERR_DENIED",
+            "a stored secret stands in the reason; nothing was written down",
+        ));
+    }
+    let opened = SandboxSettings::of(context, &judge.run)?;
+    let review = Review {
+        model: ask.model.clone(),
+        reason: visible(ask.reason.trim()),
+    };
+    once(
+        context,
+        "trust.review_allow",
+        params,
+        || Ok(json!({})),
+        || {
+            let to = Addressee::owner();
+            let action = judge.action(&ask.command, &to, decision.ring, opened.as_ref())?;
+            let approvals = app.trust.approvals()?;
+            let now_ms = app.ledger.now_ms();
+            let is_same = |record: &ApprovalRecord| {
+                record.run_id == action.run_id && record.payload == action.payload
+            };
+            let waiting = call(|| approvals.pending(now_ms))?;
+            if waiting.questions.iter().any(|open| is_same(&open.record)) {
+                return Err(taken("a person is asked about this already"));
+            }
+            no_yes_waits(&app.ledger, is_same)?;
+            let life = Duration::from_millis(LIFE_MS);
+            let yes = call(|| approvals.by_review(&action, review.clone(), now_ms, life))?;
+            given(&yes)
+        },
+    )
+}
+
+fn only_a_person(why: &str) -> KernelError {
+    TrustError::new(harness_trust::Code::ApprovalRequired, why).into()
+}
+
+/// The yes of a review counts as long as the switch is on. Whoever turns it off has taken back what was not used yet.
+pub(super) fn check_review_is_on(ledger: &Ledger) -> Result<(), KernelError> {
+    if flags::enabled(ledger, AUTO_REVIEW, flags::ANY_MODEL)? {
+        Ok(())
+    } else {
+        Err(only_a_person("the automatic review is off"))
+    }
 }
 
 fn taken(why: &str) -> KernelError {
@@ -190,6 +315,7 @@ fn given(sealed: &Sealed) -> Result<Value, KernelError> {
         "answered_by": sealed.answered_by(),
         "surface": value_of(&sealed.resolved_by_surface)?,
         "used_at": sealed.consumed_at_utc,
+        "review": sealed.review(),
     }))
 }
 

@@ -541,6 +541,29 @@ terminal has a short code from a message, or nothing but "the thing I did yester
 
 A caller that says that it works for one project gets the runs of that project from `run.list`, and is refused for another one. `trust.approval_list` gives it the questions of that project.
 
+## The yes of the automatic review
+
+Plan §6.2 lets a separate model answer some of the questions that the rules leave open, and Appendix B knows only the answer of a person. M2.4 adds
+one method.
+
+| Method | What it does |
+|---|---|
+| `trust.review_allow` | The yes of the automatic review to one command, with the model that read it and its reason (at most 600 characters). The answer is an approval that is approved already, for exactly this command, for 15 minutes and for one use. `run.review` shows it among the answers with `answered_by` = `system`/`auto-review` and with `review` |
+
+The kernel cannot know whether a model has read the action, or what it was told. So the word of the review counts only where nothing worse than
+ordinary work of the run can come of it:
+
+- The rules of now judge the action again. A `deny` stays one (`ERR_DENIED`, `ERR_RING0`). A question that only a person may answer is
+  `ERR_APPROVAL_REQUIRED`: everything of a ring, and what `crates/harness-trust/src/rules/review.rs` names, such as lost work, a disguised word, a
+  change of settings, network and containers.
+- The run is open, the caller holds its lease, and its mode is `worktree` or `accept_edits`. In `ask`, `plan` and `sandbox_eval` a review has no word.
+- The switch `trust.auto_review` is on. It is off by default. Flags whose names begin with `trust.` or `record.` are set only over a connection of
+  the owner, and for every model (`*`): the harness cannot turn them on by itself.
+- When the command starts, all of it is asked again: the rules, the switch, the seal, the base, the exact action. The yes of a review never counts
+  for the yes of a person, also when the rules became stricter in between.
+
+There is no method for the no of a review. A no needs no record in the kernel: without a yes the command does not start.
+
 ## What this computer can do
 
 Appendix J1 lets `sisyphus bench hardware` measure the computer, and Appendix B has no place for the result. M1.9 adds two methods, a contract

@@ -12,6 +12,7 @@ use harness_trust::approvals::{
     ApprovalKey, ApprovalStore, Approvals, Decider, Device, DeviceStore, Devices, Effect, Rows,
     Sealed,
 };
+use harness_trust::permission::Answerer;
 use harness_trust::redact::Redactor;
 use harness_trust::rules::RuleSet;
 use harness_trust::secrets::redactor;
@@ -73,6 +74,14 @@ fn sealed_of(row: sealed_approvals::Row) -> Option<Sealed> {
         record: row.record,
         bound,
     })
+}
+
+/// Who said yes in a row, a person or the automatic review. Its seal is checked when the approval is used, so a row that somebody
+/// changed gains nothing from what it says here.
+pub fn answerer_of(row: sealed_approvals::Row) -> Result<Answerer> {
+    sealed_of(row)
+        .map(|sealed| sealed.answerer())
+        .ok_or_else(changed_row)
 }
 
 fn rows_of(found: sealed_approvals::Rows) -> Rows {

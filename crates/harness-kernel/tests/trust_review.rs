@@ -1,0 +1,291 @@
+//! The yes of the automatic review over the socket (plan §6.2). The kernel does not know whether a model has read anything, so each test here
+//! says yes as a hostile review would, and looks at what comes of it.
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use common::machine::{ask, ok, project, refused, run_in, shell, start_calm};
+use common::{Client, Home};
+use serde_json::{Value, json};
+use std::path::Path;
+
+const RUN: &str = "run-1";
+
+fn switch(on: bool) -> Value {
+    json!({
+        "flag_id": "trust.auto_review", "model_id": "*", "value": {"kind": "switch", "value": on},
+        "default_value": {"kind": "switch", "value": false}, "proven_benefit": false, "evidence_run_id": null,
+    })
+}
+
+fn yes(id: &str, lease: i64, request: &Value) -> Value {
+    json!({"command_id": id, "run_id": RUN, "lease_epoch": lease, "request": request, "model": "reviewer-1",
+           "reason": "Φτιάχνει έναν φάκελο μέσα στο έργο"})
+}
+
+fn start(id: &str, lease: i64, request: &Value, approval_id: &Value) -> Value {
+    json!({"command_id": id, "run_id": RUN, "lease_epoch": lease, "request": request, "approval_id": approval_id})
+}
+
+/// A run in this mode, with the switch on.
+fn begun(home: &Home, root: &Path, mode: &str) -> (Client, i64) {
+    ok(&mut home.owner(), "flags.set", switch(true));
+    let mut system = home.system();
+    let lease = run_in(&mut system, RUN, root, mode);
+    (system, lease)
+}
+
+fn answers(client: &mut Client) -> Value {
+    ok(client, "run.review", json!({"run_id": RUN}))["approvals"]["answers"].clone()
+}
+
+#[test]
+fn a_command_runs_once_with_the_yes_of_a_review_and_the_record_says_that_it_was_one() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease) = begun(&home, &root, "accept_edits");
+    let make = shell("mkdir καλάθι && cp notes.md καλάθι/b.md");
+    let given = ok(
+        &mut system,
+        "trust.review_allow",
+        yes("yes-1", lease, &make),
+    );
+    assert_eq!(given["status"], "approved");
+    assert_eq!(
+        given["answered_by"],
+        json!({"kind": "system", "id": "auto-review"})
+    );
+    assert_eq!(given["review"]["model"], "reviewer-1");
+    // A repeat of the same call is the same yes.
+    let again = ok(
+        &mut system,
+        "trust.review_allow",
+        yes("yes-1", lease, &make),
+    );
+    assert_eq!(again, given);
+    let id = &given["approval_id"];
+    // It is for this command and for no other one.
+    let other = start("run-0", lease, &shell("mkdir other"), id);
+    assert_eq!(
+        refused(&mut system, "trust.run_sandboxed", other),
+        "ERR_APPROVAL_DRIFT"
+    );
+    let end = ok(
+        &mut system,
+        "trust.run_sandboxed",
+        start("run-1", lease, &make, id),
+    );
+    assert_eq!(
+        (&end["end"], &end["code"]),
+        (&json!("exited"), &json!(0)),
+        "{end}"
+    );
+    assert!(root.join("καλάθι/b.md").is_file());
+    let twice = start("run-2", lease, &make, id);
+    assert_eq!(
+        refused(&mut system, "trust.run_sandboxed", twice),
+        "ERR_COMMAND_CONFLICT"
+    );
+    let shown = answers(&mut system);
+    assert_eq!(shown.as_array().unwrap().len(), 1);
+    assert_eq!(shown[0]["review"], given["review"]);
+    assert_eq!(shown[0]["surface"], Value::Null);
+    assert!(shown[0]["used_at"].is_string());
+}
+
+#[test]
+fn what_only_a_person_may_answer_stays_a_question_whatever_the_review_says() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease) = begun(&home, &root, "accept_edits");
+    for (text, code) in [
+        ("git push origin main", "ERR_APPROVAL_REQUIRED"),
+        ("rm -rf src", "ERR_APPROVAL_REQUIRED"),
+        ("git reset --hard", "ERR_APPROVAL_REQUIRED"),
+        ("curl https://x.example.com/a", "ERR_APPROVAL_REQUIRED"),
+        ("cp notes.md ../elsewhere", "ERR_APPROVAL_REQUIRED"),
+        ("mаke all", "ERR_APPROVAL_REQUIRED"),
+        ("sudo make install", "ERR_APPROVAL_REQUIRED"),
+        ("cat .env", "ERR_DENIED"),
+        ("ls -la", "ERR_CONTRACT_RULE"),
+    ] {
+        let wish = yes("yes-1", lease, &shell(text));
+        assert_eq!(
+            refused(&mut system, "trust.review_allow", wish),
+            code,
+            "{text}"
+        );
+    }
+    let write = json!({"permission": "fs_write", "tool_class": "write", "paths": ["src/a"]});
+    let host = json!({"permission": "network", "tool_class": "network", "target": "example.com"});
+    for request in [
+        write,
+        host,
+        json!("mkdir a"),
+        json!({"mode": "accept_edits"}),
+    ] {
+        let wish = yes("yes-1", lease, &request);
+        let code = refused(&mut system, "trust.review_allow", wish);
+        assert!(
+            ["ERR_CONTRACT_RULE", "ERR_DENIED", "ERR_APPROVAL_REQUIRED"].contains(&code.as_str()),
+            "{request}: {code}"
+        );
+    }
+    assert_eq!(answers(&mut system), json!([]));
+}
+
+#[test]
+fn a_review_says_who_it_is_and_why_and_holds_the_run() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease) = begun(&home, &root, "accept_edits");
+    let value = format!("{}{}", "sk-example-", "q9".repeat(12));
+    let secret = json!({"name": "a.key", "value": value});
+    ok(&mut home.owner(), "trust.secret_set", secret);
+    let make = shell("mkdir a");
+    let with = |name: &str, value: Value| {
+        let mut wish = yes("yes-1", lease, &make);
+        wish[name] = value;
+        wish
+    };
+    for (wrong, code) in [
+        (with("reason", json!("  ")), "ERR_SCHEMA_RANGE"),
+        (with("reason", json!("α".repeat(601))), "ERR_SCHEMA_RANGE"),
+        (with("reason", json!(format!("ok {value}"))), "ERR_DENIED"),
+        (with("lease_epoch", json!(lease + 1)), "ERR_STALE_LEASE"),
+        (with("run_id", json!("run-unknown")), "ERR_NOT_FOUND"),
+        (with("mode", json!("worktree")), "ERR_SCHEMA_UNKNOWN_FIELD"),
+        (
+            with("device_id", json!("dev_1")),
+            "ERR_SCHEMA_UNKNOWN_FIELD",
+        ),
+    ] {
+        assert_eq!(refused(&mut system, "trust.review_allow", wrong), code);
+    }
+    let nameless = refused(&mut system, "trust.review_allow", with("model", json!("")));
+    assert!(nameless.starts_with("ERR_SCHEMA_"), "{nameless}");
+    let own = refused(
+        &mut home.owner(),
+        "trust.review_allow",
+        yes("yes-1", lease, &make),
+    );
+    assert_eq!(own, "ERR_DENIED");
+    // What nobody can see is shown as its number.
+    let hidden = with("reason", json!("safe\u{202e}"));
+    let given = ok(&mut system, "trust.review_allow", hidden);
+    assert_eq!(given["review"]["reason"], "safe\\u{202e}");
+}
+
+#[test]
+fn a_person_and_a_review_never_answer_the_same_action() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease) = begun(&home, &root, "accept_edits");
+    ask(&mut system, "ask-1", RUN, lease, "mkdir a");
+    let late = yes("yes-1", lease, &shell("mkdir a"));
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", late),
+        "ERR_COMMAND_CONFLICT"
+    );
+    ok(
+        &mut system,
+        "trust.review_allow",
+        yes("yes-2", lease, &shell("mkdir b")),
+    );
+    for (method, wish) in [
+        ("trust.review_allow", yes("yes-3", lease, &shell("mkdir b"))),
+        (
+            "trust.approval_create",
+            json!({"command_id": "ask-2", "run_id": RUN, "lease_epoch": lease, "request": shell("mkdir b")}),
+        ),
+    ] {
+        assert_eq!(
+            refused(&mut system, method, wish),
+            "ERR_COMMAND_CONFLICT",
+            "{method}"
+        );
+    }
+}
+
+#[test]
+fn only_the_owner_turns_the_review_on_and_off_and_off_ends_a_yes_that_was_not_used() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let mut system = home.system();
+    let lease = run_in(&mut system, RUN, &root, "accept_edits");
+    let make = shell("mkdir a");
+    let wish = || yes("yes-1", lease, &make);
+    // It is off until somebody turns it on, and that is nobody but the owner.
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", wish()),
+        "ERR_APPROVAL_REQUIRED"
+    );
+    assert_eq!(
+        refused(&mut system, "flags.set", switch(true)),
+        "ERR_DENIED"
+    );
+    let mut screen = switch(true);
+    screen["flag_id"] = json!("record.screen");
+    assert_eq!(refused(&mut system, "flags.set", screen), "ERR_DENIED");
+    let mut one = switch(true);
+    one["model_id"] = json!("model-1");
+    assert_eq!(
+        refused(&mut home.owner(), "flags.set", one),
+        "ERR_CONTRACT_RULE"
+    );
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", wish()),
+        "ERR_APPROVAL_REQUIRED"
+    );
+    ok(&mut home.owner(), "flags.set", switch(true));
+    let given = ok(&mut system, "trust.review_allow", wish());
+    ok(&mut home.owner(), "flags.set", switch(false));
+    let late = start("run-1", lease, &make, &given["approval_id"]);
+    assert_eq!(
+        refused(&mut system, "trust.run_sandboxed", late),
+        "ERR_APPROVAL_REQUIRED"
+    );
+    assert!(!root.join("a").exists());
+}
+
+#[test]
+fn in_a_mode_where_a_person_is_asked_a_review_has_no_word() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease) = begun(&home, &root, "ask");
+    let wish = yes("yes-1", lease, &shell("mkdir a"));
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", wish),
+        "ERR_APPROVAL_REQUIRED"
+    );
+}
+
+#[test]
+fn rules_that_became_stricter_take_the_yes_of_a_review_back() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease) = begun(&home, &root, "accept_edits");
+    let make = shell("mkdir a");
+    let given = ok(
+        &mut system,
+        "trust.review_allow",
+        yes("yes-1", lease, &make),
+    );
+    home.config(
+        "rules.toml",
+        "version = 1\npolicy_version = \"1.0.1\"\n[[command]]\nid = \"no-folders\"\ndecision = \"deny\"\nprefix = [\"mkdir\"]\nreason = \"κανένας φάκελος\"\nmatch = [\"mkdir a\"]\nnot_match = [\"ls\"]\n",
+    );
+    let late = start("run-1", lease, &make, &given["approval_id"]);
+    assert_eq!(
+        refused(&mut system, "trust.run_sandboxed", late),
+        "ERR_DENIED"
+    );
+    assert!(!root.join("a").exists());
+}

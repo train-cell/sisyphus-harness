@@ -457,17 +457,28 @@ fn of_git(words: &[Word]) -> Option<&'static str> {
     {
         return Some(LATER);
     }
+    // Several short options also stand in one word: `-rf`.
+    let short = |letters: &[char]| {
+        words.iter().any(|word| {
+            word.text
+                .strip_prefix('-')
+                .is_some_and(|rest| !rest.starts_with('-') && rest.contains(letters))
+        })
+    };
     let throws = (is(&["checkout"])
-        && (has(&[
-            "--", ".", "-f", "--force", "--ours", "--theirs", "-p", "--patch",
-        ]) || names_a_file(words)))
-        || (is(&["switch"]) && has(&["-f", "--force", "--discard-changes", "-C"]))
-        || (is(&["restore"]) && !(has(&["--staged", "-S"]) && !has(&["--worktree", "-W"])))
-        || (is(&["branch"]) && (has(&["-D", "-d", "--delete", "-f", "--force", "-M"])))
-        || (is(&["tag"]) && has(&["-d", "--delete", "-f", "--force"]))
-        || (is(&["rm"]) && has(&["-f", "--force", "-r"]))
-        || ((is(&["rebase"]) || is(&["am"]) || is(&["bisect"])) && has(&["--exec", "-x", "run"]))
-        || is(&["checkout", "-B"]);
+        && (has(&["--", ".", "--force", "--ours", "--theirs", "--patch"])
+            || short(&['f', 'p', 'B'])
+            || names_a_file(words)))
+        || (is(&["switch"])
+            && (has(&["--force", "--discard-changes", "--force-create"]) || short(&['f', 'C'])))
+        || (is(&["restore"])
+            && (has(&["--worktree"]) || short(&['W']) || !(has(&["--staged"]) || short(&['S']))))
+        || (is(&["branch"])
+            && (has(&["--delete", "--force"]) || short(&['D', 'd', 'f', 'M', 'C'])))
+        || (is(&["tag"]) && (has(&["--delete", "--force"]) || short(&['d', 'f'])))
+        || (is(&["rm"]) && (has(&["--force"]) || short(&['f', 'r'])))
+        || ((is(&["rebase"]) || is(&["am"]) || is(&["bisect"]))
+            && (has(&["--exec", "run"]) || short(&['x'])));
     throws.then_some(LOST)
 }
 

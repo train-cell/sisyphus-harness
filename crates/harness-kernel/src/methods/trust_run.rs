@@ -7,12 +7,13 @@
 use super::guarded::at_once;
 use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, wrong};
+use super::trust_approvals::check_review_is_on;
 use super::{Context, command_key, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::fault;
 use crate::guards::Entry;
 use crate::room::{self, Place, WAIT_FOR_PLACE};
-use crate::trust::call;
+use crate::trust::{answerer_of, call};
 use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::{blobs, runs, sealed_approvals};
@@ -88,9 +89,14 @@ fn prepare(
                 .ok_or_else(|| harness_ledger::LedgerError::NotFound("approval".into()))?;
             let to = Addressee::of(&stored.row.record);
             let action = judge.action(&ask.command, &to, decision.ring, opened.as_ref())?;
-            // Whether it is a yes, and to this, is decided when it is used, before the command starts.
+            // Whether it is a yes, and to this, is decided when it is used, before the command starts. The yes of a review counts only
+            // while the rules leave the action to a review.
             let approval = (Id(approval_id.clone()), action);
-            (Some(approval), decision.answered(Answerer::Person, true))
+            let by = answerer_of(stored.row)?;
+            if by == Answerer::Review {
+                check_review_is_on(&app.ledger)?;
+            }
+            (Some(approval), decision.answered(by, true).into_result()?)
         }
         (Verdict::Allow, Some(_)) => {
             return Err(KernelError::contract_rule(
