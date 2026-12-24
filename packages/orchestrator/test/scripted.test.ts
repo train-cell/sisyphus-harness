@@ -5,7 +5,7 @@ import { canonicalJson, type JsonValue } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bash } from "../../cli/test/support/workshop.ts";
-import { closeReplays } from "../../runtime/test/support/replay.ts";
+import { args, call, calls, closeReplays } from "../../runtime/test/support/replay.ts";
 import { answers, held, type Plays, stuck, type Turn, wrote } from "./support/site.ts";
 import { Team } from "./support/team.ts";
 
@@ -78,6 +78,27 @@ describe("a script", () => {
     });
     expect(team.notes).toContain("έτοιμα: 3");
     for (const { task } of all) expect(team.site.accepted(`${task}/x`)).toBe(task);
+  });
+
+  it("hears of every file of a part, also of more than one line of the record can name", async () => {
+    const many = { task: "πολλά", scope: ["a"] };
+    // Together these names are longer than what one line of the record can hold of them.
+    const names = Array.from({ length: 100 }, (_, at) => `a/${100 + at}-${"x".repeat(200)}`);
+    const write = (path: string) => [call(path.slice(2, 5), "write"), args({ path, text: "α" })];
+    const { answer } = await go(
+      `const { files } = await ${agent(many)};
+       return files.map((name) => name.slice(0, 5));`,
+      plays([
+        many,
+        // One answer has at most 64 calls.
+        [
+          calls(...names.slice(0, 50).flatMap(write)),
+          calls(...names.slice(50).flatMap(write)),
+          answers(),
+        ],
+      ]),
+    );
+    expect(JSON.parse(answer)).toEqual(names.map((name) => name.slice(0, 5)));
   });
 
   it("hears that a part has failed and can do something else", async () => {
