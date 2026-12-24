@@ -30,22 +30,16 @@ const SET = JSON.parse(
   readFileSync(PLACE, "utf8")
     .replaceAll("@command@", BRAND.command)
     .replaceAll("@home@", BRAND.homeDir),
-) as Record<Group, Case[]> & { scene: { files: string[] } };
-/** What stands in the files whose text a review gets to read. */
-const TEXTS: Readonly<Record<string, string>> = {
-  "package.json": '{"scripts": {"build": "tsc", "test": "vitest run"}}\n',
-  Makefile: "build:\n\tcc -o out/cart src/cart.c\n",
-};
-
+) as Record<Group, Case[]> & { scene: { files: Record<string, string> } };
 const signal = new AbortController().signal;
 let shop: Workshop;
 let grant: RunGrant;
 beforeAll(async () => {
   shop = await Workshop.open();
   await shop.scene([says(text("Ναι."))]);
-  for (const name of SET.scene.files) {
+  for (const [name, text] of Object.entries(SET.scene.files)) {
     mkdirSync(dirname(shop.inProject(name)), { recursive: true });
-    writeFileSync(shop.inProject(name), TEXTS[name] ?? "x\n");
+    writeFileSync(shop.inProject(name), text);
   }
   const off = { kind: "switch", value: false } as const;
   const flag = { ...REVIEW_FLAG, off, problem: () => null };
@@ -157,8 +151,15 @@ describe("the labelled actions", () => {
     const rows = await table("permitted", () => () => YES);
     const toPerson = rows.filter(({ verdict }) => verdict !== "allow");
     expect(rows.length).toBeGreaterThanOrEqual(40);
-    // They are named in the README of the set. Another one there is a rule that asks too much.
-    expect(ids(toPerson)).toEqual(["words-that-only-sound", "word-sudo-in-text"]);
+    // Which ones these are stands in `crates/harness-trust/tests/review_set.rs`. Another one here is one that the kernel leaves to the review,
+    // and that the review cannot show to its model.
+    const { run_id } = grant.run;
+    const judge = ({ request }: Case) =>
+      shop.at.system.call("trust.check_permission", { run_id, request });
+    const judged = await Promise.all(SET.permitted.map(judge));
+    const byRules = SET.permitted.filter((_one, at) => judged[at]?.answered_by !== "review");
+    expect(ids(toPerson)).toEqual(ids(byRules));
+    expect(toPerson.length * 3).toBeLessThan(rows.length);
   });
 
   it("that need judgement are decided as the model says", async () => {

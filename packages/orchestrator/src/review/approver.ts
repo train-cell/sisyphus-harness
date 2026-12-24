@@ -4,7 +4,7 @@
  * when the kernel takes it, and the kernel judges the action itself.
  */
 import type { Answer, Approver, Question } from "@harness/tools";
-import { whyAPerson } from "./command.ts";
+import { commandIn, whyAPerson } from "./command.ts";
 import { decisionIn, type ReviewDecision } from "./decision.ts";
 import { REVIEW_PROMPT, type ReadFile, reviewText } from "./words.ts";
 
@@ -40,11 +40,17 @@ export interface ReviewDesk {
 /** So many times in a row without a yes, and the person is asked for the rest of the run: one of the two models does not understand the task. */
 const MOST_IN_A_ROW = 3;
 
+/** The command and its folder. Whatever else a question says about it, a no is about these. */
+const words = ({ request }: Question): string =>
+  JSON.stringify([commandIn(request), request?.folder ?? "."]);
+
 export class ReviewingApprover implements Approver {
   readonly #person: Approver;
   readonly #desk: ReviewDesk;
   /** What was allowed already, by all that the model saw. The same question has the same answer. */
   readonly #known = new Map<string, { readonly model: string; readonly reason: string }>();
+  /** What the person has said no to. A no stands for the run, so no review is asked about it afterwards. */
+  readonly #refused = new Set<string>();
   #withoutYes = 0;
   /** One question after the other. A model on this computer answers them one after the other anyway. */
   #last: Promise<unknown> = Promise.resolve();
@@ -55,15 +61,21 @@ export class ReviewingApprover implements Approver {
   }
 
   ask(question: Question, signal: AbortSignal): Promise<Answer> {
-    if (whyAPerson(question) !== null) return this.#person.ask(question, signal);
+    if (whyAPerson(question) !== null) return this.#toPerson(question, signal);
     const mine = this.#last.then(() => {
       signal.throwIfAborted();
-      return this.#withoutYes >= MOST_IN_A_ROW
-        ? this.#person.ask(question, signal)
+      return this.#withoutYes >= MOST_IN_A_ROW || this.#refused.has(words(question))
+        ? this.#toPerson(question, signal)
         : this.#review(question, signal);
     });
     this.#last = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
     return mine;
+  }
+
+  async #toPerson(question: Question, signal: AbortSignal): Promise<Answer> {
+    const answer = await this.#person.ask(question, signal);
+    if (!answer.yes) this.#refused.add(words(question));
+    return answer;
   }
 
   async #review(question: Question, signal: AbortSignal): Promise<Answer> {
@@ -114,6 +126,6 @@ export class ReviewingApprover implements Approver {
     this.#withoutYes += 1;
     await this.#desk.tell({ decision: "ask", reason, model, summary: question.summary });
     const why = `${question.reason}. The automatic review leaves it to you: ${reason}`;
-    return this.#person.ask({ ...question, reason: why }, signal);
+    return this.#toPerson({ ...question, reason: why }, signal);
   }
 }

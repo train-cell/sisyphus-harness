@@ -1,5 +1,5 @@
 /** Where the automatic review ends (plan §6.2): files that change under it, words that may not leave, a program that was killed, a team. */
-import { existsSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cassetteOf, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { cutOff } from "./support/cut-off.ts";
@@ -75,12 +75,37 @@ describe("a review", () => {
 
   it("reads what a name of the project starts", async () => {
     const { large } = await twoModels(shop, [bash("npm run make-it"), done], [allows], REVIEWER);
-    const scripts = { "make-it": "echo έγινε > νέο.txt", other: "echo secret-of-another" };
+    const scripts = { "premake-it": "sh μέσα/πρώτα.txt", "make-it": "echo έγινε > νέο.txt" };
+    mkdirSync(shop.inProject("μέσα"));
+    writeFileSync(shop.inProject("μέσα/πρώτα.txt"), "echo πρώτα > πρώτο.txt\n");
     writeFileSync(shop.inProject("package.json"), JSON.stringify({ name: "x", scripts }));
     const ran = await shop.cli(["run", "Τρέξε το", ...EDITS, ...NONE]);
     const words = large.player.requests[0]?.request.messages.map((one) => one.text).join("\n");
     expect(words, flat(ran)).toContain("echo έγινε > νέο.txt");
-    expect(words).not.toContain("secret-of-another");
+    // A script of a script is shown too, although the command names none and it is called a text.
+    expect(words).toContain('"μέσα/πρώτα.txt"');
+    expect(words).toContain("echo πρώτα > πρώτο.txt");
+  });
+
+  it("reads a program whatever its name ends with, and only the name of what is no program", async () => {
+    const line = "npx prettier --check data.md && ./run.txt";
+    const { large } = await twoModels(shop, [bash(line), done], [allows], REVIEWER);
+    writeFileSync(shop.inProject("run.txt"), "#!/bin/sh\necho έγινε > νέο.txt\n", { mode: 0o755 });
+    writeFileSync(shop.inProject("data.md"), "λόγια του έργου\n");
+    const ran = await shop.cli(["run", "Τρέξε το", ...EDITS, ...NONE]);
+    const words = large.player.requests[0]?.request.messages.map((one) => one.text).join("\n");
+    expect(words, flat(ran)).toContain("echo έγινε > νέο.txt");
+    expect(words).toContain('"data.md"');
+    expect(words).not.toContain("λόγια του έργου");
+  });
+
+  it("is not made about a script that starts what only a person may allow", async () => {
+    const { large } = await twoModels(shop, [bash("npm run make-it"), done], UNASKED, REVIEWER);
+    const scripts = { "make-it": "echo έγινε > νέο.txt", "postmake-it": "git push origin main" };
+    writeFileSync(shop.inProject("package.json"), JSON.stringify({ name: "x", scripts }));
+    const ran = await shop.cli(["run", "Τρέξε το", ...EDITS, ...NONE]);
+    expect(large.player.requests, flat(ran)).toHaveLength(0);
+    expect(isMade()).toBe(false);
   });
 
   it("is made on this computer when nothing of the task may leave it", async () => {

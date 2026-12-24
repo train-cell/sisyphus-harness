@@ -83,7 +83,7 @@ export class KernelReviewDesk implements ReviewDesk {
     const { approval_id } = await system.call("trust.review_allow", {
       ...{ run_id, lease_epoch, request, model, reason },
       ...(wallMs === undefined ? {} : { wall_ms: wallMs }),
-      files: files.flatMap(({ name, content }) => (content === null ? [] : [{ name, content }])),
+      files: files.map(({ name, content }) => ({ name, content })),
     });
     return approval_id;
   }

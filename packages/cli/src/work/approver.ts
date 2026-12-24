@@ -88,9 +88,9 @@ export class RunApprover implements Approver {
       return this.#here(question, signal);
     }
     const asked = await this.#create(question);
-    if (typeof asked === "string") return { yes: true, approvalId: asked };
     const { approval, short_code } = asked;
     const { approval_id } = approval;
+    if (approval.status === "approved") return { yes: true, approvalId: approval_id };
     await tell({
       type: "approval_needed",
       payload: { approval_id, short_code, summary: approval.summary, reason: question.reason },
@@ -129,31 +129,19 @@ export class RunApprover implements Approver {
     }
   }
 
-  /** The new question, or the ID of a yes for exactly this action that a worker before this one could not use. */
-  async #create({ request, wallMs }: Question): Promise<ApprovalQuestion | string> {
+  /** The question as the kernel keeps it. When a person has said yes to exactly this and nobody has used it, that is what it gives. */
+  async #create({ request, wallMs }: Question): Promise<ApprovalQuestion> {
     const { system, run, sitting, patienceMs } = this.#options;
     if (request === null) throw new Error("the kernel is asked about a command only");
-    try {
-      const { run_id, lease_epoch } = run;
-      const life_ms = Math.max(1_000, sitting === null ? patienceMs : SITTING_MS);
-      return await system.call("trust.approval_create", {
-        run_id,
-        lease_epoch,
-        request,
-        ...(wallMs === undefined ? {} : { wall_ms: wallMs }),
-        life_ms,
-      });
-    } catch (error) {
-      if ((error as { code?: unknown }).code !== "ERR_COMMAND_CONFLICT") throw error;
-      const { approvals } = await system.call("run.review", { run_id: run.run_id });
-      const unused = approvals.answers.filter(
-        ({ status, used_at }) => status === "approved" && used_at === null,
-      );
-      const [only, second] = unused;
-      // The kernel compares the action with the approval once more, so a wrong one would only be refused.
-      if (only === undefined || second !== undefined) throw error;
-      return only.approval_id;
-    }
+    const { run_id, lease_epoch } = run;
+    const life_ms = Math.max(1_000, sitting === null ? patienceMs : SITTING_MS);
+    return system.call("trust.approval_create", {
+      run_id,
+      lease_epoch,
+      request,
+      ...(wallMs === undefined ? {} : { wall_ms: wallMs }),
+      life_ms,
+    });
   }
 
   async #resolve({ approval }: ApprovalQuestion, yes: boolean): Promise<void> {

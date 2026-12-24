@@ -25,12 +25,12 @@ function shortGoal(goal: string): string {
   return `${letters.slice(0, MOST_LETTERS).join("")} [${left} more letters are not shown]`;
 }
 
-/** A file that the command names, as the kernel binds it to a yes. */
+/** A file that the command names or starts, as the kernel binds it to a yes. */
 export interface ReadFile {
   readonly name: string;
-  /** The SHA-256 of what was read. Null: the command does not name it, so the yes is not bound to it. */
-  readonly content: string | null;
-  /** What stands in it, when it is something that can run. Null: only its name matters. */
+  /** The SHA-256 of what was read. */
+  readonly content: string;
+  /** What stands in it. Null: it does not run, and only its name matters. */
   readonly text: string | null;
 }
 

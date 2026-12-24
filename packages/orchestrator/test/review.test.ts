@@ -239,6 +239,26 @@ describe("an answer without a person", () => {
     expect(other.asked.length).toBe(6);
   });
 
+  it("never comes after a no of the person to the same command", async () => {
+    desk.said = { model: "m", text: says("ask") };
+    const no = await approver.ask(about("sh a.sh"), signal);
+    expect(no).toEqual(person.answer);
+    // From now on the model would say yes, and the person is asked all the same, also when a file is another one.
+    desk.said = { model: "m", text: says("allow") };
+    desk.seen = [{ name: "a.sh", content: "1".repeat(64), text: "changed" }];
+    const longer = about("sh a.sh", { reason: "another reason", wallMs: 5_000 });
+    expect(await approver.ask(longer, signal)).toEqual(person.answer);
+    expect([desk.asked.length, desk.allowed, person.heard.length]).toEqual([1, [], 2]);
+    // The same words in another folder are another command.
+    const { request } = about("sh a.sh");
+    const below = { ...request, folder: "src" } as Question["request"];
+    expect((await approver.ask(about("sh a.sh", { request: below }), signal)).yes).toBe(true);
+    // A no to what only the person may allow is one too, and so is one while another question waits.
+    await approver.ask(about("mkdir x", { answeredBy: "person" }), signal);
+    const both = ["mkdir x", "mkdir y"].map((text) => approver.ask(about(text), signal));
+    expect((await Promise.all(both)).map(({ yes }) => yes)).toEqual([false, true]);
+  });
+
   it("ends with the run", async () => {
     const stop = new AbortController();
     desk.answer = async () => {
