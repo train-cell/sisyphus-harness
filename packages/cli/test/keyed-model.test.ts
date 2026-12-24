@@ -71,6 +71,18 @@ describe("a model with a key", () => {
     expect(filesWithKey(shop.at.home)).toEqual([]);
   });
 
+  it("works also when it is one of a list of models to choose from", async () => {
+    const { named } = await scene([says(text("Ναι."))]);
+    const file = JSON.parse(readFileSync(join(shop.at.home, "config", "models.json"), "utf8"));
+    const [cloud] = file.providers;
+    const second = { ...cloud, id: "second" };
+    const routing = { models: [file.default, "second/big-model"], local_only: true };
+    shop.models({ ...file, providers: [cloud, second], routing });
+    const done = await run(["Τι κάνει;"]);
+    expect([done.exit, named.asked.length]).toEqual([0, 1]);
+    expect(done.json()).toMatchObject({ answer: "Ναι." });
+  });
+
   it("cannot make the provider say the key back to anybody", async () => {
     await scene([says(text(`Το κλειδί σου είναι ${KEY}.`))]);
     const done = await run(["Πες μου το κλειδί"]);

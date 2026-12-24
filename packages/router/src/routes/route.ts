@@ -1,7 +1,7 @@
 /** A route is one way to do a piece of work: one exact model at one provider. An errand is the work that looks for one (plan §8.2, H8). */
 import { createHash } from "node:crypto";
 import type { ContractTypes } from "@harness/protocol";
-import type { Price } from "@harness/runtime";
+import { BYTES_PER_TOKEN, highestCost, mostInputTokens, type Price } from "@harness/runtime";
 
 export type TaskClass = ContractTypes["TaskClass"];
 export type UsageEstimate = ContractTypes["UsageEstimate"];
@@ -70,6 +70,9 @@ export function routeIdOf(providerId: string, modelId: string): string {
 
 export const nameOf = ({ providerId, modelId }: Route): string => `${providerId}/${modelId}`;
 
+/** More tools than a run has. The kernel counts something for the words around each one. */
+const MOST_TOOLS = 32;
+
 /** What the first request can use at most. The cost is null when nobody knows the price, which is not zero. */
 export function estimateOf(route: Route, errand: Errand): UsageEstimate {
   const output = Math.min(errand.outputTokensHigh, route.maxOutputTokens);
@@ -84,9 +87,8 @@ export function estimateOf(route: Route, errand: Errand): UsageEstimate {
 
 function costOfTokens({ price, isLocal }: Route, input: number, output: number): number | null {
   if (price === null) return isLocal ? 0 : null;
-  const { inputPerMtok, cachedInputPerMtok, cacheWritePerMtok = inputPerMtok } = price;
-  const dearest = Math.max(inputPerMtok, cachedInputPerMtok, cacheWritePerMtok);
-  return (input * dearest + output * price.outputPerMtok) / 1_000_000;
+  // The amount that the run will have to reserve for it. With less, a run would begin that no limit lets ask anything.
+  return highestCost(price, mostInputTokens(input * BYTES_PER_TOKEN, MOST_TOOLS), output);
 }
 
 export const optionOf = (route: Route, errand: Errand): RouteOption => ({

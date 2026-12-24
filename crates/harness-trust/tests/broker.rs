@@ -76,6 +76,7 @@ fn request(url: &str, body: Value) -> ProviderRequest {
         url: url.to_owned(),
         body,
         ceiling_micro_usd: 100_000,
+        ceiling_tokens: 100_000,
     }
 }
 
@@ -841,4 +842,30 @@ fn a_local_provider_needs_no_key() {
     let receipt = broker.send(&request, &Loopback, &mut |_| Ok(())).unwrap();
     assert_eq!(receipt.most_micro_usd, 0);
     assert!(!server.join().unwrap().contains("authorization"));
+}
+
+/// A limit of tokens stands against the request before anybody has measured it: a third of its bytes, and everything that may be written.
+#[test]
+fn a_request_has_no_more_tokens_than_were_reserved_for_it() {
+    for content in ["Γεια σου", "hello", "γεια hello ﬃ"] {
+        let mut body = body();
+        body["messages"][0]["content"] = json!(content);
+        let bytes = serde_json::to_vec(&body).unwrap().len() as u64;
+        let mut request = request(URL, body);
+        request.ceiling_tokens = bytes.div_ceil(3) + 1000;
+        assert!(asked(|_| {}, &request).is_ok(), "{content}");
+        request.ceiling_tokens -= 1;
+        let refusal = asked(|_| {}, &request).unwrap_err();
+        assert!(refusal.message().contains("are allowed"), "{refusal}");
+    }
+    let mut list = request("https://api.example.com/v1/models", Value::Null);
+    list.ceiling_tokens = 0;
+    assert!(asked(|_| {}, &list).is_ok());
+    let vector = json!({"model": "example/model-1", "input": "Γεια σου"});
+    let bytes = serde_json::to_vec(&vector).unwrap().len() as u64;
+    let mut embedding = request("https://api.example.com/v1/embeddings", vector);
+    embedding.ceiling_tokens = bytes.div_ceil(3);
+    assert!(asked(|_| {}, &embedding).is_ok());
+    embedding.ceiling_tokens -= 1;
+    assert!(asked(|_| {}, &embedding).is_err());
 }

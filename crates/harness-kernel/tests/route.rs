@@ -171,7 +171,14 @@ fn outcomes_come_from_the_receipts_of_ended_runs() {
     decided["eligible"].as_array_mut().unwrap().truncate(1);
     ok(&mut system, "route.record", decided);
     let counted = ok(&mut home.owner(), "route.outcomes", json!({}));
-    assert_eq!(counted, json!({"outcomes": [], "looked_at_most": 5000}));
+    assert_eq!(counted, json!({"outcomes": [], "looked_at_most": 2000}));
+    // It has asked the chosen model, and nobody knows what that has cost.
+    let wish = json!({"run_id": "run-worker", "lease_epoch": 0, "attempt": 1, "provider_id": "local", "model_id": "model-small",
+                      "tokens_high": 100, "cost_usd_high": null});
+    home.config("limits.json", r#"{"day":{"max_cost_usd":null}}"#);
+    let entry = ok(&mut system, "guards.reserve", wish)["entry_id"].clone();
+    let used = json!({"run_id": "run-worker", "lease_epoch": 0, "entry_id": entry, "outcome": "used", "tokens": 80});
+    ok(&mut system, "guards.settle", used);
     let mut worker = work::worker(&home, &token);
     for next in ["running", "verifying"] {
         ok(
@@ -196,4 +203,57 @@ fn outcomes_come_from_the_receipts_of_ended_runs() {
         (&done["state"], &done["is_verified"]),
         (&json!("succeeded"), &json!(true))
     );
+}
+
+/// The record says what stays on this computer. The runtime says it, and the list of the owner knows better.
+#[test]
+fn a_model_far_away_cannot_be_written_down_as_one_of_this_computer() {
+    let (home, _kernel) = world();
+    let mut system = home.system();
+    let list = |base_url: &str| {
+        let providers = json!([{"id": "local", "dialect": "openai", "base_url": base_url, "models": [{"id": "model-small"}]}]);
+        home.config("models.json", &json!({"providers": providers}).to_string());
+    };
+    for far in [
+        "https://models.example/v1",
+        "https://localhost.example/v1",
+        "http://127.0.0.1.example/v1",
+        "http://127.0.0.1@example.com/v1",
+        "https://192.168.1.20:8080",
+    ] {
+        list(far);
+        let answer = system.call("route.record", decision("run-one", "small"));
+        assert_eq!(
+            answer["error"]["data"]["code"], "ERR_CONTRACT_RULE",
+            "{far}"
+        );
+        let said = answer["error"]["message"].as_str().unwrap();
+        assert!(said.contains("/eligible/0/local"), "{said}");
+    }
+    // The list that nobody can read says nothing, so nothing is written down.
+    home.config("models.json", "{");
+    assert_eq!(
+        refused(&mut system, "route.record", decision("run-one", "small")),
+        "ERR_SETTINGS_INVALID"
+    );
+    assert_eq!(ok(&mut system, "route.list", json!({}))["items"], json!([]));
+    // The runtime may ask a server of this computer without a key by any of its names. One that the list does not have is no lie.
+    for (number, here) in [
+        "http://localhost:11434/v1",
+        "http://127.0.0.1:9",
+        "http://[::1]:9/v1",
+        "https://127.1.2.3",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        list(here);
+        let mut next = decision("run-one", "small");
+        next["step"] = json!(number);
+        ok(&mut system, "route.record", next);
+    }
+    home.config("models.json", r#"{"providers":[]}"#);
+    let mut unlisted = decision("run-one", "small");
+    unlisted["step"] = json!(9);
+    ok(&mut system, "route.record", unlisted);
 }

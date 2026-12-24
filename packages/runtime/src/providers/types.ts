@@ -8,6 +8,7 @@ import type {
   TranscriptContext,
 } from "@earendil-works/pi-ai";
 import type { Counts, UsageDialect } from "./usage.ts";
+import type { Weight } from "./weight.ts";
 
 /** The wire formats that an adapter speaks. */
 export type Dialect = "openai-completions" | "anthropic-messages";
@@ -31,6 +32,14 @@ export interface ModelInfo {
   readonly reasoning?: boolean;
 }
 
+/** Budget was taken for one request. */
+export interface Admitted {
+  /** The name of the reservation. The kernel sends nothing without one, and each one pays for one request. */
+  readonly chargeId: string;
+  /** How long the answer may become. It is never more than the request asked for. */
+  readonly maxOutputTokens: number;
+}
+
 export interface ModelRequest {
   readonly model: ModelInfo;
   readonly context: TranscriptContext;
@@ -41,6 +50,11 @@ export interface ModelRequest {
   readonly cache: boolean;
   /** The session, for providers that route by it. Sent only together with `cache`. */
   readonly sessionId?: string;
+  /**
+   * Takes the budget for this one request, and is asked when its body is written, before anything leaves. Null when a limit leaves none:
+   * then nothing is sent.
+   */
+  readonly admit: (weight: Weight) => Promise<Admitted | null>;
 }
 
 /** One tool call as it came over the wire, before anybody repaired or joined anything. */
@@ -98,7 +112,7 @@ export interface ProviderAdapter {
   readonly usageDialect: UsageDialect;
   /** The model as it was configured, or null. */
   model(id: string): ModelInfo | null;
-  /** The model IDs that the endpoint offers now. */
-  listModels(signal: AbortSignal): Promise<readonly string[]>;
+  /** The model IDs that the endpoint offers now. Through the kernel this needs a reservation too, although it costs nothing. */
+  listModels(signal: AbortSignal, chargeId?: string): Promise<readonly string[]>;
   stream(request: ModelRequest): ModelAttempt;
 }

@@ -29,7 +29,35 @@ export interface ParitySample {
   readonly tokens: number;
 }
 
+/** What a stored output is (filters/mod.rs). */
+export const OUTPUT_FORMATS = [
+  "pytest",
+  "vitest",
+  "cargo",
+  "go",
+  "compiler",
+  "trace",
+  "diff",
+  "json",
+  "log",
+  "text",
+] as const;
+
+/** A stored output within a room. The whole of it stays behind its digest. */
+export interface ShortOutput {
+  readonly format: (typeof OUTPUT_FORMATS)[number];
+  readonly text: string;
+  readonly is_whole: boolean;
+  readonly lines: number;
+  readonly shown: number;
+  readonly left_out: readonly { readonly what: string; readonly count: number }[];
+}
+
 export interface TokenMethods {
+  "tokenizer.compress_tool_output": {
+    params: { run_id: string; sha256: string; room: number };
+    result: ShortOutput;
+  };
   "tokenizer.count": {
     params: {
       profile_id?: string | null;
@@ -58,6 +86,23 @@ const report = object<TokenizerReport>({
 const READ = { principals: SYSTEM, writes: false, repeat: "none" } as const;
 
 export const tokenSpecs: Specs<TokenMethods> = {
+  "tokenizer.compress_tool_output": {
+    ...READ,
+    types: { params: "OutputRequest", result: "ShortOutput" },
+    params: object<TokenMethods["tokenizer.compress_tool_output"]["params"]>({
+      run_id: str,
+      sha256: str,
+      room: int,
+    }),
+    result: object<ShortOutput>({
+      format: oneOf(...OUTPUT_FORMATS),
+      text: str,
+      is_whole: bool,
+      lines: int,
+      shown: int,
+      left_out: list(object<{ what: string; count: number }>({ what: str, count: int })),
+    }),
+  },
   "tokenizer.count": {
     ...READ,
     types: { params: "CountRequest", result: "TokenCount" },

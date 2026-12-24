@@ -19,6 +19,7 @@ pub use guess::{Guess, guess};
 pub use parity::{Parity, SMALLEST_SAMPLE, Sample, UNTESTED_MARGIN, Verdict, judge};
 pub use reader::{Here, ReadError, Reader};
 
+use crate::filters::Filtered;
 use class::index;
 use files::ModelFiles;
 use harness_protocol::contracts_generated::tokenizer_generated::{
@@ -232,6 +233,11 @@ impl Book {
         let margin = known.parity.margins[class_index];
         let upper = (tokens as f64 * (1.0 + margin / 100.0)).ceil() as u64 + around;
         answer(id, class, tokens, upper, Some(margin))
+    }
+
+    /// The output of a tool, shorter. It needs no tokenizer, only the process that has the limits.
+    pub fn filter(&self, sha256: &str, output: &str, room: usize) -> Result<Filtered, CountError> {
+        Ok(self.reader.filter(sha256, output, room)?)
     }
 
     fn keep(&self, known: Known) -> ProfileReport {

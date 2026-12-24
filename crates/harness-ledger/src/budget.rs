@@ -4,13 +4,20 @@
 //! One entry is one attempt of one run. Its state changes in place, so a day boundary never creates a
 //! second entry. An unknown count or cost is `NULL`, and it is never counted as zero.
 
+mod days;
+mod sent;
+
+pub use days::Days;
+use days::days_on;
+pub use sent::{Sending, use_once};
+
 use crate::clock::{day_text, utc_text};
-use crate::codec::{enum_of, text_of};
+use crate::codec::{check_word, enum_of, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::{Ledger, Space};
 use crate::runs::{self, RunRecord, is_terminal};
 use harness_protocol::contracts_generated::run_generated::BudgetEntryKind;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 
 /// A reservation for one attempt of a run, sized by the high estimate.
@@ -29,6 +36,9 @@ pub struct Reservation {
     /// The turn of the run that the attempt belongs to. The attempts of one turn count together.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<i64>,
+    /// The model that the attempt asks. The kernel sends a request only for a reservation of its own model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
 }
 
 /// One budget entry.
@@ -53,6 +63,9 @@ pub struct BudgetEntry {
     /// The turn of the run, when somebody said it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<i64>,
+    /// The model that the attempt asks, when somebody said it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
     /// When the entry was reserved.
     pub created_at: String,
 }
@@ -99,22 +112,19 @@ fn check_numbers(tokens: (&str, Option<i64>), cost: (&str, Option<f64>)) -> Resu
     Ok(())
 }
 
+/// The size of a call that is about to be made. Every question about a budget asks this first: a negative size would fit into every limit.
+pub fn check_size(tokens_high: i64, cost_usd_high: Option<f64>) -> Result<()> {
+    check_numbers(
+        ("/tokens_high", Some(tokens_high)),
+        ("/cost_usd_high", cost_usd_high),
+    )
+}
+
 /// A run and what its tree has used.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Level {
     pub run: RunRecord,
     pub used: Totals,
-}
-
-/// What all runs together have used. The limits of the owner stand against it.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Days {
-    /// Everything of the provider today.
-    pub provider_day: Totals,
-    /// Everything today.
-    pub day: Totals,
-    /// Everything of this month.
-    pub month: Totals,
 }
 
 /// What stands against the limits at the moment when an attempt asks for budget.
@@ -131,29 +141,26 @@ pub struct Use {
 /// Reserves budget for an attempt. Every limit of the run and of each parent must still hold, counted over
 /// the whole run tree (child runs count under their root). A run that has ended reserves nothing.
 pub fn reserve(ledger: &Ledger, request: &Reservation) -> Result<BudgetEntry> {
-    ledger.write(|tx| reserve_in(ledger, tx, request, |_| Ok(())))
+    ledger.write(|tx| reserve_in(ledger, tx, request, &[], |_| Ok(())))
 }
 
 /// `reserve` in the transaction of a command. `rule` adds limits that the ledger does not know, for example of a day. It is
-/// asked in the same transaction, so of two callers for the last unit one gets it.
+/// asked in the same transaction, so of two callers for the last unit one gets it. `wrong_days` are days that the clock has said and that
+/// the owner calls wrong.
 pub fn reserve_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     request: &Reservation,
+    wrong_days: &[String],
     rule: impl FnOnce(&Use) -> Result<()>,
 ) -> Result<BudgetEntry> {
-    check_numbers(
-        ("/tokens_high", Some(request.tokens_high)),
-        ("/cost_usd_high", request.cost_usd_high),
-    )?;
+    check_size(request.tokens_high, request.cost_usd_high)?;
+    if let Some(model) = &request.model_id {
+        check_word("ModelId", "/model_id", model)?;
+    }
     let now_ms = ledger.now_ms();
-    let used = use_on(
-        tx,
-        &request.run_id,
-        &request.provider_id,
-        request.turn,
-        now_ms,
-    )?;
+    let whose = (request.run_id.as_str(), request.provider_id.as_str());
+    let used = use_on(tx, whose, request.turn, now_ms, wrong_days)?;
     let run = &used.tree[0].run;
     if is_terminal(run.state) {
         return Err(LedgerError::InvalidTransition {
@@ -173,8 +180,9 @@ pub fn reserve_in(
     rule(&used)?;
     let entry_id = ledger.new_id("budget");
     tx.execute(
-        "INSERT INTO budget_entries (entry_id, run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at, turn)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8, ?9)",
+        "INSERT INTO budget_entries (entry_id, run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at, turn,
+                                     model_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8, ?9, ?10)",
         params![
             entry_id,
             request.run_id,
@@ -184,22 +192,28 @@ pub fn reserve_in(
             request.tokens_high,
             request.cost_usd_high,
             utc_text(now_ms),
-            request.turn
+            request.turn,
+            request.model_id
         ],
     )?;
     entry(tx, &entry_id)
 }
 
 /// What stands against the limits now, for a question that reserves nothing.
-pub fn use_of(ledger: &Ledger, run_id: &str, provider_id: &str, turn: Option<i64>) -> Result<Use> {
+pub fn use_of(
+    ledger: &Ledger,
+    (run_id, provider_id): (&str, &str),
+    turn: Option<i64>,
+    wrong_days: &[String],
+) -> Result<Use> {
     let now_ms = ledger.now_ms();
-    ledger.read(|connection| use_on(connection, run_id, provider_id, turn, now_ms))
+    ledger.read(|connection| use_on(connection, (run_id, provider_id), turn, now_ms, wrong_days))
 }
 
 /// What all runs have used today and in this month, for a question that belongs to no run.
-pub fn days_of(ledger: &Ledger, provider_id: &str) -> Result<Days> {
+pub fn days_of(ledger: &Ledger, provider_id: &str, wrong_days: &[String]) -> Result<Days> {
     let now_ms = ledger.now_ms();
-    ledger.read(|connection| days_on(connection, provider_id, now_ms))
+    ledger.read(|connection| days_on(connection, provider_id, now_ms, wrong_days))
 }
 
 /// A place in the list of entries. What comes after it is newer, whatever the clock says.
@@ -227,10 +241,10 @@ pub fn totals_after(connection: &Connection, place: i64) -> Result<Totals> {
 
 fn use_on(
     connection: &Connection,
-    run_id: &str,
-    provider_id: &str,
+    (run_id, provider_id): (&str, &str),
     turn: Option<i64>,
     now_ms: i64,
+    wrong_days: &[String],
 ) -> Result<Use> {
     if turn.is_some_and(|turn| turn < 0) {
         return Err(LedgerError::Schema {
@@ -258,27 +272,9 @@ fn use_on(
     };
     Ok(Use {
         tree,
-        days: days_on(connection, provider_id, now_ms)?,
+        days: days_on(connection, provider_id, now_ms, wrong_days)?,
         turn,
         now_ms,
-    })
-}
-
-fn days_on(connection: &Connection, provider_id: &str, now_ms: i64) -> Result<Days> {
-    // Later days count too: when the clock was set back, what they used is used all the same.
-    let today = day_text(now_ms);
-    let mut statement = connection.prepare(
-        "SELECT kind, tokens, cost_usd FROM budget_entries
-         WHERE day_utc >= ?1 AND (?2 IS NULL OR provider_id = ?2)",
-    )?;
-    let provider_day = totals_of(&mut statement, params![today, provider_id])?;
-    let day = totals_of(&mut statement, params![today, None::<&str>])?;
-    let first_of_month = format!("{}-01", &today[..7]);
-    let month = totals_of(&mut statement, params![first_of_month, None::<&str>])?;
-    Ok(Days {
-        provider_day,
-        day,
-        month,
     })
 }
 
@@ -403,7 +399,8 @@ pub fn mark_uncertain(
     })
 }
 
-/// `mark_uncertain` in the transaction of a command.
+/// `mark_uncertain` in the transaction of a command. A start of the kernel makes a charge uncertain while its worker still waits for the
+/// answer, and what that worker then says about it counts too.
 pub fn mark_uncertain_in(
     tx: &Transaction<'_>,
     entry_id: &str,
@@ -415,7 +412,7 @@ pub fn mark_uncertain_in(
         tx,
         entry_id,
         lease_epoch,
-        &[BudgetEntryKind::Reserved],
+        &[BudgetEntryKind::Reserved, BudgetEntryKind::Uncertain],
         "uncertain",
         |tx, _| {
             at_most.lower(tx, entry_id)?;
@@ -536,34 +533,33 @@ fn totals_of<P: rusqlite::Params>(
     statement: &mut rusqlite::Statement<'_>,
     parameters: P,
 ) -> Result<Totals> {
-    let rows = statement.query_map(parameters, |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, Option<i64>>(1)?,
-            row.get::<_, Option<f64>>(2)?,
-        ))
-    })?;
     let mut totals = Totals::default();
-    for row in rows {
-        let (kind, tokens, cost) = row?;
-        let tokens = tokens.unwrap_or(0);
-        let sum = match enum_of::<BudgetEntryKind>(&kind)? {
-            BudgetEntryKind::Reserved => &mut totals.reserved_tokens,
-            BudgetEntryKind::Settled => &mut totals.settled_tokens,
-            BudgetEntryKind::Uncertain => &mut totals.uncertain_tokens,
-            BudgetEntryKind::Refunded => {
-                totals.refunded_entries += 1;
-                continue;
-            }
-        };
-        // A sum that turned around at its end would be below every limit.
-        *sum = sum.saturating_add(tokens);
-        match cost {
-            Some(value) => totals.cost_known_usd += value,
-            None => totals.unknown_cost_entries += 1,
-        }
+    let mut rows = statement.query(parameters)?;
+    while let Some(row) = rows.next()? {
+        add(&mut totals, row, 0)?;
     }
     Ok(totals)
+}
+
+/// Adds one row of (kind, tokens, cost), which begin at the column `first`.
+fn add(totals: &mut Totals, row: &Row<'_>, first: usize) -> Result<()> {
+    let tokens = row.get::<_, Option<i64>>(first + 1)?.unwrap_or(0);
+    let sum = match enum_of::<BudgetEntryKind>(&row.get::<_, String>(first)?)? {
+        BudgetEntryKind::Reserved => &mut totals.reserved_tokens,
+        BudgetEntryKind::Settled => &mut totals.settled_tokens,
+        BudgetEntryKind::Uncertain => &mut totals.uncertain_tokens,
+        BudgetEntryKind::Refunded => {
+            totals.refunded_entries += 1;
+            return Ok(());
+        }
+    };
+    // A sum that turned around at its end would be below every limit.
+    *sum = sum.saturating_add(tokens);
+    match row.get::<_, Option<f64>>(first + 2)? {
+        Some(value) => totals.cost_known_usd += value,
+        None => totals.unknown_cost_entries += 1,
+    }
+    Ok(())
 }
 
 /// Moves an entry to the state that `decide` gives, if its current state is one of the allowed ones.
@@ -600,7 +596,7 @@ fn entry(tx: &Transaction<'_>, entry_id: &str) -> Result<BudgetEntry> {
 fn entry_on(connection: &Connection, entry_id: &str) -> Result<BudgetEntry> {
     let row = connection
         .query_row(
-            "SELECT run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at, turn
+            "SELECT run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at, turn, model_id
              FROM budget_entries WHERE entry_id = ?1",
             [entry_id],
             |row| {
@@ -614,6 +610,7 @@ fn entry_on(connection: &Connection, entry_id: &str) -> Result<BudgetEntry> {
                     row.get::<_, Option<f64>>(6)?,
                     row.get::<_, String>(7)?,
                     row.get::<_, Option<i64>>(8)?,
+                    row.get::<_, Option<String>>(9)?,
                 ))
             },
         )
@@ -629,6 +626,7 @@ fn entry_on(connection: &Connection, entry_id: &str) -> Result<BudgetEntry> {
         tokens: row.5.unwrap_or(0),
         cost_usd: row.6,
         turn: row.8,
+        model_id: row.9,
         created_at: row.7,
     })
 }

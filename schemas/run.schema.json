@@ -957,6 +957,9 @@
         "provider_id": {
           "$ref": "rpc.schema.json#/$defs/Id"
         },
+        "model_id": {
+          "$ref": "rpc.schema.json#/$defs/ModelId"
+        },
         "day_utc": {
           "type": "string",
           "description": "Day of the entry as YYYY-MM-DD. The shape is checked here; the kernel checks that the day exists.",

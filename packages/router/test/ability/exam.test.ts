@@ -10,6 +10,7 @@ import {
   type ModelFacts,
   mayGoLarge,
   mostCost,
+  mostReserved,
   otherFormats,
   proposedProfile,
   resultOf,
@@ -89,6 +90,19 @@ describe("the most that it can cost", () => {
     expect(mostCost(1_000_000, { ...price, cacheWritePerMtok: 18.75 })).toBe(18.75);
     // Nobody has said what it costs to write into the cache, and the kernel counts it twice too.
     expect(mostCost(1_000_000, { ...price, outputPerMtok: 4 })).toBe(6);
+  });
+
+  it("leaves a run enough money to reserve by the letters of what goes in", () => {
+    const price = {
+      inputPerMtok: 3,
+      cachedInputPerMtok: 0.3,
+      outputPerMtok: 15,
+      asOf: "2026-12-01",
+    };
+    // Three letters for a token, and each one may be written into a cache, which can cost twice as much.
+    expect(mostReserved(1_000_000, price)).toBe(18);
+    expect(mostReserved(1_000_000, { ...price, outputPerMtok: 30 })).toBe(30);
+    expect(mostReserved(1_000_000, { ...price, cacheWritePerMtok: 18.75 })).toBe(56.25);
   });
 });
 
