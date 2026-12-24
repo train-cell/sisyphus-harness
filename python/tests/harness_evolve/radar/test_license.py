@@ -39,7 +39,7 @@ def test_no_licence_statement_means_unknown() -> None:
 
 def test_a_conflicting_licence_is_unknown() -> None:
     # The source says MIT, and also that everything is proprietary: it does not say one thing.
-    found = licence_of(item("MIT", "All rights reserved. Proprietary."))
+    found = licence_of(item("MIT", "Proprietary: no rights are granted to anyone."))
     assert found.value == "unknown"
 
 
