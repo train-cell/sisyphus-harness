@@ -22,6 +22,19 @@ export { type OrchestratorCode, OrchestratorError } from "./errors.ts";
 export type { RunCommand } from "./lead/judge.ts";
 export { cardsOf } from "./modes/split.ts";
 export { type Orchestration, orchestrate, type Plan } from "./orchestrate.ts";
+export {
+  type ReviewDesk,
+  ReviewingApprover,
+  type ReviewNote,
+  type Said,
+  type Yes,
+} from "./review/approver.ts";
+export { commandIn, REVIEW_FLAG } from "./review/command.ts";
+export { decisionIn, type ReviewDecision } from "./review/decision.ts";
+export { GOAL_TESTS, goalChecks, OPINION, partsOf } from "./review/goal.ts";
+export { type Opinion, opinionIn, opinionResult, opinionStep } from "./review/opinion.ts";
+export { namedBy, type TestsBefore, testsBefore, testsChanged } from "./review/tests-kept.ts";
+export { REVIEW_PROMPT, type ReadFile, reviewText } from "./review/words.ts";
 export { type Changes, changesIn } from "./stage/changes.ts";
 export { type Copy, Stage } from "./stage/stage.ts";
 export {
