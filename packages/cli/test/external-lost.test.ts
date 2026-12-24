@@ -11,7 +11,7 @@ import {
   removeHomeWithThisProgram,
 } from "../../protocol/test/client/support/real-kernel.ts";
 import { closeReplays } from "../../runtime/test/support/replay.ts";
-import { cutOff } from "./support/cut-off.ts";
+import { cutOff, startRun } from "./support/cut-off.ts";
 import { boardLine, eventsOf, outsideSince } from "./support/record.ts";
 import { sleepers } from "./support/sleepers.ts";
 import {
@@ -61,18 +61,18 @@ describe("a kernel that is killed while the program works", () => {
 if [ -f one/half.txt ]; then rm one/half.txt; else echo half > one/half.txt; sleep 84.26; fi`,
     );
     const before = (await runsIn(shop)).length;
-    const running = shop.cli(["run", "Δύο φάκελοι", ...WORDS, "--wait-minutes", "2"]);
+    const running = startRun(shop, "Δύο φάκελοι", WORDS);
     expect((await allow(shop, await shop.questionCode())).exit).toBe(0);
     await expect.poll(() => isMade("one/half.txt"), { timeout: 30_000 }).toBe(true);
     const [task] = (await runsIn(shop)).slice(before);
     // The kernel that the next command starts would go on without this test. With this it ends with it.
     const guard = removeHomeWithThisProgram(shop.at.home);
-    const killed = Date.now();
     await killKernel(shop.at.kernel);
-    const cut = await running;
     // It does not wait out the 20 minutes that the program had.
-    expect(Date.now() - killed).toBeLessThan(40_000);
-    expect(cut.exit, cut.screen).toBe(6);
+    const late = new Promise((done) => setTimeout(() => done("it is still there"), 40_000));
+    const exit = await Promise.race([running.gone, late]);
+    running.child.kill("SIGKILL");
+    expect(exit).toBe(6);
     expect(sleepers("84.26")).toEqual([]);
     // The next command starts another kernel.
     await shop.modelSays([...OURS, verdict()]);
