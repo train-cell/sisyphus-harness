@@ -27,6 +27,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
 | `run GOAL...` | does a task. With `-` the goal comes from standard input |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
+| `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
 | `approve ID` | allows one action that a run has asked for |
 | `deny ID` | refuses it |

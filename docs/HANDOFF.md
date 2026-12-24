@@ -24,11 +24,11 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M1.9 | Entry points | §7.7, H12 | done | c28846286520 |
 | M2.1 | Model profiles | §8.1 | done | f05785a22bf9 |
 | M2.2 | Router | §8.2, §8.5, H8 | done | d13cf2618b1a |
-| M2.3 | Orchestration modes | §8.3, H4 | not started | - |
+| M2.3 | Orchestration modes | §8.3, H4 | done | 714bc9ccbdc4 |
 | M2.4 | Automatic approval review | §6.2, §7.6 | not started | - |
 | M2.5 | Background compaction | §7.3, §7.6, §8.4 | done | 9344a44afbb8 |
 | M2.6 | External workers | §8.6 | not started | - |
-| M2.7 | Run view | C, H1, H13 | not started | - |
+| M2.7 | Run view | C, H1, H13 | done | 6dfa2f663711 |
 | M2.8 | Experiments E1 to E5 | §11.6, H11 | not started | - |
 | M3.1 | Memory vault | §9.1, H7 | done | f3da61a8bcf5 |
 | M3.2 | Session search | §9.1 | done | 9e24d8d31bc0 |
@@ -92,18 +92,20 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-24, 07:35. Build gate M0 has passed (tag `m0-build`), 25 of 61 chunks are on main, M2.2 is the last one.
-The order of landing is M2.7, M2.3, then M2.4 and M2.6, then M2.8 and M4.1 (by decision D27 where a card names a chunk that is not on main yet).
+State of 2026-12-24, 08:46. Build gate M0 has passed (tag `m0-build`), 27 of 61 chunks are on main, M2.3 is the last one.
+The order of landing is M2.4 and M2.6, then M2.8 and M4.1, then M4.2 (by decision D27 where a card names a chunk that is not on main yet).
+Before each landing the branch gets main merged in.
 
-- M2.7 (`build/M2.7`, run view in the browser): reviewed twice. The second review said "may not land" (the question names the wrong folder, a
-  second press answers the next question, six windows block the page); its findings are being repaired. Then main joined, full check.
-- M2.3 (`build/M2.3`, orchestration modes): built by the orchestrator. The first review of the part in the kernel (a run below a run, D32)
-  said "may not land", and its findings are repaired. The second, independent review of that part goes on. After it a review of the packages.
-- M2.4 (`build/M2.4`, automatic review and goal check, stacked on M2.3): built by the orchestrator. Two independent reviews are missing.
-- M2.6 (`build/M2.6`, external workers, stacked on M2.3): an agent builds it, with stubs only.
-- M2.8 (`build/M2.8`, first experiments, stacked on M2.3): the folder and the design are ready, nobody has begun.
-- M4.1 (`build/M4.1`, observer of the self-upgrade engine, stacked on M2.3): the orchestrator builds it. The part in the kernel
-  (`ledger.observe`, `ledger.keep_findings`) is written with its tests.
+- M2.4 (`build/M2.4`, automatic review and goal check): built by the orchestrator. The review of the part in the kernel said "may not land": the
+  rules named what a review may not answer, and such a list is never complete. The same agent makes it a list of what it may answer
+  (first part in 5edc921b). After that a second reviewer for the kernel and one for the packages (`.cache/briefs/review-M2.4.md`).
+- M2.6 (`build/M2.6`, external workers): built, with stubs only. An agent reviews and repairs it in its worktree. Its decision is D35.
+- M2.8 (`build/M2.8`, first experiments E1 to E5): an agent builds it.
+- M4.1 (`build/M4.1`, observer of the self-upgrade engine): built and committed, its tests pass. It waits for two reviewers
+  (`.cache/briefs/review-M4.1.md`), then its full check.
+- M4.2 (`build/M4.2`, stacked on M4.1): the orchestrator builds it. The store compares two versions, the ledger keeps proposals (migration 13).
+  Next: the kernel methods `promotion.propose`, `promotion.candidates` and `promotion.reject`, then `python/harness_evolve/propose`. Before it lands, the
+  kernel has to hold the measurement of a model (decision D28, brief `.cache/briefs/M4.2-exam.md`, migration 14); nobody has begun that part.
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
 

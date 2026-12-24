@@ -4,8 +4,8 @@ import type { Question } from "@harness/tools";
 import type { Row } from "../art/card.ts";
 import { duration, localTime } from "../show/look.ts";
 import { commandText, openedOf } from "../show/question.ts";
+import { everySign } from "../show/signs.ts";
 import type { FileChange } from "./changes.ts";
-import { asSigns } from "./signs.ts";
 
 type Values = { readonly [name: string]: unknown };
 
@@ -67,7 +67,7 @@ export function rowsOf({ approval }: ApprovalQuestion, context: QuestionContext)
       { name: "id", text: approval.approval_id },
     );
   }
-  return rows.map((row) => ({ ...row, text: asSigns(row.text) }));
+  return rows.map((row) => ({ ...row, text: everySign(row.text) }));
 }
 
 /** A question that lives only in this program, for example about the change of a file. What would change is shown below it. */
@@ -83,7 +83,7 @@ export function rowsOfAsk(question: Question, scope: readonly string[]): Row[] {
     { name: "asked by", text: tool },
     { name: "ends", text: "with this run" },
   ];
-  return rows.map((row) => ({ ...row, text: asSigns(row.text) }));
+  return rows.map((row) => ({ ...row, text: everySign(row.text) }));
 }
 
 export const scopeText = (scope: readonly string[]): string =>

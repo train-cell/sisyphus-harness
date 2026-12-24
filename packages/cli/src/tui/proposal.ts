@@ -7,8 +7,8 @@ import { isPrivateFile } from "@harness/importers";
 import type { KernelClient } from "@harness/protocol";
 import { lineNumbers, type Place, placeOf, readTextFile } from "@harness/tools";
 import type { RunEvent } from "../show/events.ts";
+import { everySign } from "../show/signs.ts";
 import { compared, type FileChange } from "./changes.ts";
-import { asSigns } from "./signs.ts";
 
 export interface ProposalOf {
   readonly root: string;
@@ -48,7 +48,7 @@ export async function proposed(given: ProposalOf): Promise<Proposal> {
     // intentionally ignored: what cannot be shown as lines is shown in the words of the call
     const lines = isPrivate ? null : changeOf(tool, place, call.arguments, keep).catch(() => null);
     const change = await lines;
-    const text = change === null ? asSigns(JSON.stringify(call.arguments, null, 2)) : null;
+    const text = change === null ? everySign(JSON.stringify(call.arguments, null, 2)) : null;
     return { change, text };
   }
   return { change: null, text: null };

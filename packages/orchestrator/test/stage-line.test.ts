@@ -3,12 +3,13 @@
  * away or changes a branch, and it breaks off when another git is still writing such an entry. That moment is too short to be met by a test,
  * so this one looks whether two of these commands ever run at once.
  */
+import type * as context from "@harness/context";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { git, Site } from "./support/site.ts";
 
 const seen = vi.hoisted(() => ({ running: 0, most: 0, commands: 0 }));
 vi.mock("@harness/context", async (original) => {
-  const real = await original<typeof import("@harness/context")>();
+  const real = await original<typeof context>();
   const gitIn: typeof real.gitIn = (folder) => {
     const run = real.gitIn(folder);
     return async (args) => {

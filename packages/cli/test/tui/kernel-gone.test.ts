@@ -37,7 +37,8 @@ it("is said, the run stays in its record, and the next task finds a kernel again
   await pause(900);
   at.type("y");
   await at.seesNot("look closer");
-  await pause(300);
+  // On a busy computer the command begins late, and without one there is no end that nobody knows.
+  await at.sees("… bash: sleep 20");
   await killKernel(shop.at.kernel);
   await at.sees(/the kernel has gone .*To go on with it: \/resume/);
   await at.sees("not known how it ended");
