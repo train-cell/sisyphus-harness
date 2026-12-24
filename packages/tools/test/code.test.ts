@@ -238,6 +238,16 @@ describe("the answer of a script", () => {
     expect(await call("code", script("return ("))).toMatchObject({ ok: false, code: "ERR_SCRIPT" });
   });
 
+  it("gives its own error no code of the harness, because the code is counted and the words of a script are not", async () => {
+    const { call } = await world();
+    const own = await call("code", script(`throw new Error("ERR_THE_WORD_OF_A_FILE: x")`));
+    expect(own).toMatchObject({ ok: false, code: "ERR_SCRIPT" });
+    expect(own.text).toContain("ERR_THE_WORD_OF_A_FILE");
+    // The code of a call that failed inside is one of ours.
+    const inside = await call("code", script(`return tools.read({ path: "nothing.txt" })`));
+    expect(inside).toMatchObject({ ok: false, code: "ERR_FILE_MISSING" });
+  });
+
   it("names the tools that are close to a wrong name", async () => {
     const { call } = await world({ more: [toolOf("web_fetch")] });
     const done = await call("code", script("return await tools.web_fetsh({})"));
