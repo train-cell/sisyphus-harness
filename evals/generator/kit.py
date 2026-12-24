@@ -48,6 +48,12 @@ class Raised(NamedTuple):
     name: str
 
 
+class Later(NamedTuple):
+    """The value that a promise of TypeScript gives."""
+
+    value: Any
+
+
 class Draw:
     """The values of one task. Each has a label of its own, so that a new one changes no other."""
 
@@ -166,6 +172,8 @@ def _visible(lang: str, path: str, imports: str, seen: Sequence[str], before: st
 
 def marked(value: Any, lang: str) -> Any:
     """The value as the grader wants to read it (docs/guides/TASKS.md)."""
+    if isinstance(value, Later):
+        return {"$promise": marked(value.value, lang)}
     if isinstance(value, tuple):
         return {"$tuple": [marked(item, lang) for item in value]}
     if isinstance(value, list):
