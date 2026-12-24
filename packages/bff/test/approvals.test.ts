@@ -1,4 +1,5 @@
 /** Questions and answers over the real kernel: the exact action, one answer, and nothing for a session that may not see it (plan Appendix B and C). */
+import { connect } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import type { WebServer } from "../src/server.ts";
@@ -279,12 +280,12 @@ describe("a session for one project", () => {
 });
 
 describe("a WebSocket", () => {
-  const openSocket = async (who: Browser) => {
+  const openSocket = async (who: Browser, at: WebServer = server) => {
     const { ticket } = dataOf<{ ticket: string }>(await who.post("/auth/ws-ticket"));
     const socket = new WebSocket(
-      `ws://127.0.0.1:${portOf(server)}/ws/v1/stream`,
+      `ws://127.0.0.1:${portOf(at)}/ws/v1/stream`,
       ["stream.v1", `ticket.${ticket}`],
-      { headers: { origin: server.origin } },
+      { headers: { origin: at.origin } },
     );
     const heard: Record<string, unknown>[] = [];
     socket.on("message", (bytes) =>
@@ -351,6 +352,48 @@ describe("a WebSocket", () => {
     expect(view.approvals.questions).toHaveLength(1);
     expect(view.run.state).not.toBe("cancelled");
     socket.close();
+  });
+
+  it("is cut off when it asks and asks and never takes an answer", async () => {
+    const own = await lab.serve();
+    const { ticket } = dataOf<{ ticket: string }>(
+      await (await Browser.signIn(own)).post("/auth/ws-ticket"),
+    );
+    const deaf = connect(portOf(own), "127.0.0.1");
+    // intentionally ignored: the server cuts the connection, and that is what this test waits for
+    deaf.on("error", () => undefined);
+    const cut = new Promise((done) => deaf.once("close", () => done("cut")));
+    deaf.write(
+      [
+        "GET /ws/v1/stream HTTP/1.1",
+        `Host: ${new URL(own.origin).host}`,
+        `Origin: ${own.origin}`,
+        "Connection: Upgrade",
+        "Upgrade: websocket",
+        "Sec-WebSocket-Version: 13",
+        `Sec-WebSocket-Key: ${Buffer.alloc(16).toString("base64")}`,
+        `Sec-WebSocket-Protocol: stream.v1, ticket.${ticket}`,
+        "\r\n",
+      ].join("\r\n"),
+    );
+    // Frames of one letter, which is no request. Each of them gets an answer of a hundred.
+    const frame = Buffer.from([0x81, 0x81, 0, 0, 0, 0, 0x7b]);
+    const frames = Buffer.concat(Array<Buffer>(50_000).fill(frame));
+    for (let at = 0; at < 10 && !deaf.destroyed; at += 1) deaf.write(frames);
+    // A browser that says nothing is noticed after 30 seconds anyway. By then a gigabyte would wait for it.
+    const late = new Promise((done) => setTimeout(done, 10_000, "still open"));
+    expect(await Promise.race([cut, late])).toBe("cut");
+  });
+
+  it("is one of only so many", async () => {
+    const own = await lab.serve();
+    const who = await Browser.signIn(own);
+    const open = await Promise.all(Array.from({ length: 32 }, () => openSocket(who, own)));
+    await expect(openSocket(who, own)).rejects.toThrow("429");
+    open[0]?.socket.close();
+    await expect
+      .poll(async () => (await openSocket(who, own)).socket.readyState)
+      .toBe(WebSocket.OPEN);
   });
 
   it("asks for each run whether the session may see it, and ends with the session", async () => {

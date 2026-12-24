@@ -25,6 +25,8 @@ const MOST_BYTES = 4_096;
 /** So much may wait in the connection before the next message is asked for. */
 const MOST_WAITING = 1 << 20;
 const POLICY = 1008;
+/** One window needs one, whatever number of runs it shows. */
+const MOST_SOCKETS = 32;
 
 export interface SocketOptions {
   readonly sessions: Sessions;
@@ -46,6 +48,8 @@ export function serveSockets(server: Server, options: SocketOptions): { close():
     let session: Session;
     try {
       check(request, options.address(), true);
+      if (sockets.clients.size >= MOST_SOCKETS)
+        throw new ApiError(429, "ERR_TOO_MANY_STREAMS", "too many windows are open", "safe");
       session = sessionOf(request, options.sessions);
     } catch (error) {
       refuse(socket, apiErrorOf(error));
@@ -137,6 +141,8 @@ class Line {
       if (request.type === "leave") this.#runs.get(runId)?.abort();
       else this.#follow(runId, request.after);
     } catch (error) {
+      // Whoever asks on and takes no answer would fill the memory of the server.
+      if (this.#socket.bufferedAmount > MOST_WAITING) this.#socket.terminate();
       this.#say({ run_id: runId, type: "failure", error: failureOf(error) });
     }
   }
