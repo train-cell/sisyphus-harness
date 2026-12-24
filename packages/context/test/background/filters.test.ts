@@ -79,6 +79,20 @@ describe("a shorter output", () => {
     expect(flags.uses()).toEqual({});
   });
 
+  it("is not taken when its first line costs what it saves, and that is no failure", async () => {
+    const lines = "a line of the output\n".repeat(110);
+    const bytes = Buffer.byteLength(lines) + 250;
+    const { filters, notes, asked, flags } = filtersWith({ ...SHORT, text: lines });
+    // Everything fits, so the model would read all of it, and nobody has to ask for the rest.
+    for (let at = 0; at < 4; at += 1)
+      expect(await filters.shorten({ sha256: SHA, bytes }, 8_000)).toBeNull();
+    expect(asked).toHaveLength(4);
+    expect(notes).toEqual([]);
+    expect(flags.uses()).toEqual({});
+    // Where it does not fit, something has to go anyway.
+    expect(await filters.shorten({ sha256: SHA, bytes }, bytes - 1)).toContain("pytest");
+  });
+
   it("is not asked for where a filter could not do anything", async () => {
     const { filters, asked } = filtersWith(SHORT);
     expect(await filters.shorten({ sha256: SHA, bytes: 1_500 }, 8_000)).toBeNull();

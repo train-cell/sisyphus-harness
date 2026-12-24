@@ -52,7 +52,7 @@ export interface OutputFiltersOptions {
 
 /** An output below this is short enough for everybody. The filters leave it whole too. */
 const WORTH = 2_000;
-/** The first line has no more than this, and the filter gets the rest of the room. */
+/** The first line has no more than this, and the filter gets the rest of the room. Its handle costs more than other letters. */
 const LEAD = 400;
 /** The smallest room that a filter takes. */
 const LEAST_ROOM = 400;
@@ -96,6 +96,8 @@ export class OutputFilters {
     }
     this.#failures = 0;
     if (short.is_whole) return short.text;
+    // The model can read all of it for the same price.
+    if (bytes <= room && Buffer.byteLength(short.text) + LEAD > bytes) return null;
     flags.fired("output_filters");
     const { format: filter, lines, shown } = short;
     const handle = `evidence://${sha256}`;
