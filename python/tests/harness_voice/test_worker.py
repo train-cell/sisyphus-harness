@@ -242,6 +242,7 @@ def test_a_line_that_is_too_long_gets_one_answer(
 ) -> None:
     monkeypatch.setattr("harness_voice.worker.LINE", 100)
     lines = [json.dumps({"id": "1", "op": "hear", "data": "A" * 950}), '{"id": "2", "op": "x"}']
+    # stands in: the input of a program of its own, so that its signals can be looked at from here.
     monkeypatch.setattr("sys.stdin", io.StringIO("\n".join(lines)))
     before = [signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)]
     assert main(["--app-home", str(desk.home)]) == 0
