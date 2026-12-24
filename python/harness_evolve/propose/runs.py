@@ -40,26 +40,31 @@ def writes_of(asks: str) -> str:
     return f"{asks}.text"
 
 
-def tidy(system: KernelClient, clock: Clock, candidates: Callable[[], Iterable[Json]]) -> None:
+def tidy(system: KernelClient, clock: Clock, candidates: Callable[[], Iterable[Json]]) -> list[str]:
     """Ends the trials whose candidate did not stay and those that nobody can finish in time, and
     gives their money back. The owner can reject a candidate whenever they want, and then nobody of
-    ours is there. `candidates` reads all of them, the newest first."""
+    ours is there. `candidates` reads all of them, the newest first. Answers with the runs of the
+    trials that still have no candidate."""
     ask: Json = {"session_id": SESSION, "open": True, "limit": 500}
     runs = system.call("run.list", ask)["runs"]
     waits = {candidate_of(run["run_id"]): run for run in runs if run["parent_run_id"] is None}
     if not waits:
-        return
+        return []
     for one in candidates():
         candidate = one["candidate"]
         run = waits.pop(candidate["candidate_id"], None)
         if run is not None and candidate["status"] in GONE:
             close(system, run["run_id"], DECIDED)
         if not waits:
-            return
+            return []
+    still_open = []
     for run in waits.values():
         left = run_of(system, run["run_id"])
         if left is not None and left["contract"]["deadline_utc"] < utc_text(clock.now()):
             close(system, run["run_id"], TOO_LATE)
+        else:
+            still_open.append(str(run["run_id"]))
+    return still_open
 
 
 def close(system: KernelClient, asks: str, why: str) -> None:

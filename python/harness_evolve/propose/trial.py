@@ -22,7 +22,7 @@ from harness_evolve.clock import Clock, utc_text
 from harness_evolve.observe.cases import Case
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.part import Part
-from harness_evolve.propose.rank import Amount
+from harness_evolve.propose.rank import NOTHING, Amount
 from harness_evolve.propose.runs import (
     DECIDED,
     GONE,
@@ -53,7 +53,7 @@ ENOUGH_TIME: Final = timedelta(days=1)
 
 @dataclass(frozen=True, slots=True)
 class Refused(Exception):
-    """The trial does not begin now. `code` is one of `REASONS` in `proposal.py`."""
+    """The trial does not begin now. `code` is one of `REASONS` in `words.py`."""
 
     code: str
     why: str
@@ -99,6 +99,8 @@ class Trial:
         # The run that asks, and the one below it that compares.
         self.asks = ""
         self.works = ""
+        # What stands in the budget for it: the kernel lets nobody say less.
+        self.spent = NOTHING
 
     def __enter__(self) -> Trial:
         return self
@@ -114,6 +116,9 @@ class Trial:
         self._make_runs(comparison)
         works = run_of(self._system, self.works)
         assert works is not None
+        caps = works["contract"]["caps"]
+        held = Amount(caps.get("max_cost_usd"), caps["max_tokens"], 0.0)
+        self.spent = held if self._writing is None else held.plus(self._writing.most)
         why = set_aside(purse_of(self._system, works), works) or self.purse_of_writer()[1]
         if why:
             self.end("there is no budget for all of it")
@@ -158,6 +163,15 @@ class Trial:
         run_id = writes_of(self.asks)
         purse = purse_for(self._system, run_id, writing.provider_id, writing.model_id)
         return purse, purse.set_aside(run_id, Need(writing.most.tokens or 0, writing.most.dollars))
+
+    def wrote(self, used: Amount) -> None:
+        """A model can use more than was set aside for its answer. When nobody knows what it used,
+        all of that stays charged."""
+        assert self._writing is not None
+        most = self._writing.most
+        more_dollars = max(0.0, (used.dollars or 0.0) - (most.dollars or 0.0))
+        more_tokens = max(0, (used.tokens or 0) - (most.tokens or 0))
+        self.spent = self.spent.plus(Amount(more_dollars, more_tokens, 0.0))
 
     def end(self, why: str) -> None:
         """No candidate comes of it."""

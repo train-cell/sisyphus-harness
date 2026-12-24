@@ -50,6 +50,14 @@ class Amount:
             None if self.minutes is None else self.minutes * number,
         )
 
+    def at_least(self, other: Amount) -> Amount:
+        """The larger one of each measure. Unknown stays unknown."""
+        return Amount(
+            _larger(self.dollars, other.dollars),
+            _whole(_larger(self.tokens, other.tokens)),
+            _larger(self.minutes, other.minutes),
+        )
+
     def less(self, other: Amount) -> Amount:
         return self.plus(other.times(-1))
 
@@ -227,6 +235,10 @@ def _lower_quartile[N: (int, float)](values: Sequence[N]) -> N | None:
 
 def _sum(one: float | None, other: float | None) -> float | None:
     return None if one is None or other is None else one + other
+
+
+def _larger(one: float | None, other: float | None) -> float | None:
+    return None if one is None or other is None else max(one, other)
 
 
 def _whole(value: float | None) -> int | None:

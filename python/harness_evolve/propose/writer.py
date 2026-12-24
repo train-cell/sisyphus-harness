@@ -8,8 +8,9 @@ not fit is refused and never repaired.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import asdict, dataclass
-from typing import Final, Protocol
+from typing import Final, NamedTuple, Protocol
 
 from harness_memory.distill.author import CommandAuthor, Written
 from harness_memory.distill.clean import private_in
@@ -23,6 +24,10 @@ from harness_evolve.propose.part import RULE, SKILL, Part
 
 UNFIT: Final = "ERR_TEXT_UNFIT"
 STEPS_LETTERS: Final = 8_000
+# Above our own section at the end of a skill, which the learning writes (`withSection` in
+# `packages/runtime/src/learning/draft.ts`).
+SECTIONS: Final = ("## Learned from corrections", "## Τι έμαθα από διορθώσεις")
+_ADDRESS: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#\"'`<>()\[\]{}|\\,;]*")
 _HEADER: Final = re.compile(r"\A(---\n.*?\n---\n)", re.DOTALL)
 _STEPS: Final = (
     "Write other steps for the skill {name}.",
@@ -54,7 +59,7 @@ class Wish:
     # A tool of the harness. Any other name could be a text that somebody has made up.
     at: str | None
     now: str
-    # What was tried before, and why it went away.
+    # What was tried for this case, and how it ended. Why the owner said no are their words.
     tried: tuple[tuple[str, str], ...]
     letters: int
 
@@ -107,7 +112,7 @@ def wish_for(case: Case, part: Part, tried: tuple[tuple[str, str], ...]) -> Wish
         language=case.language or "en",
         cause=case.cause,
         at=case.at if case.at in AT_HAND else None,
-        now=_split(part.text)[1] if is_skill else part.text,
+        now=_split(part.text).steps if is_skill else part.text,
         tried=tried,
         letters=STEPS_LETTERS if is_skill else LINE_LETTERS,
     )
@@ -118,6 +123,10 @@ def draft_from(case: Case, part: Part, text: str) -> Draft:
     change neither its name nor its rights."""
     if found := private_in(text):
         raise EvolveFailure(UNFIT, f"the text of the model has {', '.join(found)} in it")
+    if not all(map(_is_ours, text)):
+        raise EvolveFailure(UNFIT, "wanted was a text in Greek or Latin letters")
+    if set(_ADDRESS.findall(text)) - set(_ADDRESS.findall(part.text)):
+        raise EvolveFailure(UNFIT, "the text of the model has an address that the part has not")
     if part.kind == RULE:
         line = text.strip().removeprefix("- ").strip()
         if not line or len(line) > LINE_LETTERS or not line.isprintable():
@@ -127,14 +136,31 @@ def draft_from(case: Case, part: Part, text: str) -> Draft:
     is_text = all(letter.isprintable() or letter == "\n" for letter in steps)
     if not steps or len(steps) > STEPS_LETTERS or not is_text or steps.startswith("---"):
         raise EvolveFailure(UNFIT, f"wanted were steps of at most {STEPS_LETTERS} letters")
-    head, _ = _split(part.text)
-    if not head:
+    if any(line.strip() in SECTIONS for line in steps.splitlines()):
+        raise EvolveFailure(UNFIT, "only the learning writes what corrections have taught")
+    now = _split(part.text)
+    if not now.head:
         raise EvolveFailure(UNFIT, f"{part.artifact_id} has no header to keep")
     name = part.artifact_id.removeprefix("skill.")
-    return with_text(part, f"{head}\n{steps}\n", say(_STEPS, case.language).format(name=name))
+    text = f"{now.head}\n{steps}\n{now.lessons}"
+    return with_text(part, text, say(_STEPS, case.language).format(name=name))
 
 
-def _split(text: str) -> tuple[str, str]:
-    """The header with its fences, and everything below it."""
+def _is_ours(letter: str) -> bool:
+    """The harness speaks Greek and English. Every sign that is no letter is allowed here."""
+    return not letter.isalpha() or unicodedata.name(letter, "").startswith(("GREEK", "LATIN"))
+
+
+class _Skill(NamedTuple):
+    # The header with its fences.
+    head: str
+    steps: str
+    # What a person has taught, with its heading. A model neither gets it nor changes it.
+    lessons: str
+
+
+def _split(text: str) -> _Skill:
     found = _HEADER.match(text)
-    return (found[1], text[found.end() :]) if found else ("", text)
+    head, rest = (found[1], text[found.end() :]) if found else ("", text)
+    at = max(rest.rfind(f"\n{heading}\n") for heading in SECTIONS)
+    return _Skill(head, rest, "") if at < 0 else _Skill(head, rest[:at], rest[at:])

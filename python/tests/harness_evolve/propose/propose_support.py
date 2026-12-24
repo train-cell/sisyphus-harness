@@ -29,6 +29,7 @@ from tests.harness_evolve.observe.evolve_support import (
     a_work,
     receipt_of,
 )
+from tests.harness_memory.memory_support import PATIENCE_S
 from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
 
 # The project in which the kernel looks for the runs of a measurement.
@@ -69,6 +70,11 @@ def a_case(cause: str = CONTEXT_LOSS, times: int = 2, **more: Any) -> Case:
         slowed=0,
     )
     return replace(made, **more)
+
+
+def using(case: Case, tokens: int) -> Case:
+    """The same case when each of its tasks has used so many tokens."""
+    return replace(case, occasions=tuple(replace(one, tokens=tokens) for one in case.occasions))
 
 
 def shown(case: Case, *, wrong: tuple[str, ...] = ("case-one",)) -> Reproduction:
@@ -127,6 +133,20 @@ def desk() -> Iterator[Desk]:
         yield made
 
 
+def goes_live(desk: Desk, artifact_id: str, sha256: str) -> None:
+    """With the real switch of the store, as the gate will do it later. No kernel runs meanwhile."""
+    probe = kernel_binary().with_name("store-probe")
+    with desk.work.lab.stopped():
+        done = subprocess.run(
+            [probe, desk.home / "store", "promote", artifact_id, sha256],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=PATIENCE_S,
+        )
+    assert done.returncode == 0, done.stderr
+
+
 def runs_of(desk: Desk) -> dict[str, str]:
     """The runs of the engine and their states."""
     rows = desk.system.call("run.list", {"limit": 500})["runs"]
@@ -155,6 +175,12 @@ def held_tokens(desk: Desk) -> tuple[int, int]:
 def used_tokens(desk: Desk) -> int:
     found: int = _day(desk)["settled_tokens"]
     return found
+
+
+def whole_comparison(tokens: int) -> int:
+    """One example and the open tasks, three times with both versions."""
+    tasks = len(list((REPO_ROOT / "evals" / "dev" / "tasks").iterdir()))
+    return (tasks + 1) * 3 * 2 * tokens
 
 
 # ---------- a model that has been measured, and one that writes ----------
@@ -246,3 +272,17 @@ def writes(
 def asked(folder: Path) -> Json:
     found: Json = json.loads((folder / "asked.json").read_text())
     return found
+
+
+def stored(desk: Desk, made: Proposal, name: str) -> str:
+    folder = desk.home / "store" / "artifacts" / made.artifact_id / "versions" / made.sha256
+    return (folder / name).read_text()
+
+
+def left_to_a_model(desk: Desk, artifact_id: str, case: Case) -> None:
+    """The owner takes back every change that the fixed rules know for this part."""
+    desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
+    while isinstance(made := desk.propose(case, artifact_id=artifact_id), Proposal):
+        wish: Json = {"candidate_id": made.candidate_id, "reason": "δεν βοήθησε"}
+        desk.owner.call("promotion.reject", wish)
+    assert made.code == "nothing_left", made
