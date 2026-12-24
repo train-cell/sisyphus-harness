@@ -34,6 +34,7 @@ export { Cancelled } from "./loop/control.ts";
 export type { Observer } from "./loop/journal.ts";
 export type {
   AcceptanceCheck,
+  AnswerWatcher,
   CheckResult,
   CheckRunner,
   ContextDoor,
@@ -42,6 +43,8 @@ export type {
   Inbox,
   PlannedCall,
   Steering,
+  StreamPiece,
+  StreamWatch,
   TaskContract,
   ToolCall,
   ToolGate,
