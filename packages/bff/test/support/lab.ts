@@ -1,0 +1,160 @@
+/** A real kernel in a home of its own, runs whose worker is the test, and the server in front of both. */
+import { mkdirSync, realpathSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { KernelClient, type MethodParams, Token } from "@harness/protocol";
+import { killKernel, startKernel } from "../../../protocol/test/client/support/real-kernel.ts";
+import { type KernelHome, kernelHome, submit } from "../../../runtime/test/support/kernel-run.ts";
+import type { Ports } from "../../src/ports.ts";
+import type { WebOptions, WebServer } from "../../src/server.ts";
+import type { Question, Run, RunEvent, StreamMessage } from "../../src/wire.ts";
+import { closeServers, NO_PORTS, serve } from "./web.ts";
+
+type NewEvent = Omit<MethodParams["run.append_event"], "run_id">;
+
+export class Lab {
+  readonly at: KernelHome;
+  #kernel: KernelHome["kernel"];
+  readonly #workers: KernelClient[] = [];
+
+  private constructor(at: KernelHome) {
+    this.at = at;
+    this.#kernel = at.kernel;
+  }
+
+  static async open(): Promise<Lab> {
+    return new Lab(await kernelHome());
+  }
+
+  get ports(): Ports {
+    const openKernel = () => KernelClient.connect({ appHome: this.at.home, as: "owner" });
+    return { ...NO_PORTS, openKernel };
+  }
+
+  serve(given: Partial<WebOptions> = {}): Promise<WebServer> {
+    return serve({ ports: this.ports, follow: { pauseMs: () => 50 }, ...given });
+  }
+
+  /** A run, and the worker that writes its events. */
+  async run(runId: string, projectId = "demo"): Promise<Worker> {
+    const folder = join(this.at.home, "..", projectId);
+    mkdirSync(folder, { recursive: true });
+    const { grant } = await submit(this.at.system, runId, {
+      project: { project_id: projectId, root: realpathSync(folder), display_name: projectId },
+      mode: "ask",
+      tool_classes: ["read", "shell"],
+    });
+    const client = await KernelClient.connectWith({
+      socketPath: join(this.at.home, "run", "kernel.sock"),
+      token: new Token(grant.run_token),
+    });
+    this.#workers.push(client);
+    return new Worker(this.at.system, client, grant.run);
+  }
+
+  /** The question that a run asks before a command. */
+  async question(runId: string, shell: string): Promise<Question> {
+    const { lease_epoch } = await this.at.system.call("run.get", { run_id: runId });
+    const { approval, short_code } = await this.at.system.call("trust.approval_create", {
+      run_id: runId,
+      lease_epoch,
+      request: { permission: "process_exec", tool_class: "shell", command: { shell } },
+    });
+    return { ...approval, short_code };
+  }
+
+  /** Changes the record behind the back of the kernel, as time or a broken disk would. */
+  ledger(sql: string, ...values: (string | number)[]): void {
+    const ledger = new DatabaseSync(join(this.at.home, "state", "ledger.sqlite"), {
+      timeout: 5_000,
+    });
+    try {
+      ledger.prepare(sql).run(...values);
+    } finally {
+      ledger.close();
+    }
+  }
+
+  /** How many programs are connected to the kernel, this one included. */
+  async clients(): Promise<number> {
+    return (await this.at.system.call("kernel.health", {})).clients;
+  }
+
+  crash(): Promise<void> {
+    return killKernel(this.#kernel);
+  }
+  async start(): Promise<void> {
+    this.#kernel = await startKernel(this.at.home);
+  }
+
+  async close(): Promise<void> {
+    await closeServers();
+    for (const worker of this.#workers) worker.close();
+    this.at.system.close();
+    this.at.owner.close();
+    await killKernel(this.#kernel);
+    // Only this home. Another kernel of the same test file may still work in its own.
+    await rm(dirname(this.at.home), { recursive: true, force: true });
+  }
+}
+
+export class Worker {
+  readonly #system: KernelClient;
+  readonly #client: KernelClient;
+  readonly #run: Pick<Run, "run_id" | "lease_epoch">;
+
+  constructor(system: KernelClient, client: KernelClient, run: Run) {
+    this.#system = system;
+    this.#client = client;
+    this.#run = { run_id: run.run_id, lease_epoch: run.lease_epoch };
+  }
+
+  async event(event: NewEvent): Promise<number> {
+    const { run_id } = this.#run;
+    return (await this.#client.call("run.append_event", { run_id, ...event })).run_seq;
+  }
+
+  /** So many pieces of text of the model, one event each. */
+  async says(...pieces: readonly string[]): Promise<void> {
+    for (const text of pieces)
+      await this.#system.call("ledger.append_stream_event", { ...this.#run, text });
+  }
+
+  async ends(): Promise<void> {
+    const { run_id } = this.#run;
+    await this.#system.call("run.cancel", { run_id, reason: "the test is over" });
+  }
+}
+
+export const count = (length: number, word = "λέξη"): string[] =>
+  Array.from({ length }, (_, at) => `${word} ${at + 1} `);
+
+/** Reads on until a message fits, and gives everything that came. */
+export async function until(
+  messages: AsyncIterator<StreamMessage, void>,
+  isLast: (message: StreamMessage) => boolean,
+): Promise<StreamMessage[]> {
+  const seen: StreamMessage[] = [];
+  for (;;) {
+    const step = await messages.next();
+    if (step.done === true) return seen;
+    seen.push(step.value);
+    if (isLast(step.value)) return seen;
+  }
+}
+
+export const eventsIn = (messages: readonly StreamMessage[]): RunEvent[] =>
+  messages.flatMap((message) => (message.type === "event" ? [message.event] : []));
+export const seqsIn = (messages: readonly StreamMessage[]): number[] =>
+  eventsIn(messages).map(({ run_seq }) => run_seq);
+export const from = (first: number, last: number): number[] =>
+  Array.from({ length: last - first + 1 }, (_, at) => first + at);
+export const isType =
+  (type: StreamMessage["type"]) =>
+  (message: StreamMessage): boolean =>
+    message.type === type;
+export const isEvent =
+  (seq: number) =>
+  (message: StreamMessage): boolean =>
+    message.type === "event" && message.event.run_seq === seq;
