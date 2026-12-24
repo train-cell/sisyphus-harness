@@ -68,6 +68,9 @@ struct ModelsFile {
     _default: Option<String>,
     #[serde(default)]
     providers: Vec<Provider>,
+    /// Between which models the command line chooses. What a run may ask stands in its contract, so the kernel asks nothing of this.
+    #[serde(default, rename = "routing")]
+    _routing: Option<serde::de::IgnoredAny>,
     #[serde(default, rename = "ask_ports")]
     _ask_ports: Option<Vec<u16>>,
 }
@@ -262,6 +265,23 @@ mod tests {
         assert_eq!(model.max_output_tokens, 9_000);
         assert_eq!(granted.unpriced, ["unknown"]);
         assert!(!granted.is_local);
+    }
+
+    /// The members of `modelsIn` in `packages/cli/src/models/settings.ts`. One that only one side knows would end every request.
+    #[test]
+    fn the_file_of_the_command_line_is_read_with_every_member_that_it_may_have() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("config")).unwrap();
+        let file = json!({
+            "default": "cloud/big", "providers": [remote(&json!({}))], "ask_ports": [11434],
+            "routing": {"models": ["cloud/big"], "local_only": false, "prefer": "economy"},
+        });
+        let empty = json!({"default": null, "providers": [remote(&json!({}))], "routing": null, "ask_ports": null});
+        for text in [file, empty] {
+            std::fs::write(home.path().join("config").join(NAME), text.to_string()).unwrap();
+            let found = find(home.path(), "cloud").unwrap().unwrap();
+            assert_eq!(found.grant.models[0].model, "big");
+        }
     }
 
     #[test]
