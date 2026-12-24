@@ -1,5 +1,5 @@
 /** One real run from both sides: the page and the terminal decide about the same question and see the same result (plan H14, P1). */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
 import { bash } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
@@ -119,6 +119,35 @@ test.describe("one run, from both sides", () => {
     const [there, here] = await receipts(page, run);
     expect(there).toMatchObject({ terminal_state: "failed", checks: [{ outcome: "failed" }] });
     expect(here).toEqual(there);
+  });
+
+  test("shows what a file and a command say as text, and their names too", async ({ page }) => {
+    const evil = `<img src=x onerror="window.hacked=1"><script>window.hacked=2</script>`;
+    const color = "\u001b[31mκόκκινο\u001b[0m\u001b]0;title\u0007 \u202eτέλος";
+    writeFileSync(stage.shop.inProject("κακό.html"), `${evil}\n${color}\n`);
+    writeFileSync(stage.shop.inProject("<b onclick=x>.txt"), "όνομα\n");
+    await stage.shop.modelSays([bash("cat κακό.html", "c1"), says(text(`Διάβασα: ${evil}`))]);
+    const run = await stage.begins("Διάβασε το κακό.html", "--check", "cat κακό.html");
+    await opens(page, run);
+    await expect(state(page, DONE)).toBeVisible();
+    await page.getByRole("button", { name: /^Output/ }).click();
+    const output = page.getByRole("region", { name: /^Output/ });
+    await expect(output).toContainText(evil);
+    await expect(output).toContainText("κόκκινο τέλος");
+    const changes = page.getByRole("tabpanel");
+    await expect(changes).toContainText("<b onclick=x>.txt");
+    await expect(changes).toContainText(evil);
+    // In a change nothing is left out, because somebody decides by it.
+    await expect(changes).toContainText("⟨U+001B⟩[31mκόκκινο");
+    await page.getByRole("tab", { name: "Checks" }).click();
+    await page
+      .getByRole("tabpanel")
+      .getByRole("button", { name: /^What it said/ })
+      .click();
+    await expect(page.getByRole("region", { name: /^What it said/ })).toContainText(evil);
+    expect(await page.locator("main").locator("img, script, b, iframe").count()).toBe(0);
+    expect(await page.evaluate(() => "hacked" in window)).toBe(false);
+    for (const name of ["κακό.html", "<b onclick=x>.txt"]) rmSync(stage.shop.inProject(name));
   });
 
   test("takes one answer when two browsers answer at once", async ({ page, browser }) => {

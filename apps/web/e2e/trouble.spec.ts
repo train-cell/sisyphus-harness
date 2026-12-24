@@ -296,13 +296,8 @@ test.describe("the way in", () => {
       );
       expect(tried).toEqual(["TypeError", "TypeError", "TypeError", "refused"]);
       expect(await kept("run-others")).toEqual([]);
-      const frame = theirs.frames()[1];
-      expect(
-        await frame
-          ?.locator("body")
-          .textContent()
-          .catch(() => ""),
-      ).not.toContain("Sign");
+      // The browser shows its own words in the place of the page.
+      expect(theirs.frames()[1]?.url()).toMatch(/^chrome-error:/);
       // The browser says what it has refused, and says nothing else.
       expect(complaints.length).toBeGreaterThan(0);
       for (const one of complaints.splice(0)) expect(one).toMatch(/frame|CORS|403/i);

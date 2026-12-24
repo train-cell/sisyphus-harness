@@ -149,7 +149,7 @@ test.describe("text of tools and models", () => {
     await worker.says(...EVIL.map((line) => `${line}\n`));
     await call(worker, `read ${EVIL[0]}`);
     await worker.event({ event_type: "error", payload: { message: EVIL.join(" ") } });
-    await opens(page, "run-evil").catch(() => undefined);
+    await opens(page, "run-evil");
     const main = page.locator("main");
     await expect(main).toContainText(`<script>window.hacked=2</script>`);
     await expect(main).toContainText("[click](javascript:window.hacked=3)");

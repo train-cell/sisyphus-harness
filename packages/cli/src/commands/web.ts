@@ -17,8 +17,6 @@ import { KernelDoor } from "../kernel.ts";
 import { Output } from "../output.ts";
 import { findRun } from "../runs.ts";
 import { lookOf } from "../show/look.ts";
-import { Before } from "../tui/changes.ts";
-import { whyOf } from "../tui/once-more.ts";
 import { type FoundProject, ManyProjects, projectAt } from "../work/project.ts";
 import { run } from "./run.ts";
 
@@ -141,6 +139,11 @@ function portsOf(io: Io, found: FoundProject | null): Ports {
     branch: ({ session_id }) => branchOf(io, session_id),
     begin: found === null ? null : (wish) => begin(io, found.ref.root, wish),
     changes: async ({ contract }, written) => {
+      // No other command waits for the files of the interface in the terminal.
+      const [{ Before }, { whyOf }] = await Promise.all([
+        import("../tui/changes.ts"),
+        import("../tui/once-more.ts"),
+      ]);
       try {
         return await Before.clean(contract.project.root, contract.base_revision).changes(written);
       } catch (error) {
