@@ -312,3 +312,28 @@ fn a_test_program_of_cargo_that_died_is_shown_with_its_signal() {
         ],
     );
 }
+
+#[test]
+fn errors_of_a_log_that_differ_only_in_their_numbers_are_shown_while_there_is_room() {
+    let mut text = String::new();
+    for at in 0..2_000 {
+        let _ = writeln!(text, "2026-03-02T10:00:01Z INFO request {at} served");
+        if at % 400 == 0 {
+            let _ = writeln!(
+                text,
+                "2026-03-02T10:00:01Z ERROR no answer at src/f{at}.ts:{at}"
+            );
+        }
+    }
+    short(
+        &text,
+        4_000,
+        Format::Log,
+        &[
+            "src/f0.ts:0",
+            "src/f400.ts:400",
+            "src/f800.ts:800",
+            "src/f1600.ts:1600",
+        ],
+    );
+}

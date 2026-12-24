@@ -1,5 +1,5 @@
 //! Plain logs. Errors come first, then warnings. A line that comes again and again, but for its numbers and its time, is shown
-//! twice and then counted.
+//! twice and then counted. One that speaks of trouble is shown more often while there is room.
 
 use super::sheet::{Kind, Sheet, weight};
 use super::signs::{Level, has_time, head, level};
@@ -55,7 +55,14 @@ pub(super) fn mark(sheet: &mut Sheet<'_>) {
         let times = shapes.entry(shape).or_default();
         *times += 1;
         if *times > SAME {
-            sheet.set(at, weight::NOISE, Kind::Repeated);
+            // The numbers of an error can be the place where it happened.
+            let is_trouble = weight >= weight::DETAIL;
+            let weight = if is_trouble {
+                weight::PRINTED
+            } else {
+                weight::NOISE
+            };
+            sheet.set(at, weight, Kind::Repeated);
         }
     }
 }
