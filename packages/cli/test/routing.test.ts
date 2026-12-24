@@ -125,6 +125,27 @@ describe("rules on trial", () => {
   });
 });
 
+describe("work that stays on this computer", () => {
+  const PRICE = {
+    ...{ input_per_mtok: 3, cached_input_per_mtok: 0.3, output_per_mtok: 15 },
+    as_of: "2026-12-01",
+  };
+  const far = {
+    ...{ id: "far", dialect: "openai", base_url: "https://models.example/v1", secret: "far.key" },
+    models: [{ id: "big", price: PRICE }],
+  };
+
+  it("is not sent away by a list with one model either, unless the person has named it", async () => {
+    await shop.scene([says(text("Nobody should have asked me."))]);
+    // No money is allowed, so nothing can be sent in either case.
+    shop.models({ default: "far/big", providers: [far], routing: { models: ["far/big"] } });
+    const stays = "it is not on this computer, and this work stays here";
+    expect((await shop.cli(["run", "Τι κάνει;"])).err).toContain(stays);
+    const named = await shop.cli(["run", "Τι κάνει;", "--model", "far/big"]);
+    expect([named.exit, named.err]).toEqual([5, expect.not.stringContaining(stays)]);
+  });
+});
+
 describe("the limits of the owner", () => {
   it.each([
     [{ day: { max_tokens: 500 } }, "day"],

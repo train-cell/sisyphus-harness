@@ -86,9 +86,10 @@ export interface Chosen extends Routed {
 export async function chooseForRun(wish: RouteWish): Promise<Chosen> {
   const { file, named, before, system } = wish;
   const usual = before?.model ?? file.default;
-  const names = namesFor(wish, usual);
+  const { names, isList } = namesFor(wish, usual);
   const hasChoice = names.length > 1;
-  const localOnly = wish.localOnly || (hasChoice && file.routing?.local_only === true);
+  // What the owner has said about the list holds also for a list with one model.
+  const localOnly = wish.localOnly || (isList && file.routing?.local_only === true);
   const models = await Promise.all(names.map((name) => meet(chooseModel(file, name), wish.signal)));
   const privacy = {
     local_only: localOnly || models.every((model) => model.isLocal),
@@ -158,11 +159,19 @@ export function announced({ choice, model }: Chosen, limits: Caps | null): strin
   return `${choice.reason}.${most.length === 0 ? "" : ` At most ${most.join(", ")}.`}${cost}`;
 }
 
-function namesFor({ file, named, before }: RouteWish, usual: string | null): readonly string[] {
-  if (named !== undefined) return [named];
-  const listed = file.routing?.models ?? [];
-  if (usual === null || (before !== undefined && !listed.includes(usual))) return [usual ?? ""];
-  return listed.length === 0 ? [usual] : listed;
+interface Names {
+  readonly names: readonly string[];
+  /** They are the list of the owner, and not a model that somebody has named or a conversation has begun with. */
+  readonly isList: boolean;
+}
+
+function namesFor({ file, named, before }: RouteWish, usual: string | null): Names {
+  const one = (name: string): Names => ({ names: [name], isList: false });
+  if (named !== undefined) return one(named);
+  const names = file.routing?.models ?? [];
+  if (usual === null || names.length === 0 || (before !== undefined && !names.includes(usual)))
+    return one(usual ?? "");
+  return { names, isList: true };
 }
 
 const idOf = (name: string): string => {
