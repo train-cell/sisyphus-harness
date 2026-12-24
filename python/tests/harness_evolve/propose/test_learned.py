@@ -87,8 +87,8 @@ def test_a_text_that_says_more_than_its_lesson_is_no_proposal(desk: Desk) -> Non
 @pytest.mark.parametrize(
     ("text", "code"),
     [
-        # Only its price is unknown, because its conversation is gone.
-        ([YARN, ENGLISH, TESTS], "queued"),
+        # Only the line of the old lesson is another one.
+        ([YARN, ENGLISH, TESTS], None),
         # Another line went than the one of the old lesson.
         ([YARN, PNPM, TESTS], "unfit"),
         # The order is another one, and a line stands there once more.
@@ -98,13 +98,17 @@ def test_a_text_that_says_more_than_its_lesson_is_no_proposal(desk: Desk) -> Non
     ],
 )
 def test_the_text_changes_in_the_line_of_the_lesson_and_nowhere_else(
-    desk: Desk, text: list[str], code: str
+    desk: Desk, text: list[str], code: str | None
 ) -> None:
     others = [lesson(ENGLISH, number=1), lesson(TESTS, number=2)]
     in_use = waits(desk, "1.0.0", [PNPM, ENGLISH, TESTS], [lesson(PNPM), *others])
     goes_live(desk, NAME, in_use)
     waits(desk, "1.1.0", text, [lesson(YARN, "says_the_opposite", 3), *others])
     [answer] = answers(desk)
+    if code is None:
+        assert isinstance(answer, Proposal), answer
+        assert answer.change == YARN
+        return
     assert isinstance(answer, NoProposal)
     assert answer.code == code, answer.reason
 
