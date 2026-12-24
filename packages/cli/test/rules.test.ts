@@ -91,13 +91,16 @@ describe("a rule that comes with the program", () => {
     expect(rulesIn(last)).toEqual([]);
   });
 
-  it("costs no token before, and the model reads the same bytes as without the feature", async () => {
+  it.each([
+    [["context.triggered_rules"]],
+    [["context.triggered_rules", "context.output_filters", "context.background_compaction"]],
+  ])("costs no token before, and the model reads the same bytes without %j", async (flags) => {
     // A command would say how long it took, and that is never the same.
     const turns = [calls(call("c1", "read"), args({ path: "a.txt" })), honest];
     const seen: { bytes: string; tokens: number }[] = [];
     await shop.scene(turns);
-    for (const value of ["off", "on"] as const) {
-      await flag(value);
+    for (const value of ["on", "off"] as const) {
+      for (const id of flags) expect((await shop.cli(["flags", "set", id, value])).exit).toBe(0);
       const server = await shop.modelSays(turns);
       expect((await shop.cli(["run", "Τι έχει εδώ;"])).exit).not.toBe(2);
       const bytes = JSON.stringify(server.player.requests.map(({ request }) => request));
@@ -105,6 +108,47 @@ describe("a rule that comes with the program", () => {
     }
     expect(seen[0]?.tokens).toBeGreaterThan(1_000);
     expect(seen[1]).toEqual(seen[0]);
+  });
+});
+
+describe("an answer that was stopped", () => {
+  it("stands only in the frames for the screen, which are taken back, and in nothing that is read later", async () => {
+    await shop.scene([claim, honest]);
+    const done = await shop.cli(["run", "Διόρθωσε το a.txt", "--json"]);
+    const { run_id } = done.json() as Receipt;
+    const { events } = await shop.at.system.call("run.events", {
+      run_id,
+      after_seq: 0,
+      limit: 500,
+    });
+    const has = (words: string) => (event: unknown) => JSON.stringify(event).includes(words);
+    const shown = events.findLastIndex(has("Το άλλαξα."));
+    const takenBack = events.findIndex(({ payload }) => payload.drop_text === true);
+    expect(events[takenBack]?.payload).toMatchObject({ rule: "say-what-you-ran" });
+    expect(takenBack).toBeGreaterThan(shown);
+    const kept = events.filter(({ event_type }) => event_type !== "token_delta");
+    expect(kept.filter(has("Το άλλαξα."))).toEqual([]);
+    const server = await shop.modelSays([honest]);
+    expect((await shop.cli(["run", "Και τώρα;", "--continue"])).exit).toBe(0);
+    const [next] = server.player.requests.map(({ request }) => JSON.stringify(request));
+    expect(next).toContain("Έτρεξα το τεστ: περνά.");
+    expect(next).not.toContain("Το άλλαξα.");
+  });
+
+  it("has done nothing, also when one of its calls was whole before the stop", async () => {
+    await shop.scene([
+      calls(
+        call("c1", "bash"),
+        args({ command: "touch έγινε" }),
+        call("c2", "bash"),
+        args({ command: "git push upstream feature --force" }),
+      ),
+      says(text("Θα ρωτήσω πρώτα.")),
+    ]);
+    const done = await shop.cli(["run", "Στείλε το", "-m", "accept-edits"]);
+    expect(done.out).toContain("Θα ρωτήσω πρώτα.");
+    expect(done.screen).toContain("the answer was stopped for the rule history-of-others");
+    expect(existsSync(shop.inProject("έγινε"))).toBe(false);
   });
 });
 

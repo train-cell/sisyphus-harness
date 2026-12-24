@@ -1,5 +1,5 @@
 /** Output filters in real runs: the model reads what failed and where, and the whole output is one handle away (plan 8.4). */
-import { copyFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import type { ContractTypes } from "@harness/protocol";
 import type { ReplayServer } from "@harness/testkit";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -81,10 +81,20 @@ it("a model that asks for the rest again and again leaves evidence against the f
   const first = await shown("log.txt", "on");
   const [handle = ""] = first.match(/evidence:\/\/[0-9a-f]{64}/) ?? [];
   const page = (id: string, from: number) => calls(call(id, "read"), args({ path: handle, from }));
-  await shop.modelSays([bash("cat log.txt"), page("c2", 1), page("c3", 60), says(text("Είδα."))]);
+  const server = await shop.modelSays([
+    bash("cat log.txt"),
+    page("c2", 1),
+    page("c3", 60),
+    says(text("Είδα.")),
+  ]);
   const done = await shop.cli(["run", "Δες το ξανά", "--json"]);
   const receipt = done.json() as ContractTypes["ResultReceipt"];
   expect(receipt.terminal_state).toBe("succeeded");
+  // The handle opens the whole output: lines of passing checks, which the short one has only counted.
+  const passing = readFileSync(new URL("pytest-v.txt", SAMPLES), "utf8").split("\n")[70] ?? "";
+  expect(passing).toContain("PASSED");
+  expect(first).not.toContain(passing);
+  expect(readBy(server)).toContain(passing);
   const { events } = await shop.at.system.call("run.events", {
     run_id: receipt.run_id,
     after_seq: 0,
