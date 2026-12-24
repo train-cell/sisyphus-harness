@@ -53,6 +53,19 @@ function writerIn(folder: string): GitRunner {
   };
 }
 
+/**
+ * One command after the other. Git reads the entries of all copies when it makes one, takes one away or changes a branch, and it breaks off
+ * when another git is still writing such an entry. Workers begin and end at the same moment.
+ */
+function inLine(git: GitRunner): GitRunner {
+  let last: Promise<unknown> = Promise.resolve();
+  return (args) => {
+    const mine = last.then(() => git(args));
+    last = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
+    return mine;
+  };
+}
+
 const namesIn = (list: string): readonly string[] => list.split("\0").filter((one) => one !== "");
 
 export class Stage {
@@ -63,7 +76,7 @@ export class Stage {
   constructor(folder: string, branch: string) {
     this.folder = folder;
     this.branch = branch;
-    this.#git = writerIn(folder);
+    this.#git = inLine(writerIn(folder));
   }
 
   /** Where the copy for this try of a part will be, beside the stage. It makes nothing. */
