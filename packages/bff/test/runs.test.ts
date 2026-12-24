@@ -95,6 +95,7 @@ describe("a run", () => {
     const browser = await Browser.signIn(await lab.serve());
     const view = await browser.read<RunView>("/runs/run-shown");
     expect(view.run).toEqual(await lab.at.system.call("run.get", { run_id: "run-shown" }));
+    expect(view.branch).toBe("δοκιμή");
     expect(await browser.read("/runs/run-shown/receipt")).toEqual({
       run_id: "run-shown",
       receipt: null,

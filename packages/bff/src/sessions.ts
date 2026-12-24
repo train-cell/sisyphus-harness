@@ -103,6 +103,7 @@ interface Code {
 }
 interface Open extends Session {
   readonly end: AbortController;
+  usedAt: number;
 }
 
 export interface SessionOptions {
@@ -150,12 +151,11 @@ export class Sessions {
       throw new ApiError(429, "ERR_CODE", "too many wrong codes. The terminal gives a new one");
     }
     this.#sweep();
-    if (this.#open.size >= MOST_SESSIONS)
-      throw new ApiError(
-        429,
-        "ERR_TOO_MANY_SESSIONS",
-        "too many browsers are signed in. Sign out in one of them",
-      );
+    // Whoever has the code sits at the terminal. A browser that was closed long ago must not keep them out.
+    while (this.#open.size >= MOST_SESSIONS) {
+      const [oldest] = [...this.#open].sort(([, a], [, b]) => a.usedAt - b.usedAt);
+      if (oldest !== undefined) this.#drop(...oldest);
+    }
     this.#code = null;
     const key = secret();
     const end = new AbortController();
@@ -164,6 +164,7 @@ export class Sessions {
       csrf: secret(),
       grant: code.grant,
       expiresAt: this.#now() + SESSION_MS,
+      usedAt: this.#now(),
       end,
       ended: end.signal,
       kernel: new KernelLine(this.#options.openKernel),
@@ -176,7 +177,10 @@ export class Sessions {
   find(key: string | undefined): Session | null {
     if (key === undefined) return null;
     this.#sweep();
-    return this.#open.get(nameOf(key)) ?? null;
+    const found = this.#open.get(nameOf(key));
+    if (found === undefined) return null;
+    found.usedAt = this.#now();
+    return found;
   }
 
   end(session: Session): void {

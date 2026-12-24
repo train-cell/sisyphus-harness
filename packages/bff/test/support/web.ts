@@ -22,6 +22,7 @@ export const NO_PORTS: Ports = {
   openKernel: () => Promise.reject(new Error("no kernel in this test")),
   begin: null,
   project: null,
+  branch: () => Promise.resolve(null),
   changes: () => Promise.resolve([]),
   command: "harness",
 };

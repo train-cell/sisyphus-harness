@@ -30,7 +30,9 @@ export class Lab {
 
   get ports(): Ports {
     const openKernel = () => KernelClient.connect({ appHome: this.at.home, as: "owner" });
-    return { ...NO_PORTS, openKernel };
+    const branch = async ({ session_id }: Run) =>
+      (await this.at.system.call("ledger.session_get", { session_id })).git_branch ?? null;
+    return { ...NO_PORTS, openKernel, branch };
   }
 
   serve(given: Partial<WebOptions> = {}): Promise<WebServer> {
@@ -46,6 +48,7 @@ export class Lab {
       mode: "ask",
       model_profile: "replay",
       project_id: projectId,
+      git_branch: "δοκιμή",
     });
     const contract = contractOf({
       run_id: runId,

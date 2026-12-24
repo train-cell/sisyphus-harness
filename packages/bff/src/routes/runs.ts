@@ -36,6 +36,7 @@ export function runRoutes(app: App, server: Server): void {
     const { answers, ...open } = approvals;
     const view: RunView = {
       run,
+      branch: await ports.branch(run),
       effects,
       approvals: { ...openQuestions(open, session.grant, server.now()), answers },
     };

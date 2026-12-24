@@ -11,6 +11,7 @@
   "dependencies": {
     "@harness/bff": "workspace:*",
     "@harness/protocol": "workspace:*",
+    "@harness/tools": "workspace:*",
     "@tanstack/react-query": "5.108.9",
     "radix-ui": "1.9.1",
     "react": "19.3.1",

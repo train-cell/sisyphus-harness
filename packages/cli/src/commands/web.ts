@@ -138,6 +138,7 @@ function portsOf(io: Io, found: FoundProject | null): Ports {
       found === null
         ? null
         : { id: found.ref.project_id, name: found.ref.display_name, branch: found.branch },
+    branch: ({ session_id }) => branchOf(io, session_id),
     begin: found === null ? null : (wish) => begin(io, found.ref.root, wish),
     changes: async ({ contract }, written) => {
       try {
@@ -147,6 +148,17 @@ function portsOf(io: Io, found: FoundProject | null): Ports {
       }
     },
   };
+}
+
+/** Its own connection each time: one that was kept would not survive another kernel. */
+async function branchOf(io: Io, session_id: string): Promise<string | null> {
+  const kernel = new KernelDoor(io.env);
+  try {
+    const system = await kernel.system();
+    return (await system.call("ledger.session_get", { session_id })).git_branch ?? null;
+  } finally {
+    await kernel.close();
+  }
 }
 
 /** The same as `run --detach` in a terminal, with the same checks before it and the same program that works on it. */

@@ -175,11 +175,22 @@ describe("a session", () => {
     ).toBe(401);
   });
 
-  it("is refused when too many browsers are signed in", async () => {
-    const server = await serve();
-    for (let at = 0; at < 8; at += 1) await Browser.signIn(server);
-    const answer = await signIn(server, server.code(ALL));
-    expect([answer.status, codeOf(answer)]).toEqual([429, "ERR_TOO_MANY_SESSIONS"]);
+  it("takes the place of the one that nobody has used for longest, when there are too many", async () => {
+    let now = Date.now();
+    const server = await serve({ now: () => now });
+    const browsers: Browser[] = [];
+    for (let at = 0; at < 8; at += 1) {
+      now += 1_000;
+      browsers.push(await Browser.signIn(server));
+    }
+    now += 1_000;
+    const [first, second] = browsers;
+    await first?.get("/auth/session");
+    now += 1_000;
+    const ninth = await Browser.signIn(server);
+    expect((await second?.get("/auth/session"))?.status).toBe(401);
+    for (const one of [first, ninth, ...browsers.slice(2)])
+      expect((await one?.get("/auth/session"))?.status).toBe(200);
   });
 });
 

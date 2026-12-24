@@ -59,6 +59,8 @@ export interface OpenApprovals {
 
 export interface RunView {
   readonly run: Run;
+  /** The branch on which the run works, or null when nobody has written it down. */
+  readonly branch: string | null;
   readonly effects: readonly EffectRecord[];
   readonly approvals: OpenApprovals & { readonly answers: readonly GivenAnswer[] };
 }

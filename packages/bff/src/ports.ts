@@ -17,6 +17,8 @@ export interface Ports {
   /** Begins a run in the project of this server, and lets it work on its own. Null when the server stands in no project. */
   readonly begin: ((wish: Omit<NewRun, "command_id">) => Promise<Begun>) | null;
   readonly project: Project | null;
+  /** The branch on which a run works. The kernel tells it only to the command line, so it is asked only for a run that the session may see. */
+  readonly branch: (run: Run) => Promise<string | null>;
   /** What is different in the files of the project since the commit of the run. `written`: files that the record of the run names. */
   readonly changes: (run: Run, written: readonly string[]) => Promise<readonly FileChange[]>;
   /** How the program is called in a terminal, for the lines that the page offers to copy. */
