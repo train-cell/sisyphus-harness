@@ -1,9 +1,9 @@
 """Gate M2, clause 6 (plan §18, M2): the experiments run end to end on replay.
 
-The command that a person types runs all five experiments in a home of its own. `--quick` takes one task
-for each arm, so the test stays short. It must still name all five, each with every arm run, so that no
-experiment is left out. The full run (`eval experiment all` without `--quick`) took 25 minutes on the
-computer of the builder; its numbers are in the trace, not in this test.
+The command that a person types runs all five experiments in a home of its own. `--quick` takes one
+task for each arm, so the test stays short. It must still name all five, each with every arm run, so
+that no experiment is left out. The full run (`eval experiment all` without `--quick`) took 25
+minutes on the computer of the builder; its numbers are in the trace, not in this test.
 
 "On replay": every model of the experiments answers from a recording, on this computer
 (`evals/experiments/lib/model-server.ts`), and the result says so with `tested-isolated`.
