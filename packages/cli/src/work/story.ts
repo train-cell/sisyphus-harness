@@ -14,6 +14,8 @@ export interface Setup {
   readonly model: string;
   /** The exact model as its server told it. Absent in the record of an older program. */
   readonly model_version?: string;
+  /** With the version it is the exact model that was measured (plan J2). */
+  readonly model_quantization?: string | null;
   /** The profile that the run worked with, and who made it. */
   readonly profile?: { readonly id: string; readonly source: string; readonly status: string };
   readonly is_local: boolean;
