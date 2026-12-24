@@ -1,7 +1,29 @@
 /** The notice about the terms (plan §8.6): a day, public pages, and nothing that sounds like a promise. */
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NOT_YET, TERMS, TERMS_READ } from "../../src/external/terms.ts";
 import { EXTERNAL_WORKERS } from "../../src/external/workers.ts";
+
+describe("the sign-in of such a program", () => {
+  it("is nowhere in our code: no place where it lies, no variable, no home folder", () => {
+    const here = join(import.meta.dirname, "../../src/external");
+    const cli = join(import.meta.dirname, "../../../cli/src");
+    const files = [
+      ...readdirSync(here).map((name) => join(here, name)),
+      ...["external-file", "external-hands", "external-ready", "give"].map((name) =>
+        join(cli, "team", `${name}.ts`),
+      ),
+      join(cli, "commands/external.ts"),
+      join(cli, "show/external.ts"),
+    ];
+    expect(files.length).toBeGreaterThan(15);
+    for (const file of files)
+      expect(readFileSync(file, "utf8"), file).not.toMatch(
+        /homedir|process\.env|\/\.claude|\/\.codex|auth\.json|credentials\.json|keychain|_API_KEY|AUTH_TOKEN/i,
+      );
+  });
+});
 
 describe("the notice about the terms", () => {
   it("has the day on which the pages were read, and pages of the maker itself", () => {

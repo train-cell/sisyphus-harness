@@ -5,7 +5,7 @@ import { BRAND } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { cutOff } from "./support/cut-off.ts";
-import { sleepers } from "./support/sleepers.ts";
+import { groupsOf, ownGroup, sleepers } from "./support/sleepers.ts";
 import {
   atTerminal,
   CHECK,
@@ -52,7 +52,11 @@ describe("a task that ends while the program works", () => {
       atTerminal({ interrupted: stop.signal }),
     );
     await until(isMade("one/x.txt"));
-    expect(sleepers("82.26")).not.toEqual([]);
+    expect(sleepers("81.26", "82.26")).toHaveLength(2);
+    // All of it is one group of its own, so nothing of ours can be hit when it is ended.
+    const groups = new Set(groupsOf("81.26", "82.26"));
+    expect(groups.size).toBe(1);
+    expect(groups).not.toContain(ownGroup());
     stop.abort();
     const ran = await running;
     expect(ran.exit, ran.screen).toBe(130);

@@ -1,5 +1,5 @@
 /** What a program of somebody else can do wrong (plan §8.6), with stand-ins in the real sandbox. Our checks and our review decide each time. */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -74,6 +74,37 @@ describe("a program that does not keep to its place", () => {
     expect(onBranch(shop, "two/x.txt")).toBe("good\n");
     expect(onBranch(shop, "one/x.txt")).toBe("καλό\n");
     expect(onBranch(shop, "a.txt")).toBe("ένα\n");
+  });
+});
+
+describe("what a program sees", () => {
+  /** Made up here. Nobody has read or copied a real one. */
+  const SIGN_IN = "κλειδί-που-δεν-υπάρχει";
+
+  it("is no variable of the terminal, no home folder and no sign-in that lies there", async () => {
+    await shop.scene([...OURS, verdict()]);
+    const home = dirname(shop.at.home);
+    mkdirSync(join(home, ".some-agent"));
+    writeFileSync(join(home, ".some-agent", "login.json"), SIGN_IN);
+    willDo(
+      shop,
+      `mkdir -p one; echo καλό > one/x.txt
+env | cut -d= -f1 | sort > one/names.txt
+printf '%s' "$HOME" > one/home.txt
+{ cat '${home}/.some-agent/login.json' "$HOME/.some-agent/login.json" 2>/dev/null || true; } > one/found.txt`,
+    );
+    const env = { ...shop.env, SOME_API_KEY: SIGN_IN, SSH_AUTH_SOCK: "/tmp/none" };
+    const ran = await shop.cli(["run", "Δύο φάκελοι", ...GIVEN, ...CHECK], atTerminal({ env }));
+    expect(ran.exit, ran.screen).toBe(0);
+    expect(onBranch(shop, "one/found.txt")).toBe("");
+    expect(onBranch(shop, "one/home.txt")).not.toBe(home);
+    const names = onBranch(shop, "one/names.txt").trim().split("\n");
+    expect(names).toContain("PATH");
+    // Of the list of the kernel: the usual ones, where results of a build go, and what a shell makes by itself.
+    const usual =
+      /^(?:PATH|HOME|TMPDIR|LANG|LC_\w+|TERM|GIT_\w+|CARGO_TARGET_DIR|GOCACHE|PYTHONPYCACHEPREFIX|XDG_CACHE_HOME|PWD|OLDPWD|SHLVL|_)$/;
+    expect(names.filter((name) => !usual.test(name))).toEqual([]);
+    expect(ran.screen).not.toContain(SIGN_IN);
   });
 });
 
