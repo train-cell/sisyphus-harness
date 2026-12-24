@@ -78,6 +78,15 @@ def test_a_setting_goes_up_one_step_and_ends_at_the_last_one() -> None:
     assert list(drafts_for(case, full)) == []
 
 
+def test_a_new_setting_differs_from_the_built_in_text_in_its_value_only() -> None:
+    """The critic sees every other difference too, also a blank."""
+    case = a_case(CONTEXT_LOSS)
+    part = built_in(*parts_for(case)[0])
+    room, _ = drafts_for(case, part)
+    old = part.files["compaction.json"]
+    assert room.files["compaction.json"] == old.replace(b":600,", b":700,") != old
+
+
 def test_a_skill_gets_one_more_phrase_in_both_languages_and_reads_as_before(tmp_path) -> None:  # type: ignore[no-untyped-def]
     case = a_case(FAILED_VERIFICATION)
     part = built_in("skill.fix-failing-test", SKILL)
