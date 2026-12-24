@@ -73,7 +73,8 @@ export class Scheduler {
   #awakeSince = 0;
   #timer: NodeJS.Timeout | undefined;
   #isRunning = false;
-  #isAbandoned = false;
+  /** Aborted when this scheduler writes nothing more. */
+  readonly #over = new AbortController();
   /** The next planned moment of all jobs, as the last tick saw it. */
   #nextPlanned = Number.POSITIVE_INFINITY;
 
@@ -147,7 +148,7 @@ export class Scheduler {
     this.#isRunning = false;
     this.wake();
     await this.#ticking;
-    this.#isAbandoned = true;
+    this.#over.abort();
     if (this.#hasLock) {
       this.#hasLock = false;
       // intentionally ignored: the lock ends with the connection anyway
@@ -158,7 +159,7 @@ export class Scheduler {
   /** As if this program had died: nothing more is written. For tests. */
   abandon(): void {
     this.#isRunning = false;
-    this.#isAbandoned = true;
+    this.#over.abort();
     this.wake();
   }
 
@@ -433,14 +434,14 @@ export class Scheduler {
   }
 
   #follow(job: Job, execution: Execution, isTakenOver: boolean): void {
-    const activity = new Activity(this.#options, job, execution, isTakenOver);
+    const activity = new Activity(this.#options, job, execution, isTakenOver, this.#over.signal);
     const recorded = activity.done.then((outcome) => this.#record(job, execution, outcome));
     this.#active.set(job.job_id, { activity, recorded });
   }
 
   /** Writes the end down, however long the kernel is away. */
   async #record(job: Job, execution: Execution, outcome: Outcome): Promise<void> {
-    for (let pause = 100; !this.#isAbandoned; pause = Math.min(pause * 2, 5_000)) {
+    for (let pause = 100; !this.#over.signal.aborted; pause = Math.min(pause * 2, 5_000)) {
       try {
         await this.#end(job, execution, outcome);
         break;

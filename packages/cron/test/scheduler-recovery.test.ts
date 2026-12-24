@@ -52,7 +52,7 @@ describe("a scheduler that hears nothing when it wants to take a run over", () =
     lab.clock.advance(5_000);
     await second.tick();
     expect(second.running).toEqual([job.job_id]);
-    lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
+    await lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
     await second.settled();
     expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
     expect(lab.outbox().map(({ payload }) => payload.kind)).toEqual(["cron_result"]);
@@ -77,7 +77,7 @@ describe("a scheduler that is killed", () => {
     const second = lab.scheduler();
     await vi.waitFor(async () => expect(await second.tick()).toBe("working"), 5000);
     expect(second.running).toEqual([job.job_id]);
-    lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
+    await lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
     await second.settled();
     expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
     expect(lab.started).toHaveLength(1);
@@ -148,7 +148,7 @@ describe("a scheduler that is killed", () => {
       status: "running",
       lease_epoch: 0,
     });
-    lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
+    await lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
     await first.settled();
     expect(lab.notices).toContainEqual({
       kind: "problem",
@@ -167,8 +167,10 @@ describe("a kernel that is gone for a while", () => {
     lab.clock.advance(MINUTE);
     await scheduler.tick();
     await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
+    const run_id = lab.started[0]?.contract.run_id ?? "";
+    await lab.endRun(run_id, "succeeded");
     await lab.stopKernel();
-    lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
+    lab.leave(run_id);
     expect(await scheduler.tick()).toBe("offline");
     await lab.startKernel();
     await scheduler.settled();

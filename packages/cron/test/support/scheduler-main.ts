@@ -9,6 +9,7 @@ import { Scheduler } from "../../src/scheduler.ts";
 
 const [home = "", clockFile = ""] = process.argv.slice(2);
 const real = new SystemClock();
+// stands in: the time of a day that a test chooses.
 const clock: Clock = {
   now: () => new Date(readFileSync(clockFile, "utf8")),
   monotonicMs: () => real.monotonicMs(),
