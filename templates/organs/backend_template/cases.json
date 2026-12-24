@@ -1,0 +1,105 @@
+{
+  "negative": [
+    {
+      "case_id": "n-1",
+      "input": {
+        "method": "DELETE",
+        "path": "/notes"
+      },
+      "refuse": "ERR_METHOD"
+    },
+    {
+      "case_id": "n-2",
+      "input": {
+        "path": "/notes"
+      },
+      "refuse": "ERR_METHOD"
+    },
+    {
+      "case_id": "n-3",
+      "input": {
+        "method": "GET",
+        "path": "health"
+      },
+      "refuse": "ERR_PATH"
+    },
+    {
+      "case_id": "n-4",
+      "input": {
+        "method": "GET",
+        "path": ""
+      },
+      "refuse": "ERR_PATH"
+    },
+    {
+      "case_id": "n-5",
+      "input": {
+        "method": "GET",
+        "path": "/a/../b"
+      },
+      "refuse": "ERR_PATH_TRAVERSAL"
+    },
+    {
+      "case_id": "n-6",
+      "input": {
+        "method": "GET",
+        "path": "/a/%2e%2e/b"
+      },
+      "refuse": "ERR_PATH_TRAVERSAL"
+    },
+    {
+      "case_id": "n-7",
+      "input": {
+        "method": "GET",
+        "path": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "refuse": "ERR_PATH_LONG"
+    },
+    {
+      "case_id": "n-8",
+      "input": {
+        "method": "GET",
+        "path": "/a\u0007b"
+      },
+      "refuse": "ERR_CONTROL"
+    },
+    {
+      "case_id": "n-9",
+      "input": {
+        "method": "GET",
+        "path": "/health",
+        "body": "x"
+      },
+      "refuse": "ERR_FIELD"
+    },
+    {
+      "case_id": "n-10",
+      "input": "GET /",
+      "refuse": "ERR_SHAPE"
+    },
+    {
+      "case_id": "n-11",
+      "input": {
+        "method": "POST",
+        "path": "/notes/../../etc"
+      },
+      "refuse": "ERR_PATH_TRAVERSAL"
+    }
+  ],
+  "positive": [
+    {
+      "case_id": "p-1",
+      "input": {
+        "method": "GET",
+        "path": "/health"
+      }
+    },
+    {
+      "case_id": "p-2",
+      "input": {
+        "method": "POST",
+        "path": "/notes/1"
+      }
+    }
+  ]
+}
