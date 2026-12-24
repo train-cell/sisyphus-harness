@@ -316,12 +316,19 @@ pub fn outbox_enqueue(context: &Context<'_>, params: &Value) -> Result<Value, Ke
 struct OutboxPending {
     target: String,
     limit: u32,
+    #[serde(default)]
+    after: Option<String>,
 }
 
-/// `ledger.outbox_pending`: what waits for one target, oldest first.
+/// `ledger.outbox_pending`: what waits for one target, oldest first. `after` is the last row of the page before.
 pub fn outbox_pending(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     ledger_call(context, params, |ledger, request: OutboxPending| {
-        outbox::pending(ledger, &request.target, request.limit)
+        outbox::pending_after(
+            ledger,
+            &request.target,
+            request.after.as_deref(),
+            request.limit,
+        )
     })
 }
 

@@ -1770,6 +1770,9 @@
               }
             }
           },
+          "is_new": {
+            "t": "bool"
+          },
           "trial": {
             "t": "nullable",
             "of": {
@@ -4303,6 +4306,12 @@
           },
           "limit": {
             "t": "int"
+          },
+          "after": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
           }
         }
       },
@@ -9192,6 +9201,47 @@
         }
       }
     },
+    "trust.device_list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "PairedDevices"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "devices": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "device_id": {
+                  "t": "str"
+                },
+                "name": {
+                  "t": "str"
+                },
+                "paired_at": {
+                  "t": "str"
+                },
+                "acts_for_owner": {
+                  "t": "bool"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "trust.device_pair": {
       "principals": [
         "owner",
@@ -9812,6 +9862,45 @@
             "t": "str"
           },
           "is_set": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "trust.webhook_verify": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "SignedWebhook",
+        "result": "WebhookAnswer"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "name": {
+            "t": "str"
+          },
+          "id": {
+            "t": "str"
+          },
+          "timestamp": {
+            "t": "str"
+          },
+          "body_base64": {
+            "t": "str"
+          },
+          "signatures": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "is_valid": {
             "t": "bool"
           }
         }

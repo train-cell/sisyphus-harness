@@ -4,11 +4,13 @@
 
 use super::guarded::once;
 use super::sandbox_settings::SandboxSettings;
-use super::{Context, id_param, only_keys};
+use super::{Context, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::project_folder;
 use crate::session::HOME_PROJECT;
 use crate::trust::OWNER;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use harness_ledger::runs::{self, Folder, RunRecord};
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalKind, ApprovalRecord, ApprovalScope,
@@ -21,7 +23,7 @@ use harness_trust::paths::{PathGuard, check_ring0_path as judge_path};
 use harness_trust::permission::{Decision, Engine, Request, RunRights, Saved};
 use harness_trust::rules::Verdict;
 use harness_trust::sandbox::{Sandbox, Stop, Warden, git_folders};
-use harness_trust::secrets::{Secret, SecretName, SecretStatus};
+use harness_trust::secrets::{Secret, SecretName, SecretStatus, SignedWebhook, verify_webhook};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -435,6 +437,37 @@ pub fn secret_delete(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             Ok(json!({"name": name.as_str(), "deleted": deleted}))
         },
     )
+}
+
+#[derive(Serialize, Deserialize)]
+struct WebhookAsk {
+    name: String,
+    id: String,
+    timestamp: String,
+    body_base64: String,
+    signatures: String,
+}
+
+/// `trust.webhook_verify`: is this webhook signed with the secret of that name? The answer is yes or no, and nobody learns the secret from
+/// it (plan H9, "Standard Webhooks HMAC-SHA256"). Whether the time of the webhook is near now is for the receiver to say.
+pub fn webhook_verify(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: WebhookAsk = decode(params)?;
+    let name = SecretName::new(&ask.name)?;
+    let body = STANDARD.decode(&ask.body_base64).map_err(|_| {
+        wrong(
+            Code::SchemaFormat,
+            "/body_base64",
+            "the body is not written in base64",
+        )
+    })?;
+    let webhook = SignedWebhook {
+        id: &ask.id,
+        timestamp: &ask.timestamp,
+        body: &body,
+        signatures: &ask.signatures,
+    };
+    let is_valid = verify_webhook(context.app.trust.secrets.open()?.as_ref(), &name, &webhook)?;
+    Ok(json!({"is_valid": is_valid}))
 }
 
 #[cfg(test)]

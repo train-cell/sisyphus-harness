@@ -196,7 +196,7 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 65 reads, 62 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 67 reads, 62 writes with a
 `command_id`, one same-key write and seven `not_safe` methods.
 
 - `command_id` (62 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
@@ -942,6 +942,36 @@ What a person writes while the agent works, and the end of a job, must reach a r
   message. So the record has the message exactly when nobody will get it again. A row that is gone, or that waits for another session, is
   `ERR_NOT_FOUND`, and nothing of the event is kept. A message gives no right: it is text in the conversation, and the contract of the run
   stays as it is.
+
+`ledger.outbox_pending` takes `after`, the last row of the page before (M6.2). A row can wait for long, for example a reply of which nobody can
+say whether it arrived. Without the next page the rows behind 200 of these would never be seen. An `after` that never was is `ERR_NOT_FOUND`: with
+an empty answer the caller would believe that nothing waits.
+
+`guards.acquire_lock` says with `is_new` whether the owner held the locks already on this connection (M6.2). The client connects again by itself
+after a new start of the kernel, and the locks ended with the old connection. Whoever works for long under a lock asks for it again before each
+step and hears so whether somebody else may have worked meanwhile.
+
+## Webhooks and the programs that ask from this computer
+
+A webhook is let in when it is signed with the secret of its sender (plan H9), and a program that asks the local API when it shows a token (decision
+D42). Neither the secret nor a list of the tokens may lie in a file of the gateway. M6.2 adds two methods for that.
+
+| Method | What it does |
+|---|---|
+| `trust.webhook_verify` | Whether one of the signatures `v1,<base64>` is the HMAC-SHA256 of `id.timestamp.body` with a key of the named secret. For the system alone. The answer is `is_valid` and nothing else |
+| `trust.device_list` | The devices that are paired now, as `trust.device_verify` shows one. `GET /api/v1/devices` of Appendix C needs it, and whoever wants to take a device back needs its ID |
+
+**The key does not leave the crate of the secrets.** The receiver gives the exact body, and the kernel answers yes or no. All keys and all signatures
+are compared, and each comparison takes the same time, so the time of the answer does not say how much of a signature was right. A secret holds
+`whsec_` and base64 of 24 to 64 bytes, or up to four of these with a space between them: while a key is changed, the old and the new one fit. Another secret
+of the owner is `ERR_SECRET_INVALID`, and one that is not there is `ERR_SECRET_MISSING`: both say that the receiver is not set up, and nothing about the
+webhook. Of the signatures the first 16 of the version `v1` count.
+
+**An ID with a dot is refused.** The signature covers the three parts with dots between them, so with a dot in the ID or in the time one signature
+would fit two different webhooks. The time has only digits. Whether it is near now is for the receiver to say: it is a read, and the kernel keeps
+nothing of it. A webhook that comes twice is known by its ID in the outbox (`webhook/<name>`).
+
+**The switches `gateway.*` belong to the owner**, as `trust.*` and `record.*` do: no program of the harness lets others in by itself.
 
 ## The session as a tree
 

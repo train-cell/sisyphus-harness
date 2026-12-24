@@ -121,13 +121,35 @@ pub fn session_target(session_id: &str) -> String {
 
 /// What waits for one target, in the order in which it came. The time of the next attempt does not count here.
 pub fn pending(ledger: &Ledger, target: &str, limit: u32) -> Result<Vec<OutboxRecord>> {
+    pending_after(ledger, target, None, limit)
+}
+
+/// The same from the row on that came after a given one, so that rows which wait for long do not hide the ones behind them. The given
+/// row may be done meanwhile. A row that never was is `NotFound`: with an empty answer the caller would believe that nothing waits.
+pub fn pending_after(
+    ledger: &Ledger,
+    target: &str,
+    after: Option<&str>,
+    limit: u32,
+) -> Result<Vec<OutboxRecord>> {
     ledger.read(|connection| {
+        let from: i64 = match after {
+            None => 0,
+            Some(id) => connection
+                .query_row(
+                    "SELECT rowid FROM durable_outbox WHERE outbox_id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| LedgerError::NotFound(format!("outbox message {id}")))?,
+        };
         let mut statement = connection.prepare(
-            "SELECT outbox_id FROM durable_outbox WHERE status = 'pending' AND target = ?1
-             ORDER BY rowid LIMIT ?2",
+            "SELECT outbox_id FROM durable_outbox WHERE status = 'pending' AND target = ?1 AND rowid > ?2
+             ORDER BY rowid LIMIT ?3",
         )?;
         let ids: Vec<String> = statement
-            .query_map(params![target, i64::from(limit)], |row| row.get(0))?
+            .query_map(params![target, from, i64::from(limit)], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         ids.iter().map(|id| load_on(connection, id)).collect()
     })

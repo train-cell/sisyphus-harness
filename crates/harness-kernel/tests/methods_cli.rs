@@ -119,6 +119,7 @@ fn the_params_are_null_only_for_a_method_that_takes_nothing_and_every_type_is_na
             "ledger.prune_expired",
             "route.outcomes",
             "trust.approval_list",
+            "trust.device_list",
         ]
     );
     for method in methods {

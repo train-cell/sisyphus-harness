@@ -470,19 +470,46 @@ pub fn approval_list(context: &Context<'_>, params: &Value) -> Result<Value, Ker
 /// A device as the ledger has it, so that everybody is told the same time.
 fn device_value(context: &Context<'_>, device_id: &Id) -> Result<Value, KernelError> {
     let stored = devices::get(&context.app.ledger, &device_id.0)?;
-    // Without the key nobody can say whether a mark is one, and nobody can answer a question either.
-    let acts = stored.owner_mark.is_some()
-        && context.app.trust.approvals().is_ok_and(|approvals| {
-            approvals
-                .owner_devices()
-                .is_ok_and(|devices| devices.contains(device_id))
-        });
-    Ok(json!({
+    let acting = if stored.owner_mark.is_some() {
+        acting_devices(context)
+    } else {
+        Vec::new()
+    };
+    Ok(shown_device(&stored, &acting))
+}
+
+/// The devices whose mark is a seal of this kernel. Without the key nobody can say whether a mark is one, and nobody can answer a
+/// question either, so then there is none.
+fn acting_devices(context: &Context<'_>) -> Vec<Id> {
+    let approvals = context.app.trust.approvals();
+    approvals
+        .and_then(|approvals| approvals.owner_devices())
+        .unwrap_or_default()
+}
+
+fn shown_device(stored: &devices::DeviceRecord, acting: &[Id]) -> Value {
+    json!({
         "device_id": stored.device_id,
         "name": stored.device_name,
         "paired_at": stored.paired_at_utc,
-        "acts_for_owner": acts,
-    }))
+        "acts_for_owner": acting.iter().any(|device| device.0 == stored.device_id),
+    })
+}
+
+/// `trust.device_list`: the devices that are paired now. Without it nobody could take one back whose ID was not written down.
+pub fn device_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &[])?;
+    let paired = devices::paired(&context.app.ledger)?;
+    let acting = if paired.iter().any(|device| device.owner_mark.is_some()) {
+        acting_devices(context)
+    } else {
+        Vec::new()
+    };
+    let shown: Vec<Value> = paired
+        .iter()
+        .map(|device| shown_device(device, &acting))
+        .collect();
+    Ok(json!({"devices": shown}))
 }
 
 fn once_shown(token: DeviceToken) -> Value {

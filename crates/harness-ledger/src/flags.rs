@@ -16,11 +16,12 @@ use serde_json::Value;
 /// The wildcard model: a flag row for every model.
 pub const ANY_MODEL: &str = "*";
 
-/// Whether only the owner may turn this flag on or off. It gives away a right of the owner (`trust.`) or records what is on the screen
-/// (`record.`), so the harness never changes it by itself, whatever it has measured (plan §6.2, §11.4).
+/// Whether only the owner may turn this flag on or off. It gives away a right of the owner (`trust.`), records what is on the screen
+/// (`record.`) or lets other programs in (`gateway.`), so the harness never changes it by itself, whatever it has measured (plan §6.2,
+/// §11.4, H9).
 #[must_use]
 pub fn is_owners(flag_id: &str) -> bool {
-    ["trust.", "record."]
+    ["trust.", "record.", "gateway."]
         .iter()
         .any(|group| flag_id.starts_with(group))
 }
