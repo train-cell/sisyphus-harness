@@ -18,10 +18,11 @@ from harness_memory.curator.catalog import Catalog
 from harness_memory.curator.choose import Chooser
 from harness_memory.curator.curator import Curator
 from harness_memory.curator.desk import DEFAULTS
-from harness_memory.curator.shelf import Sources
+from harness_memory.curator.shelf import Sources, pages
 from harness_memory.curator.words import Word, Words
 from harness_protocol.client import KernelClient
 
+from harness_evolve.grow.record import plugins_of
 from harness_evolve.switches import is_on
 
 GUIDES: Final = Path(__file__).resolve().parents[3] / "docs" / "guides"
@@ -29,6 +30,7 @@ USE: Final = "use"
 SWITCH_ON: Final = "switch_on"
 EXPLAIN: Final = "explain"
 RESTORE: Final = "restore"
+PLUGIN: Final = "plugin"
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +58,8 @@ class Hit:
     name: str
     action: str
     reason: str
+    # The artifact id of a plugin, which is what a restore names.
+    ref: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,12 +85,12 @@ def look_first(system: KernelClient, app_home: Path, wish: str, inventory: Inven
     if chosen.skill:
         skill = Hit("skill", chosen.skill, USE, chosen.reason)
         return Looked(skill, ())
-    candidates = _candidates(inventory)
-    said = words.of([wish, *(f"{one.name} {one.summary}" for _, one in candidates)])
+    candidates = [*_plugins_of(system, app_home), *_candidates(inventory)]
+    said = words.of([wish, *(f"{one.name} {one.summary}" for _, one, _, _ in candidates)])
     wanted = _wanted(wish, said[0])
     hit: Hit | None = None
     near: list[Near] = []
-    for (kind, named), found in zip(candidates, said[1:], strict=True):
+    for (kind, named, action, ref), found in zip(candidates, said[1:], strict=True):
         if not wanted:
             break
         covered, missing = _compare(wanted, found)
@@ -95,30 +99,47 @@ def look_first(system: KernelClient, app_home: Path, wish: str, inventory: Inven
         if missing:
             near.append(Near(kind, named.name, _says(covered, missing)))
             continue
-        action = _action_of(kind)
         if kind == "flag" and is_on(system, named.name):
             near.append(Near(kind, named.name, "it is switched on already"))
             continue
         if hit is None:
-            hit = Hit(kind, named.name, action, _says(covered, []))
+            hit = Hit(kind, named.name, action, _says(covered, []), ref)
         else:
             near.append(Near(kind, named.name, "another thing of the program answers it too"))
     return Looked(hit, tuple(near))
 
 
-def _candidates(inventory: Inventory) -> list[tuple[str, Named]]:
+def _plugins_of(system: KernelClient, app_home: Path) -> list[tuple[str, Named, str, str]]:
+    """The plugins that this program grew and the store has now: live ones are used, archived ones
+    are put back by the owner. A plugin that the store does not know is not a hit."""
+    notes = plugins_of(app_home)
+    if not notes:
+        return []
+    live = {
+        one["artifact_id"]
+        for one in pages(system, "store.list_artifacts")
+        if one["current_sha256"] is not None
+    }
+    archived = set(pages(system, "store.list_organs"))
+    found: list[tuple[str, Named, str, str]] = []
+    for artifact_id, note in notes.items():
+        named = Named(str(note["capability"]))
+        if artifact_id in live:
+            found.append((PLUGIN, named, USE, artifact_id))
+        elif artifact_id in archived:
+            found.append((PLUGIN, named, RESTORE, artifact_id))
+    return found
+
+
+def _candidates(inventory: Inventory) -> list[tuple[str, Named, str, str]]:
     """The things to compare with the wish, in the order in which the kinds are preferred."""
     ordered = [
-        *(("tool", one) for one in inventory.tools),
-        *(("flag", one) for one in inventory.flags),
-        *(("command", one) for one in inventory.commands),
-        *(("guide", one) for one in inventory.guides),
+        *(("tool", one, USE, "") for one in inventory.tools),
+        *(("flag", one, SWITCH_ON, "") for one in inventory.flags),
+        *(("command", one, EXPLAIN, "") for one in inventory.commands),
+        *(("guide", one, EXPLAIN, "") for one in inventory.guides),
     ]
     return ordered
-
-
-def _action_of(kind: str) -> str:
-    return {"tool": USE, "flag": SWITCH_ON, "command": EXPLAIN, "guide": EXPLAIN}[kind]
 
 
 def _wanted(wish: str, said: Sequence[Word]) -> list[tuple[str, Word]]:

@@ -22,7 +22,7 @@ from harness_evolve.clock import Clock
 from harness_evolve.economics.amounts import Amount, number_of
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.grow.kinds import ARTIFACT_OF, TOOL, least_kind, protected_in
-from harness_evolve.grow.look import Inventory, Looked, look_first
+from harness_evolve.grow.look import RESTORE, Inventory, Looked, look_first
 from harness_evolve.grow.plugin import (
     Judged,
     ToolWish,
@@ -32,6 +32,7 @@ from harness_evolve.grow.plugin import (
     judge,
     organ_id_of,
 )
+from harness_evolve.grow.record import remember
 from harness_evolve.grow.trigger import Trigger
 from harness_evolve.observe.cases import GROW, Case
 from harness_evolve.observe.diagnose import CAPABILITY_GAP
@@ -62,7 +63,13 @@ _ASKED: Final[Say] = (
     "In {independent} independent requests the owner asked for a tool that does not exist yet.",
     "Σε {independent} ανεξάρτητα αιτήματα ο κάτοχος ζήτησε ένα εργαλείο που δεν υπάρχει ακόμα.",
 )
+_RESTORE: Final[Say] = (
+    "An archived plugin answers it. To put it back, the owner runs: grow --restore {ref}",
+    "Ένα αρχειοθετημένο εργαλείο το απαντά. Για να επανέλθει, ο κάτοχος τρέχει: "
+    "grow --restore {ref}",
+)
 STOPPED: Final = "ERR_STOPPED"
+RESTORE_CODE: Final = "restore"
 PROTECTED: Final = "ERR_PROTECTED"
 # A plugin's program is the only file that runs; the rest is read.
 _EXECUTABLE: Final = frozenset({"entry.mjs"})
@@ -152,6 +159,9 @@ def grow_for(
     if (named := protected_in(capability)) is not None:
         return NoGrowth(PROTECTED, f"the wish names {named}, which only a person changes")
     looked = look_first(system, app_home, capability, inventory)
+    if looked.hit is not None and looked.hit.action == RESTORE:
+        why = say(_RESTORE, case.language).format(ref=looked.hit.ref)
+        return NoGrowth(RESTORE_CODE, why, looked)
     if looked.hit is not None:
         return NoGrowth("found", looked.hit.reason, looked)
     choice = least_kind(TOOL)
@@ -175,9 +185,12 @@ def grow_for(
         with Trial(
             system, app_home, clock, case, part, NOBODY, candidates, writing=writing
         ) as trial:
-            return _grow(system, app_home, case, part, trial, writer, ask, kernel_bin, looked)
+            outcome = _grow(system, app_home, case, part, trial, writer, ask, kernel_bin, looked)
     except Refused as refused:
         return NoGrowth(refused.code, refused.why, looked)
+    if isinstance(outcome, Grown):
+        remember(app_home, outcome.artifact_id, capability, case.language)
+    return outcome
 
 
 def _grow(
@@ -352,3 +365,10 @@ def _propose(
         judged=judged,
         kept=kept,
     )
+
+
+def restore_organ(owner: KernelClient, artifact_id: str) -> Json:
+    """The owner's yes to put an archived plugin back: the kernel's own store call (plan §12). The
+    kernel refuses a plugin that is not archived, and nothing else of the program is touched."""
+    found: Json = owner.call("store.restore_organ", {"artifact_id": artifact_id})
+    return found
