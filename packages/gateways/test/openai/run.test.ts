@@ -1,5 +1,6 @@
 /** A chat request is a real run, in a program of its own, under the rules of the kernel (plan H9, §6.2, D42). */
 import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { shortId } from "../../../cli/src/runs.ts";
@@ -271,6 +272,29 @@ describe("the end of a chat request", () => {
     gone.abort();
     await left;
     expect(second).not.toBe(first);
+  });
+
+  it("a request whose answer was sent and never read is not done a second time", async () => {
+    const once = [bash("echo entry >> list.txt"), says(text("Το έγραψα."))];
+    lab = await ApiLab.open([...once, ...once], { mode: "accept-edits" });
+    const wish = ask("Add μία entry to list.txt");
+    const body = JSON.stringify(wish);
+    // The program behind this connection stands still: the answer has come to this computer, and nobody looks at it.
+    const stalled = connect(lab.port, "127.0.0.1");
+    stalled.write(
+      `POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:${lab.port}\r\nAuthorization: Bearer ${lab.token}\r\n` +
+        `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+    );
+    await expect.poll(() => stalled.bytesRead, { timeout: 60_000 }).toBeGreaterThan(0);
+    stalled.destroy();
+    const { run_id } = await lab.lastRun();
+    const refused = await lab.chatRequest(wish, { headers: { "x-stainless-retry-count": "1" } });
+    expect([refused.status, refused.headers.get("x-should-retry")]).toEqual([409, "false"]);
+    expect(await refused.text()).toContain(`${run_id}: it has reached its goal`);
+    expect(readFileSync(lab.shop.inProject("list.txt"), "utf8")).toBe("entry\n");
+    // Without the counter of the client it is a new wish of a person.
+    expect((await lab.chat(wish)).status).toBe(200);
+    expect(readFileSync(lab.shop.inProject("list.txt"), "utf8")).toBe("entry\nentry\n");
   });
 
   it("a run whose log cannot be opened is not left behind, and no client asks for it again by itself", async () => {

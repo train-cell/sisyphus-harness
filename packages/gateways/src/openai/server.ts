@@ -263,7 +263,8 @@ async function chat(
   );
   response.once("close", () => {
     gone.abort();
-    if (!response.writableFinished) left.add(name, outcome);
+    // Also when everything was sent: what the client has not read is lost when it hangs up.
+    left.add(name, outcome);
   });
   try {
     await work;

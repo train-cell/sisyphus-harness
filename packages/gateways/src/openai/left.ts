@@ -1,7 +1,8 @@
 /**
- * Requests whose caller went away while their run worked (plan H9, D42). The official client hangs up when an answer takes longer than it wants
- * to wait, and then asks the same again by itself. The run can have changed files by then, so the wish is not done once more. This is known as
- * long as this program lives, for one hour and for the last 200 requests.
+ * Requests whose connection has ended (plan H9, D42). The official client hangs up when an answer takes longer than it wants to wait, and then
+ * asks the same again by itself. The run can have changed files by then, so the wish is not done once more. An answer that was sent counts as
+ * well: this side never hears whether anybody has read it. This is known as long as this program lives, for one hour and for the last 200
+ * requests.
  */
 import { createHash } from "node:crypto";
 import type { Clock } from "@harness/cron";
@@ -32,7 +33,7 @@ export class LeftRequests {
     return createHash("sha256").update(token).update("\0").update(body).digest("hex");
   }
 
-  /** The caller has just gone. `outcome` is there when the work for it has come to an end, and it never fails. */
+  /** The connection has just ended. `outcome` is there when the work for it has come to an end, and it never fails. */
   add(name: string, outcome: Promise<Outcome>): void {
     const left = { outcome, since: this.#clock.monotonicMs() };
     this.#all.delete(name);
