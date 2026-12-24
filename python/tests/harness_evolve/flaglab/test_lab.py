@@ -209,8 +209,11 @@ def test_the_budget_ends_a_search_and_what_was_not_tried_is_named(room: Room) ->
     assert said["candidate_id"] is None or said["kept"] == [FILTERS]
     assert used_tokens(room.desk) == said["used"]["tokens"]
 
-    # Not even one set fits, so only the usual values are known.
-    small = room.found("--tokens", str(4_100 * A_SET * 3), "--only", FILTERS, "--seed", "2")
+
+def test_when_not_even_one_set_fits_only_the_usual_values_are_known(room: Room) -> None:
+    room.does(tokens=[[[FILTERS], 0.5]])
+    small = room.found("--tokens", str(4_100 * A_SET * 3), "--only", FILTERS)
+    assert small["attempts"] == A_SET
     assert (small["ended_early"] is not None, small["kept"]) == (True, None)
     assert small["code"] == "nothing_found"
     assert word_of(small) == {FILTERS: "not_tried"}
@@ -252,6 +255,9 @@ def test_an_arm_that_does_not_work_is_refused_and_the_search_begins_when_it_is_r
     said = room.found(*words, "--seed", "2")
     assert said["code"] == "rests"
     assert held_tokens(room.desk) == (0, 0)
+    told = room.lab(*words, "--seed", "3", "--text", "--language", "en").stdout
+    assert told.startswith("No trial is allowed now: ")
+    assert FILTERS not in told
 
 
 def test_what_cannot_be_searched_is_refused_before_the_first_run(room: Room) -> None:

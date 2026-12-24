@@ -130,6 +130,7 @@ class ArenaBench:
         self._suite: Suite = suite_of(self.suite_root)
         self._usual_run = ""
         self._why_no_room = ""
+        self._compared = 0
 
     # ---------- what each task usually needs ----------
 
@@ -208,6 +209,7 @@ class ArenaBench:
         arms = {BASELINE: against, AGAIN: against}
         arms |= {f"set-{number:02d}": one for number, one in enumerate(sets)}
         suite = with_limits(self._suite, self._limits)
+        self._compared += 1
         name = f"flags-{canonical_sha256(self._identity(arms))[:32]}"
         self._register(name, len(arms))
         rows = self._rows(self._run(name, arms, suite, name))
@@ -216,8 +218,11 @@ class ArenaBench:
         return compared(rows, against, others, self._usual, limit, self.seed)
 
     def _identity(self, arms: Mapping[str, frozenset[str]]) -> Json:
-        """The same comparison has the same name, so after a stop its runs are found again."""
+        """After a stop the search asks the same in the same order, so its runs are found again by
+        their name. The number is in it, because the set that has won is seen once more against what
+        is in use, and that needs runs that have not chosen it."""
         return {
+            "number": self._compared,
             "arms": {name: sorted(on) for name, on in arms.items()},
             "arm": self.tried.arm,
             "suite": self._suite.digest,
