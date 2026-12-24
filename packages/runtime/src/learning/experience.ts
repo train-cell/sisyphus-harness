@@ -22,10 +22,16 @@ export interface Experience {
 
 /** Fewer failures are ordinary work. */
 export const HARD = 2;
+/** A description has at most 1,024 letters in the memory program, and it goes into the list for the prompt. */
+const MAX_NAMED = 300;
 /** With more steps nobody knows which one it was. */
 const MAX_STEPS = 3;
-/** A command that brings a program from elsewhere and runs it is no step for a skill, whoever wrote it. */
-const RUNS_WHAT_IT_GETS = /[|]\s*(?:sudo\s+)?(?:ba|z|da|fi)?sh\b|\beval\b|\bsudo\b/u;
+/**
+ * No step for a skill, whoever wrote it: a command that gets something from the network and may run it, that takes more
+ * rights or goes around a check, or that throws something away. A tool or a page may have led the model to it.
+ */
+const NO_STEP =
+  /[|]\s*(?:(?:sudo|env)\s+)*(?:(?:ba|z|da|fi)?sh|python\d?|node|perl|ruby)\b|\b(?:curl|wget|eval|sudo|su|doas|chmod|chown|xattr|spctl|csrutil|launchctl|security|osascript)\b|--(?:privileged|no-verify|no-sandbox|force|dangerously[\w-]*|allow-[\w-]+)\b|\brm\s+-\w*[rf]|\bgit\s+(?:push|reset|clean)\b/u;
 
 export function experienceIn(round: Round): Experience | null {
   if (round.ended !== "succeeded" || !round.checked || round.failures < HARD) return null;
@@ -46,9 +52,10 @@ export function experienceIn(round: Round): Experience | null {
     (act) => !before.has(act.target),
   );
   if (between.length === 0 || between.length > MAX_STEPS) return null;
-  if (between.some((act) => act.kind !== "command" || RUNS_WHAT_IT_GETS.test(act.target)))
-    return null;
   const goal = after[again];
+  const parts = goal === undefined ? between : [...between, goal];
+  if (between.some((act) => act.kind !== "command")) return null;
+  if (parts.some((act) => NO_STEP.test(act.target))) return null;
   return {
     steps: between.map((act) => act.target),
     goal: goal?.kind === "command" ? goal.target : null,
@@ -98,7 +105,8 @@ export function skillOf(experience: Experience, project_id: string, request: str
   if (goal !== null) lines.push(`${run} \`${goal}\`.`);
   const numbered = lines.map((line, index) => `${index + 1}. ${line}`).join("\n");
   const end = goal ?? steps.at(-1);
-  const one = request.replace(/\s+/gu, " ");
+  const line = request.replace(/\s+/gu, " ").trim();
+  const one = line.length <= MAX_NAMED ? line : `${line.slice(0, MAX_NAMED).toWellFormed()}…`;
   const tried = failed.map((command) => `\`${command}\``).join(", ");
   if (greek) {
     const without = tried === "" ? "" : `\nΧωρίς αυτά απέτυχε ${failures} φορές: ${tried}.\n`;
