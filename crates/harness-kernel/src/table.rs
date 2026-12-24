@@ -622,21 +622,16 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("NewJob"))
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
-    row(
-        "cron.trigger_now",
-        OWNER_SYSTEM,
-        Global,
-        true,
-        Missing("M6.1"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
-    row("cron.pause", OWNER_SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("JobStateChange"))
+    row("cron.trigger_now", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("JobTrigger"))
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
+    row("cron.pause", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("JobPause"))
+        .answers(Answer::Shape("CronJob|null"))
+        .repeats(Repeat::CommandId),
     row("cron.resume", OWNER_SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("JobStateChange"))
+        .takes(Params::Shape("JobResume"))
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
     row("cron.record_execution", SYSTEM, Global, true, Registered)
@@ -644,7 +639,7 @@ pub const METHODS: &[Spec] = &[
         .answers(Answer::Shape("CronExecution"))
         .repeats(Repeat::CommandId),
     row("cron.history", OWNER_SYSTEM, Global, false, Registered)
-        .takes(Params::Shape("JobRef"))
+        .takes(Params::Shape("HistoryRequest"))
         .answers(Answer::Shape("[CronExecution]")),
     row("memory.index_sync", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("SyncRequest"))
@@ -1184,7 +1179,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "CronPage",
-        fields: &[("items", "[CronJob]"), ("next_cursor", "string|null")],
+        fields: &[
+            ("items", "[CronJob]"),
+            ("unreadable", "[UnreadableJob]"),
+            ("next_cursor", "string|null"),
+        ],
     },
     Shape {
         name: "DeviceDrop",
@@ -1375,10 +1374,14 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("job_id", "string"),
             ("scheduled_utc", "string"),
-            ("started_utc", "string"),
-            ("finished_utc", "string"),
-            ("ok", "boolean"),
-            ("tokens_used", "integer"),
+            ("status", "CronStatus"),
+            ("at_utc", "string"),
+            ("lease_epoch", "?integer|null"),
+            ("next_run_utc", "?string|null"),
+            ("answers_utc", "?string"),
+            ("tokens_used", "?integer|null"),
+            ("delivery_status", "?string|null"),
+            ("summary", "?any"),
         ],
     },
     Shape {
@@ -1476,6 +1479,15 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("items", "[IdeaCard]"), ("next_cursor", "string|null")],
     },
     Shape {
+        name: "HistoryRequest",
+        fields: &[
+            ("job_id", "string"),
+            ("status", "?CronStatus"),
+            ("before_utc", "?string"),
+            ("limit", "?integer"),
+        ],
+    },
+    Shape {
         name: "ImpactRequest",
         fields: &[
             ("run_id", "string"),
@@ -1495,8 +1507,21 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
-        name: "JobRef",
-        fields: &[("job_id", "string")],
+        name: "JobPause",
+        fields: &[("job_id", "string"), ("expected", "?boolean")],
+    },
+    Shape {
+        name: "JobResume",
+        fields: &[
+            ("job_id", "string"),
+            ("expected", "?boolean"),
+            ("next_run_utc", "?string"),
+            ("replaces_utc", "?string"),
+        ],
+    },
+    Shape {
+        name: "JobTrigger",
+        fields: &[("job_id", "string"), ("event", "?string")],
     },
     Shape {
         name: "LatestHandoff",
@@ -1623,10 +1648,6 @@ pub const SHAPES: &[Shape] = &[
             ("permissions", "[PermissionGrant]"),
             ("next_run_utc", "?string|null"),
         ],
-    },
-    Shape {
-        name: "JobStateChange",
-        fields: &[("job_id", "string"), ("expected", "?boolean")],
     },
     Shape {
         name: "NewSession",
@@ -2352,6 +2373,16 @@ pub const SHAPES: &[Shape] = &[
             ("artifact_id", "string"),
             ("part", "string"),
             ("run_id", "string"),
+        ],
+    },
+    Shape {
+        name: "UnreadableJob",
+        fields: &[
+            ("job_id", "string"),
+            ("name", "string"),
+            ("enabled", "boolean"),
+            ("delivery_channel", "string|null"),
+            ("problem", "string"),
         ],
     },
     Shape {

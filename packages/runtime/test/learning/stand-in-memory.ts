@@ -1,0 +1,22 @@
+/**
+ * Stands for the memory program where the real one cannot be made to fail. The first argument is a file with one answer
+ * for each question, in order: a value, or `"broken"`, `"silent"` or `"end"`.
+ */
+import { appendFileSync, readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+
+const [file = ""] = process.argv.slice(2);
+appendFileSync(`${file}.starts`, "start\n");
+const asked = `${file}.asked`;
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id } = JSON.parse(line) as { id: string };
+  appendFileSync(asked, `${line}\n`);
+  const answers = JSON.parse(readFileSync(file, "utf8")) as unknown[];
+  const count = readFileSync(asked, "utf8").trim().split("\n").length;
+  const answer = answers[count - 1];
+  if (answer === "end") process.exit(0);
+  if (answer === "broken") process.stdout.write("{ no json\n");
+  else if (answer !== "silent") {
+    process.stdout.write(`${JSON.stringify({ id, ...(answer as object) })}\n`);
+  }
+}

@@ -678,7 +678,7 @@
       "writes": false,
       "repeat": "none",
       "types": {
-        "params": "JobRef",
+        "params": "HistoryRequest",
         "result": "[CronExecution]"
       },
       "params": {
@@ -686,6 +686,25 @@
         "fields": {
           "job_id": {
             "t": "str"
+          },
+          "status": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "CronStatus"
+            }
+          },
+          "before_utc": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
           }
         }
       },
@@ -738,6 +757,32 @@
               "name": "CronJob"
             }
           },
+          "unreadable": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "job_id": {
+                  "t": "str"
+                },
+                "name": {
+                  "t": "str"
+                },
+                "enabled": {
+                  "t": "bool"
+                },
+                "delivery_channel": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "problem": {
+                  "t": "str"
+                }
+              }
+            }
+          },
           "next_cursor": {
             "t": "nullable",
             "of": {
@@ -755,8 +800,8 @@
       "writes": true,
       "repeat": "command_id",
       "types": {
-        "params": "JobStateChange",
-        "result": "CronJob"
+        "params": "JobPause",
+        "result": "CronJob|null"
       },
       "params": {
         "t": "command",
@@ -777,8 +822,11 @@
         "keeps": false
       },
       "result": {
-        "t": "contract",
-        "name": "CronJob"
+        "t": "nullable",
+        "of": {
+          "t": "contract",
+          "name": "CronJob"
+        }
       }
     },
     "cron.record_execution": {
@@ -802,17 +850,60 @@
             "scheduled_utc": {
               "t": "str"
             },
-            "started_utc": {
+            "status": {
+              "t": "contract",
+              "name": "CronStatus"
+            },
+            "at_utc": {
               "t": "str"
             },
-            "finished_utc": {
-              "t": "str"
+            "lease_epoch": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
             },
-            "ok": {
-              "t": "bool"
+            "next_run_utc": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "answers_utc": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
             },
             "tokens_used": {
-              "t": "int"
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "int"
+                }
+              }
+            },
+            "delivery_status": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            },
+            "summary": {
+              "t": "optional",
+              "of": {
+                "t": "json"
+              }
             }
           }
         },
@@ -921,7 +1012,7 @@
       "writes": true,
       "repeat": "command_id",
       "types": {
-        "params": "JobStateChange",
+        "params": "JobResume",
         "result": "CronJob"
       },
       "params": {
@@ -936,6 +1027,52 @@
               "t": "optional",
               "of": {
                 "t": "bool"
+              }
+            },
+            "next_run_utc": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
+            },
+            "replaces_utc": {
+              "t": "optional",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "CronJob"
+      }
+    },
+    "cron.trigger_now": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "JobTrigger",
+        "result": "CronJob"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "job_id": {
+              "t": "str"
+            },
+            "event": {
+              "t": "optional",
+              "of": {
+                "t": "str"
               }
             }
           }

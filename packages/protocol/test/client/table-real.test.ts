@@ -211,14 +211,23 @@ describe("the typed table against the real kernel", () => {
     const jobId = field(job, "job_id");
     await step("cron.list", {});
     await step("cron.pause", { job_id: jobId });
-    await step("cron.resume", { job_id: jobId });
+    await step("cron.resume", { job_id: jobId, next_run_utc: UTC });
+    await step("cron.trigger_now", { job_id: jobId });
     await step("cron.record_execution", {
       job_id: jobId,
       scheduled_utc: UTC,
-      started_utc: UTC,
-      finished_utc: UTC,
-      ok: true,
-      tokens_used: 0,
+      status: "running",
+      at_utc: UTC,
+      next_run_utc: null,
+      summary: { missed: 1 },
+    });
+    await step("cron.record_execution", {
+      job_id: jobId,
+      scheduled_utc: UTC,
+      status: "succeeded",
+      at_utc: UTC,
+      lease_epoch: 0,
+      tokens_used: null,
     });
     await step("cron.history", { job_id: jobId });
     // A first write has no revision to expect; an `expected` of a record that is not there is a stale base.

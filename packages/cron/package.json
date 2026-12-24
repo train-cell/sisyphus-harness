@@ -1,0 +1,18 @@
+{
+  "name": "@harness/cron",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Scheduled jobs: schedules with time zones, one run per planned moment, missed runs, quiet hours and separate workers",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@harness/protocol": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@harness/testkit": "workspace:*"
+  }
+}
