@@ -7,7 +7,6 @@ import { SimClock } from "@harness/cron";
 import { afterEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../src/core/echo.ts";
 import type { InboundMessage, OutboundMessage } from "../../src/core/types.ts";
-import type { OutgoingContent } from "../../src/whatsapp/outgoing.ts";
 import { ownIdOf } from "../../src/whatsapp/outgoing.ts";
 import {
   mapRaw,
@@ -15,8 +14,8 @@ import {
   type RawMessage,
   type Refusal,
   SocketTransport,
-  type WhatsAppSocket,
 } from "../../src/whatsapp/socket.ts";
+import { FakeSocket } from "./fake-socket.ts";
 
 const ACCOUNT = "15555550100";
 const OWNER_JID = "15555550100@s.whatsapp.net";
@@ -26,42 +25,6 @@ const GROUP_JID = "120363000000000001@g.us";
 const AT = 1798200000;
 const RECEIVED = new Date(AT * 1000).toISOString();
 const TRAITS = { counts: "characters", most: 4000, settle_ms: 60_000 } as const;
-
-/** Stands in for the library: it records what is sent and hands on what is received. */
-class FakeSocket implements WhatsAppSocket {
-  readonly sent: Array<{ jid: string; content: OutgoingContent; messageId: string }> = [];
-  refuseNext = false;
-  #handler: ((raw: RawMessage) => void) | null = null;
-
-  onRawMessage(handler: (raw: RawMessage) => void): void {
-    this.#handler = handler;
-  }
-
-  async connect(): Promise<void> {
-    // nothing is opened: the library is not here
-  }
-
-  async close(): Promise<void> {
-    // nothing is closed: the library is not here
-  }
-
-  async sendMessage(
-    jid: string,
-    content: OutgoingContent,
-    options: { readonly messageId: string },
-  ): Promise<void> {
-    if (this.refuseNext) {
-      this.refuseNext = false;
-      throw new Error("the library refused the send");
-    }
-    this.sent.push({ jid, content, messageId: options.messageId });
-  }
-
-  receive(raw: RawMessage): void {
-    if (this.#handler === null) throw new Error("no handler is set");
-    this.#handler(raw);
-  }
-}
 
 /** A message from the owner's chat with the account, as the library gives it. */
 function fromOwner(id: string, message: RawContent, fromMe = false): RawMessage {
