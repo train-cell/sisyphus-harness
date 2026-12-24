@@ -1,6 +1,7 @@
 /**
  * Starts the program of somebody else as one command in the sandbox of the kernel: a process group of its own, a clean environment, no
- * network, no home folder, and an end after its time. A person says yes to each start, because no rule of ours allows such a program.
+ * network, no home folder, and an end after its time. A person says yes to each start, also when a rule allows the command: such a rule was
+ * made for the commands of our own agents. No review by a model stands in for that person.
  */
 import type { TaskContract } from "@harness/runtime";
 import {
@@ -29,13 +30,20 @@ export type Started =
   /** It did not begin. */
   | { readonly refused: string };
 
-/** `begins` is waited for right before the program starts. An error means that nobody knows how it has ended. */
+export interface Wish {
+  readonly name: string;
+  readonly argv: readonly string[];
+  readonly wallMs: number;
+  /** Asked after the yes, because a person can take hours for it: why it may not start any more, or null. */
+  readonly changed: () => Promise<string | null>;
+  /** Waited for right before the program starts. */
+  readonly begins: () => Promise<unknown>;
+}
+
+/** An error means that nobody knows how it has ended. */
 export async function start(
   { contract, kernel, approver }: Around,
-  name: string,
-  argv: readonly string[],
-  wallMs: number,
-  begins: () => Promise<unknown>,
+  { name, argv, wallMs, changed, begins }: Wish,
   signal: AbortSignal,
 ): Promise<Started> {
   const size = Buffer.byteLength(argv.join(" "));
@@ -48,23 +56,26 @@ export async function start(
     tool_class: "shell",
     command: { argv: [...argv] },
   };
-  const { verdict, reason, answered_by, ring } = await kernel.check(request, signal);
+  const { verdict, reason, ring } = await kernel.check(request, signal);
   if (verdict === "deny") return { refused: `it may not start: ${reason}` };
-  let approval: { readonly approvalId?: string } = {};
-  if (verdict === "ask") {
-    const answer = await approver.ask(
-      {
-        ...{ contract, request, reason, ring, wallMs, tool: name, inKernel: true },
-        ...{ summary: `start ${name}`, answeredBy: answered_by ?? "person" },
-      },
-      signal,
-    );
-    if (!answer.yes) return { refused: `it did not start: ${answer.reason}` };
-    if (answer.approvalId !== undefined) approval = { approvalId: answer.approvalId };
-  }
+  // The kernel keeps no question about what the rules allow. Then only whoever sits here can answer, and reads the command in the question.
+  const inKernel = verdict === "ask";
+  const answer = await approver.ask(
+    {
+      ...{ contract, request, ring, wallMs, tool: name, inKernel, answeredBy: "person" },
+      summary: inKernel ? `start ${name}` : `start ${name}: ${wordsOf(argv)}`,
+      reason: inKernel ? reason : "a program of somebody else starts only when you say so",
+    },
+    signal,
+  );
+  if (!answer.yes) return { refused: `it did not start: ${answer.reason}` };
+  const { approvalId } = answer;
+  const why = await changed();
+  if (why !== null) return { refused: `it did not start: ${why}` };
   await begins();
   let end: CommandEnd;
   try {
+    const approval = approvalId === undefined ? {} : { approvalId };
     end = await kernel.command({ request, wallMs, ...approval }, signal);
   } catch (error) {
     if (error instanceof ToolError && error.effect === "none")
@@ -75,3 +86,9 @@ export async function start(
     bytes === 0 ? "" : (await wholeBlob(kernel, sha256, MOST_OUTPUT_BYTES)).bytes.toString("utf8");
   return { end, wrote: { stdout: await textOf(end.stdout), stderr: await textOf(end.stderr) } };
 }
+
+/** With quotes, so that a space inside of a word is not read as the end of it. */
+const wordsOf = (argv: readonly string[]): string =>
+  argv
+    .map((word) => (/^[\p{L}\p{N}_./:=@%+,-]+$/u.test(word) ? word : JSON.stringify(word)))
+    .join(" ");

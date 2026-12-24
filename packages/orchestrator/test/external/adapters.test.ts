@@ -90,6 +90,34 @@ describe("a program that wants something that nobody gives it", () => {
 });
 
 describe("codex and the program between it and us", () => {
+  it("go on after lines that are no message, or odd ones", () => {
+    const odd = [
+      ...['{"method":"account/updated","params":null}', "null", "[]", "7", '"x"', '{"id":4711}'],
+      ...['{"id":"λέξη","result":{}}', '{"method":"item/completed","params":{"item":null}}'],
+      ...['{"method":"thread/tokenUsage/updated","params":{"tokenUsage":null}}', '{"id":1,"re'],
+    ];
+    const { said, status } = ran("codex", odd.map((line) => `say '${line}'`).join("\n"));
+    expect([status, said.text, said.trouble]).toEqual([0, "Έτοιμο.", null]);
+  });
+
+  it("have one end: whatever comes after the end of the turn does not count", () => {
+    const end = (status: string) =>
+      `say '{"method":"turn/completed","params":{"turn":{"status":"${status}"}}}'`;
+    const { said, stdout } = ran("codex", `${end("failed")}\n${end("completed")}`);
+    expect(stdout.trim().split("\n")).toHaveLength(1);
+    expect(said.trouble).toContain("failed");
+  });
+
+  it("do not wait for a program that hangs after its last word", () => {
+    const began = Date.now();
+    const { said, status } = ran(
+      "codex",
+      `say '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'; exec sleep 60`,
+    );
+    expect([status, said.trouble]).toEqual([0, null]);
+    expect(Date.now() - began).toBeLessThan(15_000);
+  });
+
   it("end together, also when it dies in the middle of its turn", () => {
     const { said, status } = ran("codex", "kill -9 $$");
     expect(status).not.toBe(0);

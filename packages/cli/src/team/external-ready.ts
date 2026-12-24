@@ -3,8 +3,8 @@
  * of today, it is there, and the sandbox can start it. It is looked at before a task begins, and again before each start.
  */
 import { constants } from "node:fs";
-import { access } from "node:fs/promises";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { access, readlink } from "node:fs/promises";
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import {
   type ExternalName,
   isOn,
@@ -57,13 +57,38 @@ export async function readyIn(
 
 /** Why this file is no program that may be a worker, or null. */
 export async function problemOf(program: string): Promise<string | null> {
-  const [found, real] = [await lookAt(program), await realAt(program)];
-  if (found?.isFile() !== true || real === null || !(await canStart(program)))
+  if ((await lookAt(program))?.isFile() !== true || !(await canStart(program)))
     return `${program} is not there, or it is no program`;
-  for (const place of [program, real])
+  for (const place of await wayTo(program))
     if (await isInProject(dirname(place)))
       return `${program} lies in a project. A run could change it there, so it is no worker`;
   return null;
+}
+
+const MOST_LINKS = 40;
+
+/** Every place on the way from this name to its file. Whoever can change one of the links decides what starts. */
+async function wayTo(program: string): Promise<readonly string[]> {
+  const places = [program];
+  let at = program;
+  for (let links = 0; links < MOST_LINKS; links += 1) {
+    const folder = await realAt(dirname(at));
+    if (folder === null) break;
+    at = join(folder, basename(at));
+    places.push(at);
+    const next = await readlink(at).catch(() => null); // intentionally ignored: it is no link, so the way ends here
+    if (next === null) break;
+    at = resolve(folder, next);
+    places.push(at);
+  }
+  return [...new Set(places)];
+}
+
+/** Which file starts under this name now. The text is another one as soon as another file lies there, or this one was written again. */
+export async function fileAt(program: string): Promise<string> {
+  const found = await lookAt(program);
+  const { dev, ino, size, mtimeMs } = found ?? {};
+  return JSON.stringify([await realAt(program), dev, ino, size, mtimeMs]);
 }
 
 const canStart = (program: string): Promise<boolean> =>
@@ -74,10 +99,11 @@ const canStart = (program: string): Promise<boolean> =>
 
 /** Which folders the owner would have to open, so that a command can read the program, or null. */
 export async function closedText(program: string, file: SandboxFile): Promise<string | null> {
-  const real = (await realAt(program)) ?? program;
-  const closed = [...new Set([program, real].map((place) => dirname(place)))].filter(
-    (folder) => !isOpenFor(file, folder),
-  );
+  const folders = new Set([dirname(program)]);
+  // The sandbox knows a folder by its real name.
+  for (const place of await wayTo(program))
+    folders.add((await realAt(dirname(place))) ?? dirname(place));
+  const closed = [...folders].filter((folder) => !isOpenFor(file, folder));
   return closed.length === 0
     ? null
     : `a command in the sandbox cannot read ${program}. Open its place with: ${BRAND.command} sandbox open ${closed.map(quoted).join(" ")}`;
@@ -132,10 +158,25 @@ export async function withOutside(cast: Cast, wanted: OutsideWanted): Promise<Ca
   note(NOT_YET);
   const { privacy } = cast.chosen;
   const allowed_providers = [
-    ...new Set([...privacy.allowed_providers, ...names.map((name) => workerOf(name).provider)]),
+    ...new Set([...openIn(cast), ...names.map((name) => workerOf(name).provider)]),
   ];
   return {
     ...cast,
     chosen: { ...cast.chosen, privacy: { ...privacy, local_only: false, allowed_providers } },
   };
+}
+
+/**
+ * Where the rest of the task may go. The list of the owner can name models far away, and as long as the work stays on this computer that rule
+ * alone keeps them closed. The program that gets a part needs another rule, so they are taken out.
+ */
+function openIn({ chosen, planner }: Cast): readonly string[] {
+  const { privacy, model, choice } = chosen;
+  if (!privacy.local_only) return privacy.allowed_providers;
+  const here = new Set([
+    model.provider.id,
+    ...choice.eligible.flatMap(({ route }) => (route.isLocal ? [route.providerId] : [])),
+    ...(planner === null ? [] : [planner.slice(0, planner.indexOf("/"))]),
+  ]);
+  return privacy.allowed_providers.filter((id) => here.has(id));
 }

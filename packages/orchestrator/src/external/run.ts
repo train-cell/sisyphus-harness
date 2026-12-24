@@ -14,16 +14,20 @@ import {
   TaskOver,
   type Usage,
 } from "@harness/runtime";
-import type { CommandEnd } from "@harness/tools";
+import { type CommandEnd, visible } from "@harness/tools";
+import { commandsOf } from "../lead/judge.ts";
 import { type Changes, changesIn } from "../stage/changes.ts";
+import { endOf } from "../text.ts";
 import { orderFor } from "./order.ts";
 import { type Around, start } from "./start.ts";
 import { type Problem, problemIn } from "./verdict.ts";
-import type { ExternalWorker, Reported } from "./worker.ts";
+import type { ExternalWorker, Reported, Said } from "./worker.ts";
 
 export interface Ready {
   /** Where the program lies, as its owner has agreed to it. */
   readonly program: string;
+  /** Which file that is now, behind every link. Another text means that another program lies there. */
+  readonly file: string;
   readonly node: string | null;
   /** The most time that it gets for one part. */
   readonly mostMs: number;
@@ -37,7 +41,7 @@ export interface OutsideWork extends Around {
   readonly store: RunStore;
   readonly checks: CheckRunner;
   readonly worker: ExternalWorker;
-  /** Asked right before the start, because its owner can switch it off at any time. */
+  /** Asked before the question to the person and again after the yes, because its owner can switch it off at any time. */
   readonly ready: () => Promise<Ready | Refused>;
   /** The checks of the whole task. */
   readonly commands: readonly string[];
@@ -51,6 +55,8 @@ export interface Worked {
   readonly why: string | null;
   /** False when another try of the same worker would end in the same way. */
   readonly again: boolean;
+  /** The program was started in this run, also when nobody knows how that ended. */
+  readonly hasBegun: boolean;
   readonly evidence: Evidence | null;
 }
 
@@ -64,7 +70,10 @@ export interface Evidence {
   /** Processes that it had started and that were still there. The kernel has ended them. */
   readonly left_behind: number;
   readonly effect_id: string | null;
+  /** The first ones that it has changed. */
   readonly files: readonly string[];
+  /** How many more there are. */
+  readonly more_files: number;
   /** Numbers that the worker has said about itself. Null: nobody knows them. */
   readonly reported_by_worker: Reported | null;
 }
@@ -115,7 +124,8 @@ export async function workOutside(work: OutsideWork): Promise<Worked> {
   );
   // TypeScript does not see that `leadTask` has called the function above.
   const found = problem as Problem | null;
-  return { receipt, answer, evidence, why: found?.why ?? null, again: found?.again ?? true };
+  const { why = null, again = true } = found ?? {};
+  return { receipt, answer, evidence, hasBegun, why, again };
 }
 
 const stepIn = (payload: unknown): unknown => {
@@ -130,11 +140,11 @@ async function oneStart(
 ): Promise<
   Refused | { readonly text: string; readonly problem: Problem | null; readonly evidence: Evidence }
 > {
-  const { contract, worker, commands } = work;
+  const { contract, worker } = work;
   const { root } = contract.project;
   const ready = await work.ready();
   if ("refused" in ready) return ready;
-  const { program, node, mostMs } = ready;
+  const { program, file, node, mostMs } = ready;
   const wallMs = timeFor(mostMs, at.until);
   const argv = worker.command({ program, node, order: orderFor(contract.goal) });
   const begins = async () => {
@@ -144,27 +154,34 @@ async function oneStart(
     });
     begun();
   };
-  const started = await start(work, worker.name, argv, wallMs, begins, at.signal).catch(
-    (error: unknown) => {
-      at.signal.throwIfAborted();
-      if ((error as { effect?: unknown }).effect === "unknown")
-        throw new TaskOver("failed", "effect_unknown");
-      throw error;
-    },
-  );
+  const changed = async (): Promise<string | null> => {
+    const now = await work.ready();
+    if ("refused" in now) return now.refused;
+    return now.program === program && now.file === file
+      ? null
+      : `another program lies there since you were asked: ${now.program}`;
+  };
+  const wish = { name: worker.name, argv, wallMs, changed, begins };
+  const started = await start(work, wish, at.signal).catch((error: unknown) => {
+    at.signal.throwIfAborted();
+    if ((error as { effect?: unknown }).effect === "unknown")
+      throw new TaskOver("failed", "effect_unknown");
+    throw error;
+  });
   if ("refused" in started) return started;
   const { end, wrote } = started;
-  const said = worker.read(wrote);
+  const said = withinBounds(worker.read(wrote));
   const base = contract.base_revision ?? "HEAD";
   const changes = await changesIn(root, base);
   const { files } = changes;
   const evidence: Evidence = {
     ...{ worker: worker.name, program, end: end.end, code: end.code },
     ...{ duration_ms: end.duration_ms, left_behind: end.left_behind, effect_id: end.effect_id },
-    ...{ files, reported_by_worker: said.reported },
+    ...{ ...firstOf(files, MOST_NAMES_BYTES), reported_by_worker: said.reported },
   };
   const problem = problemIn({
-    ...{ end, wallMs, said, files, commands },
+    ...{ end, wallMs, said, files },
+    commands: [...work.commands, ...commandsOf(contract.acceptance_checks)],
     existed: await wasThere(root, base),
     scope: contract.editable_scope,
     isChecked: contract.acceptance_checks.some(({ required }) => required),
@@ -181,6 +198,29 @@ async function oneStart(
   return { text: said.text, problem, evidence };
 }
 
+/** All that it has written is in the evidence. What goes on from here is read by people and models, and stands in lines of the record. */
+const MOST_WORDS = 8_000;
+const MOST_TROUBLE = 600;
+/** One line of the record has 64 KiB for everything. */
+const MOST_NAMES_BYTES = 24 * 1024;
+
+const withinBounds = (said: Said): Said => ({
+  ...said,
+  text: endOf(visible(said.text), MOST_WORDS),
+  trouble: said.trouble === null ? null : endOf(visible(said.trouble), MOST_TROUBLE),
+});
+
+/** The names at the beginning that have room together, and how many are left. */
+function firstOf(files: readonly string[], most: number): Pick<Evidence, "files" | "more_files"> {
+  let bytes = 0;
+  const end = files.findIndex((name) => {
+    bytes += Buffer.byteLength(JSON.stringify(name)) + 1;
+    return bytes > most;
+  });
+  const first = end === -1 ? files : files.slice(0, end);
+  return { files: first, more_files: files.length - first.length };
+}
+
 /** Half of what the task has left at most: when it hangs, somebody else can still do the part. */
 const timeFor = (mostMs: number, until: number | null): number =>
   until === null
@@ -194,8 +234,14 @@ const outputIn = ({ sha256, bytes, is_redacted }: CommandEnd["stdout"]) => ({
 });
 
 /** The diff. Of a file that git does not know yet it has the name, and its text is in the commit that is made of the copy. */
-const textOf = ({ diff, added }: Changes): string =>
-  [diff, ...added.map((name) => `new file: ${name}`)].filter((one) => one !== "").join("\n");
+function textOf({ diff, added }: Changes): string {
+  const { files, more_files } = firstOf(added, MOST_NAMES_BYTES);
+  return [
+    ...(diff === "" ? [] : [diff]),
+    ...files.map((name) => `new file: ${name}`),
+    ...(more_files === 0 ? [] : [`and ${more_files} more new files`]),
+  ].join("\n");
+}
 
 /** Files of the commit with which the copy began that are different now. */
 async function wasThere(root: string, base: string): Promise<readonly string[]> {

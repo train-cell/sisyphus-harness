@@ -13,13 +13,14 @@ const ENDS: Readonly<Record<string, string>> = {
 
 /** One line for the person: what we have seen, and then what it says about itself. */
 export function evidenceText(evidence: Evidence): string {
-  const { worker, end, code, duration_ms, left_behind, files, reported_by_worker } = evidence;
+  const { worker, end, code, duration_ms, left_behind, reported_by_worker } = evidence;
+  const changed = evidence.files.length + evidence.more_files;
   const how = ENDS[end] ?? `has ended with exit code ${code ?? "unknown"}`;
   const left =
     left_behind === 0
       ? ""
       : `, and ${count(left_behind, "process", "processes")} of it had to be ended`;
-  const seen = `${worker} ${how} after ${duration(duration_ms)}${left}. It has changed ${count(files.length, "file")}`;
+  const seen = `${worker} ${how} after ${duration(duration_ms)}${left}. It has changed ${count(changed, "file")}`;
   if (reported_by_worker === null) return `${seen}. It says nothing about what it has used`;
   const { input_tokens, output_tokens, cost_usd } = reported_by_worker;
   const said = [
@@ -40,6 +41,9 @@ export function outsideText({ worker, program, ended, problem }: Outside, look: 
     line(program === null ? `${worker} was not started` : `${worker}, started from ${program}`),
     ...(ended === null ? [] : [line(evidenceText(ended))]),
     ...(ended?.files ?? []).map((file) => line(`- ${file}`)),
+    ...(ended === null || ended.more_files === 0
+      ? []
+      : [line(`- and ${count(ended.more_files, "file")} more`)]),
     ...(problem === null ? [] : [look.warn(line(`it does not count, because ${problem}`))]),
     ...(ended === null
       ? []

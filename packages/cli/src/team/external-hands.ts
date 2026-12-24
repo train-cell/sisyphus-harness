@@ -38,7 +38,7 @@ import { CommandChecks, checksFor } from "../work/checks.ts";
 import { contractOf } from "../work/contract.ts";
 import { storedFlags } from "../work/flags.ts";
 import { projectAt } from "../work/project.ts";
-import { readyIn } from "./external-ready.ts";
+import { fileAt, readyIn } from "./external-ready.ts";
 import type { HelperGuard } from "./guard.ts";
 import { type Around, endedOf, LEAD_STOPPED, notDone, submitBelow, takeBack } from "./hands.ts";
 import type { SharedSitting } from "./sitting.ts";
@@ -161,7 +161,8 @@ export class ExternalHands implements Pick<Hands, "work" | "goOn"> {
     // It fills no cache that the others could use, so nobody waits for it.
     listening.answered();
     const worked = await this.#oneRun(grant, errand, name, signal);
-    const { receipt, answer, why, again, evidence } = worked;
+    const { receipt, answer, why, again, hasBegun, evidence } = worked;
+    if (hasBegun) this.#started += 1;
     if (evidence !== null) this.#options.around.note(`${errand.title}: ${evidenceText(evidence)}`);
     if (why !== null && !again) this.#hopeless.set(errand.title, why);
     const ended = endedOf(receipt, answer, session_id);
@@ -224,9 +225,9 @@ export class ExternalHands implements Pick<Hands, "work" | "goOn"> {
     try {
       const rows = await storedFlags(system);
       const { program, minutes } = await readyIn({ appHome, rows, modelId }, name);
-      this.#started += 1;
       return {
         program,
+        file: await fileAt(program),
         node: nodeHere(),
         mostMs: Math.max(SHORTEST_MS, Math.round(minutes * 60_000)),
       };

@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 type Message = {
   readonly id?: number;
   readonly method?: string;
-  readonly params?: Record<string, unknown>;
+  readonly params?: Record<string, unknown> | null;
   readonly result?: Record<string, unknown>;
   readonly error?: { readonly message?: string };
 };
@@ -62,7 +62,7 @@ function ask(method: string, params: object): Promise<Record<string, unknown>> {
 }
 
 const APPROVALS = ["item/commandExecution/requestApproval", "item/fileChange/requestApproval"];
-function hear({ id, method, params = {}, ...rest }: Message): void {
+function hear({ id, method, params, ...rest }: Message): void {
   if (method === undefined) {
     if (id !== undefined) waiting.get(id)?.({ id, ...rest });
     return;
@@ -73,7 +73,8 @@ function hear({ id, method, params = {}, ...rest }: Message): void {
     else send({ id, error: { code: -32601, message: "nobody can answer this here" } });
     return;
   }
-  const { item, tokenUsage, turn } = params as {
+  // A message without values can say so with a null.
+  const { item, tokenUsage, turn } = (params ?? {}) as {
     item?: { type?: string; text?: string };
     tokenUsage?: { total?: unknown };
     turn?: { status?: string; error?: unknown };

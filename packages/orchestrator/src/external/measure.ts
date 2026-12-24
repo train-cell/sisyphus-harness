@@ -7,11 +7,22 @@ import { outside } from "../board/scope.ts";
 
 /** Tests that were there. A new one takes nothing away. */
 const TESTS =
-  /(?:^|\/)(?:[Tt]ests?|[A-Z]\w*Tests?|__tests__|[Ss]pecs?|e2e|__snapshots__|testdata)\/|(?:^|\/)test_[^/]+\.\w+$|[._-](?:test|tests|spec)\.\w+$|(?:^|\/)[^/]*Tests?\.(?:java|kt|swift|cs|php|scala)$/;
+  /(?:^|\/)(?:[Tt]ests?|[A-Z]\w*Tests?|__tests__|[Ss]pecs?|e2e|__snapshots__|testdata)\/|(?:^|\/)test_[^/]+\.\w+$|(?:^|\/)(?:tests?|specs?)\.(?!(?:md|txt|rst)$)\w+$|[._-](?:test|tests|spec)\.\w+$|(?:^|\/)[^/]*Tests?\.(?:java|kt|swift|cs|php|scala)$/;
 
 /** What says how the tests run. A new one counts too, because it can switch every test off. */
-const HOW =
-  /(?:^|\/)(?:package\.json|Makefile|[Jj]ustfile|Cargo\.toml|go\.mod|pyproject\.toml|pytest\.ini|tox\.ini|setup\.cfg|conftest\.py|noxfile\.py|\.mocharc[^/]*|(?:vitest|jest|playwright|cypress|karma|ava)[^/]*\.(?:conf|config|setup)\.\w+)$|^\.github\/workflows\//;
+const SETTINGS = [
+  /package\.json|pnpm-workspace\.yaml|\.npmrc|tsconfig[^/]*\.json|deno\.jsonc?|bunfig\.toml|\.mocharc[^/]*/,
+  /(?:vite|vitest|jest|playwright|cypress|karma|ava|babel)[^/]*\.(?:conf|config|setup|workspace)\.\w+/,
+  /(?:GNUm|[Mm])akefile|[Jj]ustfile|CMakeLists\.txt|Cargo\.toml|build\.rs|go\.(?:mod|work)/,
+  /pyproject\.toml|\.?pytest\.(?:ini|toml)|tox\.ini|setup\.cfg|(?:conftest|noxfile)\.py/,
+  /Gemfile|Rakefile|\.rspec|Package\.swift|composer\.json|phpunit\.xml(?:\.dist)?/,
+  /pom\.xml|(?:build|settings)\.gradle(?:\.kts)?/,
+  // It says how a change is shown, and with it a file can be hidden from whoever reads the change.
+  /\.gitattributes/,
+];
+const HOW = new RegExp(
+  `(?:^|/)(?:${SETTINGS.map(({ source }) => source).join("|")})$|(?:^|/)\\.cargo/config|^\\.github/workflows/`,
+);
 
 /** A program in front of a script that it runs. */
 const RUNNER = /^(?:sh|bash|zsh|node|bun|deno|python3?|ruby|perl)$/;
@@ -30,8 +41,9 @@ export interface Changed {
 /** The changed files that measure the work and that the part does not name. */
 export function measuresIn({ files, existed, scope, commands }: Changed): readonly string[] {
   const scripts = new Set(commands.flatMap(scriptsOf));
+  const before = new Set(existed);
   const isMeasure = (file: string) =>
-    HOW.test(file) || scripts.has(file) || (existed.includes(file) && TESTS.test(file));
+    HOW.test(file) || scripts.has(file) || (before.has(file) && TESTS.test(file));
   // A place that is itself such a file or a folder of tests was given on purpose.
   const named = scope.filter((place) => HOW.test(place) || TESTS.test(place) || isFolder(place));
   return outside(files.filter(isMeasure), [...named, ...scope.filter((one) => scripts.has(one))]);

@@ -52,6 +52,8 @@ interface Scene {
   readonly throws?: Error;
   /** Why its owner does not let it begin now. */
   readonly notReady?: string;
+  /** Asked again after the yes: what is there then. */
+  readonly after?: { readonly file: string } | { readonly refused: string };
   readonly order?: string;
   readonly caps?: TaskContract["caps"];
   readonly store?: MemoryRunStore;
@@ -82,12 +84,16 @@ async function start(scene: Scene) {
     Buffer.from(one),
   );
   const [stdout = Buffer.of(), stderr = Buffer.of()] = texts;
+  let looks = 0;
   const worked = await workOutside({
     ...{ contract, store, worker: workerOf("claude"), commands: ["sh check.sh"] },
-    ready: async () =>
-      scene.notReady === undefined
-        ? { program: "/opt/x/claude", node: null, mostMs: 60_000 }
-        : { refused: scene.notReady },
+    ready: async () => {
+      looks += 1;
+      if (scene.notReady !== undefined) return { refused: scene.notReady };
+      const now = looks === 1 ? undefined : scene.after;
+      if (now !== undefined && "refused" in now) return now;
+      return { program: "/opt/x/claude", file: "1", node: null, mostMs: 60_000, ...now };
+    },
     checks: {
       run: async ({ check_id }) => ({ check_id, outcome: scene.check ?? "passed", detail: "x" }),
     },
@@ -214,8 +220,11 @@ describe("a worker whose work does not count", () => {
     ["changes how the tests run", () => put(folder, "package.json", "{}"), "package.json"],
     ["brings its own settings of the tests", () => put(folder, "conftest.py", "x"), "conftest.py"],
     ["changes the script of a check", () => put(folder, "check.sh", "exit 0"), "check.sh"],
+    ["changes the script of its own check", () => put(folder, "own.sh", "exit 0"), "own.sh"],
+    ["hides a file from whoever reads", () => put(folder, ".gitattributes", "x"), ".gitattributes"],
   ])("because it %s", async (_what, does, name) => {
-    const { receipt, why } = await start({ does, scope: ["."], checks: [TEST] });
+    const checks = [{ ...TEST, target: "bash own.sh" }];
+    const { receipt, why } = await start({ does, scope: ["."], checks });
     expect(receipt.state_reason).toBe("external_changed_checks");
     expect(why).toContain(name);
   });
@@ -246,6 +255,8 @@ describe("a start that never happens", () => {
     ["nobody says yes", { answer: { yes: false, reason: "κανείς εδώ" } }, /κανείς εδώ/],
     ["its owner has switched it off", { notReady: "claude is not switched on" }, /not switched on/],
     ["its order is too long", { order: "α".repeat(40_000) }, /too long/],
+    ["it was switched off after the yes", { after: { refused: "δεν ισχύει πια" } }, /δεν ισχύει/],
+    ["another program lies there", { after: { file: "2" } }, /another program lies there since/],
   ])("because %s", async (_what, scene, reason) => {
     const { started, receipt, why, again, store } = await start(scene);
     expect([started, again]).toEqual([[], false]);
@@ -261,6 +272,65 @@ describe("a start that never happens", () => {
     expect(refused.why).toContain("όχι εδώ");
     const unknown = await start({ throws: new ToolError("ERR_DEADLINE", "χάθηκε", "unknown") });
     expect(unknown.receipt.state_reason).toBe("effect_unknown");
+    expect(unknown.hasBegun).toBe(true);
+  });
+});
+
+describe("the yes for a start", () => {
+  it.each(["ask", "allow"] as const)(
+    "is asked of a person and of no review, when the rules say %s",
+    async (verdict) => {
+      const { asked, started } = await start({ does: changes(), verdict });
+      expect(asked).toHaveLength(1);
+      expect(started).toHaveLength(1);
+      expect(asked[0]).toMatchObject({ answeredBy: "person", inKernel: verdict === "ask" });
+    },
+  );
+
+  it("shows the whole command also where the kernel keeps no question", async () => {
+    const { asked } = await start({ does: changes(), verdict: "allow" });
+    const { summary } = asked[0] as { summary: string };
+    expect(summary).toMatch(/^start claude: \/opt\/x\/claude -p "Άλλαξε το a/);
+    expect(summary).toContain("--output-format json --permission-mode acceptEdits");
+  });
+
+  it("that does not come leaves nothing started, whatever the rules allow", async () => {
+    const answer = { yes: false, reason: "κανείς εδώ" } as const;
+    const { started, receipt } = await start({ does: changes(), verdict: "allow", answer });
+    expect([started, receipt.state_reason]).toEqual([[], "external_refused"]);
+  });
+});
+
+/** The kernel takes no line of the record that is longer. */
+const LONGEST_LINE = 64 * 1024;
+const longest = ({ events }: MemoryRunStore): number =>
+  Math.max(...events.map(({ payload }) => Buffer.byteLength(JSON.stringify(payload))));
+
+describe("what a worker writes", () => {
+  it("has a bound and no control signs, before anybody reads it or keeps it", async () => {
+    const noise = `${"κ\u001b[2J".repeat(100_000)}τέλος`;
+    const bad = await start({ stdout: answers(noise, { is_error: true }) });
+    expect(bad.why?.endsWith("τέλος")).toBe(true);
+    expect(bad.why?.length).toBeLessThan(1_000);
+    expect(bad.why).not.toContain("\u001b");
+    const good = await start({ does: changes(), stdout: answers(noise) });
+    expect(good.answer.endsWith("τέλος")).toBe(true);
+    expect(good.answer.length).toBeLessThan(10_000);
+    expect(good.answer).not.toContain("\u001b");
+    for (const { store } of [good, bad]) expect(longest(store)).toBeLessThan(LONGEST_LINE);
+  });
+
+  it("can be more files than one line has room for: the first names, and how many more there are", async () => {
+    const names = Array.from({ length: 900 }, (_, at) => `src/${"ω".repeat(60)}-${at}.ts`);
+    const { store, evidence } = await start({
+      does: () => {
+        for (const name of names) put(folder, name, "x\n");
+      },
+    });
+    const { files, more_files } = evidence as { files: string[]; more_files: number };
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.length + more_files).toBe(900);
+    expect(longest(store)).toBeLessThan(LONGEST_LINE);
   });
 });
 
@@ -306,6 +376,8 @@ describe("the files by which work is measured", () => {
     ...["Tests/AppTests/Helpers.swift", "Spec/x.rb", "pkg/testdata/golden.txt"],
     ...["src/FooTest.java", "spec/x.rb", "src/__snapshots__/x.snap", ".github/workflows/ci.yml"],
     ...["vitest.config.ts", "sub/pytest.ini", "Makefile", "Cargo.toml", "δοκιμές/x.test.ts"],
+    ...["test.js", "app/tests.py", "src/tests.rs", "vite.config.ts", ".npmrc", "tsconfig.json"],
+    ...["src/.gitattributes", ".cargo/config.toml", "app/build.gradle.kts", "phpunit.xml.dist"],
   ])("have %s among them", (file) => {
     expect(measuresIn({ files: [file], existed: [file], scope: ["."], commands: [] })).toEqual([
       file,
@@ -318,6 +390,10 @@ describe("the files by which work is measured", () => {
     "src/contest/a.ts",
     "docs/testing-guide.md",
     "src/inspect.ts",
+    "src/protest.js",
+    "docs/spec.md",
+    "docs/Makefile.md",
+    "src/my-package.json.ts",
   ])("do not have %s among them", (file) => {
     expect(measuresIn({ files: [file], existed: [file], scope: ["."], commands: [] })).toEqual([]);
   });
