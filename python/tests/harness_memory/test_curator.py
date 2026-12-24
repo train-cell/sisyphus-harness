@@ -38,6 +38,10 @@ class Switched:
         return self._system.call(method, params, deadline_ms=deadline_ms)
 
 
+def _use(skill: str, tokens: int) -> Json:
+    return {"part_id": skill, "tokens": tokens}
+
+
 class Bench:
     """A curator over the skills of one folder and of the store."""
 
@@ -57,7 +61,7 @@ class Bench:
         return Catalog(self.sources.read(), self.curator.accounts(), self.curator.put_away())
 
     def used(self, *skills: str, origin: str = "user", **more: Any) -> None:
-        organs: Json = {"used": {skill: 100 for skill in skills}, **more}
+        organs: Json = {"used": [_use(skill, 100) for skill in skills], **more}
         self.happened("task_done", organs, origin)
 
     def happened(self, kind: str, organs: Json, origin: str = "user") -> None:
@@ -91,7 +95,7 @@ def test_the_account_has_use_errors_and_cost_of_real_work_only(lab: Lab, tmp_pat
     made_skill(tmp_path, "two", "Writes invoices.", "Read the numbers.")
     bench = Bench(lab, tmp_path)
     bench.used("skill.one", "skill.two")
-    bench.happened("task_fail", {"used": {"skill.one": 301}})
+    bench.happened("task_fail", {"used": [_use("skill.one", 301)]})
     bench.happened("user_correction", {"wrong": ["skill.one"], "missed": ["skill.two"]})
     for origin in ("eval_run", "evolve_trial", "growth_trial", "curator_job", "replay", "test"):
         bench.used("skill.one", origin=origin)
