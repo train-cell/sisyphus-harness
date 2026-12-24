@@ -1,5 +1,6 @@
 /** Several runs share one model, and each request waits for its place (plan §8.3). */
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { Room } from "../../../orchestrator/src/crew/room.ts";
 import { Cancelled } from "../../src/loop/control.ts";
 import type { CheckRunner } from "../../src/loop/ports.ts";
 import type { Line } from "../../src/loop/run-task.ts";
@@ -14,8 +15,9 @@ const reads = calls(call("r", "read"), args({ path: "note.md" }));
 const done = says(text("Έτοιμο"));
 const busy = { chunks: [], finish: { error: { status: 529, retry_after_ms: 1 } } };
 
-/** stands in: the line for a model of this computer, with one place. It keeps what happened at it. */
+/** watches: the real line of a model that takes one request at a time, and what happened at it. */
 class OnePlace implements Line {
+  readonly #room = new Room(1);
   readonly log: string[];
   inside = 0;
   most = 0;
@@ -25,12 +27,15 @@ class OnePlace implements Line {
   }
 
   async enter(signal: AbortSignal): Promise<() => void> {
-    signal.throwIfAborted();
+    const leave = await this.#room.enter(signal);
     this.log.push("in");
     this.inside += 1;
     this.most = Math.max(this.most, this.inside);
+    let isOut = false;
     return () => {
-      if (this.inside === 0) return;
+      leave();
+      if (isOut) return;
+      isOut = true;
       this.inside -= 1;
       this.log.push("out");
     };
@@ -87,17 +92,22 @@ describe("the line at a model", () => {
 
   it("lets a run go that is cancelled while it waits, and nothing is sent or paid", async () => {
     const stop = new AbortController();
-    // stands in: a line in which others are before this run, for as long as the run lives.
+    const room = new Room(1);
+    const leave = await room.enter(new AbortController().signal);
+    // watches: the real line, in which somebody else has the only place. The run is cancelled as soon as it waits there.
     const waits: Line = {
-      enter: (signal) =>
-        new Promise((_done, fail) => {
-          signal.addEventListener("abort", () => fail(signal.reason), { once: true });
-          stop.abort(new Cancelled("lead_stopped"));
-        }),
+      enter: (signal) => {
+        const place = room.enter(signal);
+        stop.abort(new Cancelled("lead_stopped"));
+        return place;
+      },
     };
     const { receipt, log, sent } = await ran([done], { line: waits, signal: stop.signal });
     expect([receipt.terminal_state, receipt.state_reason]).toEqual(["cancelled", "lead_stopped"]);
     expect([log, sent]).toEqual([[], 0]);
+    // It is not in the line any more: the next one gets the place at once.
+    leave();
+    (await room.enter(new AbortController().signal))();
   });
 
   it("does not hide what is wrong with it", async () => {
