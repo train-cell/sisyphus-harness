@@ -5,7 +5,7 @@ import { oneLine } from "@harness/tools/text";
 import { type Given, textOf } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
 import { checksFor } from "../work/checks.ts";
-import type { Mode } from "../work/contract.ts";
+import { goalIn, type Mode } from "../work/contract.ts";
 
 const MOST_LETTERS = 4_000;
 /** The rest of them git shows. */
@@ -29,7 +29,7 @@ export function untilIn(given: Given, mode: Mode): string | null {
 
 /** The model that works on it reads the condition with the goal. */
 export const goalUntil = (goal: string, until: string | null): string =>
-  until === null ? goal : `${goal}\n\nIt is done when: ${until}`;
+  until === null ? goal : goalIn(`${goal}\n\nIt is done when: ${until}`);
 
 /** What the person has named with --check comes first. A command that stands in both is one check. */
 export function untilChecks(

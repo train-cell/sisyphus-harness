@@ -179,6 +179,12 @@ describe("an end condition", () => {
       expect(ran.exit).toBe(2);
       expect(flat(ran)).toContain(why);
     }
+    // The model that works reads both as one text, and the record has room for so much.
+    const long = await shop.cli(["run", "α".repeat(99_990), "--until", "the tests pass"]);
+    expect([long.exit, flat(long)]).toEqual([
+      2,
+      expect.stringContaining("the goal is too long. Put the text into a file of the project"),
+    ]);
     expect(existsSync(shop.inProject("total.txt"))).toBe(true);
   });
 });
