@@ -44,7 +44,10 @@ model can write that.
 | `look.ts` | our review, after the checks and before the work is taken |
 | `terms.ts` | the notice for the owner, with the day on which the pages were read |
 
-- Its exit code and its words decide nothing in either direction. They are shown, and marked as its own.
+- Its exit code and its words decide nothing in either direction. They are shown, and marked as its own. Before that they get a bound and lose
+  their control signs, because one line of the record has 64 KiB.
+- Each start is asked of a person (`answeredBy: "person"`), also when a rule allows the command. After the yes `ready()` is asked once more: a
+  program that was switched off or replaced meanwhile does not start.
 - Its sign-in is its own matter. Nothing here reads, asks for or passes on a key, a token file or a home folder.
 - The environment, the process group, the folders and the time are held by the kernel (`trust.run_sandboxed`), and nothing here weakens them. A real
   program needs a network and its sign-in, and has neither there. That is said to the person each time.

@@ -217,14 +217,17 @@ sisyphus external off claude
 
 - **Nothing happens by itself.** Three things are needed: your yes to the notice, the flag `orchestration.external` (the yes switches it
   on), and `--give` with the name of the part. No model can give a part away, and `--split` never does.
-- **You are asked before each start**, with the whole command. A no counts for the rest of the task, and an agent of ours does the part.
+- **You are asked before each start**, with the whole command, also when one of your own rules allows it. A no counts for the rest of the task,
+  and an agent of ours does the part. `approve` from another terminal works too, but only when you sit there: `--yes` does not count for such a
+  program. When it was switched off or replaced while the question waited, it does not start.
 - **What it gets:** the words of its part, a copy of the project, and the program folders that you have opened. It can write only in the
   places of its part. It has none of the variables of your terminal, so also no key. The rest of the conversation goes to no other place because of it. After its time it is ended with everything that it has started:
   20 minutes (`--minutes`), and at most half of what the task has left.
 - **What counts:** the change that it leaves behind, and nothing that it says. Your checks run over it, so a task with such a part needs
   one (`--check`, or the tests of the project). After them an agent of ours reads the change, and without its verdict nothing is taken.
-- **It may not change what it is measured by:** tests that are there already, files such as `package.json` or `conftest.py`, and the script of a check.
-  When that is its work, name them as places of the part.
+- **It may not change what it is measured by:** tests that are there already, files such as `package.json`, `conftest.py` or `.gitattributes`, and
+  the script of a check. When that is its work, name them as places of the part. Work with more files than the record of one part can name (many
+  hundreds) is not taken either.
 - **What it costs** nobody sees here. It counts as unknown, and no limit of the task holds it. Numbers that it reports are shown as its own.
 - **The terms.** The notice says in our words what the pages of its maker said, with the day and the links. The pages count. When we read
   them again, you are asked again.
