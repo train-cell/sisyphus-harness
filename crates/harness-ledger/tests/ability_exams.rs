@@ -128,6 +128,7 @@ fn a_receipt_from_before_gives_nothing() {
     let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
     raw.execute_batch(
         "DROP TABLE restores;
+         DROP TABLE drift_checks;
          DROP TABLE good_states;
          DROP TABLE brake_releases;
          DROP TABLE change_ends;

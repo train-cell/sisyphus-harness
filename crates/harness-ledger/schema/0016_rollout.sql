@@ -82,6 +82,21 @@ CREATE TABLE good_states (
   made_at TEXT NOT NULL
 );
 
+-- How the live parts compared with a good state. The same two states are compared once: whoever could do it until it says yes would get a yes
+-- by luck.
+CREATE TABLE drift_checks (
+  state_id TEXT NOT NULL REFERENCES good_states(state_id),
+  live_sha256 TEXT NOT NULL CHECK (length(live_sha256) = 64),
+  experiment_id TEXT NOT NULL,
+  verdict TEXT NOT NULL CHECK (verdict IN ('fine', 'worse', 'undecided')),
+  code TEXT NOT NULL,
+  -- For the owner, in English, and the difference in success. Below zero is worse.
+  reason TEXT NOT NULL,
+  difference REAL,
+  decided_at TEXT NOT NULL,
+  PRIMARY KEY (state_id, live_sha256)
+);
+
 -- The way back to one of them, written before the first part moves.
 CREATE TABLE restores (
   restore_id TEXT PRIMARY KEY,

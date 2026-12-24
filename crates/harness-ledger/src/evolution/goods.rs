@@ -203,6 +203,87 @@ pub fn due(state: &GoodState, since: &Since, when: &When, now_ms: i64) -> Option
     }
 }
 
+/// How the live parts together compared with a good state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Compared {
+    pub experiment_id: String,
+    pub verdict: Verdict,
+    pub code: String,
+    /// Why, in words.
+    pub reason: String,
+    /// The difference in success. Below zero is worse.
+    pub difference: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Fine,
+    Worse,
+    /// Nothing goes on by itself until the owner has said something, or other versions are live.
+    Undecided,
+}
+
+impl Verdict {
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Fine => "fine",
+            Self::Worse => "worse",
+            Self::Undecided => "undecided",
+        }
+    }
+}
+
+/// Keeps what a comparison has shown. The first answer about the same two states is the only one.
+pub fn note_compared_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    state_id: &str,
+    live_sha256: &str,
+    found: &Compared,
+) -> Result<()> {
+    tx.execute(
+        "INSERT INTO drift_checks (state_id, live_sha256, experiment_id, verdict, code, reason, difference, decided_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            state_id,
+            live_sha256,
+            found.experiment_id,
+            found.verdict.word(),
+            found.code,
+            found.reason,
+            found.difference,
+            ledger.now()
+        ],
+    )?;
+    Ok(())
+}
+
+/// What is known about these two states already.
+pub fn compared(ledger: &Ledger, state_id: &str, live_sha256: &str) -> Result<Option<Compared>> {
+    ledger.read(|connection| {
+        let found: Option<(String, String, String, String, Option<f64>)> = connection
+            .query_row(
+                "SELECT experiment_id, verdict, code, reason, difference FROM drift_checks WHERE state_id = ?1 AND live_sha256 = ?2",
+                [state_id, live_sha256],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )
+            .optional()?;
+        let Some((experiment_id, verdict, code, reason, difference)) = found else {
+            return Ok(None);
+        };
+        let verdict = serde_json::from_value(Value::String(verdict))
+            .map_err(|error| LedgerError::Corrupt(error.to_string()))?;
+        Ok(Some(Compared {
+            experiment_id,
+            verdict,
+            code,
+            reason,
+            difference,
+        }))
+    })
+}
+
 /// `due`, from the newest state. Without a state nothing was changed yet.
 pub fn due_on(connection: &Connection, when: &When, now_ms: i64) -> Result<Option<Due>> {
     let Some(state) = newest_on(connection)? else {

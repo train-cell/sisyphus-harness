@@ -25,7 +25,7 @@ from harness_eval.gate.decision import (
 from harness_eval.gate.evidence import WAITS, Evidence
 from harness_eval.gate.facts import PRIVATE_LOOK, SEALED_LOOK
 from harness_eval.gate.policy import Policy, RingRules
-from harness_eval.gate.trial import FIX, PRIVATE, REGRESSION, REPAIR, SEALED
+from harness_eval.gate.trial import FIX, PRIVATE, REGRESSION, REPAIR, SEALED, STEADY
 
 AUTOMATIC: Final = "automatic"
 OWNER: Final = "owner"
@@ -164,6 +164,7 @@ def _registration(evidence: Evidence, policy: Policy) -> Check:
         text = "this trial was not registered before its first run"
         return failed("registration", "REJECT_NOT_REGISTERED", text)
     wanted = (
+        ("something else", trial.benefit != STEADY),
         ("another candidate", trial.candidate_id == facts.candidate_id),
         ("another part", trial.artifact_id == facts.artifact_id),
         ("another version", trial.candidate_sha256 == facts.candidate_sha256),

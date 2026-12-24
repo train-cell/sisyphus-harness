@@ -191,7 +191,7 @@ def run_stage(
         limited = with_limits(suite, declared.limits[index])
         settings = RunSettings(declared.seed, declared.repetitions, ground.grace_s)
         name = trial.experiment_id
-        found.append(_run(ground, limited, arms, out, settings, "candidate", name, began))
+        found.append(_run(ground, limited, arms, out, settings, trial.purpose, name, began))
     return tuple(found)
 
 

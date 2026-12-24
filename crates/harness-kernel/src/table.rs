@@ -1348,9 +1348,19 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("level_1", "integer"), ("level_2", "integer")],
     },
     Shape {
+        name: "Compared",
+        fields: &[
+            ("experiment_id", "string"),
+            ("verdict", "string"),
+            ("code", "string"),
+            ("reason", "string"),
+            ("difference", "number|null"),
+        ],
+    },
+    Shape {
         name: "DriftSettled",
         fields: &[
-            ("verdict", "string"),
+            ("compared", "Compared"),
             ("state", "GoodState"),
             ("restore", "RestoreDone|null"),
         ],
@@ -1369,6 +1379,7 @@ pub const SHAPES: &[Shape] = &[
             ("state", "GoodState|null"),
             ("since", "SinceGood|null"),
             ("due", "string|null"),
+            ("compared", "Compared|null"),
             ("live", "object"),
             ("live_sha256", "string"),
         ],
@@ -1394,6 +1405,7 @@ pub const SHAPES: &[Shape] = &[
             ("state", "GoodState|null"),
             ("since", "SinceGood|null"),
             ("due", "string|null"),
+            ("compared", "Compared|null"),
             ("back", "WayBack|null"),
             ("live_sha256", "string"),
         ],

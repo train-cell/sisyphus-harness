@@ -7,9 +7,9 @@ use crate::errors::{KernelError, short};
 use crate::exam::last_text;
 use crate::own_program::Program;
 use harness_ledger::ability::ModelRef;
-use harness_ledger::arena::Allowance;
-use harness_ledger::evolution::gate::{Answered, Known};
-use harness_ledger::evolution::goods::Items;
+use harness_ledger::arena::{Allowance, NewExperiment};
+use harness_ledger::evolution::gate::{self, Answered, Known};
+use harness_ledger::evolution::goods::{Compared, GoodState, Items};
 use harness_ledger::evolution::look;
 use harness_ledger::evolution::proposals::Proposal;
 use harness_ledger::{Ledger, LedgerError};
@@ -36,8 +36,10 @@ const RULES: &[u8] = include_bytes!("../../../policy/promotion.json");
 const FORMAT: &str = "promotion_policy/1";
 /// It reads some thousand attempts and draws from them some thousand times.
 const LIMIT: Duration = Duration::from_secs(600);
-/// The one thing that the gate can say of a change instead of an answer.
+/// What the gate can say instead of an answer: of a change, and of two states.
 const NEEDS_OWNER: &str = "ERR_CRITIC_NEEDS_OWNER";
+/// The runs say nothing about the two states, for example because the judge has changed since. Other ones have to be made.
+const DRIFT_RUNS: &str = "ERR_DRIFT_RUNS";
 
 /// What the kernel itself needs of the rules.
 #[derive(Debug, Clone, PartialEq)]
@@ -141,21 +143,34 @@ pub fn question(
         .ok_or_else(|| GATE.silent("the gate made no question"))
 }
 
-/// How the live versions together compare with the last good state: `fine`, `worse` or `undecided`.
+/// How the live versions together compare with the last good state, from the runs of an experiment.
 pub fn compare_states(
     app: &App,
     experiment_id: &str,
-    good: &Items,
+    good: &GoodState,
     live: &Items,
-) -> Result<&'static str, KernelError> {
-    let facts = json!({"good": good, "live": live});
+) -> Result<Compared, KernelError> {
+    let (registration, runs) = gate::experiment(&app.ledger, experiment_id)?;
+    let facts = json!({
+        "state_id": good.state_id,
+        "good": good.items,
+        "live": live,
+        "registration": registration.as_ref().map(registered),
+        "runs": runs,
+    });
     let said = ask(app, "drift", experiment_id, facts, Map::new())?;
-    match said["verdict"].as_str() {
-        Some("fine") => Ok("fine"),
-        Some("worse") => Ok("worse"),
-        Some("undecided") => Ok("undecided"),
-        _ => Err(GATE.silent("the gate compared nothing")),
-    }
+    let verdict = serde_json::from_value(said["verdict"].clone());
+    let texts = said["code"].as_str().zip(said["text"].as_str());
+    let (Ok(verdict), Some((code, text))) = (verdict, texts) else {
+        return Err(GATE.silent("the gate compared nothing"));
+    };
+    Ok(Compared {
+        experiment_id: experiment_id.to_owned(),
+        verdict,
+        code: code.to_owned(),
+        reason: short(text),
+        difference: said["value"].as_f64(),
+    })
 }
 
 /// The letter of the new version, by lot.
@@ -181,8 +196,10 @@ fn ask(
         return Ok(answer.clone());
     }
     let detail = short(said["detail"].as_str().unwrap_or("it did not say why"));
-    if said["error"] == NEEDS_OWNER {
-        return Err(KernelError::new(-32005, NEEDS_OWNER, detail));
+    for known in [NEEDS_OWNER, DRIFT_RUNS] {
+        if said["error"] == known {
+            return Err(KernelError::new(-32005, known, detail));
+        }
     }
     Err(GATE.silent(&format!("the gate did not decide: {detail}")))
 }
@@ -220,13 +237,6 @@ fn facts(app: &App, known: &Known) -> Result<Value, KernelError> {
     };
     let is_live = artifacts.current(id)?.as_deref() == base;
     let promotion = app.guards.auto_promote.status();
-    let registration = known.registration.as_ref().map(|found| {
-        json!({
-            "experiment_id": found.experiment_id, "primary_outcome": found.primary_outcome, "margin": found.margin,
-            "max_attempts": found.max_attempts, "scorer_sha256": found.scorer_sha256,
-            "registered_utc": found.registered_utc,
-        })
-    });
     let fixes: Vec<&Value> = known
         .proposal
         .contract
@@ -252,11 +262,18 @@ fn facts(app: &App, known: &Known) -> Result<Value, KernelError> {
         "is_switched_on": promotion.switched_on,
         // The checks of a part come with the parts that grow (M5.1). Until then nobody has run any, and the gate waits for them.
         "conformance": null,
-        "registration": registration,
+        "registration": known.registration.as_ref().map(registered),
         "runs": known.runs,
         "looks": known.looks,
         "critic": critic(app, known)?,
     }))
+}
+
+fn registered(found: &NewExperiment) -> Value {
+    json!({
+        "experiment_id": found.experiment_id, "primary_outcome": found.primary_outcome, "margin": found.margin,
+        "max_attempts": found.max_attempts, "scorer_sha256": found.scorer_sha256, "registered_utc": found.registered_utc,
+    })
 }
 
 /// What the store has, or nothing when it is not whole any more. A disk that does not answer is no such thing.

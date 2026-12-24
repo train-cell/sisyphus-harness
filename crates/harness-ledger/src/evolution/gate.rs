@@ -116,6 +116,17 @@ pub fn known_on(connection: &Connection, candidate_id: &str, experiment_id: &str
     })
 }
 
+/// How an experiment was registered, and its runs. For one that is about no single change.
+pub fn experiment(
+    ledger: &Ledger,
+    experiment_id: &str,
+) -> Result<(Option<NewExperiment>, Vec<KnownRun>)> {
+    ledger.read(|connection| {
+        let registration = registration_on(connection, experiment_id)?;
+        Ok((registration, runs_on(connection, experiment_id)?))
+    })
+}
+
 fn open_on(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
     let proposal = proposals::load(connection, candidate_id)?;
     let status = proposal.candidate.status;

@@ -7628,6 +7628,37 @@
               ]
             }
           },
+          "compared": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "experiment_id": {
+                  "t": "str"
+                },
+                "verdict": {
+                  "t": "enum",
+                  "v": [
+                    "fine",
+                    "worse",
+                    "undecided"
+                  ]
+                },
+                "code": {
+                  "t": "str"
+                },
+                "reason": {
+                  "t": "str"
+                },
+                "difference": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "num"
+                  }
+                }
+              }
+            }
+          },
           "live": {
             "t": "json"
           },
@@ -8798,13 +8829,33 @@
       "result": {
         "t": "object",
         "fields": {
-          "verdict": {
-            "t": "enum",
-            "v": [
-              "fine",
-              "worse",
-              "undecided"
-            ]
+          "compared": {
+            "t": "object",
+            "fields": {
+              "experiment_id": {
+                "t": "str"
+              },
+              "verdict": {
+                "t": "enum",
+                "v": [
+                  "fine",
+                  "worse",
+                  "undecided"
+                ]
+              },
+              "code": {
+                "t": "str"
+              },
+              "reason": {
+                "t": "str"
+              },
+              "difference": {
+                "t": "nullable",
+                "of": {
+                  "t": "num"
+                }
+              }
+            }
           },
           "state": {
             "t": "object",
@@ -11484,6 +11535,37 @@
                 "days",
                 "losses"
               ]
+            }
+          },
+          "compared": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "experiment_id": {
+                  "t": "str"
+                },
+                "verdict": {
+                  "t": "enum",
+                  "v": [
+                    "fine",
+                    "worse",
+                    "undecided"
+                  ]
+                },
+                "code": {
+                  "t": "str"
+                },
+                "reason": {
+                  "t": "str"
+                },
+                "difference": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "num"
+                  }
+                }
+              }
             }
           },
           "back": {

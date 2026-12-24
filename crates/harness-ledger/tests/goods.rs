@@ -6,7 +6,9 @@ mod common;
 
 use common::hash_of;
 use common::rollouts::{DAY, World, code};
-use harness_ledger::evolution::goods::{self, Due, GoodState, Items, Reason, Step, When, Why};
+use harness_ledger::evolution::goods::{
+    self, Compared, Due, GoodState, Items, Reason, Step, Verdict, When, Why,
+};
 
 const WHEN: When = When {
     promotions: 2,
@@ -166,4 +168,37 @@ fn a_state_or_a_way_back_that_was_changed_from_outside_is_an_error() {
         state.state_id
     ));
     assert_eq!(code(goods::open_restore(&world.ledger)), corrupt);
+}
+
+#[test]
+fn the_same_two_states_are_compared_once() {
+    let world = World::new();
+    let state = keep(&world, Why::First, &items(&[("rule.greek", "v1")]));
+    let live = hash_of("live");
+    let compared = |live: &str| goods::compared(&world.ledger, &state.state_id, live).unwrap();
+    assert_eq!(compared(&live), None);
+    let found = Compared {
+        experiment_id: "plan-1".into(),
+        verdict: Verdict::Undecided,
+        code: "DEFER_UNDECIDED".into(),
+        reason: "μια απώλεια δεν αποκλείεται".into(),
+        difference: Some(-0.02),
+    };
+    let note = |live: &str, found: &Compared| {
+        world.write(|tx| goods::note_compared_in(&world.ledger, tx, &state.state_id, live, found))
+    };
+    note(&live, &found).unwrap();
+    assert_eq!(compared(&live), Some(found.clone()));
+    // Whoever tries again until it says yes gets nothing for it.
+    let luckier = Compared {
+        experiment_id: "plan-2".into(),
+        verdict: Verdict::Fine,
+        ..found.clone()
+    };
+    note(&live, &luckier).unwrap_err();
+    assert_eq!(compared(&live), Some(found));
+    // Other live versions are another question.
+    let other = hash_of("other");
+    note(&other, &luckier).unwrap();
+    assert_eq!(compared(&other).unwrap().verdict, Verdict::Fine);
 }

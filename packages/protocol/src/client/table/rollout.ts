@@ -130,10 +130,23 @@ export interface SinceGood {
 
 export type DriftDue = "promotions" | "days" | "losses";
 
+/** How the live parts together compared with a good state. The same two states are compared once. */
+export interface Compared {
+  readonly experiment_id: string;
+  /** After `undecided` no change goes on by itself until the owner has said something or other versions are live. */
+  readonly verdict: "fine" | "worse" | "undecided";
+  readonly code: string;
+  readonly reason: string;
+  /** The difference in success. Below zero is worse. */
+  readonly difference: number | null;
+}
+
 export interface DriftStanding {
   readonly state: GoodState | null;
   readonly since: SinceGood | null;
   readonly due: DriftDue | null;
+  /** Of the live versions with this state, when it is known. */
+  readonly compared: Compared | null;
   readonly live: JsonValue;
   readonly live_sha256: string;
 }
@@ -166,6 +179,7 @@ export interface LastGood {
   readonly state: GoodState | null;
   readonly since: SinceGood | null;
   readonly due: DriftDue | null;
+  readonly compared: Compared | null;
   /** What `store.restore_good` would move now. */
   readonly back: WayBack | null;
   readonly live_sha256: string;
@@ -208,7 +222,7 @@ export interface RolloutMethods {
       readonly live_sha256: string;
     };
     result: {
-      readonly verdict: "fine" | "worse" | "undecided";
+      readonly compared: Compared;
       readonly state: GoodState;
       readonly restore: RestoreDone | null;
     };
@@ -279,6 +293,14 @@ const state = object<GoodState>({
 
 const since = object<SinceGood>({ changes: list(str), automatic: int, success: num });
 const due = oneOf<DriftDue>("promotions", "days", "losses");
+
+const compared = object<Compared>({
+  experiment_id: str,
+  verdict: oneOf("fine", "worse", "undecided"),
+  code: str,
+  reason: str,
+  difference: nullable(num),
+});
 
 const wayBack = {
   parts: list(
@@ -375,6 +397,7 @@ export const rolloutSpecs: Specs<RolloutMethods> = {
       state: nullable(state),
       since: nullable(since),
       due: nullable(due),
+      compared: nullable(compared),
       live: anyJson,
       live_sha256: str,
     }),
@@ -390,7 +413,7 @@ export const rolloutSpecs: Specs<RolloutMethods> = {
       live_sha256: str,
     }),
     result: object<RolloutMethods["promotion.settle_drift"]["result"]>({
-      verdict: oneOf("fine", "worse", "undecided"),
+      compared,
       state,
       restore: nullable(restored),
     }),
@@ -406,6 +429,7 @@ export const rolloutSpecs: Specs<RolloutMethods> = {
       state: nullable(state),
       since: nullable(since),
       due: nullable(due),
+      compared: nullable(compared),
       back: nullable(object<WayBack>(wayBack)),
       live_sha256: str,
     }),

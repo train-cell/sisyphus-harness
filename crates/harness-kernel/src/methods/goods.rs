@@ -3,12 +3,15 @@
 
 use super::{Context, command_key, decode, only_keys, write};
 use crate::ability::Policy;
+use crate::app::App;
 use crate::errors::KernelError;
 use crate::rollout::{live_items, when};
 use crate::{gate, goods as back};
 use harness_ledger::LedgerError;
 use harness_ledger::evolution::brake;
-use harness_ledger::evolution::goods::{self, Reason, Why, digest_of};
+use harness_ledger::evolution::goods::{
+    self, Compared, GoodState, Reason, Verdict, Why, digest_of,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::PoisonError;
@@ -18,17 +21,27 @@ pub fn drift_check(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
     only_keys(params, &[])?;
     let app = context.app;
     let live = live_items(app)?;
+    let live_sha256 = digest_of(&live);
     let standing = goods::standing(&app.ledger, &when(gate::rules()?))?;
     let (state, since, due) = standing.map_or((None, None, None), |(state, since, due)| {
         (Some(state), Some(since), due)
     });
+    let compared = compared(app, state.as_ref(), &live_sha256)?;
     Ok(json!({
-        "state": state,
-        "since": since,
-        "due": due,
-        "live": live,
-        "live_sha256": digest_of(&live),
+        "state": state, "since": since, "due": due, "compared": compared, "live": live, "live_sha256": live_sha256,
     }))
+}
+
+/// What a comparison of these two states has shown already.
+fn compared(
+    app: &App,
+    state: Option<&GoodState>,
+    live_sha256: &str,
+) -> Result<Option<Compared>, KernelError> {
+    let Some(state) = state else {
+        return Ok(None);
+    };
+    Ok(goods::compared(&app.ledger, &state.state_id, live_sha256)?)
 }
 
 #[derive(Deserialize, Serialize)]
@@ -40,7 +53,8 @@ struct SettleRequest {
 }
 
 /// `promotion.settle_drift`: the gate reads the runs that compare the live versions with the last good state. Not worse: they are the new
-/// good state. Worse: everything since goes back together. Neither: nothing changes, and no change goes on by itself until it is known.
+/// good state. Worse: everything since goes back together. Neither: nothing changes, and no change goes on by itself until the owner has said
+/// something or other versions are live. The first answer about the same two states is the only one.
 pub fn settle_drift(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     const NAME: &str = "promotion.settle_drift";
     let ask: SettleRequest = decode(params)?;
@@ -61,14 +75,24 @@ pub fn settle_drift(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     if digest_of(&live) != ask.live_sha256 {
         return Err(LedgerError::StaleBase.into());
     }
-    let verdict = gate::compare_states(app, &ask.experiment_id, &state.items, &live)?;
-    let mut answer = json!({"verdict": verdict, "state": state, "restore": Value::Null});
-    if verdict == "worse" {
+    let found = match compared(app, Some(&state), &ask.live_sha256)? {
+        Some(known) => known,
+        None => {
+            let found = gate::compare_states(app, &ask.experiment_id, &state, &live)?;
+            app.ledger.write(|tx| {
+                let id = &state.state_id;
+                goods::note_compared_in(&app.ledger, tx, id, &ask.live_sha256, &found)
+            })?;
+            found
+        }
+    };
+    let mut answer = json!({"compared": found, "state": state, "restore": Value::Null});
+    if found.verdict == Verdict::Worse {
         answer["restore"] = back::restore(app, &state, Reason::DriftCheck)?;
     }
     write(context, NAME, params, |ledger, tx, _: Value| {
-        if verdict == "fine" {
-            let experiment = Some(ask.experiment_id.as_str());
+        if found.verdict == Verdict::Fine {
+            let experiment = Some(found.experiment_id.as_str());
             let state = goods::keep_in(ledger, tx, Why::DriftCheck, &live, experiment)?;
             answer["state"] = json!(state);
         }
@@ -83,12 +107,13 @@ pub fn last_good(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
     let live_sha256 = digest_of(&live_items(app)?);
     let Some((state, since, due)) = goods::standing(&app.ledger, &when(gate::rules()?))? else {
         return Ok(json!({
-            "state": null, "since": null, "due": null, "back": null, "live_sha256": live_sha256,
+            "state": null, "since": null, "due": null, "compared": null, "back": null, "live_sha256": live_sha256,
         }));
     };
     let back = back::preview(app, &state)?;
+    let compared = compared(app, Some(&state), &live_sha256)?;
     Ok(json!({
-        "state": state, "since": since, "due": due, "back": back, "live_sha256": live_sha256,
+        "state": state, "since": since, "due": due, "compared": compared, "back": back, "live_sha256": live_sha256,
     }))
 }
 
