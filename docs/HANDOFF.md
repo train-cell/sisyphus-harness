@@ -26,7 +26,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M2.2 | Router | §8.2, §8.5, H8 | not started | - |
 | M2.3 | Orchestration modes | §8.3, H4 | not started | - |
 | M2.4 | Automatic approval review | §6.2, §7.6 | not started | - |
-| M2.5 | Background compaction | §7.3, §7.6, §8.4 | not started | - |
+| M2.5 | Background compaction | §7.3, §7.6, §8.4 | done | 9344a44afbb8 |
 | M2.6 | External workers | §8.6 | not started | - |
 | M2.7 | Run view | C, H1, H13 | not started | - |
 | M2.8 | Experiments E1 to E5 | §11.6, H11 | not started | - |
