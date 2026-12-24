@@ -8,18 +8,20 @@ import { sameName, words } from "./words.ts";
 const APPS =
   /mobilesms|com\.apple\.(?:mail|ichat|facetime)|notificationcenter|usernotification|whatsapp|telegram|whispersystems|viber|slack|discord|teams|outlook|thunderbird|airmail|readdle.*spark|skype|zoom\.us|messenger|wechat|mattermost|mimestream|superhuman|protonmail/i;
 const NAMES = words(
-  "mail|e-?mail|messages?|imessage|facetime|whatsapp|telegram|signal|viber|slack|discord|teams|outlook|thunderbird|airmail",
-  "spark|skype|zoom|messenger|wechat|line|element|mattermost|mimestream|superhuman|notification cent(?:er|re)",
+  "mail|e-?mail|messages?|imessage|facetime|whatsapp|telegram|viber|slack|discord|teams|outlook|thunderbird|airmail",
+  "skype|messenger|wechat|mattermost|mimestream|superhuman|notification cent(?:er|re)",
   "μηνυματα|αλληλογραφια|κεντρο (?:ειδοποιησεων|γνωστοποιησεων)",
 );
+/** These are ordinary words too, so nothing else may stand beside them. */
+const SHORT_NAMES = whole("signal|spark|zoom|line|element|chat");
 /** Pages with messages, by the title of the window. */
 const PAGES = words(
-  "g?mail|e-?mail|webmail|outlook|inbox|whatsapp|telegram|messenger|slack|discord|microsoft teams|viber|skype",
+  "g?mail|e-?mail|webmail|outlook|inbox|messages|chat|whatsapp|telegram|messenger|slack|discord|microsoft teams|viber|skype",
   "facebook|instagram|linkedin|εισερχομενα|μηνυματα",
 );
 
 export const isMessageApp = (id: string, name: string): boolean =>
-  APPS.test(id) || NAMES.test(sameName(name));
+  APPS.test(id) || NAMES.test(sameName(name)) || SHORT_NAMES.test(sameName(name));
 export const isMessagePage = (title: string): boolean => PAGES.test(sameName(title));
 
 /** What such a program calls its own windows. A subject or a name may follow, and it is cut off. */

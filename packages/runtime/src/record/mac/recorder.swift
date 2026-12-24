@@ -5,7 +5,8 @@
 //
 // It asks the accessibility interface of macOS for names and roles. It takes no picture, reads no clipboard, and never looks at
 // which key was pressed, but for Escape and undo. The text of a field is read only when the person has marked this field. A
-// field for a password is never read. What may be kept is decided once more by ../protect.ts, before anything is written.
+// field for a password is never read, and neither is a text or a picture that somebody clicks: only what a program offers to
+// click has a name here. What may be kept is decided once more by ../protect.ts, before anything is written.
 
 import AppKit
 import ApplicationServices
@@ -31,6 +32,8 @@ struct Target {
   let role: String
   let name: String
   let process: pid_t
+  /// Nil for a menu, which belongs to no window.
+  let window: AXUIElement?
 }
 
 let longest: TimeInterval = 30 * 60
@@ -52,6 +55,7 @@ func event(_ type: String, _ members: [String: Any] = [:]) {
 /// The same field with other capitals, accents or a colon behind it.
 func folded(_ name: String) -> String {
   name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US"))
+    .replacingOccurrences(of: "ς", with: "σ")
     .trimmingCharacters(in: CharacterSet(charactersIn: " :*\n\t"))
 }
 
@@ -84,6 +88,10 @@ let roles = fieldRoles.merging([
   kAXMenuButtonRole: "menu", kAXPopUpButtonRole: "menu", "AXLink": "link", kAXCheckBoxRole: "check_box",
   kAXRadioButtonRole: "radio_button", kAXRowRole: "row", kAXCellRole: "cell", kAXImageRole: "image",
 ]) { first, _ in first }
+/// The name of these is given by the program. A row, a picture or a text has what somebody has written.
+let named: Set<String> = [
+  "button", "menu", "menu_item", "link", "check_box", "radio_button", "text_field", "text_area", "combo_box",
+]
 
 /// The name that a person reads there. The text inside of a field is no name.
 func name(_ of: AXUIElement, role: String) -> String {
@@ -97,7 +105,7 @@ func name(_ of: AXUIElement, role: String) -> String {
   return (own + [label, more]).compactMap { $0 }.first { !$0.isEmpty } ?? ""
 }
 
-/// The thing under the pointer that can be clicked. A text on a button belongs to the button.
+/// The thing under the pointer that can be clicked. A text on a button belongs to the button, and every other text is not read.
 func target(at point: CGPoint) -> Target? {
   var found: AXUIElement?
   let everything = AXUIElementCreateSystemWide()
@@ -110,13 +118,19 @@ func target(at point: CGPoint) -> Target? {
     guard let one = here, let role = text(one, kAXRoleAttribute) else { break }
     if let known = roles[role] {
       let isTab = text(one, kAXSubroleAttribute) == "AXTabButton"
-      let own = name(one, role: role)
-      let words = own.isEmpty ? name(first, role: firstRole) : own
-      return Target(role: isTab ? "tab" : known, name: words, process: process(one))
+      var words = ""
+      if named.contains(known) {
+        let own = name(one, role: role)
+        words = own.isEmpty ? name(first, role: firstRole) : own
+      }
+      return Target(
+        role: isTab ? "tab" : known, name: words, process: process(one),
+        window: element(one, kAXWindowAttribute))
     }
     here = element(one, kAXParentAttribute)
   }
-  return Target(role: firstRole, name: name(first, role: firstRole), process: process(first))
+  return Target(
+    role: firstRole, name: "", process: process(first), window: element(first, kAXWindowAttribute))
 }
 
 /// Whether a window of a browser is private, by the end of its title. Nil when the title does not tell, and then nothing of the
@@ -204,6 +218,8 @@ final class Watcher {
     if Date().timeIntervalSince(begin) > longest { exit(0) }
     let secure = IsSecureEventInputEnabled()
     if secure != isSecure {
+      // What was written before belongs before the gap.
+      if secure { leaveTheField() }
       isSecure = secure
       event("secure_input", ["on": secure])
     }
@@ -223,6 +239,8 @@ final class Watcher {
     let now = element(program, kAXFocusedWindowAttribute)
     let next = now.flatMap { text($0, kAXTitleAttribute) }
     if isOther || !hasTitle || next != title {
+      // What was written in the window before is told before this one, so that it is held to the rules of its own window.
+      if !isStillInTheField() { leaveTheField() }
       title = next
       hasTitle = true
       let known = next.flatMap(isPrivate)
@@ -257,13 +275,24 @@ final class Watcher {
       mayBeRead: !isPassword && inputs.contains(folded(words)))
   }
 
-  /// A field is told when it is left, so its text is the one that stayed.
+  private func isStillInTheField() -> Bool {
+    guard let field, let now = element(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute) else {
+      return false
+    }
+    return CFEqual(now, field.element)
+  }
+
+  /// A field is told when it is left, so its text is the one that stayed. The last letters may be newer than the last look. A
+  /// form that was sent may be empty by now, and then the text from before counts.
   private func leaveTheField() {
     guard let left = field else { return }
     field = nil
-    if left.wasTyped {
-      event("text", ["field": left.name, "kind": left.kind, "value": left.value ?? NSNull()])
-    }
+    guard left.wasTyped else { return }
+    let isPassword = text(left.element, kAXSubroleAttribute) == kAXSecureTextFieldSubrole
+    let last = left.mayBeRead && !isPassword ? text(left.element, kAXValueAttribute) ?? "" : ""
+    let stayed = isPassword ? nil : last.isEmpty ? left.value : last
+    let kind = isPassword ? "password" : left.kind
+    event("text", ["field": left.name, "kind": kind, "value": stayed ?? NSNull()])
   }
 
   private func pressed(_ key: NSEvent) {
@@ -288,22 +317,33 @@ final class Watcher {
   }
 
   private func clicked() {
-    guard isReady, !isSecure else { return }
+    guard isReady, !IsSecureEventInputEnabled() else { return }
     let height = NSScreen.screens.first?.frame.maxY ?? 0
     let place = NSEvent.mouseLocation
     guard let hit = target(at: CGPoint(x: place.x, y: height - place.y)) else { return }
-    if hit.process == app?.processIdentifier {
+    // The window may have another title since the last look, for example the one of a bank.
+    look()
+    if isHere(hit) {
       tell(hit)
       return
     }
-    // The click brings another program to the front. It is told after that one, or not at all.
+    // The click brings another window to the front, and that one may be private. It is told after its window, or not at all.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
       MainActor.assumeIsolated {
         guard let self else { return }
         self.look()
-        if hit.process == self.app?.processIdentifier { self.tell(hit) }
+        // The Dock and the like never come to the front, and a click there is no step.
+        guard hit.process == self.app?.processIdentifier else { return }
+        if self.isHere(hit) { self.tell(hit) } else { event("withheld") }
       }
     }
+  }
+
+  /// Whether it was in the window that was told last.
+  private func isHere(_ hit: Target) -> Bool {
+    guard hit.process == app?.processIdentifier else { return false }
+    guard let its = hit.window else { return hit.role == "menu" || hit.role == "menu_item" }
+    return window != nil && CFEqual(its, window)
   }
 
   private func tell(_ hit: Target) {

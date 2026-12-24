@@ -269,13 +269,13 @@ describe("what is unclear", () => {
       click(""),
       click("Τέλος"),
     );
-    expect(stepsOf(draft)[1]).toBe("Πάτα ένα κουμπί που το όνομά του δεν καταγράφηκε.");
+    expect(stepsOf(draft)[1]).toBe("Πάτα ένα κουμπί (το όνομα δεν καταγράφηκε).");
     expect(draft.questions).toMatchObject([{ about: "unnamed", step: "s2" }, { about: "result" }]);
   });
 
   it("a kind of target that nobody here knows has no name, because it may be what somebody wrote", () => {
     const draft = shown({}, ...inApp("Shop", "List"), click("Blue", "AXColorWell"));
-    expect(stepsOf(draft)[1]).toBe("Click something whose name was not recorded.");
+    expect(stepsOf(draft)[1]).toBe("Click something (its name was not recorded).");
     expect(draft.questions.map((question) => question.about)).toContain("unnamed");
   });
 

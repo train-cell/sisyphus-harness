@@ -23,7 +23,7 @@ const BANK_APPS = /bank|τράπεζα|revolut|paypal|transferwise|com\.wise\b|\
 /** Browsers whose every window is private. */
 const PRIVATE_APPS = /torbrowser/i;
 const BROWSERS =
-  /safari|chrome|chromium|firefox|edgemac|microsoft edge|\bbrave|\bopera|vivaldi|thebrowser|duckduckgo|\borion\b|kagi|waterfox|librewolf|palemoon|seamonkey|browser/i;
+  /safari|chrome|chromium|firefox|edgemac|microsoft edge|\bbrave\b|\bopera(?:software)?\b|vivaldi|thebrowser|duckduckgo|\borion\b|kagi|waterfox|librewolf|palemoon|seamonkey|browser/i;
 
 const PROTECTED_TITLES = words(
   // Password managers.

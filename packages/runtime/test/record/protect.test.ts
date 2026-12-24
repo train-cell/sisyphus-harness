@@ -180,6 +180,8 @@ describe("words of other people", () => {
     ["a chat with a new identifier", inApp("Viber", "Μαρία", "com.example.unknown")],
     ["a mail site", inBrowser("Re: Maria - somebody - Gmail - Google Chrome")],
     ["a chat site", inBrowser("(2) Maria | Slack - Google Chrome")],
+    ["a chat of a mail program", inBrowser("Maria - Chat - Google Chrome")],
+    ["a chat with a short name", inApp("Signal", "Maria", "com.example.unknown")],
     ["a notification", inApp("Notification Centre", "Maria", "com.apple.notificationcenterui")],
   ])("are in no title, no name and no field of %s", (_what, window) => {
     const left = kept(
@@ -251,6 +253,16 @@ describe("a browser", () => {
   ])("is known by its name or its identifier: %s", (name, id) => {
     expect(typesOf(kept([], ...inApp(name, "News", id), click("A")))).toEqual(["app", "withheld"]);
   });
+});
+
+describe("a program with a similar name", () => {
+  it.each(["Operations", "Bravery", "Command Line", "Signal Processing", "Mailing Labels"])(
+    "is no browser and no chat: %s",
+    (name) => {
+      const left = kept([], ...inApp(name, "Report", "com.example.other"), click("Start again"));
+      expect(left.slice(1)).toMatchObject([{ title: "Report" }, { name: "Start again" }]);
+    },
+  );
 });
 
 describe("what comes after a gap", () => {
