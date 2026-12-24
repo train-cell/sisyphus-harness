@@ -2,7 +2,7 @@
  * A task as the program does it: the loop, the real kernel with its record and its sandbox, the tools and the checks that ask it, and a
  * folder with files. Only the model is scripted, behind a real server (`replay.ts`). All tasks of a test file have one kernel.
  */
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ContractTypes, MethodResults } from "@harness/protocol";
 import { killKernel, removeHomes } from "../../../protocol/test/client/support/real-kernel.ts";
@@ -164,11 +164,8 @@ export class Place {
 
   /** A file of the project, or null when it is not there. */
   text(name: string): string | null {
-    try {
-      return readFileSync(join(this.root, name), "utf8");
-    } catch {
-      return null;
-    }
+    const path = join(this.root, name);
+    return existsSync(path) ? readFileSync(path, "utf8") : null;
   }
 
   /** The whole record of the run, from the kernel. */
