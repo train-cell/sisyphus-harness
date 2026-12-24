@@ -21,11 +21,10 @@ import { type Grant, Sessions } from "./sessions.ts";
 import type { FollowRequest } from "./stream/follow.ts";
 import { Places } from "./stream/places.ts";
 import { serveSockets } from "./stream/socket.ts";
-import { API_VERSION } from "./wire.ts";
+import { API_VERSION, DEFAULT_PORT } from "./wire.ts";
 
 /** Loopback only (plan Appendix C "Default Bind"). There is no setting for another one. */
 const HOST = "127.0.0.1";
-export const DEFAULT_PORT = 7420;
 const SWEEP_MS = 5_000;
 const MOST_CONNECTIONS = 256;
 

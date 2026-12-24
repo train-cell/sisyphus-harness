@@ -258,6 +258,9 @@ importers:
       '@earendil-works/pi-tui':
         specifier: 1.11.0
         version: 1.11.0
+      '@harness/bff':
+        specifier: workspace:*
+        version: link:../bff
       '@harness/context':
         specifier: workspace:*
         version: link:../context

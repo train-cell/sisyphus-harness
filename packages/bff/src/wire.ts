@@ -5,6 +5,7 @@
 import type { ContractTypes, EffectRecord, MethodResults } from "@harness/protocol";
 
 export const API_VERSION = 1;
+export const DEFAULT_PORT = 7420;
 export const API = "/api/v1";
 export const STREAM_PATH = "/ws/v1/stream";
 /** The page names both when it opens the WebSocket. A ticket in the address would end up in logs, and this header does not. */
