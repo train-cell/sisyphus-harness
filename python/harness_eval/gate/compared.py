@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from typing import Final
 
 from harness_eval.gate.decision import Check, failed, left_open, passed, rounded
-from harness_eval.gate.evidence import NOT_DECLARED, Evidence
+from harness_eval.gate.evidence import NOT_DECLARED, Evidence, Runs
 from harness_eval.gate.paired import (
     Shares,
     chance_of_wins,
@@ -50,7 +50,7 @@ class OnOpenTasks:
 
 
 @dataclass(frozen=True, slots=True)
-class _Needed:
+class Needed:
     pairs: int
     families: int
     repetitions: int
@@ -58,14 +58,14 @@ class _Needed:
 
 def on_open_tasks(evidence: Evidence, policy: Policy) -> OnOpenTasks:
     rules = policy.regression
-    needed = _Needed(rules.pairs, rules.families, rules.repetitions)
-    found = _comparison(evidence, policy, REGRESSION)
+    needed = Needed(rules.pairs, rules.families, rules.repetitions)
+    found = comparison(evidence, policy, REGRESSION)
     if isinstance(found, Check):
         return OnOpenTasks(found, replace(found, check="benefit"), replace(found, check="cost"))
     return OnOpenTasks(
-        _not_worse(evidence, REGRESSION, found, needed, rules.margin),
+        not_worse(evidence, REGRESSION, found, needed, rules.margin),
         _saving(found, policy.benefit.target),
-        _cost(evidence, found, rules.most_growth),
+        dearer(evidence, found, rules.most_growth),
     )
 
 
@@ -74,13 +74,13 @@ def on_private_tasks(evidence: Evidence, policy: Policy) -> Check:
     a repair how many more or fewer are solved. This is where a saving is proven: nobody could
     choose the change by these tasks, and there are enough families of them."""
     rules = policy.private
-    needed = _Needed(rules.pairs, rules.families, rules.repetitions)
-    found = _comparison(evidence, policy, PRIVATE)
+    needed = Needed(rules.pairs, rules.families, rules.repetitions)
+    found = comparison(evidence, policy, PRIVATE)
     if isinstance(found, Check):
         return replace(found, check=PRIVATE, text="the run on unseen tasks cannot be compared")
-    not_worse = _not_worse(evidence, PRIVATE, found, needed, policy.regression.margin)
-    checks = [not_worse, _cost(evidence, found, policy.regression.most_growth)]
-    value = not_worse.value
+    success = not_worse(evidence, PRIVATE, found, needed, policy.regression.margin)
+    checks = [success, dearer(evidence, found, policy.regression.most_growth)]
+    value = success.value
     if evidence.trial.benefit != FIX:
         effect = found.ratios[found.primary].per_solved
         value = None if effect is None else effect.estimate
@@ -184,7 +184,7 @@ def _lost(shares: Iterable[Shares]) -> list[str]:
     return [one.task for one in shares if one.protected and one.candidate < one.baseline]
 
 
-def _comparison(evidence: Evidence, policy: Policy, stage: str) -> Comparison | Check:
+def comparison(evidence: Runs, policy: Policy, stage: str) -> Comparison | Check:
     """The statistics, from the single attempts and the values that the earlier runs show."""
     try:
         plan = evidence.trial.plan(stage, evidence.usual[stage], policy)
@@ -197,19 +197,26 @@ def _comparison(evidence: Evidence, policy: Policy, stage: str) -> Comparison | 
         return failed(stage, NOT_DECLARED, error.message)
 
 
-def _not_worse(
-    evidence: Evidence, stage: str, found: Comparison, needed: _Needed, margin: float
+def not_worse(
+    evidence: Runs, stage: str, found: Comparison, needed: Needed, margin: float
 ) -> Check:
+    lost = _lost(shares_of(evidence.trial.stages[stage], evidence.rows[stage], at_best=True))
+    if lost:
+        points = None if found.success is None else found.success.estimate
+        text = f"a protected task is solved less often: {', '.join(lost[:3])}"
+        return failed("regression", LOST, text, points)
+    return within(found, needed, margin, is_hidden=bool(found.protected_lost))
+
+
+def within(found: Comparison, needed: Needed, margin: float, *, is_hidden: bool = False) -> Check:
+    """Whether a loss of more than the margin is excluded. `is_hidden`: an incident of ours leaves
+    open whether something is lost."""
     name = "regression"
     points = None if found.success is None else found.success.estimate
     reasons = {reason.code: reason.text for reason in found.reasons}
-    lost = _lost(shares_of(evidence.trial.stages[stage], evidence.rows[stage], at_best=True))
-    if lost:
-        text = f"a protected task is solved less often: {', '.join(lost[:3])}"
-        return failed(name, LOST, text, points)
     if "loss-proven" in reasons:
         return failed(name, WORSE, reasons["loss-proven"], points, -margin)
-    if found.protected_lost or "loss-behind-incidents" in reasons:
+    if is_hidden or "loss-behind-incidents" in reasons:
         text = "an incident of ours hides whether something is lost"
         return left_open(name, INCIDENTS, text, points)
     for what, there, least in (
@@ -242,7 +249,7 @@ def _saving(found: Comparison, target: float) -> Check:
     return passed("benefit", text, value, target)
 
 
-def _cost(evidence: Evidence, found: Comparison, most: float) -> Check:
+def dearer(evidence: Runs, found: Comparison, most: float) -> Check:
     """Nothing may become dearer on the side: neither money, nor tokens, nor time."""
     proven = {
         reason.text.partition(":")[0] for reason in found.reasons if reason.code in _PROVEN_DEARER

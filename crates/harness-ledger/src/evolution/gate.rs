@@ -1,6 +1,7 @@
 //! What the gate of a change gets from the ledger, and what it has said (plan §10.3, §11.3, H11). Whoever asks for a decision names a
 //! candidate and an experiment. The runs, the looks, the authors and the answer of the critic come from here, and nobody can send them.
 
+use super::brake::{self, Outcome};
 use super::candidates::{self, CandidateStatus as Status, Evidence};
 use super::proposals::{self, Proposal};
 use crate::ability::runs::{newest_run_in, told_by};
@@ -112,6 +113,17 @@ pub fn known_on(connection: &Connection, candidate_id: &str, experiment_id: &str
         proposal,
         asked,
         answered,
+    })
+}
+
+/// How an experiment was registered, and its runs. For one that is about no single change.
+pub fn experiment(
+    ledger: &Ledger,
+    experiment_id: &str,
+) -> Result<(Option<NewExperiment>, Vec<KnownRun>)> {
+    ledger.read(|connection| {
+        let registration = registration_on(connection, experiment_id)?;
+        Ok((registration, runs_on(connection, experiment_id)?))
     })
 }
 
@@ -280,6 +292,9 @@ pub fn decide_in(
         keep(tx, ledger, id, &evidence)?;
     } else {
         proposals::end_in(ledger, tx, id, to, &reason(decision), &evidence)?;
+        if to == Status::Rejected {
+            brake::note_in(ledger, tx, &before, Outcome::Failed)?;
+        }
         let failed = codes(decision, "failed");
         if !failed.is_empty() && failed.iter().all(|code| OF_THE_WORLD.contains(code)) {
             proposals::may_come_again(tx, id)?;
@@ -409,11 +424,11 @@ pub fn look_for_in(
     Ok(look)
 }
 
-fn word<'a>(value: &'a Value, name: &str) -> &'a str {
+pub(super) fn word<'a>(value: &'a Value, name: &str) -> &'a str {
     value[name].as_str().unwrap_or_default()
 }
 
-fn checks(decision: &Value) -> impl Iterator<Item = &Value> {
+pub(super) fn checks(decision: &Value) -> impl Iterator<Item = &Value> {
     decision["checks"].as_array().into_iter().flatten()
 }
 

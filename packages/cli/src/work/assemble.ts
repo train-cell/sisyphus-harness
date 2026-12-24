@@ -8,6 +8,7 @@ import {
   buildPrefix,
   ContextFlags,
   gitIn,
+  KernelCounter,
   KernelEvidence,
   Notices,
   readGit,
@@ -36,6 +37,7 @@ import {
   type RunResult,
   runTask,
   SessionMessages,
+  type Steering,
   settingsOf,
   type TaskContract,
   type ToolHost,
@@ -58,6 +60,9 @@ import {
   toolSettings,
 } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
+import type { UsedPart } from "../parts/in-use.ts";
+import { RunParts } from "../parts/run-parts.ts";
+import { SKILLS_FLAG } from "../parts/skill.ts";
 import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
@@ -66,13 +71,14 @@ import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
-import { storedFlags } from "./flags.ts";
+import { isOn, storedFlags } from "./flags.ts";
 import { inputCheck } from "./input-check.ts";
+import { isCall } from "./named.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
-import type { Setup } from "./story.ts";
+import { type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
 
 export interface WorkOptions {
@@ -110,6 +116,8 @@ export interface WorkOptions {
   readonly around?: (provider: ProviderAdapter) => ProviderAdapter;
   /** For a measurement: tries a form of edits that the profile of the model does not have. */
   readonly editFormat?: ProfileSettings["edit_format"];
+  /** For a trial: a folder with the parts of the harness, which count in place of the ones of the store. */
+  readonly parts?: string;
 }
 
 export interface WorkResult extends RunResult {
@@ -193,8 +201,16 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   registry.replace(CODE_SOURCE, code.tools);
   for (const [source, more] of Map.groupBy(options.tools ?? [], (tool) => tool.source))
     registry.replace(source, more);
-  const found = await runProfile({ system, appHome, root, facts: model.facts, note });
-  const profile = fitted(found, model.info);
+  const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
+  const counter = new KernelCounter(system, model.info.id);
+  const parts = opened.add(
+    await RunParts.open({
+      ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
+      count: (text) => sizeOf(counter, text),
+    }),
+    close,
+  );
+  const profile = fitted(parts.settle(profiled), model.info);
   const effort = EFFORTS[options.preference ?? "balanced"];
   const usual = toolSettings(model.info.id, rows, profile.settings);
   const settings = { ...usual, outputBytes: Math.min(usual.outputBytes, effort.toolOutputBytes) };
@@ -237,8 +253,14 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   });
   opened.add(tools, close);
 
+  // Whoever goes on with a task finds the skill in the conversation. A goal that names a text has its instructions already.
+  const isNew = options.from === undefined && (await setupOfRun(system, run.run_id)) === null;
+  const isWanted =
+    isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
+  const skill = isWanted ? await parts.skill() : null;
+  const learned = await parts.words(profile);
   // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
-  const skills = setup.skills.filter((skill) => !skill.isOnlyByName).map(skillLine);
+  const skills = setup.skills.filter((one) => !one.isOnlyByName).map(skillLine);
   const prefix = buildPrefix({
     version: PROMPT_VERSION,
     system: systemPrompt({
@@ -251,6 +273,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       parameters,
     })),
     projectFiles: wordsFor(options),
+    memory: learned,
   });
   const adds = addedBy({
     core: `${corePrompt({ contract })}\n\n${effort.words}`,
@@ -260,13 +283,14 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     words: [
       { source: "own words", text: instructionText(options.own.instructions) },
       { source: "project words", text: instructionText(setup.instructions) },
+      { source: "learned rules", text: learned.map(({ text }) => text).join("\n") },
     ],
   });
   if (options.from !== undefined)
     await store.append({ type: "status", payload: { ...options.from, phase: "takeover" } });
   await store.append({
     type: "status",
-    payload: { ...setupOf(options, tools, profile, adds), phase: "setup" },
+    payload: { ...setupOf(options, tools, profile, adds, parts.used), phase: "setup" },
   });
   const git = gitIn(root);
   const notices = new Notices();
@@ -319,6 +343,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       note,
       firstTurn: options.history?.turn ?? 0,
       hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
+      onRoom: (room, policy) => parts.look(room, policy),
     }),
     close,
   );
@@ -336,7 +361,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     steering: withNotices(
       notices,
       async () => ({ date: today(), git: await look.read() }),
-      tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal })),
+      once(skill, tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal }))),
     ),
     inbox: messages.inboxOf(run.run_id),
     context: context.door,
@@ -380,10 +405,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           },
         });
   const flagsFired = {
-    ...result.flagsFired,
-    ...contextFlags.uses(),
-    ...triage?.uses(),
+    ...{ ...result.flagsFired, ...contextFlags.uses(), ...triage?.uses() },
     ...(tools.shortlisted.length === 0 ? {} : { [TOOL_FLAGS.shortlist.flag_id]: 1 }),
+    ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
   };
   return { ...result, flagsFired, unanswered: person.unanswered };
 }
@@ -394,6 +418,7 @@ function setupOf(
   tools: RunTools,
   profile: RunProfile,
   adds: readonly Added[],
+  parts: readonly UsedPart[],
 ): { [name: string]: JsonValue } {
   const given: Setup = {
     model: model.name,
@@ -408,6 +433,7 @@ function setupOf(
     tools: tools.tools.map(({ name }) => name),
     on_the_shelf: tools.shelf.deferred().map(({ name }) => name),
     adds,
+    parts,
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }
@@ -478,6 +504,23 @@ const withLook = (look: SharedLook, host: ToolHost): ToolHost => ({
     ? {}
     : { probe: (effect, signal) => host.probe?.(effect, signal) ?? Promise.resolve("unknown") }),
 });
+
+/** Words of the harness that go to the model once, in front of everything else that is said beside the goal. */
+function once(text: string | null, steering: Steering): Steering {
+  let isSaid = text === null;
+  return async () => {
+    const said = await steering();
+    if (isSaid || text === null) return said;
+    isSaid = true;
+    return [text, ...said];
+  };
+}
+
+/** Without a count of the kernel the letters are one: more than any tokenizer makes of them. */
+async function sizeOf(counter: KernelCounter, text: string): Promise<number> {
+  const counted = await counter.count(text);
+  return counted.available ? counted.count.upper_bound : Buffer.byteLength(text);
+}
 
 /** The names under which the record keeps the message of an event. */
 const handlesOf = ({ message }: { readonly [name: string]: unknown }): readonly string[] =>

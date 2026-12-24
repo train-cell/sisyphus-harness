@@ -308,6 +308,8 @@ export interface GuardMethods {
   "guards.owner_budget": { params: OwnerBudgetWish; result: OwnerBudget };
   "guards.release_lock": { params: LockRelease; result: LockReleased };
   "guards.reserve": { params: BudgetReserve; result: BudgetEntry };
+  /** Whether changes that nobody has to decide about may come into use by themselves. Only the owner turns it on. */
+  "guards.set_autopromote": { params: { readonly enabled: boolean }; result: Switches };
   "guards.set_killswitch": { params: SwitchChange; result: Switches };
   "guards.settle": { params: BudgetSettle; result: BudgetEntry };
 }
@@ -360,6 +362,14 @@ export const guardSpecs: Specs<GuardMethods> = {
     types: { params: "BudgetReserve", result: "BudgetEntry" },
     params: budgetReserve,
     result: contract("BudgetEntry"),
+  },
+  "guards.set_autopromote": {
+    principals: OWNER_SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "AutoPromoteChange", result: "Switches" },
+    params: object<{ readonly enabled: boolean }>({ enabled: bool }),
+    result: switches,
   },
   "guards.set_killswitch": {
     principals: OWNER_SYSTEM,

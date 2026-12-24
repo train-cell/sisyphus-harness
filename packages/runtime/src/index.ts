@@ -46,7 +46,22 @@ export { type Conversation, Learner, type LearnerDeps } from "./learning/learner
 export type { OriginOf } from "./learning/origin.ts";
 export type { OwnFile } from "./learning/place.ts";
 export type { IsOfPerson } from "./learning/record.ts";
-export { type MemoryCommand, MemoryProgram, type SkillDesk } from "./learning/skill-desk.ts";
+export {
+  type Files,
+  isAsListed,
+  type Manifest,
+  RULE_FILE,
+  RULE_PREFIX,
+  SKILL_FILE,
+  versionFiles,
+} from "./learning/shelf.ts";
+export {
+  type MemoryCommand,
+  MemoryProgram,
+  type OpenedSkill,
+  type SkillDesk,
+  type SkillVersions,
+} from "./learning/skill-desk.ts";
 export { type Replayer, type ReplayPlace, type Room, replayIn } from "./learning/trial.ts";
 export { Cancelled } from "./loop/control.ts";
 export { type Grace, withGrace } from "./loop/grace.ts";

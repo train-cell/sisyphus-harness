@@ -46,7 +46,7 @@ impl World {
 
     fn reject(&self, id: &str, reason: &str) -> Result<Ended, LedgerError> {
         self.ledger
-            .write(|tx| proposals::reject_in(&self.ledger, tx, id, reason))
+            .write(|tx| proposals::reject_in(&self.ledger, tx, id, reason, true))
     }
 
     fn ask_a_model(&self, attempt: i64, model: Option<&str>) -> String {

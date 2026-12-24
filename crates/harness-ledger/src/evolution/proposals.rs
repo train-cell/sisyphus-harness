@@ -5,6 +5,7 @@
 use crate::budget;
 use crate::codec::{check_id, check_word, enum_of, from_stored, text_of, to_json};
 use crate::error::{LedgerError, Result};
+use crate::evolution::brake::{self, Outcome};
 use crate::evolution::candidates::{
     self, CandidateRecord, CandidateStatus, Evidence, Mode, NewCandidate,
 };
@@ -271,15 +272,30 @@ pub(super) fn check_open(connection: &Connection, artifact_id: &str, own: &str) 
 }
 
 /// Rejects a candidate for good, with the reason that whoever proposes the same again will read. One that nobody can read any more is
-/// rejected too, or its artifact would be closed for ever.
+/// rejected too, or its artifact would be closed for ever. The no of a person is a failure of the change. When the engine gives up on one,
+/// because it cannot pay for the trial for example, that says nothing about who wrote it, and neither does a row that was damaged.
 pub fn reject_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     candidate_id: &str,
     reason: &str,
+    is_the_owner: bool,
 ) -> Result<Ended> {
     check_reason(reason)?;
-    end_anyway(ledger, tx, candidate_id, CandidateStatus::Rejected, reason)
+    let ended = end_anyway(ledger, tx, candidate_id, CandidateStatus::Rejected, reason)?;
+    if is_the_owner {
+        match candidates::load(tx, candidate_id) {
+            Ok(candidate) => brake::note_in(ledger, tx, &candidate, Outcome::Failed)?,
+            Err(LedgerError::Corrupt(_)) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(ended)
+}
+
+/// Reads one proposal.
+pub fn get(ledger: &Ledger, candidate_id: &str) -> Result<Proposal> {
+    ledger.read(|connection| load(connection, candidate_id))
 }
 
 /// Makes room for the next change of the artifact when the trial of this one is over for a reason that is not about it: its time is over,
@@ -312,7 +328,7 @@ pub(super) fn may_come_again(tx: &Transaction<'_>, candidate_id: &str) -> Result
     Ok(())
 }
 
-fn check_reason(reason: &str) -> Result<()> {
+pub(super) fn check_reason(reason: &str) -> Result<()> {
     if !says_something(reason) || reason.chars().count() > LONGEST_REASON {
         return Err(rule(
             "/reason",
@@ -392,7 +408,7 @@ fn end_unreadable(
 }
 
 /// One proposal with everything that belongs to it.
-pub(super) fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
+pub fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
     let candidate = candidates::load(connection, candidate_id)?;
     let missing = |what: &str| LedgerError::Corrupt(format!("{candidate_id} has no {what}"));
     let (trial_id, change_key, authors, reason, is_untried): (

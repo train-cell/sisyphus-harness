@@ -1,0 +1,826 @@
+//! The way of an accepted change into use (plan §10.1 steps 8 to 11, §10.4). Each step is written here before anything acts on it, and each
+//! function looks again at everything that its step stands on. So a program that was killed anywhere goes on with the step that is written.
+//!
+//! automatic: evaluating → shadow → canary → promoted
+//! the owner decides: evaluating → awaiting approval → approved → shadow → canary → promoted
+//! a lesson of a person: staged → awaiting approval → approved → promoted
+//!
+//! The kernel looks at what the ledger cannot know: the switches, the seal, the live files, the levels of the models of this moment.
+
+use crate::clock::{contract_millis, utc_text};
+use crate::codec::{canonical, digest, parse_stored, to_json};
+use crate::error::{LedgerError, Result};
+use crate::evolution::brake::{self, Outcome, is_lesson};
+use crate::evolution::canary::Verdict;
+use crate::evolution::candidates::{self, CandidateRecord, CandidateStatus as Status, Evidence};
+use crate::evolution::look::{self, Look, Rules};
+use crate::evolution::{gate, proposals};
+use crate::journal::{self, JournalRow};
+use crate::ledger::Ledger;
+use crate::runs::origins_in;
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+/// A run writes down at most so many choices of a version that is only watched.
+const MOST_CHOICES: i64 = 50;
+const LONGEST_CHOICE: usize = 128;
+/// The new version could not choose at all.
+pub const NO_CHOICE: &str = "error";
+
+/// Who says the last word about a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecidedBy {
+    Automatic,
+    Owner,
+}
+
+impl DecidedBy {
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Automatic => "automatic",
+            Self::Owner => "owner",
+        }
+    }
+}
+
+/// How far a change has come.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Rollout {
+    pub candidate_id: String,
+    pub decided_by: DecidedBy,
+    /// The word of the gate that it goes on. `None` for a lesson.
+    pub decision_sha256: Option<String>,
+    /// The lowest level of its authors when it began.
+    pub level: i64,
+    pub pilot_project_id: Option<String>,
+    pub approved_at: Option<String>,
+    pub shadow_at: Option<String>,
+    pub canary_at: Option<String>,
+    pub promoted_at: Option<String>,
+    pub undo_reason: Option<String>,
+    pub look: Option<Look>,
+}
+
+/// What the yes of the owner stands for. The kernel makes its mark over it.
+#[must_use]
+pub fn yes_of(candidate: &CandidateRecord, decision_sha256: Option<&str>, at: &str) -> Value {
+    serde_json::json!({
+        "candidate_id": candidate.candidate_id,
+        "artifact_id": candidate.artifact_id,
+        "baseline_sha256": candidate.baseline_sha256,
+        "candidate_sha256": candidate.candidate_sha256,
+        "decision_sha256": decision_sha256,
+        "approved_at": at,
+    })
+}
+
+fn rule(path: &str, message: impl Into<String>) -> LedgerError {
+    LedgerError::ContractRule {
+        path: path.into(),
+        message: message.into(),
+    }
+}
+
+/// The digest of the newest word of the gate, when it is an accept for exactly this version.
+pub fn accepted_on(connection: &Connection, candidate: &CandidateRecord) -> Result<Option<String>> {
+    let found = gate::latest_on(connection, &candidate.candidate_id)?.filter(|said| {
+        said["decision"] == "accept"
+            && said["candidate_sha256"] == candidate.candidate_sha256.as_str()
+            && said["baseline_sha256"].as_str() == candidate.baseline_sha256.as_deref()
+    });
+    Ok(found.map(|said| digest(&said)))
+}
+
+/// What the gate has said about who decides. A change that the gate has not accepted has nobody.
+fn who_decides(connection: &Connection, candidate: &CandidateRecord) -> Result<DecidedBy> {
+    let said = gate::latest_on(connection, &candidate.candidate_id)?;
+    let is_automatic = said.is_some_and(|said| said["decides"] == "automatic");
+    Ok(if is_automatic {
+        DecidedBy::Automatic
+    } else {
+        DecidedBy::Owner
+    })
+}
+
+/// The accept of the gate that this change goes on, unless it is a lesson. An older one does not count.
+fn accept_for(connection: &Connection, candidate: &CandidateRecord) -> Result<Option<String>> {
+    if is_lesson(&candidate.cluster_id) {
+        return Ok(None);
+    }
+    accepted_on(connection, candidate)?
+        .map(Some)
+        .ok_or(LedgerError::ApprovalRequired(
+            "the gate has not accepted this version".into(),
+        ))
+}
+
+/// Puts an accepted change before the owner, or a lesson.
+pub fn ask_owner_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    level: i64,
+) -> Result<()> {
+    let candidate = candidates::load(tx, candidate_id)?;
+    let decision = accept_for(tx, &candidate)?;
+    write_row(
+        tx,
+        candidate_id,
+        DecidedBy::Owner,
+        decision.as_deref(),
+        level,
+    )?;
+    step(ledger, tx, candidate_id, Status::AwaitingApproval)
+}
+
+/// The yes of the owner. It is bound to this version and to this word of the gate, and `mark` says that the kernel wrote it.
+pub fn approve_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    approved_at: &str,
+    mark: &str,
+) -> Result<()> {
+    let candidate = candidates::load(tx, candidate_id)?;
+    let decision = accept_for(tx, &candidate)?;
+    let changed = tx.execute(
+        "UPDATE rollouts SET approved_at = ?2, approval_mark = ?3 WHERE candidate_id = ?1 AND decision_sha256 IS ?4 AND decided_by = 'owner'",
+        params![candidate_id, approved_at, mark, decision],
+    )?;
+    if changed == 0 {
+        return Err(LedgerError::StaleBase);
+    }
+    step(ledger, tx, candidate_id, Status::Approved)
+}
+
+/// The yes of the owner as it was written down, with its mark. The kernel checks the mark before each step.
+pub fn yes_on(connection: &Connection, candidate_id: &str) -> Result<Option<(String, String)>> {
+    let found: Option<(Option<String>, Option<String>)> = connection
+        .query_row(
+            "SELECT approved_at, approval_mark FROM rollouts WHERE candidate_id = ?1",
+            [candidate_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(found.and_then(|(at, mark)| at.zip(mark)))
+}
+
+/// `yes_on`, for whoever holds no connection.
+pub fn yes(ledger: &Ledger, candidate_id: &str) -> Result<Option<(String, String)>> {
+    ledger.read(|connection| yes_on(connection, candidate_id))
+}
+
+/// From here on one project shows what the new version would choose. A change on which nobody has to decide begins its way here.
+pub fn shadow_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    pilot_project_id: &str,
+    level: i64,
+) -> Result<()> {
+    let candidate = candidates::load(tx, candidate_id)?;
+    if is_lesson(&candidate.cluster_id) {
+        return Err(rule(
+            "/candidate_id",
+            "a lesson goes into use as soon as its person says yes",
+        ));
+    }
+    let decision = accept_for(tx, &candidate)?;
+    if candidate.status == Status::Evaluating {
+        if who_decides(tx, &candidate)? != DecidedBy::Automatic {
+            return Err(LedgerError::ApprovalRequired(
+                "the owner decides about this change".into(),
+            ));
+        }
+        check_worth(tx, candidate_id)?;
+        write_row(
+            tx,
+            candidate_id,
+            DecidedBy::Automatic,
+            decision.as_deref(),
+            level,
+        )?;
+    }
+    tx.execute(
+        "UPDATE rollouts SET pilot_project_id = ?2, shadow_at = ?3 WHERE candidate_id = ?1",
+        params![candidate_id, pilot_project_id, ledger.now()],
+    )?;
+    step(ledger, tx, candidate_id, Status::Shadow)
+}
+
+fn write_row(
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    decided_by: DecidedBy,
+    decision_sha256: Option<&str>,
+    level: i64,
+) -> Result<()> {
+    // A change that was undecided and was accepted later begins anew.
+    tx.execute(
+        "INSERT OR REPLACE INTO rollouts (candidate_id, decided_by, decision_sha256, level) VALUES (?1, ?2, ?3, ?4)",
+        params![candidate_id, decided_by.word(), decision_sha256, level],
+    )?;
+    Ok(())
+}
+
+/// Nobody has to decide about it, so it has to be worth its trial (plan §10.5). An owner who says yes sees the costs.
+fn check_worth(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
+    let is_worth_it = crate::evolution::economics::get_on(tx, candidate_id)?
+        .is_some_and(|economics| economics.exempt_reason.is_some() || economics.expects_to_pay());
+    if is_worth_it {
+        return Ok(());
+    }
+    Err(rule(
+        "/economics",
+        "the saving that is expected in 30 days is not more than the trial has cost",
+    ))
+}
+
+/// Whether a change may take this step now. The switch to a new version happens outside of the ledger, so it is asked before.
+pub fn check_step(
+    connection: &Connection,
+    candidate_id: &str,
+    to: Status,
+) -> Result<CandidateRecord> {
+    candidates::check_step(connection, candidate_id, to)
+}
+
+fn step(ledger: &Ledger, tx: &Transaction<'_>, candidate_id: &str, to: Status) -> Result<()> {
+    candidates::move_to_in(ledger, tx, candidate_id, to, &Evidence::default()).map(drop)
+}
+
+// ---------- shadow ----------
+
+/// Something that both versions had to choose in a run. The old one was used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choice {
+    pub what: String,
+    pub old_choice: String,
+    pub new_choice: String,
+}
+
+/// Writes down what the new version would have chosen. The words are codes, names and numbers, never text of a conversation.
+pub fn note_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    run_id: &str,
+    choices: &[Choice],
+) -> Result<()> {
+    let candidate = candidates::load(tx, candidate_id)?;
+    if candidate.status != Status::Shadow {
+        return Err(rule("/candidate_id", "nobody watches this change"));
+    }
+    let pilot = load_on(tx, candidate_id)?.pilot_project_id;
+    let takes_part = place_of(tx, run_id)?.is_some_and(|place| place.is_in(pilot.as_deref()));
+    if !takes_part {
+        return Err(rule("/run_id", "this run takes no part in it"));
+    }
+    for (index, choice) in choices.iter().enumerate() {
+        for (name, word) in [
+            ("what", &choice.what),
+            ("old_choice", &choice.old_choice),
+            ("new_choice", &choice.new_choice),
+        ] {
+            if !is_a_code(word) {
+                return Err(rule(
+                    &format!("/choices/{index}/{name}"),
+                    "a choice is a code, a name or a number",
+                ));
+            }
+        }
+        tx.execute(
+            "INSERT INTO shadow_choices (candidate_id, run_id, what, old_choice, new_choice, noted_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (candidate_id, run_id, what) DO NOTHING",
+            params![candidate_id, run_id, choice.what, choice.old_choice, choice.new_choice, ledger.now()],
+        )?;
+    }
+    let sql = "SELECT count(*) FROM shadow_choices WHERE candidate_id = ?1 AND run_id = ?2";
+    let kept: i64 = tx.query_row(sql, [candidate_id, run_id], |row| row.get(0))?;
+    if kept > MOST_CHOICES {
+        return Err(rule("/choices", "a run writes down at most 50 choices"));
+    }
+    Ok(())
+}
+
+fn is_a_code(word: &str) -> bool {
+    !word.is_empty()
+        && word.len() <= LONGEST_CHOICE
+        && word
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_.:/@+-".contains(&byte))
+}
+
+/// What the shadow has shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Watched {
+    /// Sessions in which both versions had to choose.
+    pub sessions: i64,
+    pub choices: i64,
+    /// Of the choices, how many were not the same.
+    pub different: i64,
+    /// The new version could not choose.
+    pub errors: i64,
+}
+
+pub fn watched_on(connection: &Connection, candidate_id: &str) -> Result<Watched> {
+    let sql = "SELECT count(DISTINCT r.session_id), count(*), coalesce(sum(c.old_choice != c.new_choice), 0), coalesce(sum(c.new_choice = ?2), 0)
+               FROM shadow_choices c JOIN runs r USING (run_id) WHERE c.candidate_id = ?1";
+    Ok(
+        connection.query_row(sql, params![candidate_id, NO_CHOICE], |row| {
+            Ok(Watched {
+                sessions: row.get(0)?,
+                choices: row.get(1)?,
+                different: row.get(2)?,
+                errors: row.get(3)?,
+            })
+        })?,
+    )
+}
+
+// ---------- canary ----------
+
+/// A share of the new sessions of the project gets the new version from here on.
+pub fn canary_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    rules: &Rules,
+) -> Result<()> {
+    let candidate = candidates::load(tx, candidate_id)?;
+    accept_for(tx, &candidate)?;
+    step(ledger, tx, candidate_id, Status::Canary)?;
+    let now = ledger.now();
+    tx.execute(
+        "UPDATE rollouts SET canary_at = ?2, sessions_before = ?3 WHERE candidate_id = ?1",
+        params![candidate_id, now, newest_session(tx)?],
+    )?;
+    tx.execute(
+        "INSERT OR REPLACE INTO canary_state (candidate_id, share, started_utc, pilot_project_id)
+         SELECT candidate_id, ?2, ?3, pilot_project_id FROM rollouts WHERE candidate_id = ?1",
+        params![candidate_id, rules.share, now],
+    )?;
+    Ok(())
+}
+
+/// The number of the newest session. All that begin from now on have a higher one, whatever the clock says.
+fn newest_session(tx: &Transaction<'_>) -> Result<i64> {
+    let sql = "SELECT coalesce(max(rowid), 0) FROM sessions";
+    Ok(tx.query_row(sql, [], |row| row.get(0))?)
+}
+
+/// Where a run stands: the session of the task that it belongs to.
+struct Place {
+    session_id: String,
+    session_number: i64,
+    project_id: Option<String>,
+}
+
+impl Place {
+    fn is_in(&self, pilot: Option<&str>) -> bool {
+        pilot.is_some() && self.project_id.as_deref() == pilot
+    }
+}
+
+/// `None` for a run that is not the work of a person or of the calendar, or that stands below one that is not. Trials, checks and jobs of the
+/// harness always have the live version, and they never count.
+fn place_of(connection: &Connection, run_id: &str) -> Result<Option<Place>> {
+    let origins = origins_in(connection, run_id)?;
+    let is_real = |origin: &OriginId| matches!(origin, OriginId::User | OriginId::CronRun);
+    if !origins.iter().all(is_real) {
+        return Ok(None);
+    }
+    let sql = "WITH RECURSIVE above(run_id, step) AS (
+                 SELECT ?1, 0 UNION ALL
+                 SELECT r.parent_run_id, a.step + 1 FROM runs r JOIN above a USING (run_id) WHERE r.parent_run_id IS NOT NULL AND a.step < 1000)
+               SELECT s.session_id, s.rowid, s.project_id FROM above a JOIN runs r USING (run_id) JOIN sessions s USING (session_id)
+               ORDER BY a.step DESC LIMIT 1";
+    let place = connection
+        .query_row(sql, [run_id], |row| {
+            Ok(Place {
+                session_id: row.get(0)?,
+                session_number: row.get(1)?,
+                project_id: row.get(2)?,
+            })
+        })
+        .optional()?;
+    Ok(place)
+}
+
+/// A version that a run has to use, other than the live one or beside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Served {
+    pub artifact_id: String,
+    pub candidate_id: String,
+    /// `None`: the part is not there.
+    pub sha256: Option<String>,
+    /// `old`, `new`, `kept` for a session that was there before the change came into use, or `shadow` for one that only shows what it would
+    /// choose.
+    pub arm: String,
+}
+
+/// Which versions a run has to use. What is not named here has its live version. A session keeps what it got first, also when a change comes
+/// into use meanwhile: nothing that a model was told is another text a moment later. Only a version that was taken back goes at once.
+/// `may_serve` says for a candidate whether new sessions may get it: a switch that is off, or a brake that holds, takes the new version away
+/// from them.
+pub fn versions_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    run_id: &str,
+    may_serve: impl Fn(&CandidateRecord) -> bool,
+) -> Result<Vec<Served>> {
+    let Some(place) = place_of(tx, run_id)? else {
+        return Ok(Vec::new());
+    };
+    let mut statement = tx.prepare_cached(
+        "SELECT c.candidate_id, r.pilot_project_id, coalesce(r.sessions_before, 0), coalesce(s.share, 0.0)
+         FROM evolution_candidates c JOIN rollouts r USING (candidate_id) LEFT JOIN canary_state s USING (candidate_id)
+         WHERE c.status IN ('shadow', 'canary') ORDER BY c.candidate_id",
+    )?;
+    let open = statement.query_map([], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })?;
+    let open: Vec<(String, Option<String>, i64, f64)> = open.collect::<rusqlite::Result<_>>()?;
+    let mut served = Vec::new();
+    for (candidate_id, pilot, before, share) in open {
+        if !place.is_in(pilot.as_deref()) {
+            continue;
+        }
+        let candidate = candidates::load(tx, &candidate_id)?;
+        let arm = if candidate.status == Status::Shadow {
+            if !may_serve(&candidate) {
+                continue;
+            }
+            "shadow".to_owned()
+        } else {
+            if place.session_number <= before {
+                continue;
+            }
+            arm_of(ledger, tx, &candidate, &place.session_id, share, &may_serve)?
+        };
+        served.push(Served {
+            sha256: if arm == "old" {
+                candidate.baseline_sha256
+            } else {
+                Some(candidate.candidate_sha256)
+            },
+            artifact_id: candidate.artifact_id,
+            candidate_id,
+            arm,
+        });
+    }
+    served.extend(kept_in(tx, &place)?);
+    Ok(served)
+}
+
+/// The parts of which another version came into use after the session had begun, with the version that it had then.
+fn kept_in(tx: &Transaction<'_>, place: &Place) -> Result<Vec<Served>> {
+    let mut statement = tx.prepare_cached(
+        "SELECT c.candidate_id, c.artifact_id, c.baseline_sha256
+         FROM rollouts r JOIN evolution_candidates c USING (candidate_id)
+         WHERE c.status = 'promoted' AND r.sessions_there >= ?1
+           AND NOT EXISTS (SELECT 1 FROM session_versions v WHERE v.session_id = ?2 AND v.candidate_id = c.candidate_id AND v.arm = 'new')
+         ORDER BY (SELECT max(end_number) FROM change_ends e WHERE e.candidate_id = c.candidate_id AND e.outcome IN ('promoted', 'taught'))",
+    )?;
+    let rows = statement.query_map(params![place.session_number, place.session_id], |row| {
+        Ok(Served {
+            candidate_id: row.get(0)?,
+            artifact_id: row.get(1)?,
+            sha256: row.get(2)?,
+            arm: "kept".to_owned(),
+        })
+    })?;
+    let mut kept: Vec<Served> = Vec::new();
+    for row in rows {
+        let row = row?;
+        // The first change after the beginning of the session says what was live then.
+        if kept.iter().all(|one| one.artifact_id != row.artifact_id) {
+            kept.push(row);
+        }
+    }
+    Ok(kept)
+}
+
+fn arm_of(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate: &CandidateRecord,
+    session_id: &str,
+    share: f64,
+    may_serve: impl Fn(&CandidateRecord) -> bool,
+) -> Result<String> {
+    let kept: Option<String> = tx
+        .query_row(
+            "SELECT arm FROM session_versions WHERE session_id = ?1 AND candidate_id = ?2",
+            [session_id, &candidate.candidate_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(arm) = kept {
+        return Ok(arm);
+    }
+    let is_new = is_chosen(&candidate.candidate_id, session_id, share) && may_serve(candidate);
+    let arm = if is_new { "new" } else { "old" };
+    tx.execute(
+        "INSERT INTO session_versions (session_id, candidate_id, arm, decided_at) VALUES (?1, ?2, ?3, ?4)",
+        params![session_id, candidate.candidate_id, arm, ledger.now()],
+    )?;
+    Ok(arm.to_owned())
+}
+
+/// The digest of both names decides, so nobody can choose, and two changes do not meet in the same sessions.
+#[must_use]
+#[allow(clippy::cast_precision_loss)] // The last bits do not matter for a share.
+pub fn is_chosen(candidate_id: &str, session_id: &str, share: f64) -> bool {
+    let sum = Sha256::digest(format!("{candidate_id}\n{session_id}"));
+    let first = sum[..8]
+        .iter()
+        .fold(0_u64, |number, byte| (number << 8) | u64::from(*byte));
+    (first as f64) < share * 2.0_f64.powi(64)
+}
+
+/// What the sessions of a canary have shown up to now.
+pub fn look_on(connection: &Connection, candidate_id: &str, rules: &Rules) -> Result<Look> {
+    let old = look::sessions(connection, candidate_id, "old")?;
+    let new = look::sessions(connection, candidate_id, "new")?;
+    Ok(look::compare(&old, &new, rules))
+}
+
+/// Keeps what the last look has shown, and the end of the canary when there is one.
+pub fn keep_look_in(tx: &Transaction<'_>, candidate_id: &str, look: &Look) -> Result<()> {
+    let text = canonical(&to_json(look)?);
+    tx.execute(
+        "UPDATE rollouts SET look_json = ?2 WHERE candidate_id = ?1",
+        params![candidate_id, text],
+    )?;
+    let verdict = match look.verdict {
+        Verdict::Keep => Some("keep"),
+        Verdict::RollBack => Some("roll_back"),
+        Verdict::Undecided => None,
+    };
+    tx.execute(
+        "UPDATE canary_state SET sessions_old = ?2, sessions_new = ?3, verdict = ?4 WHERE candidate_id = ?1",
+        params![candidate_id, look.old.sessions, look.new.sessions, verdict],
+    )?;
+    Ok(())
+}
+
+/// Whether a step has taken longer than so many days. A clock that was set back makes nothing late.
+#[must_use]
+pub fn is_over(since_utc: Option<&str>, days: i64, now_ms: i64) -> bool {
+    since_utc
+        .and_then(contract_millis)
+        .is_some_and(|since| now_ms > since.saturating_add(days.saturating_mul(DAY_MS)))
+}
+
+// ---------- the end ----------
+
+/// Ends a change that is not the default yet. Nothing has to be put back then: the live version was the old one all the time.
+pub fn take_back_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    reason: &str,
+) -> Result<()> {
+    proposals::check_reason(reason)?;
+    let candidate = candidates::load(tx, candidate_id)?;
+    let to = match candidate.status {
+        Status::Shadow | Status::Canary | Status::Approved => Status::RolledBack,
+        _ => Status::Rejected,
+    };
+    proposals::end_in(ledger, tx, candidate_id, to, reason, &Evidence::default())?;
+    brake::note_in(ledger, tx, &candidate, Outcome::Failed)
+}
+
+/// Too few sessions came in time. Nothing is known against the change, so it may be tried again later.
+pub fn give_up_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    reason: &str,
+) -> Result<()> {
+    let none = Evidence::default();
+    proposals::end_in(ledger, tx, candidate_id, Status::Undecided, reason, &none)?;
+    proposals::may_come_again(tx, candidate_id)
+}
+
+/// Writes down why a change that is in use is taken back, before the version from before is put back. `with` is the change because of
+/// which this one goes too: nothing is known against this one then.
+pub fn intend_undo_in(
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    reason: &str,
+    with: Option<&str>,
+) -> Result<()> {
+    proposals::check_reason(reason)?;
+    let changed = tx.execute(
+        "UPDATE rollouts SET undo_reason = ?2, undone_with = ?3 WHERE candidate_id = ?1",
+        params![candidate_id, reason, with],
+    )?;
+    if changed == 0 {
+        return Err(LedgerError::NotFound(format!("the way of {candidate_id}")));
+    }
+    Ok(())
+}
+
+/// The live version of a part is another one now. In the same transaction in which the switch is written down as done, the change that it
+/// brought is in use, or the changes that it took away are no longer.
+pub(crate) fn switched_in(ledger: &Ledger, tx: &Transaction<'_>, row: &JournalRow) -> Result<()> {
+    let now = ledger.now();
+    end_overtaken(ledger, tx, row)?;
+    if let Some(id) = &row.candidate_id {
+        let candidate = candidates::load(tx, id)?;
+        candidates::settle_in(ledger, tx, id, Status::Promoted)?;
+        tx.execute(
+            "UPDATE rollouts SET promoted_at = ?2, sessions_there = ?3 WHERE candidate_id = ?1",
+            params![id, now, newest_session(tx)?],
+        )?;
+        return brake::note_in(ledger, tx, &candidate, Outcome::Promoted);
+    }
+    for id in brought_since(tx, row)? {
+        let candidate = candidates::load(tx, &id)?;
+        if candidate.status != Status::Promoted {
+            continue;
+        }
+        candidates::settle_in(ledger, tx, &id, Status::RolledBack)?;
+        tx.execute(
+            "UPDATE evolution_candidates SET reason = coalesce(
+               (SELECT undo_reason FROM rollouts WHERE candidate_id = ?1), 'an older version of the part was put back')
+             WHERE candidate_id = ?1",
+            [&id],
+        )?;
+        let sql = "SELECT undone_with IS NOT NULL FROM rollouts WHERE candidate_id = ?1";
+        let goes_with: Option<bool> = tx.query_row(sql, [&id], |row| row.get(0)).optional()?;
+        let outcome = if goes_with == Some(true) {
+            Outcome::Undone
+        } else {
+            Outcome::Failed
+        };
+        brake::note_in(ledger, tx, &candidate, outcome)?;
+    }
+    Ok(())
+}
+
+/// An open change of the same part starts from a version that is not the live one any more. Nobody works with that version from here on,
+/// and nothing that was measured says anything about the new one.
+fn end_overtaken(ledger: &Ledger, tx: &Transaction<'_>, row: &JournalRow) -> Result<()> {
+    let mut statement = tx.prepare_cached(
+        "SELECT candidate_id FROM evolution_candidates WHERE artifact_id = ?1 AND candidate_id IS NOT ?2
+           AND status IN ('awaiting_approval', 'approved', 'shadow', 'canary') AND baseline_sha256 IS NOT ?3",
+    )?;
+    let live = (!journal::is_nothing(&row.new_sha256)).then_some(&row.new_sha256);
+    let ids = statement.query_map(params![row.artifact_id, row.candidate_id, live], |found| {
+        found.get(0)
+    })?;
+    let ids: Vec<String> = ids.collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        let reason = "another version has become the live one meanwhile";
+        give_up_in(ledger, tx, &id, reason)?;
+    }
+    Ok(())
+}
+
+/// The changes that this switch takes away: all that came after the version that is live again.
+fn brought_since(tx: &Transaction<'_>, row: &JournalRow) -> Result<Vec<String>> {
+    let sql = "SELECT rowid FROM promotion_journal WHERE journal_id = ?1";
+    let number: i64 = tx.query_row(sql, [&row.journal_id], |found| found.get(0))?;
+    let mut line = journal::line_before(tx, &row.artifact_id, number)?;
+    let kept = if journal::is_nothing(&row.new_sha256) {
+        0
+    } else {
+        // A version that was not there before comes on top, and takes nothing away.
+        let place = line.iter().rposition(|one| one.sha256 == row.new_sha256);
+        place.map_or(line.len(), |place| place + 1)
+    };
+    let gone = line.split_off(kept).into_iter().rev();
+    Ok(gone.filter_map(|one| one.candidate_id).collect())
+}
+
+/// What is live and what was before, seen from a change that is in use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Before {
+    /// The version before this change. `None` when the part was not there.
+    pub sha256: Option<String>,
+    /// The changes that came into use after this one, the newest first. Who takes this one back takes them too.
+    pub later: Vec<String>,
+}
+
+/// `None` when the change is not in use.
+pub fn before_on(connection: &Connection, candidate: &CandidateRecord) -> Result<Option<Before>> {
+    let line = journal::line_on(connection, &candidate.artifact_id)?;
+    let mine = |one: &journal::Live| one.candidate_id.as_ref() == Some(&candidate.candidate_id);
+    let Some(place) = line.iter().rposition(mine) else {
+        return Ok(None);
+    };
+    let later = line[place + 1..].iter().rev();
+    Ok(Some(Before {
+        sha256: place.checked_sub(1).map(|below| line[below].sha256.clone()),
+        later: later.filter_map(|one| one.candidate_id.clone()).collect(),
+    }))
+}
+
+// ---------- reading ----------
+
+/// How far a change has come, or `None` when its way has not begun.
+pub fn get(ledger: &Ledger, candidate_id: &str) -> Result<Option<Rollout>> {
+    ledger.read(|connection| find_on(connection, candidate_id))
+}
+
+pub fn find_on(connection: &Connection, candidate_id: &str) -> Result<Option<Rollout>> {
+    connection
+        .query_row(
+            "SELECT decided_by, decision_sha256, level, pilot_project_id, approved_at, shadow_at, canary_at, promoted_at, undo_reason, look_json
+             FROM rollouts WHERE candidate_id = ?1",
+            [candidate_id],
+            |row| Ok(read(row, candidate_id)),
+        )
+        .optional()?
+        .transpose()
+}
+
+pub fn load_on(connection: &Connection, candidate_id: &str) -> Result<Rollout> {
+    find_on(connection, candidate_id)?
+        .ok_or_else(|| LedgerError::NotFound(format!("the way of {candidate_id}")))
+}
+
+/// Everything about the way of one change, for whoever shows it or goes on with it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Story {
+    pub candidate_id: String,
+    pub artifact_id: String,
+    pub status: Status,
+    pub reason: Option<String>,
+    pub way: Option<Rollout>,
+    pub watched: Watched,
+    /// The version that comes back when this change is taken back. `None` when the part goes away then, or when the change is not in use.
+    pub before_sha256: Option<String>,
+    /// The changes that go with this one when it is taken back, the newest first.
+    pub later: Vec<String>,
+}
+
+pub fn story_on(connection: &Connection, candidate_id: &str) -> Result<Story> {
+    let candidate = candidates::load(connection, candidate_id)?;
+    let sql = "SELECT reason FROM evolution_candidates WHERE candidate_id = ?1";
+    let reason = connection.query_row(sql, [candidate_id], |row| row.get(0))?;
+    let before = before_on(connection, &candidate)?;
+    let (before_sha256, later) = before.map_or((None, Vec::new()), |it| (it.sha256, it.later));
+    Ok(Story {
+        candidate_id: candidate.candidate_id,
+        artifact_id: candidate.artifact_id,
+        status: candidate.status,
+        reason,
+        way: find_on(connection, candidate_id)?,
+        watched: watched_on(connection, candidate_id)?,
+        before_sha256,
+        later,
+    })
+}
+
+/// `story_on`, for whoever holds no connection.
+pub fn story(ledger: &Ledger, candidate_id: &str) -> Result<Story> {
+    ledger.read(|connection| story_on(connection, candidate_id))
+}
+
+/// Whether a run could have another version than the live one: a change is in its shadow or its canary, or has come into use.
+pub fn is_any_served(ledger: &Ledger) -> Result<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM evolution_candidates WHERE status IN ('shadow', 'canary', 'promoted'))";
+    ledger.read(|connection| Ok(connection.query_row(sql, [], |row| row.get(0))?))
+}
+
+fn read(row: &Row<'_>, candidate_id: &str) -> Result<Rollout> {
+    let decided_by: String = row.get(0)?;
+    let look: Option<String> = row.get(9)?;
+    let look = look.map(|text| parse_stored(&text)).transpose()?;
+    Ok(Rollout {
+        candidate_id: candidate_id.to_owned(),
+        decided_by: if decided_by == "automatic" {
+            DecidedBy::Automatic
+        } else {
+            DecidedBy::Owner
+        },
+        decision_sha256: row.get(1)?,
+        level: row.get(2)?,
+        pilot_project_id: row.get(3)?,
+        approved_at: row.get(4)?,
+        shadow_at: row.get(5)?,
+        canary_at: row.get(6)?,
+        promoted_at: row.get(7)?,
+        undo_reason: row.get(8)?,
+        look: look.map(look_of).transpose()?,
+    })
+}
+
+fn look_of(value: Value) -> Result<Look> {
+    serde_json::from_value(value).map_err(|error| LedgerError::Corrupt(error.to_string()))
+}
+
+/// The moment so many days ago.
+#[must_use]
+pub fn days_ago(ledger: &Ledger, days: i64) -> String {
+    utc_text(ledger.now_ms().saturating_sub(days.saturating_mul(DAY_MS)))
+}

@@ -11,6 +11,7 @@ import faulthandler
 import ipaddress
 import json
 import os
+import signal
 import socket
 import sys
 import time
@@ -22,6 +23,10 @@ import pytest
 os.environ["TZ"] = "UTC"
 os.environ["APP_GATEWAY_MODE"] = "mock"
 time.tzset()
+if signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
+    # A shell script that starts a command with `&` makes it ignore Ctrl-C, and every program below
+    # takes that over. Tests send this signal and mean the one of a person at a terminal.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
 _results: dict[str, str] = {}
 _attempts: list[str] = []
 _outside_tests: list[str] = []

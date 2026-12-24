@@ -404,6 +404,16 @@ fn route_of(connection: &Connection, run_id: &str) -> Result<Route> {
     })
 }
 
+/// The steps of a run that did not work and the answers that were no use, by code.
+pub(crate) fn error_codes(connection: &Connection, run_id: &str) -> Result<Vec<Counted>> {
+    let done = steps::of(connection, run_id)?;
+    let steps = done.steps.into_iter().filter_map(|step| {
+        let times = step.times;
+        step.code.map(|code| Counted { code, times })
+    });
+    Ok(steps.chain(done.refused_answers).collect())
+}
+
 fn rule(path: &str, message: &str) -> LedgerError {
     LedgerError::ContractRule {
         path: path.into(),

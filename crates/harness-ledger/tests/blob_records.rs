@@ -327,12 +327,7 @@ fn every_record_that_names_content_keeps_it() {
         result: None,
     };
     contracts::write(&ledger, &contract).unwrap();
-    let measured = json!({
-        "expected_cost_delta": null, "actual_cost_delta": null, "expected_time_delta": null, "actual_time_delta": null,
-        "fixes_confirmed": 1, "regressions_seen": 0, "notes": handle("what was measured"),
-    });
-    contracts::record_result(&ledger, "cand-1", &measured).unwrap();
-    assert!(named.len() >= 16);
+    assert!(named.len() >= 15);
     let unused = store(&ledger, "nothing names this");
     assert_eq!(taken_after_the_grace(&ledger, &clock), [unused]);
 }

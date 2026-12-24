@@ -37,7 +37,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `inspect RUN` | what a run did, turn by turn |
 | `costs` | what the tasks of this month have cost, by kind of task |
 | `fork RUN` | another way from an earlier turn. It gets no approval of the first way |
-| `history` | the runs of this computer |
+| `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use |
 | `sessions` | the conversations of this computer |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
 | `import home` | takes over your own instructions, skills and commands of other agents, item by item |
@@ -59,6 +59,15 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `key status NAME` | whether it is stored |
 | `key delete NAME` | forgets it |
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
+| `undo CHANGE` | takes back a change that the harness has made in itself |
+| `restore --last-good` | brings every part back to the last state that was known to be good |
+| `evolve` | whether the harness improves itself, who was stopped, and what waits for you |
+| `evolve on`, `evolve off` | whether it looks for improvements at all. It is off until you say so |
+| `evolve auto on\|off` | whether harmless changes that passed every test come into use without your yes |
+| `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
+| `evolve approve CHANGE`, `evolve reject CHANGE` | your yes or no to a change that waits for you |
+| `evolve keep` | keeps the present state as the last good one |
+| `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
 | `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
@@ -66,7 +75,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `doctor` | checks the setup and changes nothing |
 | `demo` | the offline demo |
 
-RUN is an ID, the beginning of one, or `last`.
+RUN is an ID, the beginning of one, or `last`. So is CHANGE.
 
 ## A task
 
@@ -675,6 +684,7 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 | `runtime.check_repair` | how many times a failed check goes back to the model (0 to 10) |
 | `runtime.input_check` | tells the model before its first request which files of the task are not there, and which names mean several files. What is not certain is not said, and a file that the model may not read is not named |
 | `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
+| `skills.fitting` | picks the skill that fits a task by its words, and sends its text along with the goal |
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
@@ -685,6 +695,48 @@ sisyphus flags set hooks.enabled on
 sisyphus flags set runtime.check_repair 2
 sisyphus flags set context.compaction on --model qwen3-coder
 ```
+
+## What the harness changes in itself
+
+```bash
+sisyphus evolve on                 # it may look for improvements. It is off until you say so
+sisyphus evolve                    # what is on its way, and what waits for you
+sisyphus evolve show 0a1b          # the lines that would change, why, and how it was tested
+sisyphus evolve approve 0a1b       # yes to exactly these lines. Or: evolve reject 0a1b
+sisyphus undo 0a1b                 # back to the version before
+sisyphus restore --last-good       # everything back to the last good state
+```
+
+A correction that you gave twice, or a weakness that comes again and again, can become a line for the model, a setting for one model, or
+another moment for a skill. Nothing of it comes into use before you have said yes. How such a change is tested, watched and tried first
+stands in `docs/guides/PROMOTION.md`.
+
+- **`evolve on`** is one switch for four: the features `evolve.observe` and `evolve.propose`, and both halves of the kill switch that the
+  kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once.
+- **A conversation keeps the version with which it began.** A change counts from the next conversation on. Only what is taken back goes at
+  once: from the next answer on nobody works with it.
+- **`undo` shows what goes with it.** Later changes of the same part stand on the one that you take back, so they go too, and you see
+  them before the question. The version before comes back byte for byte.
+- **What you have edited stays.** When you have changed a file of a part by hand, `undo` and `restore` write nothing over it. They name it
+  and end with 7.
+- **The way back needs nothing.** `undo` and `restore` work without a model, without a network, and with every switch off.
+- **`restore --last-good`** goes back to the state before the first change, to one that has passed a comparison of everything, or to one
+  that you have kept with `evolve keep`.
+- **After three bad changes** in a row a model may change nothing more, and after five nobody may, until you let them go on
+  (`evolve release`). Changes that you have refused count too. What you teach is held by none of this.
+- `explain RUN` names the parts that a run worked with, and their versions.
+
+In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/history` and `/undo`, with one key
+for the answer. All of this speaks Greek when the language of your terminal is Greek (`LC_ALL`, `LC_MESSAGES` or `LANG` begins with
+`el`), and English otherwise. `--json` has the same names in every language.
+
+What the harness has learned about this project and this model stands in front of each conversation, your own corrections first. All of
+it together gets at most as many tokens as the profile of the model allows (`procedural_allowance_tokens`), and `explain` says what had no
+room. A profile that you or the project have written goes before a setting that the harness has found. The flag `skills.fitting` lets it
+also pick a skill by the words of your task and send it along. That flag is off, because no measurement has shown a benefit yet.
+
+`run --parts FOLDER` is for trials: the run takes its parts from this folder and not from the store. Below it stands one folder for each
+part, for example `rule.for-…/RULE.md`.
 
 ## Rules that sleep
 

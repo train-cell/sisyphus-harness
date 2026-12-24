@@ -71,8 +71,6 @@ def check(desc: Desc, value: object, path: str = "") -> None:
         _object(desc, value, path)
     elif kind == "json":
         _json(value, path, 0)
-    elif kind == "never":
-        raise ContractError(ErrorCode.SCHEMA_TYPE, path, "this method never answers with a result")
     else:
         raise TypeError(f"unknown description {kind!r}")
 

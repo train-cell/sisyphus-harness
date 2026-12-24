@@ -7,15 +7,15 @@
 pub mod examiner;
 pub mod order;
 
-use crate::ability::{Evidence, Policy};
+use crate::ability::{Evidence, Policy, judge};
 use crate::app::App;
 use crate::errors::KernelError;
 use examiner::{Question, ask, unmeasured};
+use harness_ledger::Space;
 use harness_ledger::ability::runs::{Wanted, newest_run, shown};
-use harness_ledger::ability::{
-    Attempt, ModelRef, NewExam, Outcome, Recorded, begin_in, finish_in, judged_in, measurements,
-};
-use harness_ledger::{Space, ability::Began};
+use harness_ledger::ability::{Attempt, Began, ModelRef, NewExam, Outcome, Recorded};
+use harness_ledger::ability::{begin_in, finish_in, judged_in, measurements, standing_in};
+use harness_ledger::evolution::brake;
 use order::{Family, Step};
 use rand::random;
 use serde::{Deserialize, Serialize};
@@ -449,8 +449,22 @@ impl Exam {
             counted_days: policy.counted_days,
         };
         let ledger = &app.ledger;
-        let write =
-            |tx: &harness_ledger::Transaction<'_>| finish_in(ledger, tx, &self.exam_id, &outcome);
+        let model = ModelRef {
+            provider_id: &self.model.provider_id,
+            model_id: &self.model.model_id,
+            version: &self.model.version,
+            quantization: self.model.quantization.as_deref(),
+        };
+        let write = |tx: &harness_ledger::Transaction<'_>| {
+            let recorded = finish_in(ledger, tx, &self.exam_id, &outcome)?;
+            // Whoever passes anew goes on, whatever has failed before (J4).
+            let standing = standing_in(tx, &model)?;
+            if judge(Some(policy), &standing, ledger.now_ms()).level > 0 {
+                let who = (model.provider_id, model.model_id);
+                brake::release_in(ledger, tx, Some(who), brake::Why::Measured)?;
+            }
+            Ok(recorded)
+        };
         Ok(ledger.write_with(Space::Normal, write)?)
     }
 }

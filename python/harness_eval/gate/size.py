@@ -38,6 +38,20 @@ def size_for(
     return Size(repetitions, rules.repetitions, seed, tokens_each)
 
 
+def size_of_drift(
+    policy: Policy, tasks: int, *, seed: int = 1, tokens_each: int | None = None
+) -> Size:
+    """All live parts against the last good state, in one stage with all suites."""
+    rules = policy.regression
+    often = max(rules.repetitions, math.ceil(policy.drift.pairs / max(1, tasks)))
+    return Size({REGRESSION: often}, rules.repetitions, seed, tokens_each)
+
+
+def attempts_of_drift(policy: Policy, tasks: int) -> int:
+    size = size_of_drift(policy, tasks)
+    return tasks * (size.repetitions[REGRESSION] * len(ARMS) + size.usual)
+
+
 def tasks_for(policy: Policy, open_tasks: int) -> dict[str, int]:
     """How many tasks each stage has. A private family has one task."""
     private = policy.private

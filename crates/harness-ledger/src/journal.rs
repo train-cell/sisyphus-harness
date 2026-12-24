@@ -4,7 +4,9 @@
 
 use crate::codec::{enum_of, text_of};
 use crate::error::{LedgerError, Result};
+use crate::evolution::rollout;
 use crate::ledger::{Ledger, Space};
+use crate::migrate::sha256_hex;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -75,7 +77,8 @@ pub fn prepare(
     })
 }
 
-/// Moves a row to a new state, if the table allows it.
+/// Moves a row to a new state, if the table allows it. When a switch is done, the change that it brought or took away has its new state in
+/// the same transaction, so a program that is killed never leaves the two apart.
 pub fn move_to(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<JournalRow> {
     let now = ledger.now();
     // The switch has begun: its row can be settled on low disk too.
@@ -91,6 +94,9 @@ pub fn move_to(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<Jo
             "UPDATE promotion_journal SET state = ?2, updated_at = ?3 WHERE journal_id = ?1",
             params![journal_id, text_of(&to)?, now],
         )?;
+        if to == JournalState::Finalized {
+            rollout::switched_in(ledger, tx, &current)?;
+        }
         load(tx, journal_id)
     })
 }
@@ -111,6 +117,91 @@ pub fn reconcile(ledger: &Ledger, journal_id: &str, observed_sha256: &str) -> Re
         return Ok(current);
     }
     move_to(ledger, journal_id, to)
+}
+
+/// A version that an artifact has, or had before the one that it has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Live {
+    pub sha256: String,
+    /// The change that brought it.
+    pub candidate_id: Option<String>,
+}
+
+/// The digest of an empty list of files. A switch to it takes the part away (`harness_store::artifacts::nothing_digest`).
+#[must_use]
+pub fn is_nothing(sha256: &str) -> bool {
+    sha256 == sha256_hex("[]")
+}
+
+/// The versions that lead to the live one, the oldest first and the live one last. Who goes back to a version leaves what came after it,
+/// so a version that was taken back is not in here. Empty when the part is not there.
+pub fn line_on(connection: &rusqlite::Connection, artifact_id: &str) -> Result<Vec<Live>> {
+    line_before(connection, artifact_id, i64::MAX)
+}
+
+/// The same as it was before this row.
+pub(crate) fn line_before(
+    connection: &rusqlite::Connection,
+    artifact_id: &str,
+    before_row: i64,
+) -> Result<Vec<Live>> {
+    let mut statement = connection.prepare_cached(
+        "SELECT candidate_id, old_sha256, new_sha256 FROM promotion_journal
+         WHERE artifact_id = ?1 AND state = 'finalized' AND rowid < ?2 ORDER BY rowid",
+    )?;
+    let mut rows = statement.query(params![artifact_id, before_row])?;
+    let mut line: Vec<Live> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (candidate_id, old, sha256): (Option<String>, Option<String>, String) =
+            (row.get(0)?, row.get(1)?, row.get(2)?);
+        if is_nothing(&sha256) {
+            line.clear();
+            continue;
+        }
+        if let (true, Some(old)) = (line.is_empty(), old) {
+            let first = Live {
+                sha256: old,
+                candidate_id: None,
+            };
+            line.push(first);
+        }
+        let back = line.iter().rposition(|one| one.sha256 == sha256);
+        match back {
+            Some(place) if candidate_id.is_none() => line.truncate(place + 1),
+            _ => line.push(Live {
+                sha256,
+                candidate_id,
+            }),
+        }
+    }
+    Ok(line)
+}
+
+/// Every version that was live once and is not now, the newest first, at most so many.
+pub fn were_live_on(
+    connection: &rusqlite::Connection,
+    artifact_id: &str,
+    most: u32,
+) -> Result<Vec<String>> {
+    let mut statement = connection.prepare_cached(
+        "SELECT sha256 FROM (
+           SELECT new_sha256 AS sha256, rowid AS number FROM promotion_journal WHERE artifact_id = ?1 AND state = 'finalized'
+           UNION ALL
+           SELECT old_sha256, rowid - 1 FROM promotion_journal WHERE artifact_id = ?1 AND state = 'finalized' AND old_sha256 IS NOT NULL)
+         GROUP BY sha256 ORDER BY max(number) DESC LIMIT ?2",
+    )?;
+    let rows = statement.query_map(params![artifact_id, most], |row| row.get::<_, String>(0))?;
+    let live = line_on(connection, artifact_id)?.pop();
+    let mut found = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    found.retain(|sha256| {
+        !is_nothing(sha256) && live.as_ref().is_none_or(|live| live.sha256 != *sha256)
+    });
+    Ok(found)
+}
+
+/// `line_on`, for whoever holds no connection.
+pub fn line(ledger: &Ledger, artifact_id: &str) -> Result<Vec<Live>> {
+    ledger.read(|connection| line_on(connection, artifact_id))
 }
 
 /// The rows that are not settled yet. Recovery looks at these first.

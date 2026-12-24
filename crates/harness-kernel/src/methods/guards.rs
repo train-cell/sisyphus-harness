@@ -3,7 +3,9 @@
 use super::guarded::{at_once, once};
 use super::{Context, command_key, decode, only_keys, write_with};
 use crate::errors::KernelError;
+use crate::rollout::check_brake;
 use crate::session::Principal;
+use harness_guards::autopromote::Asker;
 use harness_guards::away::Work;
 use harness_guards::budget::{self, Outcome, Size, Wish};
 use harness_guards::killswitch::{Change, Part};
@@ -12,7 +14,9 @@ use harness_guards::locks::{Kind, LockName};
 use harness_guards::loops::{self, Ask};
 use harness_guards::pressure::Battery;
 use harness_ledger::budget::AtMost;
+use harness_ledger::evolution::brake::is_lesson;
 use harness_ledger::{LedgerError, Space, Transaction};
+use harness_protocol::contracts_generated::rpc_generated::PrincipalKind;
 use harness_protocol::error::{Code, ContractError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -123,6 +127,9 @@ fn begin_trial(
         run_id: trial.run_id.clone(),
     };
     let begun = app.ledger.command_with(Space::Normal, &key, params, |tx| {
+        if !is_lesson(&trial.cluster_id) {
+            check_brake(tx)?;
+        }
         let begun = loops::begin_in(&app.ledger, tx, &app.guards.kill_switch, &limits, &ask)?;
         to_value(&begun)
     })?;
@@ -338,7 +345,7 @@ fn switches(context: &Context<'_>) -> Value {
     })
 }
 
-/// `guards.killswitch_status`: the switches as they count now. Automatic promotion is shown beside them; no method turns it on.
+/// `guards.killswitch_status`: the switches as they count now. Automatic promotion is shown beside them (`guards.set_autopromote`).
 pub fn killswitch_status(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &[])?;
     Ok(switches(context))
@@ -366,4 +373,37 @@ pub fn set_killswitch(context: &Context<'_>, params: &Value) -> Result<Value, Ke
         return Err(KernelError::denied());
     }
     once(context, method, params, || Ok(json!({})), act)
+}
+
+/// `guards.set_autopromote`: only the owner turns automatic promotion on, and only while Ring 0 is as it was sealed. Everybody who works for
+/// the owner may turn it off (plan §6.3, Appendix B).
+pub fn set_autopromote(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["enabled"])?;
+    let on = params["enabled"].as_bool().ok_or_else(|| {
+        KernelError::params(&ContractError::new(
+            Code::SchemaType,
+            "/enabled",
+            "a switch is true or false",
+        ))
+    })?;
+    let method = "guards.set_autopromote";
+    let act = || {
+        // A device or a channel has a principal of its own, and never the one of the owner.
+        let is_owner = *context.principal == Principal::Owner;
+        let asker = Asker {
+            kind: if is_owner {
+                PrincipalKind::Owner
+            } else {
+                PrincipalKind::System
+            },
+            is_local: is_owner,
+        };
+        context.app.guards.auto_promote.set(asker, on)?;
+        Ok(switches(context))
+    };
+    if on {
+        once(context, method, params, || Ok(json!({})), act)
+    } else {
+        at_once(context, method, params, act)
+    }
 }

@@ -55,7 +55,7 @@ def _of(desc: Desc) -> Desc:
 
 
 def sample(desc: Desc) -> object:
-    """A value the checker of this description accepts. A `never` description has none."""
+    """A value the checker of this description accepts."""
     kind = desc["t"]
     if kind == "str":
         return "x"

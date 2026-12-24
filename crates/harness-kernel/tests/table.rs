@@ -13,19 +13,13 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 /// Methods of Appendix B that this build does not register, with the chunk that brings each one.
-const MISSING_UNTIL: &[(&str, &str)] = &[
-    ("tokenizer.calibrate_drift", "M5.6"),
-    ("promotion.start_shadow", "M4.4"),
-    ("promotion.start_canary", "M4.4"),
-    ("promotion.promote", "M4.4"),
-    ("promotion.roll_back", "M4.4"),
-    ("promotion.drift_check", "M4.4"),
-];
+const MISSING_UNTIL: &[(&str, &str)] = &[("tokenizer.calibrate_drift", "M5.6")];
 
 /// Methods that Appendix B does not have, with the chunk that added each one. Decision 0002 says what they do and why the
 /// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
 const ADDED: &[(&str, &str)] = &[
     ("ability.begin_exam", "M4.2"),
+    ("ability.brake", "M4.4"),
     ("ability.end_exam", "M4.2"),
     ("ability.exam_plan", "M4.2"),
     ("ability.hardware", "M1.9"),
@@ -34,6 +28,7 @@ const ADDED: &[(&str, &str)] = &[
     ("ability.lower", "M2.1"),
     ("ability.next_exercise", "M4.2"),
     ("ability.record_hardware", "M1.9"),
+    ("ability.release_brake", "M4.4"),
     ("codeidx.changes", "M1.6"),
     ("codeidx.open_server", "M1.6"),
     ("codeidx.read", "M1.6"),
@@ -49,17 +44,26 @@ const ADDED: &[(&str, &str)] = &[
     ("ledger.organ_usage", "M3.4"),
     ("arena.finish_run", "M4.3"),
     ("arena.look", "M4.3"),
+    ("promotion.approve", "M4.4"),
     ("promotion.ask_critic", "M4.3"),
     ("promotion.candidates", "M4.2"),
     ("promotion.decision", "M4.3"),
+    ("promotion.note_shadow", "M4.4"),
     ("promotion.propose", "M4.2"),
     ("promotion.reject", "M4.2"),
+    ("promotion.rollout", "M4.4"),
+    ("promotion.settle_drift", "M4.4"),
+    ("promotion.versions", "M4.4"),
     ("provider.open_request", "M2.1"),
     ("provider.read_answer", "M2.1"),
     ("guards.owner_budget", "M2.2"),
+    ("guards.set_autopromote", "M4.4"),
     ("route.list", "M2.2"),
     ("route.outcomes", "M2.2"),
     ("route.record", "M2.2"),
+    ("store.keep_good", "M4.4"),
+    ("store.last_good", "M4.4"),
+    ("store.restore_good", "M4.4"),
     ("run.append_event", "M1.3"),
     ("run.list", "M1.9"),
     ("trust.approval_list", "M1.9"),
@@ -239,13 +243,6 @@ fn every_method_names_its_types_and_every_named_type_exists() {
         );
         if let Answer::Shape(name) = spec.answer {
             assert!(known_type(name, types), "{}: no type {name}", spec.name);
-        }
-        if let Answer::Refused(reason) = spec.answer {
-            assert!(
-                !reason.trim().is_empty(),
-                "{} is refused without a reason",
-                spec.name
-            );
         }
         if let Params::Shape(name) = spec.params {
             assert!(

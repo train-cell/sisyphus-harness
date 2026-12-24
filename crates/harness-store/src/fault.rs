@@ -13,6 +13,7 @@ pub const POINTS: &[&str] = &[
     "store.blob.after_rename",
     "store.blob.after_take",
     "store.switch.after_prepare",
+    "store.switch.after_live",
     "store.switch.after_replace",
     "store.switch.after_switched",
 ];

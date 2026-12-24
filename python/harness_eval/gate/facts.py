@@ -108,6 +108,18 @@ class Facts:
         return {name: list(one) if isinstance(one, tuple) else one for name, one in found.items()}
 
 
+@dataclass(frozen=True, slots=True)
+class States:
+    """The last good state and the live one, each part with the digest of its version, and the runs
+    that compare them."""
+
+    state_id: str
+    good: Mapping[str, str]
+    live: Mapping[str, str]
+    registration: Registration | None
+    runs: tuple[KnownRun, ...]
+
+
 _ONE: Final[Mapping[str, type]] = {
     "conformance": Conformance,
     "registration": Registration,
@@ -135,6 +147,24 @@ def parse(data: object) -> Facts:
     if found["trust_ring"] not in RINGS:
         raise GateError(WRONG, "nobody knows this ring")
     return Facts(**found)
+
+
+def parse_states(data: object) -> States:
+    given = _names("the facts", data, States)
+    found = given["registration"]
+    return States(
+        state_id=str(_value("state_id", str, given["state_id"])),
+        good=_versions("good", given["good"]),
+        live=_versions("live", given["live"]),
+        registration=None if found is None else _record("registration", Registration, found),
+        runs=tuple(_record("runs", KnownRun, one) for one in _list("runs", given["runs"])),
+    )
+
+
+def _versions(name: str, value: object) -> dict[str, str]:
+    if not isinstance(value, dict) or not all(isinstance(one, str) for one in value.values()):
+        raise GateError(WRONG, f"{name} is an object of digests")
+    return value
 
 
 def _names(what: str, data: object, kind: type) -> Mapping[str, Any]:

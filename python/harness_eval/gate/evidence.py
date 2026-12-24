@@ -8,15 +8,15 @@ does not fit is a fault with its place. Such a trial proves nothing, whatever it
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.finished import NOT_FINISHED, Finished, read_finished
 from harness_eval.arena.guard import code_digest
 from harness_eval.arena.record import Attempt
-from harness_eval.gate.facts import Facts
+from harness_eval.gate.facts import Facts, KnownRun, Registration
 from harness_eval.gate.trial import BASELINE, FILE, Trial, folder_of, read
 from harness_eval.stats import AttemptRow, Suite
 
@@ -41,11 +41,20 @@ class Fault:
     text: str
 
 
-@dataclass(frozen=True)
-class Evidence:
-    """Everything that a decision is made from. The same evidence gives the same decision."""
+class Register(Protocol):
+    """What the kernel has written down about the runs of a trial."""
 
-    facts: Facts
+    @property
+    def registration(self) -> Registration | None: ...
+
+    @property
+    def runs(self) -> tuple[KnownRun, ...]: ...
+
+
+@dataclass(frozen=True)
+class Runs:
+    """What the journals of a trial say, compared with the declaration and with the kernel."""
+
     trial: Trial
     # The attempts of each stage, and those of the runs from before for each measured stage.
     rows: Mapping[str, tuple[AttemptRow, ...]] = field(default_factory=dict)
@@ -55,19 +64,32 @@ class Evidence:
     journals: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class Evidence(Runs):
+    """Everything that a decision is made from. The same evidence gives the same decision."""
+
+    facts: Facts = field(kw_only=True)
+
+
 def gather(facts: Facts, folder: Path) -> Evidence:
+    found = read_runs(facts, folder)
+    given = {one.name: getattr(found, one.name) for one in fields(Runs)}
+    return Evidence(**given, facts=facts)
+
+
+def read_runs(register: Register, folder: Path) -> Runs:
     """`folder` has the declaration and one folder for each run."""
     trial = read(folder / FILE)
-    reader = _Reader(facts, trial, folder)
+    reader = _Reader(register, trial, folder)
     usual = {name: tuple(reader.stage(name, usual=True)) for name in sorted(trial.usual)}
     rows = {name: tuple(reader.stage(name, usual=False)) for name in sorted(trial.stages)}
     reader.compare_with_register()
-    return Evidence(facts, trial, rows, usual, tuple(reader.faults), tuple(reader.journals))
+    return Runs(trial, rows, usual, tuple(reader.faults), tuple(reader.journals))
 
 
 class _Reader:
-    def __init__(self, facts: Facts, trial: Trial, folder: Path) -> None:
-        self.facts = facts
+    def __init__(self, register: Register, trial: Trial, folder: Path) -> None:
+        self.register = register
         self.trial = trial
         self.folder = folder
         self.faults: list[Fault] = []
@@ -103,7 +125,7 @@ class _Reader:
             ("the Python", same["python_sha256"], trial.python_sha256),
             ("the arms", same["arms"], arms),
             ("the label", labels["experiment_id"], None if usual else trial.experiment_id),
-            ("the purpose", labels["purpose"], "baseline" if usual else "candidate"),
+            ("the purpose", labels["purpose"], "baseline" if usual else trial.purpose),
         ]
         if usual:
             named = run.journal_sha256 in trial.usual[name]
@@ -127,7 +149,7 @@ class _Reader:
                 self._seen[run_id] = (name, run.journal_sha256)
 
     def _check_time(self, place: str, name: str, run: Finished, *, usual: bool) -> None:
-        registration = self.facts.registration
+        registration = self.register.registration
         if registration is None:
             return
         registered = registration.registered_utc
@@ -138,7 +160,7 @@ class _Reader:
     def compare_with_register(self) -> None:
         """The kernel knows every run that has begun for this trial. One that nobody shows was kept
         back, and one that it does not know was made somewhere else."""
-        known = {run.arena_run_id: run for run in self.facts.runs}
+        known = {run.arena_run_id: run for run in self.register.runs}
         for run_id in sorted(known.keys() - self._seen.keys()):
             waits = known[run_id].finished_utc is None
             text = f"the run {run_id} has begun for this trial, and nobody shows it"

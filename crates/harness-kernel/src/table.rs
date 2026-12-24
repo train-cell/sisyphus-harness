@@ -66,8 +66,6 @@ pub enum State {
 pub enum Answer {
     /// No type given. Only a row of a method that is not registered may stay like this; the table test refuses it.
     Unset,
-    /// The method never answers: every call is refused before an answer is made. The reason says why.
-    Refused(&'static str),
     /// The answer is a value of this type.
     Shape(&'static str),
 }
@@ -270,6 +268,13 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("LevelRequest"))
         .answers(Answer::Shape("ModelLevel"))
         .repeats(Repeat::CommandId),
+    row("ability.brake", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("BrakeNow")),
+    row("ability.release_brake", OWNER, Global, true, Registered)
+        .takes(Params::Shape("BrakeRelease"))
+        .answers(Answer::Shape("BrakeReleased"))
+        .repeats(Repeat::CommandId),
     row(
         "trust.check_permission",
         OWNER_SYSTEM,
@@ -414,6 +419,16 @@ pub const METHODS: &[Spec] = &[
     .takes(Params::Shape("SwitchChange"))
     .answers(Answer::Shape("Switches"))
     .repeats(Repeat::CommandId),
+    row(
+        "guards.set_autopromote",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("AutoPromoteChange"))
+    .answers(Answer::Shape("Switches"))
+    .repeats(Repeat::CommandId),
     row("run.submit", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("RunSubmit"))
         .answers(Answer::Shape("RunWithToken"))
@@ -511,10 +526,19 @@ pub const METHODS: &[Spec] = &[
         Registered,
     )
     .takes(Params::Shape("ArtifactRef"))
-    .answers(Answer::Refused(
-        "every call is refused until M4.4 brings the receipt of the promotion gate",
-    ))
+    .answers(Answer::Shape("RolloutStory"))
     .repeats(Repeat::CommandId),
+    row("store.last_good", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("LastGood")),
+    row("store.restore_good", OWNER, Global, true, Registered)
+        .takes(Params::Shape("StateRef"))
+        .answers(Answer::Shape("RestoreDone"))
+        .repeats(Repeat::CommandId),
+    row("store.keep_good", OWNER, Global, true, Registered)
+        .takes(Params::Shape("LiveRef"))
+        .answers(Answer::Shape("GoodState"))
+        .repeats(Repeat::CommandId),
     row("store.rollback", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("ArtifactRef"))
         .answers(Answer::Shape("RollbackReceipt"))
@@ -871,24 +895,6 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("ProfileProof"))
         .answers(Answer::Shape("ModelProfile"))
         .repeats(Repeat::CommandId),
-    row(
-        "promotion.start_shadow",
-        SYSTEM,
-        Global,
-        true,
-        Missing("M4.4"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
-    row(
-        "promotion.start_canary",
-        SYSTEM,
-        Global,
-        true,
-        Missing("M4.4"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
     row("promotion.propose", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("ProposeRequest"))
         .answers(Answer::Shape("Proposal"))
@@ -923,20 +929,44 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("TrialRef"))
         .answers(Answer::Shape("CriticQuestion"))
         .repeats(Repeat::CommandId),
-    row("promotion.promote", SYSTEM, Global, true, Missing("M4.4"))
-        .answers(Answer::Unset)
+    row("promotion.approve", OWNER, Global, true, Registered)
+        .takes(Params::Shape("ChangeApproval"))
+        .answers(Answer::Shape("RolloutStory"))
         .repeats(Repeat::CommandId),
-    row("promotion.roll_back", SYSTEM, Global, true, Missing("M4.4"))
-        .answers(Answer::Unset)
+    row("promotion.start_shadow", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ShadowRequest"))
+        .answers(Answer::Shape("RolloutStory"))
         .repeats(Repeat::CommandId),
-    row(
-        "promotion.drift_check",
-        SYSTEM,
-        Global,
-        false,
-        Missing("M4.4"),
-    )
-    .answers(Answer::Unset),
+    row("promotion.start_canary", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("CandidateRef"))
+        .answers(Answer::Shape("RolloutStory"))
+        .repeats(Repeat::CommandId),
+    row("promotion.promote", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("CandidateRef"))
+        .answers(Answer::Shape("RolloutStory"))
+        .repeats(Repeat::CommandId),
+    row("promotion.roll_back", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("UndoRequest"))
+        .answers(Answer::Shape("RolloutStory"))
+        .repeats(Repeat::CommandId),
+    row("promotion.rollout", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("CandidateRef"))
+        .answers(Answer::Shape("RolloutStory")),
+    row("promotion.versions", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("RunRef"))
+        .answers(Answer::Shape("ServedVersions"))
+        .repeats(Repeat::CommandId),
+    row("promotion.note_shadow", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ShadowNote"))
+        .answers(Answer::Shape("ShadowSeen"))
+        .repeats(Repeat::CommandId),
+    row("promotion.drift_check", SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("DriftStanding")),
+    row("promotion.settle_drift", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("DriftSettlement"))
+        .answers(Answer::Shape("DriftSettled"))
+        .repeats(Repeat::CommandId),
     row(
         "arena.register_experiment",
         SYSTEM,
@@ -993,6 +1023,8 @@ pub const SHAPES: &[Shape] = &[
             ("small", "[string]"),
             ("large", "[string]"),
             ("small_size", "ChangeSize"),
+            ("in_a_row", "InARow"),
+            ("daily", "DailyLimit"),
         ],
     },
     Shape {
@@ -1113,6 +1145,10 @@ pub const SHAPES: &[Shape] = &[
             ("test_jobs", "integer"),
             ("cron_jobs", "integer"),
         ],
+    },
+    Shape {
+        name: "AutoPromoteChange",
+        fields: &[("enabled", "boolean")],
     },
     Shape {
         name: "AutoPromoteState",
@@ -1248,6 +1284,267 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "CandidateRef",
         fields: &[("candidate_id", "string")],
+    },
+    Shape {
+        name: "BrakeNow",
+        fields: &[("everybody", "BrakeRow"), ("models", "[BrakeOfModel]")],
+    },
+    Shape {
+        name: "BrakeOfModel",
+        fields: &[
+            ("provider_id", "string"),
+            ("model_id", "string"),
+            ("row", "BrakeRow"),
+        ],
+    },
+    Shape {
+        name: "BrakeRelease",
+        fields: &[("model", "?ModelName|null")],
+    },
+    Shape {
+        name: "BrakeReleased",
+        fields: &[("released", "boolean")],
+    },
+    Shape {
+        name: "BrakeRow",
+        fields: &[
+            ("failed", "integer"),
+            ("candidates", "[string]"),
+            ("holds", "boolean"),
+        ],
+    },
+    Shape {
+        name: "CanaryArm",
+        fields: &[
+            ("sessions", "integer"),
+            ("unsolved", "integer"),
+            ("refused", "integer"),
+            ("with_more_errors", "integer"),
+            ("dearer", "integer"),
+        ],
+    },
+    Shape {
+        name: "CanaryLook",
+        fields: &[
+            ("old", "CanaryArm"),
+            ("new", "CanaryArm"),
+            ("usual_errors", "number|null"),
+            ("usual_tokens", "number|null"),
+            ("new_tokens", "number|null"),
+            ("safety", "[string]"),
+            ("triggers", "[CanaryTrigger]"),
+            ("verdict", "string"),
+        ],
+    },
+    Shape {
+        name: "CanaryTrigger",
+        fields: &[
+            ("code", "string"),
+            ("old_share", "number"),
+            ("new_share", "number"),
+            ("chance", "number"),
+        ],
+    },
+    Shape {
+        name: "ChangeApproval",
+        fields: &[("candidate_id", "string"), ("candidate_sha256", "string")],
+    },
+    Shape {
+        name: "DailyLimit",
+        fields: &[("level_1", "integer"), ("level_2", "integer")],
+    },
+    Shape {
+        name: "Compared",
+        fields: &[
+            ("experiment_id", "string"),
+            ("verdict", "string"),
+            ("code", "string"),
+            ("reason", "string"),
+            ("difference", "number|null"),
+        ],
+    },
+    Shape {
+        name: "DriftSettled",
+        fields: &[
+            ("compared", "Compared"),
+            ("state", "GoodState"),
+            ("restore", "RestoreDone|null"),
+        ],
+    },
+    Shape {
+        name: "DriftSettlement",
+        fields: &[
+            ("experiment_id", "string"),
+            ("state_id", "string"),
+            ("live_sha256", "string"),
+        ],
+    },
+    Shape {
+        name: "DriftStanding",
+        fields: &[
+            ("state", "GoodState|null"),
+            ("since", "SinceGood|null"),
+            ("due", "string|null"),
+            ("compared", "Compared|null"),
+            ("live", "object"),
+            ("live_sha256", "string"),
+        ],
+    },
+    Shape {
+        name: "GoodState",
+        fields: &[
+            ("state_id", "string"),
+            ("why", "string"),
+            ("items", "object"),
+            ("through", "integer"),
+            ("experiment_id", "string|null"),
+            ("made_at", "string"),
+        ],
+    },
+    Shape {
+        name: "InARow",
+        fields: &[("model", "integer"), ("all", "integer")],
+    },
+    Shape {
+        name: "LastGood",
+        fields: &[
+            ("state", "GoodState|null"),
+            ("since", "SinceGood|null"),
+            ("due", "string|null"),
+            ("compared", "Compared|null"),
+            ("back", "WayBack|null"),
+            ("live_sha256", "string"),
+        ],
+    },
+    Shape {
+        name: "LeftPart",
+        fields: &[
+            ("artifact_id", "string"),
+            ("code", "string"),
+            ("detail", "string"),
+        ],
+    },
+    Shape {
+        name: "LiveRef",
+        fields: &[("live_sha256", "string")],
+    },
+    Shape {
+        name: "ModelName",
+        fields: &[("provider_id", "string"), ("model_id", "string")],
+    },
+    Shape {
+        name: "RestoreDone",
+        fields: &[
+            ("restore_id", "string"),
+            ("state_id", "string"),
+            ("why", "string"),
+            ("parts", "[RestoredPart]"),
+            ("left", "[LeftPart]"),
+        ],
+    },
+    Shape {
+        name: "RestoredPart",
+        fields: &[
+            ("artifact_id", "string"),
+            ("from_sha256", "string|null"),
+            ("to_sha256", "string|null"),
+        ],
+    },
+    Shape {
+        name: "RolloutStory",
+        fields: &[
+            ("candidate_id", "string"),
+            ("artifact_id", "string"),
+            ("status", "CandidateStatus"),
+            ("reason", "string|null"),
+            ("way", "RolloutWay|null"),
+            ("watched", "ShadowSeen"),
+            ("before_sha256", "string|null"),
+            ("later", "[string]"),
+            ("waits_for", "string|null"),
+        ],
+    },
+    Shape {
+        name: "RolloutWay",
+        fields: &[
+            ("candidate_id", "string"),
+            ("decided_by", "string"),
+            ("decision_sha256", "string|null"),
+            ("level", "integer"),
+            ("pilot_project_id", "string|null"),
+            ("approved_at", "string|null"),
+            ("shadow_at", "string|null"),
+            ("canary_at", "string|null"),
+            ("promoted_at", "string|null"),
+            ("undo_reason", "string|null"),
+            ("look", "CanaryLook|null"),
+        ],
+    },
+    Shape {
+        name: "ServedVersion",
+        fields: &[
+            ("artifact_id", "string"),
+            ("candidate_id", "string"),
+            ("sha256", "string|null"),
+            ("arm", "string"),
+        ],
+    },
+    Shape {
+        name: "ServedVersions",
+        fields: &[("versions", "[ServedVersion]")],
+    },
+    Shape {
+        name: "ShadowChoice",
+        fields: &[
+            ("what", "string"),
+            ("old_choice", "string"),
+            ("new_choice", "string"),
+        ],
+    },
+    Shape {
+        name: "ShadowNote",
+        fields: &[
+            ("candidate_id", "string"),
+            ("run_id", "string"),
+            ("choices", "[ShadowChoice]"),
+        ],
+    },
+    Shape {
+        name: "ShadowRequest",
+        fields: &[("candidate_id", "string"), ("pilot_project_id", "string")],
+    },
+    Shape {
+        name: "ShadowSeen",
+        fields: &[
+            ("sessions", "integer"),
+            ("choices", "integer"),
+            ("different", "integer"),
+            ("errors", "integer"),
+        ],
+    },
+    Shape {
+        name: "SinceGood",
+        fields: &[
+            ("changes", "[string]"),
+            ("automatic", "integer"),
+            ("success", "number"),
+        ],
+    },
+    Shape {
+        name: "StateRef",
+        fields: &[("state_id", "string")],
+    },
+    Shape {
+        name: "UndoRequest",
+        fields: &[
+            ("candidate_id", "string"),
+            ("reason", "string"),
+            ("with_later", "?boolean"),
+        ],
+    },
+    Shape {
+        name: "WayBack",
+        fields: &[("parts", "[RestoredPart]"), ("left", "[LeftPart]")],
     },
     Shape {
         name: "CriticQuestion",
@@ -2085,6 +2382,7 @@ pub const SHAPES: &[Shape] = &[
             ("text", "string"),
             ("held_by", "[string]"),
             ("evidence", "LevelEvidence|null"),
+            ("failed_in_a_row", "[string]"),
             ("newest", "ModelNewest|null"),
             ("rules", "AbilityRules|null"),
         ],

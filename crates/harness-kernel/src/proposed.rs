@@ -1,9 +1,10 @@
 //! What a proposed change is (plan §10.1 steps 3 and 4, H3, J3), as the kernel sees it in the files and in the manifests of both versions: its kind,
 //! its ring, its size, what it asks for, and which level its authors need.
 
-use crate::ability::{Policy, level_of};
+use crate::ability::{Policy, lowest_in};
 use crate::app::App;
 use crate::errors::{KernelError, short};
+use crate::rollout::needed_level;
 use harness_guards::killswitch::Part;
 use harness_ledger::evolution::candidates::{Mode, TrustRing};
 use harness_ledger::evolution::proposals::Author;
@@ -204,26 +205,7 @@ pub fn check_level(
     now_ms: i64,
 ) -> harness_ledger::Result<()> {
     let change = &proposed.change;
-    let needed = if proposed.ring == TrustRing::Ring1 {
-        2
-    } else {
-        1
-    };
-    let mut lowest = 2;
-    for author in authors {
-        let (level, why) = level_of(tx, author, now_ms)?;
-        if level < needed {
-            return Err(LedgerError::Refused {
-                code: "ERR_ABILITY_LEVEL",
-                rpc: -32001,
-                message: format!(
-                    "{} has level {level} and this change needs level {needed}: {why}",
-                    author.model_id
-                ),
-            });
-        }
-        lowest = lowest.min(level);
-    }
+    let lowest = lowest_in(tx, authors, needed_level(proposed.ring), now_ms)?;
     let Some(small) = Policy::built_in().map(|policy| &policy.small_size) else {
         return Ok(());
     };

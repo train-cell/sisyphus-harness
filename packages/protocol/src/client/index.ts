@@ -37,6 +37,20 @@ export type {
   ModelLevel,
 } from "./table/ability.ts";
 export type { EntryNode, EntryRecord, OutboxRecord } from "./table/ledger.ts";
+export type { Evaluated, Proposal } from "./table/promotion.ts";
+export type {
+  CanaryLook,
+  Compared,
+  DriftDue,
+  LastGood,
+  LeftPart,
+  RestoreDone,
+  RolloutStory,
+  RolloutWay,
+  ServedVersion,
+  ShadowChoice,
+  ShadowSeen,
+} from "./table/rollout.ts";
 export type { RouteCharged, RouteOutcome, RouteQuery, RouteRecord } from "./table/route.ts";
 export type { EffectRecord, RunSummary } from "./table/run.ts";
 export type { ParitySample, TokenizerReport } from "./table/tokens.ts";

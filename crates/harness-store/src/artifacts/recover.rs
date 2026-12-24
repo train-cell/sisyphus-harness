@@ -10,6 +10,7 @@ use harness_protocol::contracts_generated::artifact_generated::PromotionJournal;
 
 use super::ArtifactStore;
 use super::drift::LiveState;
+use super::swap::target_of;
 use crate::error::{ErrorCode, StoreError};
 use crate::fsx;
 
@@ -43,13 +44,21 @@ enum Decision {
     NeedsReview,
 }
 
-/// The rule of the decision record, in one place.
-fn decide(new: &str, old: Option<&str>, current: Option<&str>, live: &LiveState) -> Decision {
-    if current == Some(new) {
-        return match live {
-            LiveState::Digest(digest) if digest == new => Decision::Finalize { rebuild: false },
-            LiveState::Absent => Decision::Finalize { rebuild: true },
-            LiveState::Digest(_) | LiveState::Unsafe(_) => Decision::NeedsReview,
+/// The rule of the decision record, in one place. `None` is no version: the part is not there.
+fn decide(
+    new: Option<&str>,
+    old: Option<&str>,
+    current: Option<&str>,
+    live: &LiveState,
+) -> Decision {
+    if current == new {
+        return match (new, live) {
+            (None, LiveState::Absent) => Decision::Finalize { rebuild: false },
+            (Some(new), LiveState::Digest(digest)) if digest == new => {
+                Decision::Finalize { rebuild: false }
+            }
+            (Some(_), LiveState::Absent) => Decision::Finalize { rebuild: true },
+            (_, LiveState::Digest(_) | LiveState::Unsafe(_)) => Decision::NeedsReview,
         };
     }
     if current == old {
@@ -60,7 +69,9 @@ fn decide(new: &str, old: Option<&str>, current: Option<&str>, live: &LiveState)
             (None, LiveState::Absent) => Decision::Revert { rebuild: false },
             (Some(_), LiveState::Absent) => Decision::Revert { rebuild: true },
             // The new version had been copied in and the pointer never moved: put the old one back.
-            (_, LiveState::Digest(digest)) if digest == new => Decision::Revert { rebuild: true },
+            (_, LiveState::Digest(digest)) if Some(digest.as_str()) == new => {
+                Decision::Revert { rebuild: true }
+            }
             _ => Decision::NeedsReview,
         };
     }
@@ -109,7 +120,7 @@ impl ArtifactStore {
     pub(super) fn recover_row(&self, row: &PromotionJournal) -> Result<RecoveryAction, StoreError> {
         let id = row.artifact_id.0.as_str();
         let tag = row.journal_id.0.as_str();
-        let new = row.new_sha256.0.as_str();
+        let new = target_of(row);
         let old = row.old_sha256.as_ref().map(|digest| digest.0.as_str());
         let current = self.read_pointer(id)?;
         let live = self.live_state(id)?;
@@ -118,7 +129,7 @@ impl ArtifactStore {
         match decide(new, old, current.as_deref(), &live) {
             Decision::Finalize { rebuild } => {
                 if rebuild {
-                    match self.install_live(id, Some(new), tag, &live) {
+                    match self.install_live(id, new, tag, &live) {
                         Err(error) if edited(&error) => return self.leave_to_review(tag),
                         other => other?,
                     }

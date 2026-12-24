@@ -19,6 +19,7 @@ from tests.harness_evolve.propose.propose_support import (
 )
 from tests.harness_evolve.prove.played_critic import DIGEST, MODEL, PlayedModel, played_model
 from tests.harness_evolve.prove.prove_support import Bench, bench, codes
+from tests.harness_memory.memory_support import PATIENCE_S
 from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
 
 __all__ = ["bench"]
@@ -47,7 +48,7 @@ def asks_the_critic(bench: Bench, model: PlayedModel, experiment_id: str) -> Non
             "HOME": str(home.parent),
             "HARNESS_KERNEL_BIN": str(kernel_binary()),
         },
-        capture_output=True, text=True, timeout=120, check=False, stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, timeout=PATIENCE_S, check=False, stdin=subprocess.DEVNULL,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr + done.stdout
 

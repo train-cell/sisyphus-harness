@@ -17,6 +17,7 @@ from typing import Any, Final
 from harness_protocol.canonical import canonical_json, canonical_sha256
 
 from harness_eval.arena.limits import FIELDS, Limits
+from harness_eval.arena.plan import Purpose
 from harness_eval.gate.errors import GateError
 from harness_eval.gate.policy import Policy
 from harness_eval.stats import (
@@ -45,6 +46,10 @@ MEASURED: Final = (REGRESSION, PRIVATE)
 # What a change is good for: a saving, or a weakness that is gone.
 SAVINGS: Final = (Metric.TOKENS, Metric.COST, Metric.TIME)
 FIX: Final = "repair"
+# No change is tried: all live parts together have to be as good as in the last good state (§10.4).
+STEADY: Final = "steady"
+# What stands for the part in such a trial. Its versions are the digests of the two lists of parts.
+EVERY_PART: Final = "every-part"
 # What goes wrong in a text that has another shape than ours.
 UNREADABLE: Final = (ValueError, KeyError, TypeError, AttributeError, RecursionError)
 
@@ -86,7 +91,7 @@ class Trial:
     artifact_id: str
     candidate_sha256: str
     baseline_sha256: str | None
-    # One of SAVINGS, or FIX.
+    # One of SAVINGS, FIX, or STEADY.
     benefit: str
     # No attempt of any arm has a price, as with a local model.
     money_unknown: bool
@@ -107,7 +112,12 @@ class Trial:
     def primary(self) -> Metric:
         """What the open suites are judged by. A repair must not make a task dearer, and that is
         looked at in tokens, which every model has."""
-        return Metric.TOKENS if self.benefit == FIX else Metric(self.benefit)
+        return Metric.TOKENS if self.benefit in (FIX, STEADY) else Metric(self.benefit)
+
+    @property
+    def purpose(self) -> Purpose:
+        """What the runs in which the versions take turns are for."""
+        return "drift" if self.benefit == STEADY else "candidate"
 
     def plan(self, stage: str, usual: Sequence[AttemptRow], policy: Policy) -> ComparisonPlan:
         """The plan of a measured stage. The usual values are made again from their runs, because a
@@ -115,7 +125,7 @@ class Trial:
         declared = self.stages[stage]
         rows = [row for row in usual if row.run in self.usual[stage]]
         return ComparisonPlan(
-            claim=Claim.PROMOTION,
+            claim=Claim.RELEASE if self.benefit == STEADY else Claim.PROMOTION,
             primary=self.primary,
             baseline=BASELINE,
             candidates=(CANDIDATE,),
@@ -188,12 +198,14 @@ def parse(text: str) -> Trial:
 def check(trial: Trial) -> None:
     """What holds for every trial, whatever the rules say about its numbers."""
     wrong = None
-    if trial.benefit not in (*SAVINGS, FIX):
-        wrong = f"the benefit is one of {', '.join((*SAVINGS, FIX))}"
+    if trial.benefit not in (*SAVINGS, FIX, STEADY):
+        wrong = f"the benefit is one of {', '.join((*SAVINGS, FIX, STEADY))}"
     elif set(trial.arms) != set(ARMS):
         wrong = f"the arms are {', '.join(ARMS)}"
     elif REGRESSION not in trial.stages or not set(trial.stages) <= set(STAGES):
         wrong = "a trial has the open suites, and no stage that nobody knows"
+    elif trial.benefit == STEADY and set(trial.stages) != {REGRESSION}:
+        wrong = "two states are compared in one stage, with all suites in it"
     elif (REPAIR in trial.stages) != (trial.benefit == FIX):
         wrong = "examples of the weakness belong to a repair"
     elif set(trial.usual) != set(trial.stages) & set(MEASURED):

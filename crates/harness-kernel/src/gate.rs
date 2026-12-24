@@ -7,8 +7,10 @@ use crate::errors::{KernelError, short};
 use crate::exam::last_text;
 use crate::own_program::Program;
 use crate::proposed::ring0_of;
-use harness_ledger::arena::Allowance;
-use harness_ledger::evolution::gate::Known;
+use harness_ledger::arena::{Allowance, NewExperiment};
+use harness_ledger::evolution::gate::{self, Known};
+use harness_ledger::evolution::goods::{Compared, GoodState, Items};
+use harness_ledger::evolution::look;
 use harness_ledger::evolution::proposals::{Author, Proposal};
 use harness_ledger::{Ledger, LedgerError};
 use harness_store::{ErrorCode, StoreError};
@@ -30,21 +32,40 @@ const RULES: &[u8] = include_bytes!("../../../policy/promotion.json");
 const FORMAT: &str = "promotion_policy/1";
 /// It reads some thousand attempts and draws from them some thousand times.
 const LIMIT: Duration = Duration::from_secs(600);
-/// The one thing that the gate can say of a change instead of an answer.
+/// What the gate can say instead of an answer: of a change, and of two states.
 const NEEDS_OWNER: &str = "ERR_CRITIC_NEEDS_OWNER";
+/// The runs say nothing about the two states, for example because the judge has changed since. Other ones have to be made.
+const DRIFT_RUNS: &str = "ERR_DRIFT_RUNS";
 
 /// What the kernel itself needs of the rules.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Rules {
     pub sha256: String,
+    /// The shadow, the canary and the way back.
+    pub watch: look::Rules,
+    pub drift: Drift,
     /// How often the private and the sealed tasks may be looked at.
     pub private: Allowance,
     pub sealed: Allowance,
 }
 
+/// When the live state is compared with the last good one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Drift {
+    pub promotions: i64,
+    pub days: i64,
+    pub most_lost: f64,
+}
+
 impl Rules {
     fn read(bytes: &[u8]) -> Option<Self> {
         let rules: Value = serde_json::from_slice(bytes).ok()?;
+        let count = |part: &str, name: &str| rules[part][name].as_i64().filter(|one| *one >= 1);
+        let share = |part: &str, name: &str| {
+            rules[part][name]
+                .as_f64()
+                .filter(|one| *one > 0.0 && *one <= 0.5)
+        };
         let looks = |stage: &str| {
             let number = |name: &str| rules[stage][name].as_i64().filter(|number| *number >= 1);
             Some(Allowance {
@@ -58,6 +79,24 @@ impl Rules {
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
                 .collect(),
+            watch: look::Rules {
+                share: share("canary", "share")?,
+                sessions: count("canary", "sessions")?,
+                looks: count("canary", "looks")?,
+                days: count("canary", "days")?,
+                shadow_sessions: count("shadow", "sessions")?,
+                shadow_days: count("shadow", "days")?,
+                margin: share("rollback", "margin")?,
+                most_growth: rules["rollback"]["most_growth"]
+                    .as_f64()
+                    .filter(|one| *one >= 1.0)?,
+                level: share("rollback", "level")?,
+            },
+            drift: Drift {
+                promotions: count("drift", "promotions")?,
+                days: count("drift", "days")?,
+                most_lost: share("drift", "most_lost")?,
+            },
             private: looks("private")?,
             sealed: looks("sealed")?,
         })
@@ -100,6 +139,36 @@ pub fn question(
         .ok_or_else(|| GATE.silent("the gate made no question"))
 }
 
+/// How the live versions together compare with the last good state, from the runs of an experiment.
+pub fn compare_states(
+    app: &App,
+    experiment_id: &str,
+    good: &GoodState,
+    live: &Items,
+) -> Result<Compared, KernelError> {
+    let (registration, runs) = gate::experiment(&app.ledger, experiment_id)?;
+    let facts = json!({
+        "state_id": good.state_id,
+        "good": good.items,
+        "live": live,
+        "registration": registration.as_ref().map(registered),
+        "runs": runs,
+    });
+    let said = ask(app, "drift", experiment_id, facts, Map::new())?;
+    let verdict = serde_json::from_value(said["verdict"].clone());
+    let texts = said["code"].as_str().zip(said["text"].as_str());
+    let (Ok(verdict), Some((code, text))) = (verdict, texts) else {
+        return Err(GATE.silent("the gate compared nothing"));
+    };
+    Ok(Compared {
+        experiment_id: experiment_id.to_owned(),
+        verdict,
+        code: code.to_owned(),
+        reason: short(text),
+        difference: said["value"].as_f64(),
+    })
+}
+
 /// The letter of the new version, by lot.
 pub fn drawn() -> &'static str {
     if random::<bool>() { "A" } else { "B" }
@@ -123,8 +192,10 @@ fn ask(
         return Ok(answer.clone());
     }
     let detail = short(said["detail"].as_str().unwrap_or("it did not say why"));
-    if said["error"] == NEEDS_OWNER {
-        return Err(KernelError::new(-32005, NEEDS_OWNER, detail));
+    for known in [NEEDS_OWNER, DRIFT_RUNS] {
+        if said["error"] == known {
+            return Err(KernelError::new(-32005, known, detail));
+        }
     }
     Err(GATE.silent(&format!("the gate did not decide: {detail}")))
 }
@@ -167,13 +238,6 @@ fn facts(app: &App, known: &Known) -> Result<Value, KernelError> {
     let is_live = artifacts.current(id)?.as_deref() == base;
     let promotion = app.guards.auto_promote.status();
     let redactor = app.trust.redactor()?;
-    let registration = known.registration.as_ref().map(|found| {
-        json!({
-            "experiment_id": found.experiment_id, "primary_outcome": found.primary_outcome, "margin": found.margin,
-            "max_attempts": found.max_attempts, "scorer_sha256": found.scorer_sha256,
-            "registered_utc": found.registered_utc,
-        })
-    });
     let fixes: Vec<&Value> = known
         .proposal
         .contract
@@ -200,11 +264,18 @@ fn facts(app: &App, known: &Known) -> Result<Value, KernelError> {
         "is_switched_on": promotion.switched_on,
         // The checks of a part come with the parts that grow (M5.1). Until then nobody has run any, and the gate waits for them.
         "conformance": null,
-        "registration": registration,
+        "registration": known.registration.as_ref().map(registered),
         "runs": known.runs,
         "looks": known.looks,
         "critic": critic(app, known)?,
     }))
+}
+
+fn registered(found: &NewExperiment) -> Value {
+    json!({
+        "experiment_id": found.experiment_id, "primary_outcome": found.primary_outcome, "margin": found.margin,
+        "max_attempts": found.max_attempts, "scorer_sha256": found.scorer_sha256, "registered_utc": found.registered_utc,
+    })
 }
 
 /// What the store has, or nothing when it is not whole any more. A disk that does not answer is no such thing.
@@ -312,6 +383,25 @@ mod tests {
                     let found = read(&|data| data[stage][name] = wrong.clone());
                     assert_eq!(found, None, "{stage}.{name} = {wrong}");
                 }
+            }
+        }
+        for (part, name) in [
+            ("shadow", "sessions"),
+            ("shadow", "days"),
+            ("canary", "share"),
+            ("canary", "sessions"),
+            ("canary", "looks"),
+            ("canary", "days"),
+            ("rollback", "margin"),
+            ("rollback", "most_growth"),
+            ("rollback", "level"),
+            ("drift", "promotions"),
+            ("drift", "days"),
+            ("drift", "most_lost"),
+        ] {
+            for wrong in [json!(0), json!(-1), json!(null), json!("1")] {
+                let found = read(&|data| data[part][name] = wrong.clone());
+                assert_eq!(found, None, "{part}.{name} = {wrong}");
             }
         }
         assert_eq!(Rules::read(&RULES[1..]), None);
