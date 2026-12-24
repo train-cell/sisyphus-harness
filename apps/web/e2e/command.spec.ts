@@ -1,6 +1,7 @@
 /** The command `web` as a process of its own: what it shows, what it refuses, and how it ends (plan Appendix C, H1). */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { shortId } from "../../../packages/cli/src/runs.ts";
 import { bash } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, signIn, test } from "./support/pages.ts";
@@ -44,8 +45,14 @@ test.describe("the command web", () => {
       "",
       expect.not.stringContaining(code),
     ]);
+    const pressed = own.err;
     expect(await own.stop()).toBe(0);
     expect(() => process.kill(own.pid, 0)).toThrow(/ESRCH/);
+    // Whoever closes the page learns which work goes on without it.
+    const last = own.err.slice(pressed.length);
+    expect(last).toContain("the page is closed. These runs go on:");
+    expect(last).toContain(shortId({ run_id: run }));
+    expect(last).toContain("Πρόσθεσε τη λέξη κανέλα");
     await expect(page.getByText(/^The server does not answer/)).toBeVisible();
     await expect(page.getByText(/start it again: \S+ web$/)).toBeVisible();
     // The run does not hang on the page: its question still waits, and the terminal answers it.
@@ -74,6 +81,7 @@ test.describe("the command web", () => {
     const pressed = silent.err;
     expect(await silent.stop()).toBe(0);
     expect(silent.err.slice(pressed.length)).not.toMatch(/code for the page/);
+    expect(silent.err.slice(pressed.length)).toContain("the page is closed. No run is at work");
 
     const asked = await stage.webWith("--port", "0", "--json", "--print-code");
     expect(JSON.parse(asked.out)).toEqual({ url: asked.url });

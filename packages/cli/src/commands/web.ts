@@ -18,9 +18,12 @@ import { Output } from "../output.ts";
 import { findRun } from "../runs.ts";
 import { lookOf } from "../show/look.ts";
 import { type FoundProject, ManyProjects, projectAt } from "../work/project.ts";
+import { runsText } from "./history.ts";
 import { run } from "./run.ts";
 
 const ANSWER_BYTES = 1 << 20;
+const MOST_NAMED = 50;
+const LAST_LOOK_MS = 2_000;
 
 export const web: Command = {
   name: "web",
@@ -78,8 +81,28 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   } finally {
     await server.close();
   }
-  output.note(look.quiet("· the page is closed. Runs that work in the background go on"));
+  output.note(look.quiet(`· the page is closed. ${await stillAtWork(invocation, only)}`));
   return EXIT.success;
+}
+
+/** What goes on without the page. Whoever has pressed Ctrl-C does not wait long for it. */
+async function stillAtWork(
+  { kernel, look }: Invocation,
+  only: ReadonlySet<string> | null,
+): Promise<string> {
+  try {
+    const owner = await kernel.owner();
+    const asked = { open: true, limit: MOST_NAMED };
+    const { runs } = await owner.call("run.list", asked, { deadlineMs: LAST_LOOK_MS });
+    const own = runs.filter(
+      ({ origin_id, project_id }) => origin_id === "user" && (only?.has(project_id) ?? true),
+    );
+    if (own.length === 0) return "No run is at work";
+    return `These runs go on:\n${runsText(own, look)}`;
+  } catch {
+    // intentionally ignored: the page is closed all the same, and without the kernel nobody knows which runs there are
+    return "Runs that work in the background go on";
+  }
 }
 
 function portIn(given: Invocation["given"]): number {
