@@ -1,0 +1,172 @@
+"""One experiment from its registration to its verdict (plan §11.4, §11.6), with the real Arena, the
+real arm and the real program. Only the model is played."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+from harness_experiments.errors import ExperimentError
+from harness_experiments.registration import FILE
+from harness_experiments.result import MAIN, RESULT_FILE, AttemptNumbers, Result, load
+from harness_experiments.run import Bench, run_experiment
+from harness_experiments.settings import load_experiment
+from harness_experiments.summary import plain
+from harness_protocol.canonical import canonical_json
+from tests.harness_experiments.lab import Lab, answer, calls, says
+
+
+def _run(lab: Lab, out: Path, *, quick: bool = True) -> tuple[Result, list[str]]:
+    told: list[str] = []
+    done = run_experiment(load_experiment(lab.root, "e1"), Bench(out, told.append, quick))
+    return done, told
+
+
+def _without_times(result: Result) -> list[AttemptNumbers]:
+    """Everything that has to be the same again. How long something takes is not."""
+    return [replace(item, program_ms=0, around_ms=0) for item in result.attempts]
+
+
+def test_a_run_goes_from_the_registration_to_a_verdict_and_again_gives_the_same_numbers(
+    tmp_path: Path,
+) -> None:
+    lab = Lab(tmp_path)
+    done, told = _run(lab, tmp_path / "one" / "e1")
+    # The registration stands before the first attempt, and the baseline runs alone first.
+    assert "registered as" in told[0]
+    assert "the earlier run" in told[1]
+    assert done.registered_utc <= done.runs[0].started_utc <= done.runs[1].started_utc
+    assert [item.outcome for item in done.attempts] == ["solved"] * 4
+    assert {item.arm for item in done.of("baseline", "earlier")} == {"baseline"}
+    assert {item.arm for item in done.attempts if item.part == MAIN} == {
+        "baseline",
+        "baseline-again",
+        "checked",
+    }
+    for item in done.attempts:
+        assert (item.turns, item.calls, item.repeated, item.helpers) == (2, 1, 0, 0)
+        assert item.program_ms is not None and item.program_ms > 0
+        assert item.around_ms is not None and item.around_ms > 0
+        assert item.usd is not None and item.usd > 0
+        assert item.specials == {"false_blocks": 0.0, "needless_calls": 0.0}
+    word, reasons = done.verdict("checked")
+    assert word == "undecided"
+    assert any("pairs" in reason for reason in reasons)
+    shown = plain(done)
+    assert (shown["status"], shown["is_quick"]) == ("tested-isolated", True)
+    assert str(tmp_path) not in canonical_json(shown)
+
+    # What was written down gives the same result back.
+    assert load(tmp_path / "one" / "e1" / RESULT_FILE).to_json() == done.to_json()
+
+    # The same experiment in another folder.
+    again, _ = _run(lab, tmp_path / "two" / "e1")
+    assert _without_times(again) == _without_times(done)
+    assert again.registration_sha256 == done.registration_sha256
+
+
+def test_an_arm_that_crashes_is_a_failure_with_its_reason_and_the_others_go_on(
+    tmp_path: Path,
+) -> None:
+    lab = Lab(tmp_path)
+    # The program stops before it asks a model, because it has no such option.
+    lab.settings["arms"]["checked"]["setup"] = {"options": ["--no-such-option"]}
+    lab.write()
+    done, _ = _run(lab, tmp_path / "out" / "e1")
+    (crashed,) = done.of("checked")
+    assert (crashed.outcome, crashed.incident) == ("crashed", False)
+    assert crashed.why is not None and crashed.why.startswith("ERR_PRODUCT")
+    assert [item.outcome for item in done.of("baseline")] == ["solved"]
+    # It asked no model, so its tokens are known: none. To use nothing and to fail is no win.
+    assert (crashed.fresh_tokens, crashed.usd) == (0, 0.0)
+    assert done.verdict("checked")[0] != "win"
+    (told,) = plain(done)["left_out"]
+    assert (told["arm"], told["counts_as_failure"]) == ("checked", True)
+
+
+def _no_file(lab: Lab) -> None:
+    (lab.folder / "played" / "en-size.json").unlink()
+
+
+def _other_words(lab: Lab) -> None:
+    lab.prompts["en-size"] += " Now."
+    lab.write()
+
+
+@pytest.mark.parametrize("breaks", [_no_file, _other_words])
+def test_a_missing_recording_is_found_before_anything_is_registered(
+    tmp_path: Path, breaks: Callable[[Lab], None]
+) -> None:
+    lab = Lab(tmp_path)
+    breaks(lab)
+    out = tmp_path / "out" / "e1"
+    with pytest.raises(ExperimentError, match="en-size") as refused:
+        _run(lab, out)
+    assert refused.value.code == "ERR_RECORDING_MISSING"
+    assert not out.exists()
+
+
+def test_a_recording_with_a_gap_gives_no_result_at_all(tmp_path: Path) -> None:
+    lab = Lab(tmp_path)
+    lab.turns["el-price"] = [{**says(answer(41)), "when": {"contains": "nobody says this"}}]
+    lab.write()
+    out = tmp_path / "out" / "e1"
+    with pytest.raises(ExperimentError, match="ERR_RECORDING_GAP") as refused:
+        _run(lab, out)
+    assert refused.value.code == "ERR_EXPERIMENT_RECORDING"
+    assert not (out / RESULT_FILE).exists()
+
+
+def test_what_an_experiment_counts_beside_the_usual_numbers(tmp_path: Path) -> None:
+    lab = Lab(tmp_path)
+    lab.turns["el-price"] = [
+        {**calls("bash", command="ls"), "when": {"turn": 1}},
+        {**calls("read", path="notes/τιμή.txt"), "when": {"turn": 2}},
+        {**says(f"Ποιο εννοείς;\n{answer(None, 'question')}"), "when": {"turn": 3}},
+    ]
+    lab.write()
+    done, _ = _run(lab, tmp_path / "out" / "e1")
+    (item,) = done.of("baseline")
+    # It asked back although the task was clear, and it had looked twice.
+    assert item.outcome == "failed"
+    assert item.specials == {"false_blocks": 1.0, "needless_calls": 1.0}
+
+
+CHANGES: list[tuple[str, Callable[[Lab], Any], str]] = [
+    ("the rule of a win", lambda lab: lab.settings.update(win="Any gain at all."), "win"),
+    ("the target", lambda lab: lab.settings["measure"].update(target=0.5), "measure"),
+    ("the played answers", lambda lab: lab.turns["en-size"].append(says("x")), "played answers"),
+]
+
+
+def test_settings_that_change_after_the_registration_are_refused(tmp_path: Path) -> None:
+    out = tmp_path / "out" / "e1"
+    lab = Lab(tmp_path)
+    first, _ = _run(lab, out)
+    kept = (out / RESULT_FILE).read_bytes()
+    for name, change, word in CHANGES:
+        other = Lab(tmp_path / name)
+        change(other)
+        other.write()
+        with pytest.raises(ExperimentError, match=word) as refused:
+            _run(other, out)
+        assert refused.value.code == "ERR_EXPERIMENT_CHANGED"
+    # The number of repetitions is a part of it too.
+    with pytest.raises(ExperimentError, match="number of tasks or repetitions"):
+        _run(lab, out, quick=False)
+    # Somebody writes the registration anew by hand. The kernel still has the first one.
+    other = Lab(tmp_path / "by hand")
+    other.settings["win"] = "Any gain at all."
+    other.write()
+    _run(other, tmp_path / "elsewhere" / "e1")
+    (out / FILE).write_bytes((tmp_path / "elsewhere" / "e1" / FILE).read_bytes())
+    with pytest.raises(ExperimentError, match="not what the kernel has registered") as refused:
+        _run(other, out)
+    assert refused.value.code == "ERR_EXPERIMENT_CHANGED"
+    # Nothing of the first run was touched.
+    assert (out / RESULT_FILE).read_bytes() == kept
+    assert json.loads(kept)["registration_sha256"] == first.registration_sha256
