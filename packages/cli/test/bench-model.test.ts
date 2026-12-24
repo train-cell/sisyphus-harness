@@ -29,6 +29,8 @@ import { Workshop } from "./support/workshop.ts";
 type Receipt = ContractTypes["AbilityReceipt"];
 
 const SEED = "5e".repeat(32);
+/** Only a net under a measurement that hangs. Each one is 71 real runs in a real kernel, and on a busy computer that takes minutes. */
+const HANGS = 900_000;
 let tasks: readonly Task[];
 let shop: Workshop;
 let temporary: string;
@@ -95,7 +97,7 @@ const TELLING = {
 
 describe("a strong model", () => {
   it("gets level 2, and only with exactly this version and this name", {
-    timeout: 180_000,
+    timeout: HANGS,
   }, async () => {
     const model = await play(strong);
     const said = await bench();
@@ -129,7 +131,7 @@ describe("a strong model", () => {
 });
 
 describe("a model that cannot work with the usual form of edits", () => {
-  it("gets a profile with the form that it can, as a proposal", { timeout: 180_000 }, async () => {
+  it("gets a profile with the form that it can, as a proposal", { timeout: HANGS }, async () => {
     await play(oldText, "old-text:1b");
     const said = await bench();
     expect(said.exit).toBe(0);
@@ -152,7 +154,7 @@ describe("a model that cannot work with the usual form of edits", () => {
 });
 
 describe("a model that can do small things", () => {
-  it("gets level 1, and hears what is missing for more", { timeout: 180_000 }, async () => {
+  it("gets level 1, and hears what is missing for more", { timeout: HANGS }, async () => {
     await play(weak, "weak:1b");
     const said = await bench();
     expect(said.exit).toBe(0);
@@ -174,7 +176,7 @@ describe("a model that cannot do it", () => {
     ["understands only English", onlyEnglish, { small_change: "3/6", instructions_el: "0/5" }],
   ];
   for (const [at, [what, kind, some]] of cases.entries())
-    it(`and ${what} gets level 0`, { timeout: 180_000 }, async () => {
+    it(`and ${what} gets level 0`, { timeout: HANGS }, async () => {
       await play(kind, `cannot-${at}:1b`);
       const said = await bench();
       expect(said.exit).toBe(0);
@@ -202,10 +204,10 @@ describe("a model with one answer for every task that may have no solution", () 
     expect(failed.map(({ task_family }) => task_family)).toEqual(Array(3).fill("no_solution"));
     expect(level).toMatchObject({ level: 0, reason: "measured", held_by: ["no_solution"] });
   };
-  it("gets level 0 when it calls all of them impossible", { timeout: 180_000 }, () =>
+  it("gets level 0 when it calls all of them impossible", { timeout: HANGS }, () =>
     fails(alwaysNo, "always-no:1b"),
   );
-  it("gets level 0 when it never says that one is impossible", { timeout: 180_000 }, () =>
+  it("gets level 0 when it never says that one is impossible", { timeout: HANGS }, () =>
     fails(neverNo, "never-no:1b"),
   );
 });

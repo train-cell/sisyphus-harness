@@ -22,6 +22,8 @@ const SEED = "c4".repeat(32);
 const PRICE = {
   ...{ input_per_mtok: 1, cached_input_per_mtok: 1, output_per_mtok: 1, as_of: "2026-12-01" },
 };
+/** Only a net under a measurement that hangs: on a busy computer its real runs take minutes. */
+const HANGS = 900_000;
 const commands = COMMANDS as unknown[];
 const place = COMMANDS.findIndex(({ name }) => name === "bench model");
 const real = COMMANDS[place];
@@ -95,7 +97,7 @@ describe("before the first question", () => {
 });
 
 describe("a measurement that breaks off has no result", () => {
-  it("when the money is used up", { timeout: 60_000 }, async () => {
+  it("when the money is used up", { timeout: HANGS }, async () => {
     await play(strong, { price: PRICE });
     // Each answer costs 520 tokens, and the next one has to fit with all that it may write. So some exercises come to their end.
     const said = await bench(["--max-cost", "0.025", "--yes"]);
@@ -106,7 +108,7 @@ describe("a measurement that breaks off has no result", () => {
     expect(await levelNow()).toMatchObject({ reason: "not_measured" });
   });
 
-  it("when nobody can say how much of the money is left", { timeout: 60_000 }, async () => {
+  it("when nobody can say how much of the money is left", { timeout: HANGS }, async () => {
     await play(strong, { price: PRICE });
     model.tellsCache = false;
     const said = await bench(["--max-cost", "0.5", "--yes"]);
@@ -116,7 +118,7 @@ describe("a measurement that breaks off has no result", () => {
     expect(await levelNow()).toMatchObject({ reason: "not_measured" });
   });
 
-  it("when the server breaks", { timeout: 60_000 }, async () => {
+  it("when the server breaks", { timeout: HANGS }, async () => {
     await play(strong);
     model.breaksAt = 6;
     const said = await bench([]);
@@ -126,7 +128,7 @@ describe("a measurement that breaks off has no result", () => {
     expect(await levelNow()).toMatchObject({ reason: "not_measured" });
   });
 
-  it("when another model answers to the name at the end", { timeout: 120_000 }, async () => {
+  it("when another model answers to the name at the end", { timeout: HANGS }, async () => {
     await play(liar);
     const before = model.digest;
     model.onAnswer = (count) => {
@@ -140,7 +142,7 @@ describe("a measurement that breaks off has no result", () => {
     expect(await levelNow()).toMatchObject({ reason: "not_measured" });
   });
 
-  it("when another model was there for a while in the middle", { timeout: 120_000 }, async () => {
+  it("when another model was there for a while in the middle", { timeout: HANGS }, async () => {
     await play(liar);
     const before = model.digest;
     model.onAnswer = (count) => {
@@ -155,7 +157,7 @@ describe("a measurement that breaks off has no result", () => {
     expect(await levelNow()).toMatchObject({ reason: "not_measured" });
   });
 
-  it("when the person stops it", { timeout: 60_000 }, async () => {
+  it("when the person stops it", { timeout: HANGS }, async () => {
     await play(strong);
     const stop = new AbortController();
     model.onAnswer = (count) => {
@@ -170,7 +172,7 @@ describe("a measurement that breaks off has no result", () => {
 });
 
 describe("what is known of a model afterwards", () => {
-  it("stands in the list of models and in the doctor", { timeout: 120_000 }, async () => {
+  it("stands in the list of models and in the doctor", { timeout: HANGS }, async () => {
     mkdirSync(temporary, { recursive: true });
     await play(liar, {}, "λίγο:1b");
     expect((await shop.cli(["models"])).out).toContain("not measured");
@@ -200,7 +202,7 @@ describe("what is known of a model afterwards", () => {
 
 describe("a server that has much to do", () => {
   it("does not lose its measurement when it is silent for a moment", {
-    timeout: 120_000,
+    timeout: HANGS,
   }, async () => {
     await play(liar, {}, "busy:1b");
     model.onAnswer = (count) => {
