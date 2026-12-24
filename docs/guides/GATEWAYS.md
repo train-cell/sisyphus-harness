@@ -29,7 +29,7 @@ Use `127.0.0.1` and not `localhost`. Another name is refused, because a page on 
 | `gateway.api` | the local API | nothing listens. A server that runs already answers `403 api_off` from the next request on |
 | `gateway.webhooks` | the webhooks | nothing listens. A receiver that runs already answers `503 ERR_WEBHOOK_OFF` |
 
-Both are off in a fresh profile, only the owner can turn them, and the kernel is asked at every request. `sisyphus gateway` serves what is on, until Ctrl-C.
+Both are off in a fresh profile, only the owner can turn them, and the kernel is asked at every request. `sisyphus gateway` serves what is on, until Ctrl-C. It can run for days: when the kernel under it has ended, it starts it again.
 
 ## Commands
 

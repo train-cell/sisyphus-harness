@@ -7,6 +7,10 @@ import { createInterface } from "node:readline";
 import { CronService, parseBlueprint, SystemClock } from "@harness/cron";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { askOwner } from "../../gateways/src/core/questions.ts";
+import {
+  kernelsOf,
+  removeHomeWithThisProgram,
+} from "../../protocol/test/client/support/real-kernel.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { HOOKS_FILE } from "../src/gateway/hooks-file.ts";
 import { Workshop } from "./support/workshop.ts";
@@ -255,5 +259,27 @@ describe("messages of which nobody knows whether they arrived", () => {
     expect(given.map(({ payload }) => payload)).toEqual([
       expect.objectContaining({ answer: "arrived", reply_key: "gw:one" }),
     ]);
+  });
+});
+
+describe("a gateway that serves for days", () => {
+  it("finds a kernel again after the one of its start has ended, as it does when nobody asks for half an hour", async () => {
+    await turnOn("gateway.webhooks", "off");
+    await turnOn("gateway.api");
+    const { token } = (await jsonOf("gateway", "token", "after a rest")) as { token: string };
+    const open = await gateway();
+    const ask = async () => {
+      const headers = { authorization: `Bearer ${token}` };
+      return (await fetch(`${open.api}/models`, { headers })).status;
+    };
+    expect(await ask()).toBe(200);
+    const { home } = shop.at;
+    // The next kernel belongs to nobody, so it ends with this test program at the latest.
+    removeHomeWithThisProgram(home);
+    const first = kernelsOf(home);
+    await shop.at.system.call("kernel.shutdown", {});
+    await expect.poll(() => first.some((id) => kernelsOf(home).includes(id))).toBe(false);
+    await expect.poll(ask, { timeout: 30_000 }).toBe(200);
+    expect(await open.stop()).toBe(0);
   });
 });

@@ -22,6 +22,7 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { apiPorts } from "../gateway/api-ports.ts";
 import { startTaker } from "../gateway/calendar.ts";
 import { readHooks } from "../gateway/hooks-file.ts";
+import { keepKernel } from "../gateway/keep-kernel.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { MODE_HELP, modeOf } from "../work/contract.ts";
 import { projectAt } from "../work/project.ts";
@@ -72,11 +73,16 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
     throw new NotAvailable(
       `everything here is switched off. For the local API: ${BRAND.command} flags set ${GATEWAY_FLAGS.api.flag_id} on. For webhooks: ${BRAND.command} flags set ${GATEWAY_FLAGS.webhooks.flag_id} on`,
     );
-  const note = (trouble: Trouble) =>
-    output.note(look.warn(`! ${oneLine(`${trouble.code}: ${trouble.detail}`, 400)}`));
   const hooks = () => readHooks(kernel.appHome);
   // A file that is wrong is better noticed here than by a sender.
   const names = [...(await hooks()).keys()];
+  const tell = ({ code, detail }: Trouble) =>
+    output.note(look.warn(`! ${oneLine(`${code}: ${detail}`, 400)}`));
+  const keeper = keepKernel(kernel, tell);
+  const note = (trouble: Trouble) => {
+    tell(trouble);
+    keeper.look();
+  };
   const clock = new SystemClock();
   const taker = hasHooks ? startTaker(system, hooks, note) : null;
   const doors: Door[] = [];
@@ -121,6 +127,7 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
     // The runs whose callers wait here are stopped before the connection to the kernel ends.
     await Promise.all(doors.map((door) => door.close()));
     await taker?.stop();
+    await keeper.stop();
   }
   output.note(look.quiet("· it is closed"));
   return EXIT.success;
