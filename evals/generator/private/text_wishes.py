@@ -207,7 +207,7 @@ def two_boats(seed: bytes, index: int) -> Draft:
     name, other_name = draw.some_of("name", 2, ("Αύρα", "Μαΐστρος", "Αλκυόνα", "Γοργόνα"))
     here, there = draw.some_of("harbour", 2, ("Βαθύ", "Λιμνιώνας", "Αγκάλη", "Μώλος"))
     ours, twin, third = draw.numbers("id", 3, 10, 99)
-    seats, twin_seats, third_seats = draw.numbers("seats", 3, 40, 90)
+    seats, twin_seats, third_seats = draw.numbers("seats", 3, 110, 140)
     a, b, c, d, e = draw.numbers("taken", 5, 2, 18)
     boats = [(ours, name, here, seats), (twin, name, there, twin_seats)]
     boats.insert(draw.number("place", 0, 2), (third, other_name, here, third_seats))

@@ -129,7 +129,8 @@ def test_a_batch_with_a_task_that_fails_its_self_test_is_not_written(tmp_path: P
         check=False,
     )
     assert done.returncode == 2
-    assert "ERR_GENERATOR_SELF_TEST: 1 generated task(s) fail their self-test" in done.stderr
+    failed = "ERR_GENERATOR_SELF_TEST: 1 generated task(s) fail their self-test: one-more-option"
+    assert failed in done.stderr
     assert not (tmp_path / "app").exists()
 
 

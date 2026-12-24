@@ -53,6 +53,7 @@ def no_cent_is_lost(seed: bytes, index: int) -> Draft:
         "nothing to share": (0, [a, b]),
         "one cent for three": (1, [a, a, a]),
         "a very large amount": (10**18 + 1, [a, b, c]),
+        "another very large amount": (10**17 + 3, [7, 11, 13]),
     }
     return code_task(
         draw,

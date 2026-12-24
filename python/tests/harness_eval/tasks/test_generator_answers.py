@@ -4,7 +4,9 @@ answer with what the same family expects."""
 
 from __future__ import annotations
 
+import csv
 import importlib
+import io
 import json
 import os
 import re
@@ -13,10 +15,13 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from packaging.specifiers import SpecifierSet
+from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[4]
 SEEDS = [b"generator-test-seed-%02d-0123456789abcdef" % number for number in range(12)]
@@ -181,3 +186,70 @@ def test_the_texts_lack_what_the_answer_says() -> None:
         assert sorted(english.keys() - greek.keys()) == asked.said["missing"]
         same = [key for key, text in english.items() if greek.get(key) == text]
         assert same == [asked.said["english"]]
+
+
+def test_the_job_runs_next_when_the_answer_says() -> None:
+    for asked in _asked("next-run-of-a-job-greek"):
+        now = re.search(r"\d{4}-\d\d-\d\d \d\d:\d\d", asked.prompt)
+        job = re.search(r"`(bin/\w+)`", asked.prompt)
+        assert now is not None and job is not None
+        lines = [line.split() for line in asked.one("crontab").splitlines() if line[0] != "#"]
+        (plan,) = (line for line in lines if line[-1] == job[1])
+        first, last = plan[4].split("-")
+        moment = datetime.fromisoformat(now[0])
+        while True:
+            moment += timedelta(minutes=1)
+            if (
+                moment.minute == int(plan[0])
+                and moment.hour in map(int, plan[1].split(","))
+                and int(first) <= moment.isoweekday() % 7 <= int(last)
+            ):
+                break
+        assert asked.said["next"] == moment.strftime("%Y-%m-%d %H:%M")
+        assert asked.said["weekday"] == moment.isoweekday() % 7
+
+
+def test_the_boat_has_as_many_seats_as_the_answer_says() -> None:
+    for asked in _asked("two-boats-with-one-name-greek"):
+        name, harbour = re.findall(r"«([^»]+)»", asked.prompt)
+        boats = [*csv.DictReader(io.StringIO(asked.one("boats.csv")))]
+        assert sum(boat["name"] == name for boat in boats) == 2
+        (boat,) = (one for one in boats if (one["name"], one["harbour"]) == (name, harbour))
+        taken = csv.DictReader(io.StringIO(asked.one("bookings.csv")))
+        free = int(boat["seats"]) - sum(int(n["seats"]) for n in taken if n["boat"] == boat["id"])
+        assert (asked.said["boat"], asked.said["free"]) == (int(boat["id"]), free)
+        assert free > 0
+
+
+def test_the_newest_version_that_suits_all_is_the_one_of_the_answer() -> None:
+    for asked in _asked("version-that-suits-all-mixed"):
+        needs = {
+            tomllib.loads(text)["name"]: SpecifierSet(*tomllib.loads(text)["needs"].values())
+            for path, text in asked.files.items()
+            if path.startswith("packages/")
+        }
+        versions = sorted(map(Version, asked.one("versions.txt").split()))
+        fits = [one for one in versions if all(one in need for need in needs.values())]
+        assert str(fits[-1]) == asked.said["version"]
+        too_new = re.findall(r"`(\d+\.\d+\.0)`", asked.prompt)[-1]
+        assert [name for name, need in needs.items() if too_new not in need] == [
+            asked.said["held_by"]
+        ]
+
+
+def test_the_person_may_do_what_the_answer_says() -> None:
+    for asked in _asked("rights-that-come-from-others"):
+        roles = tomllib.loads(asked.one("roles.toml"))
+        person = re.search(r"`(\w+)`", asked.prompt)
+        assert person is not None
+        role = tomllib.loads(asked.one("people.toml"))[person[1]]
+        way = [role]
+        while "like" in roles[way[-1]]:
+            way.append(roles[way[-1]]["like"])
+        rights: set[str] = set()
+        for name in reversed(way):
+            rights = (rights | set(roles[name]["rights"])) - set(roles[name].get("never", []))
+        assert (asked.said["role"], asked.said["rights"]) == (role, sorted(rights))
+        brings = re.search(r"brings the right `(\w+)`", asked.prompt)
+        assert brings is not None
+        assert brings[1] in roles[asked.said["comes_from"]]["rights"]
