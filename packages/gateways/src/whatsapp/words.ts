@@ -1,0 +1,133 @@
+/**
+ * Every sentence that a person sees on WhatsApp (plan H15, M6.4 brief). One table in English and one in Greek, with the same keys and the
+ * same blanks: a blank is written `{name}`. A message that has no blank filled is refused, so no half sentence reaches a person.
+ */
+
+export type Language = "el" | "en" | "both";
+
+export const WORDS = {
+  en: {
+    notice:
+      "WhatsApp may restrict or close an account that uses an unofficial client. This plugin uses one (Baileys). Pairing your phone is your decision, and this program does not do it.",
+    setup_title: "WhatsApp, step by step",
+    setup_switch_on: "1. The channel is on.",
+    setup_switch_off: "1. The channel is off. Turn it on yourself with: {command}",
+    setup_package:
+      "2. The WhatsApp library is not in this program. You install the version you have checked, by hand (pending-live).",
+    setup_pairing:
+      "3. Pairing needs your phone and a code. This program stops here and pairs nothing. You do it yourself, in a separate process (pending-live).",
+    cannot_hear: "I cannot listen to voice messages yet. Please write it as text.",
+    no_run:
+      "Tasks are not connected to a run in this build, so nothing was done. Ask on the computer for now.",
+    unknown_command:
+      "I do not know that command. Free text is a task. Try /status to see the computer.",
+    sensitive_here: "This command works only in your own chat with the assistant.",
+    screenshot_off: "Screenshots are off, and this build takes none.",
+    away_later: "Away mode comes with the next part of the build.",
+    rights_refused:
+      "A message cannot change rights, senders, rules or a policy. Change them on the computer.",
+    destination_refused:
+      "A new destination, a screenshot, publishing or a changed permission needs your decision on the computer.",
+    card:
+      "[{id}] {summary}. Reply `approve {id} {code}`, `diff {id}` or `reject {id} <reason>`.",
+    approval_kernel_refused:
+      "The kernel did not take this answer ({reason}). Nothing was approved. Look at it on the computer.",
+    refused_group: "An answer in a group is not taken. Answer in your own chat.",
+    refused_quote: "An answer that quotes another message is not taken. Send the command again.",
+    refused_forwarded: "A forwarded message is not taken as an answer. Write the command yourself.",
+    refused_edited: "An edited message is not taken as an answer. Send the command again.",
+    refused_before_card: "This answer came before its question. Wait for the card and answer it.",
+    refused_code: "This code is not the one of that question. Check the card and try again.",
+    refused_short_only: "A code alone is not an answer. Send the whole command from the card.",
+    refused_unknown: "There is no open question with that number.",
+    refused_expired: "This question has run out of time. Ask again on the computer.",
+    refused_used: "This answer was used already, and it works once.",
+    refused_foreign: "This question is for another person or project.",
+    refused_changed: "The content of this question has changed since the card. Look at it again.",
+    unknown_project: "There is no project named {name} here.",
+    paused_job:
+      "The job {name} paused after five failures in a row. To start it again: {command}",
+    digest_title: "Held back by quiet hours",
+    status_line:
+      "Memory {memory}, load {load}, models {models}, sessions {sessions}, approvals waiting {approvals}.",
+    help:
+      "Commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Anything else is a task.",
+  },
+  el: {
+    notice:
+      "Το WhatsApp μπορεί να περιορίσει ή να κλείσει λογαριασμό που χρησιμοποιεί ανεπίσημο πρόγραμμα πελάτη. Αυτό το πρόσθετο χρησιμοποιεί ένα τέτοιο (Baileys). Τη σύνδεση του τηλεφώνου σου την αποφασίζεις εσύ, και αυτό το πρόγραμμα δεν την κάνει.",
+    setup_title: "WhatsApp, βήμα βήμα",
+    setup_switch_on: "1. Το κανάλι είναι ανοιχτό.",
+    setup_switch_off: "1. Το κανάλι είναι κλειστό. Άνοιξέ το μόνος σου με: {command}",
+    setup_package:
+      "2. Η βιβλιοθήκη του WhatsApp δεν είναι μέσα σε αυτό το πρόγραμμα. Την εγκαθιστάς εσύ, με το χέρι, στην έκδοση που έχεις ελέγξει (pending-live).",
+    setup_pairing:
+      "3. Η σύνδεση θέλει το τηλέφωνό σου και έναν κωδικό. Αυτό το πρόγραμμα σταματά εδώ και δεν συνδέει τίποτα. Το κάνεις εσύ, σε χωριστή διεργασία (pending-live).",
+    cannot_hear: "Δεν μπορώ ακόμη να ακούσω φωνητικά μηνύματα. Γράψε μου το σε κείμενο.",
+    no_run:
+      "Οι εργασίες δεν είναι συνδεδεμένες με εκτέλεση σε αυτή την έκδοση, οπότε δεν έγινε τίποτα. Κάνε το προς το παρόν στον υπολογιστή.",
+    unknown_command:
+      "Δεν ξέρω αυτή την εντολή. Το ελεύθερο κείμενο είναι εργασία. Δοκίμασε /status για να δεις τον υπολογιστή.",
+    sensitive_here: "Αυτή η εντολή δουλεύει μόνο στη δική σου συζήτηση με τον βοηθό.",
+    screenshot_off: "Τα στιγμιότυπα οθόνης είναι κλειστά, και αυτή η έκδοση δεν παίρνει κανένα.",
+    away_later: "Η λειτουργία απουσίας έρχεται με το επόμενο κομμάτι της κατασκευής.",
+    rights_refused:
+      "Ένα μήνυμα δεν μπορεί να αλλάξει δικαιώματα, αποστολείς, κανόνες ή πολιτική. Άλλαξέ τα στον υπολογιστή.",
+    destination_refused:
+      "Νέος προορισμός, στιγμιότυπο οθόνης, δημοσίευση ή αλλαγμένο δικαίωμα θέλει την απόφασή σου στον υπολογιστή.",
+    card:
+      "[{id}] {summary}. Απάντησε `approve {id} {code}`, `diff {id}` ή `reject {id} <αιτία>`.",
+    approval_kernel_refused:
+      "Ο πυρήνας δεν δέχτηκε αυτή την απάντηση ({reason}). Δεν εγκρίθηκε τίποτα. Κοίταξέ το στον υπολογιστή.",
+    refused_group: "Μια απάντηση σε ομάδα δεν γίνεται δεκτή. Απάντησε στη δική σου συζήτηση.",
+    refused_quote:
+      "Μια απάντηση που παραθέτει άλλο μήνυμα δεν γίνεται δεκτή. Στείλε ξανά την εντολή.",
+    refused_forwarded:
+      "Ένα προωθημένο μήνυμα δεν γίνεται δεκτό ως απάντηση. Γράψε την εντολή μόνος σου.",
+    refused_edited: "Ένα επεξεργασμένο μήνυμα δεν γίνεται δεκτό ως απάντηση. Στείλε ξανά την εντολή.",
+    refused_before_card:
+      "Αυτή η απάντηση ήρθε πριν από την ερώτησή της. Περίμενε την κάρτα και απάντησε.",
+    refused_code: "Αυτός ο κωδικός δεν είναι της ερώτησης. Κοίταξε την κάρτα και ξαναδοκίμασε.",
+    refused_short_only: "Ένας κωδικός μόνος του δεν είναι απάντηση. Στείλε όλη την εντολή της κάρτας.",
+    refused_unknown: "Δεν υπάρχει ανοιχτή ερώτηση με αυτόν τον αριθμό.",
+    refused_expired: "Η ερώτηση αυτή έχει λήξει. Ρώτα ξανά στον υπολογιστή.",
+    refused_used: "Αυτή η απάντηση έχει ήδη χρησιμοποιηθεί, και ισχύει μία φορά.",
+    refused_foreign: "Αυτή η ερώτηση είναι για άλλο πρόσωπο ή έργο.",
+    refused_changed: "Το περιεχόμενο της ερώτησης άλλαξε από την κάρτα. Κοίταξέ το ξανά.",
+    unknown_project: "Δεν υπάρχει εδώ έργο με το όνομα {name}.",
+    paused_job:
+      "Η εργασία {name} σταμάτησε μετά από πέντε αποτυχίες στη σειρά. Για να ξαναρχίσει: {command}",
+    digest_title: "Κρατήθηκαν λόγω σιωπηλών ωρών",
+    status_line:
+      "Μνήμη {memory}, φόρτος {load}, μοντέλα {models}, συνεδρίες {sessions}, εκκρεμείς εγκρίσεις {approvals}.",
+    help:
+      "Εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Ό,τι άλλο είναι εργασία.",
+  },
+} as const;
+
+export type WordKey = keyof typeof WORDS.en;
+
+const BLANK = /\{(\w+)\}/g;
+
+/** The sentence in one language, with its blanks filled. A blank that is not given is refused. */
+export function say(
+  key: WordKey,
+  language: Language,
+  values: Readonly<Record<string, string>> = {},
+): string {
+  if (language === "both") return `${say(key, "el", values)}\n${say(key, "en", values)}`;
+  const text = WORDS[language][key];
+  return text.replace(BLANK, (_, name: string) => {
+    const value = values[name];
+    if (value === undefined)
+      throw new Error(`ERR_WORDS: the sentence ${key} needs ${name} and has none`);
+    return value;
+  });
+}
+
+/** Greek when the text has Greek letters, English when it has Latin letters only, and both when it has no letters. */
+export function languageOf(text: string): Exclude<Language, "both"> | "both" {
+  if (/\p{Script=Greek}/u.test(text)) return "el";
+  if (/\p{L}/u.test(text)) return "en";
+  return "both";
+}
