@@ -4,7 +4,7 @@
 use super::target::{covers_path, scopes};
 use super::{CommandLine, Decision, Engine, Request, Ring};
 use crate::error::{Code, Result, TrustError};
-use crate::rules::Verdict;
+use crate::rules::{FROZEN, Verdict};
 use crate::sandbox::SandboxSpec;
 use harness_protocol::contracts_generated::organ_generated::PermissionName;
 use harness_protocol::contracts_generated::run_generated::RunMode;
@@ -21,6 +21,9 @@ impl Engine {
     ///
     /// What a rule refuses to write and what only a person may answer as Ring 2B stays as it is, whatever the command does. A command that
     /// was a question of Ring 2B itself, and got its yes, may change the second kind.
+    ///
+    /// When a review has said yes and no person, the plan is tighter: what git does not have stays as it is (`Saved`), and so does whatever is
+    /// started later (`FROZEN`).
     pub fn sandbox_spec(&self, request: &Request, decision: Decision) -> Result<SandboxSpec> {
         let own = self.check(request);
         let was_asked = own.verdict == Verdict::Ask;
@@ -29,7 +32,7 @@ impl Engine {
         if own.verdict == Verdict::Deny {
             own.into_result()?;
         }
-        decision.into_result()?;
+        let decision = decision.into_result()?;
         let argv = match &request.command {
             Some(CommandLine::Argv(argv)) => argv.clone(),
             Some(CommandLine::Shell(text)) => {
@@ -56,6 +59,14 @@ impl Engine {
         }
         spec.protected = self.guard.read_only_places();
         spec.unwritable = self.unwritable(was_about_ring_2b);
+        if decision.by_review {
+            let saved = decision.saved.ok_or_else(|| {
+                let why = "a review has said yes, and nobody has asked git what would be lost";
+                TrustError::new(Code::ApprovalRequired, why)
+            })?;
+            spec.unsaved = saved.unsaved().to_vec();
+            spec.frozen = FROZEN.to_vec();
+        }
         Ok(spec)
     }
 

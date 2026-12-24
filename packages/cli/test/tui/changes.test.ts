@@ -103,7 +103,7 @@ describe("the changes of a run", () => {
       ["to a file", ["+old.txt"]],
       ["to the pipe", why],
     ]);
-  }, 10_000);
+  });
 
   it("are not looked at any more when nobody waits for them", async () => {
     const end = new AbortController();

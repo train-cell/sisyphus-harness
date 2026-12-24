@@ -4,6 +4,7 @@ import type { ContractTypes, KernelClient, RunSummary } from "@harness/protocol"
 import { UsageError } from "./errors.ts";
 
 type Run = ContractTypes["Run"];
+type Receipt = ContractTypes["ResultReceipt"];
 
 const SHORTEST = 4;
 /** The most that the kernel lists at once. */
@@ -55,6 +56,13 @@ async function firstOf(kernel: Pick<KernelClient, "call">, run: Run): Promise<Ru
   return at;
 }
 
+/**
+ * What the person wants, in their words. The goal of an agent, and of whoever took a task over, has words of other agents and of tools in it,
+ * and whoever judges must not read those as the wish of the person.
+ */
+export const wishOf = async (kernel: Pick<KernelClient, "call">, run_id: string): Promise<string> =>
+  (await firstOf(kernel, await kernel.call("run.get", { run_id }))).contract.goal;
+
 /** The run for which this one did a part of a task, or null. Whoever takes a run over begins when that one has ended. */
 export async function leaderOf(
   kernel: Pick<KernelClient, "call">,
@@ -85,6 +93,33 @@ export const limitsOf = async (
   kernel: Pick<KernelClient, "call">,
   run: Run,
 ): Promise<ContractTypes["BudgetCaps"]> => (await firstOf(kernel, run)).contract.caps;
+
+/**
+ * What the runs below this one have used, as far as they have ended. What a run after this one uses is no part of it, and a run that has asked
+ * others itself has counted them in its own receipt already.
+ */
+export async function usesBelow(
+  kernel: Pick<KernelClient, "call">,
+  { run_id, contract }: Pick<Run, "run_id" | "contract">,
+  known: ReadonlyMap<string, Receipt> = new Map(),
+): Promise<readonly Receipt["usage"][]> {
+  const counted = new Map<string, Receipt | null>();
+  const { project_id } = contract.project;
+  const { runs } = await kernel.call("run.list", { project_id, limit: MOST });
+  // The oldest first, so that whoever took the work of an agent over comes after that agent.
+  for (const one of runs.toReversed()) {
+    const above = one.parent_run_id;
+    if (above === null || (above !== run_id && !counted.has(above))) continue;
+    const ended = above === run_id ? null : counted.get(above)?.finished_utc;
+    if (ended !== null && (ended === undefined || one.created_at < ended)) continue;
+    const receipt =
+      known.get(one.run_id) ??
+      (await kernel.call("run.receipt", { run_id: one.run_id })).receipt ??
+      null;
+    counted.set(one.run_id, receipt);
+  }
+  return [...counted.values()].flatMap((receipt) => receipt?.usage ?? []);
+}
 
 /** The next run begins a moment after the first one has ended, and only when there was somebody else to ask. */
 export async function takenOver(

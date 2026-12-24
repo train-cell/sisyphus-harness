@@ -41,6 +41,7 @@ it("lists every flag of the program, all off", async () => {
     "runtime.prompt_cache",
     "tools.code_mode",
     "tools.deferral",
+    "trust.auto_review",
   ]);
   expect(listed.every(({ value }) => value === false || value === 0)).toBe(true);
 });

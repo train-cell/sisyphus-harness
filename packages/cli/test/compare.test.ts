@@ -33,7 +33,7 @@ beforeAll(async () => {
       ["--prices", join(ROOT, "evals/dev/arms/prices.json")],
     ].flat(),
   );
-}, 60_000);
+});
 afterAll(() => rm(folder, { recursive: true, force: true }));
 
 const compare = (...words: string[]) =>

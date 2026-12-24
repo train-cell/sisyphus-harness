@@ -133,6 +133,10 @@ export function wrapped(text: string, width: number, before = ""): string {
   return lines.map((line) => `${before}${line}`.trimEnd()).join("\n");
 }
 
+/** What a person has to read to its end: the lines after the first one begin below its words. */
+export const hung = (text: string, width: number, before = "  "): string =>
+  wrapped(oneLine(text, 10_000), width - before.length).replaceAll("\n", `\n${before}`);
+
 /** For example `3 min 20 s`. */
 export function duration(ms: number): string {
   const seconds = Math.round(ms / 1000);

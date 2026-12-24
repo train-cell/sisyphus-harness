@@ -81,6 +81,26 @@ pub fn arguments(plan: &Plan, folder: &PrivateFolder) -> Result<Vec<String>> {
     for path in &plan.protected {
         bind("--ro-bind-try", path)?;
     }
+    if !plan.frozen.is_empty() {
+        for root in &writable {
+            for path in closed_in(root, &plan.frozen)
+                .ok_or_else(|| refuse("the project is too large to be searched"))?
+            {
+                // A bind holds what a link leads to, and the link itself could be led to something else.
+                if path.is_symlink() {
+                    return Err(refuse(
+                        "a folder of packages is a link, and nothing holds it here",
+                    ));
+                }
+                bind("--ro-bind-try", &path)?;
+                // Through a link such a bind would open a folder outside of the project.
+                let is_folder = |open: &PathBuf| open.is_dir() && !open.is_symlink();
+                for open in plan.open_in(&path).into_iter().filter(is_folder) {
+                    bind("--bind", &open)?;
+                }
+            }
+        }
+    }
     if !plan.ring0.is_empty() {
         let patterns: Vec<(String, Vec<String>)> = plan
             .ring0
@@ -296,6 +316,41 @@ mod tests {
             let place = format!("{whole}{name}");
             assert!(open < at(&found, &["--ro-bind-try", &place, &place]));
         }
+    }
+
+    /// The plan for the yes of a review: what git does not have, and the folders of packages without those for results.
+    #[test]
+    fn what_a_review_may_not_touch_lies_over_what_is_open() {
+        let (found, project, _) = case(|spec| {
+            for name in ["node_modules/.cache/a", "a/node_modules/b/c.js", "νέο.md"] {
+                let path = spec.folder.join(name);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, "x").unwrap();
+            }
+            // Through this one a command would write in the home of the person.
+            std::os::unix::fs::symlink("/usr", spec.folder.join("node_modules/.vite")).unwrap();
+            spec.unsaved = vec![
+                spec.folder.join("νέο.md"),
+                spec.folder.with_file_name("other"),
+            ];
+            spec.frozen = vec![("node_modules", &[".cache", ".vite"]), (".venv", &[])];
+        });
+        let name = |name: &str| project.join(name).to_str().unwrap().to_owned();
+        let whole = project.to_str().unwrap();
+        let open = at(&found, &["--bind", whole, whole]);
+        for kept in ["νέο.md", "node_modules", "a/node_modules"] {
+            let place = at(&found, &["--ro-bind-try", &name(kept), &name(kept)]);
+            assert!(open < place, "{kept}");
+        }
+        let packages = at(&found, &["--ro-bind-try", &name("node_modules")]);
+        let results = name("node_modules/.cache");
+        assert!(packages < at(&found, &["--bind", &results, &results]));
+        let is_wrong = |word: &String| {
+            [".vite", "other", ".venv"]
+                .iter()
+                .any(|one| word.contains(one))
+        };
+        assert!(!found.iter().any(is_wrong), "{found:?}");
     }
 
     #[test]

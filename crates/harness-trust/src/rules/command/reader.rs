@@ -393,6 +393,10 @@ impl Reader<'_> {
             self.doubt("the name after >& is not a plain one");
         }
         if !(copies && is_stream && read.word.fixed) {
+            let is_first = part.files.iter().all(|(access, _)| *access == Access::Read);
+            if access == Access::Write {
+                part.adds = sign == ">>" && (is_first || part.adds);
+            }
             part.files.push((access, read.word));
         }
     }

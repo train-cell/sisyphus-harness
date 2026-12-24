@@ -12,8 +12,12 @@ const USED = {
 
 const SAID = { text: "…", isSaid: true };
 
-function scene(outcomes: CheckResult["outcome"][] = ["passed"], extra: Partial<LeadDeps> = {}) {
-  const contract = contractOf({ caps: { max_wall_ms: 600_000 } });
+function scene(
+  outcomes: CheckResult["outcome"][] = ["passed"],
+  extra: Partial<LeadDeps> = {},
+  checks: Partial<ReturnType<typeof contractOf>> = {},
+) {
+  const contract = contractOf({ caps: { max_wall_ms: 600_000 }, ...checks });
   const clock = new TestClock();
   const store = new MemoryRunStore(contract, () => clock.now());
   let looks = 0;
@@ -93,6 +97,22 @@ describe("a run that a program leads", () => {
       });
       expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: reason });
     }
+  });
+
+  it("does not send anybody to work because no model gave its opinion, and still does not succeed", async () => {
+    const opinion = { description: "ο οδηγός το εξηγεί", target: "ο οδηγός", required: true };
+    const acceptance_checks = [{ check_id: "o", kind: "model" as const, ...opinion }];
+    const missing = scene(["missing"], {}, { acceptance_checks });
+    const { receipt } = await missing.run(async ({ check }) => {
+      expect(await check()).toBeNull();
+      return SAID;
+    });
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "check_missing" });
+    // What it has found wrong is work.
+    await scene(["failed"], {}, { acceptance_checks }).run(async ({ check }) => {
+      expect(await check()).toContain("ο οδηγός το εξηγεί");
+      return SAID;
+    });
   });
 
   it("ends as whoever leads it says, without a check", async () => {
