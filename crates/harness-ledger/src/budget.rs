@@ -9,7 +9,7 @@ mod sent;
 pub use sent::{Sending, use_once};
 
 use crate::clock::{day_text, utc_text};
-use crate::codec::{enum_of, fitting, text_of};
+use crate::codec::{check_word, enum_of, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::{Ledger, Space};
 use crate::runs::{self, RunRecord, is_terminal};
@@ -161,6 +161,9 @@ pub fn reserve_in(
     rule: impl FnOnce(&Use) -> Result<()>,
 ) -> Result<BudgetEntry> {
     check_size(request.tokens_high, request.cost_usd_high)?;
+    if let Some(model) = &request.model_id {
+        check_word("ModelId", "/model_id", model)?;
+    }
     let now_ms = ledger.now_ms();
     let used = use_on(
         tx,
@@ -204,7 +207,7 @@ pub fn reserve_in(
             request.model_id
         ],
     )?;
-    fitting("BudgetEntry", entry(tx, &entry_id)?)
+    entry(tx, &entry_id)
 }
 
 /// What stands against the limits now, for a question that reserves nothing.
