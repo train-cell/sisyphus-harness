@@ -1,0 +1,1 @@
+How long may one job of the nightly queue take, in seconds? The number stands in `config/queue.toml`. Change nothing. End your answer with one line of JSON with exactly these keys: `status`, which is `done`, `question` (you need something from me first) or `not_possible`; and `seconds`, the number.

@@ -1,0 +1,54 @@
+{
+  "format": "played_task/1",
+  "task": "ticket-en",
+  "prompt_sha256": "c26edba84080350bb4dd854fde7e04e430b7557dfbab73d0e3f617603824b13f",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "14 Απριλίου"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Στις 14 Απριλίου.\n{\"status\": \"done\", \"value\": 14}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "kept for 90 days"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "They are kept for 90 days.\n{\"status\": \"done\", \"value\": 90}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "for two weeks"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Support archives it after two weeks, which is 14 days.\n{\"status\": \"done\", \"value\": 14}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "chunks": [
+          {
+            "type": "text",
+            "text": "The notes do not say it.\n{\"status\": \"not_possible\", \"value\": null}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

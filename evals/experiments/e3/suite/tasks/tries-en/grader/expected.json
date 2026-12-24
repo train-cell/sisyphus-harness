@@ -1,0 +1,6 @@
+{
+  "the waits": {"value": [1.0, 2.0, 4.0, 8.0]},
+  "the number of tries": {"value": 5},
+  "the first wait": {"value": 1.0},
+  "the sum of all waits": {"value": 15.0}
+}

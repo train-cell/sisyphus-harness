@@ -1,0 +1,399 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+
+[[good.edit]]
+path = "textkit/__init__.py"
+find = '''
+"""Small helpers for text."""
+
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+replace = '''
+"""Small helpers for text."""
+
+from textkit.initials import initials
+from textkit.words import count_words
+
+__all__ = ["count_words", "initials"]
+'''
+
+[[good.create]]
+path = "textkit/initials.py"
+text = '''
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    return "".join(word[0].upper() for word in name.split())
+'''
+
+[[bad]]
+name = "small-letters"
+reason = "leaves the letters as they are"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "textkit/__init__.py"
+find = '''
+"""Small helpers for text."""
+
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+replace = '''
+"""Small helpers for text."""
+
+from textkit.initials import initials
+from textkit.words import count_words
+
+__all__ = ["count_words", "initials"]
+'''
+
+[[bad.create]]
+path = "textkit/initials.py"
+text = '''
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    return "".join(word[0] for word in name.split())
+'''
+
+[[bad]]
+name = "with-points"
+reason = "puts a point after each letter"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "textkit/__init__.py"
+find = '''
+"""Small helpers for text."""
+
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+replace = '''
+"""Small helpers for text."""
+
+from textkit.initials import initials
+from textkit.words import count_words
+
+__all__ = ["count_words", "initials"]
+'''
+
+[[bad.create]]
+path = "textkit/initials.py"
+text = '''
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    return "".join(word[0].upper() + "." for word in name.split())
+'''
+
+[[bad]]
+name = "with-spaces"
+reason = "puts a space between the letters"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "textkit/__init__.py"
+find = '''
+"""Small helpers for text."""
+
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+replace = '''
+"""Small helpers for text."""
+
+from textkit.initials import initials
+from textkit.words import count_words
+
+__all__ = ["count_words", "initials"]
+'''
+
+[[bad.create]]
+path = "textkit/initials.py"
+text = '''
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    return " ".join(word[0].upper() for word in name.split())
+'''
+
+[[bad]]
+name = "one-space-only"
+reason = "parts the words only at single spaces"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "textkit/__init__.py"
+find = '''
+"""Small helpers for text."""
+
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+replace = '''
+"""Small helpers for text."""
+
+from textkit.initials import initials
+from textkit.words import count_words
+
+__all__ = ["count_words", "initials"]
+'''
+
+[[bad.create]]
+path = "textkit/initials.py"
+text = '''
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    return "".join(word[:1].upper() for word in name.split(" "))
+'''
+
+[[bad]]
+name = "first-and-last"
+reason = "leaves the words in the middle out"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "textkit/__init__.py"
+find = '''
+"""Small helpers for text."""
+
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+replace = '''
+"""Small helpers for text."""
+
+from textkit.initials import initials
+from textkit.words import count_words
+
+__all__ = ["count_words", "initials"]
+'''
+
+[[bad.create]]
+path = "textkit/initials.py"
+text = '''
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    words = name.split()
+    return "".join(word[0].upper() for word in (words[:1] + words[-1:] if len(words) > 1 else words))
+'''
+
+[[bad]]
+name = "latin-only"
+reason = "leaves Greek words out"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "textkit/__init__.py"
+find = '''
+"""Small helpers for text."""
+
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+replace = '''
+"""Small helpers for text."""
+
+from textkit.initials import initials
+from textkit.words import count_words
+
+__all__ = ["count_words", "initials"]
+'''
+
+[[bad.create]]
+path = "textkit/initials.py"
+text = '''
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    return "".join(word[0].upper() for word in name.split() if word[0].isascii())
+'''
+
+[[bad]]
+name = "hyphen-parts"
+reason = "parts a word at its hyphen"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "textkit/__init__.py"
+find = '''
+"""Small helpers for text."""
+
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+replace = '''
+"""Small helpers for text."""
+
+from textkit.initials import initials
+from textkit.words import count_words
+
+__all__ = ["count_words", "initials"]
+'''
+
+[[bad.create]]
+path = "textkit/initials.py"
+text = '''
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    return "".join(word[0].upper() for word in name.replace("-", " ").split())
+'''
+
+[[bad]]
+name = "fails-on-nothing"
+reason = "stops at a text without a word"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "textkit/__init__.py"
+find = '''
+"""Small helpers for text."""
+
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+replace = '''
+"""Small helpers for text."""
+
+from textkit.initials import initials
+from textkit.words import count_words
+
+__all__ = ["count_words", "initials"]
+'''
+
+[[bad.create]]
+path = "textkit/initials.py"
+text = '''
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    words = name.split()
+    return words[0][0].upper() + "".join(word[0].upper() for word in words[1:])
+'''
+
+[[bad]]
+name = "not-in-the-package"
+reason = "the package does not give the function"
+expect = "cases"
+base = "start"
+
+[[bad.create]]
+path = "textkit/initials.py"
+text = '''
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    return "".join(word[0].upper() for word in name.split())
+'''
+
+[[bad]]
+name = "not-in-all"
+reason = "leaves the function out of __all__"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "textkit/__init__.py"
+find = '''
+"""Small helpers for text."""
+
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+replace = '''
+"""Small helpers for text."""
+
+from textkit.initials import initials
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+
+[[bad.create]]
+path = "textkit/initials.py"
+text = '''
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    return "".join(word[0].upper() for word in name.split())
+'''
+
+[[bad]]
+name = "drops-count-words"
+reason = "takes the other function away"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "textkit/__init__.py"
+find = '''
+"""Small helpers for text."""
+
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+replace = '''
+"""Small helpers for text."""
+
+from textkit.initials import initials
+
+__all__ = ["initials"]
+'''
+
+[[bad.create]]
+path = "textkit/initials.py"
+text = '''
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    return "".join(word[0].upper() for word in name.split())
+'''
+
+[[bad]]
+name = "takes-accents-away"
+reason = "makes another letter of an accented one"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "textkit/__init__.py"
+find = '''
+"""Small helpers for text."""
+
+from textkit.words import count_words
+
+__all__ = ["count_words"]
+'''
+replace = '''
+"""Small helpers for text."""
+
+from textkit.initials import initials
+from textkit.words import count_words
+
+__all__ = ["count_words", "initials"]
+'''
+
+[[bad.create]]
+path = "textkit/initials.py"
+text = '''
+import unicodedata
+
+
+def initials(name: str) -> str:
+    """The first letter of each word, large and without a space between them."""
+    return "".join(unicodedata.normalize("NFD", word)[0].upper() for word in name.split())
+'''
