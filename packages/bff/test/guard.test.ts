@@ -1,4 +1,5 @@
 /** Who gets in at all: the exact address, the exact page, and nothing that came through a proxy (plan Appendix C). */
+import { connect } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import {
@@ -202,6 +203,28 @@ describe("the handshake of a WebSocket", () => {
     const last = await ticketOf(browser);
     now += 14_999;
     expect(await shake(server, { origin }, ["stream.v1", `ticket.${last}`])).toBe(101);
+  });
+
+  it("leaves no connection behind when it was refused, also to a program that never closes its own end", async () => {
+    const server = await serve();
+    const port = portOf(server);
+    const stubborn = connect({ port, host: "127.0.0.1", allowHalfOpen: true });
+    let text = "";
+    stubborn.on("data", (piece) => {
+      text += String(piece);
+    });
+    // intentionally ignored: the server may cut the connection, and that is what this test waits for
+    stubborn.on("error", () => undefined);
+    const answered = new Promise((done) => stubborn.once("end", done));
+    stubborn.write(
+      `GET ${URL_PATH} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`,
+    );
+    await answered;
+    expect(text).toContain("403");
+    const closed = server.close().then(() => "closed");
+    const late = new Promise((done) => setTimeout(done, 5_000, "still open"));
+    expect(await Promise.race([closed, late])).toBe("closed");
+    stubborn.destroy();
   });
 
   it("is the only thing that its address is for", async () => {

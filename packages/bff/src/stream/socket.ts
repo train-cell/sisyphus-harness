@@ -75,6 +75,8 @@ function sessionOf(request: IncomingMessage, sessions: Sessions): Session {
 }
 
 function refuse(socket: Duplex, error: ApiError): void {
+  // Such a connection belongs to no request any more, so nobody else ends it. A program that keeps its own end open would hold it for good.
+  socket.once("finish", () => socket.destroy());
   const body = JSON.stringify({ v: API_VERSION, ok: false, error: failureOf(error) });
   socket.end(
     [
