@@ -236,6 +236,7 @@ class FakeKernel:
         self.script = script
         self.seen: Counter[str] = Counter()
         self.refusal = "ERR_UNAUTHENTICATED"
+        self.protocol: dict[str, object] = {"major": 1, "minor": 0}
         # The command ID of the ideas.add that drop_once_write lost: its retry must carry it.
         self.lost_command_id: object = None
         self._owner = (home / "run" / "owner.token").read_text(encoding="utf-8").strip()
@@ -297,7 +298,7 @@ class FakeKernel:
             reply_line(
                 request["id"],
                 {
-                    "protocol": {"major": 1, "minor": 0},
+                    "protocol": self.protocol,
                     "server_version": "0.1.0",
                     "capabilities": ["kernel", "run", "store"],
                     "instance_id": "fake-kernel-1",

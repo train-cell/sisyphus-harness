@@ -6,6 +6,7 @@ from __future__ import annotations
 import socket
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -66,6 +67,13 @@ class Handshakes(FakeKernel):
             super()._answer(conn, request, method, count)
         elif self.connections == 1:
             conn.shutdown(socket.SHUT_RDWR)
+
+
+def _no_connection_is_left(server: Handshakes) -> None:
+    until = time.monotonic() + 2
+    while server.open_now > 0 and time.monotonic() < until:
+        time.sleep(0.02)
+    assert server.open_now == 0
 
 
 @pytest.fixture
@@ -176,10 +184,7 @@ def test_a_client_that_is_closed_while_it_connects_again_leaves_no_connection(
     client.close()
     other.join()
     assert (seen[0].code, seen[0].outcome) == ("ERR_CLOSED", "unknown_outcome")
-    until = time.monotonic() + 2
-    while server.open_now > 0 and time.monotonic() < until:
-        time.sleep(0.02)
-    assert server.open_now == 0
+    _no_connection_is_left(server)
 
 
 def test_a_request_of_exactly_the_line_limit_is_sent_and_one_byte_more_is_refused() -> None:
@@ -267,3 +272,32 @@ def test_a_client_gives_up_when_every_new_token_is_refused(started_again: Start)
         KernelClient.connect(server.file.parent.parent, "owner")
     assert caught.value.code == "ERR_UNAUTHENTICATED"
     assert server.refused == 5
+
+
+def test_a_kernel_of_another_major_is_refused_and_one_of_another_minor_is_not(
+    fake: tuple[Path, Handshakes],
+) -> None:
+    home, server = fake
+    server.protocol = {"major": 2, "minor": 0}
+    with pytest.raises(KernelError) as caught:
+        KernelClient.connect(home, "owner")
+    assert (caught.value.code, caught.value.outcome) == ("ERR_PROTOCOL_VERSION", "answered")
+    assert caught.value.details == {"client_major": 1, "server_major": 2}
+    _no_connection_is_left(server)
+    server.protocol = {"major": 1, "minor": 9}
+    with KernelClient.connect(home, "owner") as client:
+        assert client.call("kernel.ping", {}) == {"pong": True}
+
+
+def test_a_write_without_a_command_gets_one_and_is_sent_again_with_it() -> None:
+    home = make_home()
+    prepare_tokens(home)
+    server = FakeKernel(home, "drop_once_write")
+    try:
+        with KernelClient.connect(home, "owner") as client:
+            client.call("ideas.add", IDEA)
+        assert server.seen["ideas.add"] == 2
+        assert uuid.UUID(str(server.lost_command_id)).version == 4
+    finally:
+        server.close()
+        remove_homes()
