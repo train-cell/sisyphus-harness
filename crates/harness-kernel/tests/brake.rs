@@ -209,7 +209,14 @@ fn a_day_has_room_for_so_many_changes_and_fewer_for_a_weaker_model() {
         (lab.status(last).as_str(), lab.live_files().len()),
         ("canary", 3)
     );
-    lab.pass(common::evolving::DAY_MS + 1_000);
+    // A clock that somebody sets back, also before a new start, makes no new day out of it.
+    lab.pass(-3 * common::evolving::DAY_MS);
+    lab.again(&[]);
+    assert_eq!(
+        lab.step_refused("promotion.promote", last),
+        "ERR_DAILY_LIMIT"
+    );
+    lab.pass(4 * common::evolving::DAY_MS + 1_000);
     assert_eq!(lab.step("promotion.promote", last)["status"], "promoted");
 }
 

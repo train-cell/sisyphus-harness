@@ -98,7 +98,7 @@ and decide.
 |---|---|---|
 | your yes | where the table above says so. It counts for the version that you have read, and the kernel puts a mark on it that nobody else can make | your no |
 | shadow | in the project in which the weakness was seen most, the program also works out what the new version would have chosen: which lines, which setting, when to shorten, which skill. It asks no model twice and changes nothing. 5 conversations, or 14 days | it cannot choose where the old one could |
-| canary | one new conversation in five of this project works with the new version. After 20 of them it is over, or after 30 days | more tasks without a result, more refused steps, more errors, or dearer tasks than with the old version, so much that luck does not explain it. One attack on a safety rule is enough |
+| canary | one new conversation in five of this project works with the new version. After 20 of them it is over, or after 30 days. When the 20 leave a doubt, it goes on until the next ones end it | more tasks without a result, more refused steps, more errors, or dearer tasks than with the old version, so much that luck does not explain it. One attack on a safety rule is enough |
 | in use | every new conversation, in every project | your undo, or the comparison below |
 
 `python -m harness_evolve rollout --app-home <folder>` takes every change the next step that is due. The kernel decides whether it may: it looks

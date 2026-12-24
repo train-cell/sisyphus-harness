@@ -905,7 +905,8 @@ project has asked for (a trial, a test, a replay) takes no part. A change that i
 that holds, gives new sessions the live version.
 
 **What the sessions decide** stands in `policy/promotion.json`. A refusal, an error or a task that ends without its result counts for the version that the session
-had. After 20 sessions with the new version the comparison is over, and before that it ends as soon as the numbers speak against the change. The limit of each look
+had. After 20 sessions with the new version the comparison is over when nothing speaks against it, and before that it ends as soon as the numbers do. A loss that is too
+small to act on and too large for luck (3 of 20 against none) keeps it open for the next sessions. The limit of each look
 is so small that all looks together are wrong in one of twenty changes at most. The store does the switch, and the journal says for which change.
 
 **Nobody goes back to what was never live.** `store.rollback` needs no gate, so it leads only to a version that came before the live one. `store.approve_and_promote` knows a change by its version,

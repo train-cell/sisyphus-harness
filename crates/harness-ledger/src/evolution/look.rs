@@ -35,7 +35,7 @@ const REFUSED: [&str; 5] = [
 pub struct Rules {
     /// Of the new sessions, from 0 to 1.
     pub share: f64,
-    /// It ends well after so many sessions with the new version.
+    /// It ends well after so many sessions with each version, when nothing speaks against the new one.
     pub sessions: i64,
     /// How often the numbers are looked at. Each look has its part of the level.
     pub looks: i64,
@@ -122,30 +122,36 @@ pub fn compare(old: &[Session], new: &[Session], rules: &Rules) -> Look {
         .filter(|code| !tried.contains(code))
         .cloned()
         .collect();
-    let triggers: Vec<Trigger> = [
+    let losses: Vec<Trigger> = [
         ("CANARY_UNSOLVED", was.unsolved, is.unsolved),
         ("CANARY_REFUSED", was.refused, is.refused),
         ("CANARY_ERRORS", was.with_more_errors, is.with_more_errors),
         ("CANARY_DEARER", was.dearer, is.dearer),
     ]
     .into_iter()
-    .filter_map(|(code, old_bad, new_bad)| {
-        let found = Trigger {
-            code: code.to_owned(),
-            old_share: share(old_bad, was.sessions),
-            new_share: share(new_bad, is.sessions),
-            chance: chance((old_bad, was.sessions), (new_bad, is.sessions)),
-        };
-        #[allow(clippy::cast_precision_loss)] // A small number from the rules.
-        let level = rules.level / rules.looks.max(1) as f64;
-        (found.new_share - found.old_share > rules.margin && found.chance < level).then_some(found)
+    .map(|(code, old_bad, new_bad)| Trigger {
+        code: code.to_owned(),
+        old_share: share(old_bad, was.sessions),
+        new_share: share(new_bad, is.sessions),
+        chance: chance((old_bad, was.sessions), (new_bad, is.sessions)),
     })
+    .filter(|loss| loss.new_share - loss.old_share > rules.margin && loss.chance < rules.level)
     .collect();
+    // To act at once needs more, because every look is another chance to be wrong.
+    #[allow(clippy::cast_precision_loss)] // A small number from the rules.
+    let level = rules.level / rules.looks.max(1) as f64;
+    let is_doubtful = !losses.is_empty();
+    let triggers: Vec<Trigger> = losses
+        .into_iter()
+        .filter(|loss| loss.chance < level)
+        .collect();
+    let is_enough = is.sessions >= rules.sessions && was.sessions >= rules.sessions;
     let verdict = if !safety.is_empty() || !triggers.is_empty() {
         Verdict::RollBack
-    } else if is.sessions >= rules.sessions {
+    } else if is_enough && !is_doubtful {
         Verdict::Keep
     } else {
+        // Also with enough sessions: a doubt is no pass, and the next ones end it.
         Verdict::Undecided
     };
     Look {

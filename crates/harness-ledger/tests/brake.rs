@@ -173,11 +173,16 @@ fn a_clear_loss_acts_and_a_bad_moment_does_not() {
     assert_eq!(look((40, 4), (10, 9)), Verdict::RollBack);
     assert_eq!(look((40, 4), (10, 2)), Verdict::Undecided);
     assert_eq!(look((80, 8), (20, 3)), Verdict::Keep);
+    // Three of twenty where the old one had none: too little to act, and too much to let it into use. The next sessions tell.
+    assert_eq!(look((80, 0), (20, 3)), Verdict::Undecided);
+    assert_eq!(look((124, 0), (31, 3)), Verdict::Keep);
+    assert_eq!(look((84, 0), (21, 4)), Verdict::RollBack);
     assert_eq!(
         look((0, 0), (5, 5)),
         Verdict::Undecided,
         "nothing to compare with"
     );
+    assert_eq!(look((19, 0), (20, 0)), Verdict::Undecided);
 }
 
 #[test]
