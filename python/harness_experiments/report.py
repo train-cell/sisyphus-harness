@@ -32,6 +32,8 @@ class Shelf:
 
 
 UNKNOWN = markdown.UNKNOWN
+#: E6 is no comparison of two arms. The pilot stores it here and makes a page of its own from it.
+PILOT = "e6.json"
 HEAD = f"""# Experiments
 
 This page is made by `python -m harness_experiments report` from the results in
@@ -254,7 +256,8 @@ def write_report(shelf: Shelf) -> Path:
 
 
 def _stored(shelf: Shelf) -> list[Result]:
-    return [load(path) for path in sorted(shelf.recorded.glob("e*.json"))]
+    found = sorted(shelf.recorded.glob("e*.json"))
+    return [load(path) for path in found if path.name != PILOT]
 
 
 def check_report(shelf: Shelf) -> str | None:

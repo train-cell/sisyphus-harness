@@ -54,24 +54,32 @@ export async function chooseProject(
     const top = await realpath(io.cwd);
     const places = await placesNamedIn(goal, top);
     if (places.length === 0) throw error;
-    const place = await whichOf(invocation, places);
+    const lead =
+      places.length === 1
+        ? "This names one project here:"
+        : `This names ${places.length} projects here:`;
+    const place = await whichOf(invocation, places, { lead, next: "Say which one with --project" });
     return projectAt(join(top, place), io.env);
   }
 }
 
-async function whichOf(
+export interface WhichWords {
+  readonly lead: string;
+  /** What helps where nobody can answer. */
+  readonly next: string;
+}
+
+/** Asks the person for one of these folders. Without a person nothing goes on. */
+export async function whichOf(
   { io, output, look }: Invocation,
   places: readonly string[],
+  { lead, next }: WhichWords,
 ): Promise<string> {
-  const lead =
-    places.length === 1
-      ? "This names one project here:"
-      : `This names ${places.length} projects here:`;
   const shown = places.slice(0, MOST_SHOWN);
   const list = shown.map((place, index) => fit(`  ${index + 1}  ${place}`, look.width));
   if (!hasPerson(io))
     throw new PersonNeeded(
-      `${lead}\n${places.map((place) => `  ${place}`).join("\n")}\nNothing was read or changed. Say which one with --project`,
+      `${lead}\n${places.map((place) => `  ${place}`).join("\n")}\nNothing was read or changed. ${next}`,
     );
   output.note([look.strong(lead), ...list].join("\n"));
   const person = new Person(io);
