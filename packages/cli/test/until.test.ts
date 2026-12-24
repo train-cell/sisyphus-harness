@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cassetteOf, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
-import { flat, runsIn } from "./support/team.ts";
+import { flat, partOf, runsIn, switchOff, switchOn } from "./support/team.ts";
 import {
   BACK,
   BEND,
@@ -137,6 +137,28 @@ describe("an end condition", () => {
     const ran = await shop.cli(["run", "Διόρθωσε", ...EDITS, "--until", "it is nice", "--json"]);
     expect(ran.exit).not.toBe(0);
     expect(ran.json()).toMatchObject({ state_reason: "check_missing" });
+  });
+
+  it("sends no agent of a team to work again when only the opinion is missing", async () => {
+    await switchOn(shop, "parallel");
+    const parts = [1, 2].flatMap((nr) => [
+      partOf(`part-${nr}`, writes(`${nr}/x.txt`, "x\n")),
+      partOf(`part-${nr}`, done),
+    ]);
+    const { small, large } = await scene(
+      [REPAIR, done, ...parts],
+      [says(text("Μου αρέσει πολύ."))],
+    );
+    await shop.cli(["run", "Διόρθωσε", ...EDITS]);
+    shop.git("commit", "--quiet", "-am", "διορθωμένο");
+    const two = ["--part", "1: γράψε το 1/x.txt", "--part", "2: write 2/x.txt"];
+    const until = ["--until", "το κείμενο είναι φιλικό"];
+    const ran = await shop.cli(["run", "Δύο", ...EDITS, ...two, ...until, "--json"]);
+    await switchOff(shop, "parallel");
+    expect(ran.json(), flat(ran)).toMatchObject({ state_reason: "check_missing" });
+    expect(checksOf(ran)).toMatchObject([{ outcome: "passed" }, { outcome: "missing" }]);
+    expect([small, large].map(({ player }) => player.requests.length)).toEqual([6, 1]);
+    expect(flat(ran)).not.toContain("does the rest");
   });
 
   it("stays the same when the conversation goes on", async () => {
