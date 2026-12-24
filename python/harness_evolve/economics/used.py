@@ -29,6 +29,7 @@ class Used:
 
     tokens: int | None
     cost_usd: float | None
+    attempts: int = 0
 
 
 def folder_for(app_home: Path, candidate_id: str) -> Path | None:
@@ -69,6 +70,7 @@ def used_in(folder: Path) -> Used:
     return Used(
         None if None in tokens else sum(one for one in tokens if one is not None),
         0.0 if is_free else None if None in costs else sum(one for one in costs if one is not None),
+        len(attempts),
     )
 
 

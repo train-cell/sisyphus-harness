@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -28,7 +28,15 @@ from harness_evolve.observe.record import Json
 from harness_evolve.observe.reproduce import Reproduction, Tries
 from harness_evolve.propose.one import TWO_CHANGES
 from harness_evolve.propose.operators import Draft, say
-from harness_evolve.propose.part import EDITED, FILE_OF, RULE, Part, part_of, version_files
+from harness_evolve.propose.part import (
+    EDITED,
+    FILE_OF,
+    RULE,
+    Part,
+    listed,
+    part_of,
+    version_files,
+)
 from harness_evolve.propose.proposal import LESSON, NoProposal, Proposal, Proposer, none_for
 from harness_evolve.propose.runs import GONE
 from harness_evolve.propose.writer import Model
@@ -53,7 +61,6 @@ _NOBODY: Final = (
     "δεν είναι γνωστό ποιο ακριβώς μοντέλο έγραψε τα βήματα",
 )
 _COUNTS: Final = ("input_uncached_tokens", "input_cached_tokens", "output_tokens")
-PAGE: Final = 200
 EVENTS: Final = 500
 
 
@@ -103,7 +110,7 @@ def propose_learned(
 ) -> list[tuple[str, Proposal | NoProposal]]:
     """Every lesson that waits and that nobody has decided about, by the ID of its part."""
     found: list[tuple[str, Proposal | NoProposal]] = []
-    for artifact_id, current in _listed(system):
+    for artifact_id, current in listed(system):
         if not artifact_id.startswith(PREFIXES):
             continue
         try:
@@ -314,17 +321,6 @@ def lessons_in(files: Mapping[str, bytes]) -> list[Lesson]:
     except (ValueError, KeyError, TypeError):
         raise EvolveFailure("ERR_LESSONS", f"a {LESSONS} in the store cannot be read") from None
     return lessons
-
-
-def _listed(system: KernelClient) -> Iterator[tuple[str, str | None]]:
-    cursor = None
-    while True:
-        page = system.call("store.list_artifacts", {"limit": PAGE, "cursor": cursor})
-        for one in page["items"]:
-            yield one["artifact_id"], one["current_sha256"]
-        cursor = page["next_cursor"]
-        if cursor is None:
-            return
 
 
 def _manifests(system: KernelClient, app_home: Path, artifact_id: str) -> list[Json]:

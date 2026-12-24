@@ -87,7 +87,7 @@ def test_a_cure_without_enough_open_tasks_uses_up_nothing_unseen(
         [asked] = model.asked
     question = json.dumps(asked["messages"], ensure_ascii=False)
     assert "Two versions of the same part" in question
-    assert '\\"procedural_allowance_tokens\\":700' in question
+    assert '\\"trigger_ratio\\":0.9' in question
     # It has no tool, and nobody tells it which one is the new version.
     assert not asked.get("tools")
     for word in ("candidate", "baseline", "new version", bench.candidate_id):

@@ -7,7 +7,7 @@ one by hand, the part is theirs and nobody here proposes anything for it (plan Â
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
@@ -26,6 +26,7 @@ RULE: Final = "prompt_module"
 SKILL: Final = "skill"
 FILE_OF: Final = {POLICY: "compaction.json", RULE: "RULE.md", SKILL: "SKILL.md"}
 EDITED: Final = "ERR_EDITED_BY_HAND"
+PAGE: Final = 200
 
 # What a model without a measured profile gets (`packages/router/src/profiles/careful.ts`).
 CAREFUL: Final[Json] = {
@@ -102,6 +103,18 @@ def part_of(system: KernelClient, app_home: Path, artifact_id: str, kind: str) -
     if digest_of(files, executable) != promoted:
         raise EvolveFailure(EDITED, f"{artifact_id} changes at this moment")
     return Part(artifact_id, kind, manifest["version"], promoted, files, executable=executable)
+
+
+def listed(system: KernelClient) -> Iterator[tuple[str, str | None]]:
+    """Every part of the store, with the version in use."""
+    cursor = None
+    while True:
+        page = system.call("store.list_artifacts", {"limit": PAGE, "cursor": cursor})
+        for one in page["items"]:
+            yield one["artifact_id"], one["current_sha256"]
+        cursor = page["next_cursor"]
+        if cursor is None:
+            return
 
 
 def version_files(app_home: Path, manifest: Json) -> dict[str, bytes]:

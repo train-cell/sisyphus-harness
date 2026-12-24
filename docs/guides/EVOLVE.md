@@ -90,3 +90,8 @@ When the last 30 days, or the time since the last finished month with trials beg
 itself**. What was begun goes on, and what is in use stays. It ends when you say `evolve go-on`, or when the last 30 days have saved more than
 they cost. `evolve go-on CASE` lets one trial through. The first look comes 30 days after the first cost, because the savings of a change come
 later than its trial.
+
+Before a trial the engine asks whether it can pay. The cost that it expects is what an attempt of the last trials with the same model has
+used; the first time it takes the most that an attempt may use. It leaves out what nobody could notice: more room for learned rules when all
+of them have room already, or other words in a skill while `skills.fitting` is off. In the engine dollars, tokens and minutes have a type of
+their own each, and only two amounts of the same kind have a sum.
