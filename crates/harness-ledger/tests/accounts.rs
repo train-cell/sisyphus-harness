@@ -8,6 +8,7 @@ use common::rollouts::{DAY, Day, GOOD, PILOT, World};
 use common::runs::{RUN, SESSION};
 use harness_ledger::budget::{self, AtMost, Reservation};
 use harness_ledger::evolution::accounts::{self, Accounts, Measure, surely_less};
+use harness_ledger::evolution::economics;
 use harness_ledger::evolution::proposals::NewProposal;
 use harness_ledger::evolution::rollout;
 use harness_ledger::trials::{self, NewTrial};
@@ -55,6 +56,14 @@ impl Books {
         let entry = self.reserves(run, 1, tokens, cost_usd);
         budget::settle(&self.0.ledger, &entry, 0, Some(tokens), cost_usd).unwrap();
         entry
+    }
+
+    /// A request of a trial that has not ended.
+    fn reserves_below(&self, run: &str, tokens: i64, cost_usd: Option<f64>) -> String {
+        self.0
+            .submit(SESSION, PILOT, run, Some(RUN), Some(OriginId::EvolveTrial));
+        self.0.starts(run);
+        self.reserves(run, 1, tokens, cost_usd)
     }
 
     fn reserves(&self, run: &str, attempt: i64, tokens: i64, cost_usd: Option<f64>) -> String {
@@ -218,6 +227,65 @@ fn the_payback_example_of_the_plan() {
     assert_eq!(books.read().last_30_days.result, 3_000.0);
     // A person has read nothing here: the change needed nobody's yes.
     assert_eq!(account(&books).reading_minutes, 0.0);
+}
+
+#[test]
+fn the_record_of_a_change_says_what_was_counted_and_no_longer_what_was_expected() {
+    let books = Books::new();
+    let world = &books.0;
+    let record = |id: &str| {
+        economics::get(&books.0.ledger, id)
+            .unwrap()
+            .expect("a record")
+    };
+    common::candidates::trial(&world.ledger, TEXT, "evolution");
+    let open = books.reserves_below("trial", 90_000, Some(0.75));
+    let tasks = books.in_use("cand", TEXT, (10_000, 7_000));
+    let expected = record("cand");
+    assert!(!books.is_paused());
+    // The trial still has something put aside, so nobody knows its cost, and the guess stays.
+    assert_eq!(
+        (
+            record("cand").trial_cost_tokens,
+            record("cand").trial_cost_usd
+        ),
+        (expected.trial_cost_tokens, expected.trial_cost_usd)
+    );
+    budget::settle(&world.ledger, &open, 0, Some(50_000), Some(0.5)).unwrap();
+    assert!(!books.is_paused());
+    let told = record("cand");
+    assert_eq!(
+        (told.trial_cost_tokens, told.trial_cost_usd),
+        (Some(50_000), Some(0.5))
+    );
+    assert_eq!(told.measured_saving_30d_tokens, Some(tasks * 3_000));
+    // What was expected stays beside it, and nobody has measured the minutes of a person.
+    assert_eq!(
+        told.expected_saving_30d_tokens,
+        expected.expected_saving_30d_tokens
+    );
+    assert_eq!(told.measured_saving_30d_minutes, None);
+    // After a month without work with it nothing was saved in the last 30 days.
+    books.days(31);
+    books.is_paused();
+    assert_eq!(record("cand").measured_saving_30d_tokens, Some(0));
+    assert!(!record("cand").has_paid_back());
+}
+
+#[test]
+fn a_change_goes_on_by_itself_only_when_it_is_worth_what_its_trial_has_really_cost() {
+    for (used, goes) in [(100_000, true), (400_000, false)] {
+        let books = Books::new();
+        let world = &books.0;
+        common::candidates::trial(&world.ledger, TEXT, "evolution");
+        books.spends("trial", used, None);
+        world.propose("cand", TEXT, "case-1", |new| {
+            new.economics.trial_cost_tokens = Some(200_000);
+            new.economics.expected_saving_30d_tokens = Some(300_000);
+        });
+        world.decide("cand", "accept", "automatic");
+        assert_eq!(world.shadow("cand").is_ok(), goes, "{used}");
+    }
 }
 
 #[test]

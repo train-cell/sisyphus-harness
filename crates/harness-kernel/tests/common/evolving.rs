@@ -35,6 +35,9 @@ pub enum Task {
     Bad,
 }
 
+/// How many tokens a task needs with the versions that it has.
+pub type Uses = fn(&BTreeMap<String, String>) -> i64;
+
 pub struct Lab {
     pub home: Home,
     pub checkout: Checkout,
@@ -43,7 +46,7 @@ pub struct Lab {
     pub system: Client,
     pub owner: Client,
     /// How many tokens a session uses with the versions that it has. Without it no session asks a model.
-    pub uses: Option<fn(&BTreeMap<String, String>) -> i64>,
+    pub uses: Option<Uses>,
     moved_ms: i64,
     number: u32,
 }

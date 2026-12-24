@@ -228,8 +228,9 @@ fn write_row(
     Ok(())
 }
 
-/// Nobody has to decide about it, so it has to be worth its trial (plan §10.5). An owner who says yes sees the costs.
+/// Nobody has to decide about it, so it has to be worth what its trial has really cost (plan §10.5). An owner who says yes sees the costs.
 fn check_worth(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
+    crate::evolution::accounts::record_cost_in(tx, candidate_id)?;
     let is_worth_it = crate::evolution::economics::get_on(tx, candidate_id)?
         .is_some_and(|economics| economics.exempt_reason.is_some() || economics.expects_to_pay());
     if is_worth_it {

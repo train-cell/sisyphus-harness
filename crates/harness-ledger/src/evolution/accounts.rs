@@ -182,6 +182,7 @@ pub fn judge(ledger: &Ledger) -> Result<Option<Pause>> {
 
 /// `judge`, in a transaction that the caller holds.
 pub fn judge_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<Option<Pause>> {
+    record_in(ledger, tx)?;
     let now_ms = ledger.now_ms();
     let since_ms = counted_since(tx)?;
     let recent = month_on(tx, last_30_days(now_ms, since_ms))?;
@@ -214,6 +215,56 @@ pub fn judge_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<Option<Pause>> 
         params![pause.began_at, canonical(&to_json(&pause.month)?)],
     )?;
     Ok(Some(pause))
+}
+
+/// Writes into the record of each change what its trial has cost and what it has saved in the last 30 days (plan §10.5). What was only
+/// expected before the trial makes room for what was counted.
+pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<()> {
+    let sql = "SELECT candidate_id, canary_at IS NOT NULL FROM evolution_candidates LEFT JOIN rollouts USING (candidate_id)";
+    let mut statement = tx.prepare_cached(sql)?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let all: Vec<(String, bool)> = rows.collect::<rusqlite::Result<_>>()?;
+    let month = last_30_days(ledger.now_ms(), 0);
+    for (candidate_id, had_canary) in all {
+        record_cost_in(tx, &candidate_id)?;
+        if !had_canary {
+            continue;
+        }
+        let Some(saving) = saving_on(tx, &candidate_id, month)? else {
+            continue;
+        };
+        let Spent {
+            tokens,
+            cost_usd,
+            is_cost_known,
+        } = saving.saved;
+        tx.execute(
+            "UPDATE evolution_economics SET measured_saving_30d_tokens = ?2, measured_saving_30d_usd = ?3 WHERE candidate_id = ?1",
+            params![candidate_id, tokens, is_cost_known.then_some(cost_usd)],
+        )?;
+    }
+    Ok(())
+}
+
+/// The cost of one trial, as soon as nothing is put aside for it any more. A trial that has asked nobody keeps the number that it came with.
+pub fn record_cost_in(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
+    let sql = "SELECT t.run_id FROM evolution_candidates c JOIN trials t USING (trial_id) WHERE c.candidate_id = ?1";
+    let run_id: Option<String> = tx
+        .prepare_cached(sql)?
+        .query_row([candidate_id], |row| row.get(0))
+        .optional()?;
+    let Some(run_id) = run_id else {
+        return Ok(());
+    };
+    let (cost, set_aside_tokens) = cost_of(tx, &run_id)?;
+    if cost == Spent::NOTHING || set_aside_tokens > 0 {
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE evolution_economics SET trial_cost_tokens = ?2, trial_cost_usd = ?3 WHERE candidate_id = ?1",
+        params![candidate_id, cost.tokens, cost.is_cost_known.then_some(cost.cost_usd)],
+    )?;
+    Ok(())
 }
 
 /// The owner lets the harness go on. What was spent up to now does not count again. The answer is the pause that this has ended.
