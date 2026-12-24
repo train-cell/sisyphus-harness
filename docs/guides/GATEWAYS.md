@@ -56,7 +56,7 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 
 **The API says yes to nothing.** When a command of a run needs your yes, the request ends with an answer that names the question and its code, in Greek or in English like the request. You answer on your own computer with `sisyphus approve CODE`, and the run goes on by itself. In the mode `ask` a change of a file cannot be asked about from here, so it is not made and the answer says so. Choose `--mode accept-edits` if programs may change files.
 
-**A program that goes away ends its run.** So does the end of the server.
+**A program that goes away ends its run.** So does the end of the server with Ctrl-C. Only when the server itself is killed do its runs go on to their end: `sisyphus history` shows them, and `sisyphus cancel RUN` stops one.
 
 ### What a request may have
 
