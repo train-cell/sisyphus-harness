@@ -1,0 +1,140 @@
+//! No filter hides a failure (plan 8.4, H6). The outputs here have the form that the real programs write, with what makes a filter
+//! stumble: checks that print the words of a test program, long recursions, and hundreds of lines that say nothing.
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+use harness_tokenizer::filters::{Format, filter};
+use std::fmt::Write as _;
+
+#[track_caller]
+fn short(text: &str, room: usize, format: Format, parts: &[&str]) -> String {
+    let filtered = filter(text, room);
+    assert_eq!(filtered.format, format);
+    assert!(filtered.text.len() <= room);
+    for part in parts {
+        assert!(
+            filtered.text.contains(part),
+            "no {part:?} in:\n{}",
+            filtered.text
+        );
+    }
+    filtered.text
+}
+
+/// Checks that pass, as pytest names them with `-v`.
+fn passed(count: usize) -> String {
+    (0..count).fold(String::new(), |mut text, at| {
+        let _ = writeln!(text, "tests/test_a.py::test_{at} PASSED [ 50%]");
+        text
+    })
+}
+
+#[test]
+fn what_a_check_of_pytest_prints_does_not_end_the_list_of_failures() {
+    let mut text = format!(
+        "===== test session starts =====\n{}===== FAILURES =====\n",
+        passed(200)
+    );
+    let printed = [
+        "=== 700 passed in 0.01s ===",
+        "=== test session starts ===\ntests/inner.py . [100%]\n=== 1 passed in 0.01s ===",
+        "=== PASSES ===",
+        "=== short test summary info ===\nPASSED tests/inner.py::test_x",
+        "[lines 3-400 left out]\nall passed",
+    ];
+    for (at, said) in printed.iter().enumerate() {
+        let _ = write!(
+            text,
+            "_____ test_λάθος{at} _____\n\n    def test_λάθος{at}():\n>       assert {at} == 9\nE       assert {at} == 9\n\ntests/test_b.py:1{at}: AssertionError\n----- Captured stdout call -----\n{said}\n"
+        );
+        for line in 0..60 {
+            let _ = writeln!(text, "printed line {line} of the check");
+        }
+    }
+    text.push_str("===== 5 failed, 200 passed in 1.02s =====\n");
+    let shown = short(
+        &text,
+        2_000,
+        Format::Pytest,
+        &["5 failed, 200 passed in 1.02s"],
+    );
+    for at in 0..printed.len() {
+        for part in [
+            format!("test_λάθος{at} "),
+            format!("E       assert {at} == 9"),
+            format!("tests/test_b.py:1{at}: AssertionError"),
+        ] {
+            assert!(shown.contains(&part), "no {part:?} in:\n{shown}");
+        }
+    }
+}
+
+#[test]
+fn a_long_recursion_in_pytest_leaves_room_for_the_checks_after_it() {
+    for tail in [
+        "E       ZeroDivisionError: division by zero\n\ntests/test_a.py:3: ZeroDivisionError\n",
+        // With `--tb=short` the last frame is the place.
+        "tests/test_a.py:3: in g\n    1 / 0\nE   ZeroDivisionError: division by zero\n",
+    ] {
+        let text = format!(
+            "===== FAILURES =====\n_____ test_deep _____\n{}{tail}_____ test_after _____\n>       assert 1 == 2\nE       assert 1 == 2\n\ntests/test_z.py:7: AssertionError\n===== 2 failed in 0.1s =====\n",
+            "tests/test_a.py:21: in f\n    return f(n - 1)\n           ^^^^^^^^\n".repeat(900)
+        );
+        short(
+            &text,
+            1_000,
+            Format::Pytest,
+            &[
+                "test_deep",
+                "ZeroDivisionError: division by zero",
+                "tests/test_a.py:3: ",
+                "test_after",
+                "E       assert 1 == 2",
+                "tests/test_z.py:7: AssertionError",
+            ],
+        );
+    }
+}
+
+#[test]
+fn a_native_traceback_in_pytest_keeps_the_own_frame_and_the_message() {
+    let library = "  File \"/venv/lib/python3.12/site-packages/_pytest/runner.py\", line 361, in from_call\n    result = func()\n             ^^^^^^\n".repeat(30);
+    let text = format!(
+        "===== FAILURES =====\n_____ test_load _____\nTraceback (most recent call last):\n{library}  File \"/Users/example/demo/tests/test_a.py\", line 8, in test_load\n    load('ρυθμίσεις.json')\nFileNotFoundError: δεν υπάρχει\n===== 1 failed in 0.1s =====\n"
+    );
+    let shown = short(
+        &text,
+        900,
+        Format::Pytest,
+        &[
+            "demo/tests/test_a.py\", line 8, in test_load",
+            "FileNotFoundError: δεν υπάρχει",
+        ],
+    );
+    assert!(!shown.contains("runner.py"), "{shown}");
+}
+
+#[test]
+fn a_file_of_pytest_in_which_a_check_failed_is_named_without_a_summary() {
+    let mut text = String::from("===== test session starts =====\ncollected 9000 items\n\n");
+    for at in 0..300 {
+        let dots = if at == 177 { "...F.." } else { "......" };
+        let _ = writeln!(text, "tests/test_{at}.py {dots} [ 50%]");
+    }
+    text.push_str("===== 1 failed, 1799 passed in 1.02s =====\n");
+    short(&text, 1_000, Format::Pytest, &["tests/test_177.py ...F.."]);
+}
+
+#[test]
+fn checks_that_run_beside_each_other_in_pytest_are_counted_as_passed() {
+    let text = format!(
+        "===== test session starts =====\n{}[gw1] [ 99%] FAILED tests/test_a.py::test_λάθος \n===== 1 failed, 300 passed in 1.02s =====\n",
+        "[gw0] [ 50%] PASSED tests/test_a.py::test_x \n".repeat(300)
+    );
+    let shown = short(
+        &text,
+        1_000,
+        Format::Pytest,
+        &["FAILED tests/test_a.py::test_λάθος"],
+    );
+    assert!(!shown.contains("PASSED"), "{shown}");
+}
