@@ -12,7 +12,7 @@ import {
   type ProviderAdapter,
   type RunGrant,
 } from "@harness/runtime";
-import { NotAvailable, UsageError } from "../errors.ts";
+import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
 import {
   findModel,
   isLoopback,
@@ -71,7 +71,10 @@ export async function meet(model: ChosenModel, signal: AbortSignal): Promise<Kno
   const settings = provider.models.find(({ id }) => id === info.id);
   if (settings === undefined) throw new TypeError(`${name} is not one of its provider`);
   const place = { provider: provider.id, baseUrl: provider.base_url, modelId: info.id };
-  const facts = await readFacts(place, signal);
+  const facts = await readFacts(place, signal).catch((error: unknown) => {
+    // Whoever stops while the server is asked has begun nothing.
+    throw signal.aborted ? new Interrupted("nothing was begun") : error;
+  });
   return { ...modelOf({ provider, model: settings }, name, facts), facts };
 }
 

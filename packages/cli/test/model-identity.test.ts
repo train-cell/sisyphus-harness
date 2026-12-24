@@ -90,6 +90,31 @@ describe("the model of a run", () => {
     expect(replay.player.requests).toHaveLength(1);
   });
 
+  it("can be stopped while its server is asked who it is", async () => {
+    const { replay, named } = await scene([says(text("Κανείς δεν ρωτά."))]);
+    const count = async () => (await shop.at.system.call("run.list", { limit: 500 })).runs.length;
+    const before = await count();
+    // The first time nothing has begun yet. The second time the run is there, and then it has an end.
+    const stopAt = async (time: number) => {
+      const keys = new AbortController();
+      let asked = 0;
+      named.onNamed = () => {
+        asked += 1;
+        if (asked === time) keys.abort();
+      };
+      return shop.cli(["run", "Τι κάνει;"], { interrupted: keys.signal });
+    };
+    const early = await stopAt(1);
+    expect([early.exit, early.err]).toEqual([130, expect.stringContaining("nothing was begun")]);
+    expect(await count()).toBe(before);
+    expect((await stopAt(2)).exit).toBe(130);
+    expect(await count()).toBe(before + 1);
+    const { runs } = await shop.at.system.call("run.list", { limit: 1 });
+    const ended = await shop.at.system.call("run.get", { run_id: runs[0]?.run_id ?? "" });
+    expect([ended.state, ended.receipt?.terminal_state]).toEqual(["cancelled", "cancelled"]);
+    expect(replay.player.requests).toHaveLength(0);
+  });
+
   it("stays the same one while it works, also when somebody chooses another one meanwhile", async () => {
     const { replay } = await scene([bash("sleep 1"), says(text("Τέλος."))]);
     const working = run(["Περίμενε", "-m", "accept-edits"]);

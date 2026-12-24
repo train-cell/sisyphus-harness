@@ -12,6 +12,8 @@ export interface NamedServer {
   window: number | null;
   /** The key without which nobody gets an answer. */
   key: string | null;
+  /** Hears, before the answer, that somebody asks which model this is. */
+  onNamed: () => void;
   /** It takes a question and says nothing. `gone` comes when the one who asked has left. */
   isSlow: boolean;
   readonly gone: Promise<void>;
@@ -24,15 +26,16 @@ export async function nameServer(replay: ReplayServer, id: string): Promise<Name
   const left = Promise.withResolvers<void>();
   const state: Omit<NamedServer, "url" | "close"> = {
     ...{ digest: "a".repeat(64), remote: null, window: null, key: null, isSlow: false },
-    ...{ asked: [], gone: left.promise },
+    ...{ asked: [], gone: left.promise, onNamed: () => undefined },
   };
   const answers: Record<string, () => unknown> = {
     "/v1/models": () => ({ data: [{ id, object: "model", owned_by: "library" }] }),
-    "/api/tags": () => ({
-      models: [
-        { name: id, model: id, digest: state.digest, details: { quantization_level: "Q4_K_M" } },
-      ].map((one) => (state.remote === null ? one : { ...one, remote_host: state.remote })),
-    }),
+    "/api/tags": () => {
+      state.onNamed();
+      const model = { name: id, model: id, digest: state.digest };
+      const one = { ...model, details: { quantization_level: "Q4_K_M" } };
+      return { models: [state.remote === null ? one : { ...one, remote_host: state.remote }] };
+    },
     "/api/ps": () => ({
       models: state.window === null ? [] : [{ name: id, context_length: state.window }],
     }),
