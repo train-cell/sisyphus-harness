@@ -228,3 +228,57 @@ fn a_check_of_vitest_that_nobody_waited_for_is_shown_with_its_place() {
     );
     assert!(!shown.contains("node:internal"), "{shown}");
 }
+
+#[test]
+fn what_passing_checks_of_go_have_said_takes_no_room_from_the_failing_ones() {
+    // With -v the results of the parts come after all that the parts have said.
+    let mut text = String::from("=== RUN   TestMany\n");
+    for at in 0..300 {
+        let _ = write!(
+            text,
+            "=== RUN   TestMany/{at}\n    a_test.go:5: fine {at}\n"
+        );
+    }
+    text.push_str("=== RUN   TestLater\n=== PAUSE TestLater\n--- PASS: TestMany (0.00s)\n");
+    for at in 0..300 {
+        let _ = writeln!(text, "    --- PASS: TestMany/{at} (0.00s)");
+    }
+    text.push_str("=== RUN   TestTotal\n    a_test.go:9: got 250, want 350\n        δεύτερη γραμμή\n--- FAIL: TestTotal (0.00s)\n=== CONT  TestLater\n    a_test.go:12: timed out\n--- FAIL: TestLater (0.01s)\nFAIL\nFAIL\texample.com/totals\t0.1s\nFAIL\n");
+    let shown = short(
+        &text,
+        600,
+        Format::Go,
+        &[
+            "a_test.go:9: got 250, want 350",
+            "δεύτερη γραμμή",
+            "--- FAIL: TestTotal",
+            "a_test.go:12: timed out",
+            "--- FAIL: TestLater",
+        ],
+    );
+    assert!(!shown.contains("fine 7"), "{shown}");
+}
+
+#[test]
+fn a_race_in_go_is_shown_with_both_places_and_without_the_frames_of_the_library() {
+    let library = "  testing.tRunner()\n      /usr/local/go/src/testing/testing.go:2195 +0x164\n";
+    let text = format!(
+        "==================\nWARNING: DATA RACE\nRead at 0x00c0000123a8 by goroutine 8:\n  example.com/race.TestRace.func1()\n      /Users/example/demo/a.go:3 +0x30\n{0}\nPrevious write at 0x00c0000123a8 by goroutine 7:\n  example.com/race.TestRace()\n      /Users/example/demo/b.go:9 +0x100\n{0}==================\n--- FAIL: TestRace (0.00s)\n    testing.go:1867: race detected during execution of test\nFAIL\nFAIL\texample.com/race\t0.270s\nFAIL\n",
+        library.repeat(12)
+    );
+    let shown = short(
+        &text,
+        800,
+        Format::Go,
+        &[
+            "WARNING: DATA RACE",
+            "Read at 0x00c0000123a8",
+            "demo/a.go:3",
+            "Previous write at 0x00c0000123a8",
+            "demo/b.go:9",
+            "--- FAIL: TestRace",
+            "race detected during execution of test",
+        ],
+    );
+    assert!(!shown.contains("tRunner"), "{shown}");
+}
