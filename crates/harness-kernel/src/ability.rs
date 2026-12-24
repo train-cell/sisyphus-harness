@@ -105,6 +105,10 @@ pub enum Reason {
     Lowered,
     NotMeasured,
     AnotherVersion,
+    /// The newest measurement has no result. It goes on now, or it was broken off.
+    Unfinished,
+    /// The newest measurement is from a time in which a program outside of the kernel said how it went.
+    BeforeExams,
     OtherExercises,
     TooOld,
     /// The newest measurement is there and does not read.
@@ -122,6 +126,12 @@ impl Reason {
             Self::Lowered => "the owner has lowered it, and only a new measurement can raise it",
             Self::NotMeasured => "it was not measured on this computer",
             Self::AnotherVersion => "only another version of it was measured",
+            Self::Unfinished => {
+                "its newest measurement has no result: it goes on now, or it was broken off"
+            }
+            Self::BeforeExams => {
+                "it was measured before the kernel itself held the measurements, and that does not count any more"
+            }
             Self::OtherExercises => "it was measured with other exercises than those of this build",
             Self::TooOld => {
                 "its server does not tell its version, and the measurement is too old to be sure that it is the same model"
@@ -162,6 +172,8 @@ pub fn judge(policy: Option<&Policy>, standing: &Standing, now_ms: i64) -> Judge
     let newest = match standing {
         Standing::Never => return Judged::nothing(Reason::NotMeasured),
         Standing::Another => return Judged::nothing(Reason::AnotherVersion),
+        Standing::Unfinished => return Judged::nothing(Reason::Unfinished),
+        Standing::Before => return Judged::nothing(Reason::BeforeExams),
         Standing::Measured(newest) => newest,
     };
     if newest.receipt["suite"]["sha256"] != policy.suite.sha256 {

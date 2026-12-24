@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from harness_eval.ability.families import FAMILIES, exercise
-from harness_eval.ability.suite import VERSION, suite_digest
 from harness_eval.arena.workspace import keep_work
 from harness_eval.graders.authoring import write_task
 from harness_eval.graders.grading import grade
@@ -53,14 +52,14 @@ class Examiner:
             raise ExamError("ERR_EXAM_SEED", f"a seed has at least {MIN_SEED_BYTES} bytes")
         self._seed = seed
 
-    def suite(self) -> dict[str, Any]:
-        """The families in their order, each with what one attempt may use."""
+    def families(self) -> list[dict[str, Any]]:
+        """All families in their order, each with what one attempt may use."""
         families = []
         for name in FAMILIES:
             # Every exercise of a family has the same limits.
             first = exercise(self._seed, name, 0)
             families.append({"name": name, **{cap: first[cap] for cap in CAPS}})
-        return {"version": VERSION, "sha256": suite_digest(), "families": families}
+        return families
 
     def check(self) -> None:
         """Whether work can be judged here at all. Asked before the first question to a model, which

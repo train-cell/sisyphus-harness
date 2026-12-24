@@ -1,5 +1,6 @@
 //! The state of one running kernel: its home, its tokens, its instance ID and its stop flag.
 
+use crate::exam::Exams;
 use crate::guards::Guards;
 use crate::home::Home;
 use crate::logs;
@@ -36,6 +37,8 @@ pub struct App {
     pub guards: Guards,
     /// The programs that answer questions about the code of a run.
     pub servers: Servers,
+    /// The measurements of models that go on now.
+    pub exams: Exams,
     pub flights: Flights,
     pub instance_id: String,
     pub tokens: Tokens,
@@ -111,6 +114,7 @@ impl App {
             trust,
             guards,
             servers: Servers::default(),
+            exams: Exams::default(),
             flights: Flights::default(),
             instance_id,
             tokens,

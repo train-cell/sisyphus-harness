@@ -11,6 +11,7 @@ pub mod cli;
 pub mod counting;
 pub mod envelope;
 pub mod errors;
+pub mod exam;
 pub mod fault;
 pub mod guards;
 pub mod home;

@@ -239,10 +239,30 @@ pub const METHODS: &[Spec] = &[
     row("ability.hardware", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Nothing)
         .answers(Answer::Shape("HardwareAnswer")),
-    row("ability.record_model", SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("AbilityReceipt"))
-        .answers(Answer::Shape("ModelRecorded"))
-        .repeats(Repeat::CommandId),
+    row("ability.exam_plan", SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("ExamPlan")),
+    row("ability.begin_exam", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("AbilityModel"))
+        .answers(Answer::Shape("ExamBegun"))
+        .repeats(Repeat::NotSafe(
+            "it begins another measurement, and the model has no level until that one has its result",
+        )),
+    row("ability.next_exercise", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("ExerciseRequest"))
+        .answers(Answer::Shape("ExerciseAnswer")),
+    row("ability.judge", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("JudgeRequest"))
+        .answers(Answer::Shape("ExerciseVerdict"))
+        .repeats(Repeat::NotSafe(
+            "the exercise has its verdict, so the same run is refused for the next one",
+        )),
+    row("ability.end_exam", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ExamEnd"))
+        .answers(Answer::Shape("ExamResult"))
+        .repeats(Repeat::NotSafe(
+            "the measurement has its result, and its name is not known any more",
+        )),
     row("ability.level", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("ModelRequest"))
         .answers(Answer::Shape("ModelLevel")),
@@ -1195,6 +1215,10 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "JudgeRequest",
+        fields: &[("exam_id", "string"), ("run_id", "string")],
+    },
+    Shape {
         name: "OwnerBudget",
         fields: &[
             ("fits", "boolean"),
@@ -1564,6 +1588,37 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "ExamBegun",
+        fields: &[("exam_id", "string"), ("began_at", "string")],
+    },
+    Shape {
+        name: "ExamEnd",
+        fields: &[("exam_id", "string"), ("speed", "AbilitySpeed")],
+    },
+    Shape {
+        name: "ExamFamily",
+        fields: &[
+            ("name", "AbilityFamily"),
+            ("time_limit_s", "integer"),
+            ("token_limit", "integer"),
+            ("attempts", "integer"),
+            ("decides", "integer|null"),
+        ],
+    },
+    Shape {
+        name: "ExamPlan",
+        fields: &[("suite", "ExerciseSuite"), ("families", "[ExamFamily]")],
+    },
+    Shape {
+        name: "ExamResult",
+        fields: &[
+            ("receipt", "AbilityReceipt"),
+            ("receipt_sha256", "string"),
+            ("recorded_at", "string"),
+            ("kept", "integer"),
+        ],
+    },
+    Shape {
         name: "ExecutionReport",
         fields: &[
             ("job_id", "string"),
@@ -1579,8 +1634,47 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "Exercise",
+        fields: &[
+            ("task_family", "AbilityFamily"),
+            ("exercise", "integer"),
+            ("counts", "boolean"),
+            ("prompt", "string"),
+            ("files", "[ExerciseFile]"),
+            ("language", "string"),
+            ("time_limit_s", "integer"),
+            ("token_limit", "integer"),
+        ],
+    },
+    Shape {
+        name: "ExerciseAgain",
+        fields: &[("task_family", "AbilityFamily"), ("exercise", "integer")],
+    },
+    Shape {
+        name: "ExerciseAnswer",
+        fields: &[("exercise", "Exercise|null")],
+    },
+    Shape {
+        name: "ExerciseFile",
+        fields: &[("path", "string"), ("text", "string")],
+    },
+    Shape {
+        name: "ExerciseRequest",
+        fields: &[("exam_id", "string"), ("again", "?ExerciseAgain")],
+    },
+    Shape {
         name: "ExerciseSuite",
         fields: &[("version", "string"), ("sha256", "string")],
+    },
+    Shape {
+        name: "ExerciseVerdict",
+        fields: &[
+            ("task_family", "AbilityFamily"),
+            ("exercise", "integer"),
+            ("counts", "boolean"),
+            ("passed", "boolean"),
+            ("why", "string|null"),
+        ],
     },
     Shape {
         name: "ExperimentRef",
@@ -1885,14 +1979,6 @@ pub const SHAPES: &[Shape] = &[
             ("recorded_at", "string"),
             ("age_seconds", "integer|null"),
             ("lowered", "LevelLowered|null"),
-        ],
-    },
-    Shape {
-        name: "ModelRecorded",
-        fields: &[
-            ("receipt_sha256", "string"),
-            ("recorded_at", "string"),
-            ("kept", "integer"),
         ],
     },
     Shape {

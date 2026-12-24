@@ -6,96 +6,12 @@ mod common;
 
 use common::candidates::{File, wish, written};
 use common::machine::{contract, ok, refused, session, start_calm, submit};
-use common::work::{moves, receipt as run_receipt, token_of, worker};
+use common::models::{EACH, measured, measured_with, suite};
+use common::work::{token_of, worker};
 use common::{Client, Home};
-use harness_ledger::ability::{PROJECT, lower_bound};
 use serde_json::{Value, json};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 const MODEL: &str = "local/qwen:27b";
-const FAMILIES: [&str; 3] = ["small_change", "no_solution", "large_change"];
-/// So many exercises of each kind decide. Two of them may go wrong.
-const EACH: u32 = 12;
-
-fn suite() -> Value {
-    let policy: Value = serde_json::from_str(include_str!("../../../policy/ability.json")).unwrap();
-    policy["suite"].clone()
-}
-
-/// A run that a model did for a measurement, and that ended.
-fn ran(home: &Home, system: &mut Client, run: &str) {
-    ran_as(home, system, run, PROJECT, "rev-1");
-}
-
-/// The same for this project, with this version of the model.
-fn ran_as(home: &Home, system: &mut Client, run: &str, project: &str, version: &str) {
-    let session = format!("sess-{run}");
-    ok(
-        system,
-        "ledger.session_create",
-        json!({"session_id": session, "surface": "eval", "mode": "ask", "model_profile": MODEL, "project_id": project}),
-    );
-    let mut wish = contract(
-        run,
-        &session,
-        "/Users/example/exercise",
-        json!({"max_tokens": 1000}),
-    );
-    wish["project"]["project_id"] = json!(project);
-    wish["goal"] = json!(format!("The exercise of {run}"));
-    let mut worker = worker(
-        home,
-        &token_of(&json!({"result": submit(system, wish, json!({}))})),
-    );
-    ok(&mut worker, "run.append_event", moves(run, "running"));
-    let setup = json!({"phase": "setup", "model": MODEL, "model_version": version});
-    ok(
-        &mut worker,
-        "run.append_event",
-        json!({"run_id": run, "event_type": "status", "payload": setup}),
-    );
-    ok(&mut worker, "run.append_event", moves(run, "verifying"));
-    ok(
-        &mut worker,
-        "run.finish",
-        json!({"command_id": format!("end-{run}"), "run_id": run, "receipt": run_receipt(run, "succeeded", None, "passed")}),
-    );
-}
-
-/// A receipt of real runs. The numbers say how many of twelve were right, in the order of `FAMILIES`.
-fn measured(home: &Home, system: &mut Client, prefix: &str, passed: [u32; 3]) -> Value {
-    let (mut attempts, mut results) = (Vec::new(), Vec::new());
-    for (family, good) in FAMILIES.into_iter().zip(passed) {
-        for exercise in 0..EACH {
-            let run = format!("{prefix}-{family}-{exercise}");
-            ran(home, system, &run);
-            let is_good = exercise < good;
-            attempts.push(json!({
-                "run_id": run, "task_family": family, "exercise": exercise, "passed": is_good,
-                "why": (!is_good).then_some("cases: a value was not right"),
-            }));
-        }
-        results.push(json!({
-            "task_family": family, "attempts": EACH, "passed": good, "lower_bound": lower_bound(good, EACH),
-        }));
-    }
-    let mut suite = suite();
-    let digits: String = prefix.bytes().map(|byte| format!("{byte:02x}")).collect();
-    suite["seed"] = json!(format!("{digits:0<64}"));
-    let now = OffsetDateTime::now_utc().format(&Rfc3339).unwrap();
-    json!({
-        "format": "ability_receipt/1",
-        "model": {"provider_id": "local", "model_id": "qwen:27b", "version": "rev-1", "revision": "rev-1", "quantization": "Q4"},
-        "suite": suite,
-        "measured_utc": now,
-        "harness_version": "0.1.0",
-        "speed": {"ttft_ms": null, "tokens_per_second": null, "at_once": []},
-        "results": results,
-        "attempts": attempts,
-        "usage": {"input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null, "cost_usd": null},
-    })
-}
 
 fn named(version: &str, quantization: Option<&str>) -> Value {
     json!({"provider_id": "local", "model_id": "qwen:27b", "version": version, "quantization": quantization})
@@ -119,15 +35,7 @@ fn a_model_gets_what_its_exercises_show_and_another_version_gets_nothing() {
     let ours = named("rev-1", Some("Q4"));
     assert_eq!(level_of(&mut owner, ours.clone()), told(0, "not_measured"));
 
-    let mut receipt = measured(&home, &mut system, "a", [EACH; 3]);
-    receipt["command_id"] = json!("cmd-1");
-    let first = ok(&mut system, "ability.record_model", receipt.clone());
-    assert_eq!(first["kept"], json!(1));
-    assert_eq!(
-        ok(&mut system, "ability.record_model", receipt.clone()),
-        first
-    );
-    receipt.as_object_mut().unwrap().remove("command_id");
+    let receipt = measured(&home, &mut system, "a", [EACH; 3]);
     let answer = ok(&mut owner, "ability.level", ours.clone());
     assert_eq!(
         (&answer["level"], &answer["reason"]),
@@ -151,81 +59,10 @@ fn a_model_gets_what_its_exercises_show_and_another_version_gets_nothing() {
     assert_eq!(level_of(&mut system, near), told(0, "not_measured"));
 
     // The newest measurement counts, and not the best one.
-    let worse = measured(&home, &mut system, "b", [EACH, EACH, 3]);
-    ok(&mut system, "ability.record_model", worse);
+    measured(&home, &mut system, "b", [EACH, EACH, 3]);
     let answer = ok(&mut owner, "ability.level", ours);
     assert_eq!(answer["level"], json!(1));
     assert_eq!(answer["held_by"], json!(["large_change"]));
-}
-
-#[test]
-fn nobody_can_send_a_level_and_other_exercises_do_not_count() {
-    let home = Home::new();
-    let _kernel = start_calm(&home);
-    let mut system = home.system();
-    let good = measured(&home, &mut system, "a", [EACH; 3]);
-    let changed = |place: &str, value: Value| {
-        let mut receipt = good.clone();
-        *receipt.pointer_mut(place).unwrap() = value;
-        receipt
-    };
-    ran_as(
-        &home,
-        &mut system,
-        "other-evaluation",
-        "proj-alpha",
-        "rev-1",
-    );
-    ran_as(&home, &mut system, "other-version", PROJECT, "rev-2");
-    let mut with_level = good.clone();
-    with_level["level"] = json!(2);
-    let other = "b".repeat(64);
-    for (receipt, code) in [
-        (with_level, "ERR_SCHEMA_UNKNOWN_FIELD"),
-        (changed("/suite/sha256", json!(other)), "ERR_CONTRACT_RULE"),
-        (changed("/suite/version", json!("3")), "ERR_CONTRACT_RULE"),
-        (
-            changed("/model/model_id", json!("best-model")),
-            "ERR_CONTRACT_RULE",
-        ),
-        (
-            changed("/attempts/0/run_id", json!("run-nobody")),
-            "ERR_CONTRACT_RULE",
-        ),
-        (
-            changed("/attempts/0/run_id", json!("other-evaluation")),
-            "ERR_CONTRACT_RULE",
-        ),
-        (
-            changed("/attempts/0/run_id", json!("other-version")),
-            "ERR_CONTRACT_RULE",
-        ),
-        (
-            changed("/results/0/lower_bound", json!(0.9)),
-            "ERR_CONTRACT_RULE",
-        ),
-        (
-            changed("/measured_utc", json!("2001-01-01T00:00:00Z")),
-            "ERR_CONTRACT_RULE",
-        ),
-    ] {
-        assert_eq!(refused(&mut system, "ability.record_model", receipt), code);
-    }
-    assert_eq!(
-        level_of(&mut system, named("rev-1", Some("Q4"))),
-        told(0, "not_measured")
-    );
-    // Not even the owner sends one: a measurement is made and not said.
-    assert_eq!(
-        refused(&mut home.owner(), "ability.record_model", good.clone()),
-        "ERR_DENIED"
-    );
-    ok(&mut system, "ability.record_model", good.clone());
-    // Its runs have counted once.
-    assert_eq!(
-        refused(&mut system, "ability.record_model", good),
-        "ERR_CONTRACT_RULE"
-    );
 }
 
 #[test]
@@ -233,8 +70,7 @@ fn a_worker_neither_asks_nor_changes_and_its_text_stays_text() {
     let home = Home::new();
     let _kernel = start_calm(&home);
     let mut system = home.system();
-    let receipt = measured(&home, &mut system, "a", [EACH, EACH, 0]);
-    ok(&mut system, "ability.record_model", receipt.clone());
+    measured(&home, &mut system, "a", [EACH, EACH, 0]);
     ok(
         &mut system,
         "ledger.session_create",
@@ -259,7 +95,14 @@ fn a_worker_neither_asks_nor_changes_and_its_text_stays_text() {
     wish["reason"] = json!("because");
     for (method, params) in [
         ("ability.level", ours.clone()),
-        ("ability.record_model", receipt),
+        ("ability.exam_plan", json!({})),
+        ("ability.begin_exam", json!({"provider_id": "local"})),
+        ("ability.next_exercise", json!({"exam_id": "exam-1"})),
+        (
+            "ability.judge",
+            json!({"exam_id": "exam-1", "run_id": "run-w"}),
+        ),
+        ("ability.end_exam", json!({"exam_id": "exam-1"})),
         ("ability.lower", wish),
     ] {
         assert_eq!(
@@ -289,8 +132,7 @@ fn the_owner_lowers_a_level_and_raises_none() {
         refused(&mut owner, "ability.lower", to(0, "x", "c-0")),
         "ERR_CONTRACT_RULE"
     );
-    let receipt = measured(&home, &mut system, "a", [EACH; 3]);
-    ok(&mut system, "ability.record_model", receipt);
+    measured(&home, &mut system, "a", [EACH; 3]);
     assert_eq!(
         refused(&mut system, "ability.lower", to(1, "x", "c-1")),
         "ERR_DENIED"
@@ -324,8 +166,7 @@ fn the_owner_lowers_a_level_and_raises_none() {
         "ERR_CONTRACT_RULE"
     );
     assert_eq!(level_of(&mut system, ours.clone()), told(1, "lowered"));
-    let again = measured(&home, &mut system, "b", [EACH; 3]);
-    ok(&mut system, "ability.record_model", again);
+    measured(&home, &mut system, "b", [EACH; 3]);
     assert_eq!(level_of(&mut system, ours), told(2, "measured"));
 }
 
@@ -334,8 +175,7 @@ fn a_measurement_that_does_not_read_gives_nothing_and_says_so() {
     let home = Home::new();
     let mut kernel = start_calm(&home);
     let mut system = home.system();
-    let receipt = measured(&home, &mut system, "a", [EACH; 3]);
-    ok(&mut system, "ability.record_model", receipt);
+    measured(&home, &mut system, "a", [EACH; 3]);
     let raw = rusqlite::Connection::open(home.path().join("state/ledger.sqlite")).unwrap();
     raw.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
     raw.execute("UPDATE ability_receipts SET receipt_json = '{}'", [])
@@ -356,8 +196,7 @@ fn one_wrong_bit_raises_no_level() {
     let mut kernel = start_calm(&home);
     let mut system = home.system();
     let ours = named("rev-1", Some("Q4"));
-    let receipt = measured(&home, &mut system, "a", [8, EACH, EACH]);
-    ok(&mut system, "ability.record_model", receipt);
+    measured(&home, &mut system, "a", [8, EACH, EACH]);
     assert_eq!(level_of(&mut system, ours.clone()), told(0, "measured"));
     let raw = rusqlite::Connection::open(home.path().join("state/ledger.sqlite")).unwrap();
     raw.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
@@ -380,19 +219,10 @@ fn few_exercises_give_no_level_however_well_they_went() {
     let mut system = home.system();
     let ours = named("rev-1", Some("Q4"));
     for (prefix, passed, level) in [("a", 10, 2), ("b", 9, 0)] {
-        let receipt = measured(&home, &mut system, prefix, [passed; 3]);
-        ok(&mut system, "ability.record_model", receipt);
+        measured(&home, &mut system, prefix, [passed; 3]);
         assert_eq!(level_of(&mut system, ours.clone()), told(level, "measured"));
     }
-    let mut short = measured(&home, &mut system, "c", [EACH; 3]);
-    let attempts = short["attempts"].as_array_mut().unwrap();
-    attempts.retain(|one| one["exercise"].as_u64().unwrap() < 11);
-    for result in short["results"].as_array_mut().unwrap() {
-        result["attempts"] = json!(11);
-        result["passed"] = json!(11);
-        result["lower_bound"] = json!(lower_bound(11, 11));
-    }
-    ok(&mut system, "ability.record_model", short);
+    measured_with(&home, &mut system, "c", [11; 3], 11);
     assert_eq!(level_of(&mut system, ours), told(0, "measured"));
 }
 
@@ -455,8 +285,7 @@ fn a_level_opens_small_changes_first_and_the_core_last() {
         |system: &mut Client, wish: &Value| refused(system, "promotion.propose", wish.clone());
     assert_eq!(proposed(&mut system, &small), "ERR_ABILITY_LEVEL");
 
-    let receipt = measured(&home, &mut system, "a", [EACH, EACH, 9]);
-    ok(&mut system, "ability.record_model", receipt);
+    measured(&home, &mut system, "a", [EACH, EACH, 9]);
     assert_eq!(proposed(&mut system, &core), "ERR_ABILITY_LEVEL");
     assert_eq!(proposed(&mut system, &large), "ERR_CHANGE_TOO_LARGE");
     // A change has the lowest level of all that wrote a part of it.
@@ -466,8 +295,7 @@ fn a_level_opens_small_changes_first_and_the_core_last() {
     let made = ok(&mut system, "promotion.propose", small);
     assert_eq!(made["authors"], json!([named("rev-1", Some("Q4"))]));
 
-    let receipt = measured(&home, &mut system, "b", [EACH; 3]);
-    ok(&mut system, "ability.record_model", receipt);
+    measured(&home, &mut system, "b", [EACH; 3]);
     ok(&mut system, "promotion.propose", core);
     ok(&mut system, "promotion.propose", large);
 }
