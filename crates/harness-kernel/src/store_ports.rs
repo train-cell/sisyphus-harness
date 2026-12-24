@@ -217,8 +217,7 @@ impl LedgerJournal {
         match settled {
             Ok(settled) => {
                 for id in &settled.unreadable {
-                    let detail =
-                        "a part of its record is damaged; the change of versions was made with what still reads";
+                    let detail = "a part of its record is damaged; the change of versions was made with what still reads";
                     self.troubles.tell(trouble(
                         "ERR_LEDGER_CORRUPT",
                         &settled.row,

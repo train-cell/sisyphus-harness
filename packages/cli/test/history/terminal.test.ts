@@ -128,6 +128,29 @@ describe("a question", () => {
   });
 });
 
+it("line by line, a change is read whole and refused with one word, in Greek too", async () => {
+  await changes.propose("lesson-plain", RULE, ruleOf("Γράφε αγγλικά"), "lesson-plain");
+  const at = start({ words: ["tui", "--plain"], env: GREEK, columns: 48 });
+  await at.hears("last: ");
+  at.type("/evolve approve lesson-plain", KEY.enter);
+  await at.hears("Να μπει σε χρήση;");
+  await pause(SETTLED_MS);
+  expect(at.screen.raw).toContain("- Γράφε αγγλικά");
+  expect(at.screen.raw).toContain("ο έλεγχος είναι το ναι σου");
+  at.type("όχι", KEY.enter);
+  await at.hears("δεν άλλαξε τίποτα");
+  expect(await statusOf("lesson-plain")).toBe("staged");
+  at.type("/evolve reject lesson-plain", KEY.enter);
+  await at.hears("Να απορριφθεί;");
+  await pause(SETTLED_MS);
+  at.type("ναι", KEY.enter);
+  await at.hears("✓ απορρίφθηκε");
+  at.save("plain-el-48");
+  expect(await statusOf("lesson-plain")).toBe("rejected");
+  at.type("/quit", KEY.enter);
+  expect((await at.ended).code).toBe(0);
+});
+
 it("in an open conversation what another window takes back is gone with the next answer", async () => {
   const server = await shop.modelSays([says(text("Πρώτη.")), says(text("Δεύτερη."))]);
   const asked = (index: number) => JSON.stringify(server.player.requests[index]?.request);
