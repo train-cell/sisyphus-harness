@@ -1,8 +1,7 @@
 /** What stands between a task and its agents: the hooks of the owner and the answers of the person (plan §6.2, H5), with a real kernel. */
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { guardAtStart } from "./support/guards.ts";
 import { flat, partOf, runsIn, switchOn } from "./support/team.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
@@ -82,26 +81,7 @@ describe("questions of agents", () => {
 });
 
 describe("a hook at SubagentStart", () => {
-  /** Reads what it answers from its own folder, so that a test can change it only before the yes of the person. */
-  const guard = async (id: string, answer: string) => {
-    const folder = join(shop.at.home, "hooks", id);
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(
-      join(folder, "guard.mjs"),
-      `import { readFileSync } from "node:fs";
-const { arguments: given } = JSON.parse(readFileSync(0, "utf8"));
-const answer = (${answer})(given);
-process.stdout.write(JSON.stringify(answer));
-`,
-    );
-    const manifest = {
-      ...{ hook_id: id, event: "SubagentStart", priority: 10, security: true, timeout_ms: 5000 },
-      command: ["node", "guard.mjs"],
-    };
-    writeFileSync(join(folder, "hook.json"), JSON.stringify(manifest));
-    const yes = await shop.cli(["hooks", "approve", id, "--yes"]);
-    expect(yes.exit, flat(yes)).toBe(0);
-  };
+  const guard = (id: string, answer: string) => guardAtStart(shop, id, answer);
   const withdraw = async (id: string) => {
     expect((await shop.cli(["hooks", "withdraw", id])).exit).toBe(0);
   };
