@@ -278,6 +278,21 @@ describe("a window that is full before the summary is there", () => {
     expect(writer.asked).toHaveLength(0);
   });
 
+  it.each([
+    ["lost what has to stay", async () => "Όλα καλά."],
+    ["was made by nobody", () => Promise.reject(new Error("the server is gone"))],
+  ])("is compacted by the rules when the summary %s", async (_name, writer: SummaryWriter) => {
+    const ports = portsOf();
+    const compaction = background({ writer });
+    await compaction.atBorder(border(work(), { ports }));
+    await settle();
+    // With the whole conversation the next request would not fit, so there is nothing to go on with.
+    const result = await compaction.atBorder(border(work(), { ports, used: 1.01, turn: 2 }));
+    expect(result?.outcome).toBe("compacted");
+    expect(ports.handoffs.all).toHaveLength(1);
+    expect(readStateMessage(result?.conversation.messages[0])?.summary).toContain(FAILURE_HANDLE);
+  });
+
   it("does not take a summary beside which the new messages do not fit", async () => {
     const compaction = background({ writer: extractSummary });
     const given = work();

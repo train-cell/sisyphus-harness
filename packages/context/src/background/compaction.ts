@@ -91,7 +91,12 @@ export class BackgroundCompaction {
       const { result } = job;
       if (result !== null) {
         this.#job = null;
-        if (!isFull || (await this.#makesRoom(job, border))) return this.#swap(job, border);
+        if (!isFull) return this.#swap(job, border);
+        if (await this.#makesRoom(job, border)) {
+          const done = await this.#swap(job, border);
+          // A summary that was refused leaves a conversation that does not fit, so the rules write one.
+          if (done.outcome === "compacted") return done;
+        }
       } else if (!isFull) return null;
     }
     if (isFull) return this.#now(border);
@@ -212,7 +217,7 @@ export class BackgroundCompaction {
       return done;
     } catch (error) {
       if (border.ports.signal?.aborted) throw error;
-      // The conversation from before is untouched and has room left, so the run goes on with it.
+      // The conversation from before is untouched, so the run goes on with it.
       return this.#kept(border, codeOf(error));
     }
   }
