@@ -1,6 +1,6 @@
 /** What the screen says is what the kernel has, and a task that begins from the line for words gets no more than on the command line. */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
@@ -191,8 +191,8 @@ describe("words that come before the conversation is open", () => {
 describe("a kernel that does not answer one question", () => {
   it("keeps its connection as long as a task works with it", async () => {
     const closed: string[] = [];
-    const busy = () => Promise.reject(new Error("busy"));
     // stands in: a kernel that is there and too busy to answer, which a test cannot cause in time.
+    const busy = () => Promise.reject(new Error("busy"));
     const door = {
       system: busy,
       owner: busy,
@@ -304,10 +304,13 @@ describe("whoever leaves", () => {
     // The folder for temporary files belongs to everybody, so the words belong to this test alone.
     const words = `του ανθρώπου ${randomUUID()}\n`;
     writeFileSync(shop.inProject("a.txt"), words);
+    // Others have folders there, also with this name.
+    mkdirSync(join(shop.at.home, "..", "0"));
     const copies = () =>
       readdirSync(tmpdir()).filter((name) => {
         const place = join(tmpdir(), name, "0");
-        return existsSync(place) && readFileSync(place, "utf8") === words;
+        const isFile = statSync(place, { throwIfNoEntry: false })?.isFile() === true;
+        return isFile && readFileSync(place, "utf8") === words;
       });
     const at = await again();
     void at.desk.submit("Φτιάξε το x");
