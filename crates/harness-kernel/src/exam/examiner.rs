@@ -7,6 +7,7 @@
 use crate::ability::Policy;
 use crate::app::App;
 use crate::errors::{KernelError, short};
+use crate::exam::place::Place;
 use crate::places::real_or_new;
 use harness_ledger::runs;
 use harness_trust::paths::holds_a_home;
@@ -87,6 +88,8 @@ pub fn ask(
     let mut asked = more;
     asked["do"] = json!(question.name());
     asked["seed"] = json!(seed);
+    let place = Place::new(&app.home)
+        .map_err(|error| unmeasured(&format!("there is no place to judge: {}", error.kind())))?;
     let mut command = Command::new(root.join(PYTHON));
     command
         .args(["-I", "-S", "-B"])
@@ -96,12 +99,18 @@ pub fn ask(
         .current_dir("/")
         .env_clear()
         .env("PATH", search_path(app)?)
-        .env("HOME", std::env::temp_dir())
-        .env("TMPDIR", std::env::temp_dir())
+        .env("HOME", place.path())
+        .env("TMPDIR", place.path())
         .env("LC_ALL", "C.UTF-8");
-    let text = talk(command, asked.to_string(), question.limit(), &|| {
+    let told = talk(command, asked.to_string(), question.limit(), &|| {
         app.stopping()
-    })?;
+    });
+    if app.stopping() {
+        place.leave();
+    } else {
+        drop(place);
+    }
+    let text = told?;
     let said: Value = serde_json::from_slice(&text)
         .map_err(|_| unmeasured("the program that judges the exercises gave no answer"))?;
     if said["suite"] != json!(policy.suite) {

@@ -674,6 +674,11 @@ digest of its exercises, and an examiner with other ones than `policy/ability.js
 kernel looks for them in the folders of its own `PATH` and in the usual places of the system, without those that lie in the home of the harness or
 in the folder of a project that it knows: a model that works there could leave a `node` that finds everything right. When something of this is missing, nothing begins, and the error says what is missing.
 
+**Where it judges.** The right answers of an exercise lie in a file while a work is judged. An examiner that something kills cannot take it away, and
+in the folder for the temporary files of all programs a model of this computer could read it later. So each question gets a folder of its own in
+the home of the harness (`run/judge-…`, for the owner alone), which no run may read. The kernel takes it away after the question, however
+that ended, and what a killed kernel has left goes when the next one starts.
+
 **A debug build** reads the seed from the file that `HARNESS_EXAM_SEED` names, so that a test can know the right answers. A release build does not
 look at the variable.
 

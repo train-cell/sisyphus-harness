@@ -6,6 +6,7 @@
 
 pub mod examiner;
 pub mod order;
+pub mod place;
 
 use crate::ability::{Evidence, Policy};
 use crate::app::App;
