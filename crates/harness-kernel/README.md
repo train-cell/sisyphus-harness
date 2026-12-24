@@ -169,15 +169,15 @@ The `run.event` example:
 `harness-kernel --methods` prints the table as JSON: one object per registered method, sorted by name, with
 `principals`, `writes`, `repeat`, `params` and `result`, then `shapes` (each object type that has no contract type,
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
-`[T]` for a list. `params` is `null` only for the twelve methods that take nothing; `result` is `none` for
+`[T]` for a list. `params` is `null` only for the thirteen methods that take nothing; `result` is `none` for
 `store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 68
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 71
 methods are reads, 63 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
 `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
 
-Registered now, by namespace (142 methods):
+Registered now, by namespace (145 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), and the measurement of a model (system only):
   `exam_plan`, `begin_exam`, `next_exercise`, `judge`, `end_exam`.
@@ -185,7 +185,7 @@ Registered now, by namespace (142 methods):
   method and is not in the table.
 - `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device), `review_allow` (system only),
   `run_sandboxed` (system only), `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
-  `device_revoke`.
+  `device_revoke`, `device_list`, `webhook_verify` (system only), `redact` (system only).
 - `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`.
 - `route.*`: `record` (system only), `list`, `outcomes`.
 - `codeidx.*` (system only): `build_graph`, `changes`, `impact`, `search`, `read`, `propose_patch`, `open_server`, `talk_server`.
@@ -268,8 +268,9 @@ Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.se
    `run.close`, `run.take_over` and `run.resume`. The call of the command still gets its answer. The last two also end the open questions of the run
    (`expired`), because whoever has asked is gone. Read them with `run.review` before, to say so to the person.
 
-`trust.device_pair` has three forms: `{acts_for_owner?}` from the owner gives an invitation, `{invitation, name}` pairs the device and gives its token once,
-and `{device_id, acts_for_owner}` from the owner gives or takes the right to answer for the owner. Only the owner may use `acts_for_owner`.
+`trust.device_pair` has four forms: `{acts_for_owner?}` from the owner gives an invitation, `{invitation, name}` pairs the device and gives its token once,
+`{device_id, acts_for_owner}` from the owner gives or takes the right to answer for the owner, and `{name}` from the owner makes a token for a program.
+That name begins with `api:`, and no invitation accepts such a name. Only the owner may use `acts_for_owner`.
 
 On macOS the kernel starts its own program again beside each command (`harness-kernel sandbox-warden FOLDER`). It ends the command when the kernel is
 gone. Nobody else starts it.
@@ -317,9 +318,11 @@ A client may send a write again, for example after a lost connection. Each regis
 ## Cleanup
 
 - `blobs.reclaim` removes the content that no record names after its grace period. Content of the classes `evidence` and
-  `permanent` stays. It runs at start, and once a
-  day while no client is connected. The daily run takes its clock as a parameter and is tested by `maintenance::tests`
-  without waiting a day; the start run is tested in `tests/reclaim.rs`.
+  `permanent` stays. It runs at start, and once a day when no run is at work and nobody has asked anything for ten seconds.
+  A gateway asks every second, so after a second day the first condition is enough. A connected client does not hold it up. While
+  runs are at work without a break it waits, and then only a start does it. The daily run takes its clock as a parameter and is
+  tested by `maintenance::tests` without waiting a day; `tests/reclaim.rs` tests the start run, and the loop of the kernel with a
+  client that asks all the time.
 - The same daily run prunes the command log (`commands`) of rows older than 30 days. It writes nothing when no row is due.
 - Start, before the socket opens: the store's recovery (open journal rows, temporary files), then the decision on every command
   intent that a crash left open (finished, reverted or reviewed; see above). The log line

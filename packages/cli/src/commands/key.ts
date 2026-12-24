@@ -65,7 +65,8 @@ function nameIn([name = ""]: readonly string[]): string {
   throw new UsageError("NAME has small letters, digits, dots and dashes. It is not the key itself");
 }
 
-async function valueFrom(io: Io, name: string): Promise<string> {
+/** A secret, typed without an echo or from a pipe. */
+export async function valueFrom(io: Io, name: string): Promise<string> {
   if (io.stdin.isTTY === true && !hasPerson(io))
     throw new PersonNeeded("a key comes from the terminal or through a pipe");
   const typed = hasPerson(io)

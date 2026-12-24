@@ -4,6 +4,7 @@ use crate::exam::Exams;
 use crate::guards::Guards;
 use crate::home::Home;
 use crate::logs;
+use crate::maintenance::Calls;
 use crate::provider::Flights;
 use crate::secret_place::{self, SecretPlace};
 use crate::servers::Servers;
@@ -21,6 +22,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// Shared by every connection of one process.
 pub struct App {
@@ -52,6 +54,8 @@ pub struct App {
     pub stop: Arc<AtomicBool>,
     /// Connections that are open now.
     pub clients: AtomicUsize,
+    /// What they ask for now, and when somebody last did.
+    pub calls: Calls,
 }
 
 impl App {
@@ -124,6 +128,7 @@ impl App {
             tokenizers: Book::default(),
             stop: Arc::new(AtomicBool::new(false)),
             clients: AtomicUsize::new(0),
+            calls: Calls::new(Instant::now()),
         };
         logs::line(
             &app.home,

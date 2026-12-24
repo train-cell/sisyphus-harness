@@ -1,0 +1,19 @@
+{
+  "name": "@harness/gateways",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Channels for messages in and out, signed webhooks and a local OpenAI-compatible API, all through the kernel and its durable outbox",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@harness/cron": "workspace:*",
+    "@harness/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@harness/testkit": "workspace:*",
+    "openai": "7.59.0"
+  }
+}
