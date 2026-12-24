@@ -580,16 +580,56 @@ The kernel cannot know whether a model has read the action, or what it was told.
 ordinary work of the run can come of it:
 
 - The rules of now judge the action again. A `deny` stays one (`ERR_DENIED`, `ERR_RING0`). A question that only a person may answer is
-  `ERR_APPROVAL_REQUIRED`: everything of a ring, and what `crates/harness-trust/src/rules/review.rs` names, such as lost work, a disguised word, a
-  change of settings, network and containers.
+  `ERR_APPROVAL_REQUIRED`.
 - The run is open, the caller holds its lease, and its mode is `worktree` or `accept_edits`. In `ask`, `plan` and `sandbox_eval` a review has no word.
 - The switch `trust.auto_review` is on. It is off by default. Flags whose names begin with `trust.` or `record.` are set only over a connection of
   the owner, and for every model (`*`): the harness cannot turn them on by itself.
-- The review has read what will run. `trust.check_permission` with `files` names the files of a command with the SHA-256 of their content, the review
-  gives the same list back, and `ERR_APPROVAL_DRIFT` says that one of them is another one by now. When the kernel cannot read one of them, or
-  only the shell knows its name, a person is asked.
+- The review has read what will run (see below).
+- No person has said no to this command in this run. Their no is about the command and its folder, so another text in a file or another time
+  changes nothing. When a row of the run was changed by somebody, that counts as a no.
 - When the command starts, all of it is asked again: the rules, the switch, the seal, the base, the exact action. The yes of a review never counts
   for the yes of a person, also when the rules became stricter in between.
+
+**The list says what a review may answer, not what it may not** (`crates/harness-trust/src/rules/known.rs`). A list of dangerous commands is never
+complete, so there is none that anything rests on. Every part of a command has to be a program that the list knows, with words and options that it
+knows. Everything else is for a person: an unknown program, subcommand, option or wrapper, a word that only the shell knows, a program that is written
+into the command (`-c`, `-e`, a here-document, a pipe into an interpreter), `make` and what is like it, and what brings packages into the project.
+`review.rs` beside it gives the person a better reason than "nobody knows it", and keeps nothing back by itself. A line that somebody forgets costs a
+question.
+
+**What only the project can say, the kernel looks up** (`crates/harness-trust/src/permission/command/looks.rs`). A file that the command starts has to
+be named literally and is read: at most 32 KiB, 64 KiB and 16 files for one command, no hidden signs. A shell script is judged part by part by the
+same rules, and what it starts too, four steps deep. A program in Python or JavaScript is searched for words that reach beyond it, and it loads no
+other file of the project. Of `npm run X` (`pnpm`, `yarn`, `bun`) the text of X is judged, with what runs before and after it. What is there is not
+written over: a target of `cp`, `mv`, `tee` or `>` that exists is for a person, unless a build makes it again, and nothing is moved into a folder that
+goes away without a question. A command that changes files and starts one is for a person, because nobody has read what will run, and so is one that
+starts a program out of `dist` or a folder like it after another command that can build it again. Files of Ring 0 and Ring 2B are for a person as
+targets and as programs, by the ring map that the file tools use.
+
+**What a yes is bound to.** `trust.check_permission` with `files` gives every file that the command names or starts, with the SHA-256 of its content;
+`runs` says that the command starts it. The review gives the same list back. `ERR_APPROVAL_DRIFT` says that one of them is another one by now. When
+the kernel cannot read one of them, or only the shell knows its name, a person is asked.
+
+**A person has the last word.** `trust.approval_create` voids every unused yes of a review to this command, before anybody has answered. The unused
+yes of a person to exactly this action is the answer, and the method gives it back with the status `approved`; a yes of a person to another state of
+the project ends. A rule that the owner has written with `decision = "ask"` is a question to the owner, and a review never answers it. A review never
+starts a server for tools (`tool_class` `mcp`), because that program runs outside the sandbox. Everything else about these servers is as it was before
+there was a review.
+
+**What this does not hold.** All of it is honest work of the kernel and no proof:
+
+- Between the last look at a file and the start of the command there is a moment, and whoever writes in the project then changes what runs. The same is
+  true for the yes of a person. It cannot be closed from here: the shell opens the file by its name, and a copy in another place would be another
+  program. The sandbox holds whatever runs then.
+- What a tool loads by itself is not in the command, so nobody has read it and no yes is bound to it: the settings and the tests of the project,
+  a configuration of a linter or of a package manager, everything in `node_modules`.
+- The search of a program for words finds what is written plainly. A program can hide what it does.
+- An edit in the place of a file (`sed -i`, a formatter) is an edit, and a model may allow it like the edit tool does. Git has the state before it only when
+  somebody has committed it.
+- One file that is named may be deleted (`rm a.ts`) with the yes of a model, also when nobody has committed it. A whole folder is for a person,
+  unless a build makes it again.
+- A pattern (`*.md`) or a folder that a program walks through by itself can reach a file of Ring 0 or Ring 2B. The sandbox keeps these closed for
+  every command.
 
 There is no method for the no of a review. A no needs no record in the kernel: without a yes the command does not start.
 

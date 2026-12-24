@@ -139,16 +139,27 @@ sisyphus flags set trust.auto_review on
 ```
 
 It reads the command, the scripts that the command starts, and your goal, and nothing that a file or a tool says to it. It says yes, no, or
-leaves the question to you, and you read each answer with its reason. `review` shows them later. The rules decide first, and what only you may
-allow never reaches it: `git push`, publishing, messages, `sudo`, secrets, deleting outside the project, more rights, its own switch. A yes
-is for this one command with these files, and it is void when one of them changes. When the model gives no clear answer, when a script is too
-long to be read with care, or after three questions in a row without a yes, you are asked as before. Without the switch nothing of
-this happens. `"reviewer"` in `routing` (`config/models.json`) names the model. Without it the model of the task answers, in a conversation
-of its own. A reviewer on another computer is not used for work that stays here. Its tokens and its cost count for the task.
+leaves the question to you, and you read each answer with its reason. `review` shows them later. The rules decide first, and most of what
+the model could answer is ordinary work: tests, linters, builds of `package.json`, a new file or folder, `git add` and `git commit`.
+
+These always come to you, whatever the model would say:
+
+- a program, an option or a wrapper that the rules do not know, and a program that is written into the command (`python3 -c`, `node -e`)
+- `make` and its relatives, and installing packages. When you do one of them often, allow it in `config/rules.toml`
+- `git push`, publishing, messages, `sudo`, secrets, more rights, deleting a folder that no build makes again, its own switch
+- writing over a file that is there, and a command that changes a file and starts one
+- a script that does one of these, however deep it is
+- whatever one of your own rules asks about: `decision = "ask"` means you
+- what you have said no to before in the same task
+
+A yes is for this one command with these files, and it is void when one of them changes. When you are asked, only your answer counts, and an
+older yes of the model is void. When the model gives no clear answer, when a script is too long to be read with care, or after three
+questions in a row without a yes, you are asked as before. Without the switch nothing of this happens. `"reviewer"` in `routing`
+(`config/models.json`) names the model. Without it the model of the task answers, in a conversation of its own. A reviewer on another computer is
+not used for work that stays here. Its tokens and its cost count for the task.
 
 What it cannot do: it can be wrong about a command that looks harmless. The sandbox holds such a command to the project and keeps it off the
-network. Of `make` and `npm run` it reads the `Makefile` and the scripts of `package.json`, but only files that the command itself names are held to
-what was read.
+network. What a tool loads by itself, like its settings, your tests and everything in `node_modules`, is not read and can change after the yes.
 
 ## Several agents on one task
 
