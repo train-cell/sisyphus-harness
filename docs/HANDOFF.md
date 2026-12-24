@@ -92,18 +92,19 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-24, 07:35. Build gate M0 has passed (tag `m0-build`), 25 of 61 chunks are on main, M2.2 is the last one.
-The order of landing is M2.7, M2.3, then M2.4 and M2.6, then M2.8 and M4.1 (by decision D27 where a card names a chunk that is not on main yet).
+State of 2026-12-24, 08:45. Build gate M0 has passed (tag `m0-build`), 26 of 61 chunks are on main, M2.7 is the last one.
+The order of landing is M2.3, then M2.4 and M2.6, then M2.8 and M4.1 (by decision D27 where a card names a chunk that is not on main yet).
 
-- M2.7 (`build/M2.7`, run view in the browser): reviewed twice. The second review said "may not land" (the question names the wrong folder, a
-  second press answers the next question, six windows block the page); its findings are being repaired. Then main joined, full check.
-- M2.3 (`build/M2.3`, orchestration modes): built by the orchestrator. The first review of the part in the kernel (a run below a run, D32)
-  said "may not land", and its findings are repaired. The second, independent review of that part goes on. After it a review of the packages.
-- M2.4 (`build/M2.4`, automatic review and goal check, stacked on M2.3): built by the orchestrator. Two independent reviews are missing.
-- M2.6 (`build/M2.6`, external workers, stacked on M2.3): an agent builds it, with stubs only.
+- M2.3 (`build/M2.3`, orchestration modes): built by the orchestrator. The part in the kernel (a run below a run, D32) was reviewed twice, and the
+  findings are repaired on `fix/M2.3-ring0` (e90f2b95, all tests of the kernel and the sandbox pass). The second reviewer looks at the repair
+  once more, and another agent reviews the packages in the worktree. Then join both, full check.
+- M2.4 (`build/M2.4`, automatic review and goal check, stacked on M2.3): built by the orchestrator. The review of the part in the kernel said
+  "may not land": the rules named what a review may not answer, and such a list is never complete. It becomes a list of what it may answer. The
+  same agent repairs it. After that a second reviewer for the kernel and one for the packages.
+- M2.6 (`build/M2.6`, external workers, stacked on M2.3): built, with stubs only. A review is missing. Its decision is D35.
 - M2.8 (`build/M2.8`, first experiments, stacked on M2.3): the folder and the design are ready, nobody has begun.
-- M4.1 (`build/M4.1`, observer of the self-upgrade engine, stacked on M2.3): the orchestrator builds it. The part in the kernel
-  (`ledger.observe`, `ledger.keep_findings`) is written with its tests.
+- M4.1 (`build/M4.1`, observer of the self-upgrade engine, stacked on M2.3): the orchestrator builds it. The part in the kernel is committed. The
+  observer, the causes, the cases, the examples and the trial of a case are written in `python/harness_evolve`, their tests are being written.
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
 
