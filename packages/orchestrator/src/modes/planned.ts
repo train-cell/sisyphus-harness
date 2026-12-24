@@ -87,11 +87,14 @@ export async function planned(
       "Then answer for the person: what was done.",
     ),
   }));
-  if (!repair.ok) note(`the repair did not come to its end: ${repair.text}`);
-  return { text: repair.ok ? repair.text : work.text, isSaid: true };
+  if (repair.ok) return { text: repair.text, isSaid: true };
+  note(`the repair did not come to its end: ${repair.text}`);
+  // Half of it can be there, and the checks need not see that.
+  return { text: work.text, isSaid: true, left: reasonIn(repair.text) };
 }
 
 const REASON = /^[a-z][a-z0-9_]{0,63}$/;
 
+export const WORK_FAILED = "work_failed";
 /** The reason of the run itself, when it is one that the record knows. */
-export const reasonIn = (text: string): string => (REASON.test(text) ? text : "work_failed");
+export const reasonIn = (text: string): string => (REASON.test(text) ? text : WORK_FAILED);

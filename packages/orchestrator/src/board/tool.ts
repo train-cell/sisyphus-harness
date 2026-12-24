@@ -45,15 +45,21 @@ export function boardTool(board: Board, own: string): Tool {
   };
 }
 
+/** What somebody wrote, set in, so that no line of it looks like a line of the board or of another worker. */
+const within = (text: string): string =>
+  visible(text)
+    .split(/\r?\n|\r/)
+    .join("\n  > ");
+
 /** The board as text. What others wrote is data, and it is marked as theirs. */
 export function boardText({ cards, notes }: BoardState, own: string | null): string {
   const parts = cards.map(({ card, state }) => {
     const { id, title, scope, done } = card;
     const places = scope.length === 0 ? "changes nothing" : `may change ${scope.join(", ")}`;
     const proof = done.length === 0 ? "" : `; done when these pass: ${done.join(" && ")}`;
-    return `- ${id}${id === own ? " (yours)" : ""}: ${visible(title)}. ${state.replaceAll("_", " ")}; ${places}${proof}`;
+    return `- ${id}${id === own ? " (yours)" : ""}: ${within(title)}. ${state.replaceAll("_", " ")}; ${within(`${places}${proof}`)}`;
   });
-  const said = notes.slice(-SHOWN_NOTES).map(({ card, text }) => `- ${card} says: ${text}`);
+  const said = notes.slice(-SHOWN_NOTES).map(({ card, text }) => `- ${card} says: ${within(text)}`);
   return [
     "Parts of the task:",
     ...parts,

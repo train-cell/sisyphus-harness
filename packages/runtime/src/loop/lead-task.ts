@@ -58,6 +58,8 @@ export interface LastWords {
   readonly text: string;
   /** One of the runs below has worked in the conversation of this run, so the words are there already. */
   readonly isSaid: boolean;
+  /** The reason of the receipt when work is left that nobody has done. No check of the task has to see that. */
+  readonly left?: string;
 }
 
 export interface LeadDeps {
@@ -136,6 +138,9 @@ export async function leadTask(
       read: (handles) => store.read(handles),
     });
     if (results === null && control.stop === null) await check();
+    // What a check has seen says more, so it comes first.
+    if (words.left !== undefined && verdict(contract.acceptance_checks, results ?? []) === null)
+      control.end("failed", words.left);
     return words;
   };
 

@@ -107,6 +107,27 @@ describe("a run that a program leads", () => {
     }
   });
 
+  it("does not succeed when whoever leads it says that work is left, and the checks still say what they saw", async () => {
+    const left: Lead = async () => ({
+      text: "Το ένα μέρος λείπει.",
+      isSaid: false,
+      left: "work_failed",
+    });
+    const { run, store } = scene();
+    const { receipt, answer } = await run(left);
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "work_failed" });
+    expect(receipt.checks).toMatchObject([{ outcome: "passed" }]);
+    // Somebody can go on with the conversation, so the words are there.
+    expect(answer).toBe("Το ένα μέρος λείπει.");
+    expect(store.entries.map(({ role }) => role)).toEqual(["user", "assistant"]);
+    // A check that did not pass says more.
+    const broken = await scene(["failed"]).run(left);
+    expect(broken.receipt).toMatchObject({
+      terminal_state: "failed",
+      state_reason: "check_failed",
+    });
+  });
+
   it("ends when a person cancels it, when the time is over, and when somebody else has ended it", async () => {
     const waits: Lead = ({ signal }) =>
       new Promise((_, fail) => {

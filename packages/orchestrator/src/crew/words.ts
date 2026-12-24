@@ -2,12 +2,31 @@
 import { visible } from "@harness/tools";
 import { REST } from "../board/card.ts";
 import { type BoardState, type CardNow, cardOn } from "../board/state.ts";
+import { endOf } from "../text.ts";
+
+/** So much of the answers of others somebody reads at once. A model has to have room for its own work beside it. */
+const MOST_LETTERS = 40_000;
 
 export const quoted = (text: string): string =>
   visible(text)
     .split("\n")
     .map((line) => `> ${line}`)
     .join("\n");
+
+/**
+ * How long each text may be, so that all of them together have room. Whoever has said little is whole, and what that leaves is for the
+ * others.
+ */
+export function shareOf(texts: readonly string[], room: number): number {
+  let left = room;
+  const lengths = texts.map(({ length }) => length).sort((one, other) => one - other);
+  for (const [at, length] of lengths.entries()) {
+    const share = Math.floor(left / (lengths.length - at));
+    if (length > share) return share;
+    left -= length;
+  }
+  return room;
+}
 
 const listed = (items: readonly string[]): string => items.map((one) => `- ${one}`).join("\n");
 
@@ -34,6 +53,10 @@ function partText(whole: string, board: BoardState, now: CardNow): string {
   const { card } = now;
   const others = board.cards.filter((one) => one.card.id !== card.id);
   const before = card.after.map((id) => cardOn(board, id)).filter(({ answer }) => answer !== "");
+  const share = shareOf(
+    before.map(({ answer }) => answer),
+    MOST_LETTERS,
+  );
   return paragraphs(
     `You do one part of a larger task. Your part is ${card.id}:\n${card.goal}`,
     card.scope.length === 0
@@ -48,7 +71,7 @@ function partText(whole: string, board: BoardState, now: CardNow): string {
       : `Others work on these parts:\n${listed(others.map((one) => `${one.card.id}: ${one.card.title}`))}\nThe tool board shows how they stand. Leave a short note there when another part needs to know something from you. Do not wait for anybody.`,
     ...before.map(
       (one) =>
-        `This is what the worker of ${one.card.id} has said about its part, which is there already:\n${quoted(one.answer)}`,
+        `This is what the worker of ${one.card.id} has said about its part, which is there already:\n${quoted(endOf(one.answer, share))}`,
     ),
   );
 }
@@ -78,8 +101,12 @@ function restText(whole: string, board: BoardState, why: string): string {
 
 /** What became of the parts, for the conversation and for the person. */
 export function summaryText(board: BoardState): string {
-  const said = board.cards.map(({ card, state, why, answer }) => {
-    const end = state === "accepted" ? answer : (why ?? "");
+  const ends = board.cards.map(({ state, why, answer }) =>
+    state === "accepted" ? answer : (why ?? ""),
+  );
+  const share = shareOf(ends, MOST_LETTERS);
+  const said = board.cards.map(({ card, state }, at) => {
+    const end = endOf(ends[at] ?? "", share);
     return `${card.id} (${state.replaceAll("_", " ")}): ${card.title}${end === "" ? "" : `\n${quoted(end)}`}`;
   });
   return said.join("\n\n");

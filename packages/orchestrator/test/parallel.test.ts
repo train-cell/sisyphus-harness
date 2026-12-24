@@ -115,6 +115,24 @@ describe("one agent for the rest", () => {
     expect(site.accepted("a/1")).toBe("καλό\n");
   });
 
+  it("that cannot do it either is no success, also when no check of the task sees it", async () => {
+    const [tests] = team.contract.acceptance_checks;
+    if (tests === undefined) throw new Error("no check");
+    for (const check of [tests, { ...tests, target: "λείπει", required: false }]) {
+      await site.close();
+      site = await Site.open();
+      team = new Team(site, { acceptance_checks: [check] });
+      const cannot: Act = () => failed("repeated_failure");
+      const { receipt, answer } = await go({ a: writes("a/1"), b: cannot, rest: cannot }, [
+        card("a", ["a"]),
+        card("b", ["b"]),
+      ]);
+      expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "work_failed" });
+      expect(answer).toContain("rest (given up)");
+      expect(site.accepted("a/1")).toBe("καλό\n");
+    }
+  });
+
   it("does not begin when nobody knows what became of a part", async () => {
     const strange: Act = () => ({ ...failed("effect_unknown"), outcome: "uncertain" });
     const { receipt } = await go({ a: strange, b: writes("b/1") }, [
@@ -149,6 +167,12 @@ describe("a split by a planner", () => {
       [splits(a), /no parts that can be done at the same time/],
       [splits(a, { ...b, scope: ["A/x"] }), /no parts that can be done at the same time/],
       [splits(), /no parts that can be done at the same time/],
+      // Whoever names no place may change nothing, so nobody would do the work.
+      [splits(a, { ...b, scope: [] }), /no parts that can be done at the same time/],
+      [
+        splits({ id: "a", goal: "Κάνε το a" }, { id: "b", goal: "Κάνε το b" }),
+        /no parts that can be done at the same time/,
+      ],
       [splits(a, { ...b, scope: ["../b"] }), /is no place in the project/],
       [splits(a, { ...b, scope: "b" }), /are not a list of texts/],
       [splits(a, { ...b, goal: " " }), /does not say what to do/],
@@ -190,6 +214,8 @@ describe("a split by a planner", () => {
     expect(isClear([card("a", ["a"]), card("b", ["b"])])).toBe(true);
     expect(isClear([card("a", ["a"]), card("b", ["b"], { after: ["a"] })])).toBe(false);
     expect(isClear([card("a", ["x"]), card("b", ["X/y"])])).toBe(false);
+    expect(isClear([card("a", ["a"]), card("b", [])])).toBe(false);
+    expect(isClear([card("look", []), card("a", ["a"]), card("b", ["b"])])).toBe(true);
     expect(isClear([])).toBe(false);
   });
 });
