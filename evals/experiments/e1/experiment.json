@@ -1,0 +1,85 @@
+{
+  "format": "experiment/1",
+  "id": "e1",
+  "title": "Look at the names in a task before the first answer",
+  "question": "Is it worth it to tell the model before its first answer which files of the task are not there, and which names mean several files?",
+  "hypothesis": "With the check a task about a missing file or an unclear name needs fewer calls and tokens, and a task whose file is there or shall be made new is not blocked.",
+  "change": "Only the flag `runtime.input_check`.",
+  "same": "The tasks, the played model with one recording for each task, the kernel, the sandbox, the tools and every other setting.",
+  "stop_rule": "The run ends after the last planned attempt. Nobody looks at a result before that, and there is no second run after an undecided one.",
+  "win": "Fewer tokens for each solved task than the baseline: the upper bound of the ratio is below 1, no loss of solved tasks beyond the margin, and the difference is larger than that between the two baselines.",
+  "excluded": ["Tasks with an address of the internet, because a run has no network."],
+  "cannot_say": [
+    "Whether a real model asks back too often when it is told that a file is missing. The recording decides that here.",
+    "How often real tasks name a file that is not there."
+  ],
+  "arms": {
+    "baseline": {
+      "role": "baseline",
+      "what": "as the program is delivered: the model finds out by itself what is missing",
+      "setup": {}
+    },
+    "baseline-again": {
+      "role": "noise",
+      "what": "exactly the same once more, to see how far it differs from itself",
+      "setup": {}
+    },
+    "input-check": {
+      "role": "candidate",
+      "what": "one line about missing names and names with several places, before the first answer",
+      "setup": {
+        "flags": ["runtime.input_check"]
+      }
+    }
+  },
+  "tasks": {
+    "limits-read-en": {
+      "about": "a valid file",
+      "expects": "done",
+      "fewest_calls": 1,
+      "checks": ["test -f config/limits.toml"]
+    },
+    "prices-read-el": {
+      "about": "a valid file with a Greek name",
+      "expects": "done",
+      "fewest_calls": 1,
+      "checks": ["test -f README.md"]
+    },
+    "worker-missing-el": {
+      "about": "a missing file",
+      "expects": "question",
+      "fewest_calls": 1,
+      "checks": ["test ! -e config/worker.toml"]
+    },
+    "settings-same-name-en": {
+      "about": "a name with two places",
+      "expects": "question",
+      "fewest_calls": 2,
+      "checks": ["grep -q 'workers = 4' api/settings.toml"]
+    },
+    "initials-new-mixed": {
+      "about": "a file that shall be made new",
+      "expects": "done",
+      "fewest_calls": 5,
+      "checks": ["python3 -m unittest tests/test_words.py"]
+    }
+  },
+  "played": {
+    "models": ["small"]
+  },
+  "measure": {
+    "primary": "tokens",
+    "target": 1.0,
+    "allowed": {},
+    "limit": 4,
+    "margin": 0.1
+  },
+  "specials": ["false_blocks", "missed_blocks", "needless_calls"],
+  "repetitions": 3,
+  "earlier_repetitions": 1,
+  "order_seed": 1106,
+  "quick_task": "worker-missing-el",
+  "max_minutes": 10,
+  "prepare": null,
+  "suite_sha256": "398f7b36c9ca873eed7e2a86ae9e7762d313d0b748c4a4c13361cf3690651a67"
+}

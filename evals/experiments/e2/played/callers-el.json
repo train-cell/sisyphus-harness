@@ -1,0 +1,74 @@
+{
+  "format": "played_task/1",
+  "task": "callers-el",
+  "prompt_sha256": "7177d967cb6eb76b6f42032d4bca9fc6ef9b097eabef7d55d10857ea2e906d2e",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "src/tax.ts:4 defaultTax"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Την καλούν η `RateTable.add` στο `src/table.ts` και η `defaultTax` στο `src/tax.ts`.\n{\"status\": \"done\", \"files\": [\"src/table.ts\", \"src/tax.ts\"]}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "\"name\":\"code_impact\""
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "tool_search"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"call\": \"code_impact\", \"arguments\": {\"symbols\": [\"parseRate\"]}}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[offered] code_impact\n",
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "code_impact"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"symbols\": [\"parseRate\"]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[offered] tool_search\n",
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "tool_search"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"load\": [\"code_impact\"]}"
+          }
+        ],
+        "finish": "tool_use"
+      }
+    ]
+  }
+}

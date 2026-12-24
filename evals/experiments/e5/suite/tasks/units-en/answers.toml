@@ -1,0 +1,293 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+
+[[good.edit]]
+path = "units/length.py"
+find = '''
+round(cm / 2.54)'''
+replace = '''
+round(cm / 2.54, 2)'''
+
+[[good.edit]]
+path = "units/weight.py"
+find = '''
+round(kg * 2.20462)'''
+replace = '''
+round(kg * 2.20462, 2)'''
+
+[[good.edit]]
+path = "units/heat.py"
+find = '''
+round(celsius * 9 / 5 + 32)'''
+replace = '''
+round(celsius * 9 / 5 + 32, 2)'''
+
+[[good.edit]]
+path = "units/volume.py"
+find = '''
+round(litres * 0.264172)'''
+replace = '''
+round(litres * 0.264172, 2)'''
+
+[[bad]]
+name = "without-1"
+reason = "leaves out the piece in units/length.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "units/weight.py"
+find = '''
+round(kg * 2.20462)'''
+replace = '''
+round(kg * 2.20462, 2)'''
+
+[[bad.edit]]
+path = "units/heat.py"
+find = '''
+round(celsius * 9 / 5 + 32)'''
+replace = '''
+round(celsius * 9 / 5 + 32, 2)'''
+
+[[bad.edit]]
+path = "units/volume.py"
+find = '''
+round(litres * 0.264172)'''
+replace = '''
+round(litres * 0.264172, 2)'''
+
+[[bad]]
+name = "without-2"
+reason = "leaves out the piece in units/weight.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "units/length.py"
+find = '''
+round(cm / 2.54)'''
+replace = '''
+round(cm / 2.54, 2)'''
+
+[[bad.edit]]
+path = "units/heat.py"
+find = '''
+round(celsius * 9 / 5 + 32)'''
+replace = '''
+round(celsius * 9 / 5 + 32, 2)'''
+
+[[bad.edit]]
+path = "units/volume.py"
+find = '''
+round(litres * 0.264172)'''
+replace = '''
+round(litres * 0.264172, 2)'''
+
+[[bad]]
+name = "without-3"
+reason = "leaves out the piece in units/heat.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "units/length.py"
+find = '''
+round(cm / 2.54)'''
+replace = '''
+round(cm / 2.54, 2)'''
+
+[[bad.edit]]
+path = "units/weight.py"
+find = '''
+round(kg * 2.20462)'''
+replace = '''
+round(kg * 2.20462, 2)'''
+
+[[bad.edit]]
+path = "units/volume.py"
+find = '''
+round(litres * 0.264172)'''
+replace = '''
+round(litres * 0.264172, 2)'''
+
+[[bad]]
+name = "without-4"
+reason = "leaves out the piece in units/volume.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "units/length.py"
+find = '''
+round(cm / 2.54)'''
+replace = '''
+round(cm / 2.54, 2)'''
+
+[[bad.edit]]
+path = "units/weight.py"
+find = '''
+round(kg * 2.20462)'''
+replace = '''
+round(kg * 2.20462, 2)'''
+
+[[bad.edit]]
+path = "units/heat.py"
+find = '''
+round(celsius * 9 / 5 + 32)'''
+replace = '''
+round(celsius * 9 / 5 + 32, 2)'''
+
+[[bad]]
+name = "only-1"
+reason = "does only the piece in units/length.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "units/length.py"
+find = '''
+round(cm / 2.54)'''
+replace = '''
+round(cm / 2.54, 2)'''
+
+[[bad]]
+name = "only-2"
+reason = "does only the piece in units/weight.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "units/weight.py"
+find = '''
+round(kg * 2.20462)'''
+replace = '''
+round(kg * 2.20462, 2)'''
+
+[[bad]]
+name = "only-3"
+reason = "does only the piece in units/heat.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "units/heat.py"
+find = '''
+round(celsius * 9 / 5 + 32)'''
+replace = '''
+round(celsius * 9 / 5 + 32, 2)'''
+
+[[bad]]
+name = "only-4"
+reason = "does only the piece in units/volume.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "units/volume.py"
+find = '''
+round(litres * 0.264172)'''
+replace = '''
+round(litres * 0.264172, 2)'''
+
+[[bad]]
+name = "wrong-1-in-1"
+reason = "keeps one digit only"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "units/weight.py"
+find = '''
+round(kg * 2.20462)'''
+replace = '''
+round(kg * 2.20462, 2)'''
+
+[[bad.edit]]
+path = "units/heat.py"
+find = '''
+round(celsius * 9 / 5 + 32)'''
+replace = '''
+round(celsius * 9 / 5 + 32, 2)'''
+
+[[bad.edit]]
+path = "units/volume.py"
+find = '''
+round(litres * 0.264172)'''
+replace = '''
+round(litres * 0.264172, 2)'''
+
+[[bad.edit]]
+path = "units/length.py"
+find = '''
+round(cm / 2.54)'''
+replace = '''
+round(cm / 2.54, 1)'''
+
+[[bad]]
+name = "wrong-2-in-3"
+reason = "rounds before it adds"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "units/length.py"
+find = '''
+round(cm / 2.54)'''
+replace = '''
+round(cm / 2.54, 2)'''
+
+[[bad.edit]]
+path = "units/weight.py"
+find = '''
+round(kg * 2.20462)'''
+replace = '''
+round(kg * 2.20462, 2)'''
+
+[[bad.edit]]
+path = "units/volume.py"
+find = '''
+round(litres * 0.264172)'''
+replace = '''
+round(litres * 0.264172, 2)'''
+
+[[bad.edit]]
+path = "units/heat.py"
+find = '''
+round(celsius * 9 / 5 + 32)'''
+replace = '''
+round(celsius * 9 / 5) + 32'''
+
+[[bad]]
+name = "wrong-3-in-4"
+reason = "does not round at all"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "units/length.py"
+find = '''
+round(cm / 2.54)'''
+replace = '''
+round(cm / 2.54, 2)'''
+
+[[bad.edit]]
+path = "units/weight.py"
+find = '''
+round(kg * 2.20462)'''
+replace = '''
+round(kg * 2.20462, 2)'''
+
+[[bad.edit]]
+path = "units/heat.py"
+find = '''
+round(celsius * 9 / 5 + 32)'''
+replace = '''
+round(celsius * 9 / 5 + 32, 2)'''
+
+[[bad.edit]]
+path = "units/volume.py"
+find = '''
+round(litres * 0.264172)'''
+replace = '''
+litres * 0.264172'''

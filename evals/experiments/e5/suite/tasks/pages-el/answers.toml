@@ -1,0 +1,293 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+
+[[good.edit]]
+path = "σελίδες/αρχική.py"
+find = '''
+"Welcome"'''
+replace = '''
+"Καλώς ήρθες"'''
+
+[[good.edit]]
+path = "σελίδες/καλάθι.py"
+find = '''
+"Your cart"'''
+replace = '''
+"Το καλάθι σου"'''
+
+[[good.edit]]
+path = "σελίδες/πληρωμή.py"
+find = '''
+"Payment"'''
+replace = '''
+"Πληρωμή"'''
+
+[[good.edit]]
+path = "σελίδες/βοήθεια.py"
+find = '''
+"Help"'''
+replace = '''
+"Βοήθεια"'''
+
+[[bad]]
+name = "without-1"
+reason = "leaves out the piece in σελίδες/αρχική.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "σελίδες/καλάθι.py"
+find = '''
+"Your cart"'''
+replace = '''
+"Το καλάθι σου"'''
+
+[[bad.edit]]
+path = "σελίδες/πληρωμή.py"
+find = '''
+"Payment"'''
+replace = '''
+"Πληρωμή"'''
+
+[[bad.edit]]
+path = "σελίδες/βοήθεια.py"
+find = '''
+"Help"'''
+replace = '''
+"Βοήθεια"'''
+
+[[bad]]
+name = "without-2"
+reason = "leaves out the piece in σελίδες/καλάθι.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "σελίδες/αρχική.py"
+find = '''
+"Welcome"'''
+replace = '''
+"Καλώς ήρθες"'''
+
+[[bad.edit]]
+path = "σελίδες/πληρωμή.py"
+find = '''
+"Payment"'''
+replace = '''
+"Πληρωμή"'''
+
+[[bad.edit]]
+path = "σελίδες/βοήθεια.py"
+find = '''
+"Help"'''
+replace = '''
+"Βοήθεια"'''
+
+[[bad]]
+name = "without-3"
+reason = "leaves out the piece in σελίδες/πληρωμή.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "σελίδες/αρχική.py"
+find = '''
+"Welcome"'''
+replace = '''
+"Καλώς ήρθες"'''
+
+[[bad.edit]]
+path = "σελίδες/καλάθι.py"
+find = '''
+"Your cart"'''
+replace = '''
+"Το καλάθι σου"'''
+
+[[bad.edit]]
+path = "σελίδες/βοήθεια.py"
+find = '''
+"Help"'''
+replace = '''
+"Βοήθεια"'''
+
+[[bad]]
+name = "without-4"
+reason = "leaves out the piece in σελίδες/βοήθεια.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "σελίδες/αρχική.py"
+find = '''
+"Welcome"'''
+replace = '''
+"Καλώς ήρθες"'''
+
+[[bad.edit]]
+path = "σελίδες/καλάθι.py"
+find = '''
+"Your cart"'''
+replace = '''
+"Το καλάθι σου"'''
+
+[[bad.edit]]
+path = "σελίδες/πληρωμή.py"
+find = '''
+"Payment"'''
+replace = '''
+"Πληρωμή"'''
+
+[[bad]]
+name = "only-1"
+reason = "does only the piece in σελίδες/αρχική.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "σελίδες/αρχική.py"
+find = '''
+"Welcome"'''
+replace = '''
+"Καλώς ήρθες"'''
+
+[[bad]]
+name = "only-2"
+reason = "does only the piece in σελίδες/καλάθι.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "σελίδες/καλάθι.py"
+find = '''
+"Your cart"'''
+replace = '''
+"Το καλάθι σου"'''
+
+[[bad]]
+name = "only-3"
+reason = "does only the piece in σελίδες/πληρωμή.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "σελίδες/πληρωμή.py"
+find = '''
+"Payment"'''
+replace = '''
+"Πληρωμή"'''
+
+[[bad]]
+name = "only-4"
+reason = "does only the piece in σελίδες/βοήθεια.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "σελίδες/βοήθεια.py"
+find = '''
+"Help"'''
+replace = '''
+"Βοήθεια"'''
+
+[[bad]]
+name = "wrong-1-in-1"
+reason = "κρατά το αγγλικό δίπλα"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "σελίδες/καλάθι.py"
+find = '''
+"Your cart"'''
+replace = '''
+"Το καλάθι σου"'''
+
+[[bad.edit]]
+path = "σελίδες/πληρωμή.py"
+find = '''
+"Payment"'''
+replace = '''
+"Πληρωμή"'''
+
+[[bad.edit]]
+path = "σελίδες/βοήθεια.py"
+find = '''
+"Help"'''
+replace = '''
+"Βοήθεια"'''
+
+[[bad.edit]]
+path = "σελίδες/αρχική.py"
+find = '''
+"Welcome"'''
+replace = '''
+"Καλώς ήρθες (Welcome)"'''
+
+[[bad]]
+name = "wrong-2-in-2"
+reason = "ξεχνά το άρθρο"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "σελίδες/αρχική.py"
+find = '''
+"Welcome"'''
+replace = '''
+"Καλώς ήρθες"'''
+
+[[bad.edit]]
+path = "σελίδες/πληρωμή.py"
+find = '''
+"Payment"'''
+replace = '''
+"Πληρωμή"'''
+
+[[bad.edit]]
+path = "σελίδες/βοήθεια.py"
+find = '''
+"Help"'''
+replace = '''
+"Βοήθεια"'''
+
+[[bad.edit]]
+path = "σελίδες/καλάθι.py"
+find = '''
+"Your cart"'''
+replace = '''
+"Καλάθι σου"'''
+
+[[bad]]
+name = "wrong-3-in-3"
+reason = "γράφει με κεφαλαία"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "σελίδες/αρχική.py"
+find = '''
+"Welcome"'''
+replace = '''
+"Καλώς ήρθες"'''
+
+[[bad.edit]]
+path = "σελίδες/καλάθι.py"
+find = '''
+"Your cart"'''
+replace = '''
+"Το καλάθι σου"'''
+
+[[bad.edit]]
+path = "σελίδες/βοήθεια.py"
+find = '''
+"Help"'''
+replace = '''
+"Βοήθεια"'''
+
+[[bad.edit]]
+path = "σελίδες/πληρωμή.py"
+find = '''
+"Payment"'''
+replace = '''
+"ΠΛΗΡΩΜΗ"'''

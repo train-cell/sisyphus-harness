@@ -47,7 +47,7 @@ from harness_experiments.settings import PLAYED_FOLDER, Experiment
 
 HERE = ROOT / "evals" / "experiments"
 # An arm that says one of these is not wrong: the experiment is. Its attempts prove nothing.
-OURS = re.compile(r"ERR_(RECORDING|SETTINGS|ARM)_[A-Z]+")
+OURS = re.compile(r"ERR_(RECORDING|SETTINGS|ARM|KERNEL)_[A-Z]+")
 OUTPUT_LIMIT = 4 << 20
 
 

@@ -224,22 +224,39 @@ const isMatched = ({ player }: ReplayServer): boolean => player.requests.at(-1)?
 
 interface Asked {
   readonly tools?: readonly { readonly function?: { readonly name?: string } }[];
-  readonly messages?: readonly unknown[];
+  readonly messages?: readonly { readonly content?: unknown }[];
 }
 
 const parsed = (body: Buffer): Asked => JSON.parse(body.toString("utf8")) as Asked;
 
+/** Some programs send the text as one string and some as a list of pieces. */
+const textOf = ({ content }: { readonly content?: unknown }): string =>
+  Array.isArray(content)
+    ? content.map((piece: { readonly text?: string }) => piece.text ?? "").join("")
+    : typeof content === "string"
+      ? content
+      : "";
+
 const offeredIn = (body: Buffer): readonly string[] =>
   (parsed(body).tools ?? []).map((tool) => tool.function?.name ?? "");
 
+/** What an agent of a task in parts is told: what its own part is, or that it does everything that the parts have left. */
+const ERRAND = /Your part is [a-z0-9-]+:\n(.+)/;
+const REST = "Several agents have worked on this in parts, and now you do the rest by yourself";
+
 /**
- * What a model does depends on the tools that it has. A recording can only ask for words in a request, so it finds the names of the tools in
- * one message more, `[offered] NAME` for each. Only the recording sees it, and it is not counted.
+ * What a model does depends on the tools that it has and on the part that is its own. A recording can only ask for words in the last message
+ * and in results of tools, so it finds both in one message more: `[offered] NAME` for each tool, and `[part] WHAT`, `[rest]` or `[alone]`.
+ * Only the recording sees it, and it is not counted.
  */
 function withOffered(body: Buffer): string {
   const request = parsed(body);
+  const told = (request.messages ?? []).map(textOf).join("\n");
+  const errand = told.match(ERRAND);
+  const whole = told.includes(REST) ? "[rest]\n" : "[alone]\n";
+  const part = errand === null ? whole : `[part] ${errand[1]}\n`;
   const lines = offeredIn(body).map((name) => `[offered] ${name}\n`);
-  const about = { role: "tool", tool_call_id: "offered", content: lines.join("") };
+  const about = { role: "tool", tool_call_id: "offered", content: [part, ...lines].join("") };
   return JSON.stringify({ ...request, messages: [about, ...(request.messages ?? [])] });
 }
 

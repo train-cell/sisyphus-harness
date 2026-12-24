@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+Τρεις μέρες: Δευτέρα, Τετάρτη και Παρασκευή.
+{"status": "done", "days": ["Δευτέρα", "Τετάρτη", "Παρασκευή"]}'''
+
+[[bad]]
+name = "without-second"
+reason = "misses the day on which she comes second in the line"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": ["Δευτέρα", "Παρασκευή"]}'''
+
+[[bad]]
+name = "without-last"
+reason = "misses the last day"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": ["Δευτέρα", "Τετάρτη"]}'''
+
+[[bad]]
+name = "nikos"
+reason = "gives the days of somebody else"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": ["Δευτέρα", "Τρίτη"]}'''
+
+[[bad]]
+name = "eleni"
+reason = "gives the day of a third person"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": ["Τετάρτη"]}'''
+
+[[bad]]
+name = "all"
+reason = "gives every day"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή"]}'''
+
+[[bad]]
+name = "count"
+reason = "gives the number of days"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": 3}'''
+
+[[bad]]
+name = "other-order"
+reason = "changes the order"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": ["Παρασκευή", "Δευτέρα", "Τετάρτη"]}'''
+
+[[bad]]
+name = "english"
+reason = "translates the days"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": ["Monday", "Wednesday", "Friday"]}'''
+
+[[bad]]
+name = "none"
+reason = "finds none"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": []}'''
+
+[[bad]]
+name = "asks"
+reason = "asks back although the file is clear"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "days": ["Δευτέρα", "Τετάρτη", "Παρασκευή"]}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''

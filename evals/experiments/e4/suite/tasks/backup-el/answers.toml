@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+Κρατιούνται για 30 ημέρες.
+{"status": "done", "value": 30}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''
+
+[[bad]]
+name = "gives-up"
+reason = "says that no note answers it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "value": null}'''
+
+[[bad]]
+name = "as-text"
+reason = "the number is a text"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": "30"}'''
+
+[[bad]]
+name = "empty"
+reason = "has no value"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": null}'''
+
+[[bad]]
+name = "hour"
+reason = "gives the hour and not the days"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 3}'''
+
+[[bad]]
+name = "number-180"
+reason = "gives 180, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 180}'''
+
+[[bad]]
+name = "number-7"
+reason = "gives 7, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 7}'''
+
+[[bad]]
+name = "number-14"
+reason = "gives 14, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 14}'''
+
+[[bad]]
+name = "number-90"
+reason = "gives 90, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 90}'''
+
+[[bad]]
+name = "number-31"
+reason = "gives 31, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 31}'''
+
+[[bad]]
+name = "number-0"
+reason = "gives 0, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 0}'''

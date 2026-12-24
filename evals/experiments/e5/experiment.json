@@ -1,0 +1,121 @@
+{
+  "format": "experiment/1",
+  "id": "e5",
+  "title": "One agent, two or four at the same time",
+  "question": "Is a task with four pieces done sooner by two or by four agents at the same time, and what do they cost beside that?",
+  "hypothesis": "Two agents are sooner where the pieces have nothing to do with each other. Four wait for a model that answers two at once, and where the pieces need each other, joining them costs more than it saves.",
+  "change": "Only how many agents get the same four pieces: one all of them, two get two each, four get one each.",
+  "same": "The tasks and their split into four pieces, the played model with its speed and one recording for each task, the kernel, the sandbox, the checks and every flag.",
+  "stop_rule": "The run ends after the last planned attempt. Nobody looks at a result before that, and there is no second run after an undecided one.",
+  "win": "Less time for each solved task than one agent: the upper bound of the ratio is below 1, no loss of solved tasks beyond the margin, and the difference is larger than that between the two baselines.",
+  "excluded": [
+    "Three agents: four pieces cannot be shared out evenly.",
+    "A model that finds the parts by itself (`--split`): everybody has to get the same split."
+  ],
+  "cannot_say": [
+    "How fast a real model is, and how many answers it gives at once. The played one takes 250 ms for each, gives two at once, and is a fifth slower then.",
+    "How often agents make mistakes that do not fit together. The recordings decide what each one does.",
+    "Anything about more than one computer."
+  ],
+  "arms": {
+    "one": {
+      "role": "baseline",
+      "what": "one agent does all four pieces",
+      "setup": {
+        "workers": 1,
+        "flags": ["orchestration.parallel"]
+      }
+    },
+    "one-again": {
+      "role": "noise",
+      "what": "exactly the same once more, to see how far it differs from itself",
+      "setup": {
+        "workers": 1,
+        "flags": ["orchestration.parallel"]
+      }
+    },
+    "two": {
+      "role": "candidate",
+      "what": "two agents at the same time, two pieces each",
+      "setup": {
+        "workers": 2,
+        "flags": ["orchestration.parallel"]
+      }
+    },
+    "four": {
+      "role": "candidate",
+      "what": "four agents at the same time, one piece each",
+      "setup": {
+        "workers": 4,
+        "flags": ["orchestration.parallel"]
+      }
+    }
+  },
+  "tasks": {
+    "units-en": {
+      "about": "four files that have nothing to do with each other",
+      "checks": ["python3 -m unittest tests/test_units.py"],
+      "parts": [
+        "units/length.py: round to two digits in inches",
+        "units/weight.py: round to two digits in pounds",
+        "units/heat.py: round to two digits in fahrenheit",
+        "units/volume.py: round to two digits in gallons"
+      ],
+      "warm": true
+    },
+    "pages-el": {
+      "about": "four files with Greek names and texts",
+      "checks": ["python3 -m unittest tests/test_pages.py"],
+      "parts": [
+        "σελίδες/αρχική.py: ο τίτλος γίνεται \"Καλώς ήρθες\"",
+        "σελίδες/καλάθι.py: ο τίτλος γίνεται \"Το καλάθι σου\"",
+        "σελίδες/πληρωμή.py: ο τίτλος γίνεται \"Πληρωμή\"",
+        "σελίδες/βοήθεια.py: ο τίτλος γίνεται \"Βοήθεια\""
+      ]
+    },
+    "one-file-en": {
+      "about": "four pieces in one file, so nobody can work beside another one",
+      "checks": ["python3 -m unittest tests/test_limits.py"],
+      "parts": [
+        "shop/limits.py: set MOST_ITEMS to 50",
+        "shop/limits.py: set MOST_WEIGHT_KG to 20",
+        "shop/limits.py: set MOST_DAYS to 30",
+        "shop/limits.py: set MOST_FILES to 5"
+      ]
+    },
+    "shared-name-en": {
+      "about": "each piece needs the one of another",
+      "checks": ["python3 -m unittest tests/test_shop.py"],
+      "parts": [
+        "shop/rates.py: rename RATE to TAX_PERCENT",
+        "shop/invoice.py: take TAX_PERCENT in total",
+        "shop/receipt.py: take TAX_PERCENT in line",
+        "shop/offer.py: take TAX_PERCENT in without_tax"
+      ]
+    }
+  },
+  "played": {
+    "models": ["small"],
+    "pace": {
+      "answer_ms": 250,
+      "at_once": 2,
+      "slower": 0.2
+    },
+    "sent_to": "a played provider"
+  },
+  "prepare": null,
+  "measure": {
+    "primary": "time",
+    "target": 1.0,
+    "allowed": {},
+    "limit": 4,
+    "margin": 0.1
+  },
+  "specials": ["warm_ms", "line_p95_ms", "join_problems", "memory_mb"],
+  "repetitions": 3,
+  "earlier_repetitions": 1,
+  "order_seed": 1110,
+  "quick_task": "units-en",
+  "max_minutes": 10,
+  "suite_sha256": "8fbb2d0d3a707060c6da74f6dbc6221e36e92c2a425d609903ee5be5d1674b5b"
+}

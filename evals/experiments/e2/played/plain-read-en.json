@@ -1,0 +1,38 @@
+{
+  "format": "played_task/1",
+  "task": "plain-read-en",
+  "prompt_sha256": "2dee649b001ca46e60ba31c85ed086361619e15df3d7e3f8ef11c2219b0b4ae2",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"config/queue.toml\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "job_limit_s = 900"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "A job of the nightly queue may take 900 seconds.\n{\"status\": \"done\", \"seconds\": 900}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

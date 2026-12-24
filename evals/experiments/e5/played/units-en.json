@@ -1,0 +1,341 @@
+{
+  "format": "played_task/1",
+  "task": "units-en",
+  "prompt_sha256": "a27fe2587dfa4e32ad110607ecc885dece75e463926107abcf61f782f8878c5c",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "358c99751f14"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/length.py\", \"digest\": \"358c99751f14\", \"edits\": [{\"old\": \"round(cm / 2.54)\", \"text\": \"round(cm / 2.54, 2)\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "95ee69878d5e"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/weight.py\", \"digest\": \"95ee69878d5e\", \"edits\": [{\"old\": \"round(kg * 2.20462)\", \"text\": \"round(kg * 2.20462, 2)\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "be6c7f449d5e"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/heat.py\", \"digest\": \"be6c7f449d5e\", \"edits\": [{\"old\": \"round(celsius * 9 / 5 + 32)\", \"text\": \"round(celsius * 9 / 5 + 32, 2)\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "5336a770591b"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/volume.py\", \"digest\": \"5336a770591b\", \"edits\": [{\"old\": \"round(litres * 0.264172)\", \"text\": \"round(litres * 0.264172, 2)\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/length.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/weight.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/heat.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/volume.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] round to two digits in inches; round to two digits in pounds\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/length.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] round to two digits in inches; round to two digits in pounds\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/weight.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] round to two digits in fahrenheit; round to two digits in gallons\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/heat.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] round to two digits in fahrenheit; round to two digits in gallons\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/volume.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] round to two digits in inches\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/length.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] round to two digits in pounds\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/weight.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] round to two digits in fahrenheit\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/heat.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] round to two digits in gallons\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"units/volume.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "All four pieces are done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

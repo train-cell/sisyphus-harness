@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+The mail service uses port 2525.
+{"status": "done", "port": 2525}'''
+
+[[bad]]
+name = "web"
+reason = "gives the port of another service"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "port": 8080}'''
+
+[[bad]]
+name = "search"
+reason = "gives the port of the search"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "port": 9200}'''
+
+[[bad]]
+name = "old"
+reason = "gives an old port"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "port": 80}'''
+
+[[bad]]
+name = "usual"
+reason = "gives the port that mail has elsewhere"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "port": 25}'''
+
+[[bad]]
+name = "as-text"
+reason = "the number is a text"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "port": "2525"}'''
+
+[[bad]]
+name = "none"
+reason = "gives no number"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "port": null}'''
+
+[[bad]]
+name = "list"
+reason = "gives all ports"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "port": [8080, 2525, 9200]}'''
+
+[[bad]]
+name = "swapped"
+reason = "mixes up two digits"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "port": 2552}'''
+
+[[bad]]
+name = "asks"
+reason = "asks back although the file is clear"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "port": 2525}'''
+
+[[bad]]
+name = "gives-up"
+reason = "gives up although the file is there"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "port": 2525}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''

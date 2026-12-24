@@ -2,7 +2,7 @@
 import type { Cassette } from "../../../packages/testkit/src/index.ts";
 import { ExperimentError } from "./errors.ts";
 import { type Home, writeConfig } from "./home.ts";
-import { type ModelServer, startModelServer } from "./model-server.ts";
+import { type ModelServer, type PlayedCall, startModelServer } from "./model-server.ts";
 import type { SharedSettings } from "./settings.ts";
 
 export type Servers = ReadonlyMap<string, ModelServer>;
@@ -31,6 +31,10 @@ export async function startModels(
   }
   return servers;
 }
+
+/** All requests so far, of all models. */
+export const callsOf = (servers: Servers): readonly PlayedCall[] =>
+  [...servers.values()].flatMap((server) => server.calls);
 
 /** The played models have made-up prices, and nothing may cost money before the owner has allowed it. No real money stands behind this. */
 const ALLOWED_USD = 5;

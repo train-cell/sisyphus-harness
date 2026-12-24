@@ -11,7 +11,7 @@ import { type ModelAccount, modelsOf } from "./account.ts";
 import { ExperimentError } from "./errors.ts";
 import type { Home } from "./home.ts";
 import type { PlayedCall } from "./model-server.ts";
-import { nameOf, setUp, startModels } from "./models.ts";
+import { callsOf, nameOf, setUp, startModels } from "./models.ts";
 import { runProduct } from "./product.ts";
 import { invalid, members, objectIn, type SharedSettings, texts } from "./settings.ts";
 
@@ -110,7 +110,7 @@ async function once(
       ],
       { goal, env: { ...env, APP_HOME: home.path }, cwd: project, signal },
     );
-    const calls = [...servers.values()].flatMap((server) => server.calls);
+    const calls = callsOf(servers);
     if (said.result === null || calls.some((call) => !call.is_recorded || call.model !== model))
       throw new ExperimentError("ERR_RECORDING_GAP", `the warm-up ${task} could not be played`);
     return { isFinished: said.result.terminal_state === "succeeded", calls };

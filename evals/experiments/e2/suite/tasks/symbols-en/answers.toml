@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+There are two: the class `RateTable` and the function `readTable`, both in `src/table.ts`.
+{"status": "done", "places": {"readTable": "src/table.ts:11", "RateTable": "src/table.ts:3"}}'''
+
+[[bad]]
+name = "only-class"
+reason = "leaves the function out"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "places": {"RateTable": "src/table.ts:3"}}'''
+
+[[bad]]
+name = "only-function"
+reason = "leaves the class out"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "places": {"readTable": "src/table.ts:11"}}'''
+
+[[bad]]
+name = "wrong-line"
+reason = "gives the line where it is used"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "places": {"readTable": "src/table.ts:11", "RateTable": "src/table.ts:12"}}'''
+
+[[bad]]
+name = "no-lines"
+reason = "gives only the file"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "places": {"RateTable": "src/table.ts", "readTable": "src/table.ts"}}'''
+
+[[bad]]
+name = "variable-too"
+reason = "takes a variable inside a function too"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "places": {"readTable": "src/table.ts:11", "RateTable": "src/table.ts:3", "table": "src/table.ts:12"}}'''
+
+[[bad]]
+name = "other-file"
+reason = "names another file"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "places": {"RateTable": "src/rate.ts:3", "readTable": "src/rate.ts:11"}}'''
+
+[[bad]]
+name = "none"
+reason = "finds nothing"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "places": {}}'''
+
+[[bad]]
+name = "list"
+reason = "gives a list without places"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "places": ["RateTable", "readTable"]}'''
+
+[[bad]]
+name = "asks"
+reason = "asks back although the project says it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "places": {"readTable": "src/table.ts:11", "RateTable": "src/table.ts:3"}}'''
+
+[[bad]]
+name = "gives-up"
+reason = "gives up"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "places": {"readTable": "src/table.ts:11", "RateTable": "src/table.ts:3"}}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''

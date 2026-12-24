@@ -16,8 +16,8 @@ export interface ArmSettings {
   readonly flags: readonly string[];
   /** Further words for the command `run`. */
   readonly options: readonly string[];
-  /** The task is given in so many parts, and each part to an agent of its own. 1: one agent does it. */
-  readonly workers: number;
+  /** The pieces of the task go to so many agents, and 1 is a single one. Null: the experiment says nothing about it. */
+  readonly workers: number | null;
   /** How the memory is searched, when the experiment asks the memory. */
   readonly search: "auto" | "hybrid" | null;
 }
@@ -27,6 +27,10 @@ export interface TaskSettings {
   readonly checks: readonly string[];
   /** `PATH: WHAT`, the same pieces of work for every arm. */
   readonly parts: readonly string[];
+  /** The task is done once more when everything is warm. */
+  readonly isWarm: boolean;
+  /** What is asked of the memory. */
+  readonly query: string | null;
 }
 
 export interface PlayedModel {
@@ -77,7 +81,7 @@ export function readSettings(experiment: string, arm: string, here = HERE): Expe
       name: arm,
       flags: texts(setup.flags ?? [], `${arm}: flags`),
       options: texts(setup.options ?? [], `${arm}: options`),
-      workers: Number(setup.workers ?? 1),
+      workers: (setup.workers as number | undefined) ?? null,
       search: (setup.search as ArmSettings["search"] | undefined) ?? null,
     },
   };
@@ -113,6 +117,8 @@ export function readShared(experiment: string, here = HERE): readonly [SharedSet
           {
             checks: texts(task.checks ?? [], `${id}: checks`),
             parts: texts(task.parts ?? [], `${id}: parts`),
+            isWarm: task.warm === true,
+            query: typeof task.query === "string" ? task.query : null,
           },
         ];
       }),

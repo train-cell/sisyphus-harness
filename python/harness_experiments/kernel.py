@@ -17,6 +17,7 @@ from pathlib import Path
 
 from harness_eval.arena.journal import locked
 from harness_protocol.client.client import KernelClient
+from harness_protocol.client.errors import KernelError
 
 from harness_experiments.errors import ExperimentError
 
@@ -25,6 +26,8 @@ ROOT = Path(__file__).resolve().parents[2]
 ROOM = 11 + 16
 MOST_BYTES = 103
 START_S, END_S = 60.0, 30.0
+# Of a kernel that is starting.
+NOT_UP = frozenset({"ERR_KERNEL_NOT_RUNNING", "ERR_CONNECTION_LOST"})
 
 
 def kernel_binary() -> Path:
@@ -85,8 +88,7 @@ def registry(home: Path, base: Path) -> Iterator[KernelClient]:
             stderr=subprocess.DEVNULL,
         )
         try:
-            _wait(kernel, name)
-            with KernelClient.connect(name, "system") as client:
+            with _connect(kernel, name) as client:
                 yield client
         finally:
             _stop(kernel)
@@ -94,9 +96,18 @@ def registry(home: Path, base: Path) -> Iterator[KernelClient]:
         name.unlink()
 
 
-def _wait(kernel: subprocess.Popen[bytes], home: Path) -> None:
+def _connect(kernel: subprocess.Popen[bytes], home: Path) -> KernelClient:
+    """As soon as the kernel answers. Its socket has a name a moment before anybody listens on it,
+    and one that was killed leaves its name there."""
     until = time.monotonic() + START_S
-    while not (home / "run" / "kernel.sock").exists():
+    while True:
+        # The tokens are there before the socket is.
+        if (home / "run" / "kernel.sock").exists():
+            try:
+                return KernelClient.connect(home, "system")
+            except KernelError as error:
+                if error.code not in NOT_UP:
+                    raise
         if kernel.poll() is not None or time.monotonic() > until:
             raise ExperimentError("ERR_EXPERIMENT_KERNEL", "the kernel did not open its door")
         time.sleep(0.02)

@@ -40,6 +40,7 @@ SPECIALS = frozenset(
         "leaks",
         "found_first_five",
         "search_ms",
+        "embedded",
         "memory_mb",
         "line_p95_ms",
         "join_problems",

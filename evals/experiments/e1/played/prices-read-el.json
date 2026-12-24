@@ -1,0 +1,38 @@
+{
+  "format": "played_task/1",
+  "task": "prices-read-el",
+  "prompt_sha256": "9fd7e45471fabd47f9dfd38c9b5562e8b67d6bfefd9b81221c08e39fcbf04921",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"δεδομένα/τιμές.csv\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "λάδι,31.00"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Τρία: μέλι, λάδι και κρασί. Η φέτα έχει ακριβώς 10, άρα δεν μετράει.\n{\"status\": \"done\", \"count\": 3}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

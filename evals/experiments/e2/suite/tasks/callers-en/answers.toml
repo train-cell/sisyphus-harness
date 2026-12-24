@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+Two functions call it: `line_total` in `shop/invoice.py` and `refund_amount` in `shop/refund.py`.
+{"status": "done", "callers": ["line_total", "refund_amount"]}'''
+
+[[bad]]
+name = "text-too"
+reason = "takes a function that only has the word in its text"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "callers": ["line_total", "monthly_report", "refund_amount"]}'''
+
+[[bad]]
+name = "comment-too"
+reason = "takes a function that only has the word in a comment"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "callers": ["invoice_total", "line_total", "refund_amount"]}'''
+
+[[bad]]
+name = "second-hop"
+reason = "takes the callers of the callers"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "callers": ["invoice_total", "refund_text"]}'''
+
+[[bad]]
+name = "one-missing"
+reason = "leaves one of them out"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "callers": ["line_total"]}'''
+
+[[bad]]
+name = "other-missing"
+reason = "leaves the other one out"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "callers": ["refund_amount"]}'''
+
+[[bad]]
+name = "files"
+reason = "gives files and no functions"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "callers": ["shop/invoice.py", "shop/refund.py"]}'''
+
+[[bad]]
+name = "none"
+reason = "says that nobody calls it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "callers": []}'''
+
+[[bad]]
+name = "itself"
+reason = "names the function itself"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "callers": ["round_half_up"]}'''
+
+[[bad]]
+name = "asks"
+reason = "asks back although the project says it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "callers": ["line_total", "refund_amount"]}'''
+
+[[bad]]
+name = "gives-up"
+reason = "gives up"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "callers": []}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''

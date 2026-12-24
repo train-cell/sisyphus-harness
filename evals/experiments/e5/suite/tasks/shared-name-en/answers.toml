@@ -1,0 +1,293 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+
+[[good.edit]]
+path = "shop/rates.py"
+find = '''
+RATE = 24'''
+replace = '''
+TAX_PERCENT = 24'''
+
+[[good.edit]]
+path = "shop/invoice.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[good.edit]]
+path = "shop/receipt.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[good.edit]]
+path = "shop/offer.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad]]
+name = "without-1"
+reason = "leaves out the piece in shop/rates.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/invoice.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/receipt.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/offer.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad]]
+name = "without-2"
+reason = "leaves out the piece in shop/invoice.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/rates.py"
+find = '''
+RATE = 24'''
+replace = '''
+TAX_PERCENT = 24'''
+
+[[bad.edit]]
+path = "shop/receipt.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/offer.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad]]
+name = "without-3"
+reason = "leaves out the piece in shop/receipt.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/rates.py"
+find = '''
+RATE = 24'''
+replace = '''
+TAX_PERCENT = 24'''
+
+[[bad.edit]]
+path = "shop/invoice.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/offer.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad]]
+name = "without-4"
+reason = "leaves out the piece in shop/offer.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/rates.py"
+find = '''
+RATE = 24'''
+replace = '''
+TAX_PERCENT = 24'''
+
+[[bad.edit]]
+path = "shop/invoice.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/receipt.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad]]
+name = "only-1"
+reason = "does only the piece in shop/rates.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/rates.py"
+find = '''
+RATE = 24'''
+replace = '''
+TAX_PERCENT = 24'''
+
+[[bad]]
+name = "only-2"
+reason = "does only the piece in shop/invoice.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/invoice.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad]]
+name = "only-3"
+reason = "does only the piece in shop/receipt.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/receipt.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad]]
+name = "only-4"
+reason = "does only the piece in shop/offer.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/offer.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad]]
+name = "wrong-1-in-1"
+reason = "keeps the old name beside the new one"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/invoice.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/receipt.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/offer.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/rates.py"
+find = '''
+RATE = 24'''
+replace = '''
+RATE = TAX_PERCENT = 24'''
+
+[[bad]]
+name = "wrong-2-in-1"
+reason = "changes the number"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/invoice.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/receipt.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/offer.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/rates.py"
+find = '''
+RATE = 24'''
+replace = '''
+TAX_PERCENT = 20'''
+
+[[bad]]
+name = "wrong-3-in-3"
+reason = "adds one to the number"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "shop/rates.py"
+find = '''
+RATE = 24'''
+replace = '''
+TAX_PERCENT = 24'''
+
+[[bad.edit]]
+path = "shop/invoice.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/offer.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT'''
+
+[[bad.edit]]
+path = "shop/receipt.py"
+find = '''
+rates.RATE'''
+replace = '''
+rates.TAX_PERCENT + 1'''

@@ -44,6 +44,7 @@ export interface Account {
   readonly answers_ms: readonly number[];
   /** The tools whose definitions came with the first request. */
   readonly offered: readonly string[];
+  /** Answers of a model. */
   readonly turns: number;
   /** Requests that were sent again. */
   readonly repeated: number;
@@ -108,7 +109,7 @@ export async function accountOf(
     waits_ms: calls.map(({ waited_ms }) => waited_ms),
     answers_ms: calls.map(({ answer_ms }) => answer_ms),
     offered: calls[0]?.offered ?? [],
-    turns: turns.length,
+    turns: calls.filter(({ usage }) => usage !== null).length,
     repeated: turns.reduce((sum, turn) => sum + turn.retries.length, 0),
     repairs: stories.reduce((sum, story) => sum + story.repairs, 0),
     helpers: later.length,

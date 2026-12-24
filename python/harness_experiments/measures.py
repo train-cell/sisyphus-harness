@@ -26,10 +26,11 @@ WORDS: Mapping[str, str] = {
     "missed_choices": "tasks in which the fitting tool was never called",
     "leaks": "hidden or unconfirmed notes that were shown",
     "found_first_five": "right note among the first five",
-    "search_ms": "time of one search, ms",
-    "memory_mb": "memory of the search program, MB",
+    "search_ms": "time of one more search, with everything warm, ms",
+    "embedded": "texts that the question needed as vectors",
+    "memory_mb": "most memory that the programs of a task held, MB",
     "line_p95_ms": "time in the line of the model, p95, ms",
-    "join_problems": "problems when the parts were joined",
+    "join_problems": "pieces that did not fit together: work done again, and files in conflict",
     "warm_ms": "time of the same task again, with everything warm, ms",
     "small_chosen": "tasks that the small model did",
 }
@@ -89,6 +90,28 @@ def _small(_task: Task, account: Account, _answer: str) -> Value:
     return float("small" in account["models"])
 
 
+def _hits(account: Account) -> list[str]:
+    return str(account["more"].get("hits", "")).split()
+
+
+def _found(task: Task, account: Account, _answer: str) -> Value:
+    right = task.get("right_note")
+    return None if right is None else float(right in _hits(account)[:5])
+
+
+def _leaks(task: Task, account: Account, _answer: str) -> Value:
+    hidden = task.get("hidden_notes")
+    return None if hidden is None else float(sum(hit in hidden for hit in _hits(account)))
+
+
+def _joining(_task: Task, account: Account, _answer: str) -> Value:
+    """Every agent beyond one for each part does something again that did not fit."""
+    workers = int(account["more"]["workers"])
+    planned = workers if workers > 1 else 0
+    again = max(0, int(account["helpers"]) - planned)
+    return float(again + int(account["more"]["conflicts"]))
+
+
 def _line(_task: Task, account: Account, _answer: str) -> Value:
     return percentile(account["waits_ms"], 0.95)
 
@@ -109,12 +132,10 @@ COUNTS: Mapping[str, Callable[[Task, Account, str], Value]] = {
     "missed_choices": _missed,
     "line_p95_ms": _line,
     "small_chosen": _small,
-    **{
-        name: _more(name)
-        for name in (
-            *("leaks", "found_first_five", "search_ms", "memory_mb", "join_problems", "warm_ms"),
-        )
-    },
+    "found_first_five": _found,
+    "leaks": _leaks,
+    "join_problems": _joining,
+    **{name: _more(name) for name in (*("search_ms", "embedded", "memory_mb", "warm_ms"),)},
 }
 
 

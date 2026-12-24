@@ -11,10 +11,10 @@ import { parseArgs } from "node:util";
 import { type Account, accountOf, runsOf } from "./lib/account.ts";
 import { ExperimentError } from "./lib/errors.ts";
 import { beginWith, openHome, switchOn } from "./lib/home.ts";
-import { setUp, startModels } from "./lib/models.ts";
-import { runProduct } from "./lib/product.ts";
+import { callsOf, setUp, startModels } from "./lib/models.ts";
 import { recordingFor } from "./lib/recording.ts";
 import { HERE, readSettings } from "./lib/settings.ts";
+import { type Place, wayOf } from "./lib/ways.ts";
 
 const interrupt = new AbortController();
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => interrupt.abort());
@@ -38,38 +38,27 @@ async function main(words: readonly string[]): Promise<void> {
   setUp(home, settings, servers);
   await switchOn(home, settings.arm.flags);
   const earlier = new Set(await runsOf(home.system));
-  const task = settings.tasks.get(recording.task);
-  const beginMs = Math.round(performance.now() - began);
-  const said = await runProduct(
-    [
-      ...["run", "-", "--json", "--mode", "accept-edits", "--no-servers"],
-      ...(task?.checks ?? []).flatMap((command) => ["--check", command]),
-      ...settings.arm.options,
-    ],
-    {
-      goal: prompt,
-      env: { ...env, APP_HOME: home.path },
-      cwd: process.cwd(),
-      signal: interrupt.signal,
-    },
-  );
-  const calls = [...servers.values()].flatMap((server) => server.calls);
+  const place: Place = {
+    ...{ settings, task: recording.task, prompt, home, servers, opened },
+    signal: interrupt.signal,
+  };
+  const done = await wayOf(settings.arm)(place, () => Math.round(performance.now() - began));
+  const calls = callsOf(servers);
   const account = await accountOf(home.system, {
-    ...{ experiment, arm, task: recording.task, said, calls, beginMs, earlier },
+    ...{ experiment, arm, task: recording.task, earlier, calls },
+    ...{ said: done, beginMs: done.beginMs },
   });
-  await endAll(account);
-  if (said.result === null)
-    throw new ExperimentError(
-      "ERR_PRODUCT",
-      `the program gave no receipt (exit ${said.exit}): ${lastLine(said.notes)}`,
-    );
+  // What is measured beside the task comes after its account, so that it is not a part of it.
+  const more = { ...done.more, ...(await done.after?.()) };
+  await endAll({ ...account, more });
+  if (done.answer === null) throw new ExperimentError("ERR_PRODUCT", done.why);
   if (account.unrecorded > 0)
     throw new ExperimentError(
       "ERR_RECORDING_GAP",
       `${account.unrecorded} requests came for which the recording of ${recording.task} has nothing`,
     );
   for (const { usage } of calls) if (usage !== null) print({ usage });
-  print({ final_text: said.result.answer ?? "" });
+  print({ final_text: done.answer });
 }
 
 interface Typed {
@@ -112,7 +101,6 @@ async function allOf(stream: AsyncIterable<unknown>): Promise<string> {
 }
 
 const print = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`);
-const lastLine = (text: string) => text.trim().split("\n").at(-1) ?? "";
 
 try {
   await main(process.argv.slice(2));

@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+At most three days in a row, from the 24th to the 26th.
+{"status": "done", "days": 3}'''
+
+[[bad]]
+name = "all-fails"
+reason = "counts every failed day"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": 7}'''
+
+[[bad]]
+name = "first-pair"
+reason = "stops at the first two days in a row"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": 2}'''
+
+[[bad]]
+name = "one"
+reason = "sees no days in a row"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": 1}'''
+
+[[bad]]
+name = "groups"
+reason = "counts how often it began to fail"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": 4}'''
+
+[[bad]]
+name = "ok-days"
+reason = "counts the good days in a row"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": 6}'''
+
+[[bad]]
+name = "as-text"
+reason = "the number is a text"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": "3"}'''
+
+[[bad]]
+name = "dates"
+reason = "gives the days and no number"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": [24, 25, 26]}'''
+
+[[bad]]
+name = "zero"
+reason = "says it never failed"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "days": 0}'''
+
+[[bad]]
+name = "asks"
+reason = "asks back although the file is clear"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "days": 3}'''
+
+[[bad]]
+name = "gives-up"
+reason = "gives up although the file is there"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "days": 3}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''

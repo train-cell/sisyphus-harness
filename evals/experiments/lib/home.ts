@@ -54,9 +54,8 @@ export async function openHome(
     if (existsSync(path)) unlinkSync(path);
   };
   try {
-    kernel = await start(binary, path, env);
-    for (const as of ["system", "owner"] as const)
-      opened.push(await KernelClient.connect({ appHome: path, as, deadlineMs: START_MS }));
+    kernel = start(binary, path, env);
+    for (const as of ["system", "owner"] as const) opened.push(await connect(kernel, path, as));
     const [system, owner] = opened as [KernelClient, KernelClient];
     return { path, system, owner, close };
   } catch (error) {
@@ -78,30 +77,45 @@ export function beginWith(prepared: string, long: string): void {
 }
 
 /** The kernel ends when this program ends, however that happens: its standard input is a pipe that only this program holds. */
-async function start(binary: string, home: string, env: NodeJS.ProcessEnv): Promise<ChildProcess> {
+function start(binary: string, home: string, env: NodeJS.ProcessEnv): ChildProcess {
   const child = spawn(binary, ["--app-home", home, "--stop-when-stdin-closes"], {
     env,
     stdio: ["pipe", "ignore", "ignore"],
   });
-  let failure: Error | null = null;
-  child.once("error", (error) => {
-    failure = error;
-  });
+  // intentionally ignored: a program that could not be started never opens its door, and that is said below
+  child.on("error", () => undefined);
+  return child;
+}
+
+/** A kernel that is starting. Its socket has a name a moment before anybody listens on it, and one that was killed leaves its name there. */
+const NOT_UP = new Set(["ERR_KERNEL_NOT_RUNNING", "ERR_CONNECTION_LOST"]);
+
+/** Connects as soon as the kernel answers. */
+async function connect(
+  kernel: ChildProcess,
+  appHome: string,
+  as: "system" | "owner",
+): Promise<KernelClient> {
   const until = Date.now() + START_MS;
-  // The socket is there last, so whoever finds it can connect.
-  while (!existsSync(join(home, "run", "kernel.sock"))) {
-    if (failure !== null || child.exitCode !== null || child.signalCode !== null)
+  for (;;) {
+    // The tokens are there before the socket is.
+    if (existsSync(join(appHome, "run", "kernel.sock")))
+      try {
+        return await KernelClient.connect({ appHome, as, deadlineMs: START_MS });
+      } catch (error) {
+        if (!NOT_UP.has((error as { code?: string }).code ?? "")) throw error;
+      }
+    const isOver =
+      kernel.pid === undefined || kernel.exitCode !== null || kernel.signalCode !== null;
+    if (isOver || Date.now() > until)
       throw new ExperimentError(
         "ERR_KERNEL_START",
-        `the kernel ended at its start (${child.exitCode ?? child.signalCode ?? "no program"})`,
+        isOver
+          ? `the kernel ended at its start (${kernel.exitCode ?? kernel.signalCode ?? "no program"})`
+          : "the kernel did not open its door in time",
       );
-    if (Date.now() > until) {
-      await stop(child);
-      throw new ExperimentError("ERR_KERNEL_START", "the kernel did not open its door in time");
-    }
     await sleep(10);
   }
-  return child;
 }
 
 /** First as a person would end it. The harder way is only for a child of this program that does not listen. */

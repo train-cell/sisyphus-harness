@@ -129,6 +129,20 @@ describe("the played provider", () => {
     expect(server.calls[0]?.usage?.prompt_tokens).toBeLessThan(35);
   });
 
+  it("shows the recording whose part it is, and tells two agents with the same task apart", async () => {
+    const at = (contains: string, word: string) => ({ ...says(text(word)), when: { contains } });
+    const { ask } = await played([
+      at("[part] γράψε το α\n", "first"),
+      at("[part] write b; write c\n", "second"),
+      at("[alone]\n", "alone"),
+    ]);
+    const errand = (id: string, goal: string) =>
+      `You do one part of a larger task. Your part is ${id}:\n${goal}\n\nThe whole task:\n> γράψε το α\n> write b`;
+    expect((await ask(errand("part-2", "write b; write c"))).text).toContain("second");
+    expect((await ask("γράψε το α")).text).toContain("alone");
+    expect((await ask(errand("part-1", "γράψε το α"))).text).toContain("first");
+  });
+
   it("plays a task from its beginning again, and still has the first time in its cache", async () => {
     const { server, ask } = await played([says(text("μία φορά"))]);
     const long = "α".repeat(4_000);

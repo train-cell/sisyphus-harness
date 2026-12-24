@@ -1,0 +1,180 @@
+{
+  "format": "vectors/1",
+  "note": "Written by hand: how much of each subject a text has. No model made these numbers.",
+  "answer_ms": 40,
+  "subjects": [
+    "access",
+    "backup",
+    "billing",
+    "calendar",
+    "catalogue",
+    "database",
+    "errors",
+    "logs",
+    "network",
+    "parcels",
+    "prices",
+    "release",
+    "screen",
+    "style",
+    "support"
+  ],
+  "texts": [
+    {
+      "contains": "The API listens on port 4470 a",
+      "vector": {
+        "network": 1
+      }
+    },
+    {
+      "contains": "Τα αντίγραφα ασφαλείας γίνοντα",
+      "vector": {
+        "backup": 1
+      }
+    },
+    {
+      "contains": "Τα τιμολόγια των πελατών στέλν",
+      "vector": {
+        "billing": 1
+      }
+    },
+    {
+      "contains": "An open ticket changes its col",
+      "vector": {
+        "screen": 1,
+        "support": 0.3
+      }
+    },
+    {
+      "contains": "When nobody replies for two we",
+      "vector": {
+        "support": 1
+      }
+    },
+    {
+      "contains": "ERR_STORE_LOCKED σημαίνει ότι ",
+      "vector": {
+        "errors": 1
+      }
+    },
+    {
+      "contains": "Logs of the shop are kept for ",
+      "vector": {
+        "logs": 1
+      }
+    },
+    {
+      "contains": "Logs of the shop are kept for ",
+      "vector": {
+        "logs": 1
+      }
+    },
+    {
+      "contains": "Η αύξηση των τιμών θα γίνει στ",
+      "vector": {
+        "prices": 1
+      }
+    },
+    {
+      "contains": "Οι τιμές στον κατάλογο γράφοντ",
+      "vector": {
+        "catalogue": 1,
+        "prices": 0.35
+      }
+    },
+    {
+      "contains": "Ο χρήστης θέλει σύντομες απαντ",
+      "vector": {
+        "style": 1
+      }
+    },
+    {
+      "contains": "Before each merge we run all c",
+      "vector": {
+        "release": 0.6,
+        "errors": 0.2
+      }
+    },
+    {
+      "contains": "Οι εκδόσεις βγαίνουν κάθε Τρίτ",
+      "vector": {
+        "release": 1
+      }
+    },
+    {
+      "contains": "The production database is Pos",
+      "vector": {
+        "database": 1,
+        "network": 0.4
+      }
+    },
+    {
+      "contains": "Οι φωτογραφίες των προϊόντων έ",
+      "vector": {
+        "catalogue": 0.8,
+        "screen": 0.5
+      }
+    },
+    {
+      "contains": "On 6 January the shop stays cl",
+      "vector": {
+        "calendar": 1
+      }
+    },
+    {
+      "contains": "Δέματα πάνω από 20 κιλά πηγαίν",
+      "vector": {
+        "parcels": 1
+      }
+    },
+    {
+      "contains": "Οι κωδικοί πρόσβασης αλλάζουν ",
+      "vector": {
+        "access": 1
+      }
+    },
+    {
+      "contains": "port of the API",
+      "vector": {
+        "network": 1
+      }
+    },
+    {
+      "contains": "ΑΝΤΙΓΡΑΦΑ ποσες ημερες",
+      "vector": {
+        "backup": 1
+      }
+    },
+    {
+      "contains": "πότε χρεώνουμε πίστωση",
+      "vector": {
+        "billing": 1
+      }
+    },
+    {
+      "contains": "open ticket days",
+      "vector": {
+        "support": 1,
+        "screen": 0.25
+      }
+    },
+    {
+      "contains": "ERR_STORE_LOCKED",
+      "vector": {
+        "errors": 1
+      }
+    },
+    {
+      "contains": "αύξηση τιμών Απρίλιος",
+      "vector": {
+        "prices": 1
+      }
+    },
+    {
+      "contains": "logs of the shop how long",
+      "vector": {
+        "logs": 1
+      }
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "format": "played_task/1",
+  "task": "symbols-el",
+  "prompt_sha256": "3664335f39ad30ff54727d2ef89a93a8c836eaa5b086f34379d170606977178f",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "shop/money.py:9 function show_cents"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Η `show_cents` στο `shop/money.py`, γραμμή 9.\n{\"status\": \"done\", \"name\": \"show_cents\", \"line\": 9}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "\"name\":\"code_search\""
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "tool_search"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"call\": \"code_search\", \"arguments\": {\"text\": \"show\"}}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[offered] code_search\n",
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "code_search"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"text\": \"show\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[offered] tool_search\n",
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "tool_search"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"load\": [\"code_search\"]}"
+          }
+        ],
+        "finish": "tool_use"
+      }
+    ]
+  }
+}
