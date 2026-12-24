@@ -33,6 +33,7 @@ from tests.harness_evolve.propose.propose_support import (
     held_tokens,
     runs_of,
     shown,
+    using,
     whole_comparison,
     whole_trial,
 )
@@ -65,7 +66,7 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
     assert economics["exempt_reason"] == "correctness"
     assert (economics["trial_cost_minutes"], economics["measured_saving_30d_tokens"]) == (2, None)
     assert kept["authors"] == []
-    # The whole trial that the gate asks for is set aside.
+    # The whole trial that the gate asks for is set aside, with room for an ordinary task each time.
     spent = desk.system.call(
         "guards.check_budget",
         {
@@ -77,7 +78,7 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
             "cost_usd_high": 0.0,
         },
     )
-    assert spent["run"]["reserved_tokens"] == whole_trial(FIX) * 1_000
+    assert spent["run"]["reserved_tokens"] == whole_trial(FIX) * 30_000
     # What is in use has not changed.
     assert desk.system.call("store.check_drift", {"artifact_id": made.artifact_id})["live"] is None
     assert not list((desk.home / "candidates").iterdir())
@@ -190,7 +191,7 @@ def test_a_comparison_that_does_not_fit_is_queued_and_costs_no_trial(desk: Desk)
     assert (answer.code, "δεν ξεκίνησε τίποτα" in answer.reason) == ("queued", True)
     assert desk.candidates() == []
     assert set(runs_of(desk).values()) == {"cancelled"}
-    desk.budget(day={"max_tokens": 5_000_000})
+    desk.budget(day={"max_tokens": 100_000_000})
     # The trial that did not begin was not counted, so there is no pause of a day.
     assert isinstance(desk.propose(case), Proposal)
 
@@ -211,8 +212,32 @@ def test_what_saves_more_than_it_costs_goes_and_says_no_exception(desk: Desk) ->
     economics = made.kept["economics"]
     assert "exempt_reason" not in economics
     assert economics["expected_saving_30d_tokens"] == 2_100_000
-    assert economics["trial_cost_tokens"] < 2_100_000
+    # What it will probably cost decides whether it goes. The kernel hears the most it may cost.
+    assert made.worth.costs.trial.tokens == whole_trial("tokens") * 1_000 < 2_100_000
+    assert economics["trial_cost_tokens"] >= whole_trial("tokens") * 30_000
     assert economics["expected_saving_30d_usd"] == 0
+
+
+def test_small_tasks_of_a_person_leave_room_for_an_ordinary_one(desk: Desk) -> None:
+    """The open suites have larger tasks than those in which the weakness was seen."""
+    desk.budget(day={"max_cost_usd": 1_000})
+    case = using(a_case(CONTEXT_LOSS), 3_239)
+    dear = tuple(replace(one, cost_usd=0.01) for one in case.occasions)
+    made = desk.propose(replace(case, occasions=dear))
+    assert isinstance(made, Proposal), made
+    assert held_tokens(desk) == (whole_comparison(30_000), 0)
+    assert made.worth.costs.trial.tokens == whole_comparison(3_239)
+    # The money grows with the tokens, and what is probable stays what was seen.
+    assert made.worth.costs.trial.dollars == pytest.approx(whole_trial(FIX) * 0.01)
+    told = made.kept["economics"]["trial_cost_usd"]
+    assert told == pytest.approx(whole_trial(FIX) * 0.01 * 30_000 / 3_239)
+
+
+def test_a_large_task_is_set_aside_as_it_was_seen(desk: Desk) -> None:
+    made = desk.propose(using(a_case(CONTEXT_LOSS), 40_000))
+    assert isinstance(made, Proposal), made
+    assert held_tokens(desk) == (whole_comparison(40_000), 0)
+    assert made.worth.costs.trial.tokens == whole_comparison(40_000)
 
 
 def test_the_switches_of_the_owner_hold(desk: Desk) -> None:

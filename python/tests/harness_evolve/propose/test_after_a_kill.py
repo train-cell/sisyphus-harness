@@ -100,7 +100,7 @@ def test_after_a_kill_the_same_call_goes_on_and_makes_nothing_twice(
         assert isinstance(again, Proposal), again
     assert len(desk.candidates()) == 1
     assert len(runs_of(desk)) == 2
-    assert held_tokens(desk) == (whole_comparison(1_000), 0)
+    assert held_tokens(desk) == (whole_comparison(30_000), 0)
     half = desk.home / "candidates"
     assert not half.exists() or not list(half.iterdir())
 
@@ -110,21 +110,22 @@ def test_a_trial_that_was_left_goes_on_with_the_numbers_with_which_it_began(desk
     before = runs_of(desk)
     # Two days later the same case has more and dearer tasks.
     desk.clock.advance(timedelta(days=2))
-    made = desk.propose(using(a_case(CONTEXT_LOSS, 5), 9_000))
+    made = desk.propose(using(a_case(CONTEXT_LOSS, 5), 40_000))
     assert isinstance(made, Proposal), made
     assert runs_of(desk) == before
     assert made.run_id in before
-    assert held_tokens(desk) == (whole_comparison(1_000), 0)
+    assert held_tokens(desk) == (whole_comparison(30_000), 0)
 
 
 def test_a_trial_that_was_left_says_what_it_has_set_aside(desk: Desk) -> None:
-    killed(desk, "store.stage_candidate", "before", tokens=9_000)
+    killed(desk, "store.stage_candidate", "before", tokens=40_000)
     # Meanwhile the dear tasks are older than 30 days, and the case has cheap ones.
     made = desk.propose(a_case(CONTEXT_LOSS))
     assert isinstance(made, Proposal), made
-    assert held_tokens(desk) == (whole_comparison(9_000), 0)
-    assert made.kept["economics"]["trial_cost_tokens"] >= whole_comparison(9_000)
-    assert made.worth.costs.trial.tokens == whole_comparison(9_000)
+    assert held_tokens(desk) == (whole_comparison(40_000), 0)
+    assert made.kept["economics"]["trial_cost_tokens"] >= whole_comparison(40_000)
+    # What it will probably cost is read from the tasks of now.
+    assert made.worth.costs.trial.tokens == whole_comparison(1_000)
 
 
 def test_a_trial_whose_time_is_over_gives_its_money_back(desk: Desk) -> None:
@@ -137,4 +138,4 @@ def test_a_trial_whose_time_is_over_gives_its_money_back(desk: Desk) -> None:
     assert {run: states[run] for run in left} == dict.fromkeys(left, "cancelled")
     assert len(states) == 4
     # Only the trial that goes on holds something.
-    assert held_tokens(desk) == (whole_comparison(1_000), 0)
+    assert held_tokens(desk) == (whole_comparison(30_000), 0)
