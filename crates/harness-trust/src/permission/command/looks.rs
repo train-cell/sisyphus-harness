@@ -37,6 +37,8 @@ pub(super) struct Effects {
     made: RefCell<BTreeSet<PathBuf>>,
     /// It gives files of the project another content.
     changes: Cell<bool>,
+    /// How many commands do more than read. Each of them can be a build.
+    works: Cell<usize>,
     /// How many scripts it starts, and how many files are in the folders that it takes with it.
     scripts: Cell<usize>,
     carried: Cell<usize>,
@@ -57,7 +59,10 @@ impl Judge<'_> {
         let answer = script.parts.iter().try_for_each(|part| self.review(part));
         answer.err().or_else(|| {
             let effects = &self.effects;
-            let is_stale = effects.changes.get() && !effects.read.borrow().is_empty();
+            let read = effects.read.borrow();
+            // A build makes such a file again, and then nobody has read what runs.
+            let is_built = effects.works.get() > 1 && read.keys().any(|name| is_made_again(name));
+            let is_stale = is_built || effects.changes.get() && !read.is_empty();
             is_stale.then(|| {
                 self.person("it changes files and starts one, so nobody knows what will run")
             })
@@ -65,15 +70,23 @@ impl Judge<'_> {
     }
 
     fn review(&self, part: &Part) -> Answer {
+        let hit = self.hit(part).filter(|_| !part.wrapper);
+        let (is_allowed, reads_only) = hit.map_or((false, false), |hit| {
+            let is_allowed = hit.verdict == Verdict::Allow;
+            (is_allowed, is_allowed && hit.reads_only)
+        });
         // A rule that allows a part has looked at all of its words.
-        if part.wrapper
-            || self
-                .hit(part)
-                .is_none_or(|hit| hit.verdict != Verdict::Allow)
-        {
-            let looks = reviewed(part).map_err(|why| self.person(&why))?;
-            looks.iter().try_for_each(|look| self.look(part, look))?;
+        let looks = if is_allowed {
+            Vec::new()
+        } else {
+            reviewed(part).map_err(|why| self.person(&why))?
+        };
+        // What a script of the package does counts by its own parts.
+        let is_script = looks.iter().any(|look| matches!(look, Look::Script(..)));
+        if !(part.wrapper || reads_only || is_script) {
+            self.effects.works.set(self.effects.works.get() + 1);
         }
+        looks.iter().try_for_each(|look| self.look(part, look))?;
         let written = part.files.iter().filter(|(access, word)| {
             *access == Access::Write && !DEVICES.contains(&word.text.as_str())
         });

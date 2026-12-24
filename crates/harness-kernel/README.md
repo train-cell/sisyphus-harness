@@ -254,6 +254,7 @@ Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.se
 1. `trust.check_permission` answers `allow`, `ask` or `deny` with the reason, and says who may answer (`review` or `person`). It writes nothing.
 2. When a person has to answer, `trust.approval_create` gives the question and its short code. `run.review` shows what waits: `approvals.questions`,
    and in `approvals.tampered` the ID of every open row that somebody changed. Show these to the person; a changed row is never shown as a question.
+   When a person has said yes to exactly this action and nobody has used it, that approval is the answer, with the status `approved`.
    `owner_devices` of a question has the devices that may answer it for the owner. `approvals.answers` has what was answered, by whom, and when it was used.
 3. `trust.approval_resolve` takes the contract `ApprovalDecision` from the owner, from the device that was asked, or from a device in `owner_devices`. The first answer counts.
 4. `trust.run_sandboxed` with the same request, `wall_ms` and `approval_id` uses the yes once. Anything that is different from what was asked is
