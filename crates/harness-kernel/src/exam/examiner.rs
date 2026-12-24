@@ -27,6 +27,8 @@ const TICK: Duration = Duration::from_millis(50);
 /// The program below the folder of the installation, and the Python that it runs in.
 const PROGRAM: &str = "python/harness_eval/ability/__main__.py";
 const PYTHON: &str = ".venv/bin/python";
+/// It starts the program without the folder in which the packages lie: a run may write beside those of the judges.
+const ALONE: &str = "python/harness_eval/alone.py";
 /// Where the tools of the judges are when the search path of the owner does not name them.
 const TOOLS: [&str; 4] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
 
@@ -85,8 +87,10 @@ pub fn ask(
     asked["seed"] = json!(seed);
     let mut command = Command::new(root.join(PYTHON));
     command
-        .args(["-I", "-B", "-X", "pycache_prefix=/dev/null", "-X", "utf8"])
-        .args(["-m", "harness_eval.ability"])
+        .args(["-I", "-S", "-B"])
+        .args(["-X", "pycache_prefix=/dev/null", "-X", "utf8"])
+        .arg(root.join(ALONE))
+        .arg("harness_eval.ability")
         .current_dir("/")
         .env_clear()
         .env("PATH", search_path(app)?)

@@ -339,6 +339,57 @@ fn no_run_writes_the_examiner_or_the_kernel_of_its_checkout() {
     assert!(right.exists() && !wrong.exists());
 }
 
+/// The packages of the judges have others beside them that a run may change. Python looks there for every name that it does not find
+/// elsewhere, and the parts of a package can name a program that is started with it.
+#[test]
+fn a_file_beside_the_judges_never_runs_with_them() {
+    let home = Home::new();
+    let root = home.marker("installation");
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let copy = |name: &str| {
+        let into = root.join(name);
+        std::fs::create_dir_all(into.parent().unwrap()).unwrap();
+        let done = std::process::Command::new("/bin/cp")
+            .args(["-R", "-P"])
+            .args([checkout.join(name), into])
+            .status();
+        assert!(done.unwrap().success(), "{name}");
+    };
+    for name in ["python/harness_eval", "python/harness_protocol", "schemas"] {
+        copy(name);
+    }
+    copy(".venv/pyvenv.cfg");
+    copy(PYTHON);
+    let packages = root.join(".venv/lib/python3.12/site-packages");
+    std::fs::create_dir_all(&packages).unwrap();
+    let theirs = checkout.join(".venv/lib/python3.12/site-packages");
+    for one in std::fs::read_dir(theirs.canonicalize().unwrap()).unwrap() {
+        let one = one.unwrap();
+        let name = one.file_name();
+        if !name.to_string_lossy().ends_with(".pth") {
+            std::os::unix::fs::symlink(one.path(), packages.join(name)).unwrap();
+        }
+    }
+    // As the setup of a checkout writes it.
+    let own = format!("{}\n", root.join("python").display());
+    std::fs::write(packages.join("own.pth"), own).unwrap();
+    let mark = home.marker("a file of a run ran");
+    let writes = format!("open({:?}, 'w').close()\n", mark.to_str().unwrap());
+    // `subprocess` asks for the first one on every system, and pydantic starts what the second one names.
+    program(&root.join("python/msvcrt.py"), &writes);
+    program(&root.join("python/extra.py"), &writes);
+    program(
+        &root.join("python/extra-1.0.dist-info/entry_points.txt"),
+        "[pydantic]\nextra = extra:plugin\n",
+    );
+    let about = "Metadata-Version: 2.1\nName: extra\nVersion: 1.0\n";
+    program(&root.join("python/extra-1.0.dist-info/METADATA"), about);
+    let _kernel = kernel_at(&home, &root.join("bin/harness-kernel"));
+    let plan = patient(&home).call("ability.exam_plan", json!({}));
+    assert!(!mark.exists(), "{plan}");
+    assert_eq!(plan["result"]["suite"], suite(), "{plan}");
+}
+
 #[test]
 fn without_an_honest_examiner_nothing_begins() {
     let ours = suite();
