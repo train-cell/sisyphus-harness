@@ -13,6 +13,10 @@ export const CONTEXT_FLAGS = {
     flag_id: "context.compaction",
     what: "Compacts a session when the window fills up to the point of the policy",
   },
+  background_compaction: {
+    flag_id: "context.background_compaction",
+    what: "Writes the summary of a compaction beside the conversation, so that nobody waits for it",
+  },
   model_summary: {
     flag_id: "context.model_summary",
     what: "Lets a model write the summary of a compaction, instead of the rules",

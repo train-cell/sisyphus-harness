@@ -1,5 +1,10 @@
 /** Public surface of @harness/context (plan 7.3, H6). */
 export {
+  BackgroundCompaction,
+  type BackgroundOptions,
+  type TurnBorder,
+} from "./background/compaction.ts";
+export {
   COMPACTION_STEPS,
   type CompactionInput,
   type CompactionPorts,

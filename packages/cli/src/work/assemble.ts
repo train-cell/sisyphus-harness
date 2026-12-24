@@ -50,7 +50,7 @@ import {
 } from "@harness/tools";
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
-import { contextDoor } from "./context.ts";
+import { runContext } from "./context.ts";
 import { storedFlags } from "./flags.ts";
 import { adapterOf, type ChosenModel } from "./provider.ts";
 import type { Setup } from "./story.ts";
@@ -220,6 +220,21 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     approver,
     hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
   });
+  const context = opened.add(
+    runContext({
+      system,
+      contract,
+      model: model.info,
+      flags: contextFlags,
+      prefix,
+      look,
+      isKept: (handle) => kept.has(handle),
+      note,
+      firstTurn: options.history?.turn ?? 0,
+      hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
+    }),
+    close,
+  );
   const deps: RunDeps = {
     provider,
     modelId: model.info.id,
@@ -234,18 +249,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       tools.steering(),
     ),
     inbox: messages.inboxOf(run.run_id),
-    context: contextDoor({
-      system,
-      contract,
-      model: model.info,
-      flags: contextFlags,
-      prefix,
-      look,
-      isKept: (handle) => kept.has(handle),
-      note,
-      firstTurn: options.history?.turn ?? 0,
-      hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
-    }),
+    context: context.door,
     signal,
     flags: new FlagSet(model.info.id, rows),
     observe,

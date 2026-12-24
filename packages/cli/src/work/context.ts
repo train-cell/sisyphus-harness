@@ -3,11 +3,13 @@
  * person can go back to it, and when the window fills up to the point of the policy it is compacted.
  */
 import {
+  BackgroundCompaction,
   type CompactionPolicy,
   type ContextFlags,
   type ContextMessage,
   Conversation,
   compactWhenFull,
+  extractSummary,
   KernelCounter,
   KernelEvidence,
   KernelHandoffs,
@@ -18,6 +20,7 @@ import {
   readStateMessage,
   type SharedLook,
   type StablePrefix,
+  type SummaryWriter,
 } from "@harness/context";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import type { ContextDoor, ModelInfo, TaskContract } from "@harness/runtime";
@@ -36,6 +39,14 @@ export interface RunContextOptions {
   readonly firstTurn: number;
   /** The hooks that ran in a turn of this run, turn 0 being everything before the first request. */
   readonly hooksIn: (turn: number) => readonly ContractTypes["HookExecution"][];
+  /** Writes the summary of a compaction beside the conversation. Without it the rules do. */
+  readonly writer?: SummaryWriter;
+}
+
+export interface RunContext {
+  readonly door: ContextDoor;
+  /** The run is over: nobody needs a summary that is still being written. */
+  close(): void;
 }
 
 const POLICY: CompactionPolicy = {
@@ -49,7 +60,7 @@ const MOST_CHANGED = 10_000;
 /** What a provider writes around a message, at most. */
 const AROUND = 8;
 
-export function contextDoor(options: RunContextOptions): ContextDoor {
+export function runContext(options: RunContextOptions): RunContext {
   const { system, contract, model, flags, prefix, note, firstTurn } = options;
   const counter = new KernelCounter(system, model.id);
   // A snapshot is taken before the request of its turn, so it has the hooks that led to it: the ones of the turn before.
@@ -78,6 +89,13 @@ export function contextDoor(options: RunContextOptions): ContextDoor {
     return size;
   };
   const readState = () => stateOf(options);
+  const beside = flags.isOn("background_compaction")
+    ? new BackgroundCompaction({
+        writer: options.writer ?? extractSummary,
+        note,
+        onStart: () => flags.fired("background_compaction"),
+      })
+    : null;
 
   const door: ContextDoor = async ({ turn, messages: given, signal }) => {
     // The prompt stands in front of the conversation and is no part of it: nothing shortens or changes it.
@@ -114,17 +132,19 @@ export function contextDoor(options: RunContextOptions): ContextDoor {
       included: [],
       omitted: [],
     });
-    const compacted = await compactWhenFull(
-      { flags, room, policy: POLICY },
-      {
-        conversation,
-        turnIndex: firstTurn + turn,
-        keepTokens: Math.floor(window * KEEP),
-        tokenizerProfileId: profile,
-        usage,
-      },
-      { readState, handoffs, snapshots, counter, signal },
-    );
+    const input = {
+      conversation,
+      turnIndex: firstTurn + turn,
+      keepTokens: Math.floor(window * KEEP),
+      tokenizerProfileId: profile,
+      usage,
+    };
+    const ports = { readState, handoffs, snapshots, counter, signal };
+    const policy = POLICY;
+    const compacted =
+      beside === null
+        ? await compactWhenFull({ flags, room, policy }, input, ports)
+        : await beside.atBorder({ room, policy, input, ports });
     if (compacted?.outcome === "compacted") {
       note(
         `the conversation was shortened: ${compacted.beforeTokens} → ${compacted.afterTokens} tokens`,
@@ -149,15 +169,18 @@ export function contextDoor(options: RunContextOptions): ContextDoor {
     }
     return null;
   };
-  return async (at) => {
-    try {
-      return await door(at);
-    } catch (error) {
-      // The receipt has only a word for it.
-      if (!at.signal.aborted)
-        note(`the context of turn ${at.turn} failed: ${(error as Error).message}`);
-      throw error;
-    }
+  return {
+    close: () => beside?.stop(),
+    door: async (at) => {
+      try {
+        return await door(at);
+      } catch (error) {
+        // The receipt has only a word for it.
+        if (!at.signal.aborted)
+          note(`the context of turn ${at.turn} failed: ${(error as Error).message}`);
+        throw error;
+      }
+    },
   };
 }
 
