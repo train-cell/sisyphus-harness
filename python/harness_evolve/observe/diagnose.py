@@ -33,6 +33,7 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
         {
             *("ERR_APPROVAL_DENIED", "ERR_APPROVAL_REQUIRED", "ERR_APPROVAL_EXPIRED"),
             *("ERR_DENIED", "ERR_HOOK_DENIED", "ERR_PATH_PROTECTED", "ERR_FOLDER_UNTRUSTED"),
+            *("ERR_RING0", "ERR_PATH_HARD_LINK"),
             # The contract of the run does not allow a tool that is there.
             *("ERR_TOOL_UNAVAILABLE", "ERR_RING_TOO_LOW", "ERR_AWAY_REFUSED"),
         }
@@ -48,7 +49,7 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_TOOL_ARGUMENTS", "ERR_TOOL_INVALID", "ERR_TOOL_NOT_LOADED", "ERR_SCRIPT"),
             *("ERR_EDIT_INVALID", "ERR_EDIT_NO_CHANGE", "ERR_EDIT_NO_MATCH", "ERR_EDIT_OVERLAP"),
             *("ERR_LINE_MISSING", "ERR_STALE_ANCHOR", "ERR_STALE_BASE", "ERR_FILE_EXISTS"),
-            *("ERR_PATH_KIND", "ERR_PATH_INVALID"),
+            *("ERR_PATH_KIND", "ERR_PATH_INVALID", "ERR_CODE_QUESTION"),
         }
     ),
     RETRIEVAL_FAILURE: frozenset(
@@ -72,18 +73,23 @@ OF_AN_END: Final[dict[str, str]] = {
     "project_missing": MISSING_INPUT,
     "hook_denied": PERMISSION_DENIED,
     "provider_not_allowed": PERMISSION_DENIED,
+    # Nobody has said yes to the program of somebody else.
+    "external_refused": PERMISSION_DENIED,
     "context_failed": CONTEXT_LOSS,
     "answer_cut": INVALID_PROVIDER_OUTPUT,
     "answer_too_large": INVALID_PROVIDER_OUTPUT,
 }
-OWN_FAULTS: Final = frozenset({"effect_unknown", "script_failed", "worker_lost"})
-# The provider was away or refused, a price is not known, or the person had set a limit.
+OWN_FAULTS: Final = frozenset({"effect_unknown", "script_failed", "worker_lost", "crashed"})
+# The provider was away or refused, a price is not known, the person had set a limit, somebody has
+# closed what a lost worker had left, or a program that is not ours has not done its part.
 NOBODYS_FAULT: Final = frozenset(
     {
         *("provider_rate_limit", "provider_overloaded", "provider_error", "provider_timeout"),
         *("provider_unreachable", "provider_stopped", "provider_quota", "provider_refused"),
         *("model_unknown", "cost_unknown", "cost_limit", "budget_limit", "deadline"),
-        "above_ended",
+        *("above_ended", "closed_by_reconcile"),
+        *("external_cut", "external_ended", "external_no_work", "external_not_found"),
+        *("external_sign_in", "external_changed_checks"),
     }
 )
 # Limits that a run has by itself. Whoever reaches one was not getting anywhere.

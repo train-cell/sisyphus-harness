@@ -96,7 +96,7 @@ import sys
 from dataclasses import replace
 from harness_eval.arena import __main__, grade, workspace
 
-grade.GRADER = [{grader!r}, "grade"]
+grade.GRADER = [{grader!r}]
 workspace.MAX_COPY_ENTRIES = 40
 load = __main__.load_suite
 
@@ -111,10 +111,12 @@ __main__.load_suite = quick
 raise SystemExit(__main__.main(sys.argv[1:]))
 """
 UNLUCKY = (
-    "import pathlib, runpy, sys\n"
-    "work = pathlib.Path(sys.argv[sys.argv.index('--workspace') + 1])\n"
+    "import io, json, pathlib, runpy, sys\n"
+    "asked = json.load(sys.stdin)\n"
+    "work = pathlib.Path(asked[asked.index('--workspace') + 1])\n"
     "if (work / 'tests' / 'unlucky').exists():\n    sys.exit(2)\n"
-    "runpy.run_module('harness_eval.graders', run_name='__main__')\n"
+    "sys.stdin = io.StringIO(json.dumps(asked))\n"
+    "runpy.run_module('harness_eval.arena.judge', run_name='__main__')\n"
 )
 
 

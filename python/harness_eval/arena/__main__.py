@@ -8,6 +8,9 @@ the report is not valid, or the run stopped before its end; 2 when the run was r
 was started; 130 after Ctrl-C, SIGTERM or SIGHUP. The code and the message are on standard error,
 and before the first attempt the wall that will stand around the judged code.
 After 1 and 130 the same command goes on where the run stopped, unless the report calls it invalid.
+
+`--stop-when-stdin-closes` is for a program that starts the arena and holds the other end of a pipe.
+When that program is gone, however it died, the arena ends as after SIGTERM and takes the arm along.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ import os
 import signal
 import sys
 import tempfile
+import threading
 from pathlib import Path
 from types import FrameType
 from typing import NoReturn
@@ -53,6 +57,7 @@ def _parser() -> argparse.ArgumentParser:
     for command in (run, again):
         command.add_argument("--suite", type=Path, required=True, help="folder with tasks/")
         command.add_argument("--out", type=Path, required=True, help="folder of the results")
+        command.add_argument("--stop-when-stdin-closes", action="store_true")
     run.add_argument("--arms-file", type=Path, required=True, help="JSON list of arms")
     run.add_argument("--arms", default=None, help="comma-separated arm names; default all")
     run.add_argument("--repeat", type=int, default=1, help="repetitions per task and arm")
@@ -122,10 +127,18 @@ def _stop(number: int, frame: FrameType | None) -> NoReturn:
     raise KeyboardInterrupt
 
 
+def _stop_with_the_other_end() -> None:
+    while os.read(0, 4096):
+        pass
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, _stop)
+    if args.stop_when_stdin_closes:
+        threading.Thread(target=_stop_with_the_other_end, daemon=True).start()
     try:
         if args.command == "run":
             summary = _run(args)

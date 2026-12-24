@@ -24,7 +24,7 @@ from harness_evolve.observe.diagnose import (
     PERMISSION_DENIED,
     UNKNOWN,
 )
-from harness_evolve.observe.observer import FORM, MOST_EVENTS, REAL_WORK, WINDOW
+from harness_evolve.observe.observer import FORM, REAL_WORK, WINDOW, recent
 from harness_evolve.observe.record import Json
 from harness_evolve.switches import OBSERVE, PROPOSE, is_on
 
@@ -131,9 +131,8 @@ def open_cases(system: KernelClient, clock: Clock) -> Overview:
     events: list[Json] = []
     is_cut = False
     for kind in ("task_done", "task_fail", "capability_gap", "user_correction"):
-        query: Json = {"kind": kind, "since_utc": utc_text(since), "limit": MOST_EVENTS}
-        found = system.call("ledger.query_telemetry", query)
-        is_cut = is_cut or len(found) == MOST_EVENTS
+        found, is_kind_cut = recent(system, kind, utc_text(since))
+        is_cut = is_cut or is_kind_cut
         events += found
     return cases_in(events, since, is_cut=is_cut)
 

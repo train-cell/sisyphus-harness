@@ -48,7 +48,7 @@ LAZY = READ
 WITHOUT_A_WALL = (
     "import runpy\nfrom harness_eval.graders import runners, sandbox\n"
     "runners.open_box = lambda *place: sandbox.Box(sandbox.NONE)\n"
-    "runpy.run_module('harness_eval.graders', run_name='__main__')\n"
+    "runpy.run_module('harness_eval.arena.judge', run_name='__main__')\n"
 )
 CRASH = READ + "sys.exit(3)\n"
 HANG = READ + "time.sleep(60)\n"
