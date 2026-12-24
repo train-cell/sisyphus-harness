@@ -143,6 +143,8 @@ def test_the_grader_gets_no_key_of_the_user_and_no_home_of_the_arm(
     assert verdicts(bench) == [("solved", "solved")]
 
 
+# A smaller number than the real one. A busy computer needs seconds only to start a grader.
+A_WHILE_S = 10.0
 HALF = '{"task_id": "sum-one", "verdict": "pass"}'
 BROKEN = {
     "it says that it could not run": ("import sys; sys.exit(2)", "exit code 2"),
@@ -177,7 +179,8 @@ def test_a_grader_that_cannot_run_is_no_result_and_makes_the_report_invalid(
 ) -> None:
     code, words = BROKEN[name]
     stand_in(monkeypatch, tmp_path, code)
-    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 1.5)
+    if "sleep" in code:
+        monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", A_WHILE_S)
     bench = Bench(tmp_path)
 
     summary = bench.run(arm("good", GOOD))
@@ -208,7 +211,7 @@ def test_a_grader_that_the_work_stops_is_a_failed_answer(
 ) -> None:
     code, words = STOPPED_BY_THE_WORK[name]
     stand_in(monkeypatch, tmp_path, BEGUN + code)
-    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 2.0)
+    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", A_WHILE_S)
     bench = Bench(tmp_path)
 
     summary = bench.run(arm("good", GOOD))
@@ -264,7 +267,7 @@ def test_an_arm_cannot_say_that_the_grader_has_begun(
 ) -> None:
     # What the arm printed and wrote is not what the grader says, so a grader that hangs is ours.
     stand_in(monkeypatch, tmp_path, "import time; time.sleep(60)")
-    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 1.5)
+    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", A_WHILE_S)
     bench = Bench(tmp_path)
     says = f"for out in (sys.stdout, sys.stderr):\n    print({WORK_BEGINS!r}, file=out)\n"
 

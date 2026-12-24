@@ -262,8 +262,9 @@ def test_more_turns_than_a_record_holds_are_unknown(tmp_path: Path) -> None:
     assert [text.split()[1] for text in end["incidents"]] == ["num_turns", "ttft_ms"]
 
 
+# stands in: an adapter of ours with a fault, because each real one checks every number
 class ForgetsACheck(GenericAdapter):
-    """stands in: an adapter of ours with a fault, because each real one checks every number."""
+    """It gives on whatever the program wrote."""
 
     def __init__(self) -> None:
         super().__init__([sys.executable, "-c", GOOD], "prompt")

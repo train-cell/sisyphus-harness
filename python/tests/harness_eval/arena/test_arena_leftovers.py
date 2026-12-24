@@ -425,6 +425,7 @@ def test_a_tool_that_gives_no_answer_is_no_proof_that_nothing_is_left(
         # A folder in which only this one is missing.
         for name in {"ps", "lsof"} - {silent}:
             (folder / name).symlink_to(str(shutil.which(name, path=processes.TOOL_ENV["PATH"])))
+        # stands in: a computer that does not have this tool of the system
         monkeypatch.setitem(processes.TOOL_ENV, "PATH", str(folder))
 
     with pytest.raises(ArenaError, match=f"{NO_PROCESS_TABLE}.*`{silent}` gave no answer"):

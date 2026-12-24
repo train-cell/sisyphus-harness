@@ -13,6 +13,7 @@ import resource
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -289,6 +290,35 @@ class Disk:
         self.asked.append(place)
         # A folder that is gone or shut gives the error that it always gives.
         return self._real(place)._replace(free=self._free(place))
+
+
+# An arm that leaves so much that the runner needs a moment to remove it.
+SLOW_TO_REMOVE = READ + (
+    "home = pathlib.Path(os.environ['HOME'])\nfor number in range(6000):\n"
+    "    (home / str(number)).mkdir()\n"
+)
+
+
+@contextmanager
+def between_attempts(bench: Bench, do: Callable[[], object]) -> Iterator[None]:
+    """Somebody else does this when the first attempt has ended and the next one has not begun:
+    while the runner removes what an arm with `SLOW_TO_REMOVE` has left."""
+    in_time: list[bool] = []
+
+    def wait_and_do() -> None:
+        limit = time.monotonic() + PATIENCE_S
+        while not bench.ends():
+            if time.monotonic() > limit:
+                return
+            time.sleep(0.001)
+        do()
+        in_time.append(any(bench.tmp.glob("run-*/attempt-*")) and len(bench.lines("start")) == 1)
+
+    somebody = threading.Thread(target=wait_and_do)
+    somebody.start()
+    yield
+    somebody.join()
+    assert in_time == [True], "it was not between the two attempts"
 
 
 @contextmanager

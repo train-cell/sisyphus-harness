@@ -210,7 +210,8 @@ def _start(
     except (MemoryError, OSError, ValueError) as error:
         # ValueError: a zero byte in an argument, for example in the prompt.
         if of_the_machine(error) or str(getattr(error, "filename", None)) == str(cwd):
-            raise NotStartedError(f"could not start the program: {error}") from error
+            why = str(error) or type(error).__name__  # a MemoryError has no words of its own
+            raise NotStartedError(f"could not start the program: {why}") from error
         raise ArenaError("ERR_ARM_START", f"could not start the program: {error}") from None
 
 
