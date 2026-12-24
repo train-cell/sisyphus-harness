@@ -120,7 +120,8 @@ def _plugins_of(system: KernelClient, app_home: Path) -> list[tuple[str, Named, 
         for one in pages(system, "store.list_artifacts")
         if one["current_sha256"] is not None
     }
-    archived = set(pages(system, "store.list_organs"))
+    # The kernel lists the ids of the archived plugins (test_restore proves it with a real archive).
+    archived = {str(one) for one in pages(system, "store.list_organs")}
     found: list[tuple[str, Named, str, str]] = []
     for artifact_id, note in notes.items():
         named = Named(str(note["capability"]))
@@ -140,6 +141,23 @@ def _candidates(inventory: Inventory) -> list[tuple[str, Named, str, str]]:
         *(("guide", one, EXPLAIN, "") for one in inventory.guides),
     ]
     return ordered
+
+
+def named_by(system: KernelClient, wish: str, names: Sequence[str]) -> list[str]:
+    """The names that the wish says in full, in the order given: every word of the wish is in the
+    name, the same comparison that `look_first` makes with the programs of the inventory."""
+    if not names or not wish.strip():
+        return []
+    said = Words(system).of([wish, *names])
+    wanted = _wanted(wish, said[0])
+    if not wanted:
+        return []
+    named: list[str] = []
+    for name, found in zip(names, said[1:], strict=True):
+        covered, missing = _compare(wanted, found)
+        if covered and not missing:
+            named.append(name)
+    return named
 
 
 def _wanted(wish: str, said: Sequence[Word]) -> list[tuple[str, Word]]:

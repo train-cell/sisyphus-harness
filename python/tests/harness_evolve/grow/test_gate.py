@@ -94,9 +94,14 @@ def test_the_owners_yes_to_a_toolpack_is_refused_until_it_has_a_conformance_rece
         desk.system.call("promotion.decision", {"candidate_id": outcome.candidate_id})["decision"]
         == "accept"
     )
-    yes = {"candidate_id": outcome.candidate_id, "candidate_sha256": candidate["candidate_sha256"]}
     with pytest.raises(KernelError) as refused:
-        desk.owner.call("promotion.approve", yes)
+        desk.owner.call(
+            "promotion.approve",
+            {
+                "candidate_id": outcome.candidate_id,
+                "candidate_sha256": str(candidate["candidate_sha256"]),
+            },
+        )
     assert refused.value.code == "ERR_CONTRACT_RULE", refused.value
     assert (
         desk.system.call("promotion.rollout", {"candidate_id": outcome.candidate_id})["status"]

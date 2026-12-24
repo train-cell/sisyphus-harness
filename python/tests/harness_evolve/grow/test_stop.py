@@ -1,9 +1,8 @@
 """A stop while a plugin is written (plan §10.1, H10): a real process, a real SIGKILL or SIGTERM,
-a real kernel and a real model program. After a stop the same growth goes on where it was, the
-model is asked once, and nothing is left running.
-
-stands in: the program that writes, for the model, which is outside of us. It answers each time
-with a plugin text, and it counts how often it was asked."""
+a real kernel and a real model program. After a hard kill (SIGKILL) the trial is left in the
+middle and the same growth goes on where it was; the model is asked once. After a graceful stop
+(SIGTERM) the trial ends and counts toward the part's 24-hour cooldown (ERR_COOLDOWN). Nothing is
+left running either way."""
 
 from __future__ import annotations
 

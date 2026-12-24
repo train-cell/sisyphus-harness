@@ -26,12 +26,19 @@ from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import SystemClock
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.grow.grow import Grown, NoGrowth, Outcome, case_of_wish, grow_for, restore_organ
+from harness_evolve.grow.grow import (
+    Grown,
+    NoGrowth,
+    Outcome,
+    case_of_wish,
+    gap_case_named,
+    grow_for,
+    open_gaps,
+    restore_organ,
+)
 from harness_evolve.grow.look import GUIDES, Inventory, Named, guides_in
 from harness_evolve.grow.plugin import ToolWriter
 from harness_evolve.grow.trigger import wish_of
-from harness_evolve.observe import open_cases
-from harness_evolve.observe.cases import GAP
 from harness_evolve.propose.writer import Model
 
 COMMAND: Final = "grow"
@@ -65,7 +72,11 @@ def main(arguments: list[str] | None = None) -> int:
         print(f"grow: {problem}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("grow: stopped; the same command goes on where it was", file=sys.stderr)
+        print(
+            "grow: stopped. The part waits 24 hours before its next attempt, and a stopped "
+            "attempt counts as one (ERR_COOLDOWN) · σταμάτησε. Το κομμάτι περιμένει 24 ώρες",
+            file=sys.stderr,
+        )
         return 130
     print(json.dumps(found, ensure_ascii=False, indent=2))
     return 0
@@ -78,9 +89,10 @@ def _grown(system: KernelClient, given: argparse.Namespace) -> dict[str, Any]:
         found = wish_of(f"/grow {words}")
         if found is None:
             raise EvolveFailure("ERR_WISH", "the words of the owner are empty")
-        case = case_of_wish(found)
+        # The words name an open gap of the owner's runs when they can; else the wish has no task.
+        case = gap_case_named(system, clock, words, found.language) or case_of_wish(found)
     else:
-        ready = [one for one in open_cases(system, clock).cases if one.kind == GAP]
+        ready = open_gaps(system, clock)
         if not ready:
             raise EvolveFailure("ERR_NO_GAP", "no gap has stayed long enough to grow for")
         case = ready[0]

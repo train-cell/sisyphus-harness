@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final
 
@@ -23,7 +23,7 @@ from harness_evolve.clock import Clock
 from harness_evolve.economics.amounts import Amount, number_of
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.grow.kinds import ARTIFACT_OF, TOOL, least_kind, protected_in
-from harness_evolve.grow.look import RESTORE, Inventory, Looked, look_first
+from harness_evolve.grow.look import RESTORE, Inventory, Looked, look_first, named_by
 from harness_evolve.grow.plugin import (
     Judged,
     ToolWish,
@@ -35,8 +35,9 @@ from harness_evolve.grow.plugin import (
 )
 from harness_evolve.grow.record import remember
 from harness_evolve.grow.trigger import Trigger
-from harness_evolve.observe.cases import GROW, Case
+from harness_evolve.observe.cases import GAP, GROW, Case, open_cases
 from harness_evolve.observe.diagnose import CAPABILITY_GAP
+from harness_evolve.observe.observer import Observer
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.answer import LostAnswer, answer_of
 from harness_evolve.propose.operators import Draft, Say, say
@@ -72,6 +73,17 @@ _RESTORE: Final[Say] = (
 STOPPED: Final = "ERR_STOPPED"
 RESTORE_CODE: Final = "restore"
 COOLDOWN_CODE: Final = "cooldown"
+NO_FIX_CODE: Final = "no_fix"
+# A change must name a task that it puts right (crates/harness-ledger/src/evolution/proposals.rs,
+# check_fixes). A wish has none: it is refused before anything is asked or any trial begins.
+_NO_FIX: Final[Say] = (
+    "No failing task of yours is behind this wish, so there is nothing yet that a plugin would put "
+    "right. The kernel asks a change to name such a task. Nothing was asked and no trial began.",
+    "Καμία αποτυχημένη εργασία σου δεν είναι πίσω από αυτή την επιθυμία, "
+    "οπότε δεν υπάρχει ακόμα τι "
+    "να διορθώσει ένα πρόσθετο. Ο πυρήνας ζητά από μια αλλαγή να ονομάζει μια τέτοια εργασία. "
+    "Δεν ζητήθηκε τίποτα και δεν ξεκίνησε δοκιμή.",
+)
 # The kernel's cooldown (ERR_COOLDOWN, crates/harness-guards/src/loops.rs) counts every trial that
 # began, from its beginning: a stop of the person after the trial began counts, because the
 # kernel cannot tell it from a failure. A stop before the trial begins creates no trial.
@@ -194,7 +206,11 @@ def grow_for(
     if (named := protected_in(capability)) is not None:
         return NoGrowth(PROTECTED, f"the wish names {named}, which only a person changes")
     looked = look_first(system, app_home, capability, inventory)
-    tell = progress or _quiet
+
+    def tell(text: str) -> None:
+        if progress is not None:
+            progress(text)
+
     if looked.hit is not None:
         tell(say(_STEP_FOUND, case.language).format(name=looked.hit.name))
     else:
@@ -204,6 +220,8 @@ def grow_for(
         return NoGrowth(RESTORE_CODE, why, looked)
     if looked.hit is not None:
         return NoGrowth("found", looked.hit.reason, looked)
+    if not case.occasions:
+        return NoGrowth(NO_FIX_CODE, say(_NO_FIX, case.language), looked)
     choice = least_kind(TOOL)
     if choice is None or choice.refused:
         return NoGrowth("not_built", choice.refused if choice else "no kind does it", looked)
@@ -300,14 +318,31 @@ def _refused_why(refused: Refused, case: Case) -> str:
     return refused.why
 
 
-def _quiet(text: str) -> None:
-    """A step that nobody is shown (a library call that asked for no progress)."""
-
-
 def _weakness_of(case: Case) -> str:
     if case.at is None:
         return say(_ASKED, case.language).format(independent=case.independent)
     return say(_MISSING, case.language).format(independent=case.independent, at=_shown(case.at))
+
+
+def open_gaps(system: KernelClient, clock: Clock) -> list[Case]:
+    """The open gaps with occasions, most occasions first. The observer reads the runs that ended
+    since its last look first, as the trigger does, so a run that ended a moment ago is counted."""
+    Observer(system, clock).look()
+    return [one for one in open_cases(system, clock).cases if one.kind == GAP and one.occasions]
+
+
+def gap_case_named(system: KernelClient, clock: Clock, wish: str, language: str) -> Case | None:
+    """The open gap with the most occasions that the owner's words name, or None. A wish names a
+    gap only when every word of it is in the name of the missing tool (`look.named_by`); the
+    underscores of a tool's name are spaces to a person."""
+    gaps = open_gaps(system, clock)
+    names = [_shown(one.at or "").replace("_", " ") for one in gaps]
+    named = named_by(system, wish, names)
+    if not named:
+        return None
+    # A gap has no language of its own: the person's words say which one they speak.
+    chosen = next(one for one, name in zip(gaps, names, strict=True) if name == named[0])
+    return replace(chosen, language=language)
 
 
 def case_of_wish(found: Trigger) -> Case:

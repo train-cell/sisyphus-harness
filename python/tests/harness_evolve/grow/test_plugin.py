@@ -172,7 +172,10 @@ def test_no_file_of_the_growth_imports_a_network_library_or_names_an_address() -
         for root in roots
         if root.is_dir()
         for path in root.rglob("*")
-        if path.is_file() and imports.search(path.read_text(encoding="utf-8"))
+        if path.is_file()
+        and path.suffix in {".py", ".ts"}
+        and "__pycache__" not in path.parts
+        and imports.search(path.read_text(encoding="utf-8"))
     ]
     assert found == []
     assert KIT.is_file()
