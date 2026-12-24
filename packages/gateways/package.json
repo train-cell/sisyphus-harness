@@ -13,6 +13,7 @@
     "@harness/protocol": "workspace:*"
   },
   "devDependencies": {
-    "@harness/testkit": "workspace:*"
+    "@harness/testkit": "workspace:*",
+    "openai": "7.59.0"
   }
 }

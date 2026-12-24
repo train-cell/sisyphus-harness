@@ -267,6 +267,12 @@ importers:
       '@harness/context':
         specifier: workspace:*
         version: link:../context
+      '@harness/cron':
+        specifier: workspace:*
+        version: link:../cron
+      '@harness/gateways':
+        specifier: workspace:*
+        version: link:../gateways
       '@harness/hooks':
         specifier: workspace:*
         version: link:../hooks
@@ -333,6 +339,9 @@ importers:
       '@harness/testkit':
         specifier: workspace:*
         version: link:../testkit
+      openai:
+        specifier: 7.59.0
+        version: 7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.4)(zod@4.6.7)
 
   packages/hooks:
     dependencies:

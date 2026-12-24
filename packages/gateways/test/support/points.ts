@@ -10,6 +10,7 @@ export const POINTS: Readonly<Record<string, string>> = {
   "gateway.send.before-send": "the attempt is written down, and the part is not sent yet",
   "gateway.send.after-send": "the channel has answered a send, and the answer is not written yet",
   "gateway.send.before-ack": "every part is at the channel, and the reply is not closed yet",
+  "webhook.take.after-start": "the jobs of a webhook are asked for, and its row still waits",
   "gateway.send.after-ack":
     "the reply is closed, and what was known about its parts is still there",
 };

@@ -77,7 +77,7 @@ describe("a kill at each point of a send", () => {
 });
 
 describe("a kill at each point between a message and its answer", () => {
-  for (const point of Object.keys(POINTS)) {
+  for (const point of Object.keys(POINTS).filter((name) => name.startsWith("gateway."))) {
     it(`a kill at ${point} answers each message once`, async () => {
       channel.push(inbound({ message_id: "5", text: "#harness πρώτο" }));
       channel.push(inbound({ message_id: "5", chat_id: "chat-2", text: "#site second" }));

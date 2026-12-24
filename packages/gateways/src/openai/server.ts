@@ -1,223 +1,239 @@
 /**
- * The local OpenAI-compatible API (plan H9, C). It listens on 127.0.0.1 and ::1 only, with the same port on both. A request needs the
- * token in its Authorization header, the right Host, no Origin, and no query string. It is off unless the owner switches it on.
+ * The local API in the form of the OpenAI API (plan H9, C, D42). It listens on this computer alone. Every request needs a token that the owner
+ * has made for one program, and the kernel is asked about it each time, so a token that was taken back is worth nothing at once. The API is a
+ * caller like any other one: it begins runs, and it approves nothing.
  */
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
-import { type JsonValue, type KernelClient, KernelError, parseStrict } from "@harness/protocol";
-import { checkDeclaredLength, readBounded } from "../core/body.ts";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Clock } from "@harness/cron";
+import { type KernelClient, KernelError } from "@harness/protocol";
+import { checkDeclaredLength, isAboutTheForm, objectIn, readBounded } from "../core/body.ts";
 import { GatewayError } from "../core/errors.ts";
-import { switchOf } from "../core/switch.ts";
-import { checkChatRequest } from "./chat.ts";
-import { type ApiError, apiErrorOf, errorBody } from "./errors.ts";
-import { checkHost, checkNoBrowser } from "./guard.ts";
-import { loadDigest, tokenMatches } from "./token.ts";
+import {
+  checkJsonType,
+  type Door,
+  headerOf,
+  openDoor,
+  portsFor,
+  sendJson,
+  type Trouble,
+} from "../core/listen.ts";
+import { GATEWAY_FLAGS, isOn } from "../core/switch.ts";
+import { answer } from "./answer.ts";
+import { AUTOMATIC, type ChatWish, readChat } from "./chat.ts";
+import { ApiError, asApiError, sendError, wrongArgument } from "./errors.ts";
+import { checkCaller } from "./guard.ts";
+import type { ApiPorts } from "./ports.ts";
+import { isKnownToken } from "./tokens.ts";
+import { Stream, WholeAnswer, type Writer } from "./writers.ts";
 
-/** The most bytes of one request body (plan C: 1 MiB). */
+/** The most bytes of one request (plan C: 1 MiB). */
 export const MOST_BYTES = 1024 * 1024;
-const PAGES_MOST = 50;
+/** So long a request may take to come in. The answer may take as long as the run. */
+export const TIME_LIMIT_MS = 10_000;
+/** So many runs work for callers at the same time. The next one is told to come back. */
+export const MOST_AT_ONCE = 4;
 
 export interface LocalApiOptions {
-  /** The owner's switch. Off unless it is true. */
-  readonly enabled?: unknown;
   readonly kernel: KernelClient;
-  /** The file that holds the digest of the token, made by `createToken`. */
-  readonly tokenFile: string;
-  /** 0 asks the system for a free port; both loopback listeners then share it. */
-  readonly port?: number;
+  readonly ports: ApiPorts;
+  readonly clock: Clock;
+  /** What went wrong, for the log of the program. It has no text of a conversation and no token. */
+  readonly note: (trouble: Trouble) => void;
+  readonly port?: number | undefined;
   readonly maxBytes?: number;
   readonly timeLimitMs?: number;
+  readonly atOnce?: number;
 }
 
-export interface LocalApi {
-  readonly port: number;
-  readonly urls: readonly string[];
-  close(): Promise<void>;
+interface Serving extends LocalApiOptions {
+  /** Ends when the server stops. */
+  readonly stops: AbortSignal;
+  readonly working: Set<Promise<void>>;
 }
 
-interface Context {
-  readonly kernel: KernelClient;
-  readonly digest: Buffer;
-  readonly port: number;
-  readonly maxBytes: number;
-}
-
-export async function startLocalApi(options: LocalApiOptions): Promise<LocalApi> {
-  if (!switchOf(options.enabled))
-    throw new GatewayError(
-      "ERR_LOCAL_API_OFF",
-      "the local API is off; the owner has to turn it on",
-    );
-  const digest = await loadDigest(options.tokenFile);
-  const timeLimitMs = options.timeLimitMs ?? 5_000;
-  const maxBytes = options.maxBytes ?? MOST_BYTES;
-  const listen = (host: string, port: number, ctx: () => Context): Promise<Server> =>
-    new Promise((done, fail) => {
-      const server = createServer(
-        { requestTimeout: timeLimitMs, headersTimeout: timeLimitMs, keepAliveTimeout: 1_000 },
-        (request, response) => {
-          void serve(request, response, ctx());
-        },
-      );
-      server.once("error", fail);
-      server.listen(port, host, () => done(server));
-    });
-  let port = options.port ?? 0;
-  const context = (): Context => ({ kernel: options.kernel, digest, port, maxBytes });
-  const v4 = await listen("127.0.0.1", port, context);
-  port = (v4.address() as AddressInfo).port;
-  let v6: Server;
-  try {
-    v6 = await listen("::1", port, context);
-  } catch (error) {
-    await new Promise<void>((done) => v4.close(() => done()));
-    throw error;
-  }
+export async function startLocalApi(options: LocalApiOptions): Promise<Door> {
+  if (!(await isOn(options.kernel, GATEWAY_FLAGS.api)))
+    throw new GatewayError("ERR_API_OFF", "the local API is off; the owner has to turn it on");
+  const stop = new AbortController();
+  const serving: Serving = { ...options, stops: stop.signal, working: new Set() };
+  const door = await openDoor({
+    ports: portsFor(options.port),
+    timeLimitMs: options.timeLimitMs ?? TIME_LIMIT_MS,
+    note: options.note,
+    fail: (response) =>
+      sendError(
+        response,
+        new ApiError({
+          ...{ status: 500, code: "internal_error", hasBegun: true },
+          message: "this server made a mistake, and it is written down there",
+        }),
+      ),
+    serve: (request, response, port) => serve(request, response, port, serving),
+  });
   return {
-    port,
-    urls: [`http://127.0.0.1:${port}`, `http://[::1]:${port}`],
-    close: () =>
-      new Promise<void>((done) => {
-        let open = 2;
-        const one = () => {
-          open -= 1;
-          if (open === 0) done();
-        };
-        v4.close(one);
-        v6.close(one);
-        v4.closeAllConnections();
-        v6.closeAllConnections();
-      }),
+    ...door,
+    /** A run whose caller loses its answer here is stopped before the server is gone. */
+    close: async () => {
+      stop.abort();
+      await door.close();
+      await Promise.allSettled(serving.working);
+    },
   };
 }
 
 async function serve(
   request: IncomingMessage,
   response: ServerResponse,
-  ctx: Context,
+  port: number,
+  serving: Serving,
 ): Promise<void> {
   try {
-    await route(request, response, ctx);
+    await route(request, response, port, serving);
   } catch (error) {
-    // The client went away before the answer: there is no one to answer.
-    if (request.socket.destroyed) return;
-    const mapped = error instanceof KernelError ? kernelDown() : apiErrorOf(error);
-    if (mapped === undefined) throw error;
-    reply(response, mapped, request);
+    if (response.destroyed || request.socket.destroyed) return;
+    sendError(response, refusalOf(error, serving.note));
   }
+}
+
+function refusalOf(error: unknown, note: LocalApiOptions["note"], hasBegun = false): ApiError {
+  const known = asApiError(error);
+  if (known !== undefined) return known;
+  if (!(error instanceof KernelError)) throw error;
+  if (isAboutTheForm(error))
+    return new ApiError({
+      ...{ status: 400, code: "invalid_request" },
+      message: "a run cannot begin with this request",
+    });
+  note({ what: "request_failed", code: error.code, detail: error.message });
+  return new ApiError({
+    ...{ status: 503, code: "service_unavailable", hasBegun },
+    message: "the kernel gives no answer now",
+  });
 }
 
 async function route(
   request: IncomingMessage,
   response: ServerResponse,
-  ctx: Context,
+  port: number,
+  serving: Serving,
 ): Promise<void> {
-  checkNoBrowser(request.headers.origin);
-  checkHost(request.headers.host, ctx.port);
+  checkCaller(request, port);
   const target = request.url ?? "";
-  // A target that is not a plain path is not one of ours. `//host/...` would be read as another host.
-  if (!target.startsWith("/") || target.startsWith("//"))
-    throw new GatewayError("ERR_NOT_FOUND", "there is no such route");
-  if (target.includes("?") || target.includes("#"))
-    throw new GatewayError(
-      "ERR_QUERY",
-      "no query string is used; the token is never in the address",
-    );
-  const path = target;
-  if (path === "/v1/models") {
-    if (request.method !== "GET")
-      throw new GatewayError("ERR_METHOD", "use GET for the list of models");
-    authenticate(request, ctx);
-    return send(response, 200, JSON.stringify(await modelsOf(ctx.kernel)));
+  if (target.includes("?"))
+    throw new ApiError({
+      ...{ status: 400, code: "query_not_allowed" },
+      message: "nothing is read from the address, and a token never belongs there",
+    });
+  if (target === "/v1/models") {
+    allowOnly("GET", request);
+    await admit(request, serving);
+    return sendJson(response, 200, await modelList(serving));
   }
-  if (path === "/v1/chat/completions") {
-    if (request.method !== "POST")
-      throw new GatewayError("ERR_METHOD", "use POST for a chat completion");
-    authenticate(request, ctx);
-    const declared = request.headers["content-type"];
-    if (
-      typeof declared !== "string" ||
-      !/^application\/json(\s*;\s*charset=utf-8)?$/i.test(declared)
-    )
-      throw new GatewayError("ERR_CONTENT_TYPE", "the body has to be application/json");
-    checkDeclaredLength(request, ctx.maxBytes);
-    const text = (await readBounded(request, ctx.maxBytes)).toString("utf8");
-    checkChatRequest(parseBody(text, ctx.maxBytes));
-    throw new GatewayError(
-      "ERR_NOT_WIRED",
-      "chat completions are not wired to a run yet; the request was checked and nothing was run",
-    );
+  if (target === "/v1/chat/completions") {
+    allowOnly("POST", request);
+    await admit(request, serving);
+    checkJsonType(request);
+    const maxBytes = serving.maxBytes ?? MOST_BYTES;
+    checkDeclaredLength(request, maxBytes);
+    const wish = readChat(objectIn(await readBounded(request, maxBytes), maxBytes));
+    return chat(response, wish, serving);
   }
-  throw new GatewayError("ERR_NOT_FOUND", "there is no such route");
+  throw new ApiError({
+    ...{ status: 404, code: "unknown_url" },
+    message: "there is no such address. This server has /v1/models and /v1/chat/completions",
+  });
 }
 
-function authenticate(request: IncomingMessage, ctx: Context): void {
-  const header = request.headers.authorization;
-  const match = typeof header === "string" ? /^Bearer ([^\s]+)$/.exec(header) : null;
-  if (match === null || !tokenMatches(match[1] ?? "", ctx.digest))
-    throw new GatewayError("ERR_AUTH", "the API key is missing or wrong");
+function allowOnly(method: string, request: IncomingMessage): void {
+  if (request.method !== method)
+    throw new ApiError({
+      ...{ status: 405, code: "method_not_allowed" },
+      message: `only ${method} is used here`,
+    });
 }
 
-function parseBody(text: string, maxBytes: number): JsonValue {
-  try {
-    return parseStrict(text, maxBytes);
-  } catch {
-    throw new GatewayError("ERR_BODY", "the body is not strict JSON");
-  }
+/** The switch and the token, both as the kernel has them now. */
+async function admit(request: IncomingMessage, { kernel }: Serving): Promise<void> {
+  if (!(await isOn(kernel, GATEWAY_FLAGS.api)))
+    throw new ApiError({
+      ...{ status: 403, code: "api_off" },
+      message: "the owner has turned this API off",
+    });
+  const [, token] =
+    /^Bearer ([\x21-\x7e]{1,200})$/i.exec(headerOf(request, "authorization") ?? "") ?? [];
+  if (token === undefined || !(await isKnownToken(kernel, token)))
+    throw new ApiError({
+      ...{ status: 401, code: "invalid_api_key" },
+      message: "the token is missing or not valid. The owner makes one for each program",
+    });
 }
 
-/** Lists the profiles of the kernel, every page of them. A profile is what the owner chooses as a model. */
-async function modelsOf(kernel: KernelClient): Promise<{ object: "list"; data: unknown[] }> {
-  const data: unknown[] = [];
-  let cursor: string | null = null;
-  for (let page = 0; page < PAGES_MOST; page++) {
-    const result = await profilePage(kernel, cursor);
-    for (const profile of result.items) {
-      data.push({
-        id: profile.profile_id,
-        object: "model",
-        created: Math.floor(Date.parse(profile.updated_at) / 1000),
-        owned_by: "harness",
-      });
-    }
-    if (result.next_cursor === null || result.next_cursor === undefined)
-      return { object: "list", data };
-    cursor = result.next_cursor;
-  }
-  throw new GatewayError(
-    "ERR_KERNEL_UNAVAILABLE",
-    "the list of profiles is longer than the pages we read",
-  );
-}
-
-/** One page of profiles. Its type is the one the kernel names, so a change there is seen here by the compiler. */
-function profilePage(kernel: KernelClient, cursor: string | null) {
-  return kernel.call("profiles.list", { limit: 100, cursor });
-}
-
-function kernelDown(): ApiError {
+async function modelList({ ports }: Serving): Promise<object> {
+  const line = ({ id, created }: { id: string; created: number }, owned_by: string) => ({
+    ...{ id, object: "model", created, owned_by },
+  });
+  const models = await ports.models();
   return {
-    status: 503,
-    type: "server_error",
-    code: "service_unavailable",
-    message: "the kernel is not reachable",
+    object: "list",
+    data: [
+      line({ id: AUTOMATIC, created: models[0]?.created ?? 0 }, ports.command),
+      ...models.map((one) => line(one, one.id.split("/")[0] ?? ports.command)),
+    ],
   };
 }
 
-function send(response: ServerResponse, status: number, body: string): void {
-  response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
-  response.end(body);
+/** What only the server knows about a request: which models and tools there are. */
+async function checkNames({ model, tools }: ChatWish, { ports }: Serving): Promise<void> {
+  const other = tools?.find((name) => !ports.tools.includes(name));
+  if (other !== undefined)
+    throw wrongArgument(
+      "tools",
+      `the harness has no tool with this name to choose. It has ${ports.tools.join(", ")}`,
+    );
+  if (model === null || (await ports.models()).some(({ id }) => id === model)) return;
+  throw new ApiError({
+    ...{ status: 404, code: "model_not_found", param: "model" },
+    message: `this model is not set up here. GET /v1/models has the list, and "${AUTOMATIC}" leaves the choice to this server`,
+  });
 }
 
-function reply(response: ServerResponse, error: ApiError, request: IncomingMessage): void {
-  if (error.status === 413) {
-    response.writeHead(error.status, { "content-type": "application/json", connection: "close" });
-    response.end(errorBody(error), () => request.socket.destroy());
-    return;
+async function chat(response: ServerResponse, wish: ChatWish, serving: Serving): Promise<void> {
+  await checkNames(wish, serving);
+  const { kernel, ports, clock, note, stops, working, atOnce = MOST_AT_ONCE } = serving;
+  if (stops.aborted) return;
+  if (working.size >= atOnce)
+    throw new ApiError({
+      ...{ status: 429, code: "rate_limit_exceeded" },
+      message: `${atOnce} runs work for programs already. Try again when one of them has ended`,
+    });
+  const gone = new AbortController();
+  response.once("close", () => gone.abort());
+  const headers = {
+    ...(wish.unused.length === 0 ? {} : { "x-not-used": wish.unused.join(", ") }),
+  };
+  const options = { response, headers, created: Math.floor(clock.now().getTime() / 1000) };
+  const writer: Writer = wish.isStream
+    ? new Stream(options, wish.withUsage)
+    : new WholeAnswer(options);
+  const signal = AbortSignal.any([gone.signal, stops]);
+  let hasBegun = false;
+  const begun = () => {
+    hasBegun = true;
+  };
+  const parts = { kernel, ports, wish, listener: writer, signal, note, begun };
+  const work = answer(parts).then((ending) => writer.end(ending));
+  const over = work.then(
+    () => undefined,
+    () => undefined, // intentionally ignored: `work` reports it below
+  );
+  working.add(over);
+  try {
+    await work;
+  } catch (error) {
+    if (signal.aborted) return;
+    const refusal = refusalOf(error, note, hasBegun);
+    if (!writer.fail(refusal)) throw refusal;
+  } finally {
+    working.delete(over);
   }
-  response.writeHead(error.status, {
-    "content-type": "application/json",
-    "cache-control": "no-store",
-  });
-  response.end(errorBody(error));
 }

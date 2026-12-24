@@ -20,6 +20,7 @@ export {
 export { keepMessage, messageKey } from "./core/inbound.ts";
 export { Lease, type LeaseOptions } from "./core/lease.ts";
 export { ReplyLimit } from "./core/limits.ts";
+export type { Door, Trouble } from "./core/listen.ts";
 export { isLoopbackUrl, MockTransport, type MockTransportOptions } from "./core/mock-transport.ts";
 export { type GatewayMode, gatewayModeOf } from "./core/mode.ts";
 export { enqueueReply, replyKey, targetOf } from "./core/outbox.ts";
@@ -39,7 +40,7 @@ export {
   sessionOf,
 } from "./core/router.ts";
 export { splitAnswer } from "./core/split.ts";
-export { switchOf } from "./core/switch.ts";
+export { GATEWAY_FLAGS, isOn } from "./core/switch.ts";
 export {
   type ChannelTraits,
   type ChannelTransport,
@@ -52,20 +53,16 @@ export {
   partKey,
 } from "./core/types.ts";
 export { OutboxWorker, type PassReport, type WorkerOptions } from "./core/worker.ts";
-export { type LocalApi, type LocalApiOptions, startLocalApi } from "./openai/server.ts";
-export { createToken, digestOf, loadDigest, TOKEN_PREFIX, tokenMatches } from "./openai/token.ts";
-export { checkHooks, type HookConfig } from "./webhooks/config.ts";
+export { AUTOMATIC } from "./openai/chat.ts";
+export { ApiError, type ApiErrorParts } from "./openai/errors.ts";
+export type { ApiModel, ApiPorts, TaskWish } from "./openai/ports.ts";
+export { type LocalApiOptions, startLocalApi } from "./openai/server.ts";
+export { type ApiToken, dropToken, listTokens, makeToken } from "./openai/tokens.ts";
+export { checkHooks, type HookConfig, roomOf } from "./webhooks/config.ts";
 export {
   MOST_BYTES as WEBHOOK_MOST_BYTES,
   startWebhooks,
-  type WebhookOptions,
-  type WebhookServer,
-} from "./webhooks/receiver.ts";
-export { heldKeys, type KeySource, kernelKeySource } from "./webhooks/secret.ts";
-export {
-  keyOf,
-  type SignedRequest,
-  sign,
   TOLERANCE_SECONDS,
-  verify,
-} from "./webhooks/signature.ts";
+  type WebhookOptions,
+} from "./webhooks/receiver.ts";
+export { type TakerOptions, takeWebhooks } from "./webhooks/taker.ts";

@@ -1,42 +1,69 @@
-/** Errors in the shape the OpenAI clients read: `{ "error": { message, type, param, code } }`. */
+/** Errors in the shape that the clients of the OpenAI API read: `{ "error": { message, type, param, code } }`. */
+import type { ServerResponse } from "node:http";
 import { GatewayError } from "../core/errors.ts";
+import { sendJson } from "../core/listen.ts";
 
-export interface ApiError {
+export interface ApiErrorParts {
   readonly status: number;
-  readonly type: "invalid_request_error" | "server_error";
   readonly code: string;
   readonly message: string;
+  /** Where in the request the mistake is, for example `messages[1].content`. */
+  readonly param?: string;
+  /** Work has begun already. A client that asks once more by itself would do it twice, so it is told not to. */
+  readonly hasBegun?: boolean;
 }
 
-const KNOWN: Readonly<Record<string, Omit<ApiError, "message">>> = {
-  ERR_HOST: { status: 403, type: "invalid_request_error", code: "forbidden" },
-  ERR_ORIGIN: { status: 403, type: "invalid_request_error", code: "forbidden" },
-  ERR_QUERY: { status: 400, type: "invalid_request_error", code: "query_not_allowed" },
-  ERR_AUTH: { status: 401, type: "invalid_request_error", code: "invalid_api_key" },
-  ERR_NOT_FOUND: { status: 404, type: "invalid_request_error", code: "not_found" },
-  ERR_METHOD: { status: 405, type: "invalid_request_error", code: "method_not_allowed" },
-  ERR_TOO_LARGE: { status: 413, type: "invalid_request_error", code: "request_too_large" },
-  ERR_CONTENT_TYPE: { status: 415, type: "invalid_request_error", code: "unsupported_media_type" },
-  ERR_BODY: { status: 400, type: "invalid_request_error", code: "invalid_json" },
-  ERR_ARGUMENT: {
-    status: 400,
-    type: "invalid_request_error",
-    code: "unrecognized_request_argument",
-  },
-  ERR_NOT_WIRED: { status: 501, type: "server_error", code: "not_implemented" },
-  ERR_KERNEL_UNAVAILABLE: { status: 503, type: "server_error", code: "service_unavailable" },
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly param: string | null;
+  readonly hasBegun: boolean;
+
+  constructor({ status, code, message, param, hasBegun }: ApiErrorParts) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.param = param ?? null;
+    this.hasBegun = hasBegun ?? false;
+  }
+
+  get type(): string {
+    if (this.status === 429) return this.code === "insufficient_quota" ? this.code : "requests";
+    return this.status >= 500 ? "server_error" : "invalid_request_error";
+  }
+
+  get body(): { readonly error: Readonly<Record<string, string | null>> } {
+    const { message, type, param, code } = this;
+    return { error: { message, type, param, code } };
+  }
+}
+
+/** What the shared parts refuse, in the words of this API. */
+const SHARED: Readonly<Record<string, readonly [status: number, code: string]>> = {
+  ERR_HEADER_TWICE: [400, "invalid_header"],
+  ERR_CONTENT_TYPE: [415, "unsupported_media_type"],
+  ERR_TOO_LARGE: [413, "request_too_large"],
+  ERR_BODY: [400, "invalid_json"],
 };
 
-/** Maps one of our errors to its HTTP status and body. An error we do not know is a bug, so it is not answered as a client error. */
-export function apiErrorOf(error: unknown): ApiError | undefined {
+/** Undefined for an error that is ours: the door writes it down and answers 500. */
+export function asApiError(error: unknown): ApiError | undefined {
+  if (error instanceof ApiError) return error;
   if (!(error instanceof GatewayError)) return undefined;
-  const known = KNOWN[error.code];
+  const known = SHARED[error.code];
   if (known === undefined) return undefined;
-  return { ...known, message: error.message.replace(`${error.code}: `, "") };
+  const [status, code] = known;
+  return new ApiError({ status, code, message: error.message.replace(`${error.code}: `, "") });
 }
 
-export function errorBody(error: ApiError): string {
-  return JSON.stringify({
-    error: { message: error.message, type: error.type, param: null, code: error.code },
+export function sendError(response: ServerResponse, error: ApiError): void {
+  sendJson(response, error.status, error.body, {
+    // The official clients try a 5xx and a 429 again by themselves, unless the server says this.
+    ...(error.hasBegun ? { "x-should-retry": "false" } : {}),
+    ...(error.status === 401 ? { "www-authenticate": "Bearer" } : {}),
   });
 }
+
+export const wrongArgument = (param: string, message: string): ApiError =>
+  new ApiError({ status: 400, code: "invalid_value", message, param });
