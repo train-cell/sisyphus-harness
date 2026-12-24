@@ -14,7 +14,7 @@ from harness_eval import drafts
 from harness_eval.arena import workspace
 from harness_eval.graders.integrity import INSTALLED
 
-VERSION = "1"
+VERSION = "2"
 _Z = 1.96
 _HERE = Path(__file__).resolve().parent
 

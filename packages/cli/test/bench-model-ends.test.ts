@@ -75,7 +75,7 @@ describe("before the first question", () => {
     const said = await bench([]);
     expect(said.exit).toBe(3);
     // A token that goes into the cache costs a quarter more than any other one at this price.
-    expect(said.err).toMatch(/At most \$19\.\d\d, by the price of 2026-12-01/);
+    expect(said.err).toContain("At most $23.30, by the price of 2026-12-01");
     expect(said.err).toContain("--yes");
     const smaller = await bench(["--max-cost", "0.25"]);
     expect(smaller.err).toContain("At most $0.25");

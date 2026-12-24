@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -54,5 +55,18 @@ def test_luck_is_not_enough() -> None:
             lower_bound(passed, attempts) >= float(POLICY["least_bound"])
         )
 
-    assert [least for least in range(9) if passes(least, 8)] == [7, 8]
-    assert passes(5, 5) and not passes(4, 5) and not passes(4, 4)
+    assert [least for least in range(13) if passes(least, 12)] == [10, 11, 12]
+    assert not passes(11, 11)
+
+    def odds(skill: float) -> float:
+        return sum(
+            math.comb(12, right) * skill**right * (1 - skill) ** (12 - right)
+            for right in (10, 11, 12)
+        )
+
+    # Whoever starts a measurement reads these numbers in the guide.
+    guide = (ROOT / "docs" / "guides" / "CLI.md").read_text(encoding="utf-8")
+    for percent in (50, 60, 70, 80, 90, 95):
+        one = odds(percent / 100)
+        row = " | ".join(f"{100 * one**families:.1f} %" for families in (1, 2, 3))
+        assert f"| {percent} % | {row} |" in guide

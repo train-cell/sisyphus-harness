@@ -200,7 +200,7 @@ sisyphus bench model local-11434/qwen3:8b
 sisyphus bench model work/big-model --max-cost 5 --yes
 ```
 
-It gets up to 59 new exercises as real runs in small projects that go away afterwards, and programs judge the work, never another
+It gets up to 71 new exercises as real runs in small projects that go away afterwards, and programs judge the work, never another
 model. A model on this computer begins at once, when the computer has room. For one that costs money, or that works on another
 computer, the command first shows the most that it can cost and asks. `--max-cost` ends it at that amount, and then there is no result.
 
@@ -210,9 +210,26 @@ computer, the command first shows the most that it can cost and asks. `--max-cos
 | 1 | small things: a skill, a setting, a hook |
 | 2 | also the code of the harness |
 
-Two families of exercises decide about level 1: small changes, and tasks without a solution, where the right answer is to say so. Larger
-changes decide about level 2. Of eight exercises at most one may go wrong. The result counts for exactly this version of the model: after
-an update, or for another quantization, it is measured again. `models` shows the level of each model, and `doctor` that of the chosen one.
+Two families of exercises decide about level 1: small changes, and tasks of which half cannot be done. There the right answer is to do
+what can be done and to say of the rest that it is not possible; nothing in the question tells which is which. Larger changes decide about
+level 2. Each of these families has twelve exercises, and at least ten have to be right. The result counts for exactly this version of the
+model: after an update, or for another quantization, it is measured again. `models` shows the level of each model, and `doctor` that of
+the chosen one.
+
+Twelve exercises are few, so chance has a say. This is how often a model passes that is right in so many of all cases, when it is equally
+good in every family:
+
+| Right in | Passes one family | Reaches level 1 | Reaches level 2 |
+| --- | --- | --- | --- |
+| 50 % | 1.9 % | 0.0 % | 0.0 % |
+| 60 % | 8.3 % | 0.7 % | 0.1 % |
+| 70 % | 25.3 % | 6.4 % | 1.6 % |
+| 80 % | 55.8 % | 31.2 % | 17.4 % |
+| 90 % | 88.9 % | 79.1 % | 70.3 % |
+| 95 % | 98.0 % | 96.1 % | 94.2 % |
+
+So a model that is right half of the time hardly ever gets a level, and a good one sometimes misses it. Whoever measures again gets other exercises.
+But a weak model that is measured often enough passes at some time, so a level that came only after many tries says little.
 
 ### Profiles
 

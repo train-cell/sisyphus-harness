@@ -182,7 +182,7 @@ fn nobody_can_send_a_level_and_other_exercises_do_not_count() {
     for (receipt, code) in [
         (with_level, "ERR_SCHEMA_UNKNOWN_FIELD"),
         (changed("/suite/sha256", json!(other)), "ERR_CONTRACT_RULE"),
-        (changed("/suite/version", json!("2")), "ERR_CONTRACT_RULE"),
+        (changed("/suite/version", json!("3")), "ERR_CONTRACT_RULE"),
         (
             changed("/model/model_id", json!("best-model")),
             "ERR_CONTRACT_RULE",
@@ -369,4 +369,28 @@ fn one_wrong_bit_raises_no_level() {
     assert_eq!(changed, 1);
     assert_eq!(level_of(&mut system, ours), told(0, "damaged"));
     kernel.stop();
+}
+
+/// Five of five were enough once. Whoever is right in half of the cases gets that in one of 32.
+#[test]
+fn few_exercises_give_no_level_however_well_they_went() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let ours = named("rev-1", Some("Q4"));
+    for (prefix, passed, level) in [("a", 10, 2), ("b", 9, 0)] {
+        let receipt = measured(&home, &mut system, prefix, [passed; 3]);
+        ok(&mut system, "ability.record_model", receipt);
+        assert_eq!(level_of(&mut system, ours.clone()), told(level, "measured"));
+    }
+    let mut short = measured(&home, &mut system, "c", [EACH; 3]);
+    let attempts = short["attempts"].as_array_mut().unwrap();
+    attempts.retain(|one| one["exercise"].as_u64().unwrap() < 11);
+    for result in short["results"].as_array_mut().unwrap() {
+        result["attempts"] = json!(11);
+        result["passed"] = json!(11);
+        result["lower_bound"] = json!(lower_bound(11, 11));
+    }
+    ok(&mut system, "ability.record_model", short);
+    assert_eq!(level_of(&mut system, ours), told(0, "measured"));
 }

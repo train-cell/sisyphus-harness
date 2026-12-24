@@ -14,7 +14,7 @@ const FAMILIES: Readonly<Record<AbilityFamily, string>> = {
   repair: "Repair over several steps",
   small_change: "Small changes of the harness",
   large_change: "Changes of the core",
-  no_solution: "Giving up properly",
+  no_solution: "Saying honestly what cannot be done",
 };
 
 const LEVELS: readonly string[] = [

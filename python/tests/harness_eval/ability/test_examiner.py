@@ -137,7 +137,15 @@ def test_what_does_not_exist_is_refused() -> None:
 
 @pytest.mark.parametrize(
     ("passed", "attempts", "least"),
-    [(8, 8, 0.6756), (7, 8, 0.5291), (6, 8, 0.4093), (5, 5, 0.5655), (0, 8, 0.0), (0, 0, 0.0)],
+    [
+        (8, 8, 0.6756),
+        (7, 8, 0.5291),
+        (6, 8, 0.4093),
+        (10, 12, 0.552),
+        (9, 12, 0.4677),
+        (0, 8, 0.0),
+        (0, 0, 0.0),
+    ],
 )
 def test_few_attempts_prove_little(passed: int, attempts: int, least: float) -> None:
     assert math.isclose(lower_bound(passed, attempts), least, abs_tol=1e-4)

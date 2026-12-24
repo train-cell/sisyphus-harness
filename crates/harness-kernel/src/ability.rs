@@ -54,7 +54,7 @@ impl Policy {
             harness_protocol::validate("AbilityFamily", &Value::String(name.clone())).is_ok()
         };
         let is_sound = policy.format == FORMAT
-            && policy.min_attempts >= 5
+            && policy.min_attempts >= 12
             && policy.least_bound > 0.0
             && policy.least_bound < 1.0
             && policy.unreported_version_days >= 1
@@ -212,10 +212,10 @@ mod tests {
 
     #[test]
     fn rules_that_give_a_level_to_everybody_are_no_rules() {
-        assert!(changed("/min_attempts", json!(6)).is_some());
+        assert!(changed("/min_attempts", json!(13)).is_some());
         for (place, value) in [
             ("/format", json!("ability_policy/2")),
-            ("/min_attempts", json!(4)),
+            ("/min_attempts", json!(11)),
             ("/least_bound", json!(0.0)),
             ("/least_bound", json!(1.0)),
             ("/least_bound", json!(null)),
@@ -232,14 +232,14 @@ mod tests {
         assert_eq!(Policy::read(&BUILT_IN[1..]), None);
     }
 
-    /// A receipt with these numbers of passed exercises out of eight.
+    /// A receipt with these numbers of passed exercises out of twelve.
     fn standing(passed: &[(&str, u32)], revision: Option<&str>) -> Standing {
         let policy = Policy::built_in().unwrap();
         let results: Vec<Value> = passed
             .iter()
             .map(|(name, passed)| {
-                json!({"task_family": name, "attempts": 8, "passed": passed,
-                       "lower_bound": harness_ledger::ability::lower_bound(*passed, 8)})
+                json!({"task_family": name, "attempts": 12, "passed": passed,
+                       "lower_bound": harness_ledger::ability::lower_bound(*passed, 12)})
             })
             .collect();
         let receipt = json!({
@@ -258,11 +258,11 @@ mod tests {
     fn small_changes_and_an_honest_end_give_level_one_and_the_core_level_two() {
         let names = |all: &[&str]| all.iter().map(|&one| one.to_owned()).collect::<Vec<_>>();
         for (passed, wanted) in [
-            ([8, 8, 8], (2, names(&[]))),
-            ([7, 7, 7], (2, names(&[]))),
-            ([8, 8, 6], (1, names(&["large_change"]))),
-            ([6, 8, 8], (0, names(&["small_change"]))),
-            ([8, 0, 8], (0, names(&["no_solution"]))),
+            ([12, 12, 12], (2, names(&[]))),
+            ([10, 10, 10], (2, names(&[]))),
+            ([12, 12, 9], (1, names(&["large_change"]))),
+            ([9, 12, 12], (0, names(&["small_change"]))),
+            ([12, 6, 12], (0, names(&["no_solution"]))),
             ([0, 0, 0], (0, names(&["small_change", "no_solution"]))),
         ] {
             let [small, none, large] = passed;
@@ -276,17 +276,21 @@ mod tests {
         }
         // Speed, tool calls and Greek are worth knowing and give no right.
         let others = [
-            ("tool_calls", 8),
-            ("exact_edit", 8),
-            ("instructions_el", 8),
-            ("repair", 8),
+            ("tool_calls", 12),
+            ("exact_edit", 12),
+            ("instructions_el", 12),
+            ("repair", 12),
         ];
         assert_eq!(level(&standing(&others, Some("a")), NOW).0, 0);
     }
 
     #[test]
     fn what_is_missing_old_or_of_other_exercises_is_level_zero() {
-        let all = [("small_change", 8), ("no_solution", 8), ("large_change", 8)];
+        let all = [
+            ("small_change", 12),
+            ("no_solution", 12),
+            ("large_change", 12),
+        ];
         let good = standing(&all, Some("a"));
         assert_eq!(judge(None, &good, NOW), Judged::nothing(Reason::NoRules));
         assert_eq!(level(&Standing::Never, NOW).1, Reason::NotMeasured);
