@@ -21,6 +21,32 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
+describe("git that goes on for ever", () => {
+  // It waits for somebody who writes into the pipe, and nobody does.
+  const waits = (name: string) => {
+    const pipe = join(folder, name);
+    execFileSync("mkfifo", [pipe]);
+    return ["diff", "--no-index", "--", "/dev/null", pipe];
+  };
+  const isThere = (name: string) =>
+    execFileSync("ps", ["-axo", "args="], { encoding: "utf8" }).includes(join(folder, name));
+
+  it("is ended after its time, and the error says so", async () => {
+    const asked = gitIn(folder, { timeout: 300 })(waits("late"));
+    await expect(asked).rejects.toThrow("git gave no answer within 0.3 s");
+    await expect.poll(() => isThere("late")).toBe(false);
+  });
+
+  it("is ended when nobody waits for it any more", async () => {
+    const end = new AbortController();
+    const asked = gitIn(folder, { signal: end.signal })(waits("left"));
+    await expect.poll(() => isThere("left")).toBe(true);
+    end.abort();
+    await expect(asked).rejects.toThrow(/abort/i);
+    await expect.poll(() => isThere("left")).toBe(false);
+  });
+});
+
 describe("the state of a repository", () => {
   it("is null for a folder without one, and an error is no state", async () => {
     expect(await readGit(gitIn(folder))).toBeNull();

@@ -1,7 +1,7 @@
 /** A question of the kernel to a person: exactly what would happen after a yes (plan H12). */
 import type { ApprovalQuestion } from "@harness/protocol";
-import { visible } from "@harness/tools/text";
 import { duration, type Look, localTime, wrapped } from "./look.ts";
+import { everySign } from "./signs.ts";
 
 type Values = { readonly [name: string]: unknown };
 
@@ -13,7 +13,7 @@ export function questionText({ approval, short_code }: ApprovalQuestion, look: L
     ["what", approval.summary],
     // The whole command, not only the beginning that the summary has.
     ...(command === undefined ? [] : [["command", commandText(command)] as const]),
-    ["where", approval.target],
+    ["where", folderOf(approval.target, request)],
     ["may use", approval.scopes.map(textOfScope).join(", ")],
     ...openedOf(payload.sandbox as Values | undefined),
     ...(typeof payload.wall_ms === "number"
@@ -27,7 +27,7 @@ export function questionText({ approval, short_code }: ApprovalQuestion, look: L
   ];
   if (approval.base_revision !== null) lines.push(["commit", approval.base_revision.slice(0, 12)]);
   const body = lines.map(([name, text]) => {
-    const [first = "", ...rest] = wrapped(visible(text), look.width - 11).split("\n");
+    const [first = "", ...rest] = wrapped(everySign(text), look.width - 11).split("\n");
     return [
       `${look.quiet(name.padEnd(9))}${first}`,
       ...rest.map((line) => `         ${line}`),
@@ -42,6 +42,12 @@ export function commandText({ argv, shell }: { argv?: string[]; shell?: string }
   return (argv ?? [])
     .map((word) => (/^[\p{L}\p{N}_./:=@%+,-]+$/u.test(word) ? word : JSON.stringify(word)))
     .join(" ");
+}
+
+/** Where it happens. The target is only the project, and a command can ask for another folder, whose name counts from there. */
+function folderOf(target: string, { folder }: Values): string {
+  if (typeof folder !== "string" || folder === ".") return target;
+  return folder.startsWith("/") ? folder : `${target}/${folder}`;
 }
 
 /** What the person has opened for commands. The yes is for a command with exactly this. */

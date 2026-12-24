@@ -1,0 +1,178 @@
+/** What proves the result: the checks that the harness runs itself, and the receipt at the end. */
+import type { Receipt, Run } from "@harness/bff/wire";
+import { CheckOutput, CheckState } from "./activity.tsx";
+import { useSigned } from "./data.ts";
+import { type Format, useFormat } from "./format.ts";
+import { Icon } from "./icons.tsx";
+import { CommandLine, Fact, Facts, State } from "./parts.tsx";
+import { plain } from "./text.ts";
+import type { Checked, Timeline } from "./timeline.ts";
+import { useWords, type Words } from "./words/index.ts";
+
+export function Checks({ run, timeline }: { run: Run; timeline: Timeline }) {
+  const words = useWords();
+  const { receipt, contract } = run;
+  const wanted = contract.acceptance_checks;
+  // The receipt has the last word. Before it there is one, the events say how it stands.
+  const done = new Map<string, Pick<Checked, "name" | "outcome" | "detail" | "evidence">>(
+    receipt === undefined
+      ? timeline.checks.map((check) => [check.name, check])
+      : receipt.checks.map(({ check_id, outcome, detail, evidence }) => [
+          check_id,
+          { name: check_id, outcome, detail: plain(detail), evidence: evidence ?? null },
+        ]),
+  );
+  const names = [...new Set([...wanted.map(({ check_id }) => check_id), ...done.keys()])];
+  return (
+    <div className="space-y-6">
+      <section aria-label={words.checks.title} className="space-y-3">
+        <p className="text-sm text-secondary">{words.checks.about}</p>
+        <ul className="space-y-3">
+          {names.map((name) => {
+            const check = done.get(name);
+            const asked = wanted.find(({ check_id }) => check_id === name);
+            return (
+              <li key={name} className="rounded-md border border-strong bg-surface p-3">
+                {check === undefined ? (
+                  <p>
+                    <span className="font-medium">{name}</span>{" "}
+                    <State sign="clock" tone="quiet">
+                      {words.checks.notYet}
+                    </State>
+                  </p>
+                ) : (
+                  <CheckState check={check} />
+                )}
+                {asked !== undefined && (
+                  <p className="text-sm text-secondary">
+                    {plain(asked.description)}
+                    {!asked.required && ` (${words.checks.optional})`}
+                  </p>
+                )}
+                {check !== undefined && check.detail !== "" && (
+                  <p className="text-sm text-secondary">{check.detail}</p>
+                )}
+                {check !== undefined && check.evidence !== null && (
+                  <CheckOutput runId={run.run_id} handle={check.evidence} name={name} />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <section aria-labelledby="receipt" className="space-y-3">
+        <h3 id="receipt" className="font-semibold">
+          {words.checks.receipt}
+        </h3>
+        {receipt === undefined ? (
+          <p className="text-secondary">{words.checks.noReceipt}</p>
+        ) : (
+          <ReceiptView receipt={receipt} />
+        )}
+      </section>
+      <Next run={run} />
+    </div>
+  );
+}
+
+function ReceiptView({ receipt }: { receipt: Receipt }) {
+  const words = useWords();
+  const format = useFormat();
+  const { terminal_state: state, state_reason: reason, usage } = receipt;
+  const isGood = state === "succeeded";
+  const ms = Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc);
+  return (
+    <div className="space-y-3 rounded-md border border-strong bg-surface p-4">
+      <p className="font-semibold">
+        <State sign={isGood ? "check" : "cross"} tone={isGood ? "good" : "bad"}>
+          {words.states[state] ?? state}
+          {reason !== undefined && ` – ${words.reasons[reason] ?? reason.replaceAll("_", " ")}`}
+        </State>
+      </p>
+      {receipt.outstanding_effects.length > 0 && (
+        <div className="text-warn">
+          <p className="flex items-baseline gap-2 font-medium">
+            <Icon sign="warn" className="translate-y-[0.15em]" />
+            {words.checks.unknownEffects}
+          </p>
+          <ul className="list-disc ps-8">
+            {receipt.outstanding_effects.map(({ effect_id, kind, target }) => (
+              <li key={effect_id}>
+                {kind.replaceAll("_", " ")} <code>{plain(target)}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <Facts>
+        <Fact name={words.checks.took}>{format.duration(ms)}</Fact>
+        <Fact name={words.checks.used}>{usageText(usage, words, format)}</Fact>
+        {receipt.approvals.length > 0 && (
+          <Fact name={words.details.answers}>
+            {words.checks.approvals(receipt.approvals.length)}
+          </Fact>
+        )}
+      </Facts>
+      {receipt.corrections.length > 0 && (
+        <div>
+          <p className="text-sm text-muted">{words.checks.corrections}</p>
+          <ul className="list-disc ps-6">
+            {receipt.corrections.map((one) => (
+              <li key={one}>{plain(one)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What is not known is called unknown, never zero. */
+function usageText(usage: Receipt["usage"], words: Words, format: Format): string {
+  const {
+    input_uncached_tokens: fresh,
+    input_cached_tokens: cached,
+    output_tokens,
+    cost_usd,
+  } = usage;
+  const tokens =
+    fresh === null || output_tokens === null
+      ? words.checks.unknownTokens
+      : words.checks.readWritten(
+          format.number(fresh + (cached ?? 0)),
+          format.number(output_tokens),
+        );
+  const cost =
+    usage.cost_source === "local_unpriced"
+      ? words.checks.free
+      : cost_usd === null
+        ? words.checks.unknownCost
+        : format.money(cost_usd);
+  return `${tokens} · ${cost}`;
+}
+
+/** Each state has a next step, and what this page cannot do has a line for the terminal. */
+function Next({ run }: { run: Run }) {
+  const words = useWords();
+  const { command } = useSigned();
+  const { run_id, state, receipt } = run;
+  const next =
+    receipt !== undefined
+      ? state === "succeeded"
+        ? ([words.next.succeeded, `review ${run_id}`] as const)
+        : ([words.next.ended, `inspect ${run_id}`] as const)
+      : state === "waiting_input" || state === "paused" || state === "reconciling"
+        ? ([words.next[state], `resume ${run_id}`] as const)
+        : null;
+  if (next === null) return null;
+  const [text, line] = next;
+  return (
+    <section aria-labelledby="next" className="space-y-2">
+      <h3 id="next" className="font-semibold">
+        {words.next.title}
+      </h3>
+      <p className="text-secondary">{text}</p>
+      <CommandLine>{`${command} ${line}`}</CommandLine>
+    </section>
+  );
+}

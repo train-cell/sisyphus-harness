@@ -16,18 +16,35 @@ export type GitRunner = (args: readonly string[]) => Promise<string>;
 
 const run = promisify(execFile);
 
+/** When git is ended before it has answered. */
+export interface GitLimits {
+  /** Nobody waits for the answer any more. */
+  readonly signal?: AbortSignal;
+  /** Milliseconds for each question. Without them git may take as long as it wants. */
+  readonly timeout?: number;
+}
+
 /** Git in one folder. It takes no lock, and it starts no program that the settings of the repository name. */
-export function gitIn(folder: string): GitRunner {
+export function gitIn(folder: string, limits: GitLimits = {}): GitRunner {
   const git = async (args: readonly string[], more: Readonly<Record<string, string>> = {}) => {
-    const { stdout } = await run(
-      "git",
-      ["-C", folder, "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", ...args],
-      {
-        env: { ...outside(), GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...more },
-        maxBuffer: 64 << 20,
-      },
-    );
-    return stdout;
+    try {
+      const { stdout } = await run(
+        "git",
+        ["-C", folder, "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", ...args],
+        {
+          env: { ...outside(), GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...more },
+          maxBuffer: 64 << 20,
+          ...limits,
+        },
+      );
+      return stdout;
+    } catch (error) {
+      const { killed, code } = error as { killed?: unknown; code?: unknown };
+      // Ended by the time limit. The error itself only repeats the whole command.
+      if (killed === true && code === null && limits.timeout !== undefined)
+        throw new Error(`git gave no answer within ${limits.timeout / 1_000} s`);
+      throw error;
+    }
   };
   return async (args) => git(args, withoutFilters(await git(FILTERS).catch(nothingSet)));
 }
