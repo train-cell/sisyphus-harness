@@ -20,6 +20,15 @@ CREATE TABLE ability_runs (
   receipt_number INTEGER NOT NULL
 );
 
+-- The exercises of one seed show something once, in whatever version of the model. A seed stays when its receipt is removed.
+CREATE TABLE ability_seeds (
+  provider_id TEXT NOT NULL,
+  model_id TEXT NOT NULL,
+  seed TEXT NOT NULL,
+  receipt_number INTEGER NOT NULL,
+  PRIMARY KEY (provider_id, model_id, seed)
+) WITHOUT ROWID;
+
 -- What the owner has lowered. It belongs to one measurement, so only a newer one brings more.
 CREATE TABLE ability_lowered (
   receipt_number INTEGER PRIMARY KEY REFERENCES ability_receipts(receipt_number) ON DELETE CASCADE,

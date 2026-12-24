@@ -9,11 +9,13 @@ use common::work::{moves, receipt as run_receipt, token_of, worker};
 use common::{Client, Home};
 use harness_ledger::ability::{PROJECT, lower_bound};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 const MODEL: &str = "local/qwen:27b";
 const FAMILIES: [&str; 3] = ["small_change", "no_solution", "large_change"];
-/// So few exercises are enough when all of them are right.
-const EACH: u32 = 5;
+/// So many exercises of each kind decide. Two of them may go wrong.
+const EACH: u32 = 12;
 
 fn suite() -> Value {
     let policy: Value = serde_json::from_str(include_str!("../../../policy/ability.json")).unwrap();
@@ -40,6 +42,7 @@ fn ran_as(home: &Home, system: &mut Client, run: &str, project: &str, version: &
         json!({"max_tokens": 1000}),
     );
     wish["project"]["project_id"] = json!(project);
+    wish["goal"] = json!(format!("The exercise of {run}"));
     let mut worker = worker(
         home,
         &token_of(&json!({"result": submit(system, wish, json!({}))})),
@@ -59,7 +62,7 @@ fn ran_as(home: &Home, system: &mut Client, run: &str, project: &str, version: &
     );
 }
 
-/// A receipt of real runs. The numbers say how many of five were right, in the order of `FAMILIES`.
+/// A receipt of real runs. The numbers say how many of twelve were right, in the order of `FAMILIES`.
 fn measured(home: &Home, system: &mut Client, prefix: &str, passed: [u32; 3]) -> Value {
     let (mut attempts, mut results) = (Vec::new(), Vec::new());
     for (family, good) in FAMILIES.into_iter().zip(passed) {
@@ -77,12 +80,14 @@ fn measured(home: &Home, system: &mut Client, prefix: &str, passed: [u32; 3]) ->
         }));
     }
     let mut suite = suite();
-    suite["seed"] = json!("0123456789abcdef".repeat(4));
+    let digits: String = prefix.bytes().map(|byte| format!("{byte:02x}")).collect();
+    suite["seed"] = json!(format!("{digits:0<64}"));
+    let now = OffsetDateTime::now_utc().format(&Rfc3339).unwrap();
     json!({
         "format": "ability_receipt/1",
         "model": {"provider_id": "local", "model_id": "qwen:27b", "version": "rev-1", "revision": "rev-1", "quantization": "Q4"},
         "suite": suite,
-        "measured_utc": "2026-12-23T10:00:00Z",
+        "measured_utc": now,
         "harness_version": "0.1.0",
         "speed": {"ttft_ms": null, "tokens_per_second": null, "at_once": []},
         "results": results,
@@ -196,6 +201,10 @@ fn nobody_can_send_a_level_and_other_exercises_do_not_count() {
         ),
         (
             changed("/results/0/lower_bound", json!(0.9)),
+            "ERR_CONTRACT_RULE",
+        ),
+        (
+            changed("/measured_utc", json!("2001-01-01T00:00:00Z")),
             "ERR_CONTRACT_RULE",
         ),
     ] {
@@ -336,5 +345,28 @@ fn a_measurement_that_does_not_read_gives_nothing_and_says_so() {
         (&json!(0), &json!("damaged"))
     );
     assert_eq!(answer["newest"], Value::Null);
+    kernel.stop();
+}
+
+/// `3` and `7` differ in one bit, and so do 0.38 and 0.78.
+#[test]
+fn one_wrong_bit_raises_no_level() {
+    let home = Home::new();
+    let mut kernel = start_calm(&home);
+    let mut system = home.system();
+    let ours = named("rev-1", Some("Q4"));
+    let receipt = measured(&home, &mut system, "a", [8, EACH, EACH]);
+    ok(&mut system, "ability.record_model", receipt);
+    assert_eq!(level_of(&mut system, ours.clone()), told(0, "measured"));
+    let raw = rusqlite::Connection::open(home.path().join("state/ledger.sqlite")).unwrap();
+    raw.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    let changed = raw
+        .execute(
+            "UPDATE ability_receipts SET receipt_json = replace(receipt_json, '\"lower_bound\":0.3', '\"lower_bound\":0.7')",
+            [],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+    assert_eq!(level_of(&mut system, ours), told(0, "damaged"));
     kernel.stop();
 }

@@ -49,7 +49,8 @@ fn ran_as(
         git_branch: None,
     };
     sessions::create(ledger, &new).unwrap();
-    let mut contract = contract(run, &session, "Άσκηση", &[("tests", true)]);
+    let goal = format!("Άσκηση {run}");
+    let mut contract = contract(run, &session, &goal, &[("tests", true)]);
     contract.project.project_id.0 = project.parse().unwrap();
     let request = SubmitRun {
         key: key(&format!("submit-{run}")),
@@ -88,11 +89,20 @@ fn ran_as(
     runs::finish(ledger, &finish).unwrap();
 }
 
-/// `passed` of eight small changes, and all of eight without a solution. The runs have this beginning in their names.
+/// Exercises of one kind.
+const EACH: u32 = 12;
+
+/// Another seed for each measurement.
+fn seed_of(prefix: &str) -> String {
+    let digits: String = prefix.bytes().map(|byte| format!("{byte:02x}")).collect();
+    format!("{digits:0<64}")
+}
+
+/// `passed` of twelve small changes, and all of twelve without a solution. The runs have this beginning in their names.
 fn measured(ledger: &Ledger, prefix: &str, passed: u32) -> Value {
     let mut attempts = Vec::new();
-    for (family, good) in [("small_change", passed), ("no_solution", 8)] {
-        for exercise in 0..8_u32 {
+    for (family, good) in [("small_change", passed), ("no_solution", EACH)] {
+        for exercise in 0..EACH {
             let run = format!("{prefix}-{family}-{exercise}");
             ran(ledger, &run, MODEL, Surface::Eval, Some("succeeded"));
             let is_good = exercise < good;
@@ -105,13 +115,13 @@ fn measured(ledger: &Ledger, prefix: &str, passed: u32) -> Value {
     json!({
         "format": "ability_receipt/1",
         "model": {"provider_id": "local", "model_id": "qwen:27b", "version": "rev-1", "revision": "rev-1", "quantization": "Q4"},
-        "suite": {"version": "1", "sha256": "a".repeat(64), "seed": "0123456789abcdef".repeat(4)},
-        "measured_utc": "2026-12-23T17:59:00.000Z",
+        "suite": {"version": "1", "sha256": "a".repeat(64), "seed": seed_of(prefix)},
+        "measured_utc": "2026-12-23T18:00:00.000Z",
         "harness_version": "0.1.0",
         "speed": {"ttft_ms": 12.5, "tokens_per_second": null, "at_once": []},
         "results": [
-            {"task_family": "small_change", "attempts": 8, "passed": passed, "lower_bound": lower_bound(passed, 8)},
-            {"task_family": "no_solution", "attempts": 8, "passed": 8, "lower_bound": lower_bound(8, 8)},
+            {"task_family": "small_change", "attempts": EACH, "passed": passed, "lower_bound": lower_bound(passed, EACH)},
+            {"task_family": "no_solution", "attempts": EACH, "passed": EACH, "lower_bound": lower_bound(EACH, EACH)},
         ],
         "attempts": attempts,
         "usage": {"input_uncached_tokens": 10, "input_cached_tokens": 0, "output_tokens": 5, "cost_usd": null},
@@ -139,11 +149,11 @@ fn newest(ledger: &Ledger) -> ability::Newest {
 fn few_attempts_prove_little() {
     // The same numbers as in python/tests/harness_eval/ability/test_examiner.py.
     for (passed, attempts, least) in [
-        (8, 8, 0.6756),
-        (7, 8, 0.5291),
-        (6, 8, 0.4093),
+        (12, 12, 0.7575),
+        (10, 12, 0.5520),
+        (9, 12, 0.4677),
         (5, 5, 0.5655),
-        (0, 8, 0.0),
+        (0, 12, 0.0),
         (0, 0, 0.0),
     ] {
         let found = lower_bound(passed, attempts);
@@ -158,12 +168,12 @@ fn few_attempts_prove_little() {
 fn a_receipt_comes_back_as_it_was_given() {
     let (home, ledger) = fresh();
     assert_eq!(ability::standing(&ledger, &NAMED).unwrap(), Standing::Never);
-    let given = measured(&ledger, "a", 7);
+    let given = measured(&ledger, "a", 11);
     assert_eq!(ability::record(&ledger, &given).unwrap().kept, 1);
     drop(ledger);
     let found = newest(&open_at(&home.ledger_path()));
     assert_eq!(found.receipt, given);
-    assert_eq!(found.age_seconds(START_MS), Some(60));
+    assert_eq!(found.age_seconds(START_MS + 60_000), Some(60));
     assert_eq!(found.age_seconds(START_MS - 3_600_000), None);
     assert_eq!(found.lowered, None);
 }
@@ -171,7 +181,7 @@ fn a_receipt_comes_back_as_it_was_given() {
 #[test]
 fn a_result_belongs_to_one_exact_model() {
     let (_home, ledger) = fresh();
-    let given = measured(&ledger, "a", 8);
+    let given = measured(&ledger, "a", 12);
     ability::record(&ledger, &given).unwrap();
     for other in [
         ModelRef {
@@ -221,9 +231,9 @@ fn a_result_belongs_to_one_exact_model() {
 fn a_receipt_that_counts_wrong_is_refused() {
     let (_home, ledger) = fresh();
     let good = measured(&ledger, "a", 6);
-    let changes: [(&str, &str, Value); 9] = [
-        ("/results/0/passed", "/results/0", json!(8)),
-        ("/results/0/attempts", "/results/0", json!(9)),
+    let changes: [(&str, &str, Value); 11] = [
+        ("/results/0/passed", "/results/0", json!(12)),
+        ("/results/0/attempts", "/results/0", json!(13)),
         ("/results/0/lower_bound", "/results/0", json!(0.9)),
         (
             "/results/1/task_family",
@@ -243,6 +253,17 @@ fn a_receipt_that_counts_wrong_is_refused() {
             "/measured_utc",
             json!("2026-12-23T19:00:00Z"),
         ),
+        // Before its first run nothing was measured.
+        (
+            "/measured_utc",
+            "/measured_utc",
+            json!("2026-12-23T17:59:59.999Z"),
+        ),
+        (
+            "/measured_utc",
+            "/measured_utc",
+            json!("2001-01-01T00:00:00Z"),
+        ),
     ];
     for (place, path, value) in changes {
         let mut wrong = good.clone();
@@ -253,7 +274,7 @@ fn a_receipt_that_counts_wrong_is_refused() {
     let mut nicer = good.clone();
     nicer["attempts"].as_array_mut().unwrap().remove(6);
     nicer["results"][0] = json!({
-        "task_family": "small_change", "attempts": 7, "passed": 6, "lower_bound": lower_bound(6, 7),
+        "task_family": "small_change", "attempts": 11, "passed": 6, "lower_bound": lower_bound(6, 11),
     });
     assert_eq!(refused(&ledger, &nicer), "/results/0");
     let mut short = good.clone();
@@ -268,7 +289,7 @@ fn a_receipt_that_counts_wrong_is_refused() {
 #[test]
 fn a_run_that_proves_nothing_is_refused() {
     let (_home, ledger) = fresh();
-    let good = measured(&ledger, "a", 8);
+    let good = measured(&ledger, "a", EACH);
     ran(
         &ledger,
         "of-a-person",
@@ -310,22 +331,63 @@ fn a_run_that_proves_nothing_is_refused() {
         assert_eq!(at, format!("/attempts/{}/run_id", u8::from(twice)), "{run}");
     }
     // A run that failed is fine for an exercise that did not pass.
-    let mut honest = measured(&ledger, "b", 7);
-    honest["attempts"][7]["run_id"] = json!("gave-up");
+    let mut honest = measured(&ledger, "b", 11);
+    honest["attempts"][11]["run_id"] = json!("gave-up");
     ability::record(&ledger, &honest).unwrap();
+}
+
+/// A task that the model has seen before, or one that it got twice, says less than a new one.
+#[test]
+fn an_exercise_counts_once() {
+    let (home, ledger) = fresh();
+    let mut twice = measured(&ledger, "a", EACH);
+    // Another run with the goal of the fourth attempt.
+    ran(&ledger, "again", MODEL, Surface::Eval, Some("succeeded"));
+    raw(&home)
+        .execute(
+            "UPDATE runs SET contract_json = replace(contract_json, 'Άσκηση again', 'Άσκηση a-small_change-3') WHERE run_id = 'again'",
+            [],
+        )
+        .unwrap();
+    twice["attempts"][7]["run_id"] = json!("again");
+    assert_eq!(refused(&ledger, &twice), "/attempts/7/run_id");
+
+    ability::record(&ledger, &measured(&ledger, "b", EACH)).unwrap();
+    let path_of = |receipt: &Value| match ability::record(&ledger, receipt) {
+        Err(LedgerError::ContractRule { path, .. }) => Some(path),
+        Ok(_) => None,
+        other => panic!("{other:?}"),
+    };
+    let mut known = measured(&ledger, "c", EACH);
+    known["suite"]["seed"] = json!(seed_of("b"));
+    assert_eq!(path_of(&known).as_deref(), Some("/suite/seed"));
+    // The seed is remembered when its receipt is long gone.
+    for number in 0..KEPT {
+        assert_eq!(
+            path_of(&measured(&ledger, &format!("n{number}"), EACH)),
+            None
+        );
+    }
+    assert_eq!(path_of(&known).as_deref(), Some("/suite/seed"));
+    known["suite"]["seed"] = json!(seed_of("c"));
+    assert_eq!(path_of(&known), None);
 }
 
 #[test]
 fn a_run_counts_once_also_when_its_receipt_is_gone() {
     let (home, ledger) = fresh();
-    let first = measured(&ledger, "a", 8);
+    let first = measured(&ledger, "a", EACH);
     ability::record(&ledger, &first).unwrap();
+    let again = ability::record(&ledger, &first).unwrap_err();
+    assert!(matches!(&again, LedgerError::ContractRule { path, .. } if path == "/suite/seed"));
+    let mut first = first;
+    first["suite"]["seed"] = json!(seed_of("another"));
     let again = ability::record(&ledger, &first).unwrap_err();
     assert!(
         matches!(&again, LedgerError::ContractRule { path, .. } if path == "/attempts/0/run_id")
     );
     for number in 0..KEPT {
-        let next = measured(&ledger, &format!("n{number}"), 8);
+        let next = measured(&ledger, &format!("n{number}"), EACH);
         assert_eq!(
             ability::record(&ledger, &next).unwrap().kept,
             KEPT.min(number + 2)
@@ -350,7 +412,7 @@ fn the_owner_can_lower_and_only_a_new_measurement_raises() {
         ledger.write(|tx| ability::lower_in(&ledger, tx, &NAMED, level, reason))
     };
     assert!(matches!(lower(0, "no"), Err(LedgerError::NotFound(_))));
-    ability::record(&ledger, &measured(&ledger, "a", 8)).unwrap();
+    ability::record(&ledger, &measured(&ledger, "a", EACH)).unwrap();
     lower(1, "Δεν το εμπιστεύομαι ακόμη").unwrap();
     let found = newest(&ledger).lowered.unwrap();
     assert_eq!(
@@ -368,14 +430,16 @@ fn the_owner_can_lower_and_only_a_new_measurement_raises() {
         (found.level, found.lowered_at.as_str()),
         (0, "2026-12-23T18:00:01.000Z")
     );
-    ability::record(&ledger, &measured(&ledger, "b", 8)).unwrap();
+    let mut again = measured(&ledger, "b", EACH);
+    again["measured_utc"] = json!("2026-12-23T18:00:01.000Z");
+    ability::record(&ledger, &again).unwrap();
     assert_eq!(newest(&ledger).lowered, None);
 }
 
 #[test]
 fn a_damaged_receipt_is_an_error_and_not_a_model_that_was_never_measured() {
     let (home, ledger) = fresh();
-    ability::record(&ledger, &measured(&ledger, "a", 8)).unwrap();
+    ability::record(&ledger, &measured(&ledger, "a", EACH)).unwrap();
     let whole: String = raw(&home)
         .query_row("SELECT receipt_json FROM ability_receipts", [], |row| {
             row.get(0)
@@ -389,6 +453,8 @@ fn a_damaged_receipt_is_an_error_and_not_a_model_that_was_never_measured() {
         "UPDATE ability_receipts SET receipt_json = CAST(x'ff' AS TEXT)".to_owned(),
         format!("UPDATE ability_receipts SET receipt_json = '{other}'"),
         format!("UPDATE ability_receipts SET receipt_json = '{whole}', measured_utc = 'soon'"),
+        // One wrong bit in a digit of the month, and an old measurement of a model without a revision would look new.
+        "UPDATE ability_receipts SET measured_utc = '2026-10-23T18:00:00.000Z'".to_owned(),
     ] {
         raw(&home).execute(&sql, []).unwrap();
         let found = ability::standing(&ledger, &NAMED);
@@ -397,6 +463,59 @@ fn a_damaged_receipt_is_an_error_and_not_a_model_that_was_never_measured() {
             "{sql}: {found:?}"
         );
     }
+}
+
+/// The computer of the owner has no memory that repairs itself, and SQLite does not notice a wrong bit.
+#[test]
+fn no_wrong_bit_changes_what_a_model_has_shown() {
+    let (home, ledger) = fresh();
+    let given = measured(&ledger, "a", 9);
+    ability::record(&ledger, &given).unwrap();
+    let raw = raw(&home);
+    raw.pragma_update(None, "synchronous", "off").unwrap();
+    let whole = given.to_string().into_bytes();
+    let part = given["results"].to_string();
+    let from = whole
+        .windows(part.len())
+        .position(|text| text == part.as_bytes())
+        .unwrap();
+    let numbers = |receipt: &Value| -> Vec<(Value, Value, bool)> {
+        let of = |one: &Value| {
+            let bound = one["lower_bound"].as_f64().unwrap() >= 0.5;
+            (one["attempts"].clone(), one["passed"].clone(), bound)
+        };
+        receipt["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(of)
+            .collect()
+    };
+    let mut read = 0;
+    // Another sign than a digit makes a text that does not fit any more, and the other tests have those.
+    let digits = (from..from + part.len()).filter(|at| whole[*at].is_ascii_digit());
+    for at in digits {
+        for bit in 0..8 {
+            let mut wrong = whole.clone();
+            wrong[at] ^= 1 << bit;
+            raw.execute(
+                "UPDATE ability_receipts SET receipt_json = CAST(?1 AS TEXT)",
+                [&wrong],
+            )
+            .unwrap();
+            match ability::standing(&ledger, &NAMED) {
+                Err(LedgerError::Corrupt(_)) => {}
+                Ok(Standing::Measured(found)) => {
+                    read += 1;
+                    let text = String::from_utf8_lossy(&wrong[from..from + part.len()]);
+                    assert_eq!(numbers(&found.receipt), numbers(&given), "{text}");
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+    // Only the last digits of a bound can differ without a meaning.
+    assert!(read < 200, "{read}");
 }
 
 fn raw(home: &Home) -> rusqlite::Connection {

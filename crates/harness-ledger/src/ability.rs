@@ -4,7 +4,7 @@
 //! This module checks what a receipt says about itself against the runs that it names, and counts again. It never says what a
 //! model may do with it: that needs the policy, which the kernel has.
 
-use crate::clock::utc_millis;
+use crate::clock::utc_input;
 use crate::codec::{check_contract, digest, parse_stored};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
@@ -128,8 +128,16 @@ pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>, receipt: &Value) -> Resu
         .map_err(|error| LedgerError::Internal(error.to_string()))?;
     check_version(&typed)?;
     check_counts(&typed)?;
-    check_runs(tx, &typed)?;
+    check_seed(tx, &typed)?;
+    let oldest = check_runs(tx, &typed)?;
     let measured_utc = time_of(receipt, ledger.now_ms())?;
+    // Both are in the stored form, where the order of the letters is the order of the times.
+    if measured_utc < oldest {
+        return Err(rule(
+            "/measured_utc".into(),
+            "the first of its runs began later",
+        ));
+    }
     let recorded_at = ledger.now();
     let model = &typed.model;
     let (provider_id, model_id) = (model.provider_id.0.as_str(), model.model_id.0.as_str());
@@ -154,6 +162,10 @@ pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>, receipt: &Value) -> Resu
             params![attempt.run_id.0.as_str(), number],
         )?;
     }
+    tx.execute(
+        "INSERT INTO ability_seeds (provider_id, model_id, seed, receipt_number) VALUES (?1, ?2, ?3, ?4)",
+        params![provider_id, model_id, typed.suite.seed, number],
+    )?;
     let of_model = params![provider_id, model_id, KEPT];
     tx.execute(
         "DELETE FROM ability_receipts WHERE provider_id = ?1 AND model_id = ?2 AND receipt_number NOT IN
@@ -251,6 +263,12 @@ fn standing_on(connection: &Connection, model: &ModelRef<'_>) -> Result<Standing
     let receipt = parse_stored(&text)?;
     check_contract("AbilityReceipt", &receipt)
         .map_err(|error| damaged(&format!("does not fit: {error}")))?;
+    // One wrong bit in a number would give a right that nobody has earned.
+    let typed: AbilityReceipt = serde_json::from_value(receipt.clone())
+        .map_err(|error| damaged(&format!("does not fit: {error}")))?;
+    check_version(&typed)
+        .and_then(|()| check_counts(&typed))
+        .map_err(|error| damaged(&format!("does not agree with itself: {error}")))?;
     let named = &receipt["model"];
     let is_its_own = named["provider_id"] == model.provider_id
         && named["model_id"] == model.model_id
@@ -259,8 +277,9 @@ fn standing_on(connection: &Connection, model: &ModelRef<'_>) -> Result<Standing
     if !is_its_own {
         return Err(damaged("belongs to another model"));
     }
-    if utc_millis(&newest.measured_utc).is_none() {
-        return Err(damaged("has no time"));
+    let time = receipt["measured_utc"].as_str().unwrap_or_default();
+    if utc_input("/measured_utc", time).ok().as_ref() != Some(&newest.measured_utc) {
+        return Err(damaged("has two times"));
     }
     Ok(Standing::Measured(Box::new(Newest { receipt, ..newest })))
 }
@@ -356,14 +375,37 @@ fn check_counts(receipt: &AbilityReceipt) -> Result<()> {
     Ok(())
 }
 
-/// Every attempt is a run of its own that has ended, that worked with this model for a measurement, and that proved nothing before.
-fn check_runs(connection: &Connection, receipt: &AbilityReceipt) -> Result<()> {
+/// Exercises that a model has had before are no new ones.
+fn check_seed(connection: &Connection, receipt: &AbilityReceipt) -> Result<()> {
+    let model = &receipt.model;
+    let is_used: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM ability_seeds WHERE provider_id = ?1 AND model_id = ?2 AND seed = ?3)",
+        params![
+            model.provider_id.0.as_str(),
+            model.model_id.0.as_str(),
+            receipt.suite.seed
+        ],
+        |row| row.get(0),
+    )?;
+    if is_used {
+        return Err(rule(
+            "/suite/seed".into(),
+            "this model has had the exercises of this seed before",
+        ));
+    }
+    Ok(())
+}
+
+/// Every attempt is a run of its own that has ended, that worked with this model for a measurement on an exercise of its own, and that
+/// proved nothing before. Gives the time when the first of them was made.
+fn check_runs(connection: &Connection, receipt: &AbilityReceipt) -> Result<String> {
     let model = format!(
         "{}/{}",
         receipt.model.provider_id.0.as_str(),
         receipt.model.model_id.0.as_str()
     );
-    let mut runs = BTreeSet::new();
+    let (mut runs, mut goals) = (BTreeSet::new(), BTreeSet::new());
+    let mut oldest: Option<String> = None;
     for (index, attempt) in receipt.attempts.iter().enumerate() {
         let wrong = |message: &str| Err(rule(format!("/attempts/{index}/run_id"), message));
         if !runs.insert(attempt.run_id.0.as_str()) {
@@ -398,8 +440,14 @@ fn check_runs(connection: &Connection, receipt: &AbilityReceipt) -> Result<()> {
         if is_used {
             return wrong("this run belongs to an earlier measurement");
         }
+        if !goals.insert(run.contract.goal) {
+            return wrong("another attempt had the same exercise");
+        }
+        if oldest.as_ref().is_none_or(|time| run.created_at < *time) {
+            oldest = Some(run.created_at);
+        }
     }
-    Ok(())
+    oldest.ok_or_else(|| rule("/attempts".into(), "there is no attempt"))
 }
 
 /// The versions of the model that a run has written down, one each time that it began to work. Such an event is never thinned out.

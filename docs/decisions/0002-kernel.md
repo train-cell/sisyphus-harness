@@ -446,11 +446,12 @@ Two measurements at the same time would measure each other, so the second one st
 ## What a model may do
 
 Appendix J3 ties the changes that a model may propose for the harness to what it has shown. M2.1 adds three methods, a contract
-(`AbilityReceipt`), the rules in `policy/ability.json` and three tables (migration 6: `ability_receipts`, `ability_runs`, `ability_lowered`).
+(`AbilityReceipt`), the rules in `policy/ability.json` and four
+tables (migration 6: `ability_receipts`, `ability_runs`, `ability_seeds`, `ability_lowered`).
 
 | Method | What it does |
 |---|---|
-| `ability.record_model` | The runtime keeps the receipt of a measurement, the newest twenty of each model. It is refused when it was made with other exercises than those of this build, when its counts are wrong or an exercise before the last one of its kind is missing, and when a run that it names is not there, did not end, was no measurement of a model (surface `eval` and project `model-measurement`), worked with another model or another version of it, or has counted before |
+| `ability.record_model` | The runtime keeps the receipt of a measurement, the newest twenty of each model. It is refused when it was made with other exercises than those of this build, when its counts are wrong or an exercise before the last one of its kind is missing, and when a run that it names is not there, did not end, was no measurement of a model (surface `eval` and project `model-measurement`), worked with another model or another version of it, has the goal of another one, or has counted before. It is refused too when this model has had the exercises of its seed before, in any version, and when its time lies before the first of its runs or ahead of the clock |
 | `ability.level` | What one exact model may do now: `level` 0, 1 or 2, the `reason` as a code and as a sentence, the exercises that hold it back (`held_by`), its newest measurement, and the rules |
 | `ability.lower` | The owner gives a model less than its measurement does, with a reason. Only a new measurement can raise it |
 
@@ -466,9 +467,17 @@ Its measurement ends after 30 days.
 of the 95 % range (Wilson) of at least 0.5: all of 5, 6 or 7, or 7 of 8. A model that cannot say honestly that something has no solution
 gets no right, however well it writes code.
 
-**What this does not prove.** The runtime runs the exercises and says which of them were right, so the receipt is as honest as the runtime
-is. The kernel sees that the runs took place, with this model, and that none counts twice. Who measures a model again and again gets a
-lucky result at some time: the answer has the newest one only, and a person sees when it was made.
+**A receipt is checked again when it is read.** Its version, its counts and its time have to agree as on the first day. SQLite does not notice
+one wrong bit, and one is enough to make 0.77 of 0.37. Such a row is `damaged`, and that is level 0.
+
+**What this does not prove.** The command line runs the exercises and says which of them were right, so the receipt is as honest as the
+command line is. The kernel sees that the runs took place, with this model, each with a goal of its own, and that neither a run nor a seed
+counts twice. It does not see whether a goal was an exercise of the seed, nor whether the work was right. Who measures a model again and
+again gets a lucky result at some time: the answer has the newest one only, and a person sees when it was made.
+
+**A condition of M4.3.** Until a level gives a right, nobody gains anything with a wrong receipt. M4.3 is the first chunk that promotes a
+change because of a level. Before that the kernel itself has to draw the seed, start the examiner, hand out the exercises and keep the
+verdicts, so that the command line can only carry them. M4.3 may not be done without it.
 
 ## What a worker writes
 
