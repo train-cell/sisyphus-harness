@@ -55,4 +55,4 @@ pub use ids::{FixedIds, IdSource, RandomIds};
 pub use ledger::{DEFAULT_MIN_FREE_BYTES, Ledger, Settings, Space};
 pub use migrate::{MIGRATIONS, Migration};
 pub use open::MARKER;
-pub use rusqlite::Transaction;
+pub use rusqlite::{Connection, Transaction};

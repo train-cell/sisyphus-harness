@@ -180,7 +180,7 @@ impl Ledger {
 
     /// Runs `read` in one transaction of the reading connection, so all its statements see the same commit: the last one
     /// before the first statement. Reads never change anything.
-    pub(crate) fn read<T>(&self, read: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+    pub fn read<T>(&self, read: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let mut connection = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
         let snapshot = connection.transaction()?;
         read(&snapshot)

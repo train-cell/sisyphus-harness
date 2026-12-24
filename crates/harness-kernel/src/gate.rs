@@ -1,15 +1,14 @@
 //! The gate of a change (plan §10.3, §11.3, H11). The kernel puts the facts together and starts the gate of its own installation, which
 //! reads the runs of the arena itself. Whoever asks names a candidate and a trial, and cannot send a number, a verdict or an answer.
 
-use crate::ability::{Judged, Policy, Reason, judge};
+use crate::ability::level_of;
 use crate::app::App;
 use crate::errors::{KernelError, short};
 use crate::exam::last_text;
 use crate::own_program::Program;
-use harness_ledger::ability::{self, ModelRef};
 use harness_ledger::arena::Allowance;
-use harness_ledger::evolution::gate::{Answered, Known};
-use harness_ledger::evolution::proposals::Proposal;
+use harness_ledger::evolution::gate::Known;
+use harness_ledger::evolution::proposals::{Author, Proposal};
 use harness_ledger::{Ledger, LedgerError};
 use harness_protocol::contracts_generated::artifact_generated::{
     ArtifactKind, ArtifactManifest, TrustRing as StoredRing,
@@ -242,25 +241,14 @@ pub fn ring0_of(manifest: &ArtifactManifest, change: &Change) -> Vec<String> {
 /// Every model that wrote a part of it, with its level now.
 fn authors(ledger: &Ledger, proposal: &Proposal) -> Result<Vec<Value>, KernelError> {
     let found = proposal.authors.iter().map(|author| {
-        let model = ModelRef {
-            provider_id: &author.provider_id,
-            model_id: &author.model_id,
-            version: &author.version,
-            quantization: author.quantization.as_deref(),
-        };
-        let level = level_of(ledger, &model)?;
-        Ok(json!({"model_id": author.model_id, "level": level}))
+        Ok(json!({"model_id": author.model_id, "level": level_now(ledger, author)?}))
     });
     found.collect()
 }
 
-fn level_of(ledger: &Ledger, model: &ModelRef<'_>) -> Result<u8, KernelError> {
-    let judged = match ability::standing(ledger, model) {
-        Ok(standing) => judge(Policy::built_in(), &standing, ledger.now_ms()),
-        Err(LedgerError::Corrupt(_)) => Judged::nothing(Reason::Damaged),
-        Err(error) => return Err(error.into()),
-    };
-    Ok(judged.level)
+fn level_now(ledger: &Ledger, model: &Author) -> Result<u8, KernelError> {
+    let found = ledger.read(|connection| level_of(connection, model, ledger.now_ms()));
+    Ok(found?.0)
 }
 
 /// What the critic has said, from the record of its run. A run whose model is not exactly known has level 0.
@@ -269,7 +257,15 @@ fn critic(app: &App, known: &Known) -> Result<Option<Value>, KernelError> {
         return Ok(None);
     };
     let level = match &answered.version {
-        Some(version) => level_of(&app.ledger, &model_of(answered, version))?,
+        Some(version) => {
+            let model = Author {
+                provider_id: answered.provider_id.clone(),
+                model_id: answered.model_id.clone(),
+                version: version.clone(),
+                quantization: answered.quantization.clone(),
+            };
+            level_now(&app.ledger, &model)?
+        }
         None => 0,
     };
     let authors = &known.proposal.authors;
@@ -286,15 +282,6 @@ fn critic(app: &App, known: &Known) -> Result<Option<Value>, KernelError> {
         "model_id": answered.model_id, "level": level, "is_correlated": is_correlated, "has_ended": answered.has_ended,
         "was_asked": true, "new_is": asked.new_is, "answer": answer,
     })))
-}
-
-fn model_of<'a>(answered: &'a Answered, version: &'a str) -> ModelRef<'a> {
-    ModelRef {
-        provider_id: &answered.provider_id,
-        model_id: &answered.model_id,
-        version,
-        quantization: answered.quantization.as_deref(),
-    }
 }
 
 /// One version for the critic: its files and everything that it asks for. A file that is no text is null there.
