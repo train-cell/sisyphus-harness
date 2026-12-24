@@ -32,13 +32,15 @@ const asSwitch = ({ flag_id, what }: Pick<KnownFlag, "flag_id" | "what">): Known
 export const HOOKS: KnownFlag = asSwitch(HOOKS_FLAG);
 
 /** The two switches of the self-upgrade engine. The program behind them is `python/harness_evolve`, and it reads them itself. */
+export const OBSERVE = "evolve.observe";
+export const PROPOSE = "evolve.propose";
 export const EVOLVE_FLAGS: readonly KnownFlag[] = [
   {
-    flag_id: "evolve.observe",
+    flag_id: OBSERVE,
     what: "Looks for what fails, repeats or costs too much in the work that has ended, by codes and numbers and never by your words",
   },
   {
-    flag_id: "evolve.propose",
+    flag_id: PROPOSE,
     what: "Tries out with made-up examples what failed more than once, and suggests changes. Nothing that is in use changes by this alone",
   },
 ].map(asSwitch);

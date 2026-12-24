@@ -116,8 +116,9 @@ const EN = {
       ? "No change has come into use since."
       : `${count === 1 ? "1 change has" : `${count} changes have`} come into use since.`,
   due: "The next change waits until this state was compared with it.",
-  engine: "The harness improves itself",
-  growth: "It adds new parts",
+  looks: "The harness looks for what goes wrong in its work",
+  engine: "It changes parts that are there, after your yes",
+  growth: "It adds new parts, after your yes",
   alone: "Harmless changes come into use without your yes",
   on: "on",
   off: "off",
@@ -242,8 +243,9 @@ const EL: Words = {
       ? "Από τότε δεν μπήκε σε χρήση καμία αλλαγή."
       : `Από τότε ${count === 1 ? "μπήκε σε χρήση 1 αλλαγή" : `μπήκαν σε χρήση ${count} αλλαγές`}.`,
   due: "Η επόμενη αλλαγή περιμένει να συγκριθεί πρώτα αυτή η κατάσταση.",
-  engine: "Το πρόγραμμα βελτιώνει τον εαυτό του",
-  growth: "Προσθέτει νέα κομμάτια",
+  looks: "Το πρόγραμμα ψάχνει τι πάει στραβά στη δουλειά του",
+  engine: "Αλλάζει κομμάτια του, μετά από δικό σου ναι",
+  growth: "Προσθέτει νέα κομμάτια, μετά από δικό σου ναι",
   alone: "Οι ακίνδυνες αλλαγές μπαίνουν χωρίς το ναι σου",
   on: "ναι",
   off: "όχι",

@@ -896,6 +896,10 @@ of Ring 0, a computer with nothing better to do, and a good state that is not du
 version, a damaged version), the change is left undecided, and it may come again. When another version of the same part becomes the live one, an open
 change that starts from the old one ends at once.
 
+**A session keeps the version with which it began.** What stands in front of a conversation is kept by the providers and costs a tenth
+when it stays the same (plan §4 rule 1). So a change that comes into use counts for the sessions that begin after it, and an older one goes on with the version before
+(`promotion.versions` says `kept`). Only what is taken back goes at once, everywhere.
+
 **A session has one version.** The draw is made from the names of the session and of the change alone, before anybody knows how the task goes. A run that nobody of the
 project has asked for (a trial, a test, a replay) takes no part. A change that is taken back in the middle of a session is gone at its next turn. A switch that is off, or a brake
 that holds, gives new sessions the live version.
@@ -907,7 +911,7 @@ is so small that all looks together are wrong in one of twenty changes at most. 
 **Nobody goes back to what was never live.** `store.rollback` needs no gate, so it leads only to a version that came before the live one. `store.approve_and_promote` knows a change by its version,
 and takes the next step of it that is allowed. It is no shorter way.
 
-**The brake.** Three changes of one model that fail one after the other stop that model, five of everybody stop everything that goes by itself, and only the owner lets them go on (a
+**The brake.** Three changes of one model that fail one after the other stop that model, five of everybody stop everything that goes by itself, and only the owner lets them go on (`ability.release_brake` answers whether anybody was held, and to let everybody go on does not let a model go on that is held for itself; a
 new measurement also counts for its own model). A change that came into use and stayed ends the row. Undone together with another one it counts for nobody. What was live before does not come back
 as a new change (`ERR_CHANGE_KNOWN`), so nothing runs in a circle. In 24 hours at most five changes come into use, and three when a model of level 1 wrote them. What a person teaches is held by none of this.
 

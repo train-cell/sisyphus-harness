@@ -23,7 +23,7 @@ import {
 } from "./changes.ts";
 import { languageOf } from "./language.ts";
 import { goodText, restoredText } from "./restore.ts";
-import { statusOf, statusText } from "./status.ts";
+import { statusOf, statusText, switchAll } from "./status.ts";
 import { takeBack, undoOf, undoText } from "./undo.ts";
 import { type Words, wordsIn } from "./words.ts";
 
@@ -201,9 +201,7 @@ export const evolve: Command = {
   },
 };
 
-type Change = { readonly evolution_enabled: boolean; readonly growth_enabled: boolean };
-
-const switching = (name: string, to: Change, summary: string, more: string): Command => ({
+const switching = (name: string, on: boolean, summary: string, more: string): Command => ({
   name,
   places: [],
   options: {},
@@ -212,7 +210,7 @@ const switching = (name: string, to: Change, summary: string, more: string): Com
   async run(invocation) {
     const { output, kernel, look } = invocation;
     const owner = await kernel.owner();
-    await owner.call("guards.set_killswitch", { command_id: randomUUID(), ...to });
+    await switchAll(owner, on);
     const seen = await statusOf(owner);
     output.result(seen, () => statusText(seen, languageOf(invocation.io.env), look));
     return EXIT.success;
@@ -221,13 +219,14 @@ const switching = (name: string, to: Change, summary: string, more: string): Com
 
 export const evolveOn = switching(
   "evolve on",
-  { evolution_enabled: true, growth_enabled: true },
+  true,
   "let the harness look for improvements of itself",
-  "It watches what goes wrong, and tests a change on its own examples. Nothing comes into use without your yes.",
+  `It looks for what goes wrong, by codes and numbers and never by your words, and tests a change on examples of its own.
+It is the same as ${BRAND.command} flags set evolve.observe on and evolve.propose on, with the kill switch of the kernel.`,
 );
 export const evolveOff = switching(
   "evolve off",
-  { evolution_enabled: false, growth_enabled: false },
+  false,
   "stop the harness from changing itself",
   "What is in use stays. Taking a change back works all the time.",
 );

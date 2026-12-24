@@ -29,9 +29,10 @@ describe("before anything has changed", () => {
     expect(seen.exit, seen.err).toBe(0);
     expect(seen.out).toBe(
       [
-        "The harness improves itself                      off",
-        "It adds new parts                                off",
-        "Harmless changes come into use without your yes  off",
+        "The harness looks for what goes wrong in its work  off",
+        "It changes parts that are there, after your yes    off",
+        "It adds new parts, after your yes                  off",
+        "Harmless changes come into use without your yes    off",
         "",
         "No model is stopped.",
         "",
@@ -45,8 +46,25 @@ describe("before anything has changed", () => {
 
   it("the switches go on and off, and no change can come without a yes while Ring 0 is not sealed", async () => {
     expect((await shop.cli(["evolve", "on"], inGreek())).out).toMatch(
-      /βελτιώνει τον εαυτό του +ναι\n/,
+      /ψάχνει τι πάει στραβά στη δουλειά του +ναι\n.* ναι\n.* ναι\n/,
     );
+    // It is one switch for the person, and each of the ones below it is on.
+    const { flags } = (await shop.cli(["flags", "--json"])).json() as {
+      flags: { flag_id: string; value: unknown }[];
+    };
+    const engine = flags.filter(({ flag_id }) => flag_id.startsWith("evolve."));
+    expect(engine.map(({ flag_id, value }) => [flag_id, value])).toEqual([
+      ["evolve.observe", true],
+      ["evolve.propose", true],
+    ]);
+    // A feature that is off alone is told.
+    await shop.cli(["flags", "set", "evolve.propose", "off"]);
+    expect((await shop.cli(["evolve"])).out).toMatch(/its work +on\n.*yes +off\n.*yes +off\n/);
+    const off = await shop.cli(["evolve", "off", "--json"]);
+    expect(off.json()).toMatchObject({
+      features: { observe: false, propose: false },
+      switches: { evolution_enabled: false, growth_enabled: false },
+    });
     const auto = await shop.cli(["evolve", "auto", "on"]);
     expect([auto.exit, auto.err]).toEqual([4, expect.stringContaining("Ring 0 is not sealed")]);
     expect((await shop.cli(["evolve", "auto", "off"])).out).toMatch(/without your yes +off\n/);
@@ -54,7 +72,7 @@ describe("before anything has changed", () => {
       expect((await shop.cli(["evolve", ...words])).exit).toBe(2);
     const free = await shop.cli(["evolve", "release", "all"]);
     expect(free.exit, free.err).toBe(0);
-    expect(free.out).toContain("was not stopped: every model\n\nThe harness improves itself");
+    expect(free.out).toContain("was not stopped: every model\n\nThe harness looks for");
   });
 });
 
