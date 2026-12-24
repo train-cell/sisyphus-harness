@@ -44,7 +44,7 @@ enum Checked {
     TooLate(&'static str),
 }
 
-fn refused(rpc: i32, code: &'static str, message: impl Into<String>) -> LedgerError {
+pub fn refused(rpc: i32, code: &'static str, message: impl Into<String>) -> LedgerError {
     LedgerError::Refused {
         code,
         rpc,

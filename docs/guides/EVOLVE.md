@@ -57,7 +57,7 @@ The answer has a code and a sentence.
 | `grow`, `learn` | a new part or a new skill would help, and those are made in another way |
 | `not_shown` | the weakness did not show again on the examples, so it is only watched |
 | `waits` | the change would cost more than it saves in 30 days. The missing number is named |
-| `rests` | three trials for one case, one trial of a part in 24 hours, or the trials of the day are used up |
+| `rests` | three trials for one case, one trial of a part in 24 hours, the trials of the day are used up, a month has cost more than it saved, or too many changes failed one after the other |
 | `queued` | the whole comparison does not fit into the budget of today, so nothing of it was begun |
 | `held` | somebody else holds the part at this moment, or it was changed by hand |
 | `level` | the model may not propose changes, or nobody knows exactly which one it was |
@@ -73,3 +73,20 @@ Dollars, tokens and minutes of a person stand side by side. They are never added
 "unknown" and not zero. Correctness and safety go first and need no payback. Everything else has to save more in 30 days than the
 trial, the review and the upkeep cost. A whole trial has about 2,000 attempts, and all of them are set aside before the first one. What
 nobody has tried after seven days makes room for the next change, and may be proposed again.
+
+## What it has cost, and what came of it
+
+`evolve costs` shows it, and the kernel works it out from its own records:
+
+- **Spent** is everything that the runs of a trial have used: the model that wrote, the comparison and the critic, also when nothing came
+  of it or somebody stopped it.
+- **Saved** compares the conversations with the new version and with the old one while both were in use by lot. Only the part of the
+  difference that is no chance counts, for each task that the new version has done since. At least four conversations of each are needed.
+- **A change that repairs something wrong or unsafe** is shown with a star. It does not have to pay for itself, so the month leaves it out.
+- **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known, and
+  otherwise in tokens. Work of a model on this computer is shown in tokens.
+
+When the last 30 days, or the time since the last finished month with trials began, have cost more than they saved, **no new trial begins by
+itself**. What was begun goes on, and what is in use stays. It ends when you say `evolve go-on`, or when the last 30 days have saved more than
+they cost. `evolve go-on CASE` lets one trial through. The first look comes 30 days after the first cost, because the savings of a change come
+later than its trial.

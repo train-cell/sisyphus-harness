@@ -68,6 +68,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve approve CHANGE`, `evolve reject CHANGE` | your yes or no to a change that waits for you |
 | `evolve keep` | keeps the present state as the last good one |
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
+| `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
+| `evolve go-on [CASE]` | lets it try again after a month that has cost more than it saved, or only one case |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
@@ -649,6 +651,8 @@ stands in `docs/guides/PROMOTION.md`.
   that you have kept with `evolve keep`.
 - **After three bad changes** in a row a model may change nothing more, and after five nobody may, until you let them go on
   (`evolve release`). Changes that you have refused count too. What you teach is held by none of this.
+- **After a month that did not pay** the harness begins no trial by itself. `evolve` says so, `evolve costs` shows the numbers, and `evolve
+  go-on` lets it try again. A saving counts only when the conversations with the new version surely used less.
 - `explain RUN` names the parts that a run worked with, and their versions.
 
 In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/history` and `/undo`, with one key

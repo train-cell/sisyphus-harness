@@ -186,14 +186,17 @@ def submit(
     providers: list[str],
     ends: str,
     *,
-    above: tuple[str, str] | None = None,
+    above: str | None = None,
+    origin: str | None = None,
 ) -> None:
-    """A run that has money and works with no file. `above` is the run that it belongs to, and the
-    origin that it has."""
+    """A run that has money and works with no file. `above` is the run that it belongs to. What
+    spends for a change of the harness says so with its origin: nobody learns from it, and the
+    month counts it."""
     caps: Json = {"max_tokens": most.tokens}
     if most.dollars is not None:
         caps["max_cost_usd"] = most.dollars
-    of_above = {} if above is None else {"parent_run_id": above[0], "origin_id": above[1]}
+    said = {"parent_run_id": above, "origin_id": origin}
+    of_above = {name: value for name, value in said.items() if value is not None}
     contract: Json = {
         "run_id": run_id,
         "session_id": session_id,

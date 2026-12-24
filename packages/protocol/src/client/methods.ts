@@ -10,6 +10,8 @@
 import { withCommandId } from "./checks.ts";
 import type { AbilityMethods } from "./table/ability.ts";
 import { abilitySpecs } from "./table/ability.ts";
+import type { AccountMethods } from "./table/accounts.ts";
+import { accountSpecs } from "./table/accounts.ts";
 import type { CodeMethods } from "./table/code.ts";
 import { codeSpecs } from "./table/code.ts";
 import type { EntryMethods } from "./table/entries.ts";
@@ -65,6 +67,7 @@ export interface MethodTable
     AbilityMethods,
     PromotionMethods,
     RolloutMethods,
+    AccountMethods,
     RouteMethods {}
 
 export type MethodName = keyof MethodTable;
@@ -96,6 +99,7 @@ const JOINED = {
   ...abilitySpecs,
   ...promotionSpecs,
   ...rolloutSpecs,
+  ...accountSpecs,
   ...routeSpecs,
 };
 

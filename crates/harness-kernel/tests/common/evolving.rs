@@ -42,6 +42,8 @@ pub struct Lab {
     pub kernel: Kernel,
     pub system: Client,
     pub owner: Client,
+    /// How many tokens a session uses with the versions that it has. Without it no session asks a model.
+    pub uses: Option<fn(&BTreeMap<String, String>) -> i64>,
     moved_ms: i64,
     number: u32,
 }
@@ -83,6 +85,7 @@ impl Lab {
             kernel,
             system,
             owner,
+            uses: None,
             moved_ms: 0,
             number: 0,
         };
@@ -401,9 +404,11 @@ impl Lab {
         let token = token_of(&json!({"result": submitted}));
         let arms = self.arms(&run);
         let mut worker = worker(&self.home, &token);
-        for state in ["running", "verifying"] {
-            ok(&mut worker, "run.append_event", moves(&run, state));
+        ok(&mut worker, "run.append_event", moves(&run, "running"));
+        if let Some(uses) = self.uses {
+            self.asks_a_model(&run, uses(&arms));
         }
+        ok(&mut worker, "run.append_event", moves(&run, "verifying"));
         let end = match task(&arms) {
             Task::Good => receipt(&run, "succeeded", None, "passed"),
             Task::Bad => receipt(&run, "failed", Some("checks_failed"), "failed"),
@@ -414,6 +419,45 @@ impl Lab {
             json!({"command_id": format!("end-{run}"), "run_id": run, "receipt": end}),
         );
         Went { run, arms }
+    }
+
+    /// A request to a model of this computer, which has no price.
+    pub fn asks_a_model(&mut self, run: &str, tokens: i64) {
+        let wish = json!({"run_id": run, "lease_epoch": 0, "attempt": 1, "provider_id": "local", "tokens_high": tokens, "cost_usd_high": 0.0});
+        let entry = ok(&mut self.system, "guards.reserve", wish);
+        let used = json!({"run_id": run, "lease_epoch": 0, "entry_id": entry["entry_id"], "outcome": "used", "tokens": tokens, "cost_usd": 0.0});
+        ok(&mut self.system, "guards.settle", used);
+    }
+
+    /// Asks for a trial of this part for this case, as the engine does.
+    pub fn trial(&mut self, case: &str, artifact: &str) -> Value {
+        let number = self.next();
+        let lock = json!({"kind": "artifact", "name": artifact});
+        let trial =
+            json!({"cluster_id": case, "artifact_id": artifact, "part": "growth", "run_id": NIGHT});
+        let owner = format!("engine-{number}");
+        let ask = json!({"command_id": format!("wants-{number}"), "locks": [lock], "owner": owner, "wait_ms": 0, "trial": trial});
+        let answer = self.system.call("guards.acquire_lock", ask);
+        self.system.call(
+            "guards.release_lock",
+            json!({"locks": [lock], "owner": owner}),
+        );
+        answer
+    }
+
+    /// A run of the engine below the one that asked for the trial, and what it uses.
+    pub fn compares(&mut self, run: &str, tokens: i64) {
+        let caps = json!({"max_tokens": 1_000});
+        let wish = contract(run, "sess-night", "/Users/example/project", caps);
+        let submitted = submit(
+            &mut self.system,
+            wish,
+            json!({"origin_id": "evolve_trial", "parent_run_id": NIGHT}),
+        );
+        let token = token_of(&json!({"result": submitted}));
+        let mut worker = worker(&self.home, &token);
+        ok(&mut worker, "run.append_event", moves(run, "running"));
+        self.asks_a_model(run, tokens);
     }
 
     /// Which version a run has of each part that is watched or tried now, by the change.

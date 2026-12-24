@@ -317,7 +317,16 @@ class Drift:
             most = Amount(self._price(each), each).times(attempts)
             ends = utc_text(self._clock.now() + LASTS)
             names = [str(self._tried.arm.get("model_id", "")).partition("/")[0]]
-            submit(self._system, SESSION, pair.run_id, HYPOTHESIS, most, names, ends)
+            submit(
+                self._system,
+                SESSION,
+                pair.run_id,
+                HYPOTHESIS,
+                most,
+                names,
+                ends,
+                origin="evolve_trial",
+            )
         run = run_of(self._system, pair.run_id)
         assert run is not None
         if why := self._set_aside(self._purse(run), run):

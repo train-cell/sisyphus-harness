@@ -226,9 +226,11 @@ class Trial:
         return "evolve_trial" if self._part.sha256 is not None else "growth_trial"
 
     def _submit(self, run_id: str, most: Amount, providers: list[str], ends: str) -> None:
-        above = None if run_id == self.asks else (self.asks, self._origin)
+        above, origin = (None, None) if run_id == self.asks else (self.asks, self._origin)
         goal = f"Try one change of {self._part.artifact_id} for {self._case.case_id}."
-        submit(self._system, SESSION, run_id, goal, most, providers, ends, above=above)
+        submit(
+            self._system, SESSION, run_id, goal, most, providers, ends, above=above, origin=origin
+        )
 
 
 def _left_for(caps: Json, writing: Amount, wanted: Amount) -> Amount:
