@@ -15,7 +15,7 @@ const question = (request: object): ApprovalQuestion =>
       approval_id: "ap-1",
       run_id: "run-1",
       kind: "tool_exec",
-      summary: "Run in έργο: shell: …",
+      summary: 'Run in "έργο": shell: …',
       payload: { request, wall_ms: 90_000 },
       payload_sha256: "a".repeat(64),
       target: ROOT,

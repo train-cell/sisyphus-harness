@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from harness_protocol.rules import SAFE_MAX
+
 Json = dict[str, Any]
 
 
@@ -79,10 +81,11 @@ class Run:
 
     @property
     def tokens(self) -> int | None:
-        """None when a part of them is unknown."""
+        """None when a part is unknown, and when not every program reads the sum exactly."""
         if self.prompt_tokens is None or self.completion_tokens is None:
             return None
-        return self.prompt_tokens + self.completion_tokens
+        both = self.prompt_tokens + self.completion_tokens
+        return both if both <= SAFE_MAX else None
 
 
 def run_of(told: Json) -> Run:

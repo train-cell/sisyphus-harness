@@ -284,7 +284,7 @@ impl Guards {
         Ok(())
     }
 
-    /// Called again and again by the loop of the server. True when it is time to look at approvals too.
+    /// Called again and again by the loop of the server. True when it is time to look at the programs and the requests of the runs too.
     pub fn look(&self, ledger: &Ledger) -> bool {
         let mut looked = locked(&self.looked);
         if looked.elapsed() < LOOK_EVERY {
@@ -387,8 +387,9 @@ impl Guards {
         locked(&self.unwritten).effects.push(effect_id.to_owned());
     }
 
-    /// Writes down later what could not be written before: nobody knows how these commands ended. Called again and again by the loop of the
-    /// server. An attempt waits for a busy ledger and the loop also accepts connections, so there is some time between two attempts.
+    /// Writes down later what could not be written before: nobody knows how these commands ended. Called again and again by the thread that
+    /// writes beside the callers. While an attempt waits for a busy ledger, nobody else in the kernel can write. So there is some time
+    /// between two attempts.
     pub fn write_ends(&self, ledger: &Ledger) {
         let mut open = {
             let mut unwritten = locked(&self.unwritten);

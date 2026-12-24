@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 
@@ -20,6 +22,36 @@ from harness_evolve.observe.diagnose import (
 from harness_evolve.observe.record import Check, Counted, Step
 
 ROOT = Path(__file__).resolve().parents[4]
+# Somebody has looked at these codes: they say nothing about a cause.
+SAY_NOTHING = {
+    # The answer of the model was no use as a whole. The run counts such answers by themselves.
+    *("ERR_ANSWER_EMPTY", "ERR_ANSWER_LENGTH", "ERR_ANSWER_TOO_LARGE", "ERR_CALLS_TOO_MANY"),
+    *("ERR_CALL_CUT", "ERR_CALL_ID_DUPLICATE", "ERR_CALL_ID_MISSING", "ERR_CALL_MIXED"),
+    *("ERR_ARGUMENTS_NOT_OBJECT", "ERR_JSON_DEPTH", "ERR_JSON_DUPLICATE_KEY", "ERR_JSON_NUMBER"),
+    *("ERR_JSON_SIZE", "ERR_JSON_SYNTAX", "ERR_JSON_UNICODE"),
+    # A command of the project or a server of somebody else did not do what was asked.
+    *("ERR_EXIT_CODE", "ERR_COMMAND_KILLED", "ERR_OUTPUT_LIMIT", "ERR_NOT_STOPPED"),
+    *("ERR_MCP_CLOSED", "ERR_MCP_LOST", "ERR_MCP_REDIRECT", "ERR_MCP_REFUSED", "ERR_MCP_RESULT"),
+    *("ERR_MCP_SETTINGS", "ERR_MCP_START", "ERR_MCP_TOOL"),
+    # Something was too large, took too long, was stopped or changed meanwhile.
+    *("ERR_TOOL_FAILED", "ERR_TOOL_STOPPED", "ERR_TOOL_TIMEOUT", "ERR_TOOL_TOO_LARGE"),
+    *("ERR_EDIT_TOO_LARGE", "ERR_FILE_TOO_LARGE", "ERR_SCRIPT_MEMORY", "ERR_CODE_STOPPED"),
+    *("ERR_RUN_STOPPED", "ERR_HELD_FOR_MESSAGE", "ERR_PATH_CHANGED", "ERR_COMMAND_CONFLICT"),
+    # The computer, the disk, the vault or a file that a person has written.
+    *("ERR_EDIT_IO", "ERR_EDIT_ENCODING", "ERR_FILE_UNREADABLE", "ERR_FILE_UNWRITABLE"),
+    *("ERR_SANDBOX_SPEC", "ERR_SANDBOX_TEARDOWN", "ERR_SANDBOX_UNAVAILABLE", "ERR_VAULT_LOCKED"),
+    *("ERR_SECRET_INVALID", "ERR_SECRET_MISSING", "ERR_SECRET_STORE", "ERR_TOO_MANY_TRIES"),
+    *("ERR_SETTINGS_INVALID", "ERR_FLAG_VALUE", "ERR_RULES_EXAMPLE", "ERR_RULES_INVALID"),
+    *("ERR_SKILL_HEAD", "ERR_TOOL_NAME_TAKEN", "ERR_INVALID_INPUT"),
+    # What was approved is no longer what would run. The person is asked again.
+    *("ERR_APPROVAL_DRIFT", "ERR_APPROVAL_TAMPERED"),
+    # The index knows no such name. Whoever asks can have guessed it.
+    "ERR_CODE_UNKNOWN",
+}
+# These ends leave the question open, and the steps and the answers of the run say more.
+OPEN_ENDS = {
+    *("repeated_failure", "answers_refused", "check_failed", "check_missing", "work_failed"),
+}
 
 FAILED = Run(
     seq=1,
@@ -87,6 +119,16 @@ def ends(*steps: Step, reason: str = "repeated_failure", compactions: int = 0) -
         (ends(reason="answer_cut"), "invalid_provider_output", "answer_cut"),
         (ends(reason="turn_limit"), "model_limit", "turn_limit"),
         (ends(reason="provider_overloaded"), "unknown", "provider_overloaded"),
+        # Ring 0 is a protection like the others.
+        (ends(step("write", "ERR_RING0")), "permission_denied", "write"),
+        # The person has not said yes to the program of somebody else.
+        (ends(reason="external_refused"), "permission_denied", "external_refused"),
+        # That program is not ours, so nothing that it does shows a weakness of ours.
+        (
+            ends(step("read", "ERR_FILE_MISSING"), reason="external_no_work"),
+            "unknown",
+            "external_no_work",
+        ),
         (ends(reason="cost_limit"), "unknown", "cost_limit"),
         (ends(), "unknown", None),
         (ends(reason="a_reason_of_next_year"), "unknown", None),
@@ -174,9 +216,9 @@ def test_a_gap_is_told_once_by_its_signature() -> None:
 
 
 def test_no_code_has_two_causes() -> None:
-    codes = [code for group in OF_A_STEP.values() for code in group]
+    codes = [*(code for group in OF_A_STEP.values() for code in group), *SAY_NOTHING]
     assert len(codes) == len(set(codes))
-    reasons = [*OF_AN_END, *OWN_FAULTS, *NOBODYS_FAULT, *LIMITS]
+    reasons = [*OF_AN_END, *OWN_FAULTS, *NOBODYS_FAULT, *LIMITS, *OPEN_ENDS]
     assert len(reasons) == len(set(reasons))
     assert set(CAUSES) == {
         *("missing_input", "wrong_project", "wrong_tool", "context_loss", "retrieval_failure"),
@@ -185,16 +227,62 @@ def test_no_code_has_two_causes() -> None:
     }
 
 
+def written(pattern: str, *places: str) -> set[str]:
+    """What the first group of the pattern finds in the sources of the harness."""
+    listed = subprocess.run(
+        ["git", "ls-files", "--", *places], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    paths = [ROOT / name for name in listed.stdout.split()]
+    assert paths, places
+    return {found for path in paths for found in re.findall(pattern, path.read_text("utf-8"))}
+
+
+def known_codes() -> set[str]:
+    return {code for group in OF_A_STEP.values() for code in group} | SAY_NOTHING
+
+
 def test_every_code_here_is_one_that_the_harness_writes() -> None:
     """A code that was renamed would make a cause silent."""
-    codes = {code for group in OF_A_STEP.values() for code in group}
-    wanted = codes | {*OF_AN_END, *OWN_FAULTS, *NOBODYS_FAULT, *LIMITS, "check_failed"}
-    places = ("packages/*/src/*", "crates/*/src/*", "python/harness_memory")
-    said = subprocess.run(
-        ["git", "grep", "-howE", "|".join(sorted(wanted)), "--", *places],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
+    places = ("packages/*/src/*.ts", "crates/*/src/*.rs", "python/harness_memory/*.py")
+    said = written(r"\b(ERR_[A-Z0-9_]+)\b", *places) | written(r'"([a-z_]+)"', *places)
+    ends_of_runs: Iterable[str] = (*OF_AN_END, *OWN_FAULTS, *NOBODYS_FAULT, *LIMITS, *OPEN_ENDS)
+    assert sorted({*known_codes(), *ends_of_runs} - said) == []
+
+
+def test_every_code_that_a_call_can_end_with_has_its_place_here() -> None:
+    """A new code is put into a group, or among those that say nothing. Nobody forgets it."""
+    said = written(
+        r"\b(ERR_[A-Z0-9_]*[A-Z0-9])\b",
+        "packages/tools/src/*.ts",
+        "packages/mcp/src/*.ts",
+        "packages/runtime/src/checks/*.ts",
+        "packages/runtime/src/loop/tools.ts",
+        "crates/harness-edit/src/*.rs",
+        "crates/harness-codeidx/src/*.rs",
+        "crates/harness-trust/src/*.rs",
+        "crates/harness-kernel/src/methods/code.rs",
+        "crates/harness-kernel/src/methods/trust*.rs",
     )
-    assert sorted(wanted - set(said.stdout.split())) == []
+    assert sorted(said - known_codes()) == []
+
+
+def test_every_end_of_a_run_has_its_place_here() -> None:
+    said = {
+        *written(r'(?:control\.end|TaskOver)\(\s*"[a-z_]+",\s*"([a-z_]+)"', "packages/*/src/*.ts"),
+        *written(r'reason: "([a-z_]+)"', "packages/orchestrator/src/external/*.ts"),
+        *written(r'of\(null, "([a-z_]+)"\)', "packages/runtime/src/retry/policy.ts"),
+        *written(r'(?m)^  [a-z_]+: "([a-z_]+)",$', "packages/runtime/src/retry/policy.ts"),
+        *written(r'return "([a-z_]+)"', "packages/runtime/src/loop/admission.ts"),
+        *written(r'return "([a-z]+_limit)"', "packages/runtime/src/loop/spend.ts"),
+        *written(r'"(check_[a-z]+)"', "packages/runtime/src/loop/verify.ts"),
+        *written(r'"(answers_[a-z]+|repeated_[a-z]+)"', "packages/runtime/src/loop/refused.ts"),
+        *written(
+            r'pub const [A-Z_]+: &str = "([a-z_]+)"',
+            *("crates/harness-ledger/src/runs/lost.rs", "crates/harness-ledger/src/runs/below.rs"),
+        ),
+    }
+    assert len(said) > 30
+    # Whoever stops a run has not failed.
+    stopped = {"message_withdrawn", "user_cancelled"}
+    known = {*OF_AN_END, *OWN_FAULTS, *NOBODYS_FAULT, *LIMITS, *OPEN_ENDS, *stopped}
+    assert sorted(said - known) == []

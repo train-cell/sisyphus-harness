@@ -17,7 +17,7 @@ from harness_eval.arena import bounded
 from harness_eval.arena import grade as grade_module
 from harness_eval.arena.adapters.generic import GenericAdapter
 from harness_eval.arena.errors import ArenaError
-from harness_eval.arena.grade import grader_command
+from harness_eval.arena.grade import grader_command, grader_input
 from harness_eval.arena.journal import JOURNAL
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.runner import RunSummary
@@ -101,19 +101,35 @@ def test_no_file_that_an_arm_leaves_runs_inside_the_grader(tmp_path: Path, place
 
 
 def test_the_command_of_the_grader_is_the_one_of_the_decision(tmp_path: Path) -> None:
-    command = grader_command(tmp_path / "t", tmp_path / "w", tmp_path / "x", tmp_path / "c")
+    command = grader_command(tmp_path / "c")
 
     assert command[:2] == [sys.executable, "-I"]
-    assert command[4:7] == ["-m", "harness_eval.graders", "grade"]
-    assert command[7:] == [
+    assert command[4:] == ["-m", "harness_eval.arena.judge"]
+    assert json.loads(grader_input(tmp_path / "t", tmp_path / "w", tmp_path / "x")) == [
         "--task", str(tmp_path / "t"), "--workspace", str(tmp_path / "w"),
         "--transcript", str(tmp_path / "x"),
     ]  # fmt: skip
 
 
+@pytest.mark.parametrize(
+    "said", ["", "null", "5", "[1]", '["--task"', '{"task": "x"}', "[" * 100_000]
+)
+def test_a_grader_that_is_told_nothing_ends_as_ours(tmp_path: Path, said: str) -> None:
+    """Python ends a crash with 1, and here 1 would mean that the answer has failed."""
+    done = subprocess.run(
+        grader_command(tmp_path),
+        cwd=tmp_path,
+        input=said,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (done.returncode, done.stdout) == (2, ""), done.stderr
+
+
 def test_the_grader_does_not_read_compiled_files_next_to_its_code(tmp_path: Path) -> None:
     # An arm could put its own there. An empty folder of its own cannot hold one.
-    command = grader_command(tmp_path, tmp_path, tmp_path, tmp_path / "compiled")
+    command = grader_command(tmp_path / "compiled")
 
     assert command[2:4] == ["-X", f"pycache_prefix={tmp_path / 'compiled'}"]
 

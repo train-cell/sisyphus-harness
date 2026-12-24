@@ -227,6 +227,33 @@ fn visible(text: &str) -> String {
     out
 }
 
+/// So many signs of a name as a person reads, one after the other. The name stands between quotation marks, so a mark in it gets a `\` before
+/// it: whoever names a project or makes a folder chooses the name, and the name must not look like the rest of the question.
+fn as_it_fits(name: impl Iterator<Item = char>) -> Vec<String> {
+    let mut signs = Vec::new();
+    let mut length = 0;
+    for sign in name {
+        let shown = match sign {
+            '"' | '\\' => format!("\\{sign}"),
+            _ => visible(sign.encode_utf8(&mut [0; 4])),
+        };
+        length += shown.chars().count();
+        if length > NAMED {
+            signs.push("…".to_owned());
+            break;
+        }
+        signs.push(shown);
+    }
+    signs
+}
+
+/// The end of a path says more than its beginning.
+fn end_of_path(path: &str) -> String {
+    let mut signs = as_it_fits(path.chars().rev());
+    signs.reverse();
+    signs.concat()
+}
+
 /// What the person reads first. It comes from the request itself and says when it does not show all of it.
 fn summary(project: &str, request: &Value) -> String {
     let command = &request["command"];
@@ -234,15 +261,10 @@ fn summary(project: &str, request: &Value) -> String {
         || command["argv"].to_string(),
         |text| format!("shell: {text}"),
     );
-    let (project, line) = (visible(project), visible(&line));
-    let project: String = project.chars().take(NAMED).collect();
-    // The end of a path says more than its beginning.
+    let line = visible(&line);
+    let project = as_it_fits(project.chars()).concat();
     let folder = request["folder"].as_str().map_or(String::new(), |folder| {
-        let folder = visible(folder);
-        let skipped = folder.chars().count().saturating_sub(NAMED);
-        let cut = if skipped > 0 { "…" } else { "" };
-        let end: String = folder.chars().skip(skipped).collect();
-        format!(", folder {cut}{end}")
+        format!(", folder \"{}\"", end_of_path(folder))
     });
     let length = line.chars().count();
     let shown: String = line.chars().take(SHOWN).collect();
@@ -251,7 +273,7 @@ fn summary(project: &str, request: &Value) -> String {
     } else {
         String::new()
     };
-    format!("Run in {project}{folder}: {shown}{rest}")
+    format!("Run in \"{project}\"{folder}: {shown}{rest}")
 }
 
 /// `trust.check_permission`: what the rules of now say about an action of a run. Nothing is written down.
@@ -354,19 +376,25 @@ mod tests {
         let shown = summary("Έργο", &shell("echo καλημέρα\u{202e}fdp.exe\nrm x"));
         assert_eq!(
             shown,
-            "Run in Έργο: shell: echo καλημέρα\\u{202e}fdp.exe\\u{a}rm x"
+            "Run in \"Έργο\": shell: echo καλημέρα\\u{202e}fdp.exe\\u{a}rm x"
         );
         let argv = summary("p", &json!({"command": {"argv": ["ls", "a b"]}}));
-        assert_eq!(argv, r#"Run in p: ["ls","a b"]"#);
+        assert_eq!(argv, r#"Run in "p": ["ls","a b"]"#);
         // The same words delete something else in another folder.
         let below = json!({"command": {"argv": ["rm", "-r", "old"]}, "folder": "αρχείο/src"});
         assert_eq!(
             summary("p", &below),
-            r#"Run in p, folder αρχείο/src: ["rm","-r","old"]"#
+            r#"Run in "p", folder "αρχείο/src": ["rm","-r","old"]"#
+        );
+        // Whoever makes a folder chooses its name, and the name must not look like the command.
+        let sly = json!({"command": {"argv": ["rm", "x"]}, "folder": r#"src": ["ls"]"#});
+        assert_eq!(
+            summary("p", &sly),
+            r#"Run in "p", folder "src\": [\"ls\"]": ["rm","x"]"#
         );
         let deep =
             json!({"command": {"argv": ["ls"]}, "folder": format!("a/{}end", "b/".repeat(200))});
-        assert!(summary("p", &deep).ends_with(r#"b/b/end: ["ls"]"#));
+        assert!(summary("p", &deep).ends_with(r#"b/b/end": ["ls"]"#));
         let mut long = shell(&"\u{200b}".repeat(5000));
         long["folder"] = json!("φ/".repeat(400));
         let long = summary(&"π".repeat(300), &long);

@@ -199,8 +199,7 @@ def test_the_code_of_an_arm_cannot_write_its_verdict_into_the_journal_of_a_secon
     forger = write(
         tmp_path / "grader" / "forger.py",
         f"open({str(bench.out / JOURNAL)!r}, 'a').write('x')\n"
-        "import runpy, sys\nsys.argv = ['graders', 'grade', *sys.argv[1:]]\n"
-        "runpy.run_module('harness_eval.graders', run_name='__main__')\n",
+        "import runpy\nrunpy.run_module('harness_eval.arena.judge', run_name='__main__')\n",
     )
     monkeypatch.setattr(grade_module, "GRADER", [str(forger)])
 
@@ -212,7 +211,7 @@ def test_the_code_of_an_arm_cannot_write_its_verdict_into_the_journal_of_a_secon
 
 
 JUDGE = """
-import harness_eval.arena.__main__, harness_eval.graders.__main__
+import harness_eval.arena.__main__, harness_eval.arena.judge, harness_eval.graders.__main__
 import json, os, pathlib, subprocess, sys, unittest
 maps = pathlib.Path("/proc/self/maps")
 if maps.exists():

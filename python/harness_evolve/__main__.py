@@ -165,7 +165,7 @@ def _said(made: Proposal | NoProposal) -> dict[str, Any]:
 
 
 def _shown(system: KernelClient, given: argparse.Namespace, case: Case) -> Reproduction:
-    arm = _object(given.arm, "ERR_ARM", "the file holds no arm")
+    arm = _object(given.arm, "ERR_ARM", "holds no arm; docs/guides/ARENA.md shows one")
     return reproduce(
         system, given.app_home, case, arm, allow_live=given.allow_live, prices=given.prices
     )
@@ -191,7 +191,7 @@ def _ranked(proposer: Proposer, cases: Sequence[Case]) -> object:
 
 
 def _writer(path: Path) -> Writer:
-    told = _object(path, "ERR_WRITER", "the file names no program and no model")
+    told = _object(path, "ERR_WRITER", "names no program and no model")
     try:
         command, most_usd = told.pop("command"), told.pop("most_usd", None)
         model = Model(**told)
@@ -208,9 +208,12 @@ def _writer(path: Path) -> Writer:
 
 
 def _object(path: Path, code: str, why: str) -> dict[str, Any]:
-    found = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as problem:
+        raise EvolveFailure(code, f"{path} cannot be read: {problem}") from None
     if not isinstance(found, dict):
-        raise EvolveFailure(code, why)
+        raise EvolveFailure(code, f"{path} {why}")
     return found
 
 

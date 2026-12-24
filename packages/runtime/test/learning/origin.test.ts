@@ -47,6 +47,20 @@ async function begin(run_id: string, session_id: string, { below, origin_id }: B
   });
 }
 
+/**
+ * Ends every run that is still open. The kernel begins work that nobody waits for only while few others work, and on a busy
+ * computer that is one.
+ */
+async function endAll() {
+  const { runs } = await at.system.call("run.list", { limit: 500 });
+  for (const { run_id } of runs) {
+    const { state } = await at.system.call("run.get", { run_id });
+    if (state !== "cancelled")
+      await at.owner.call("run.cancel", { command_id: `stop-${run_id}`, run_id });
+  }
+  return runs.length;
+}
+
 describe("whose work a run was", () => {
   it("is the same for the learning and for the observer", async () => {
     for (const talk of ["talk", "mixed", "trial", "other"]) await session(talk);
@@ -54,14 +68,21 @@ describe("whose work a run was", () => {
     await session("exam", "eval");
     await begin("mine", "talk");
     await begin("mine-helper", "talk", { below: "mine" });
+    await endAll();
     await begin("try", "trial", { origin_id: "evolve_trial" });
     await begin("try-child", "trial", { below: "try", origin_id: "user" });
     // It says that a person wanted it, and works in another conversation. It still comes from a trial.
     await begin("try-grandchild", "other", { below: "try-child", origin_id: "user" });
+    // Nothing stands above it, and nothing in its conversation says so. It still was said next to the helper of a trial.
+    await begin("beside-grandchild", "other");
+    await endAll();
     await begin("job", "night");
+    await endAll();
     await begin("job-says-user", "night", { origin_id: "user" });
+    await endAll();
     await begin("exam-says-user", "exam", { origin_id: "user" });
     await begin("before", "mixed");
+    await endAll();
     await begin("replayed", "mixed", { origin_id: "replay" });
     await begin("after", "mixed");
     await at.system.call("ledger.fork_session", { source_id: "mixed", at_turn: 0, new_id: "fork" });
@@ -73,15 +94,9 @@ describe("whose work a run was", () => {
     });
     await begin("in-branch", "branch");
 
-    const { runs } = await at.system.call("run.list", { limit: 500 });
-    for (const { run_id } of runs) {
-      const { state } = await at.system.call("run.get", { run_id });
-      if (state !== "cancelled")
-        await at.owner.call("run.cancel", { command_id: `stop-${run_id}`, run_id });
-    }
-
+    const begun = await endAll();
     const seen = await at.system.call("ledger.observe", { limit: 50 });
-    expect(seen.runs).toHaveLength(runs.length);
+    expect(seen.runs).toHaveLength(begun);
     const lineage = new Lineage(at.system, originIn(at.home));
     const said: { [run: string]: readonly [learning: boolean, observer: boolean] } = {};
     for (const { run_id, came_from } of seen.runs) {
@@ -96,6 +111,7 @@ describe("whose work a run was", () => {
       try: no,
       "try-child": no,
       "try-grandchild": no,
+      "beside-grandchild": no,
       job: no,
       "job-says-user": no,
       "exam-says-user": no,

@@ -49,8 +49,9 @@ def events(bench: Bench) -> list[str]:
 
 
 def is_the_arm(argv: list[str], **more: Any) -> bool:
-    """The arm and the grader start in a session of their own; the arm gets a prompt."""
-    return bool(more.get("start_new_session")) and more.get("stdin") == subprocess.PIPE
+    """The arm and the grader start in a session of their own, and both read from a pipe."""
+    has_input = bool(more.get("start_new_session")) and more.get("stdin") == subprocess.PIPE
+    return has_input and "harness_eval.arena.judge" not in argv
 
 
 OURS: dict[str, tuple[Any, str, Exception]] = {

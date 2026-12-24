@@ -13,7 +13,7 @@ import pytest
 from harness_eval.arena.cleanup import remove_tree
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe import Case, Reproduction, reproduce
-from tests.harness_evolve.observe.evolve_support import MISSED, PROPOSE, Json, Work
+from tests.harness_evolve.observe.evolve_support import MISSED, PROPOSE, Json, Work, hashed
 
 COUNTS = {"input_tokens": 90, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 10}
 READ = "import json, os, pathlib, re, sys\nprompt = sys.stdin.read()\n"
@@ -73,10 +73,11 @@ def test_a_weakness_that_shows_again_is_reproduced(found: tuple[Work, Case]) -> 
     folder = work.lab.home / "evals" / "cases" / case.case_id
     assert done.suite.is_relative_to(folder.resolve())
     assert folder.stat().st_mode & 0o777 == 0o700
-    assert {path.name for path in folder.iterdir()} >= {"suite", "arena", "arms.json"}
     assert not (folder / "suite.new").exists()
+    [one] = folder.glob("try-*")
+    assert {path.name for path in one.iterdir()} >= {"arena", "arms.json", "place.json"}
     # The place where the arm worked is gone.
-    assert not Path(json.loads((folder / "place.json").read_text())).exists()
+    assert not Path(json.loads((one / "place.json").read_text())).exists()
 
 
 def test_a_harness_that_says_so_is_only_watched(found: tuple[Work, Case]) -> None:
@@ -101,6 +102,81 @@ def test_a_second_call_gives_the_same_answer_and_runs_nothing(
     assert (tmp_path / "count").read_text() == "x" * 6
     assert tried(work, case, count + GUESSES) == first
     assert (tmp_path / "count").read_text() == "x" * 6
+
+
+def test_another_arm_is_tried_from_the_beginning(found: tuple[Work, Case]) -> None:
+    """Somebody has repaired the program that crashed, or wants to see another model."""
+    assert tried(*found, CRASHES).why_not == "the program crashed"
+    again = tried(*found, GUESSES)
+    assert (again.is_reproduced, [one.failed for one in again.tries]) == (True, [3, 3])
+    # What the first one did is still there, and is its answer.
+    assert tried(*found, CRASHES).why_not == "the program crashed"
+
+
+def test_a_try_that_cannot_go_on_begins_anew(found: tuple[Work, Case]) -> None:
+    """The arena goes on only on the same computer with the same judge. After an update of this
+    program nobody could try the case again."""
+    work, case = found
+    first = tried(work, case, GUESSES)
+    [one] = (work.lab.home / "evals" / "cases" / case.case_id).glob("try-*")
+    journal = one / "arena" / "attempts.jsonl"
+    header, *rest = journal.read_text().splitlines()
+    judge = json.loads(header)["identity"]["judge_sha256"]
+    lines = rechained([header.replace(judge, "0" * 64), *rest])
+    journal.write_text("".join(f"{line}\n" for line in lines))
+    head = {"lines": len(lines), "sha256": hashed(lines[-1])}
+    (one / "arena" / "attempts.head").write_text(json.dumps(head))
+    again = tried(work, case, GUESSES)
+    assert (again.is_reproduced, again.tries) == (True, first.tries)
+    assert again.journal_sha256 != first.journal_sha256
+    assert tried(work, case, GUESSES) == again
+    assert len(list(one.parent.glob("try-*"))) == 2
+
+
+def test_an_arm_that_spoils_its_run_is_not_tried_for_ever(
+    found: tuple[Work, Case], tmp_path: Path
+) -> None:
+    """It changes what it is judged by, so each of its runs is invalid, and nothing of it stays."""
+    work, case = found
+    folder = work.lab.home / "evals" / "cases" / case.case_id
+    count = tmp_path / "count"
+    spoils = f"""
+open({str(count)!r}, "a").write("x")
+for task in pathlib.Path({str(folder)!r}).glob("suite/tasks/*"):
+    (task / "more.txt").write_text("x")
+"""
+    for tries in (1, 2):
+        with pytest.raises(EvolveFailure, match="ERR_ARENA"):
+            tried(work, case, spoils + GUESSES)
+        assert len(list(folder.glob("try-*"))) == tries
+    assert len(count.read_text()) < 6
+    # The next arm finds the examples as they were.
+    assert tried(work, case, HONEST).why_not == "the examples go right now"
+    assert list(folder.glob("suite/tasks/*/more.txt")) == []
+
+
+def rechained(lines: list[str]) -> list[str]:
+    """The journal as an older judge has written it: each line names the one before it."""
+    before, written = "0" * 64, []
+    for line in lines:
+        text = json.dumps(json.loads(line) | {"prev": before}, ensure_ascii=False, sort_keys=True)
+        written.append(text)
+        before = hashed(text)
+    return written
+
+
+def test_without_the_open_suite_a_person_hears_what_is_missing(
+    found: tuple[Work, Case], tmp_path: Path
+) -> None:
+    """An installed program has no checkout around it."""
+    work, case = found
+    wrong_tool = replace(case, cause="wrong_tool", next_step="change")
+    with pytest.raises(EvolveFailure) as refused:
+        reproduce(
+            work.lab.system, work.lab.home, wrong_tool, arm(GUESSES), open_suite=tmp_path / "none"
+        )
+    assert refused.value.code == "ERR_SUITE_EMPTY"
+    assert str(tmp_path / "none") in refused.value.message
 
 
 @pytest.mark.parametrize("step", ["explain", "grow", "learn"])
