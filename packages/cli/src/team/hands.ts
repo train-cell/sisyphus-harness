@@ -39,7 +39,7 @@ type Receipt = ContractTypes["ResultReceipt"];
 /** What every agent gets as the run that leads the task has it. */
 export type Around = Pick<
   WorkOptions,
-  "appHome" | "own" | "hookFolders" | "asking" | "note" | "preference"
+  "appHome" | "own" | "hookFolders" | "asking" | "note" | "preference" | "reviewer"
 >;
 
 export interface HandsOptions {
@@ -298,7 +298,7 @@ export class KernelHands implements Hands {
     signal: AbortSignal,
   ): Promise<WorkResult> {
     const { around, system, rooms, tell } = this.#options;
-    const { appHome, own, hookFolders, preference, note } = around;
+    const { appHome, own, hookFolders, preference, note, reviewer } = around;
     const [model, setup] = [await this.#model(name), await readProject(folder)];
     const history = await historyOf(system, grant.run.session_id, after);
     const stop = new AbortController();
@@ -309,7 +309,9 @@ export class KernelHands implements Hands {
       return await work({
         ...{ appHome, hookFolders, grant, model, tools, signal: stop.signal },
         ...(preference === undefined ? {} : { preference }),
+        ...(reviewer === undefined ? {} : { reviewer }),
         line: await rooms.at(model),
+        lineOf: (one) => rooms.at(one),
         setup: hasServers ? setup : { ...setup, servers: [] },
         own: hasServers ? own : { ...own, servers: [] },
         asking: { ...this.#asking, sitting: this.#sitting?.of(title) ?? null },

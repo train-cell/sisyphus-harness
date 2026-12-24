@@ -7,11 +7,13 @@ import type { Invocation } from "../command.ts";
 import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { readModels } from "../models/settings.ts";
+import type { GoalAround } from "../review/goal.ts";
 import { EventLines } from "../show/events.ts";
 import { receiptText } from "../show/receipt.ts";
 import { secondLookText } from "../show/team.ts";
 import type { Around } from "../team/hands.ts";
 import { lead } from "../team/lead.ts";
+import { type LookOptions, oneLook } from "../team/one-look.ts";
 import { type SecondLook, secondLook } from "../team/second-look.ts";
 import { historyOf } from "./again.ts";
 import type { Sitting } from "./approver.ts";
@@ -80,7 +82,7 @@ const pause = (ms: number, signal: AbortSignal): Promise<void> =>
 async function aroundOf(surface: Surface, job: Job, lines?: Lines): Promise<Around> {
   const { io, output, kernel, look, stage } = surface;
   const { appHome } = kernel;
-  const { preference, patienceMs } = job;
+  const { preference, patienceMs, reviewer } = job;
   const shown = lines ?? stage ?? new EventLines(output, look, false);
   const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
   return {
@@ -88,6 +90,24 @@ async function aroundOf(surface: Surface, job: Job, lines?: Lines): Promise<Arou
     asking: { owner: () => kernel.owner(), sitting, look, patienceMs },
     note: (text) => output.note(look.quiet(`· ${text}`)),
     ...(preference === undefined ? {} : { preference }),
+    ...(reviewer === undefined ? {} : { reviewer }),
+  };
+}
+
+/** Somebody who has not done the work says whether the rest of an end condition is met. */
+function goalOf(
+  { around, env, system, job }: Pick<LookOptions, "around" | "env" | "system"> & { job: Job },
+  worker: string,
+): GoalAround {
+  const { grant, reviewer: planner = worker, testsBefore: before } = job;
+  return {
+    ...(before === undefined ? {} : { before }),
+    async ask(step, signal) {
+      const at = { around, env, system, lead: grant.run, worker, planner };
+      const { outcome, why, answer } = await oneLook(at, step, signal);
+      if (outcome === "done") return { model: planner, text: answer };
+      return { problem: (why ?? "it did not come to its end").replaceAll("_", " ") };
+    },
   };
 }
 
@@ -134,6 +154,7 @@ async function oneRun(
       ...{ ...around, grant: job.grant, model, signal: stop.signal },
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
+      goal: goalOf({ around, env: io.env, system, job }, model.name),
       ...(history === null ? {} : { history }),
       ...(job.goalMessage === undefined ? {} : { goalMessage: job.goalMessage }),
       ...(job.route?.from === undefined ? {} : { from: job.route.from }),

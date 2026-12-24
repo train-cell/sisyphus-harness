@@ -15,6 +15,16 @@ The command runs in a sandbox: it has no network, and it can change only the pla
 Answer with one JSON object and nothing before or after it:
 {"decision": "allow", "reason": "one short sentence for the person, in the language of the task"}`;
 
+/** The beginning of a long goal says what the task is about. */
+const MOST_LETTERS = 8_000;
+
+function shortGoal(goal: string): string {
+  const letters = [...byForm(goal)];
+  if (letters.length <= MOST_LETTERS) return letters.join("");
+  const left = letters.length - MOST_LETTERS;
+  return `${letters.slice(0, MOST_LETTERS).join("")} [${left} more letters are not shown]`;
+}
+
 /** A file that the command names, as the kernel binds it to a yes. */
 export interface ReadFile {
   readonly name: string;
@@ -32,7 +42,7 @@ export function reviewText(
   const { goal, editable_scope, mode } = contract;
   return JSON.stringify(
     {
-      task: byForm(goal),
+      task: shortGoal(goal),
       places_that_may_change: editable_scope,
       mode,
       command: commandIn(request),

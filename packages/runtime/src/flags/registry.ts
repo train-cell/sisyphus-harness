@@ -67,6 +67,12 @@ export class FlagSet {
     return new FlagSet("*", []);
   }
 
+  /** For a run that a person has asked for something which needs this much. A higher value stays. */
+  atLeast(name: RuntimeFlag, value: number): this {
+    if (this.number(name) < value) this.#values.set(name, { kind: "number", value });
+    return this;
+  }
+
   isOn(name: RuntimeFlag): boolean {
     return this.#values.get(name)?.value === true;
   }

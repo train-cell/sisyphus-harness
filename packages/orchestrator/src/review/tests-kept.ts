@@ -266,12 +266,11 @@ async function bytesOf(root: string, path: string): Promise<Buffer | null> {
 const blobOf = (bytes: Buffer): string =>
   createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 
-/** The files that the person speaks of, by their path or by a name that is long enough to mean one. */
-export function namedBy(words: string): (path: string) => boolean {
-  const text = words.normalize("NFC");
-  return (path) => {
-    const own = path.normalize("NFC");
-    const name = own.slice(own.lastIndexOf("/") + 1);
-    return text.includes(own) || (name.length > 8 && text.includes(name));
-  };
+/**
+ * The files that the person has named one by one as what may change. A folder is too wide for that, and a test that somebody only speaks of
+ * ("make tests/a.test.ts pass") is the one that has to stay.
+ */
+export function namedIn(scope: readonly string[]): (path: string) => boolean {
+  const named = new Set(scope.map((path) => path.normalize("NFC").replace(/^(?:\.\/)+/, "")));
+  return (path) => named.has(path.normalize("NFC"));
 }

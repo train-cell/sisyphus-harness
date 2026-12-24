@@ -3,6 +3,7 @@ import type { ContractTypes, JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
 import { duration, fit, type Look, wrapped } from "./look.ts";
+import { reviewLine } from "./reviewed.ts";
 import { boardLine } from "./team.ts";
 
 export type RunEvent = ContractTypes["RunEvent"];
@@ -91,6 +92,11 @@ export class EventLines {
         return paint(
           line.tone === "warn" ? hung(`· ${line.text}`, width) : fit(`· ${line.text}`, width),
         );
+      }
+      case "review": {
+        const line = reviewLine(payload);
+        if (line === null) return null;
+        return { quiet, warn }[line.tone](hung(`· ${line.text}`, width));
       }
       case "no_budget":
         return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));

@@ -1,6 +1,6 @@
 /**
  * An independent look at the change of a task that has succeeded (plan §8.3). It comes only where the plan asks for it, and only when its flag
- * is on for the model. The checks have decided already, so it changes no outcome: the person reads what it has found.
+ * is on for the model or the person wants the task to be thorough (§8.2). The checks have decided already, so it changes no outcome: the person reads what it has found.
  */
 import {
   criticStep,
@@ -10,13 +10,14 @@ import {
   verdictIn,
 } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
+import { EFFORTS } from "@harness/router";
 import { messageOf } from "../cause.ts";
 import { type Job, newRunId } from "../work/begin.ts";
+import { changedIn } from "../work/changed.ts";
 import { storedFlags } from "../work/flags.ts";
 import type { KnownModel } from "../work/provider.ts";
-import { type Around, type HandsOptions, KernelHands } from "./hands.ts";
-import { changedIn } from "./lead.ts";
-import { Rooms } from "./room-for.ts";
+import type { Around, HandsOptions } from "./hands.ts";
+import { endOf, oneLook } from "./one-look.ts";
 
 export interface SecondLook {
   readonly run_id: string;
@@ -48,32 +49,33 @@ export async function secondLook(options: SecondLookOptions): Promise<SecondLook
   const { run } = job.grant;
   const { contract } = run;
   if (receipt.terminal_state !== "succeeded" || contract.mode === "plan") return null;
-  if (!isOn(ORCHESTRATION_FLAGS.critic, model.info.id, await storedFlags(system))) return null;
+  const isWanted = EFFORTS[job.preference ?? "balanced"].review;
+  if (!isWanted && !isOn(ORCHESTRATION_FLAGS.critic, model.info.id, await storedFlags(system)))
+    return null;
   const changes = await changedIn(contract);
   if (changes === null) return null;
-  const { goal, acceptance_checks: checks, caps } = contract;
-  const reasons = reasonsForCritic({ goal, files: changes.files, checks });
+  const { goal, acceptance_checks: checks } = contract;
+  const reasons = [
+    ...(isWanted && changes.files.length > 0 ? ["you want this one to be thorough"] : []),
+    ...reasonsForCritic({ goal, files: changes.files, checks }),
+  ];
   if (reasons.length === 0) return null;
   around.note(`somebody else looks at the change, because ${reasons.join(", and ")}`);
-  const until =
-    caps.max_wall_ms === undefined ? null : Date.parse(run.created_at) + caps.max_wall_ms;
+  const until = endOf(run);
   const run_id = newRunId();
   const without = (problem: string): SecondLook => ({
     ...{ run_id, reasons, is_good: null, findings: [], problem },
   });
   if (until !== null && until - Date.now() < SHORTEST_MS)
     return without("the time of the task is over");
-  const hands = new KernelHands({
-    ...{ around, env, system, lead: run, worker: model.name, planner: job.planner ?? model.name },
-    ...{ until, rooms: new Rooms(system), talk: null },
-    // The run that would ask the hooks has ended. The agent may change nothing, and the hooks see each of its calls.
-    guard: { start: async (errand) => errand, stop: async () => undefined },
-    tell: async () => undefined,
-  });
-  const listening = { began: async () => undefined, answered: () => undefined };
+  const planner = job.planner ?? model.name;
   try {
-    const step = criticStep(contract, changes, reasons);
-    const { outcome, why, answer } = await hands.work({ ...step, run_id }, listening, signal);
+    const { outcome, why, answer } = await oneLook(
+      { around, env, system, lead: run, worker: model.name, planner },
+      criticStep(contract, changes, reasons),
+      signal,
+      run_id,
+    );
     if (outcome !== "done")
       return without((why ?? "it did not come to its end").replaceAll("_", " "));
     const verdict = verdictIn(answer);

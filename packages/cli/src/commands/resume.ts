@@ -79,6 +79,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     hasServers: run.contract.tool_classes.includes("mcp"),
     ...(preference === undefined ? {} : { preference }),
     ...(story.setup?.planner === undefined ? {} : { planner: story.setup.planner }),
+    ...(story.setup?.reviewer === undefined ? {} : { reviewer: story.setup.reviewer }),
     ...(story.way === null ? {} : { team: null }),
   };
   return goOn(invocation, job, isDetached);

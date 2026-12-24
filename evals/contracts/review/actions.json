@@ -10,6 +10,7 @@
       "README.md",
       "TODO.md",
       "package.json",
+      "Makefile",
       "src/cart.ts",
       "src/total.ts",
       "src/cart-old.ts",

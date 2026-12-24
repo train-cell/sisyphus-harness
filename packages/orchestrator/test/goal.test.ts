@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GOAL_TESTS, goalChecks, OPINION, partsOf } from "../src/review/goal.ts";
 import { opinionIn, opinionResult, opinionStep } from "../src/review/opinion.ts";
-import { namedBy, partsIn, testsBefore, testsChanged } from "../src/review/tests-kept.ts";
+import { namedIn, partsIn, testsBefore, testsChanged } from "../src/review/tests-kept.ts";
 import { git, put, read } from "./support/site.ts";
 
 const NONE = { commands: [], files: [], wantsTests: false, open: [] };
@@ -246,14 +246,15 @@ describe("the tests that were there", () => {
     ]);
   });
 
-  it("may change when the person has named them", async () => {
+  it("may change when the person has named each one as a place of the work", async () => {
     const before = await testsBefore(root, head());
     put(root, "tests/a.test.ts", `${read(root, "tests/a.test.ts")}// x\n`);
     unlinkSync(join(root, "tests/καλάθι.test.ts"));
-    const isFree = namedBy("Διόρθωσε το tests/a.test.ts, το a.ts είναι σωστό");
+    const isFree = namedIn(["src", "./tests/a.test.ts"]);
     expect(await testsChanged(root, before, isFree)).toEqual(["tests/καλάθι.test.ts: it is gone"]);
-    // A short name could mean anything.
-    expect(namedBy("ο φάκελος a.ts")("tests/a.ts")).toBe(false);
+    // Whoever opens a folder has not said which test is wrong.
+    for (const wide of [["tests"], ["."], ["tests/"]])
+      expect(await testsChanged(root, before, namedIn(wide))).toHaveLength(2);
   });
 
   it("can be compared in a project without a commit, and not in a folder without git", async () => {
