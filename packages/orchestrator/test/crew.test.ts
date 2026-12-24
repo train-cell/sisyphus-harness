@@ -34,6 +34,12 @@ afterEach(async () => {
 
 const there = (name: string) => `test -f ${name}`;
 
+/**
+ * An agent beside whom somebody else changes files while it answers. When the last look at git is older than a second then, as on a busy
+ * computer, the model hears of them and is asked once more.
+ */
+const heardOf = () => [held(answers()), answers()];
+
 describe("parts of a task", () => {
   it("are worked on at the same time, four at most, and come together", async () => {
     const names = ["a", "b", "c", "d", "e", "f"];
@@ -160,7 +166,7 @@ describe("work that is not taken", () => {
       tries += 1;
       put(site.stage.placeFor("d", tries).folder, "d/1", "d");
     };
-    const beside = [[held(answers())], [held(answers())]];
+    const beside = [heardOf(), heardOf()];
     await (await site.crew({ a: twice, b: [wrote({ "b/1": "b" })], d: beside })).work();
     // What builds on it never begins. What only shares its place does.
     expect(site.states()).toEqual({ a: "given_up", b: "accepted", c: "waiting", d: "given_up" });
@@ -249,7 +255,7 @@ it("a part with more files than one line of the record can name comes into the w
       if (at % 50 === 0) await setImmediate();
     }
   };
-  await (await site.crew({ a: [[held(answers())]] })).work();
+  await (await site.crew({ a: [heardOf()] })).work();
   expect(site.state("a")).toMatchObject({ state: "accepted", why: null });
   const there = git(site.project, "ls-tree", "-r", "-z", "--name-only", STAGE, "--", "a");
   expect(there.split("\0").filter((name) => name !== "")).toHaveLength(names.length);
