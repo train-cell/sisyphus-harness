@@ -50,6 +50,8 @@ interface Scene {
   readonly verdict?: "allow" | "ask" | "deny";
   readonly answer?: Answer;
   readonly throws?: Error;
+  /** Why its owner does not let it begin now. */
+  readonly notReady?: string;
   readonly order?: string;
   readonly caps?: TaskContract["caps"];
   readonly store?: MemoryRunStore;
@@ -81,14 +83,11 @@ async function start(scene: Scene) {
   );
   const [stdout = Buffer.of(), stderr = Buffer.of()] = texts;
   const worked = await workOutside({
-    ...{
-      contract,
-      store,
-      worker: workerOf("claude"),
-      program: "/opt/x/claude",
-      node: "/usr/bin/n",
-    },
-    ...{ mostMs: 60_000, commands: ["sh check.sh"] },
+    ...{ contract, store, worker: workerOf("claude"), commands: ["sh check.sh"] },
+    ready: async () =>
+      scene.notReady === undefined
+        ? { program: "/opt/x/claude", node: null, mostMs: 60_000 }
+        : { refused: scene.notReady },
     checks: {
       run: async ({ check_id }) => ({ check_id, outcome: scene.check ?? "passed", detail: "x" }),
     },
@@ -172,8 +171,20 @@ describe("a worker that has done something", () => {
   });
 });
 
+describe("the order of a worker", () => {
+  it("has the words of the part whole, and what nobody else tells such a program", async () => {
+    const { started } = await start({ does: changes() });
+    const { command } = (started[0]?.request ?? {}) as { command?: { argv?: string[] } };
+    const order = command?.argv?.find((word) => word.includes("Άλλαξε το a")) ?? "";
+    expect(order.startsWith("Άλλαξε το a\n\n")).toBe(true);
+    for (const words of ["nobody can answer", "Do not commit", "no network", "is not taken"])
+      expect(order).toContain(words);
+  });
+});
+
 describe("a worker whose work does not count", () => {
-  it.each<[string, Scene, RegExp]>([
+  const never = { again: false };
+  it.each<[string, Scene, RegExp, { again: boolean }?]>([
     ["hangs", { does: changes(), end: { end: "deadline", code: null } }, /ended after 1 min/],
     ["floods", { does: changes(), end: { end: "output_limit", code: null } }, /more than 8 MiB/],
     ["dies", { does: changes(), end: { end: "signal", code: null } }, /it has died/],
@@ -182,16 +193,18 @@ describe("a worker whose work does not count", () => {
       "is not there",
       { end: { code: 127 }, stdout: "", stderr: "sh: δεν υπάρχει" },
       /was not found/,
+      never,
     ],
     [
       "wants to sign in",
       { stdout: answers("Not logged in · Please run /login", { is_error: true }) },
       /wants to sign in/,
+      never,
     ],
-    ["asks for a password", { stdout: "Password: ", end: { code: 1 } }, /wants to sign in/],
-  ])("because it %s", async (_what, scene, reason) => {
-    const { receipt, why } = await start(scene);
-    expect(receipt.terminal_state).toBe("failed");
+    ["asks for a password", { stdout: "Password: ", end: { code: 1 } }, /wants to sign in/, never],
+  ])("because it %s", async (_what, scene, reason, { again: isWorthIt } = { again: true }) => {
+    const { receipt, why, again } = await start(scene);
+    expect([receipt.terminal_state, again]).toEqual(["failed", isWorthIt]);
     expect(why).toMatch(reason);
   });
 
@@ -225,10 +238,11 @@ describe("a start that never happens", () => {
   it.each<[string, Scene, RegExp]>([
     ["the rules say no", { verdict: "deny" }, /ο κανόνας/],
     ["nobody says yes", { answer: { yes: false, reason: "κανείς εδώ" } }, /κανείς εδώ/],
+    ["its owner has switched it off", { notReady: "claude is not switched on" }, /not switched on/],
     ["its order is too long", { order: "α".repeat(40_000) }, /too long/],
   ])("because %s", async (_what, scene, reason) => {
-    const { started, receipt, why } = await start(scene);
-    expect(started).toEqual([]);
+    const { started, receipt, why, again } = await start(scene);
+    expect([started, again]).toEqual([[], false]);
     expect([receipt.terminal_state, receipt.state_reason]).toEqual(["failed", "external_refused"]);
     expect(why).toMatch(reason);
     // Nothing was used, and that is known.

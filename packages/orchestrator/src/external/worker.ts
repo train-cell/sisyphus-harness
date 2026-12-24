@@ -8,8 +8,8 @@ export interface Start {
   readonly program: string;
   /** What it is to do, in words. */
   readonly order: string;
-  /** Node by a name that the sandbox can start, for a worker that has to be talked to. */
-  readonly node: string;
+  /** Node by a name that the sandbox can start, for a worker that has to be talked to. Null: whatever a command finds as `node`. */
+  readonly node: string | null;
 }
 
 /** What the program has written until its end. */

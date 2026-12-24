@@ -16,19 +16,29 @@ import {
 } from "@harness/runtime";
 import type { CommandEnd } from "@harness/tools";
 import { type Changes, changesIn } from "../stage/changes.ts";
+import { orderFor } from "./order.ts";
 import { type Around, start } from "./start.ts";
 import { type Problem, problemIn } from "./verdict.ts";
 import type { ExternalWorker, Reported } from "./worker.ts";
+
+export interface Ready {
+  /** Where the program lies, as its owner has agreed to it. */
+  readonly program: string;
+  readonly node: string | null;
+  /** The most time that it gets for one part. */
+  readonly mostMs: number;
+}
+
+export interface Refused {
+  readonly refused: string;
+}
 
 export interface OutsideWork extends Around {
   readonly store: RunStore;
   readonly checks: CheckRunner;
   readonly worker: ExternalWorker;
-  /** Where the program lies, as its owner has agreed to it. */
-  readonly program: string;
-  readonly node: string;
-  /** The most time that it gets for one part. */
-  readonly mostMs: number;
+  /** Asked right before the start, because its owner can switch it off at any time. */
+  readonly ready: () => Promise<Ready | Refused>;
   /** The checks of the whole task. */
   readonly commands: readonly string[];
   readonly signal: AbortSignal;
@@ -39,6 +49,8 @@ export interface Worked {
   readonly answer: string;
   /** Why its work does not count, in words. Null when only the checks have something to say. */
   readonly why: string | null;
+  /** False when another try of the same worker would end in the same way. */
+  readonly again: boolean;
   readonly evidence: Evidence | null;
 }
 
@@ -84,19 +96,21 @@ export async function workOutside(work: OutsideWork): Promise<Worked> {
       hasBegun = at.events.some(({ payload }) => stepIn(payload) === "begins");
       if (hasBegun)
         return stop({
-          reason: "external_cut",
+          ...{ reason: "external_cut", again: true },
           why: "the program around it was gone while it worked, so nobody knows whether it had finished",
         });
       const once = await oneStart(work, at, () => {
         hasBegun = true;
       });
-      if ("refused" in once) return stop({ reason: "external_refused", why: once.refused });
+      if ("refused" in once)
+        return stop({ reason: "external_refused", why: once.refused, again: false });
       evidence = once.evidence;
       return once.problem === null ? { text: once.text, isSaid: false } : stop(once.problem);
     },
   );
   // TypeScript does not see that `leadTask` has called the function above.
-  return { receipt, answer, why: (problem as Problem | null)?.why ?? null, evidence };
+  const found = problem as Problem | null;
+  return { receipt, answer, evidence, why: found?.why ?? null, again: found?.again ?? true };
 }
 
 const stepIn = (payload: unknown): unknown => {
@@ -109,13 +123,15 @@ async function oneStart(
   at: Leading,
   begun: () => void,
 ): Promise<
-  | { readonly refused: string }
-  | { readonly text: string; readonly problem: Problem | null; readonly evidence: Evidence }
+  Refused | { readonly text: string; readonly problem: Problem | null; readonly evidence: Evidence }
 > {
-  const { contract, worker, program, node, mostMs, commands } = work;
+  const { contract, worker, commands } = work;
   const { root } = contract.project;
+  const ready = await work.ready();
+  if ("refused" in ready) return ready;
+  const { program, node, mostMs } = ready;
   const wallMs = timeFor(mostMs, at.until);
-  const argv = worker.command({ program, node, order: contract.goal });
+  const argv = worker.command({ program, node, order: orderFor(contract.goal) });
   const begins = async () => {
     await at.append({
       type: "status",

@@ -20,7 +20,13 @@ export { MANY_FILES, reasonsForCritic } from "./critic/need.ts";
 export { type Verdict, verdictIn } from "./critic/verdict.ts";
 export { type OrchestratorCode, OrchestratorError } from "./errors.ts";
 export { MixedHands } from "./external/hands.ts";
-export { type Evidence, type Worked, workOutside } from "./external/run.ts";
+export {
+  type Evidence,
+  type Ready,
+  type Refused,
+  type Worked,
+  workOutside,
+} from "./external/run.ts";
 export { NOT_YET, TERMS, TERMS_READ } from "./external/terms.ts";
 export type { ExternalWorker, Reported } from "./external/worker.ts";
 export { EXTERNAL_WORKERS, type ExternalName, isExternal, workerOf } from "./external/workers.ts";

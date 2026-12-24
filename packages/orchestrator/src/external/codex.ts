@@ -22,7 +22,7 @@ export const codex: ExternalWorker = {
   name: "codex",
   company: "OpenAI",
   provider: "external-codex",
-  command: ({ program, order, node }) => [node, ...NODE, program, order, BRAND.command],
+  command: ({ program, order, node }) => [node ?? "node", ...NODE, program, order, BRAND.command],
   read(wrote) {
     const found = lastObjectIn(wrote.stdout);
     if (found?.type !== "turn") {

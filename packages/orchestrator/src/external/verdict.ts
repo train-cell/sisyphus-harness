@@ -11,6 +11,8 @@ export interface Problem {
   readonly reason: string;
   /** For people, and for whoever tries the part after it. */
   readonly why: string;
+  /** False when another try would end in the same way. */
+  readonly again: boolean;
 }
 
 export interface Ran extends Changed {
@@ -33,26 +35,37 @@ export function problemIn(ran: Ran): Problem | null {
     case "stopped":
       return ended("it was stopped");
   }
-  if (files.length === 0 && !isChecked) return { reason: "external_no_work", why: nothing(ran) };
+  if (files.length === 0 && !isChecked) return nothing(ran);
   const measures = measuresIn(ran);
   if (measures.length === 0) return null;
   return {
-    reason: "external_changed_checks",
+    ...{ reason: "external_changed_checks", again: true },
     why: `it has changed what its work is measured by: ${measures.slice(0, 10).join(", ")}. Somebody from outside may do that only when the part names these files`,
   };
 }
 
-const ended = (why: string): Problem => ({ reason: "external_ended", why });
+const ended = (why: string): Problem => ({
+  ...{ reason: "external_ended", why, again: true },
+});
 const minutes = (ms: number): string => {
   const whole = Math.round(ms / 60_000);
   return ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${whole} min`;
 };
 
-function nothing({ end, said }: Ran): string {
+function nothing({ end, said }: Ran): Problem {
   if (said.wantsSignIn)
-    return "it has changed nothing, because it wants to sign in. Nobody gives it a password or a key here, and a command in the sandbox has no network and does not see your home folder, so it cannot do that by itself either";
-  if (end.code === 127) return "the program was not found, or something that it needs to start";
-  return said.trouble === null
-    ? "it has changed nothing, whatever it says"
-    : `it has changed nothing, and it says: ${said.trouble}`;
+    return {
+      ...{ reason: "external_sign_in", again: false },
+      why: "it has changed nothing, because it wants to sign in. Nobody gives it a password or a key here, and a command in the sandbox has no network and does not see your home folder, so it cannot do that by itself either",
+    };
+  if (end.code === 127)
+    return {
+      ...{ reason: "external_not_found", again: false },
+      why: "the program was not found, or something that it needs to start",
+    };
+  const why =
+    said.trouble === null
+      ? "it has changed nothing, whatever it says"
+      : `it has changed nothing, and it says: ${said.trouble}`;
+  return { reason: "external_no_work", why, again: true };
 }
