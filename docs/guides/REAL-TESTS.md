@@ -2,18 +2,19 @@
 
 A test over a stand-in shows that the stand-in works. So a test starts the real thing: the kernel in
 a temporary home, the real command, real processes, real files, a real sandbox. The step `test-doubles`
-of `scripts/check.sh` reads every test in TypeScript and Python and is red when something of ours was
-replaced and nobody wrote why. The Rust tests have no stand-in for our own code.
+of `scripts/check.sh` reads every test in TypeScript, Python and Rust and is red when something of ours
+was replaced and nobody wrote why.
 
 ## The two words
 
 `stands in: <why>`
-: Something is replaced. The reason (four words or more) stands in a comment at the stand-in, right
-  above it, or where the function or object around it begins.
+: Something is replaced. The reason (four words or more, and some of them name something) stands in a
+  comment at the stand-in, right above it, or where the function or object around it begins.
 
 `watches: <what>`
 : A wrapper that gives everything to the real thing and returns its answer. The test sees it, or does
   something at that moment. It is counted apart. If the wrapper changes an answer, this is the wrong word.
+  A mock with an answer of its own cannot watch, so the check does not take this word there.
 
 A shorter time limit or a smaller size is the real thing with another setting and needs no comment.
 
@@ -27,6 +28,22 @@ A shorter time limit or a smaller size is the real thing with another setting an
 | ours | a function, a class or a program of ours | no |
 
 The scanner cannot tell a fault from the kind `ours`, so it counts both as `ours`, with or without a reason.
+
+## What the check sees
+
+It reads the text of a test and starts nothing. It finds:
+
+- mocks of vitest, of `node:test` and of `unittest.mock`, also under another name or taken out of `vi`;
+- what is written over: a method of a real object, a name in a module, a table of ours, `sys.modules`, a
+  `Proxy`, `Object.defineProperty`, `setattr` with and without `monkeypatch`;
+- an object, a class or a function with a type of ours, by a cast, a return type, a type of its own that is
+  made from ours, a subclass, or a trait of ours in Rust;
+- one that goes by the name of a part (`gate`, `store`, `hooks` …), and one that has the same functions as an
+  interface or a protocol of ours although nobody says so;
+- one that says itself what it is: `fake…`, `Stub…`, `stand_in…`.
+
+It does not see a callback that a function gets as a plain argument, and it cannot judge whether a reason
+is true. Whoever reviews a test does that.
 
 ## How to get what is hard to get
 
@@ -44,28 +61,34 @@ The scanner cannot tell a fault from the kind `ours`, so it counts both as `ours
 ## Counts
 
 Before is commit `d2bd6f7d`, read with the same scanner. Nothing had a reason then, and "watches" did
-not exist. What is left of `ours` is a fault, a person who answers at the screen, or a model that
-writes. "Open" has no reason yet (`LATER`).
+not exist. What is left of `ours` is a fault, a person who answers at the screen, a model that writes, or
+a helper that begins the real thing in another way than the program does. One place replaces a whole part
+of ours: the desk in the tests of the screen and of the plain lines, which need a clock that the test
+moves. `packages/cli/test/tui/terminal.test.ts` has the real desk there. "Open" has no reason yet (`LATER`).
 
 | | before: limit | outside | ours | now: limit | watches | outside | ours, with its reason | open |
 |---|---|---|---|---|---|---|---|---|
-| `packages/bff` | 0 | 0 | 9 | 0 | 1 | 0 | 3 | 0 |
-| `packages/cli` | 0 | 1 | 18 | 0 | 0 | 0 | 5 | 5 |
-| `packages/context` | 0 | 0 | 27 | 0 | 8 | 0 | 6 | 0 |
-| `packages/cron` | 0 | 0 | 9 | 0 | 0 | 0 | 4 | 0 |
-| `packages/hooks` | 0 | 0 | 6 | 0 | 3 | 0 | 1 | 0 |
-| `packages/mcp` | 0 | 1 | 4 | 0 | 0 | 1 | 4 | 0 |
-| `packages/orchestrator` | 0 | 0 | 7 | 0 | 1 | 0 | 0 | 0 |
-| `packages/router` | 0 | 0 | 1 | 0 | 0 | 0 | 1 | 0 |
-| `packages/runtime` | 0 | 0 | 58 | 0 | 12 | 0 | 25 | 9 |
+| `crates/harness-kernel` | 0 | 0 | 1 | 0 | 0 | 0 | 1 | 0 |
+| `crates/harness-store` | 0 | 0 | 3 | 0 | 0 | 0 | 3 | 0 |
+| `crates/harness-trust` | 0 | 0 | 4 | 0 | 0 | 0 | 4 | 0 |
+| `packages/bff` | 0 | 0 | 13 | 0 | 3 | 0 | 8 | 0 |
+| `packages/cli` | 0 | 2 | 26 | 0 | 1 | 1 | 12 | 5 |
+| `packages/context` | 0 | 0 | 30 | 0 | 8 | 0 | 9 | 0 |
+| `packages/cron` | 0 | 0 | 12 | 0 | 1 | 0 | 7 | 0 |
+| `packages/hooks` | 0 | 1 | 17 | 0 | 3 | 0 | 3 | 0 |
+| `packages/mcp` | 0 | 1 | 8 | 0 | 0 | 1 | 8 | 0 |
+| `packages/orchestrator` | 0 | 2 | 10 | 0 | 2 | 0 | 0 | 0 |
+| `packages/protocol` | 0 | 0 | 2 | 0 | 0 | 0 | 2 | 0 |
+| `packages/router` | 0 | 0 | 2 | 0 | 0 | 0 | 2 | 0 |
+| `packages/runtime` | 0 | 4 | 75 | 0 | 26 | 1 | 36 | 11 |
 | `packages/testkit` | 0 | 1 | 1 | 0 | 1 | 1 | 0 | 0 |
-| `packages/tools` | 0 | 0 | 16 | 0 | 6 | 0 | 12 | 0 |
-| `python/tests/harness_eval` | 20 | 15 | 86 | 26 | 0 | 16 | 32 | 3 |
-| `python/tests/harness_memory` | 5 | 0 | 11 | 5 | 3 | 0 | 4 | 0 |
-| `python/tests/harness_protocol` | 0 | 1 | 1 | 0 | 0 | 0 | 2 | 0 |
-| `python/tests/harness_voice` | 3 | 3 | 5 | 3 | 0 | 3 | 4 | 0 |
-| `scripts/tests` | 1 | 4 | 12 | 1 | 0 | 4 | 3 | 0 |
-| all | 29 | 26 | 271 | 35 | 35 | 25 | 106 | 17 |
+| `packages/tools` | 0 | 0 | 31 | 0 | 8 | 0 | 19 | 0 |
+| `python/tests/harness_eval` | 20 | 16 | 88 | 26 | 0 | 15 | 35 | 3 |
+| `python/tests/harness_memory` | 5 | 0 | 13 | 5 | 3 | 0 | 5 | 0 |
+| `python/tests/harness_protocol` | 0 | 1 | 2 | 0 | 0 | 0 | 3 | 0 |
+| `python/tests/harness_voice` | 3 | 4 | 5 | 3 | 0 | 4 | 4 | 0 |
+| `scripts/tests` | 1 | 4 | 13 | 1 | 0 | 4 | 4 | 0 |
+| all | 29 | 36 | 356 | 35 | 56 | 27 | 165 | 19 |
 
 Test files that can start the real kernel, before and after. Each of them takes in the helper that starts
 it, by itself or through another helper. Not every one has to use it, so this is an upper limit:

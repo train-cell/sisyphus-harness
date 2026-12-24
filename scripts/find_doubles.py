@@ -62,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
     options = parser.parse_args(argv)
     root = options.root.resolve()
     try:
-        found = doubles_of(root, chosen(tracked_and_new_files(root), options.paths))
+        files = tracked_and_new_files(root)
+        found = doubles_of(root, chosen(files, options.paths), files)
     except (CheckError, OSError, ValueError, SyntaxError) as error:
         print(f"find_doubles: could not run: {error}", file=sys.stderr)
         return 2

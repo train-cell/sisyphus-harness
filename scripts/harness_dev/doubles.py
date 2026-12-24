@@ -16,6 +16,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from harness_dev.doubles_ours import Ours, ours_in
+
 # Kinds, from the most to the least harm.
 OURS = "ours"  # A part of this project is replaced.
 OUTSIDE = "outside"  # Something that is not of this project is replaced.
@@ -23,13 +25,24 @@ LIMIT = "limit"  # Only a number is another one.
 
 TESTS = re.compile(
     r"(?:packages/[^/]+/test/|apps/[^/]+/(?:test|e2e)/|python/tests/|scripts/tests/)"
-    r"(?!(?:.*/)?fixtures/).*\.(?:ts|tsx|py)"
+    r".*\.(?:[mc]?[tj]s|tsx|py)|(?:.*/)?conftest\.py|crates/[^/]+/(?:src|tests)/.*\.rs"
+)
+PRETENDS = re.compile(
+    r"_?(?:(?:start|make|new|an?|the|some)_?)?"
+    r"(?:[Ff]ake|[Ss]tub|[Mm]ock|[Dd]ummy|[Pp]retend|[Ss]tand_?[Ii]n)(?:[A-Z_\d]\w*)?"
 )
 REASON = re.compile(r"(?i)\b(stands in|watches):\s*(\S.*)")
 COMMENT = re.compile(r"\s*(?:#|//|/\*|\*|\"\"\")")
 TRAILING = re.compile(r"(?:\s#|//|/\*)")
-# "stands in: x" says nothing. A reason is a small sentence.
-FEWEST_WORDS = 4
+# "stands in: x" says nothing. A reason is a small sentence, and some of its words name something.
+FEWEST_WORDS, FEWEST_NAMING = 4, 2
+WORD = re.compile(r"[^\W\d_]{2,}")
+EMPTY = """a an and any are as be because but by double fake for from has here in is it its later
+mock need needed needs no not of on one only or our real reason so some something stand stands stub
+test tests that the there thing things this to use used was we which with"""
+EMPTY_WORDS = frozenset(EMPTY.split())
+# Whoever writes this has no reason yet.
+PROMISES = frozenset({"todo", "fixme", "tbd", "xxx"})
 
 
 @dataclass(frozen=True)
@@ -41,8 +54,11 @@ class Double:
     form: str
     kind: str
     what: str
-    # Where the function or the object begins that it belongs to. A reason can stand there too.
-    outer: int
+    # Where else a reason can stand: where the function or the object begins that it belongs to, or
+    # where it is used.
+    outer: tuple[int, ...]
+    # It can hand something on, so it may say `watches`.
+    asks: bool = True
     reason: str | None = None
     # The real thing does the work, and somebody listens.
     only_watches: bool = False
@@ -65,10 +81,18 @@ class TestFile:
     found: list[Double] = field(default_factory=list)
 
     def add(
-        self, first: int, last: int, form: str, kind: str, what: str, *, outer: int = 0
+        self,
+        lines: tuple[int, int],
+        form: str,
+        kind: str,
+        what: str,
+        *,
+        outer: tuple[int, ...] = (),
+        asks: bool = True,
     ) -> None:
+        """`lines` are the first and the last one."""
         said = " ".join(what.split())[:90]
-        self.found.append(Double(self.path, first, last, form, kind, said, outer or first))
+        self.found.append(Double(self.path, *lines, form, kind, said, outer, asks))
 
     def explained(self) -> list[Double]:
         """The stand-ins with the reasons that stand beside them. One reason holds for lines that
@@ -77,11 +101,13 @@ class TestFile:
         return [self._with_reason(double, spans) for double in sorted(self.found, key=_place)]
 
     def _with_reason(self, double: Double, spans: set[tuple[int, int]]) -> Double:
-        found = self._reason_at(double.line, spans) or self._reason_at(double.outer, spans)
-        if found is None:
-            return double
-        word, reason = found
-        return replace(double, reason=reason, only_watches=word == "watches")
+        places = (self._reason_at(line, spans) for line in (double.line, *double.outer))
+        for word, reason in (found for found in places if found is not None):
+            # Whoever has the answer ready does not watch, whatever the comment says.
+            if word == "watches" and not double.asks:
+                continue
+            return replace(double, reason=reason, only_watches=word == "watches")
+        return double
 
     def _reason_at(self, line: int, spans: set[tuple[int, int]]) -> tuple[str, str] | None:
         own = self._comment(line, trailing=True)
@@ -113,26 +139,35 @@ class TestFile:
         if trailing and not TRAILING.search(text[: found.start()]):
             return None
         why = found.group(2).rstrip("*/ ").rstrip('"')
-        # A long reason goes on in the next line of the comment.
-        if len(why.split()) < FEWEST_WORDS:
-            return None
-        return found.group(1).lower(), why
+        return (found.group(1).lower(), why) if _is_reason(why) else None
+
+
+def _is_reason(why: str) -> bool:
+    """A long reason goes on in the next line of the comment, so its first line is enough."""
+    words = {word.casefold() for word in WORD.findall(why)}
+    if words & PROMISES:
+        return False
+    naming = {word for word in words - EMPTY_WORDS if len(word) > 2}
+    return len(why.split()) >= FEWEST_WORDS and len(naming) >= FEWEST_NAMING
 
 
 def _place(double: Double) -> tuple[int, int]:
     return double.line, double.last
 
 
-Rules = Callable[[TestFile, str], None]
+Rules = Callable[[TestFile, str, Ours], None]
 
 
-def doubles_in(path: str, text: str) -> list[Double]:
+NOTHING = Ours()
+
+
+def doubles_in(path: str, text: str, ours: Ours = NOTHING) -> list[Double]:
     """Every stand-in of one test file, in the order of the text."""
-    from harness_dev import doubles_python, doubles_typescript
+    from harness_dev import doubles_python, doubles_rust, doubles_typescript
 
-    rules: Rules = doubles_python.read if path.endswith(".py") else doubles_typescript.read
+    rules: dict[str, Rules] = {"py": doubles_python.read, "rs": doubles_rust.read}
     file = TestFile(path, text.splitlines())
-    rules(file, text)
+    rules.get(path.rpartition(".")[2], doubles_typescript.read)(file, text, ours)
     return file.explained()
 
 
@@ -166,9 +201,11 @@ def test_files(names: Iterable[str]) -> list[str]:
     return [name for name in names if TESTS.fullmatch(name)]
 
 
-def doubles_of(root: Path, names: Iterable[str]) -> list[Double]:
+def doubles_of(root: Path, names: Iterable[str], everything: Iterable[str]) -> list[Double]:
+    """The stand-ins in the tests among `names`. `everything` says what is ours."""
+    ours = ours_in(root, everything)
     return [
         double
         for name in test_files(names)
-        for double in doubles_in(name, (root / name).read_text(encoding="utf-8"))
+        for double in doubles_in(name, (root / name).read_text(encoding="utf-8"), ours)
     ]

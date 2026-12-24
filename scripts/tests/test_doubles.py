@@ -1,5 +1,5 @@
-"""The check for stand-ins: which forms it finds in TypeScript and in Python, what it leaves alone,
-and what counts as a reason."""
+"""The check for stand-ins: the usual forms, what it leaves alone, what counts as a reason, and the
+program itself. `test_doubles_forms.py` has the ways around it."""
 
 import subprocess
 import sys
@@ -172,7 +172,8 @@ def test_a_reason_can_stand_where_the_function_or_the_object_begins(text: str) -
 
 
 def test_somebody_who_only_watches_is_counted_apart() -> None:
-    text = f"{IMPORTS}// watches: what the real gate is asked\n{GATE}\n"
+    gate = "const gate: Gate = { check: async (...given) => real.check(...given) };"
+    text = f"{IMPORTS}// watches: what the real gate is asked\n{gate}\n"
     (double,) = doubles_in(TS, text)
     assert (double.is_open, double.only_watches) == (False, True)
     (double,) = doubles_in(TS, text.replace("watches", "stands in"))
@@ -191,10 +192,12 @@ def test_only_the_files_of_tests_are_read() -> None:
     names = [
         *(TS, PY, "scripts/tests/test_a.py", "apps/web/e2e/a.spec.ts"),
         *("packages/x/test/support/lab.ts", "packages/x/test/ui/a.test.tsx"),
+        *("packages/x/test/fixtures/a.ts", "python/tests/x/fixtures/a.py", "conftest.py"),
+        *("packages/x/test/support/a.mjs", "crates/x/tests/a.rs", "crates/x/src/a.rs"),
     ]
     others = [
         *("packages/x/src/a.ts", "python/harness_eval/a.py", "scripts/check.sh"),
-        *("packages/x/test/fixtures/a.ts", "python/tests/x/fixtures/a.py", "README.md"),
+        *("packages/x/test/fixtures/a.json", "crates/x/build.rs", "README.md"),
     ]
     assert doubles.test_files([*names, *others]) == names
 
