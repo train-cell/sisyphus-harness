@@ -2,11 +2,13 @@
  * Whose yes starts a program of somebody else (plan §8.6, §6.2): that of a person at a terminal, for this one start and for the program that lay
  * there when they were asked. No rule, no script and no answer that came too late stands in for it.
  */
+import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { TERMS_READ } from "@harness/orchestrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { outsideSince } from "./support/record.ts";
 import {
   agreeTo,
   allow,
@@ -23,6 +25,8 @@ import {
 } from "./support/stand-ins.ts";
 import { flat, runsIn } from "./support/team.ts";
 import type { Workshop } from "./support/workshop.ts";
+import { pause, Terminal } from "./tui/support/pty.ts";
+import { KEY } from "./tui/support/virtual.ts";
 
 let shop: Workshop;
 let programs: string;
@@ -35,7 +39,19 @@ afterAll(async () => {
 });
 
 const WORDS = ["run", "Δύο φάκελοι", ...GIVEN, ...CHECK];
+const PROGRAM = join(import.meta.dirname, "../src/bin.ts");
 const DOES = "mkdir -p one; echo καλό > one/x.txt";
+
+/** One run that has asked once and begun nothing. Nothing was used, and that is known. */
+const isRefusedOnce = async (before: number): Promise<void> => {
+  const [first, ...others] = await outsideSince(shop, before);
+  expect(others).toEqual([]);
+  expect([first?.begins, first?.effects]).toEqual([undefined, []]);
+  expect(first?.run.receipt).toMatchObject({
+    ...{ terminal_state: "failed", state_reason: "external_refused" },
+    usage: { output_tokens: 0, cost_usd: 0 },
+  });
+};
 
 describe("a start of a program of somebody else", () => {
   const rules = () => join(shop.at.home, "config", "rules.toml");
@@ -72,6 +88,7 @@ not_match = ["claude"]
       const ran = await shop.cli(WORDS, atTerminal());
       expect(ran.exit, ran.screen).toBe(0);
       expect(ran.screen.split("Allow this once?").length - 1).toBe(1);
+      expect(flat(ran)).toContain(`start claude: ${join(programs, "claude")} -p`);
       expect(flat(ran)).toContain("--permission-mode acceptEdits --allowedTools Bash");
       expect(onBranch(shop, "one/x.txt")).toBe("καλό\n");
     } finally {
@@ -96,9 +113,39 @@ not_match = ["claude"]
     expect(onBranch(shop, "one/x.txt")).toBe("καλό\n");
   });
 
+  it("has a yes at a real terminal only: a script has none, and a person is asked there despite --yes", async () => {
+    await shop.scene([...OURS, verdict()]);
+    willDo(shop, DOES);
+    const running = shop.cli([...WORDS, "--wait-minutes", "2"]);
+    const code = await shop.questionCode();
+    const { PATH = "", TMPDIR = "" } = process.env;
+    const script = spawnSync(process.execPath, [PROGRAM, "approve", code, "--yes"], {
+      ...{ env: { PATH, TMPDIR, ...shop.env }, cwd: shop.root, encoding: "utf8" },
+      input: "yes\ny\nναι\n",
+    });
+    expect(script.status, script.stderr).toBe(3);
+    expect(script.stderr).toContain("only you can say yes to a program of somebody else");
+    const at = new Terminal(shop, { words: ["approve", code, "--yes"], columns: 200 });
+    try {
+      await at.hears("Allow this once?");
+      // It waits for the person, and nothing has begun.
+      await pause(500);
+      expect(at.screen.raw).not.toContain("allowed once");
+      at.type("y", KEY.enter);
+      await at.hears("allowed once");
+      expect((await at.ended).code).toBe(0);
+    } finally {
+      await at.close();
+    }
+    const ran = await running;
+    expect(ran.exit, ran.screen).toBe(0);
+    expect(onBranch(shop, "one/x.txt")).toBe("καλό\n");
+  });
+
   it("does not happen when its owner has switched it off while the question waited", async () => {
     await shop.scene([...OURS, ...REST]);
     willDo(shop, DOES);
+    const before = (await runsIn(shop)).length;
     const running = shop.cli([...WORDS, "--wait-minutes", "2"]);
     const code = await shop.questionCode();
     expect((await shop.cli(["external", "off", "claude"])).exit).toBe(0);
@@ -108,6 +155,7 @@ not_match = ["claude"]
     expect(ran.exit, ran.screen).toBe(0);
     expect(flat(ran)).toContain("it is not switched on here");
     expect(flat(ran)).not.toContain("claude has ended");
+    await isRefusedOnce(before);
     expect(onBranch(shop, "one/x.txt")).toBe("καλό από εμάς\n");
   });
 
@@ -123,6 +171,7 @@ not_match = ["claude"]
     writeFileSync(place, JSON.stringify({ workers: { claude: on } }), { mode: 0o600 });
     await shop.scene([...OURS, ...REST]);
     willDo(shop, DOES);
+    const before = (await runsIn(shop)).length;
     const running = shop.cli([...WORDS, "--wait-minutes", "2"]);
     const code = await shop.questionCode();
     rmSync(link);
@@ -133,6 +182,7 @@ not_match = ["claude"]
     expect(ran.exit, ran.screen).toBe(0);
     expect(flat(ran)).toContain("another program lies there since you were asked");
     expect(flat(ran)).not.toContain("claude has ended");
+    await isRefusedOnce(before);
     expect(onBranch(shop, "one/x.txt")).toBe("καλό από εμάς\n");
   });
 });

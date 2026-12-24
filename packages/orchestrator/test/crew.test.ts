@@ -317,38 +317,6 @@ describe("a crash", () => {
   });
 });
 
-describe("one line of the record has 64 KiB, and a part", () => {
-  const longest = () =>
-    Math.max(...site.events.map(({ payload }) => Buffer.byteLength(JSON.stringify(payload))));
-
-  it("with a long answer in Greek and many names keeps the end of the answer", async () => {
-    const names = Array.from({ length: 200 }, (_, at) => `a/${"ω".repeat(60)}-${at}`);
-    const many: Play = ({ folder }) => {
-      for (const name of names) put(folder, name, "");
-      return done(`${"ω".repeat(30_000)}τέλος`);
-    };
-    await site.cards(card("a", ["a"]));
-    await site.crew({ a: many }).work();
-    expect(site.state("a")).toMatchObject({ state: "accepted" });
-    expect(site.state("a").files).toHaveLength(200);
-    expect(site.state("a").answer.endsWith("τέλος")).toBe(true);
-    expect(longest()).toBeLessThan(64 * 1024);
-  });
-
-  it("with more names than that goes back, and its work stays on its branch", async () => {
-    const many: Play = ({ folder }) => {
-      for (let at = 0; at < 600; at += 1) put(folder, `a/${"ω".repeat(60)}-${at}`, "");
-      return done();
-    };
-    await site.cards(card("a", ["a"]), card("b", ["b"]));
-    await site.crew({ a: many, b: writes("b/1", "b") }).work();
-    expect(site.states()).toEqual({ a: "given_up", b: "accepted" });
-    expect(site.state("a").why).toContain("it has changed 600 files");
-    expect(site.notes.join()).toContain("is on the branch");
-    expect(longest()).toBeLessThan(64 * 1024);
-  });
-});
-
 it("a part that comes later is worked on too, until nobody has more", async () => {
   const more = new AbortController();
   const crew = site.crew({ a: writes("a/1", "a"), b: writes("b/1", "b") });

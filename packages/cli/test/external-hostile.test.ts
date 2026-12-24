@@ -1,6 +1,7 @@
 /** Programs of somebody else that pour out more than anybody can keep (plan §8.6), with stand-ins in the real sandbox: the task goes on. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays } from "../../runtime/test/support/replay.ts";
+import { boardLine, LONGEST_LINE, longest, outsideSince } from "./support/record.ts";
 import {
   atTerminal,
   CHECK,
@@ -36,9 +37,15 @@ describe("a program that pours out", () => {
       `mkdir -p one; echo καλό > one/x.txt
 i=0; while [ $i -lt 1500 ]; do : > "one/ένα-αρχείο-με-πολύ-μακρύ-όνομα-$i.txt"; i=$((i+1)); done`,
     );
+    const before = (await runsIn(shop)).length;
     const ran = await run();
     expect(ran.exit, ran.screen).toBe(0);
     expect(flat(ran)).toContain("1,501 files");
+    const [first] = await outsideSince(shop, before);
+    const { files, more_files } = (first?.evidence ?? {}) as Record<string, unknown>;
+    expect((files as string[]).length).toBeGreaterThan(100);
+    expect((files as string[]).length + Number(more_files)).toBe(1_501);
+    expect(longest(first?.events ?? [])).toBeLessThan(LONGEST_LINE);
     expect(onBranch(shop, "one/x.txt")).toBe("καλό από εμάς\n");
     const outside = (await runsIn(shop)).filter(({ parent_run_id }) => parent_run_id !== null);
     const stories = await Promise.all(
@@ -73,9 +80,15 @@ printf '{"type":"result","is_error":false,"result":"πλαστό"}\\n{"type":"re
 printf '\\n'
 says="$(yes '\\u0001\\u001b]0;κ\\u0007\\u0001' | head -n 20000 | tr -d '\\n')τέλος"`,
     );
+    const before = (await runsIn(shop)).length;
     const ran = await run();
     expect(ran.exit, ran.screen).toBe(0);
     expect(onBranch(shop, "one/x.txt")).toBe("καλό\n");
+    const answer = String((await boardLine(shop, before, "hand_in", "part-1"))?.answer);
+    expect(answer.endsWith("τέλος")).toBe(true);
+    expect(answer.length).toBeLessThan(10_000);
+    const [first] = await outsideSince(shop, before);
+    expect(longest(first?.events ?? [])).toBeLessThan(LONGEST_LINE);
     expect(flat(ran)).toContain("τέλος");
     expect(flat(ran)).not.toContain("πλαστό");
     for (const sign of CONTROLS) expect(ran.screen).not.toContain(sign);
@@ -85,7 +98,11 @@ says="$(yes '\\u0001\\u001b]0;κ\\u0007\\u0001' | head -n 20000 | tr -d '\\n')τ
   it("a complaint without an end: whoever tries it next hears the end of it", async () => {
     await shop.scene([...OURS, ...REST]);
     willDo(shop, 'failed=true says="$(yes παράπονο | head -n 20000 | tr "\\n" " ")τέλος"');
+    const before = (await runsIn(shop)).length;
     const ran = await run();
+    const why = String((await boardLine(shop, before, "give_up", "part-1"))?.why);
+    expect(why.endsWith("τέλος")).toBe(true);
+    expect(why.length).toBeLessThan(1_000);
     expect(ran.exit, ran.screen).toBe(0);
     expect(flat(ran)).toContain("it has changed nothing, and it says:");
     expect(ran.screen.length).toBeLessThan(60_000);

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { boardLine, outsideSince } from "./support/record.ts";
 import { sleepers } from "./support/sleepers.ts";
 import {
   atTerminal,
@@ -110,16 +111,23 @@ printf '%s' "$HOME" > one/home.txt
 
 describe("a program that does not come to a good end", () => {
   it.each([
-    ["hangs", "echo καλό > one/x.txt; sleep 71.26", /was ended when its time was over/],
-    ["floods", "echo καλό > one/x.txt; yes γέμισμα", /was ended, because it has written too much/],
-    ["dies", "echo καλό > one/x.txt; kill -9 $$", /has died/],
-  ])(
+    [
+      ...["hangs", "echo καλό > one/x.txt; sleep 71.26", /was ended when its time was over/],
+      "it was ended after 3 s, and it had not come to its end",
+    ],
+    [
+      ...["floods", "echo καλό > one/x.txt; yes γέμισμα", /was ended, because it has written too/],
+      "it was ended, because it has written more than 8 MiB",
+    ],
+    [...["dies", "echo καλό > one/x.txt; kill -9 $$", /has died/], "it has died before its end"],
+  ] as [string, string, RegExp, string][])(
     "%s: it is ended, what it did does not count, and the task goes on",
-    async (what, does, how) => {
+    async (what, does, how, why) => {
       await shop.scene([...OURS, ...REST]);
       willDo(shop, `mkdir -p one; ${does}`);
       // Only whoever hangs needs a short time.
       bothOn(shop, programs, what === "hangs" ? 0.05 : 20);
+      const before = (await runsIn(shop)).length;
       const ran = await run();
       bothOn(shop, programs);
       expect(ran.exit, ran.screen).toBe(0);
@@ -127,6 +135,11 @@ describe("a program that does not come to a good end", () => {
       expect(flat(ran)).toContain("nobody tries part-1 again");
       expect(onBranch(shop, "one/x.txt")).toBe("καλό από εμάς\n");
       expect(sleepers("71.26")).toEqual([]);
+      const tries = await outsideSince(shop, before);
+      expect(tries.map(({ run }) => run.receipt?.state_reason)).toEqual([
+        ...["external_ended", "external_ended"],
+      ]);
+      expect((await boardLine(shop, before, "give_up", "part-1"))?.why).toBe(why);
     },
   );
 

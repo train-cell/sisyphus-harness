@@ -5,6 +5,7 @@ import { BRAND } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { cutOff } from "./support/cut-off.ts";
+import { outsideSince } from "./support/record.ts";
 import { groupsOf, ownGroup, sleepers } from "./support/sleepers.ts";
 import {
   allow,
@@ -66,6 +67,9 @@ describe("a task that ends while the program works", () => {
     expect(all.length).toBeGreaterThan(1);
     expect(all.filter(({ state }) => state === "running")).toEqual([]);
     expect(all[0]).toMatchObject({ state: "cancelled" });
+    // A cancel of the task is no failure of the part.
+    const outside = await outsideSince(shop, before);
+    expect(outside.map(({ run }) => run.receipt?.terminal_state)).toEqual(["cancelled"]);
   });
 
   it("because the program around it was killed: nothing is started twice in one run, and the next worker finds the work", async () => {
@@ -96,6 +100,14 @@ describe("a task that ends while the program works", () => {
     // The first start is in the record as what it was. The second one was a new run, and a person has allowed that too.
     expect(below.filter(({ state_reason }) => state_reason === "external_cut")).toHaveLength(1);
     expect(ran.screen.split("Allow this once?").length - 1).toBe(1);
+    const [first, second, ...others] = await outsideSince(shop, before);
+    expect(others).toEqual([]);
+    expect(first?.run.receipt).toMatchObject({
+      ...{ terminal_state: "failed", state_reason: "external_cut" },
+      usage: { cost_usd: null },
+    });
+    for (const one of [first, second])
+      expect(one?.effects.map(({ kind }) => kind)).toEqual(["process_exec"]);
   });
 
   it("before it began: the old question is closed, and the person is asked once more", async () => {
