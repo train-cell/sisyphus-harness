@@ -132,7 +132,10 @@ describe("where a lesson belongs", () => {
     const draft = order(decision);
     expect(draft.version).toBe("1.2.0");
     // The text in use says it already, so the comparison is with the one that would take its place.
-    expect(textsOf(draft.guidance, "demo")).toEqual({ before: "- Use `npm`, not `pnpm`.", after: `- ${RULE}` });
+    expect(textsOf(draft.guidance, "demo")).toEqual({
+      before: "- Use `npm`, not `pnpm`.",
+      after: `- ${RULE}`,
+    });
   });
 
   it("never goes into a skill that another project was taught", async () => {
@@ -266,7 +269,9 @@ describe("what a project may read of a learned text", () => {
     const text = second.files.get(SKILL_FILE)?.toString("utf8") ?? "";
     expect(text).toContain("`demo`");
     expect(textOf(second.guidance.after, "other")).not.toContain("`demo`");
-    expect(textOf(second.guidance.after, "other")).toContain("- In the project `other`: Answer in Greek.");
+    expect(textOf(second.guidance.after, "other")).toContain(
+      "- In the project `other`: Answer in Greek.",
+    );
     // In a project that has taught nothing the skill reads as it did before.
     const version = { ...(found.live as Version), files: second.files };
     expect(textFor(version, "third")).toBe("# Install\n\n1. Run `npm ci`.");

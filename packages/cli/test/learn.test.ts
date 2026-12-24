@@ -1,8 +1,9 @@
 /** `learn`, `learn on` and `learn off`, `learn yes` and the look after each run, in a real kernel, with a played model (plan §9.2, H12). */
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { learningFlagRows } from "@harness/runtime";
+import type { ReplayServer } from "@harness/testkit";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { LEARNING_FLAGS } from "../src/work/flags.ts";
@@ -168,27 +169,26 @@ describe("a correction in a real conversation", () => {
     expect(await learningNotes()).toEqual(["switched_off"]);
   });
 
-  it("with new parts on, the first try runs in a copy of the kernel's own, and the second is refused: nothing is proposed", async () => {
+  it("with new parts on, the first try runs without the lesson and the second with it, and a proposal waits", async () => {
     expect((await shop.cli(["flags", "set", "learning.corrections", "on"])).exit).toBe(0);
     expect((await shop.cli(["learn", "on"])).exit).toBe(0);
-    const after = await correctedConversation();
-    // The first try is a run of its own in the kernel, with origin replay: the person's conversation does not have it.
-    expect(await replayRuns()).toHaveLength(1);
-    expect(after.err).toMatch(/cannot be put into a trial|δεν μπορεί ακόμα να μπει σε δοκιμή/);
-    expect(after.err).toContain("error: ERR_LEARN_LESSON");
-    expect(await learningNotes()).toEqual(["lesson_not_tried"]);
-    const candidates = join(shop.at.home, "candidates");
-    expect(existsSync(candidates) ? readdirSync(candidates) : []).toEqual([]);
+    const { model } = await trialConversation();
+    // Both tries are runs of their own in the kernel, with origin replay: the person's conversation does not have them.
+    expect(await replayRuns()).toHaveLength(2);
+    const withLesson = model.player.requests.map(({ request }) =>
+      systemTextOf(request.messages).includes(LESSON_IN_PROMPT),
+    );
+    expect(withLesson).toEqual([false, false, false, true, true]);
+    expect(await learningNotes()).toEqual(["proposed"]);
   });
 });
 
 describe("learn and learn yes", () => {
-  it("learn FOCUS says what came of the correction it names, and fails with its code", async () => {
-    expect((await shop.cli(["flags", "set", "learning.corrections", "on"])).exit).toBe(0);
-    expect((await shop.cli(["learn", "on"])).exit).toBe(0);
-    await correctedConversation();
+  it("learn FOCUS says what came of the correction it names", async () => {
+    await trialConversation();
     const told = await shop.cli(["learn", "pnpm"]);
-    expect(told.exit).toBe(1);
+    expect(told.exit).toBe(0);
+    expect(told.out).toMatch(/The same proposal waits already|Η ίδια πρόταση περιμένει ήδη/);
   });
 
   it("yes is refused while the store has no promotion in this build", async () => {
@@ -198,22 +198,36 @@ describe("learn and learn yes", () => {
 });
 
 /** As `correctedConversation`, and the first try of the lesson has its own turns: it asks for pnpm too, and nobody can allow it. */
-async function trialConversation(): Promise<Said> {
+async function trialConversation(
+  beforeCorrection: () => void = () => undefined,
+): Promise<{ model: ReplayServer; second: Said }> {
   expect((await shop.cli(["flags", "set", "learning.corrections", "on"])).exit).toBe(0);
   expect((await shop.cli(["learn", "on"])).exit).toBe(0);
   await shop.scene([bash("npm install"), says(text("Έγινε."))]);
   const first = await runWithYes(["run", "Εγκατάστησε τις εξαρτήσεις.", "--json"]);
   expect(first.exit).toBe(0);
-  await shop.modelSays([
-    bash("pnpm install"),
+  beforeCorrection();
+  // The correction, then the first try (no lesson: it runs npm), then the second (with the lesson: it runs pnpm).
+  const model = await shop.modelSays([
+    says(text("Εντάξει.")),
+    bash("npm install"),
     says(text("Έγινε.")),
-    bash("pnpm install"),
+    { ...bash("pnpm install"), when: { contains: LESSON_IN_PROMPT } },
     says(text("Έγινε.")),
   ]);
   const second = await runWithYes(["run", "Όχι, βάλε pnpm αντί για npm.", "--continue"]);
   expect(second.exit).toBe(0);
-  return second;
+  return { model, second };
 }
+
+/** Only the second try has it: a rule that the run reads is written in the system prompt. */
+const LESSON_IN_PROMPT = "pnpm";
+
+const systemTextOf = (messages: readonly { role: string; text: string }[]): string =>
+  messages
+    .filter(({ role }) => role === "system")
+    .map(({ text }) => text)
+    .join("\n");
 
 /** The runs that a person started, of the whole kernel. */
 async function personRuns(): Promise<{ run_id: string; session_id: string }[]> {
@@ -237,18 +251,21 @@ describe("a try of a lesson is a run of its own", () => {
     expect(mine).not.toContain(trial?.session_id);
   });
 
-  it("refuses the command that nobody can allow, and the record marks it as a refusal for want of a yes", async () => {
+  it("refuses the command that nobody can allow, in both tries, and the record marks it as a refusal for want of a yes", async () => {
     await trialConversation();
-    const [trial] = await replayRuns();
-    const { events } = await shop.at.system.call("run.events", {
-      run_id: trial?.run_id ?? "",
-      after_seq: 0,
-      limit: 500,
-    });
-    const refused = events.filter(
-      (event) => event.event_type === "tool_result" && event.payload.code === "ERR_NOBODY_TO_ASK",
-    );
-    expect(refused.length).toBeGreaterThan(0);
+    const runs = await replayRuns();
+    expect(runs).toHaveLength(2);
+    for (const { run_id } of runs) {
+      const { events } = await shop.at.system.call("run.events", {
+        run_id,
+        after_seq: 0,
+        limit: 500,
+      });
+      const refused = events.filter(
+        (event) => event.event_type === "tool_result" && event.payload.code === "ERR_NOBODY_TO_ASK",
+      );
+      expect(refused.length).toBeGreaterThan(0);
+    }
   });
 
   it("leaves no copy of the project behind after the try", async () => {
@@ -268,11 +285,10 @@ describe("a try of a lesson is a run of its own", () => {
   });
 
   it("says in one sentence that a project without a commit has no copy to try in", async () => {
-    await trialConversation();
-    rmSync(join(shop.root, ".git"), { recursive: true, force: true });
-    const told = await shop.cli(["learn", "pnpm"]);
-    expect(told.exit).toBe(1);
-    expect(told.out).toMatch(/no commit in git to copy|δεν έχει commit στο git/);
-    expect(told.out).toContain("error: ERR_LEARN_ROOM");
+    const { second } = await trialConversation(() =>
+      rmSync(join(shop.root, ".git"), { recursive: true, force: true }),
+    );
+    expect(second.err).toMatch(/no commit in git to copy|δεν έχει commit στο git/);
+    expect(second.err).toContain("error: ERR_LEARN_ROOM");
   });
 });

@@ -3,10 +3,14 @@
  * origin `replay`. The run is put together by the same functions as any run (begin.ts, assemble.ts). It asks nobody: a question
  * that nobody answers is refused, and the refusal is marked, so the learner counts that command as the choice of the model.
  */
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { readOwn, readProject } from "@harness/importers";
 import type { KernelClient } from "@harness/protocol";
 import {
+  type Artifact,
   Cancelled,
+  type Files,
   type Replayer,
   type RunGrant,
   RuntimeError,
@@ -15,6 +19,7 @@ import {
 } from "@harness/runtime";
 import { messageOf } from "../cause.ts";
 import { readModels } from "../models/settings.ts";
+import { storedParts } from "../parts/in-use.ts";
 import type { Look } from "../show/look.ts";
 import { PersonsWord } from "./approver.ts";
 import { type WorkOptions, work } from "./assemble.ts";
@@ -54,21 +59,17 @@ export interface RoomGiven {
 }
 
 /**
- * The replayer of the learner. Each call is one try: a copy, a run of its own, and its record as the learner reads it. The copy
- * is taken away at the end, also after an error or a stop. A text of a lesson is not put into a run yet, so such a try is refused
- * before anything starts.
+ * The replayer of the learner. Each call is one try: a copy, a run of its own, and its record as the learner reads it. The parts
+ * of the run are the store's, with the artifact of the try in place of its copy, so the two tries differ in that one artifact only.
+ * The copy and its folder of parts are taken away at the end, also after an error or a stop.
  */
 export function roomFor(given: RoomGiven): Replayer {
-  return async ({ request, guidance }, signal) => {
-    if (guidance !== null) {
-      throw new RuntimeError(
-        "ERR_LEARN_LESSON",
-        "the text of a lesson is not put into a trial run in this build yet",
-      );
-    }
+  return async ({ request, artifact }, signal) => {
     signal.throwIfAborted();
     const { appHome, system, trial } = given;
     const copy = await makeCopy(given, signal);
+    // Beside the copy and outside of it, so that the copy stays the only thing that the run sees.
+    const parts = `${copy.folder}.parts`;
     const stop = new AbortController();
     const cancel = () => stop.abort(new Cancelled("user_cancelled"));
     if (signal.aborted) cancel();
@@ -77,6 +78,7 @@ export function roomFor(given: RoomGiven): Replayer {
       const leftOutText = leftOut(copy.project);
       if (leftOutText !== null) trial.note(leftOutText);
       const grant = await startRun(given, copy, request, stop.signal);
+      await writePartsOf(parts, { system, appHome }, grant.run.run_id, artifact, stop.signal);
       const model = await meet(chooseModel(await readModels(appHome), named(given)), stop.signal);
       const setup = await readProject(copy.project.ref.root);
       const own = await readOwn(appHome);
@@ -96,6 +98,7 @@ export function roomFor(given: RoomGiven): Replayer {
           word: new PersonsWord(),
           trial: true,
         },
+        parts,
         note: trial.note,
         signal: stop.signal,
       };
@@ -110,9 +113,42 @@ export function roomFor(given: RoomGiven): Replayer {
       return round;
     } finally {
       signal.removeEventListener("abort", cancel);
+      await rm(parts, { recursive: true, force: true });
       await dropCopy(given.project.root, copy);
     }
   };
+}
+
+/**
+ * Writes the parts that a run of the store would read, and in place of the store's copy of one artifact, its files as they are
+ * given. A part that the store does not serve in this run is not written, as the run would not read it either.
+ */
+async function writePartsOf(
+  folder: string,
+  given: Pick<RoomGiven, "appHome" | "system">,
+  runId: string,
+  artifact: Artifact | null,
+  signal: AbortSignal,
+): Promise<void> {
+  // A store without parts writes no file, and the run still needs the folder.
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  const shelf = await storedParts(given.system, given.appHome, runId);
+  for (const id of shelf.ids) {
+    const part = await shelf.read(id);
+    if (part !== null && part.sha256 !== null)
+      await writeFiles(join(folder, id), part.files, signal);
+  }
+  if (artifact === null) return;
+  await rm(join(folder, artifact.artifact_id), { recursive: true, force: true });
+  await writeFiles(join(folder, artifact.artifact_id), artifact.files, signal);
+}
+
+async function writeFiles(folder: string, files: Files, signal: AbortSignal): Promise<void> {
+  for (const [path, bytes] of files) {
+    signal.throwIfAborted();
+    await mkdir(dirname(join(folder, path)), { recursive: true, mode: 0o700 });
+    await writeFile(join(folder, path), bytes, { flag: "wx", mode: 0o600 });
+  }
 }
 
 /** The copy of the project from its commit. A project without git or without a commit has none, and that is said in words. */
