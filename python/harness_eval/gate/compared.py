@@ -212,10 +212,6 @@ def _not_worse(
     if found.protected_lost or "loss-behind-incidents" in reasons:
         text = "an incident of ours hides whether something is lost"
         return left_open(name, INCIDENTS, text, points)
-    problems = [*(problem.message for problem in found.problems)]
-    problems += [text for code, text in reasons.items() if code in _ORDER]
-    if problems:
-        return left_open(name, NO_NUMBERS, problems[0], points)
     for what, there, least in (
         ("pairs", found.pairs, needed.pairs),
         ("families of tasks", found.families, needed.families),
@@ -223,6 +219,10 @@ def _not_worse(
     ):
         if there < least:
             return left_open(name, SMALL, f"too few {what}", there, least)
+    problems = [*(problem.message for problem in found.problems)]
+    problems += [text for code, text in reasons.items() if code in _ORDER]
+    if problems:
+        return left_open(name, NO_NUMBERS, problems[0], points)
     if "not-worse-proven" not in reasons:
         text = reasons.get("loss-not-excluded", "nothing is proven")
         return left_open(name, UNDECIDED, text, points, -margin)

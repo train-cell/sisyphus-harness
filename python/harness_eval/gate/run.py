@@ -1,0 +1,219 @@
+"""Declares a trial and makes its runs with the arena, stage by stage (plan §11.3, §11.4, H11).
+
+First the old version runs alone: that shows what each task usually needs. The limits of the trial
+come from there, the declaration is written, and only then the versions take turns. Every run lies
+in the folder of the trial and goes on after an interruption where it stopped.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from harness_eval.arena.adapters import Arm
+from harness_eval.arena.finished import Finished, read_finished
+from harness_eval.arena.guard import code_digest
+from harness_eval.arena.limits import Limits, limits_of, with_limits
+from harness_eval.arena.plan import Purpose, RunLabels, RunSettings
+from harness_eval.arena.record import arm_json
+from harness_eval.arena.runner import RunSummary, run_suite
+from harness_eval.arena.task import Suite, load_suite
+from harness_eval.gate.errors import GateError
+from harness_eval.gate.evidence import rows_of
+from harness_eval.gate.policy import Policy
+from harness_eval.gate.trial import (
+    ARMS,
+    BASELINE,
+    FILE,
+    MEASURED,
+    WRONG,
+    Stage,
+    Trial,
+    check,
+    folder_of,
+    read,
+)
+from harness_eval.stats import AttemptRow, Metric, StatsError, from_suites, typical_values
+from harness_eval.usage import PriceTable
+
+# Below this the load of the computer decides whether an attempt is in time, and not the version.
+LEAST_TIME_S: Final = 30
+
+type Began = Callable[[Mapping[str, Any]], None]
+
+
+@dataclass(frozen=True)
+class Ground:
+    """Where the tasks of each stage lie, and how a run is made on this computer."""
+
+    folder: Path
+    roots: Mapping[str, tuple[Path, ...]]
+    tmp_base: Path
+    host_env: Mapping[str, str]
+    prices: PriceTable | None = None
+    grace_s: float = 5.0
+
+    def suites(self, stage: str) -> tuple[Suite, ...]:
+        return tuple(load_suite(root) for root in self.roots[stage])
+
+
+@dataclass(frozen=True)
+class Subject:
+    """What is tried, and what it is good for."""
+
+    candidate_id: str
+    artifact_id: str
+    candidate_sha256: str
+    baseline_sha256: str | None
+    benefit: str
+    money_unknown: bool
+
+
+@dataclass(frozen=True)
+class Size:
+    """How often each task is done, and the seed of the order of the versions."""
+
+    repetitions: Mapping[str, int]
+    usual: int = 3
+    seed: int = 1
+
+
+def run_usual(ground: Ground, arms: Sequence[Arm], size: Size, stage: str) -> tuple[Finished, ...]:
+    """The old version alone, once for each suite of a measured stage."""
+    baseline = [arm for arm in arms if arm.name == BASELINE]
+    found = []
+    for index, suite in enumerate(ground.suites(stage)):
+        out = ground.folder / folder_of(stage, index, usual=True)
+        settings = RunSettings(size.seed, size.usual, ground.grace_s)
+        _run(ground, suite, baseline, out, settings, "baseline", None, None)
+        found.append(read_finished(out, [task.spec.id for task in suite.tasks]))
+    return tuple(found)
+
+
+def declare(
+    ground: Ground,
+    arms: Sequence[Arm],
+    size: Size,
+    subject: Subject,
+    policy: Policy,
+) -> Trial:
+    """Write the declaration, or read the one that is there. A second one for the same folder would
+    be a choice after the fact, so it is refused when it differs."""
+    if {arm.name for arm in arms} != set(ARMS):
+        raise GateError(WRONG, f"the arms are {', '.join(ARMS)}")
+    stages: dict[str, Stage] = {}
+    usual: dict[str, tuple[str, ...]] = {}
+    seen: Finished | None = None
+    for name in size.repetitions:
+        suites = ground.suites(name)
+        limits = tuple(limits_of(suite) for suite in suites)
+        if name in MEASURED:
+            runs = run_usual(ground, arms, size, name)
+            seen = runs[-1]
+            usual[name] = tuple(run.journal_sha256 for run in runs)
+            rows = [
+                row
+                for run, facts in zip(runs, from_suites(suites), strict=True)
+                for row in rows_of(run, facts)
+            ]
+            limits = tuple(limits_from(rows, own, policy) for own in limits)
+        stages[name] = Stage(from_suites(suites), limits, size.repetitions[name], size.seed)
+    if seen is None:
+        raise GateError(WRONG, "a trial has the open suites")
+    trial = Trial(
+        candidate_id=subject.candidate_id,
+        artifact_id=subject.artifact_id,
+        candidate_sha256=subject.candidate_sha256,
+        baseline_sha256=subject.baseline_sha256,
+        benefit=subject.benefit,
+        money_unknown=subject.money_unknown,
+        policy_sha256=policy.sha256,
+        judge_sha256=code_digest(),
+        python_sha256=str(seen.same["python_sha256"]),
+        arms={arm.name: arm_json(arm) for arm in arms},
+        usual=usual,
+        stages=stages,
+    )
+    check(trial)
+    place = ground.folder / FILE
+    if place.exists():
+        if read(place).experiment_id != trial.experiment_id:
+            raise GateError(WRONG, "this folder has another trial already")
+        return trial
+    _write_once(place, trial.text())
+    return trial
+
+
+def run_stage(
+    ground: Ground, trial: Trial, arms: Sequence[Arm], stage: str, began: Began | None = None
+) -> tuple[RunSummary, ...]:
+    """All versions take turns on every task of the stage, exactly as declared."""
+    declared = trial.stages[stage]
+    found = []
+    for index, suite in enumerate(ground.suites(stage)):
+        out = ground.folder / folder_of(stage, index)
+        limited = with_limits(suite, declared.limits[index])
+        settings = RunSettings(declared.seed, declared.repetitions, ground.grace_s)
+        name = trial.experiment_id
+        found.append(_run(ground, limited, arms, out, settings, "candidate", name, began))
+    return tuple(found)
+
+
+def limits_from(rows: Iterable[AttemptRow], own: Limits, policy: Policy) -> dict[str, Any]:
+    """An attempt may need a few times what its task usually takes, and never more than the task
+    file allows. Without that a rare loop would stay unseen in the numbers."""
+    factor, kept = policy.regression.limit_factor, list(rows)
+    try:
+        tokens = typical_values(kept, BASELINE, Metric.TOKENS).values
+        time_ms = typical_values(kept, BASELINE, Metric.TIME).values
+        return {
+            task: {
+                "time_limit_s": min(limit["time_limit_s"], _seconds(factor * time_ms[task])),
+                "token_limit": min(limit["token_limit"], math.floor(factor * tokens[task])),
+            }
+            for task, limit in own.items()
+        }
+    except (StatsError, KeyError) as error:
+        raise GateError(WRONG, "the old version does not say how many tokens it needs") from error
+
+
+def _seconds(milliseconds: float) -> int:
+    return max(LEAST_TIME_S, math.ceil(milliseconds / 1000))
+
+
+def _run(
+    ground: Ground,
+    suite: Suite,
+    arms: Sequence[Arm],
+    out: Path,
+    settings: RunSettings,
+    purpose: Purpose,
+    experiment_id: str | None,
+    began: Began | None,
+) -> RunSummary:
+    return run_suite(
+        suite,
+        arms,
+        out=out,
+        settings=settings,
+        labels=RunLabels(suite.root.name, purpose, experiment_id),
+        prices=ground.prices,
+        allow_live=frozenset(),
+        tmp_base=ground.tmp_base,
+        host_env=ground.host_env,
+        began=began,
+    )
+
+
+def _write_once(place: Path, text: str) -> None:
+    """Whole or not at all, and only for the owner."""
+    part = place.with_name(f".{place.name}.{os.getpid()}")
+    with os.fdopen(os.open(part, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as file:
+        file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
+    part.replace(place)

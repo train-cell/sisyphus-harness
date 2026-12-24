@@ -179,9 +179,9 @@ def parse(text: str) -> Trial:
         found = _trial(data)
     except (*UNREADABLE, StatsError) as error:
         raise GateError(WRONG, f"the declaration of the trial does not fit: {error}") from error
+    check(found)
     if found.text() != text:
         raise GateError(WRONG, "the declaration of the trial has something that nobody knows")
-    check(found)
     return found
 
 

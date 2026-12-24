@@ -75,11 +75,14 @@ def run_suite(
     prices: PriceTable | None = None,
     watch: tuple[Path, ...] = (),
     tell: Callable[[str], None] | None = None,
+    began: Callable[[Mapping[str, Any]], None] | None = None,
 ) -> RunSummary:
     """Run every cell that has no completed attempt, then write the report of all attempts.
 
     No journal is written when the run is refused. One runner at a time works in `out`. `tell` gets
-    what the user should know before the first attempt starts, such as a missing sandbox."""
+    what the user should know before the first attempt starts, such as a missing sandbox. `began`
+    gets the header of the journal before that too, also when the run goes on: whoever keeps a
+    register writes the run down there, so a run that somebody keeps back is seen."""
     if not arms or len({arm.name for arm in arms}) != len(arms):
         raise ArenaError("ERR_ARM_DUPLICATE", "a run needs arms with different names")
     check_gate(arms, allow_live, clean_path(host_env.get("PATH", "")))
@@ -105,6 +108,8 @@ def run_suite(
         if state is None:
             journal.append("header", identity=same, run=new_run(arms, tmp_base))
             state = State()
+        if began is not None:
+            began(journal.lines[0])
         before = len(state.attempts)
         run = Run(
             settings=settings,
