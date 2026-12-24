@@ -2,6 +2,8 @@
  * The test that a lesson becomes, and the two replays that decide about it (plan §9.2). The test is plain data and code of
  * ours judges it, so no model says of itself that it has learned.
  */
+import { realpath } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import { canonicalSha256 } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
 import { MemoryRunStore } from "../kernel/memory-store.ts";
@@ -67,7 +69,8 @@ export function replayIn(place: ReplayPlace): Replayer {
     const room = await place.open(signal);
     try {
       const { root } = room.contract.project;
-      if (isBelow(root, place.root) || isBelow(place.root, root)) {
+      const [real, copy] = await Promise.all([realPlace(place.root), realPlace(root)]);
+      if (isBelow(copy, real) || isBelow(real, copy)) {
         throw new RuntimeError("ERR_LEARN_ROOM", "a replay needs its own copy of the project");
       }
       const contract: TaskContract = {
@@ -94,6 +97,18 @@ export function replayIn(place: ReplayPlace): Replayer {
       await room.close();
     }
   };
+}
+
+/** The one path of a folder, whatever links lead to it. The part of it that is not there yet stays as it is written. */
+async function realPlace(path: string): Promise<string> {
+  const whole = resolve(path);
+  try {
+    return await realpath(whole);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  const above = dirname(whole);
+  return above === whole ? whole : join(await realPlace(above), basename(whole));
 }
 
 const isBelow = (folder: string, root: string): boolean =>

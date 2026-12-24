@@ -149,4 +149,11 @@ describe("a change that a person took back", () => {
     expect(await digest("link.txt")).toBeUndefined();
     expect(await digest("src")).toBeUndefined();
   });
+
+  it("says nothing about a project that is not there, such as one on a disk that is away", async () => {
+    const digest = digestsBelow(join(tmpdir(), "learn-none", "project"));
+    expect(await digest("a.txt")).toBeUndefined();
+    const made = { ...change, before: null };
+    expect(await undoneIn([made], [], digest)).toEqual([]);
+  });
 });

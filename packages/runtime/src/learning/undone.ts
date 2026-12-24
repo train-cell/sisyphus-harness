@@ -59,8 +59,10 @@ const MAX_BYTES = 16 << 20;
 /** Reads files of a project. A path or a link that leads out of it is not followed. */
 export function digestsBelow(root: string): DigestNow {
   return async (target) => {
+    // Without the project nobody can say what is in it. That is not the same as a file that is gone.
+    const base = await realpath(root).catch(() => null); // intentionally ignored: null is the answer
+    if (base === null) return undefined;
     try {
-      const base = await realpath(root);
       const path = await realpath(join(base, target));
       if (!path.startsWith(base + sep)) return undefined;
       const file = await open(path, "r");

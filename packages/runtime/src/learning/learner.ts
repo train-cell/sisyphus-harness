@@ -330,11 +330,10 @@ export class Learner {
       return [planned.decision.reason, { where: planned.decision.where }];
     }
     const { decision, draft } = planned;
-    // Two replays cost time, so the switches are asked first. The kernel asks again.
     const ofWhatIsInUse = decision.kind === "update" && decision.target.live !== null;
-    if (!(await mayWrite(system, { ofLiveVersion: draft.live !== null, ofWhatIsInUse }))) {
-      return ["switched_off", {}];
-    }
+    const isAllowed = () => mayWrite(system, { ofLiveVersion: draft.live !== null, ofWhatIsInUse });
+    // Two replays cost time, so the switches are asked first, and again after them.
+    if (!(await isAllowed())) return ["switched_off", {}];
     const outcome = await tryLesson(test, draft.guidance, replay, signal);
     if (outcome === "passes_without") return ["works_without_it", {}];
     if (outcome === "does_not_help") return ["does_not_help", {}];
@@ -345,10 +344,12 @@ export class Learner {
       if (now.draft === null || !isTried) {
         throw new RuntimeError("ERR_LEARN_CHANGED", "the text has changed since it was tried");
       }
+      if (!(await isAllowed())) return null;
       await sweep(appHome);
       const sha256 = await stage(system, appHome, now.draft, linkOf(lead.taught), signal);
       return { ...now.draft, sha256 };
     });
+    if (stored === null) return ["switched_off", {}];
     const proposal: Proposal = {
       artifact_id: stored.artifact_id,
       version: stored.version,

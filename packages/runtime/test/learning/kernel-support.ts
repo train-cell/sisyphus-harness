@@ -135,9 +135,9 @@ export function learnerFor(
   project_id: string,
   habit: Habit,
   more: Partial<LearnerDeps> = {},
-): { learner: Learner; prompts: readonly string[]; left: () => number } {
+): { learner: Learner; deps: LearnerDeps; prompts: readonly string[]; left: () => number } {
   const place = rooms(habit);
-  const learner = new Learner({
+  const deps: LearnerDeps = {
     system: at.system,
     appHome: at.home,
     project: { project_id, root: contractOf().project.root },
@@ -149,8 +149,8 @@ export function learnerFor(
     digestNow: async () => undefined,
     flags: ON,
     ...more,
-  });
-  return { learner, prompts: place.prompts, left: place.left };
+  };
+  return { learner: new Learner(deps), deps, prompts: place.prompts, left: place.left };
 }
 
 /** What the store has of an artifact: its versions, oldest first, with their files. */

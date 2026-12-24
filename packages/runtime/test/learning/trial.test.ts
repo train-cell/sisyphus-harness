@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Expectation } from "../../src/learning/lesson.ts";
 import { passes, replayIn, testOf, tryLesson } from "../../src/learning/trial.ts";
@@ -123,6 +126,32 @@ describe("the replays before and after", () => {
       const replaying = replayIn(place)({ request: REQUEST, guidance: null }, signal);
       await expect(replaying).rejects.toMatchObject({ code: "ERR_LEARN_ROOM" });
       expect(place.left()).toBe(0);
+    }
+  });
+
+  it("never run in the project under another name of its folder", async () => {
+    const base = await mkdtemp(join(tmpdir(), "trial-"));
+    try {
+      const root = join(base, "project");
+      await mkdir(join(root, "src"), { recursive: true });
+      await symlink(root, join(base, "copy"));
+      for (const wrong of [
+        join(base, "copy"),
+        join(base, "copy", "src"),
+        `${base}/x/../project`,
+        // A room that somebody will make below the project.
+        join(base, "copy", "new", "room"),
+      ]) {
+        const place = { ...rooms(habit, wrong), root };
+        const replaying = replayIn(place)({ request: REQUEST, guidance: null }, signal);
+        await expect(replaying, wrong).rejects.toMatchObject({ code: "ERR_LEARN_ROOM" });
+      }
+      await mkdir(join(base, "project-2"));
+      const place = { ...rooms(habit, join(base, "project-2")), root };
+      const beside = await replayIn(place)({ request: REQUEST, guidance: null }, signal);
+      expect(beside.acts).not.toEqual([]);
+    } finally {
+      await rm(base, { recursive: true, force: true });
     }
   });
 

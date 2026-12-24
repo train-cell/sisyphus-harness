@@ -119,6 +119,19 @@ describe("a skill that several projects use", () => {
         skills: program,
       });
       expect((await learner.watch(talk, never)).code).toBe("switched_off");
+      // The owner may say so in the middle too. The kernel would not know that this skill is in use.
+      await switches(at, true);
+      const during = learnerFor(at, "half-allowed", habit(line, right, wrong), { skills: program });
+      const { replay } = during.deps;
+      const late = learnerFor(at, "half-allowed", habit(line, right, wrong), {
+        skills: program,
+        replay: async (order, signal) => {
+          await switches(at, true, false);
+          return replay(order, signal);
+        },
+      });
+      expect((await late.learner.watch(talk, never)).code).toBe("switched_off");
+      expect(await rulesIn(at, "half-allowed")).toEqual([]);
     } finally {
       await switches(at, true);
       await program.close();

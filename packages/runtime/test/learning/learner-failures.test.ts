@@ -17,6 +17,7 @@ import {
   endOf,
   learnerFor,
   never,
+  PNPM,
   pnpm,
   rulesIn,
   switches,
@@ -72,17 +73,30 @@ describe("a failure in the middle", () => {
 
   it("that left a half candidate does not stand in the way", async () => {
     const talk = await corrected("half");
-    const first = await learnerFor(at, "half", pnpm).learner.watch(talk, never);
-    expect(first.code).toBe("proposed");
-    // Another half folder of another lesson is not touched.
-    const other = join(at.home, "candidates", "learn-of-somebody-else");
-    await mkdir(other, { recursive: true });
-    await writeFile(join(other, "RULE.md"), "half");
-    const again = await corrected("half-too");
-    expect((await learnerFor(at, "half-too", pnpm).learner.watch(again, never)).code).toBe(
-      "proposed",
-    );
-    expect(await candidatesIn(at.home)).toEqual(["learn-of-somebody-else"]);
+    // The program ends in the moment in which the candidate goes to the store: its folder stays, with half of a file.
+    let left = "";
+    const call = async (method: "guards.acquire_lock", params: never, options: never) => {
+      if ((method as string) !== "store.stage_candidate") {
+        return at.system.call(method, params, options);
+      }
+      left = (params as { candidate: string }).candidate;
+      throw Object.assign(new Error("gone"), { code: "ERR_GONE" });
+    };
+    const system = { call } as unknown as KernelClient;
+    const first = await learnerFor(at, "half", pnpm, { system }).learner.watch(talk, never);
+    expect(first).toMatchObject({ code: "learning_failed", error: "ERR_GONE" });
+    expect(await rulesOf("half")).toEqual([]);
+    const other = "arena-of-somebody-else";
+    for (const name of [left, other]) {
+      await mkdir(join(at.home, "candidates", name), { recursive: true });
+      await writeFile(join(at.home, "candidates", name, RULE_FILE), "- Use `pn");
+    }
+    // The same lesson has the same folder.
+    const again = await learnerFor(at, "half", pnpm).learner.watch(talk, never);
+    const { artifact_id = "" } = again.proposal ?? {};
+    const [version] = await versionsOf(at, artifact_id);
+    expect(version?.texts[RULE_FILE]).toContain(PNPM);
+    expect(await candidatesIn(at.home)).toEqual([other]);
   });
 
   it("the owner who says no during the replays has the last word", async () => {
@@ -97,9 +111,9 @@ describe("a failure in the middle", () => {
     });
     try {
       const learned = await place.learner.watch(talk, never);
-      expect(learned).toMatchObject({ code: "learning_failed", error: "ERR_GROWTH_OFF" });
+      expect(learned).toMatchObject({ code: "switched_off", proposal: null });
       await nothingIn(learned, "no-more");
-      expect(await candidatesIn(at.home)).toEqual(["learn-of-somebody-else"]);
+      expect(await candidatesIn(at.home)).toEqual(["arena-of-somebody-else"]);
     } finally {
       await switches(at, true);
     }
