@@ -11,7 +11,7 @@ use crate::clock::utc_before;
 use crate::error::Result;
 use crate::ledger::{Ledger, Space};
 use crate::spans::{self, RollUpReport};
-use rusqlite::Transaction;
+use rusqlite::{Connection, Transaction};
 use serde::{Deserialize, Serialize};
 
 /// Seconds a completed stream frame keeps its text: 7 days.
@@ -19,6 +19,10 @@ pub const FRAME_SECONDS: i64 = 7 * 24 * 60 * 60;
 
 /// Seconds a command keeps its answer: 30 days, longer than any client repeats (decision 0002, "Repeats").
 pub const COMMAND_SECONDS: i64 = 30 * 24 * 60 * 60;
+
+/// Seconds a message of the outbox stays after it was delivered or given up: 30 days, as long as the command that sent it. So long the same
+/// message is known when it comes again.
+pub const MESSAGE_SECONDS: i64 = COMMAND_SECONDS;
 
 /// What one pass did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,5 +69,30 @@ pub fn prune_commands(ledger: &Ledger) -> Result<usize> {
             "DELETE FROM commands WHERE status IN ('done', 'review') AND created_utc < ?1",
             [before],
         )?)
+    })
+}
+
+/// Removes the messages of the outbox that were delivered or given up and that are older than their retention, with the content that only
+/// they held. One that waits, or of which nobody knows what became of it, stays however old it is. Returns how many went.
+pub fn prune_outbox(ledger: &Ledger) -> Result<usize> {
+    const DONE: &str = "status IN ('acked', 'dead_letter') AND next_retry_utc < ?1";
+    let before = utc_before(ledger.now_ms(), MESSAGE_SECONDS);
+    let ids = |connection: &Connection| -> Result<Vec<String>> {
+        let mut done = connection.prepare(&format!(
+            "SELECT outbox_id FROM durable_outbox WHERE {DONE}"
+        ))?;
+        let rows = done.query_map([&before], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    };
+    // A read first, as for the commands.
+    if ledger.read(ids)?.is_empty() {
+        return Ok(0);
+    }
+    ledger.write_with(Space::Reserve, |tx| {
+        for id in ids(tx)? {
+            crate::blobs::forget(tx, "evidence", &id)?;
+        }
+        let sql = format!("DELETE FROM durable_outbox WHERE {DONE}");
+        Ok(tx.execute(&sql, [&before])?)
     })
 }

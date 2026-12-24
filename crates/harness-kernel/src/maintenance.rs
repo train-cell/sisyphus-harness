@@ -37,7 +37,7 @@ impl Schedule {
     }
 }
 
-/// Removes the content of the store that no reference holds, past the grace, and the command log past its
+/// Removes the content of the store that no reference holds, past the grace, and the command log and the messages of the outbox past their
 /// retention. The rows go first, then their files, then any file with no row. A kill in between loses no
 /// referenced content, and the next cleanup finishes.
 pub fn reclaim(app: &App) {
@@ -56,6 +56,16 @@ pub fn reclaim(app: &App) {
         Err(error) => logs::line(
             &app.home,
             &format!("command cleanup failed: {}", error.code()),
+        ),
+    }
+    match harness_ledger::retention::prune_outbox(app.ledger.as_ref()) {
+        Ok(pruned) => logs::line(
+            &app.home,
+            &format!("cleanup pruned {pruned} old message(s)"),
+        ),
+        Err(error) => logs::line(
+            &app.home,
+            &format!("message cleanup failed: {}", error.code()),
         ),
     }
 }

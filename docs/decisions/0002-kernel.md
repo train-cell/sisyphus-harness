@@ -225,6 +225,10 @@ The `commands` table is pruned after 30 days by the daily cleanup, which runs on
 `maintenance::Schedule` with its clock passed in. A repeat after that is a new command. The table replaces `run_commands`
 (run-only) and `request_keys` (migration 2, removed); nothing had landed on a user's machine, so the first migration carries the table.
 
+The same cleanup removes the messages of the outbox that were delivered or given up 30 days ago, with the content that only they held: they
+carry the words of people, and so long the same message is known when it comes again. A message that waits, or of which nobody knows whether
+it arrived, stays until somebody has decided about it.
+
 ## Store intents and start recovery
 
 A write to a file of the store cannot be in the same transaction as the ledger, so it goes through an intent. Before the act the

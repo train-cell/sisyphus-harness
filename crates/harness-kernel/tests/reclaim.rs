@@ -132,6 +132,37 @@ fn a_referenced_blob_is_kept_and_an_unreferenced_one_is_removed_at_the_next_star
 }
 
 #[test]
+fn the_words_of_an_old_message_are_gone_after_the_next_start_and_one_that_waits_is_there() {
+    let home = Home::new();
+    let mut first = start(&home);
+    let mut client = system(&home);
+    let send = |client: &mut Client, key: &str, words: &str| {
+        let message = json!({"target": "echo", "key": key, "payload": {"text": words},
+            "next_retry_utc": "2020-01-01T00:00:00Z"});
+        let answer = client.call("ledger.outbox_enqueue", message);
+        answer["result"]["outbox"]["outbox_id"]
+            .as_str()
+            .expect("an ID")
+            .to_owned()
+    };
+    let done = send(&mut client, "done", "Τα λόγια που παραδόθηκαν");
+    send(&mut client, "waits", "Τα λόγια που περιμένουν");
+    client.call("ledger.outbox_ack", json!({"outbox_id": done}));
+    first.stop();
+    let _second = start(&home);
+    let connection =
+        rusqlite::Connection::open(home.path().join("state").join("ledger.sqlite")).unwrap();
+    let left: String = connection
+        .query_row(
+            "SELECT group_concat(payload_json) FROM durable_outbox",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, "{\"text\":\"Τα λόγια που περιμένουν\"}");
+}
+
+#[test]
 fn a_kill_during_the_cleanup_at_start_loses_no_referenced_blob_and_the_next_start_finishes() {
     let home = Home::new();
     let mut first = start(&home);

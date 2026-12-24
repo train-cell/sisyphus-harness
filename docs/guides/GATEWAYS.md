@@ -122,6 +122,7 @@ The core is built and tested with a played channel (`APP_GATEWAY_MODE=mock`, the
 - A message names its project with `#name`. When that is not clear, you are asked.
 - An answer goes through the outbox of the kernel. When nobody knows whether a part of it arrived, the channel is asked first, and if it cannot tell, you are: `sisyphus gateway questions`. Until you answer, nothing else goes into that chat, and nothing is sent twice.
 - What a message says can ask for work. It can never change rights, senders or rules.
+- Messages that are done are forgotten after 30 days, with their words. One that still waits for you stays.
 
 ## What is open
 
