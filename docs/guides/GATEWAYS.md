@@ -54,9 +54,14 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 
 **A request is a run**, like one that you start with `sisyphus run`: with the same mode, limits, rules, sandbox and record. You find it in `sisyphus history`. Its ID is in the `id` of the answer (`chatcmpl-run-…`). The last message of the user is the goal, and the conversation before it goes along as text. The last text that the run says after its work is the end of the answer; what it says between its tools is there too.
 
-**The API says yes to nothing.** When a command of a run needs your yes, the request ends with an answer that names the question and its code, in Greek or in English like the request. You answer on your own computer with `sisyphus approve CODE`, and the run goes on by itself. In the mode `ask` a change of a file cannot be asked about from here, so it is not made and the answer says so. Choose `--mode accept-edits` if programs may change files.
+**The API says yes to nothing.** When a command of a run needs your yes, the request ends with an answer that names the question and its code, in Greek or in English like the request. You answer on your own computer with `sisyphus approve CODE`, and the run goes on by itself. In the mode `ask` a change of a file cannot be asked about from here, so it is not made and the answer says so. Choose `--mode accept-edits` if programs may change files. A run that waits for your yes ends its answer with `finish_reason: "stop"`, like one that is done: only the text says that it waits. A program that has to know it can ask `sisyphus history --json`.
 
 **A program that goes away ends its run.** So does the end of the server with Ctrl-C. Only when the server itself is killed do its runs go on to their end: `sisyphus history` shows them, and `sisyphus cancel RUN` stops one.
+
+**A task that writes: use `stream: true` or `maxRetries: 0`** (`max_retries=0` in Python). Without a stream the official client waits only some time for an answer, then hangs up and sends the same request again by itself, twice if nobody stops it. The first run can have changed files by then. So a repeat gets `409 already_begun`, with the ID of the run and what became of it, and the task is not done once more.
+
+- A repeat is known by the header `x-stainless-retry-count` that these clients send, by the token and by every byte of the body. The same request without this header is a new wish, and a new run.
+- The gateway remembers this for an hour and for the last 200 requests whose caller has gone, and only as long as it runs. After a new start of the gateway a repeat begins a new run.
 
 ### What a request may have
 
@@ -83,12 +88,13 @@ They have the form `{"error": {"message", "type", "param", "code"}}`, and `param
 | 403 | `api_off`, `forbidden` (a page in a browser, or a tunnel from outside), `not_allowed` (the rules of this computer do not let this run begin) |
 | 404 | `unknown_url`, `model_not_found` |
 | 405, 413, 415 | `method_not_allowed`, `request_too_large` (more than 1 MiB), `unsupported_media_type` |
+| 409 | `already_begun` (the client sends a request again by itself, and a run has begun for it already) |
 | 421 | `wrong_host`. The message says which address is right |
 | 429 | `rate_limit_exceeded` (four runs work for programs already), `insufficient_quota` (a limit that you have set is used up) |
 | 500 | `run_failed`, `run_cancelled`, `internal_error` |
 | 503 | `model_failed`, `service_unavailable`, `outcome_unknown` (nobody knows whether the run has begun: look into `sisyphus history` before you ask again) |
 
-When a run has begun and then failed, the answer has `x-should-retry: false`, so that a client does not do the task a second time by itself. In a stream that has begun, the error comes as the last event, and `[DONE]` does not come.
+When a run was made and then failed, or nothing could begin to work on it, the answer has `x-should-retry: false`, so that a client does not do the task a second time by itself. In a stream that has begun, the error comes as the last event, and `[DONE]` does not come.
 
 ## Webhooks
 
@@ -119,7 +125,10 @@ The core is built and tested with a played channel (`APP_GATEWAY_MODE=mock`, the
 
 - A message is written down before anything is done with it, so a stop at any moment loses none, and none is handled twice.
 - An unknown sender gets no answer. In a group only a message that names the assistant is taken, and only when you have allowed the group.
-- A message names its project with `#name`. When that is not clear, you are asked.
+- A message names its project with `#name`, best at its beginning or right after the name of the assistant. When that is not clear, you are asked.
+- More messages than the limit of a minute (`max_replies_per_minute`) wait for the next one, in their order. None is lost, and somebody who writes very much holds up only their own chat.
+- You can write to yourself from the account that the harness is connected to. What it has sent itself is known by its ID and by the 🤖 in front, and is not answered. What you write to others from this account is not answered either.
+- The secrets that you have stored (`sisyphus key set`) are taken out of an answer before it is written down or sent. `***` stands in their place.
 - An answer goes through the outbox of the kernel. When nobody knows whether a part of it arrived, the channel is asked first, and if it cannot tell, you are: `sisyphus gateway questions`. Until you answer, nothing else goes into that chat, and nothing is sent twice.
 - What a message says can ask for work. It can never change rights, senders or rules.
 - Messages that are done are forgotten after 30 days, with their words. One that still waits for you stays.
