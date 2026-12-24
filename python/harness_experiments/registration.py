@@ -1,7 +1,8 @@
 """The registration of an experiment before its first attempt (plan §11.4 rule 1, H11).
 
 What is registered covers everything that can change a result: the settings, the tasks and the
-played model, the program of the arms, the harness itself with its kernel, and the code that judges.
+played model, the program of the arms, the harness itself with its kernel, its memory program and
+its libraries, and the code that judges.
 It is one JSON document with a digest for each part, so that a refusal can say which part changed.
 The kernel keeps the digest of the document, and takes no second one for the same experiment.
 """
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from harness_eval.arena.guard import code_digest
-from harness_eval.arena.journal import write_atomically
+from harness_eval.arena.journal import JOURNAL, write_atomically
 from harness_eval.arena.record import utc_now
 from harness_protocol.canonical import canonical_json, canonical_sha256
 from harness_protocol.client.client import KernelClient
@@ -25,7 +26,7 @@ from harness_protocol.reader import parse_strict
 
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT, kernel_binary, registry
-from harness_experiments.settings import SETTINGS_FILE, Experiment
+from harness_experiments.settings import SETTINGS_FILE, Experiment, load_experiment
 
 FORMAT = "registration/1"
 FILE = "registered.json"
@@ -65,29 +66,49 @@ def _files(folder: Path) -> list[Path]:
     ]
 
 
+@dataclass(frozen=True)
+class Part:
+    """Files that can change a result. The names in the digest are relative to `root`."""
+
+    name: str
+    root: Path
+    files: tuple[Path, ...]
+
+    def digest(self) -> str:
+        return files_digest(self.files, self.root)
+
+
+def covered(experiment: Experiment) -> tuple[Part, ...]:
+    """Everything that an attempt reads or runs, beside the settings and the judge."""
+    folder, here = experiment.folder, experiment.folder.parent
+    arms, python = ROOT / "evals" / "experiments", ROOT / "python"
+    own = [path for path in _files(folder) if path != folder / SETTINGS_FILE]
+    sources = [*ROOT.glob("packages/*/src"), *ROOT.glob("vendor/*/src"), ROOT / "defaults"]
+    # The kernel starts the programs that lie beside it.
+    beside = kernel_binary().parent
+    programs = {path for path in beside.glob("harness-*") if path.is_file() and not path.suffix}
+    return (
+        Part("the tasks and the played answers", folder, tuple(own)),
+        Part("the played models", here, (here / "models.json",)),
+        Part("the program of the arms", arms, (*arms.glob("*.ts"), *_files(arms / "lib"))),
+        Part("the harness", ROOT, tuple(path for source in sources for path in _files(source))),
+        Part("the memory program", python, tuple(_files(python / "harness_memory"))),
+        Part("the kernel", beside, tuple(programs)),
+        Part("the libraries", ROOT, (ROOT / "pnpm-lock.yaml", ROOT / "uv.lock")),
+        Part("the program of the experiments", ROOT, tuple(Path(__file__).parent.glob("*.py"))),
+    )
+
+
 def document_of(experiment: Experiment, protocol: Mapping[str, Any]) -> dict[str, Any]:
     """`protocol` is what this one run does with the settings: how often, and with which tasks."""
-    folder, here = experiment.folder, experiment.folder.parent
-    arms = ROOT / "evals" / "experiments"
-    own = [path for path in _files(folder) if path != folder / SETTINGS_FILE]
-    program = [path for package in ROOT.glob("packages/*/src") for path in _files(package)]
     return {
         "format": FORMAT,
         "settings": dict(experiment.values),
         "protocol": dict(protocol),
         "digests": {
             "the settings": experiment.digest(),
-            "the tasks and the played answers": files_digest(own, folder),
-            "the played models": files_digest([here / "models.json"], here),
-            "the program of the arms": files_digest(
-                [*arms.glob("*.ts"), *_files(arms / "lib")], arms
-            ),
-            "the harness": files_digest([*program, *_files(ROOT / "defaults")], ROOT),
-            "the kernel": hashlib.sha256(kernel_binary().read_bytes()).hexdigest(),
             "the judge": code_digest(),
-            "the program of the experiments": files_digest(
-                Path(__file__).parent.glob("*.py"), ROOT
-            ),
+            **{part.name: part.digest() for part in covered(experiment)},
         },
     }
 
@@ -98,22 +119,45 @@ def register(experiment: Experiment, protocol: Mapping[str, Any], out: Path, bas
     now = document_of(experiment, protocol)
     found = read(out)
     if found is None:
+        if any(out.glob(f"*/{JOURNAL}")):
+            # A registration of now would be later than they are, and says nothing about them.
+            raise ExperimentError(
+                "ERR_EXPERIMENT_CHANGED",
+                f"{out} holds attempts without their registration: use a new folder",
+            )
         found = Registration(now, utc_now())
         # First the file, so that a stop right after it can still be finished with the same time.
         write_atomically(
             out / FILE,
             canonical_json({"registered_utc": found.registered_utc, "document": now}),
         )
-    elif found.document != now:
-        raise ExperimentError(
-            "ERR_EXPERIMENT_CHANGED",
-            f"{experiment.id} was registered at {found.registered_utc}, and since then "
-            f"{_differences(found.document, now)} changed. Results of both do not belong "
-            "together: use a new folder",
-        )
+    else:
+        _must_be(found, now, experiment.id)
     with registry(out / HOME, base) as kernel:
         _tell_kernel(kernel, experiment, found, out)
     return found.digest
+
+
+def confirm(experiment: Experiment, protocol: Mapping[str, Any], out: Path) -> Registration:
+    """The registration, after the last attempt. A change in the middle has touched attempts that
+    were registered without it."""
+    found = read(out)
+    if found is None:
+        raise ExperimentError("ERR_EXPERIMENT_CHANGED", f"{experiment.id}: {FILE} is gone")
+    # The arms read the settings from the file, so the file counts and not what was read before.
+    now = load_experiment(experiment.folder.parent, experiment.id)
+    _must_be(found, document_of(now, protocol), experiment.id)
+    return found
+
+
+def _must_be(found: Registration, now: Mapping[str, Any], name: str) -> None:
+    if found.document != now:
+        raise ExperimentError(
+            "ERR_EXPERIMENT_CHANGED",
+            f"{name} was registered at {found.registered_utc}, and since then "
+            f"{_differences(found.document, now)} changed. Results of both do not belong "
+            "together: use a new folder",
+        )
 
 
 def read(out: Path) -> Registration | None:

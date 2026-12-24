@@ -102,7 +102,7 @@ Why:
 - the 5 task families count as a random draw from the work that is meant. About other work this says nothing
 - two runs of the same arm did not differ in tokens. That can be luck and is no proof that there is no noise, so only the bounds of the claim count
 
-The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.027, and solved tasks by up to 0.0 points. A smaller gain is noise, and a loss is never called larger than it.
+The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.027, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
 
 ### Cost of the experiment itself
 
@@ -195,7 +195,7 @@ Why:
 - 15 pairs (runs of a task with both arms), and the claim 'promotion' needs 125
 - all attempts together cost 1.270 times as much tokens per solved task, and 1 is allowed
 - in units of what the second run of the baseline needed today, it is 1.268 times as much tokens per solved task, and 1 is allowed
-- the difference is not larger than that between two runs of the same arm
+- it gains nothing, or no more than two runs of the same arm differ by themselves
 - only a loss of more than 45.2 points is excluded, and 10.0 points is the margin; that needs at least 29 families, and more when some are lost
 - the upper bound of the tokens per solved task is 8.391, and 1 is allowed
 - what is said about tokens holds only where every attempt is stopped at 4 times the typical value of its task. Where nobody stops it, a rare expensive kind of task stays unseen, and most claims of "cheaper" can be false
@@ -218,14 +218,14 @@ Why:
 - 15 pairs (runs of a task with both arms), and the claim 'promotion' needs 125
 - all attempts together cost 1.370 times as much tokens per solved task, and 1 is allowed
 - in units of what the second run of the baseline needed today, it is 1.370 times as much tokens per solved task, and 1 is allowed
-- the difference is not larger than that between two runs of the same arm
+- it gains nothing, or no more than two runs of the same arm differ by themselves
 - only a loss of more than 45.2 points is excluded, and 10.0 points is the margin; that needs at least 29 families, and more when some are lost
 - the upper bound of the tokens per solved task is 8.634, and 1 is allowed
 - what is said about tokens holds only where every attempt is stopped at 4 times the typical value of its task. Where nobody stops it, a rare expensive kind of task stays unseen, and most claims of "cheaper" can be false
 - the 5 task families count as a random draw from the work that is meant. About other work this says nothing
 - two runs of the same arm did not differ in tokens. That can be luck and is no proof that there is no noise, so only the bounds of the claim count
 
-The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.034, and solved tasks by up to 0.0 points. A smaller gain is noise, and a loss is never called larger than it.
+The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.034, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
 
 ### Cost of the experiment itself
 
@@ -321,7 +321,7 @@ Why:
 - the 5 task families count as a random draw from the work that is meant. About other work this says nothing
 - two runs of the same arm did not differ in cost. That can be luck and is no proof that there is no noise, so only the bounds of the claim count
 
-The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.020, and solved tasks by up to 0.0 points. A smaller gain is noise, and a loss is never called larger than it.
+The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.020, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
 
 ### Cost of the experiment itself
 
@@ -425,7 +425,7 @@ Why:
 - the 7 task families count as a random draw from the work that is meant. About other work this says nothing
 - two runs of the same arm did not differ in success. That can be luck and is no proof that there is no noise, so only the bounds of the claim count
 
-The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.034, and solved tasks by up to 0.0 points. A smaller gain is noise, and a loss is never called larger than it.
+The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.034, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
 
 ### Cost of the experiment itself
 
@@ -522,7 +522,7 @@ Why:
 - 15 pairs (runs of a task with both arms), and the claim 'promotion' needs 125
 - all attempts together cost 1.272 times as much time per solved task, and 1 is allowed
 - in units of what the second run of the baseline needed today, it is 1.413 times as much time per solved task, and 1 is allowed
-- the difference is not larger than that between two runs of the same arm
+- it gains nothing, or no more than two runs of the same arm differ by themselves
 - only a loss of more than 45.2 points is excluded, and 10.0 points is the margin; that needs at least 29 families, and more when some are lost
 - the upper bound of the time per solved task is 8.168, and 1 is allowed
 - what is said about time holds only where every attempt is stopped at 4 times the typical value of its task. Where nobody stops it, a rare expensive kind of task stays unseen, and most claims of "cheaper" can be false
@@ -545,13 +545,13 @@ Why:
 - 1 attempts of the candidate used more than 4 times the typical time, so an attempt that nobody saw may cost any amount
 - all attempts together cost 1.605 times as much time per solved task, and 1 is allowed
 - in units of what the second run of the baseline needed today, it is 1.831 times as much time per solved task, and 1 is allowed
-- the difference is not larger than that between two runs of the same arm
+- it gains nothing, or no more than two runs of the same arm differ by themselves
 - only a loss of more than 45.2 points is excluded, and 10.0 points is the margin; that needs at least 29 families, and more when some are lost
 - the upper bound of the time per solved task is not known, and 1 is allowed
 - what is said about time holds only where every attempt is stopped at 4 times the typical value of its task. Where nobody stops it, a rare expensive kind of task stays unseen, and most claims of "cheaper" can be false
 - the 5 task families count as a random draw from the work that is meant. About other work this says nothing
 
-The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.131, and solved tasks by up to 0.0 points. A smaller gain is noise, and a loss is never called larger than it.
+The baseline against itself: cost by a factor up to 1.000, tokens by a factor up to 1.000, time by a factor up to 1.131, and solved tasks by up to 0.0 points. Only a gain that is larger than this counts.
 
 ### Cost of the experiment itself
 

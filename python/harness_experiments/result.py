@@ -31,11 +31,19 @@ from harness_experiments.measures import Value
 
 FORMAT = "experiment_result/1"
 RESULT_FILE = "result.json"
+DIGEST = "result_sha256"
 STATUS = "tested-isolated"
 EARLIER, MAIN = "earlier", "main"
 
 Verdict = Literal["win", "no win", "undecided"]
 WORDS: Mapping[str, Verdict] = {"better": "win", "worse": "no win", "undecided": "undecided"}
+# The judge gives this reason to every candidate that has not gained more than the noise, also to
+# one that lost far more than it, and says of both that "the difference is not larger".
+REASONS: Mapping[str, str] = {
+    "gain-inside-noise": (
+        "it gains nothing, or no more than two runs of the same arm differ by themselves"
+    )
+}
 
 
 @dataclass(frozen=True)
@@ -181,7 +189,7 @@ class Result:
         return tuple(fact.task for fact in self.facts if fact.task not in seen - unknown)
 
     def verdict(self, candidate: str) -> tuple[Verdict, tuple[str, ...]]:
-        """The word for a person, and every reason once, in the words of the statistics."""
+        """The word for a person, and every reason once."""
         # No number can pay for a private note that somebody was shown (plan §11.4: zero tolerance).
         leaks = sum(int(item.specials.get("leaks") or 0) for item in self.of(candidate))
         if leaks > 0:
@@ -195,7 +203,8 @@ class Result:
                 "nothing to compare with",
             )
         found = self.evaluation.of(candidate)
-        return WORDS[found.verdict], tuple(dict.fromkeys(reason.text for reason in found.reasons))
+        reasons = (REASONS.get(reason.code, reason.text) for reason in found.reasons)
+        return WORDS[found.verdict], tuple(dict.fromkeys(reasons))
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -244,8 +253,9 @@ def _plain(item: AttemptNumbers, name: str) -> Any:
 
 
 def save(result: Result, path: Path) -> None:
-    """One attempt on a line, so that a person can compare two results."""
-    value = result.to_json()
+    """One attempt on a line, so that a person can compare two results. With its own digest, so that
+    a number that somebody changes later is found."""
+    value = {**result.to_json(), DIGEST: result_digest(result)}
     lines = [canonical_json(line) for line in value.pop("attempts")]
     head = canonical_json(value)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -260,7 +270,12 @@ def load(path: Path) -> Result:
         raise ExperimentError("ERR_EXPERIMENT_RECORD", f"{path.name} cannot be read") from error
     if not isinstance(value, dict):
         raise ExperimentError("ERR_EXPERIMENT_RECORD", f"{path.name} is no result")
-    return Result.from_json(value)
+    result = Result.from_json(value)
+    if value.get(DIGEST) != result_digest(result):
+        raise ExperimentError(
+            "ERR_EXPERIMENT_RECORD", f"{path.name} was changed after it was written"
+        )
+    return result
 
 
 def result_digest(result: Result) -> str:

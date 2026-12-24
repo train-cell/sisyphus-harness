@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from harness_eval.arena.cleanup import remove_tree
 from harness_experiments.errors import ExperimentError
-from harness_experiments.kernel import short_base
-from harness_experiments.registration import FILE
+from harness_experiments.kernel import ROOT, kernel_binary, short_base
+from harness_experiments.registration import FILE, HOME, covered
 from harness_experiments.report import render
 from harness_experiments.result import MAIN, RESULT_FILE, AttemptNumbers, Result, load
 from harness_experiments.run import Bench, run_experiment
@@ -264,6 +265,54 @@ CHANGES: list[tuple[str, Callable[[Lab], Any], str]] = [
 ]
 
 
+@pytest.mark.parametrize(
+    ("change", "word"),
+    [
+        (lambda lab: lab.turns["el-price"].append(says("x")), "played answers changed"),
+        (lambda lab: lab.settings["arms"]["aided"].update(setup={}), r"the settings \(arms\)"),
+    ],
+)
+def test_a_change_while_it_runs_gives_no_result(
+    tmp_path: Path, change: Callable[[Lab], Any], word: str
+) -> None:
+    """The attempts after the change are not the ones that were registered."""
+    lab, out = Lab(tmp_path), tmp_path / "out" / "e1"
+    told: list[str] = []
+
+    def tell(text: str) -> None:
+        told.append(text)
+        if "the main run" in text:
+            change(lab)
+            lab.write()
+
+    with pytest.raises(ExperimentError, match=word) as refused:
+        run_experiment(load_experiment(lab.root, "e1"), Bench(out, tell, quick=True))
+    assert refused.value.code == "ERR_EXPERIMENT_CHANGED"
+    assert any("the main run" in text for text in told)
+    assert not (out / RESULT_FILE).exists()
+
+
+def test_every_program_that_an_attempt_runs_is_registered(tmp_path: Path) -> None:
+    """Each of these was seen at work in an attempt, or is loaded by one that was."""
+    files = {
+        file for part in covered(load_experiment(Lab(tmp_path).root, "e1")) for file in part.files
+    }
+    for name in (
+        "evals/experiments/arm.ts",
+        "packages/cli/src/work/assemble.ts",
+        "packages/testkit/src/index.ts",
+        "vendor/pi-agent/src/index.ts",
+        "python/harness_memory/__main__.py",
+        "defaults/permissions/default.toml",
+        "pnpm-lock.yaml",
+        "uv.lock",
+    ):
+        assert ROOT / name in files, name
+    beside = kernel_binary().parent
+    assert {beside / "harness-kernel", beside / "harness-code"} <= files
+    assert not [path for path in files if "node_modules" in path.parts or path.suffix == ".pyc"]
+
+
 def test_settings_that_change_after_the_registration_are_refused(tmp_path: Path) -> None:
     out = tmp_path / "out" / "e1"
     lab = Lab(tmp_path)
@@ -288,6 +337,14 @@ def test_settings_that_change_after_the_registration_are_refused(tmp_path: Path)
     with pytest.raises(ExperimentError, match="not what the kernel has registered") as refused:
         _run(other, out)
     assert refused.value.code == "ERR_EXPERIMENT_CHANGED"
+    # Somebody takes the registration away, with its kernel. A new one would be later than the
+    # attempts, and the page says that it was before them.
+    (out / FILE).unlink()
+    remove_tree(out / HOME)
+    with pytest.raises(ExperimentError, match="attempts without their registration") as refused:
+        _run(lab, out)
+    assert refused.value.code == "ERR_EXPERIMENT_CHANGED"
+    assert not (out / FILE).exists()
     # Nothing of the first run was touched.
     assert (out / RESULT_FILE).read_bytes() == kept
     assert json.loads(kept)["registration_sha256"] == first.registration_sha256

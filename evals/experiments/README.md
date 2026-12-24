@@ -29,10 +29,19 @@ source scripts/env.sh
 .venv/bin/python -m harness_experiments report --check           # is the page still the one of the results?
 ```
 
-The command `eval experiment e1` of the program does the same as the first two. A run that was
-stopped goes on with the same `--out`. With other settings, other tasks, another recording or
-another state of the program it is refused (`ERR_EXPERIMENT_CHANGED`): results of both do not belong
-together. Two runs at once in one folder are refused, too.
+The command `eval experiment e1` of the program does the same as the first two. A quick look takes
+about a minute. All of them take about 13 and a half minutes: E1 to E4 run beside each other for
+three and a half, and then E5 runs alone for ten, because it judges time.
+
+A run that was stopped goes on with the same `--out`. With other settings, other tasks, another
+recording or another state of the program it is refused (`ERR_EXPERIMENT_CHANGED`): results of both
+do not belong together. It is refused, too, when somebody took the registration away and left the
+attempts. Two runs at once in one folder are refused. A stored result has its own digest, and one
+that was changed by hand gives no page.
+
+After Ctrl-C or a stop nothing is left. When the runner is killed, the attempt of that moment ends by
+itself, and its folder (`hx-…` in the folder for temporary files) stays until the same command runs
+again.
 
 ## What an attempt is
 

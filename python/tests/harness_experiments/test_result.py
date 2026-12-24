@@ -12,6 +12,8 @@ from harness_experiments.result import Result, load, save
 from harness_experiments.summary import arm_numbers, left_out, overhead, plain
 from tests.harness_experiments.made import result
 
+GAINS_LITTLE = "it gains nothing, or no more than two runs of the same arm differ by themselves"
+
 
 def _swing(task: int, turn: int) -> int:
     """Noise that is always the same: between 0 and 240 tokens."""
@@ -64,10 +66,19 @@ def test_a_gain_that_is_only_noise_is_undecided() -> None:
     made = result(_noise_only)
     word, reasons = made.verdict("other")
     assert word == "undecided"
-    assert any("two runs of the same arm" in reason for reason in reasons), reasons
+    assert GAINS_LITTLE in reasons
     # Without that noise the same gain is a win, so it is the noise that decides here.
     calm = result(lambda arm, *_: (500 if arm == "other" else 1000, True))
     assert calm.verdict("other")[0] == "win"
+
+
+def test_a_loss_is_not_said_to_be_as_small_as_the_noise() -> None:
+    """The judge says of every candidate without a gain that its difference is not larger than the
+    noise. Twice the tokens, between two runs that are the same, are a larger difference."""
+    word, reasons = result(_worse, tasks=6, repetitions=3).verdict("other")
+    assert word == "undecided"
+    assert not any("the difference is not larger" in reason for reason in reasons), reasons
+    assert GAINS_LITTLE in reasons
 
 
 def test_more_tokens_are_no_win_and_so_are_few_tokens_for_wrong_answers() -> None:
@@ -132,6 +143,18 @@ def test_a_stored_result_is_the_same_result(tmp_path: Path) -> None:
     assert read.to_json() == made.to_json()
     assert plain(read) == plain(made)
     assert isinstance(read, Result)
+
+
+def test_a_stored_result_with_a_number_changed_by_hand_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "e1.json"
+    save(result(_clear, tasks=2, repetitions=1), path)
+    text = path.read_text(encoding="utf-8")
+    for old, new in (('"solved"', '"failed"'), (",500,", ",400,"), ("08:00:00Z", "07:00:00Z")):
+        assert old in text
+        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+        with pytest.raises(ExperimentError, match="changed after it was written") as refused:
+            load(path)
+        assert refused.value.code == "ERR_EXPERIMENT_RECORD"
 
 
 @pytest.mark.parametrize("text", ["", "[]", "{}", '{"format": "experiment_result/0"}'])

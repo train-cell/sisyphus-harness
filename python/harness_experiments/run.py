@@ -93,9 +93,7 @@ def _run(experiment: Experiment, bench: Bench, base: Path) -> Result:
     earlier = runner.run(EARLIER, [experiment.baseline], "baseline")
     main = runner.run(MAIN, [arm.name for arm in experiment.arms], "candidate")
     _record(experiment, out, base)
-    found = registration.read(out)
-    if found is None:
-        raise ExperimentError("ERR_EXPERIMENT_CHANGED", f"{name}: its registration is gone")
+    found = registration.confirm(experiment, protocol, out)
     done = Result(
         settings=experiment.values,
         protocol=protocol,

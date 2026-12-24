@@ -195,8 +195,7 @@ def _noise(result: Result) -> str:
     )
     return (
         f"The baseline against itself: {factors}, and solved tasks by up to "
-        f"{markdown.width(band.success)} points. A smaller gain is noise, "
-        "and a loss is never called larger than it."
+        f"{markdown.width(band.success)} points. Only a gain that is larger than this counts."
     )
 
 

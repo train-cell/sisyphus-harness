@@ -50,7 +50,7 @@ def test_a_win_and_a_number_that_nobody_knows() -> None:
     made = result(_half)
     won = render([made])
     assert "**`other`: win.**" in won
-    assert "A smaller gain is noise, and a loss is never called larger than it." in won
+    assert "Only a gain that is larger than this counts." in won
     first, *others = made.attempts
     broken = replace(first, fresh_tokens=None, outcome="crashed", why="ERR_PRODUCT: it stopped")
     text = render([replace(made, attempts=(broken, *others))])
@@ -99,6 +99,14 @@ def test_the_command_makes_the_report_and_finds_a_change_by_hand(tmp_path: Path)
     assert _command("--into", into).returncode == 0
     assert _command("--check", "--into", into).returncode == 0
     assert "| undecided |" in path.read_text(encoding="utf-8")
+    # A changed number in a stored result gives no page at all, and not a new one that fits it.
+    stored = tmp_path / "docs" / "recorded" / "e1.json"
+    text = stored.read_text(encoding="utf-8")
+    stored.write_text(text.replace(",500,", ",400,", 1), encoding="utf-8")
+    assert stored.read_text(encoding="utf-8") != text
+    for words in ((), ("--check",)):
+        refused = _command(*words, "--into", into)
+        assert (refused.returncode, "ERR_EXPERIMENT_RECORD" in refused.stderr) == (2, True)
     nothing = _command("--into", str(tmp_path / "empty"))
     assert (nothing.returncode, "no result" in nothing.stderr) == (2, True)
 
