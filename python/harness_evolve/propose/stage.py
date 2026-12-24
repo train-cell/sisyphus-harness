@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 from typing import Final
 
+from harness_protocol.canonical import canonical_sha256
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.observe.record import Json
@@ -17,8 +18,9 @@ RINGS: Final = ("ring_2a", "ring_2b", "ring_1")
 
 
 def stage(system: KernelClient, app_home: Path, draft: Draft, case_id: str) -> str:
-    """The digest of the version. The folder and the command have the name of the content, so the
-    same call after a crash makes no second version."""
+    """The digest of the version. The folder has the name of the content, and the command the one of
+    the whole manifest: the same call after a crash makes no second version, and the same change can
+    come again for another case."""
     part = draft.part
     name = f"evolve-{draft.sha256[:32]}"
     folder = app_home / "candidates" / name
@@ -41,11 +43,9 @@ def stage(system: KernelClient, app_home: Path, draft: Draft, case_id: str) -> s
         if part.sha256 is not None:
             manifest |= {"previous_version": part.version, "previous_sha256": part.sha256}
         for ring in RINGS:
-            wish: Json = {
-                "command_id": f"{name}.{ring}",
-                "candidate": name,
-                "manifest": manifest | {"ring": ring},
-            }
+            whole = manifest | {"ring": ring}
+            mark = canonical_sha256(whole)[:32]
+            wish: Json = {"command_id": f"stage-{mark}", "candidate": name, "manifest": whole}
             try:
                 return str(system.call("store.stage_candidate", wish)["sha256"])
             except KernelError as problem:

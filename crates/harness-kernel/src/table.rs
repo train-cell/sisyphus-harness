@@ -867,8 +867,9 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("ProfileStage"))
         .answers(Answer::Shape("ModelProfile"))
         .repeats(Repeat::CommandId),
-    row("profiles.verify", SYSTEM, Global, true, Missing("M4.3"))
-        .answers(Answer::Unset)
+    row("profiles.verify", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ProfileProof"))
+        .answers(Answer::Shape("ModelProfile"))
         .repeats(Repeat::CommandId),
     row(
         "promotion.start_shadow",
@@ -905,7 +906,23 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("CandidateRejection"))
         .answers(Answer::Shape("EndedCandidate"))
         .repeats(Repeat::CommandId),
-    row("promotion.evaluate", SYSTEM, Global, false, Missing("M4.3")).answers(Answer::Unset),
+    row("promotion.evaluate", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("EvaluateRequest"))
+        .answers(Answer::Shape("Evaluated"))
+        .repeats(Repeat::CommandId),
+    row(
+        "promotion.decision",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("CandidateRef"))
+    .answers(Answer::Shape("GateDecision|null")),
+    row("promotion.ask_critic", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("TrialRef"))
+        .answers(Answer::Shape("CriticQuestion"))
+        .repeats(Repeat::CommandId),
     row("promotion.promote", SYSTEM, Global, true, Missing("M4.4"))
         .answers(Answer::Unset)
         .repeats(Repeat::CommandId),
@@ -937,6 +954,14 @@ pub const METHODS: &[Spec] = &[
     row("arena.record_result", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("ArenaResultRequest"))
         .answers(Answer::Shape("ArenaAttempt"))
+        .repeats(Repeat::CommandId),
+    row("arena.finish_run", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("EndOfRun"))
+        .answers(Answer::Shape("EndOfRun"))
+        .repeats(Repeat::CommandId),
+    row("arena.look", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("LookRequest"))
+        .answers(Answer::Shape("Look"))
         .repeats(Repeat::CommandId),
     row("arena.report", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("ExperimentRef"))
@@ -1221,8 +1246,55 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "CandidateRef",
+        fields: &[("candidate_id", "string")],
+    },
+    Shape {
+        name: "CriticQuestion",
+        fields: &[("goal", "string")],
+    },
+    Shape {
+        name: "EndOfRun",
+        fields: &[
+            ("arena_run_id", "string"),
+            ("finished_utc", "string"),
+            ("journal_sha256", "string"),
+            ("report", "?any"),
+        ],
+    },
+    Shape {
+        name: "EvaluateRequest",
+        fields: &[
+            ("candidate_id", "string"),
+            ("experiment_id", "string"),
+            ("is_last", "?boolean"),
+        ],
+    },
+    Shape {
+        name: "Evaluated",
+        fields: &[("decision", "GateDecision"), ("proposal", "Proposal")],
+    },
+    Shape {
         name: "JudgeRequest",
         fields: &[("exam_id", "string"), ("run_id", "string")],
+    },
+    Shape {
+        name: "Look",
+        fields: &[
+            ("experiment_id", "string"),
+            ("split", "string"),
+            ("candidate_sha256", "string"),
+            ("suite_sha256", "string"),
+        ],
+    },
+    Shape {
+        name: "LookRequest",
+        fields: &[
+            ("candidate_id", "string"),
+            ("experiment_id", "string"),
+            ("split", "string"),
+            ("suite_sha256", "string"),
+        ],
     },
     Shape {
         name: "OwnerBudget",
@@ -1260,7 +1332,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "CandidateRejection",
-        fields: &[("candidate_id", "string"), ("reason", "string")],
+        fields: &[
+            ("candidate_id", "string"),
+            ("reason", "string"),
+            ("is_untried", "?boolean"),
+        ],
     },
     Shape {
         name: "CandidatesRequest",
@@ -2457,6 +2533,10 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("items", "[ModelProfile]"), ("next_cursor", "string|null")],
     },
     Shape {
+        name: "ProfileProof",
+        fields: &[("profile_id", "string"), ("candidate_id", "string")],
+    },
+    Shape {
         name: "ProfileRef",
         fields: &[("profile_id", "string")],
     },
@@ -2488,6 +2568,7 @@ pub const SHAPES: &[Shape] = &[
             ("change_key", "string"),
             ("authors", "[ChangeAuthor]"),
             ("reason", "string|null"),
+            ("is_untried", "boolean"),
         ],
     },
     Shape {
@@ -3078,6 +3159,10 @@ pub const SHAPES: &[Shape] = &[
             ("artifact_id", "string"),
             ("begun_at_ms", "integer"),
         ],
+    },
+    Shape {
+        name: "TrialRef",
+        fields: &[("candidate_id", "string"), ("experiment_id", "string")],
     },
     Shape {
         name: "TrialRequest",

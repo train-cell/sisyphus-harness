@@ -1,12 +1,12 @@
-//! The arena: experiments are registered before their first run, every look at a private split is counted,
-//! and a sealed confirmation can be asked once (plan §11 and Appendix A "Arena").
+//! The arena: experiments are registered before their first run, and every look at unseen tasks is counted over all of them (plan §11
+//! and Appendix A "Arena").
 
 use crate::blobs;
 use crate::clock::utc_input;
-use crate::codec::{canonical, check_contract, fitting, text_of, to_json};
+use crate::codec::{canonical, check_contract, check_word, enum_of, fitting, text_of, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -168,45 +168,162 @@ pub fn register_in(tx: &Transaction<'_>, input: &NewExperiment) -> Result<NewExp
     Ok(input)
 }
 
-/// Asks one validation query. Every look is counted; once the split's allowance is used, the look is refused.
-/// The sealed confirmation allows one look, whatever the experiment's allowance.
-pub fn ask(
+/// One look at tasks that nobody has seen: who looks, and at which batch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    pub experiment_id: String,
+    pub split: Split,
+    /// The version that is tried on them.
+    pub candidate_sha256: String,
+    /// The batch of tasks.
+    pub suite_sha256: String,
+}
+
+/// How often unseen tasks may be looked at. After more looks they are not unseen any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Allowance {
+    pub per_candidate: i64,
+    pub per_batch: i64,
+}
+
+/// Counts one look before it happens, over all experiments: another name for the experiment gives no new look. The answer is how many
+/// looks at this batch there were before.
+pub fn look_in(
     ledger: &Ledger,
-    experiment_id: &str,
-    split: Split,
-    candidate_sha256: &str,
+    tx: &Transaction<'_>,
+    look: &Look,
+    allowance: Allowance,
 ) -> Result<i64> {
-    let now = ledger.now();
-    let split_text = text_of(&split)?;
-    ledger.write(|tx| {
-        let (max_attempts, _): (i64, String) = tx
-            .query_row(
-                "SELECT max_attempts, registered_utc FROM experiments WHERE experiment_id = ?1",
-                [experiment_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?
-            .ok_or_else(|| LedgerError::NotFound(format!("experiment {experiment_id}")))?;
-        let allowance = match split {
-            Split::SealedConfirmation => 1,
-            Split::PrivateValidation => max_attempts,
-        };
-        let used: i64 = tx.query_row(
-            "SELECT count(*) FROM validation_queries WHERE experiment_id = ?1 AND split = ?2",
-            params![experiment_id, split_text],
-            |row| row.get(0),
-        )?;
-        if used >= allowance {
+    for (path, digest) in [
+        ("/candidate_sha256", &look.candidate_sha256),
+        ("/suite_sha256", &look.suite_sha256),
+    ] {
+        check_word("Sha256", path, digest)?;
+    }
+    let of_experiment = registration_on(tx, &look.experiment_id)?
+        .ok_or_else(|| LedgerError::NotFound(format!("experiment {}", look.experiment_id)))?
+        .max_attempts;
+    let split = text_of(&look.split)?;
+    let used = |column: &str, value: &str| -> Result<i64> {
+        let sql =
+            format!("SELECT count(*) FROM validation_queries WHERE split = ?1 AND {column} = ?2");
+        Ok(tx.query_row(&sql, [split.as_str(), value], |row| row.get(0))?)
+    };
+    let of_batch = used("suite_sha256", &look.suite_sha256)?;
+    for (used, most, whose) in [
+        (
+            used("candidate_sha256", &look.candidate_sha256)?,
+            allowance.per_candidate,
+            "this version",
+        ),
+        (of_batch, allowance.per_batch, "this batch of tasks"),
+        (
+            used("experiment_id", &look.experiment_id)?,
+            of_experiment,
+            "this experiment",
+        ),
+    ] {
+        if used >= most {
             return Err(LedgerError::BudgetExhausted(format!(
-                "the {split_text} allowance of {experiment_id} is used"
+                "the looks of {whose} at {split} are used: {used} of {most}"
             )));
         }
-        tx.execute(
-            "INSERT INTO validation_queries (experiment_id, split, candidate_sha256, asked_utc) VALUES (?1, ?2, ?3, ?4)",
-            params![experiment_id, split_text, candidate_sha256, now],
-        )?;
-        Ok(tx.last_insert_rowid())
+    }
+    tx.execute(
+        "INSERT INTO validation_queries (experiment_id, split, candidate_sha256, suite_sha256, asked_utc)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            look.experiment_id,
+            split,
+            look.candidate_sha256,
+            look.suite_sha256,
+            ledger.now()
+        ],
+    )?;
+    Ok(of_batch)
+}
+
+/// Every look of a candidate, and every look at a batch that this experiment has looked at too, the oldest first.
+pub(crate) fn looks_on(
+    connection: &Connection,
+    experiment_id: &str,
+    candidate_sha256: &str,
+) -> Result<Vec<Look>> {
+    let mut statement = connection.prepare(
+        "SELECT experiment_id, split, candidate_sha256, coalesce(suite_sha256, '') FROM validation_queries
+         WHERE candidate_sha256 = ?2 OR suite_sha256 IN
+             (SELECT suite_sha256 FROM validation_queries WHERE experiment_id = ?1)
+         ORDER BY query_id",
+    )?;
+    let rows = statement.query_map([experiment_id, candidate_sha256], |row| {
+        Ok((
+            row.get(0)?,
+            row.get::<_, String>(1)?,
+            row.get(2)?,
+            row.get(3)?,
+        ))
+    })?;
+    rows.map(|row| {
+        let (experiment_id, split, candidate_sha256, suite_sha256) = row?;
+        Ok(Look {
+            experiment_id,
+            split: enum_of(&split)?,
+            candidate_sha256,
+            suite_sha256,
+        })
     })
+    .collect()
+}
+
+/// What was registered under this name, if anything was.
+pub(crate) fn registration_on(
+    connection: &Connection,
+    experiment_id: &str,
+) -> Result<Option<NewExperiment>> {
+    let sql = "SELECT hypothesis, primary_outcome, margin, max_attempts, stopping_rule, scorer_sha256, registered_utc, verdict
+               FROM experiments WHERE experiment_id = ?1";
+    let found = connection
+        .query_row(sql, [experiment_id], |row| {
+            Ok(NewExperiment {
+                experiment_id: experiment_id.to_owned(),
+                hypothesis: row.get(0)?,
+                primary_outcome: row.get(1)?,
+                margin: row.get(2)?,
+                max_attempts: row.get(3)?,
+                stopping_rule: row.get(4)?,
+                scorer_sha256: row.get(5)?,
+                registered_utc: row.get(6)?,
+                verdict: row.get(7)?,
+            })
+        })
+        .optional()?;
+    Ok(found)
+}
+
+/// A run as it was written down when it began and when it ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KnownRun {
+    pub arena_run_id: String,
+    pub started_utc: String,
+    pub finished_utc: Option<String>,
+    pub journal_sha256: Option<String>,
+}
+
+/// Every run that has begun for an experiment.
+pub(crate) fn runs_on(connection: &Connection, experiment_id: &str) -> Result<Vec<KnownRun>> {
+    let mut statement = connection.prepare(
+        "SELECT arena_run_id, started_utc, finished_utc, journal_sha256 FROM arena_runs
+         WHERE experiment_id = ?1 ORDER BY arena_run_id",
+    )?;
+    let rows = statement.query_map([experiment_id], |row| {
+        Ok(KnownRun {
+            arena_run_id: row.get(0)?,
+            started_utc: row.get(1)?,
+            finished_utc: row.get(2)?,
+            journal_sha256: row.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Records an arena run with the attempts, the finish and the report that it has, all of it or nothing. A run that
@@ -293,25 +410,69 @@ pub fn record_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAre
     Ok(input)
 }
 
-/// Finishes an arena run with its report.
-pub fn finish_run(
-    ledger: &Ledger,
-    arena_run_id: &str,
-    finished_utc: &str,
-    report: &Value,
-) -> Result<()> {
-    let finished_utc = utc_input("/finished_utc", finished_utc)?;
-    ledger.write(|tx| {
-        let changed = tx.execute(
-            "UPDATE arena_runs SET finished_utc = ?2, report_json = ?3 WHERE arena_run_id = ?1 AND finished_utc IS NULL",
-            params![arena_run_id, finished_utc, canonical(report)],
-        )?;
-        if changed == 1 {
-            blobs::refer_in(tx, "evidence", arena_run_id, [report])
-        } else {
-            Err(LedgerError::CommandConflict)
+/// The end of a run that was recorded when it began.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EndOfRun {
+    pub arena_run_id: String,
+    pub finished_utc: String,
+    /// The digest of its journal, from which everything else can be worked out again.
+    pub journal_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<Value>,
+}
+
+/// Finishes an arena run, once. The answer is the end as stored.
+pub fn finish_run(ledger: &Ledger, end: &EndOfRun) -> Result<EndOfRun> {
+    ledger.write(|tx| finish_run_in(tx, end))
+}
+
+/// The change of `finish_run`, inside a transaction that the caller holds.
+pub fn finish_run_in(tx: &Transaction<'_>, end: &EndOfRun) -> Result<EndOfRun> {
+    let end = EndOfRun {
+        finished_utc: utc_input("/finished_utc", &end.finished_utc)?,
+        ..end.clone()
+    };
+    check_word("Sha256", "/journal_sha256", &end.journal_sha256)?;
+    let begun: Option<(String, Option<String>)> = tx
+        .query_row(
+            "SELECT started_utc, finished_utc FROM arena_runs WHERE arena_run_id = ?1",
+            [&end.arena_run_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    match begun {
+        None => {
+            return Err(LedgerError::NotFound(format!(
+                "arena run {}",
+                end.arena_run_id
+            )));
         }
-    })
+        Some((_, Some(_))) => return Err(LedgerError::CommandConflict),
+        Some((started, None)) if end.finished_utc < started => {
+            return Err(LedgerError::ContractRule {
+                path: "/finished_utc".into(),
+                message: "a run finishes after it starts".into(),
+            });
+        }
+        Some(_) => {}
+    }
+    tx.execute(
+        "UPDATE arena_runs SET finished_utc = ?2, report_json = ?3, journal_sha256 = ?4 WHERE arena_run_id = ?1",
+        params![
+            end.arena_run_id,
+            end.finished_utc,
+            end.report.as_ref().map(canonical),
+            end.journal_sha256
+        ],
+    )?;
+    blobs::refer(
+        tx,
+        "evidence",
+        &end.arena_run_id,
+        [end.journal_sha256.as_str()],
+    )?;
+    blobs::refer_in(tx, "evidence", &end.arena_run_id, &end.report)?;
+    Ok(end)
 }
 
 /// Stores one attempt. Its number is used once in the run. A task and repetition has at most one attempt that did not crash:
@@ -393,23 +554,26 @@ pub fn outcome_counts(ledger: &Ledger, experiment_id: &str) -> Result<Vec<(Strin
     })
 }
 
-/// Sets the verdict of an experiment, once.
+/// Sets the verdict of an experiment, once. Only an undecided one can still be decided.
 pub fn set_verdict(ledger: &Ledger, experiment_id: &str, verdict: &str) -> Result<()> {
+    ledger.write(|tx| set_verdict_in(tx, experiment_id, verdict))
+}
+
+/// The change of `set_verdict`, inside a transaction that the caller holds.
+pub fn set_verdict_in(tx: &Transaction<'_>, experiment_id: &str, verdict: &str) -> Result<()> {
     if !["better", "worse", "undecided"].contains(&verdict) {
         return Err(LedgerError::ContractRule {
             path: "/verdict".into(),
             message: "a verdict is better, worse or undecided".into(),
         });
     }
-    ledger.write(|tx| {
-        let changed = tx.execute(
-            "UPDATE experiments SET verdict = ?2 WHERE experiment_id = ?1 AND verdict IS NULL",
-            params![experiment_id, verdict],
-        )?;
-        if changed == 1 {
-            Ok(())
-        } else {
-            Err(LedgerError::CommandConflict)
-        }
-    })
+    let changed = tx.execute(
+        "UPDATE experiments SET verdict = ?2 WHERE experiment_id = ?1 AND (verdict IS NULL OR verdict = 'undecided')",
+        params![experiment_id, verdict],
+    )?;
+    if changed == 1 {
+        Ok(())
+    } else {
+        Err(LedgerError::CommandConflict)
+    }
 }

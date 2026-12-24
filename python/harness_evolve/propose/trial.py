@@ -74,6 +74,7 @@ class Trial:
     def __init__(
         self,
         system: KernelClient,
+        app_home: Path,
         clock: Clock,
         case: Case,
         part: Part,
@@ -84,6 +85,7 @@ class Trial:
     ) -> None:
         """`candidates` reads the ones of this part from the kernel."""
         self._system = system
+        self._home = app_home
         self._clock = clock
         self._case = case
         self._part = part
@@ -175,7 +177,7 @@ class Trial:
 
     def end(self, why: str) -> None:
         """No candidate comes of it."""
-        close(self._system, self.asks, why)
+        close(self._system, self._home, self.asks, why)
 
     def _lock(self, more: Json) -> Any:
         """The kernel tells two processes with the same name apart by their connections. The name

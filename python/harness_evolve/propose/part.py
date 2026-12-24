@@ -85,7 +85,7 @@ def part_of(system: KernelClient, app_home: Path, artifact_id: str, kind: str) -
     drift = system.call("store.check_drift", {"artifact_id": artifact_id})
     promoted = drift["promoted"]
     if promoted is None:
-        return _built_in(artifact_id, kind)
+        return built_in(artifact_id, kind)
     if drift["drifted"]:
         raise EvolveFailure(EDITED, f"{artifact_id} was changed by hand, so it is left alone")
     manifest = system.call("store.get_manifest", {"artifact_id": artifact_id, "sha256": promoted})
@@ -104,7 +104,24 @@ def part_of(system: KernelClient, app_home: Path, artifact_id: str, kind: str) -
     return Part(artifact_id, kind, manifest["version"], promoted, files, executable=executable)
 
 
-def _built_in(artifact_id: str, kind: str) -> Part:
+def version_files(app_home: Path, manifest: Json) -> dict[str, bytes]:
+    """The files of one version in the store, as its manifest lists them."""
+    root = app_home / "store" / "artifacts"
+    folder = f"{manifest['artifact_id']}/versions/{manifest['sha256']}"
+    files: dict[str, bytes] = {}
+    for one in manifest["files"]:
+        try:
+            files[one["path"]], _ = read_below(root, f"{folder}/{one['path']}")
+        except MemoryFailure:
+            raise EvolveFailure(EDITED, f"{manifest['artifact_id']} cannot be read") from None
+    wanted = [{**one, "executable": False} for one in manifest["files"]]
+    if files_of(files) != sorted(wanted, key=lambda one: str(one["path"])):
+        raise EvolveFailure(EDITED, f"{manifest['artifact_id']} is not what its manifest says")
+    return files
+
+
+def built_in(artifact_id: str, kind: str) -> Part:
+    """What comes with the program, or a part without files when it has none of this name."""
     files: dict[str, bytes] = {}
     if kind == POLICY:
         files = {FILE_OF[POLICY]: f"{canonical_json(CAREFUL)}\n".encode()}

@@ -8,7 +8,7 @@ mod common;
 use common::runs::{RUN, SESSION, finish_with, submit_goal, to_verifying};
 use common::{Home, fresh_clocked, hash_of, receipt, seed_session_on};
 use harness_ledger::approvals::{self, ApprovalKind, NewApproval};
-use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult, Usage};
+use harness_ledger::arena::{self, EndOfRun, NewArenaRun, NewExperiment, NewResult, Usage};
 use harness_ledger::blobs::{self, GRACE_SECONDS};
 use harness_ledger::cron::{self, Ending, MissedRunPolicy, Moment, NewJob, OriginKind};
 use harness_ledger::effects::{self, NewEffect};
@@ -133,6 +133,7 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
     let suite = store(&ledger, "the suite");
     let settings = store(&ledger, "the settings file");
     let report = store(&ledger, "the full report");
+    let journal = store(&ledger, "the journal");
     arena::register(
         &ledger,
         &NewExperiment {
@@ -193,7 +194,13 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
     )
     .unwrap();
     let report = json!({ "full": format!("evidence://{report}") });
-    arena::finish_run(&ledger, "arun-1", "2026-12-23T10:05:00.000Z", &report).unwrap();
+    let end = EndOfRun {
+        arena_run_id: "arun-1".into(),
+        finished_utc: "2026-12-23T10:05:00.000Z".into(),
+        journal_sha256: journal,
+        report: Some(report),
+    };
+    arena::finish_run(&ledger, &end).unwrap();
     assert!(taken_after_the_grace(&ledger, &clock).is_empty());
 }
 

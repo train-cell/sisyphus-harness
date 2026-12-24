@@ -129,21 +129,24 @@ pub fn candidates(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
 struct RejectRequest {
     candidate_id: String,
     reason: String,
+    #[serde(default)]
+    is_untried: bool,
 }
 
-/// `promotion.reject`: ends a candidate for good. Its reason stays, so the same change is not tried again.
+/// `promotion.reject`: ends a candidate for good. Its reason stays, so the same change is not tried again. With `is_untried` it only
+/// makes room, and the same change may come again.
 pub fn reject(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     write(
         context,
         "promotion.reject",
         params,
         |ledger, tx, ask: RejectRequest| {
-            to_value(&proposals::reject_in(
-                ledger,
-                tx,
-                &ask.candidate_id,
-                &ask.reason,
-            )?)
+            let end = if ask.is_untried {
+                proposals::lapse_in
+            } else {
+                proposals::reject_in
+            };
+            to_value(&end(ledger, tx, &ask.candidate_id, &ask.reason)?)
         },
     )
 }

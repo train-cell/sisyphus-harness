@@ -1,0 +1,259 @@
+"""What is declared before the first run of a trial (plan §11.4, H11 points 1 and 2).
+
+The name of the experiment is the digest of this declaration, and the kernel registers that name
+before the first run. So nobody can choose tasks, arms, limits or the primary outcome afterwards.
+A run belongs to the trial only when it carries that name and has exactly what stands here.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from harness_protocol.canonical import canonical_json, canonical_sha256
+
+from harness_eval.arena.limits import FIELDS, Limits
+from harness_eval.gate.errors import GateError
+from harness_eval.gate.policy import Policy
+from harness_eval.stats import (
+    AttemptRow,
+    Claim,
+    ComparisonPlan,
+    Metric,
+    StatsError,
+    Suite,
+    TaskFacts,
+    Typical,
+    typical_values,
+)
+
+FORMAT: Final = "gate_trial/1"
+WRONG: Final = "ERR_TRIAL"
+LABEL: Final = "plan-"
+FILE: Final = "trial.json"
+BASELINE, AGAIN, CANDIDATE = "baseline", "baseline-again", "candidate"
+ARMS: Final = (BASELINE, AGAIN, CANDIDATE)
+# `usual` is the run of the baseline from before, which shows what each task usually needs.
+USUAL, REGRESSION, REPAIR, PRIVATE, SEALED = "usual", "regression", "repair", "private", "sealed"
+STAGES: Final = (REGRESSION, REPAIR, PRIVATE, SEALED)
+# The stages whose numbers are ratios to what a task usually needs.
+MEASURED: Final = (REGRESSION, PRIVATE)
+# What a change is good for: a saving, or a weakness that is gone.
+SAVINGS: Final = (Metric.TOKENS, Metric.COST, Metric.TIME)
+FIX: Final = "repair"
+# What goes wrong in a text that has another shape than ours.
+UNREADABLE: Final = (ValueError, KeyError, TypeError, AttributeError, RecursionError)
+
+
+@dataclass(frozen=True)
+class Stage:
+    """One comparison. Each suite has one run, in the order of `suites`."""
+
+    suites: tuple[Suite, ...]
+    limits: tuple[Limits, ...]
+    repetitions: int
+    seed: int
+
+    @property
+    def tasks(self) -> tuple[TaskFacts, ...]:
+        return tuple(task for suite in self.suites for task in suite.tasks)
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "suites": [
+                {
+                    "sha256": suite.sha256,
+                    "tasks": [
+                        {"task": task.task, "family": task.family, "protected": task.protected}
+                        for task in suite.tasks
+                    ],
+                }
+                for suite in self.suites
+            ],
+            "limits": [{task: dict(one) for task, one in each.items()} for each in self.limits],
+            "repetitions": self.repetitions,
+            "seed": self.seed,
+        }
+
+
+@dataclass(frozen=True)
+class Trial:
+    candidate_id: str
+    artifact_id: str
+    candidate_sha256: str
+    baseline_sha256: str | None
+    # One of SAVINGS, or FIX.
+    benefit: str
+    # No attempt of any arm has a price, as with a local model.
+    money_unknown: bool
+    policy_sha256: str
+    judge_sha256: str
+    python_sha256: str
+    # What the journal of a run says about each arm, its command and its version included.
+    arms: Mapping[str, Mapping[str, Any]]
+    # The journals of the runs from before, one for each suite of the measured stages.
+    usual: Mapping[str, tuple[str, ...]]
+    stages: Mapping[str, Stage]
+
+    @property
+    def experiment_id(self) -> str:
+        return LABEL + canonical_sha256(self.to_json())
+
+    @property
+    def primary(self) -> Metric:
+        """What the open suites are judged by. A repair must not make a task dearer, and that is
+        looked at in tokens, which every model has."""
+        return Metric.TOKENS if self.benefit == FIX else Metric(self.benefit)
+
+    def plan(self, stage: str, usual: Sequence[AttemptRow], policy: Policy) -> ComparisonPlan:
+        """The plan of a measured stage. The usual values are made again from their runs, because a
+        value that is too high hides a dear task."""
+        declared = self.stages[stage]
+        rows = [row for row in usual if row.run in self.usual[stage]]
+        return ComparisonPlan(
+            claim=Claim.PROMOTION,
+            primary=self.primary,
+            baseline=BASELINE,
+            candidates=(CANDIDATE,),
+            noise=((BASELINE, AGAIN),),
+            suites=declared.suites,
+            repetitions=declared.repetitions,
+            typical=self._usual_values(rows),
+            limit=policy.regression.limit_factor,
+            target=policy.benefit.target,
+            money_unknown=self.money_unknown,
+        )
+
+    def _usual_values(self, rows: Sequence[AttemptRow]) -> dict[Metric, Typical]:
+        """The primary one has to be there. Of the others, those that the runs can say."""
+        found = {self.primary: typical_values(rows, BASELINE, self.primary)}
+        for metric in SAVINGS:
+            if metric is self.primary or (metric is Metric.COST and self.money_unknown):
+                continue
+            with suppress(StatsError):
+                found[metric] = typical_values(rows, BASELINE, metric)
+        return found
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "format": FORMAT,
+            "candidate_id": self.candidate_id,
+            "artifact_id": self.artifact_id,
+            "candidate_sha256": self.candidate_sha256,
+            "baseline_sha256": self.baseline_sha256,
+            "benefit": self.benefit,
+            "money_unknown": self.money_unknown,
+            "policy_sha256": self.policy_sha256,
+            "judge_sha256": self.judge_sha256,
+            "python_sha256": self.python_sha256,
+            "arms": {name: dict(self.arms[name]) for name in ARMS},
+            "usual": {name: list(runs) for name, runs in sorted(self.usual.items())},
+            "stages": {name: self.stages[name].to_json() for name in sorted(self.stages)},
+        }
+
+    def text(self) -> str:
+        return canonical_json(self.to_json())
+
+
+def folder_of(stage: str, suite: int, *, usual: bool = False) -> str:
+    """The folder of one run, beside the declaration."""
+    return f"{USUAL}-{stage}-{suite}" if usual else f"{stage}-{suite}"
+
+
+def read(place: Path) -> Trial:
+    try:
+        text = place.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise GateError(WRONG, "the declaration of the trial cannot be read") from error
+    return parse(text)
+
+
+def parse(text: str) -> Trial:
+    """Only the text that `Trial.text` writes: any other one has another meaning or another name."""
+    try:
+        data = json.loads(text)
+        found = _trial(data)
+    except (*UNREADABLE, StatsError) as error:
+        raise GateError(WRONG, f"the declaration of the trial does not fit: {error}") from error
+    check(found)
+    if found.text() != text:
+        raise GateError(WRONG, "the declaration of the trial has something that nobody knows")
+    return found
+
+
+def check(trial: Trial) -> None:
+    """What holds for every trial, whatever the rules say about its numbers."""
+    wrong = None
+    if trial.benefit not in (*SAVINGS, FIX):
+        wrong = f"the benefit is one of {', '.join((*SAVINGS, FIX))}"
+    elif set(trial.arms) != set(ARMS):
+        wrong = f"the arms are {', '.join(ARMS)}"
+    elif REGRESSION not in trial.stages or not set(trial.stages) <= set(STAGES):
+        wrong = "a trial has the open suites, and no stage that nobody knows"
+    elif (REPAIR in trial.stages) != (trial.benefit == FIX):
+        wrong = "examples of the weakness belong to a repair"
+    elif set(trial.usual) != set(trial.stages) & set(MEASURED):
+        wrong = "each measured stage names the runs that show what is usual"
+    elif not _suites_apart(trial):
+        wrong = "no task and no family of an unseen stage is in another one"
+    elif trial.candidate_sha256 == trial.baseline_sha256:
+        wrong = "both versions are the same"
+    if wrong is not None:
+        raise GateError(WRONG, wrong)
+
+
+def _suites_apart(trial: Trial) -> bool:
+    """What a change was made with is not what it is judged by. An open task can be an example of
+    the weakness too, and then it answers two questions."""
+    names = [[task.task for task in stage.tasks] for stage in trial.stages.values()]
+    if any(len(set(one)) != len(one) for one in names):
+        return False
+    families = {name: {task.family for task in stage.tasks} for name, stage in trial.stages.items()}
+    return all(
+        not families[unseen] & others
+        for unseen in (PRIVATE, SEALED)
+        if unseen in families
+        for name, others in families.items()
+        if name != unseen
+    )
+
+
+def _trial(data: Mapping[str, Any]) -> Trial:
+    if data["format"] != FORMAT:
+        raise ValueError(f"the format is not {FORMAT}")
+    texts = ("candidate_id", "artifact_id", "candidate_sha256", "policy_sha256", "judge_sha256")
+    if not all(isinstance(data[name], str) for name in (*texts, "python_sha256", "benefit")):
+        raise TypeError("names and digests are texts")
+    if not isinstance(data["baseline_sha256"], str | None):
+        raise TypeError("the base is a digest or null")
+    if not isinstance(data["money_unknown"], bool):
+        raise TypeError("money_unknown is true or false")
+    return Trial(
+        **{name: data[name] for name in (*texts, "python_sha256", "benefit")},
+        baseline_sha256=data["baseline_sha256"],
+        money_unknown=data["money_unknown"],
+        arms=data["arms"],
+        usual={name: tuple(runs) for name, runs in data["usual"].items()},
+        stages={name: _stage(one) for name, one in data["stages"].items()},
+    )
+
+
+def _stage(data: Mapping[str, Any]) -> Stage:
+    suites = tuple(
+        Suite(one["sha256"], tuple(TaskFacts(**task) for task in one["tasks"]))
+        for one in data["suites"]
+    )
+    limits = tuple(data["limits"])
+    fit = len(suites) == len(limits) > 0 and all(
+        set(limit) == {task.task for task in suite.tasks}
+        and all(set(one) == set(FIELDS) for one in limit.values())
+        for suite, limit in zip(suites, limits, strict=True)
+    )
+    counts = (data["repetitions"], data["seed"])
+    if not fit or not all(type(count) is int and count >= 0 for count in counts):
+        raise ValueError("a stage has suites, limits for each of their tasks, and whole numbers")
+    return Stage(suites, limits, *counts)

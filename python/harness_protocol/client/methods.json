@@ -787,6 +787,118 @@
         }
       }
     },
+    "arena.finish_run": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "EndOfRun",
+        "result": "EndOfRun"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "arena_run_id": {
+              "t": "str"
+            },
+            "finished_utc": {
+              "t": "str"
+            },
+            "journal_sha256": {
+              "t": "str"
+            },
+            "report": {
+              "t": "optional",
+              "of": {
+                "t": "json"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "arena_run_id": {
+            "t": "str"
+          },
+          "finished_utc": {
+            "t": "str"
+          },
+          "journal_sha256": {
+            "t": "str"
+          },
+          "report": {
+            "t": "optional",
+            "of": {
+              "t": "json"
+            }
+          }
+        }
+      }
+    },
+    "arena.look": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "LookRequest",
+        "result": "Look"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            },
+            "experiment_id": {
+              "t": "str"
+            },
+            "split": {
+              "t": "enum",
+              "v": [
+                "private_validation",
+                "sealed_confirmation"
+              ]
+            },
+            "suite_sha256": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "experiment_id": {
+            "t": "str"
+          },
+          "split": {
+            "t": "enum",
+            "v": [
+              "private_validation",
+              "sealed_confirmation"
+            ]
+          },
+          "candidate_sha256": {
+            "t": "str"
+          },
+          "suite_sha256": {
+            "t": "str"
+          }
+        }
+      }
+    },
     "arena.record_result": {
       "principals": [
         "system"
@@ -6803,6 +6915,71 @@
         "name": "ModelProfile"
       }
     },
+    "profiles.verify": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ProfileProof",
+        "result": "ModelProfile"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "profile_id": {
+              "t": "str"
+            },
+            "candidate_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "ModelProfile"
+      }
+    },
+    "promotion.ask_critic": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 630000,
+      "types": {
+        "params": "TrialRef",
+        "result": "CriticQuestion"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            },
+            "experiment_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "goal": {
+            "t": "str"
+          }
+        }
+      }
+    },
     "promotion.candidates": {
       "principals": [
         "owner",
@@ -6916,6 +7093,9 @@
                   "of": {
                     "t": "str"
                   }
+                },
+                "is_untried": {
+                  "t": "bool"
                 }
               }
             }
@@ -6950,6 +7130,133 @@
             "t": "nullable",
             "of": {
               "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "promotion.decision": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "CandidateRef",
+        "result": "GateDecision|null"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "candidate_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "nullable",
+        "of": {
+          "t": "contract",
+          "name": "GateDecision"
+        }
+      }
+    },
+    "promotion.evaluate": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 630000,
+      "types": {
+        "params": "EvaluateRequest",
+        "result": "Evaluated"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            },
+            "experiment_id": {
+              "t": "str"
+            },
+            "is_last": {
+              "t": "optional",
+              "of": {
+                "t": "bool"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "decision": {
+            "t": "contract",
+            "name": "GateDecision"
+          },
+          "proposal": {
+            "t": "object",
+            "fields": {
+              "candidate": {
+                "t": "contract",
+                "name": "EvolutionCandidate"
+              },
+              "contract": {
+                "t": "contract",
+                "name": "ChangeContract"
+              },
+              "economics": {
+                "t": "contract",
+                "name": "EvolutionEconomics"
+              },
+              "trial_id": {
+                "t": "str"
+              },
+              "change_key": {
+                "t": "str"
+              },
+              "authors": {
+                "t": "list",
+                "of": {
+                  "t": "object",
+                  "fields": {
+                    "provider_id": {
+                      "t": "str"
+                    },
+                    "model_id": {
+                      "t": "str"
+                    },
+                    "version": {
+                      "t": "str"
+                    },
+                    "quantization": {
+                      "t": "optional",
+                      "of": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "str"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "reason": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "is_untried": {
+                "t": "bool"
+              }
             }
           }
         }
@@ -7078,6 +7385,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_untried": {
+            "t": "bool"
           }
         }
       }
@@ -7103,6 +7413,12 @@
             },
             "reason": {
               "t": "str"
+            },
+            "is_untried": {
+              "t": "optional",
+              "of": {
+                "t": "bool"
+              }
             }
           }
         },

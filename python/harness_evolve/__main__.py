@@ -5,6 +5,7 @@ cases      says what fails again and again
 rank       says in which order the cases get their turn, and what a change would pay
 reproduce  tries the examples of one case with an arm of the arena
 propose    shows the case again and proposes one change for it. Nothing in use changes
+prove      tries a proposed change as the gate asks for it, and says what the gate has decided
 learned    makes proposals of the lessons that a person has taught and that wait
 
 Both switches are off until the owner switches them on, and then nothing is asked of the kernel.
@@ -23,6 +24,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Final
 
+from harness_eval.usage import load_prices
 from harness_memory.long_command import begin
 from harness_protocol.client import KernelClient, KernelError
 
@@ -40,9 +42,10 @@ from harness_evolve.propose import (
     propose_learned,
     rank,
 )
+from harness_evolve.prove import CommandCritic, Prover, Tried
 
 # These let others work in the arena.
-TRIES: Final = ("reproduce", "propose")
+TRIES: Final = ("reproduce", "propose", "prove")
 
 
 def _options(arguments: list[str] | None) -> argparse.Namespace:
@@ -51,9 +54,24 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
     for name in ("observe", "cases", "rank", "learned", *TRIES):
         command = commands.add_parser(name)
         command.add_argument("--app-home", type=Path, required=True)
-        if name in TRIES:
+        if name == "prove":
+            command.add_argument("--candidate", required=True)
+            command.add_argument(
+                "--critic",
+                type=Path,
+                help="a program, as a JSON list of words, that lets a model look for a reason "
+                "against the change. Without one the change stays undecided",
+            )
+        elif name in TRIES:
             command.add_argument("--case", required=True)
-            command.add_argument("--arm", type=Path, required=True, help="one arm, as JSON")
+        if name in TRIES:
+            command.add_argument(
+                "--arm",
+                type=Path,
+                required=True,
+                help="one arm, as JSON. For `prove` {part} in its command is the folder with the "
+                "files of one version",
+            )
             command.add_argument("--allow-live", action="store_true", help="it is a real model")
             command.add_argument("--prices", type=Path)
         if name == "propose":
@@ -93,6 +111,8 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
     if given.command == "learned":
         found = propose_learned(Proposer(system, given.app_home, clock), system, given.app_home)
         return [{"artifact_id": artifact_id, **_said(made)} for artifact_id, made in found]
+    if given.command == "prove":
+        return _proved(system, given)
     overview = open_cases(system, clock)
     if given.command == "cases":
         return asdict(overview)
@@ -112,6 +132,19 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
         case, shown, artifact_id=given.artifact
     )
     return _said(made)
+
+
+def _proved(system: KernelClient, given: argparse.Namespace) -> object:
+    critic = None
+    if given.critic is not None:
+        words = json.loads(given.critic.read_text(encoding="utf-8"))
+        if not (isinstance(words, list) and words and all(isinstance(one, str) for one in words)):
+            raise EvolveFailure("ERR_CRITIC", "the file of the critic is no list of words")
+        critic = CommandCritic(words)
+    tried = Tried(_object(given.arm, "ERR_ARM", "the file holds no arm"), given.allow_live)
+    prices = None if given.prices is None else load_prices(given.prices)
+    prover = Prover(system, given.app_home, SystemClock(), tried, critic, prices=prices)
+    return prover.prove(given.candidate)
 
 
 def _said(made: Proposal | NoProposal) -> dict[str, Any]:
