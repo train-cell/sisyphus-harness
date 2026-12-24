@@ -5,6 +5,14 @@ export {
   type TurnBorder,
 } from "./background/compaction.ts";
 export {
+  type FilterKernel,
+  type FilterRecord,
+  OutputFilters,
+  type ShortOutput,
+  withFilters,
+  withFilterWatch,
+} from "./background/filters.ts";
+export {
   type AddedRule,
   type RuleFile,
   type RuleOrigin,

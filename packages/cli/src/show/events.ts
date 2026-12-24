@@ -84,6 +84,11 @@ export class EventLines {
         return typeof payload.refused === "string"
           ? warn(fit(`· the answer was refused: ${payload.refused}`, width))
           : null;
+      case "filter_asked": {
+        const { filter, asked } = payload;
+        const what = `the short output of ${textOf(filter)} was not enough, ${asked} times`;
+        return quiet(fit(`· ${what}`, width));
+      }
       case "check": {
         const line = `${textOf(payload.check_id)}: ${textOf(payload.detail)}`;
         if (payload.outcome === "passed") return good(fit(`✓ ${line}`, width));

@@ -25,6 +25,10 @@ export const CONTEXT_FLAGS = {
     flag_id: "context.evidence_lines",
     what: "Shows the lines of a long output that matter, instead of its beginning and its end",
   },
+  output_filters: {
+    flag_id: "context.output_filters",
+    what: "Shortens test logs, builds, traces, diffs, JSON and logs by what they are, with the whole output behind a handle",
+  },
   read_cache: {
     flag_id: "context.read_cache",
     what: "Gives the result of a read again while nothing has changed",

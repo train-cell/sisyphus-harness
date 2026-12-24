@@ -13,6 +13,8 @@ import {
   readGit,
   SharedLook,
   withEvidence,
+  withFilters,
+  withFilterWatch,
   withNotices,
   withReadCache,
 } from "@harness/context";
@@ -51,6 +53,7 @@ import {
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
+import { outputFilters } from "./filters.ts";
 import { storedFlags } from "./flags.ts";
 import { adapterOf, type ChosenModel } from "./provider.ts";
 import { ruleWatch } from "./rules.ts";
@@ -160,6 +163,13 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   if (hooks !== null) opened.add(hooks, close);
 
   await startServers(options, contract, { kernel, approver, registry }, opened);
+  const filters = outputFilters({
+    system,
+    runId: run.run_id,
+    store,
+    flags: contextFlags,
+    note,
+  });
   const tools = new RunTools({
     contract,
     kernel,
@@ -169,6 +179,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     approver,
     editFormat: code.format(),
     watch: code.watch,
+    ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });
   opened.add(tools, close);
@@ -195,26 +206,26 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     options.observe?.(seen);
   };
   const messages = new SessionMessages(system, contract.session_id);
-  const host = withLook(
-    look,
-    withReadCache({
-      host: withEvidence({
-        host: tools,
-        evidence: new KernelEvidence(system),
-        flags: contextFlags,
-        maxBytes: settings.outputBytes,
-      }),
+  const evidence = new KernelEvidence(system);
+  const maxBytes = settings.outputBytes;
+  const cached = withReadCache({
+    host: withEvidence({
+      host: filters === null ? tools : withFilters({ host: tools, filters, evidence, maxBytes }),
+      evidence,
       flags: contextFlags,
-      scope: async () => ({
-        // A file can change without git seeing another state of it, so only a clean tree is known.
-        snapshot: await cleanSnapshot(git),
-        policy: digest(JSON.stringify(rows)),
-        model: model.name,
-        toolVersion: "1",
-      }),
-      now: Date.now,
+      maxBytes,
     }),
-  );
+    flags: contextFlags,
+    scope: async () => ({
+      // A file can change without git seeing another state of it, so only a clean tree is known.
+      snapshot: await cleanSnapshot(git),
+      policy: digest(JSON.stringify(rows)),
+      model: model.name,
+      toolVersion: "1",
+    }),
+    now: Date.now,
+  });
+  const host = withLook(look, filters === null ? cached : withFilterWatch(cached, filters));
   const checks = new CommandChecks({
     contract,
     kernel,
