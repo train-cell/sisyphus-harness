@@ -1,4 +1,7 @@
 /** The rules that come with the program: each can be used, wakes for what it is about, and sleeps on through ordinary work. */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RuleWatch, usableRules } from "@harness/context";
 import { rulesOf, Source } from "@harness/importers";
@@ -73,4 +76,22 @@ it.each([
   ["The docs say “it should work now”, which is wrong.", null],
 ])("the sentence %j wakes %j", (sentence, name) => {
   expect(said(sentence)).toBe(name);
+});
+
+it("the rule that the guide shows can be used as it stands there", async () => {
+  const guide = readFileSync(new URL("../../../docs/guides/CLI.md", import.meta.url), "utf8");
+  const [, name = "", text = ""] = /```text (rules\/\S+)\n([\s\S]*?)\n```/.exec(guide) ?? [];
+  const folder = mkdtempSync(join(tmpdir(), "rules-"));
+  try {
+    mkdirSync(join(folder, "rules"));
+    writeFileSync(join(folder, name), `${text}\n`);
+    const files = await rulesOf(new Source(folder), "rules");
+    const usable = usableRules([{ origin: "person", files }]);
+    expect(usable.notes).toEqual([]);
+    expect(usable.rules).toMatchObject([
+      { name: "ask-before-deploy", kinds: ["arguments"], tools: ["bash"] },
+    ]);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });

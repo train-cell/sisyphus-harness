@@ -180,7 +180,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/mcp.json` | your own MCP servers |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
 | `config/rules.toml` | your own permission rules |
-| `instructions/`, `skills/`, `commands/`, `hooks/` | what counts in every project |
+| `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
 | `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
 
 ### Models
@@ -268,11 +268,14 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 
 | Flag | What it does |
 |---|---|
+| `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
 | `context.compaction` | makes room when the window of the model fills up. Without it a full window ends the run |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
 | `context.model_summary` | lets a model write the summary of a compaction, instead of the rules |
+| `context.output_filters` | shortens test logs, builds, stack traces, diffs, JSON and logs by what they are. The whole output stays behind a handle |
 | `context.read_cache` | gives the result of a read again while nothing has changed |
+| `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
 | `hooks.enabled` | runs the hooks that you have approved |
 | `runtime.check_repair` | how many times a failed check goes back to the model (0 to 10) |
 | `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
@@ -284,6 +287,34 @@ sisyphus flags set hooks.enabled on
 sisyphus flags set runtime.check_repair 2
 sisyphus flags set context.compaction on --model qwen3-coder
 ```
+
+## Rules that sleep
+
+A rule is a short text for the model that nobody needs most of the time. It lies in a Markdown file and costs no token. When one of
+its phrases appears in an answer, the answer is stopped, the rule is added to the conversation, and the model answers again. That
+happens once in a session for each rule. The feature is off until you switch on `context.triggered_rules`.
+
+Some rules come with the program. Yours lie in `rules/` of your folder, and those of a project in `.agents/rules/`:
+
+```text rules/ask-before-deploy.md
+---
+name: ask-before-deploy
+where: calls
+tools: [bash]
+triggers:
+  - make deploy
+  - kubectl apply
+---
+
+Deploy nothing without a clear yes of the user. Say first what would change, and where.
+```
+
+- `triggers` are phrases and no patterns. Only whole words count, in Greek also without accents. Up to 20, each with three letters or more.
+- `where` is `text` for what the model says or `calls` for the arguments of its tools. Without it both count.
+- `tools` names the tools whose calls count. Without it all of them do.
+- What the model only quotes in text wakes no rule, unless the file has `quotes: yes`.
+- A rule of yours takes the place of one of the program with the same name. A rule of a project takes the place of none.
+- A rule is only words. It gives no permission and changes no limit, whoever has written it.
 
 ## Hooks
 
