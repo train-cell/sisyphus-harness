@@ -64,6 +64,8 @@ export interface ModelServerOptions {
   readonly pace?: Pace;
   /** The server says that it hands the words on to this computer. */
   readonly sentTo?: string;
+  /** Words of the harness that this model heeds. The recording can ask whether one of them stands in the request. */
+  readonly heeds?: readonly string[];
 }
 
 /** Four bytes are one token. Real models count in other ways, and all arms are counted in this one. */
@@ -75,7 +77,7 @@ const CACHE_BLOCK = 128;
 export const tokensOf = (bytes: number): number => Math.ceil(bytes / BYTES_PER_TOKEN);
 
 export async function startModelServer(options: ModelServerOptions): Promise<ModelServer> {
-  const { model, cassette, contextWindow, pace = AT_ONCE, sentTo } = options;
+  const { model, cassette, contextWindow, pace = AT_ONCE, sentTo, heeds = [] } = options;
   let replay = await startReplayServer(cassette);
   const calls: PlayedCall[] = [];
   const asked: Buffer[] = [];
@@ -87,7 +89,7 @@ export async function startModelServer(options: ModelServerOptions): Promise<Mod
       const said = await fetch(`${replay.url}/v1/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: withOffered(body),
+        body: withOffered(body, heeds),
       });
       return { said, text: await said.text(), isRecorded: isMatched(replay) };
     });
@@ -250,16 +252,20 @@ const REST = "Several agents have worked on this in parts, and now you do the re
 /**
  * What a model does depends on the tools that it has and on the part that is its own. A recording can only ask for words in the last message
  * and in results of tools, so it finds both in one message more: `[offered] NAME` for each tool, and `[part] WHAT`, `[rest]` or `[alone]`.
- * Only the recording sees it, and it is not counted.
+ * `[told]` or `[untold]` says whether something that this model heeds stands anywhere in the request. Only the recording sees that message,
+ * and it is not counted.
  */
-function withOffered(body: Buffer): string {
+function withOffered(body: Buffer, heeds: readonly string[]): string {
   const request = parsed(body);
   const told = (request.messages ?? []).map(textOf).join("\n");
   const errand = told.match(ERRAND);
   const whole = told.includes(REST) ? "[rest]\n" : "[alone]\n";
   const part = errand === null ? whole : `[part] ${errand[1]}\n`;
   const lines = offeredIn(body).map((name) => `[offered] ${name}\n`);
-  const about = { role: "tool", tool_call_id: "offered", content: [part, ...lines].join("") };
+  const isTold = heeds.some((words) => told.includes(words));
+  const heard = heeds.length === 0 ? "" : isTold ? "[told]\n" : "[untold]\n";
+  const content = [part, heard, ...lines].join("");
+  const about = { role: "tool", tool_call_id: "offered", content };
   return JSON.stringify({ ...request, messages: [about, ...(request.messages ?? [])] });
 }
 

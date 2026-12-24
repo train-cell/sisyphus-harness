@@ -41,8 +41,8 @@ const ALLOWED_USD = 5;
 
 /** The files that an owner writes. The played models stand in them like every other server of this computer. */
 export function setUp(
-  home: Home,
-  { models, defaultModel, routing }: SharedSettings,
+  home: Pick<Home, "path">,
+  { models, defaultModel, routing }: Pick<SharedSettings, "models" | "defaultModel" | "routing">,
   servers: Servers,
 ): void {
   const providers = [...models].map(([id, { context_window, max_output_tokens, price }]) => ({
