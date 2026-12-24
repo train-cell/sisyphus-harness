@@ -1,6 +1,6 @@
-"""The kill switch of growth, written by hand as an editor would (plan §10.6, H3). The kernel reads
-`config/killswitch.json` at each question, so a broken file and a missing file both mean off: nothing
-is asked of the model and nothing is staged. No stand-in is used; the kernel is the real one."""
+"""The kill switch of growth, written by hand as an editor would (plan §10.6, H3). The kernel
+reads `config/killswitch.json` at each question, so a broken file and a missing file both mean
+off: nothing is asked of the model and nothing is staged. No stand-in is used."""
 
 from __future__ import annotations
 

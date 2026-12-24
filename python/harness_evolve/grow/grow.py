@@ -101,8 +101,10 @@ Outcome = Grown | NoGrowth
 
 
 _OFF_FILE: Final[Say] = (
-    "growth is switched off, because the kill switch file cannot be read ({fault}), so nothing is grown",
-    "η αύξηση είναι κλειστή, επειδή το αρχείο του διακόπτη δεν διαβάζεται ({fault}), άρα δεν φτιάχνεται τίποτα",
+    "growth is switched off, because the kill switch file cannot be read ({fault}), "
+    "so nothing is grown",
+    "η αύξηση είναι κλειστή, επειδή το αρχείο του διακόπτη δεν διαβάζεται ({fault}), "
+    "άρα δεν φτιάχνεται τίποτα",
 )
 _OFF: Final[Say] = (
     "growth is switched off, so nothing is grown",
@@ -121,7 +123,7 @@ def growth_status(system: KernelClient) -> Json:
 
 
 def _off_why(status: Json, language: str | None) -> str:
-    """Why growth is off, in the language of the case. A file that cannot be read says which fault."""
+    """Why growth is off, in the case's language. A file that cannot be read names its fault."""
     if status.get("fault"):
         return say(_OFF_FILE, language).format(fault=status["fault"])
     return say(_OFF, language)
