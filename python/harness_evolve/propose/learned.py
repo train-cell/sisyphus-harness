@@ -35,6 +35,7 @@ from harness_evolve.propose.part import EDITED, FILE_OF, RULE, Part, part_of, ve
 from harness_evolve.propose.proposal import LESSON, NoProposal, Proposal, Proposer, none_for
 from harness_evolve.propose.runs import GONE
 from harness_evolve.propose.writer import SECTIONS, Model
+from harness_evolve.switches import CORRECTIONS, PROPOSE
 
 LESSONS: Final = "lessons.json"
 FORMAT: Final = 1
@@ -145,7 +146,11 @@ def _propose(proposer: Proposer, system: KernelClient, waiting: Waiting) -> Prop
         authors = [model.named() for model in models]
     # The learning has tried it already: without the text it went wrong, and with it, it went right.
     shown = Reproduction(case.case_id, True, None, (Tries(lesson.test_id, 0, 1, 0),))
-    return proposer.keep_one(case, shown, waiting.draft, authors, is_staged=waiting.is_staged)
+    # What the person said needs `learn on`; a lesson from a hard task needs the proposals.
+    switch = PROPOSE if lesson.is_from_work else CORRECTIONS
+    return proposer.keep_one(
+        case, shown, waiting.draft, authors, is_staged=waiting.is_staged, switch=switch
+    )
 
 
 def _case(system: KernelClient, case_id: str, lesson: Lesson, runs: Iterable[str]) -> Case:

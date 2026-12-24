@@ -32,6 +32,7 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
     PERMISSION_DENIED: frozenset(
         {
             *("ERR_APPROVAL_DENIED", "ERR_APPROVAL_REQUIRED", "ERR_APPROVAL_EXPIRED"),
+            "ERR_NOBODY_TO_ASK",
             *("ERR_DENIED", "ERR_HOOK_DENIED", "ERR_PATH_PROTECTED", "ERR_FOLDER_UNTRUSTED"),
             *("ERR_RING0", "ERR_PATH_HARD_LINK"),
             # The contract of the run does not allow a tool that is there.

@@ -42,7 +42,7 @@ from harness_evolve.propose.rank import (
     weigh,
     with_upkeep,
 )
-from harness_evolve.propose.runs import GONE, NOBODY, OF_A_LESSON, tidy, writes_of
+from harness_evolve.propose.runs import GONE, NOBODY, tidy, writes_of
 from harness_evolve.propose.stage import stage
 from harness_evolve.propose.trial import Refused, Trial, Writing
 from harness_evolve.propose.words import (
@@ -57,7 +57,7 @@ from harness_evolve.propose.words import (
 )
 from harness_evolve.propose.writer import UNFIT, Writer, draft_from, wish_for
 from harness_evolve.suites import OPEN_SUITE, largest_limit, tasks_in
-from harness_evolve.switches import CORRECTIONS, PROPOSE, is_on
+from harness_evolve.switches import PROPOSE, is_on
 
 # When nobody has counted what a task of this kind uses.
 A_TASK_TOKENS: Final = 30_000
@@ -234,12 +234,17 @@ class Proposer:
             return self._keep(case, shown, draft, worth, trial, [])
 
     def keep_one(
-        self, case: Case, shown: Reproduction, draft: Draft, authors: list[Json], *, is_staged: bool
+        self,
+        case: Case,
+        shown: Reproduction,
+        draft: Draft,
+        authors: list[Json],
+        *,
+        is_staged: bool,
+        switch: str,
     ) -> Proposal | NoProposal:
         """A change that somebody else has made, on the same way. `is_staged`: the store has this
-        version already."""
-        # A lesson is said by the person: learning is enough for it. Anything else needs proposals.
-        switch = CORRECTIONS if case.case_id.startswith(OF_A_LESSON) else PROPOSE
+        version already. `switch`: the switch that must be on for this kind of lesson."""
         if not is_on(self._system, switch):
             raise EvolveFailure("ERR_EVOLVE_OFF", f"{switch} is off, so nothing is proposed")
         self._tidy()
