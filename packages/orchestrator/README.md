@@ -62,4 +62,5 @@ written. `reasonsForCritic` says whether a change needs a second look, `criticSt
 
 `test/` uses real git folders and stand-ins for the agents, so each moment of a crash can be tried. The same ways with the real program, a real kernel
 and replayed models are in `packages/cli/test/team-*.test.ts`, and those with the stand-ins of `test/external/stand-ins/` in `packages/cli/test/external*.test.ts`. What a stand-in does
-stands in the file `.stand-in` of the folder in which it works. No test starts a real `claude` or `codex`.
+stands in the file `.stand-in` of the folder in which it works. No test starts a real `claude` or `codex`. About external workers nothing of
+ours is played: `test/external/` has pure functions and the talk with the two stand-ins, and everything else is a real command there.

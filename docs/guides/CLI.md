@@ -228,6 +228,8 @@ sisyphus external off claude
 - **It may not change what it is measured by:** tests that are there already, files such as `package.json`, `conftest.py` or `.gitattributes`, and
   the script of a check. When that is its work, name them as places of the part. Work with more files than the record of one part can name (many
   hundreds) is not taken either.
+- **When something dies on the way:** with the kernel the program dies too, and the task ends within seconds. `resume` never starts the
+  same run again: a second start is a new one, and you are asked again. When nobody can know how the program has ended, the task says that.
 - **What it costs** nobody sees here. It counts as unknown, and no limit of the task holds it. Numbers that it reports are shown as its own.
 - **The terms.** The notice says in our words what the pages of its maker said, with the day and the links. The pages count. When we read
   them again, you are asked again.
