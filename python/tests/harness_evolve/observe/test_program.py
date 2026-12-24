@@ -14,7 +14,15 @@ from pathlib import Path
 
 import pytest
 from harness_eval.arena.cleanup import remove_tree
-from tests.harness_evolve.observe.evolve_support import MISSED, OBSERVE, PROPOSE, Json, Task, Work
+from tests.harness_evolve.observe.evolve_support import (
+    MISSED,
+    OBSERVE,
+    PROPOSE,
+    Call,
+    Json,
+    Task,
+    Work,
+)
 from tests.harness_evolve.observe.test_reproduce import GUESSES, arm
 from tests.harness_memory.memory_support import PATIENCE_S
 
@@ -151,6 +159,37 @@ def test_wrong_input_is_named(work: Work, tmp_path: Path) -> None:
     assert done.returncode == 1
     assert done.stderr.startswith("evolve: ")
     assert "Traceback" not in done.stderr
+
+
+@pytest.mark.parametrize("text", [None, "", "{no arm", "[]"])
+def test_a_file_that_holds_no_arm_is_named(work: Work, tmp_path: Path, text: str | None) -> None:
+    work.switch(PROPOSE)
+    for number in range(2):
+        work.run(f"Διόρθωσε το αρχείο {number}", MISSED)
+    work.look()
+    [case] = work.cases().cases
+    file = tmp_path / "ο βραχίονας.json"
+    if text is not None:
+        file.write_text(text)
+    code, _, said = started(work, "reproduce", "--case", case.case_id, "--arm", str(file))
+    assert (code, len(said.splitlines())) == (1, 1)
+    assert said.startswith("evolve: ERR_ARM: ")
+    assert str(file) in said
+    # And nothing was tried.
+    assert list((work.lab.home / "evals").rglob("attempts.jsonl")) == []
+
+
+def test_two_projects_with_the_same_name_stay_two(work: Work) -> None:
+    """A folder can be copied, and both have the same name and the same words in them. The same
+    failure in both is two occasions, and the same work in both is no habit."""
+    for number in range(2):
+        work.run("Διόρθωσε το a.txt", MISSED, project=f"prj-{number}")
+    for number in range(4):
+        work.run("Δες τα νέα", Task([Call("read")]), project=f"prj-{number % 2}")
+    work.look()
+    [case] = work.cases().cases
+    assert (case.kind, case.independent) == ("failure", 2)
+    assert {one.project_id for one in case.occasions} == {"prj-0", "prj-1"}
 
 
 def test_the_command_line_knows_the_same_two_switches() -> None:

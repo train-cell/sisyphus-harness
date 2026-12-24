@@ -67,9 +67,12 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
     case = next((case for case in overview.cases if case.case_id == given.case), None)
     if case is None:
         raise EvolveFailure("ERR_CASE", "no such case is open")
-    arm = json.loads(given.arm.read_text(encoding="utf-8"))
+    try:
+        arm = json.loads(given.arm.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as problem:
+        raise EvolveFailure("ERR_ARM", f"{given.arm} cannot be read: {problem}") from None
     if not isinstance(arm, dict):
-        raise EvolveFailure("ERR_ARM", "the file holds no arm")
+        raise EvolveFailure("ERR_ARM", f"{given.arm} holds no arm; docs/guides/ARENA.md shows one")
     done = reproduce(
         system, given.app_home, case, arm, allow_live=given.allow_live, prices=given.prices
     )

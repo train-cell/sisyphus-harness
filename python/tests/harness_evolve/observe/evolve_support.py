@@ -63,8 +63,8 @@ class Work:
         self.clock = SimClock(datetime.now(UTC))
         self._tokens: dict[str, str] = {}
 
-    def talk(self) -> str:
-        return self.lab.session(project=PROJECT, says="")
+    def talk(self, project: str = PROJECT) -> str:
+        return self.lab.session(project=project, says="")
 
     def begin(
         self,
@@ -78,7 +78,7 @@ class Work:
         run_id = f"run-{next(_numbers)}"
         contract = TEMPLATE | {
             "run_id": run_id,
-            "session_id": talk or self.talk(),
+            "session_id": talk or self.talk(project),
             "goal": goal,
             "mode": "ask",
             "project": TEMPLATE["project"] | {"project_id": project},
