@@ -19,7 +19,7 @@ import { findRun } from "../runs.ts";
 import { fit, wrapped } from "../show/look.ts";
 import { askPython, refusalIn } from "../trials/python.ts";
 import { EVERY_MODEL, isOn, LEARNING_FLAGS, storedFlags } from "../work/flags.ts";
-import { type LearnPlace, learnedLines, learnerFor, NOT_TRIED, runsOf } from "../work/learn.ts";
+import { type LearnPlace, learnedLines, NOT_TRIED, runsOf, withLearner } from "../work/learn.ts";
 import { chooseModel } from "../work/provider.ts";
 import type { Trial } from "../work/room.ts";
 
@@ -123,11 +123,12 @@ async function learnCommand({ given, output, kernel, io, look }: Invocation): Pr
   const run = await system.call("run.get", { run_id: await findRun(system, "last") });
   const trial = { env: io.env, look, note: (text: string) => output.note(look.quiet(`· ${text}`)) };
   const place = await placeOf(kernel.appHome, run, trial);
-  const learner = await learnerFor(system, place);
-  const learned = await learner.learn(
-    { runs: await runsOf(system, run.session_id) },
-    given.places.join(" "),
-    io.interrupted,
+  const learned = await withLearner(system, place, async (learner) =>
+    learner.learn(
+      { runs: await runsOf(system, run.session_id) },
+      given.places.join(" "),
+      io.interrupted,
+    ),
   );
   output.result(learned, () => learnedLines(learned).join("\n"));
   return NOT_TRIED.has(learned.code) ? EXIT.failedCheck : EXIT.success;

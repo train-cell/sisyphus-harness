@@ -718,7 +718,7 @@ A lesson is tried in a copy of the project that is thrown away (D47). The first 
 
 The second try is the same run with the lesson in its parts, so the model reads the rule as a run of the store would. When that try does not help, nothing is proposed and `learn` says why. Otherwise the engine makes the proposal (it does so only while `evolve.propose` is on, as `sisyphus flags set evolve.propose on` sets it). `learn yes ARTIFACT DIGEST` shows the change and the digest and waits for your yes; the lesson counts from the next conversation, and `undo` takes it back. A wrong digest is refused.
 
-Not here yet: a trial that is stopped with Ctrl-C is not tested, and skills are not made from your words (no memory program is connected). `learn on` does not turn `evolve.propose` on by itself.
+A lesson goes into the skill that fits the goal only when that skill's text names the tool the lesson is about; otherwise it is a new rule. Not here yet: a skill that is updated in place is not tested, and a trial that is stopped with Ctrl-C is not tested. `learn on` does not turn `evolve.propose` on by itself.
 
 ## What the harness changes in itself
 

@@ -12,8 +12,10 @@ import {
   Learner,
   type LearnerDeps,
   learningIsOn,
+  type SkillDesk,
 } from "@harness/runtime";
 import { byForm } from "@harness/tools";
+import { memoryProgram } from "../parts/skill.ts";
 import { storedFlags } from "./flags.ts";
 import { roomFor, type Trial } from "./room.ts";
 
@@ -33,7 +35,25 @@ export function learningWanted(rows: readonly FeatureFlag[], modelId: string): b
 }
 
 /** The learner of this program for one project and one model. It reads the flags as they are at this moment. */
-export async function learnerFor(system: KernelClient, place: LearnPlace): Promise<Learner> {
+/** A learner for this place, with the memory program that opens skills, and the program ends with the use of the learner. */
+export async function withLearner<T>(
+  system: KernelClient,
+  place: LearnPlace,
+  use: (learner: Learner) => Promise<T>,
+): Promise<T> {
+  const skills = memoryProgram(place.appHome);
+  try {
+    return await use(await learnerFor(system, place, skills));
+  } finally {
+    await skills?.close();
+  }
+}
+
+async function learnerFor(
+  system: KernelClient,
+  place: LearnPlace,
+  skills: SkillDesk | null,
+): Promise<Learner> {
   const { project } = place;
   const deps: LearnerDeps = {
     system,
@@ -49,8 +69,7 @@ export async function learnerFor(system: KernelClient, place: LearnPlace): Promi
       model: place.model,
       trial: place.trial,
     }),
-    // The memory program that opens skills is not connected to this command line yet. Without it only rules are changed or made.
-    skills: null,
+    skills,
     ownFiles: async () =>
       (await readProject(project.root)).instructions.map(({ path, text }) => ({ path, text })),
     flags: await storedFlags(system),
@@ -66,7 +85,7 @@ export async function lookAfter(
   signal: AbortSignal,
 ): Promise<Learned | null> {
   if (!learningWanted(await storedFlags(system), place.model.model_id)) return null;
-  return (await learnerFor(system, place)).watch(conversation, signal);
+  return withLearner(system, place, (learner) => learner.watch(conversation, signal));
 }
 
 /** Before a new run: what the person has taken back since the run that came before. Nothing is looked at while no flag is on. */
@@ -76,7 +95,7 @@ export async function takenBack(
   runId: string,
 ): Promise<string[]> {
   if (!learningWanted(await storedFlags(system), place.model.model_id)) return [];
-  return (await learnerFor(system, place)).undoneBefore(runId);
+  return withLearner(system, place, (learner) => learner.undoneBefore(runId));
 }
 
 /** The runs of one conversation, oldest first. The learner takes the newest ones from the end. */
