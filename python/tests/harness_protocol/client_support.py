@@ -223,6 +223,8 @@ def _big_answer() -> bytes:
     )
 
 
+# stands in: a kernel that is broken or falls silent in the middle of an answer. The real one cannot
+# be made to do that; what the client does with a real one is in test_client_real.py.
 class FakeKernel:
     """A scripted socket at `<home>/run/kernel.sock`.
 

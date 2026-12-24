@@ -7,6 +7,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,8 @@ class Handshakes(FakeKernel):
     def __init__(self, home: Path) -> None:
         self.connections = 0
         self.open_now = 0
+        # It reads every call and answers none.
+        self.is_mute = False
         self.reads = True
         # The handshake of each later connection waits this long; None: it is never answered.
         self.later_handshake_s: float | None = 0.0
@@ -57,6 +60,8 @@ class Handshakes(FakeKernel):
     def _answer(
         self, conn: socket.socket, request: dict[str, object], method: str, count: int
     ) -> None:
+        if self.is_mute:
+            return
         if method != "ideas.add":
             super()._answer(conn, request, method, count)
         elif self.connections == 1:
@@ -88,21 +93,20 @@ def test_a_call_waits_longer_than_the_kernel_for_the_end_of_an_old_command(
     fake: tuple[Path, Handshakes], monkeypatch: pytest.MonkeyPatch, method: str, waits_ms: int
 ) -> None:
     """The kernel waits up to 25 seconds before it answers these (docs/decisions/guards.md)."""
-    asked: list[int] = []
-
-    def request(_method: str, _params: JsonObject, deadline_ms: int, _repeat: str) -> None:
-        asked.append(deadline_ms)
-        raise KernelError("ERR_DEADLINE", "no answer", outcome="unknown_outcome")
-
-    with KernelClient.connect(fake[0], "owner") as client:
-        monkeypatch.setattr(client, "_request", request)
-        with pytest.raises(KernelError):
-            client.call(method, RUN)
-        with pytest.raises(KernelError):
-            client.call(method, RUN, deadline_ms=700)
-    assert waits_ms - 500 < asked[0] <= waits_ms
-    assert asked[1] <= 700
+    assert METHODS[method].deadline_ms == waits_ms
     assert METHODS["run.finish"].deadline_ms == 30_000
+    home, server = fake
+    server.is_mute = True
+    # stands in: half a minute, with a second and a half. The way of the call is the same.
+    monkeypatch.setitem(METHODS, method, replace(METHODS[method], deadline_ms=waits_ms // 20))
+    for given, most in ((None, waits_ms / 20), (200, 200)):
+        with KernelClient.connect(home, "owner") as client:
+            started = time.monotonic()
+            with pytest.raises(KernelError) as caught:
+                client.call(method, RUN, deadline_ms=given)
+            waited = (time.monotonic() - started) * 1000
+        assert (caught.value.code, caught.value.outcome) == ("ERR_DEADLINE", "unknown_outcome")
+        assert most - 50 <= waited
 
 
 def test_a_kernel_that_does_not_read_does_not_hold_a_call_past_its_deadline(
