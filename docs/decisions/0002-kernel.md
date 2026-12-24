@@ -170,7 +170,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN`, `ERR_ABILITY_BUSY`, `ERR_LOOK_TOO_EARLY`, `ERR_PROFILE_UNPROVEN`, `ERR_LATER_CHANGES`, `ERR_DRIFT_CHECK_DUE` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE`, `ERR_CHANGE_TOO_LARGE`, `ERR_DAILY_LIMIT` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_OWNER_MERGES` |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_MONTH_NEGATIVE`, `ERR_OWNER_MERGES` |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 73 reads, 80 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 74 reads, 81 writes with a
 `command_id`, one same-key write and ten `not_safe` methods.
 
-- `command_id` (80 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (81 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -1002,7 +1002,7 @@ the rules of the program. The budget knows the model and not its version. So the
 of all versions of the model whose measurement began in the last 30 days with the same exercises, the lowest one counts. An older one does not, or a version that nobody uses any more would hold the model back for ever.
 
 **What stays a claim of the engine:** the expected saving, the reason for which a change need not pay (`exempt_reason`, only `safety` or `correctness`), and the words of the contract. The kernel
-checks what it can look up. The cost of the trial is at least what is set aside or used in its run and below it, a saving that somebody has measured is refused (the kernel works that out later, M4.7), and the costs are those of this candidate.
+checks what it can look up. The cost of the trial is at least what was used in its run and below it, a saving that somebody has measured is refused (the kernel works that out later, M4.7), and the costs are those of this candidate.
 
 **A row that cannot be read** is trouble of its own artifact. `promotion.candidates` names it in `unreadable`, with its state and what is wrong, and goes on with the others. `promotion.reject` can end it, or its
 artifact would be closed for good; so its answer is short: the candidate, its state and the reason. A page ends after 2 MiB, also before its limit, because an answer has at most 4 MiB.
@@ -1062,6 +1062,8 @@ Steps 10 and 11 of the cycle (plan §10.1, §10.4, Appendix J3 and J4). Appendix
 | `promotion.drift_check`, `promotion.settle_drift` | Whether all live versions have to be compared with the last good state now, and what follows from the runs that do it |
 | `store.last_good`, `store.restore_good`, `store.keep_good` | The last good state with what a way back would move, the way back in one step, and the word of the owner that what is live is good |
 | `ability.brake`, `ability.release_brake` | How many changes have failed one after the other, by whom, and the word of the owner that lets them go on |
+| `promotion.accounts` | What each trial has cost and what its change has saved, two months together, and the pause after a month that has cost more than it saved |
+| `promotion.go_on` | The word of the owner after such a month, for everything or for one trial of one case |
 | `guards.set_autopromote` | The switch for what goes by itself. Only the owner turns it on, and only while Ring 0 is sealed. The system may turn it off |
 
 **Each step looks at everything again.** The kill switch, the rules of the gate, the live version from which the change starts, the new version in the store, the yes of
@@ -1085,6 +1087,12 @@ is so small that all looks together are wrong in one of twenty changes at most. 
 
 **Nobody goes back to what was never live.** `store.rollback` needs no gate, so it leads only to a version that came before the live one. `store.approve_and_promote` knows a change by its version,
 and takes the next step of it that is allowed. It is no shorter way.
+
+**The month (M4.7).** `promotion.accounts` works everything out when it is asked, from the entries of the budget and from real sessions, so there is
+no second bookkeeping that could differ. A cost is what the runs of a trial and all runs below them have settled, with an entry of unknown end as its
+full reservation. A trial that brought no change costs, too. Before each trial the kernel looks at the month in a transaction of its own and writes a
+pause (`economy_pauses`) with the numbers it stands on; the refusal is `ERR_MONTH_NEGATIVE`. Lessons of the owner are free of it, and with a
+`cluster_id` `promotion.go_on` lets one trial of one case through and leaves the pause. Costs from before the owner's word do not count again.
 
 **The brake.** Three changes of one model that fail one after the other stop that model, five of everybody stop everything that goes by itself, and only the owner lets them go on (`ability.release_brake` answers whether anybody was held, and to let everybody go on does not let a model go on that is held for itself; a
 new measurement also counts for its own model). A change that came into use and stayed ends the row. Undone together with another one it counts for nobody. What was live before does not come back

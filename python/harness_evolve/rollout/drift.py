@@ -36,12 +36,12 @@ from harness_protocol.canonical import canonical_sha256
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import Clock, utc_text
+from harness_evolve.economics.amounts import Amount
+from harness_evolve.economics.used import OPEN, Used, used_in
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.part import version_files
-from harness_evolve.propose.rank import Amount
 from harness_evolve.propose.runs import LAST_STATES, make_session, purse_for, run_of, submit
-from harness_evolve.propose.used import OPEN, Used, used_in
 from harness_evolve.prove import Tried
 from harness_evolve.prove.arm import FILE as ARMS_FILE
 from harness_evolve.prove.arm import PLACES, Places, below
@@ -314,10 +314,19 @@ class Drift:
         each = min(largest_limit(roots), MOST_TOKENS // attempts)
         if run_of(self._system, pair.run_id) is None:
             make_session(self._system, SESSION)
-            most = Amount(self._price(each), each).times(attempts)
+            most = Amount.of(self._price(each), each).times(attempts)
             ends = utc_text(self._clock.now() + LASTS)
             names = [str(self._tried.arm.get("model_id", "")).partition("/")[0]]
-            submit(self._system, SESSION, pair.run_id, HYPOTHESIS, most, names, ends)
+            submit(
+                self._system,
+                SESSION,
+                pair.run_id,
+                HYPOTHESIS,
+                most,
+                names,
+                ends,
+                origin="evolve_trial",
+            )
         run = run_of(self._system, pair.run_id)
         assert run is not None
         if why := self._set_aside(self._purse(run), run):

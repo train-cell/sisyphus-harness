@@ -79,7 +79,7 @@ class Bench:
         said = {
             "roots": [str(self.folder), str(self.desk.home / "evals")],
             "below": "**/tasks/*",
-            "cured_from": 700,
+            "cured_from": 0.9,
             "only_old": [],
             "work": 1.0,
             "work_of_old": 1.0,

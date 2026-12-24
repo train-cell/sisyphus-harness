@@ -25,6 +25,7 @@ from harness_evolve.observe.diagnose import (
 )
 from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.part import of_model
+from harness_evolve.switches import FITTING
 from harness_protocol.client import KernelClient
 from tests.harness_evolve.observe.evolve_support import PROPOSE, Json, Task
 from tests.harness_evolve.propose.propose_support import (
@@ -56,7 +57,7 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
         "ring_2a",
     )
     assert contract["weakness"].startswith("Σε 3 ανεξάρτητες δουλειές")
-    assert contract["change"].startswith("Άφησε χώρο για 700 αντί για 600 tokens")
+    assert contract["change"].startswith("Συντόμευε μια συζήτηση όταν γεμίσει το 90%")
     assert [fix["task_id"] for fix in contract["expected_fixes"]] == ["case-one"]
     assert contract["expected_risks"][0]["task_id"] == "case-two"
     assert len(contract["expected_risks"]) == 3
@@ -206,6 +207,7 @@ def test_what_does_not_pay_waits_and_nothing_is_begun(desk: Desk) -> None:
 
 
 def test_what_saves_more_than_it_costs_goes_and_says_no_exception(desk: Desk) -> None:
+    desk.work.switch(FITTING)
     made = desk.propose(a_case(MODEL_LIMIT, 2_100))
     assert isinstance(made, Proposal), made
     economics = made.kept["economics"]
@@ -313,6 +315,7 @@ def test_a_part_that_somebody_holds_is_left_alone(desk: Desk) -> None:
 
 
 def test_checks_that_fail_ask_first_for_the_skill(desk: Desk) -> None:
+    desk.work.switch(FITTING)
     made = desk.propose(a_case(FAILED_VERIFICATION))
     assert isinstance(made, Proposal)
     assert (made.artifact_id, made.kept["candidate"]["organ_kind"]) == (

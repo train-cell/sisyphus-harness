@@ -41,6 +41,7 @@ from harness_memory.distill.place import keep
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import Clock
+from harness_evolve.economics.used import OPEN, ROOM, folder_for
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.part import built_in, version_files
@@ -58,7 +59,6 @@ from harness_evolve.propose.runs import (
     settle,
     works_of,
 )
-from harness_evolve.propose.used import OPEN, ROOM, folder_for
 from harness_evolve.prove.arm import FILE as ARMS_FILE
 from harness_evolve.prove.arm import PLACES, Places, Tried, below
 from harness_evolve.prove.critic import Critic

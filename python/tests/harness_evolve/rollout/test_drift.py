@@ -54,7 +54,7 @@ class Course:
         said: Json = {
             "roots": [str(self.folder)],
             "below": "**/tasks/*",
-            "cured_from": 700,
+            "cured_from": 0.9,
             "only_old": [],
             "work": 1.0,
             "work_of_old": 1.0,

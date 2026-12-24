@@ -48,8 +48,8 @@ time, and the way back. The kernel compares the two versions itself, so the cont
 - **A refused change does not come back**, also not in other letters, with another reason, or as a new part with another name. Its
   reason is shown to you, and a model that writes hears only that it was refused. The same idea in other words, or on top of a
   newer version, is another change: each case has three trials, each part has a day of rest, and the gate decides.
-- **The numbers of a proposal** are what the engine expects. The kernel checks what it can: the cost is at least what is set aside
-  and used, and nobody can say that a saving was measured. That the change is about something wrong, and so need not pay for
+- **The numbers of a proposal** are what the engine expects. The kernel checks what it can: the cost is at least what was used
+  already, and nobody can say that a saving was measured. That the change is about something wrong, and so need not pay for
   itself, stays a claim of the engine, and you see it there.
 - **The simplest thing goes first:** a setting, then a rule, then a skill. Fixed rules write the change. A model is asked only when
   they have nothing left, and only when it was measured (`bench model`) and has at least level 1. Its exact name stands in the proposal.
@@ -70,7 +70,7 @@ The answer has a code and a sentence.
 | `grow`, `learn` | a new part or a new skill would help, and those are made in another way |
 | `not_shown` | the weakness did not show again on the examples, so it is only watched |
 | `waits` | the change would cost more than it saves in 30 days. The missing number is named |
-| `rests` | three trials for one case, one trial of a part in 24 hours, or the trials of the day are used up |
+| `rests` | three trials for one case, one trial of a part in 24 hours, the trials of the day are used up, a month has cost more than it saved, or too many changes failed one after the other |
 | `queued` | the whole comparison does not fit into the budget of today, so nothing of it was begun |
 | `busy` | somebody else holds the part at this moment, or a change of it waits for a decision |
 | `held` | a part with lessons of yours was changed by hand, so it is left alone |
@@ -92,3 +92,25 @@ today is one of safety, so that lane is empty for now.
 
 A proposal that cannot be read any more, because its row is damaged, is named by the kernel with its state. The others go on, and
 you can refuse it, so that its part is free again.
+
+## What it has cost, and what came of it
+
+`evolve costs` shows it, and the kernel works it out from its own records:
+
+- **Spent** is everything that the runs of a trial have used: the model that wrote, the comparison and the critic, also when nothing came
+  of it or somebody stopped it.
+- **Saved** compares the conversations with the new version and with the old one while both were in use by lot. Only the part of the
+  difference that is no chance counts, for each task that the new version has done since. At least four conversations of each are needed.
+- **A change that repairs something wrong or unsafe** is shown with a star. It does not have to pay for itself, so the month leaves it out.
+- **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known, and
+  otherwise in tokens. Work of a model on this computer is shown in tokens.
+
+When the last 30 days, or the time since the last finished month with trials began, have cost more than they saved, **no new trial begins by
+itself**. What was begun goes on, and what is in use stays. It ends when you say `evolve go-on`, or when the last 30 days have saved more than
+they cost. `evolve go-on CASE` lets one trial through. The first look comes 30 days after the first cost, because the savings of a change come
+later than its trial.
+
+Before a trial the engine asks whether it can pay. The cost that it expects is what an attempt of the last trials with the same model has
+used; the first time it takes the most that an attempt may use. It leaves out what nobody could notice: more room for learned rules when all
+of them have room already, or other words in a skill while `skills.fitting` is off. In the engine dollars, tokens and minutes have a type of
+their own each, and only two amounts of the same kind have a sum.

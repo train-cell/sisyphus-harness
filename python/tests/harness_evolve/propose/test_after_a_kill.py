@@ -11,6 +11,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from harness_evolve.economics.amounts import Tokens
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.part import of_model
@@ -117,14 +118,15 @@ def test_a_trial_that_was_left_goes_on_with_the_numbers_with_which_it_began(desk
     assert held_tokens(desk) == (whole_comparison(1_000), 0)
 
 
-def test_a_trial_that_was_left_says_what_it_has_set_aside(desk: Desk) -> None:
+def test_a_trial_that_was_left_keeps_what_it_has_set_aside(desk: Desk) -> None:
     killed(desk, "store.stage_candidate", "before", tokens=9_000)
     # Meanwhile the dear tasks are older than 30 days, and the case has cheap ones.
     made = desk.propose(a_case(CONTEXT_LOSS))
     assert isinstance(made, Proposal), made
     assert held_tokens(desk) == (whole_comparison(9_000), 0)
-    assert made.kept["economics"]["trial_cost_tokens"] >= whole_comparison(9_000)
-    assert made.worth.costs.trial.tokens == whole_comparison(9_000)
+    # That is the most it can cost. What it probably costs is told from what is known now.
+    assert made.kept["economics"]["trial_cost_tokens"] == whole_comparison(1_000)
+    assert made.worth.costs.trial.tokens == Tokens(whole_comparison(1_000))
 
 
 def test_a_trial_whose_time_is_over_gives_its_money_back(desk: Desk) -> None:
