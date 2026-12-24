@@ -6,15 +6,12 @@ use crate::app::App;
 use crate::errors::{KernelError, short};
 use crate::exam::last_text;
 use crate::own_program::Program;
+use crate::proposed::ring0_of;
 use harness_ledger::arena::Allowance;
 use harness_ledger::evolution::gate::Known;
 use harness_ledger::evolution::proposals::{Author, Proposal};
 use harness_ledger::{Ledger, LedgerError};
-use harness_protocol::contracts_generated::artifact_generated::{
-    ArtifactKind, ArtifactManifest, TrustRing as StoredRing,
-};
-use harness_store::{Change, ErrorCode, StoreError};
-use harness_trust::paths::Ring0List;
+use harness_store::{ErrorCode, StoreError};
 use rand::random;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -157,6 +154,10 @@ fn facts(app: &App, known: &Known) -> Result<Value, KernelError> {
     let (id, version) = (&candidate.artifact_id, &candidate.candidate_sha256);
     let base = candidate.baseline_sha256.as_deref();
     let manifest = whole(artifacts.get_manifest(id, version))?;
+    let old = match base {
+        Some(base) => whole(artifacts.get_manifest(id, base))?,
+        None => None,
+    };
     let change = whole(artifacts.change(id, base, version))?;
     // The old version alone: every file of it has to be there and to be the same, or nobody can put it back.
     let way_back = match base {
@@ -165,6 +166,7 @@ fn facts(app: &App, known: &Known) -> Result<Value, KernelError> {
     };
     let is_live = artifacts.current(id)?.as_deref() == base;
     let promotion = app.guards.auto_promote.status();
+    let redactor = app.trust.redactor()?;
     let registration = known.registration.as_ref().map(|found| {
         json!({
             "experiment_id": found.experiment_id, "primary_outcome": found.primary_outcome, "margin": found.margin,
@@ -186,11 +188,12 @@ fn facts(app: &App, known: &Known) -> Result<Value, KernelError> {
         "is_new": base.is_none(),
         "candidate_sha256": version,
         "baseline_sha256": base,
-        "ring0": manifest.as_ref().zip(change.as_ref()).map_or_else(Vec::new, |(manifest, change)| ring0_of(manifest, change)),
+        "ring0": manifest.as_ref().zip(change.as_ref()).map_or_else(Vec::new, |(new, change)| ring0_of(old.as_ref(), new, change)),
         "base_is_live": is_live,
         "is_whole": way_back && manifest.is_some() && change.is_some(),
         "way_back": way_back,
-        "asks_for": change.map_or_else(Vec::new, |change| change.asks_for),
+        // Beside each thing stands what it is set to, and a stored secret is not shown, wherever it stands.
+        "asks_for": redactor.value(&json!(change.map_or_else(Vec::new, |change| change.asks_for))),
         "expected_fixes": fixes,
         "authors": authors(&app.ledger, &known.proposal)?,
         "is_sealed": promotion.unsealed.is_none(),
@@ -221,21 +224,6 @@ const fn is_broken(code: ErrorCode) -> bool {
             | ErrorCode::ArtifactPath
             | ErrorCode::ManifestMismatch
     )
-}
-
-/// What only a person changes, among the files of a change. The files of the core have the paths of the checkout. A skill may have a
-/// folder `scripts` of its own.
-#[must_use]
-pub fn ring0_of(manifest: &ArtifactManifest, change: &Change) -> Vec<String> {
-    if manifest.ring == StoredRing::Ring0 || manifest.kind == ArtifactKind::SoulModule {
-        return vec![manifest.artifact_id.0.clone()];
-    }
-    if manifest.ring != StoredRing::Ring1 {
-        return Vec::new();
-    }
-    let protected = Ring0List::built_in();
-    let judge = change.files.iter().filter(|path| protected.contains(path));
-    judge.cloned().collect()
 }
 
 /// Every model that wrote a part of it, with its level now.
@@ -284,7 +272,8 @@ fn critic(app: &App, known: &Known) -> Result<Option<Value>, KernelError> {
     })))
 }
 
-/// One version for the critic: its files and everything that it asks for. A file that is no text is null there.
+/// One version for the critic: its files and everything that it asks for. A file that is no text is null there, and a stored secret does not
+/// go to the model.
 fn side(app: &App, id: &str, version: Option<&str>) -> Result<Value, KernelError> {
     let Some(version) = version else {
         return Ok(json!({"files": {}, "asks_for": []}));
@@ -296,7 +285,8 @@ fn side(app: &App, id: &str, version: Option<&str>) -> Result<Value, KernelError
         files.insert(file.path.0.clone(), json!(String::from_utf8(bytes).ok()));
     }
     let asks_for = artifacts.change(id, None, version)?.asks_for;
-    Ok(json!({"files": files, "asks_for": asks_for}))
+    let side = json!({"files": files, "asks_for": asks_for});
+    Ok(app.trust.redactor()?.value(&side))
 }
 
 #[cfg(test)]

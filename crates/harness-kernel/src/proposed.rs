@@ -114,20 +114,40 @@ fn ring_of(
             "only the owner changes SOUL.md",
         ));
     }
-    let ring = both().fold(StoredRing::Ring2a, |ring, one| stricter(ring, one.ring));
-    let ring = match ring {
-        StoredRing::Ring0 => return Err(is_ring0(artifact_id)),
-        StoredRing::Ring1 => TrustRing::Ring1,
-        StoredRing::Ring2a => TrustRing::Ring2a,
-        StoredRing::Ring2b => TrustRing::Ring2b,
-    };
-    // The files of the core have the paths of the checkout. A skill may have a folder `scripts` of its own.
-    let protected = Ring0List::built_in();
-    let judge = change.files.iter().find(|path| protected.contains(path));
-    match judge.filter(|_| ring == TrustRing::Ring1) {
-        Some(path) => Err(is_ring0(path)),
-        None => Ok(ring),
+    if let Some(what) = ring0_of(old, new, change).first() {
+        return Err(is_ring0(what));
     }
+    match strictest(old, new) {
+        StoredRing::Ring0 => Err(is_ring0(artifact_id)),
+        StoredRing::Ring1 => Ok(TrustRing::Ring1),
+        StoredRing::Ring2a => Ok(TrustRing::Ring2a),
+        StoredRing::Ring2b => Ok(TrustRing::Ring2b),
+    }
+}
+
+fn strictest(old: Option<&ArtifactManifest>, new: &ArtifactManifest) -> StoredRing {
+    old.map_or(new.ring, |old| stricter(old.ring, new.ring))
+}
+
+/// What only a person changes, among the parts and the files of a change. The files of the core have the paths of the checkout. A skill may
+/// have a folder `scripts` of its own. The gate asks the same once more, long after the proposal.
+#[must_use]
+pub fn ring0_of(
+    old: Option<&ArtifactManifest>,
+    new: &ArtifactManifest,
+    change: &Change,
+) -> Vec<String> {
+    let ring = strictest(old, new);
+    let is_of_the_owner = |one: &ArtifactManifest| one.kind == ArtifactKind::SoulModule;
+    if ring == StoredRing::Ring0 || is_of_the_owner(new) || old.is_some_and(is_of_the_owner) {
+        return vec![new.artifact_id.0.clone()];
+    }
+    if ring != StoredRing::Ring1 {
+        return Vec::new();
+    }
+    let protected = Ring0List::built_in();
+    let judge = change.files.iter().filter(|path| protected.contains(path));
+    judge.cloned().collect()
 }
 
 fn is_ring0(what: &str) -> KernelError {
