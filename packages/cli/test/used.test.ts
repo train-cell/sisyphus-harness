@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { usedIn } from "../src/work/used.ts";
 import { Changes, RULE, ruleOf, SETTING, settingOf } from "./support/changes.ts";
+import { heardOf } from "./support/heard.ts";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -35,8 +36,7 @@ async function usedBy(goal: string, ...more: string[]): Promise<UsedParts | null
   const done = await shop.cli(["run", goal, "-m", "ask", "--json", ...more]);
   expect(done.exit, done.err).toBe(0);
   const { run_id } = done.json() as { run_id: string };
-  const { runs } = await shop.at.system.call("ledger.observe", { limit: 50 });
-  return runs.find((run) => run.run_id === run_id)?.used;
+  return heardOf(shop.at.system, run_id);
 }
 
 const idsOf = (used: UsedParts | null | undefined) => used?.parts.map(({ part_id }) => part_id);
@@ -60,8 +60,8 @@ describe("a run says at its end what it used", () => {
     const skillOf = (word: string) => ({
       "SKILL.md": `---\nname: ${word}\ndescription: About ${word}.\nmetadata:\n  triggers-en: "${word} table"\n---\nRead it slowly.\n`,
     });
-    await changes.taught("lesson-tides", "skill.tides", skillOf("tides"));
-    await changes.taught("lesson-stars", "skill.stars", skillOf("stars"));
+    await changes.tried("cand-tides", "skill.tides", skillOf("tides"));
+    await changes.tried("cand-stars", "skill.stars", skillOf("stars"));
     const used = await usedBy("Read the tides table");
     expect(idsOf(used)).toEqual(["skill.tides"]);
     expect(used?.parts[0]?.tokens).toBeGreaterThan(10);
@@ -85,7 +85,7 @@ describe("a run says at its end what it used", () => {
     const used = await usedBy("Τι κάνει το έργο;");
     expect(idsOf(used)).toEqual([RULE]);
     expect(used?.parts[0]?.tokens).toBeGreaterThan(0);
-    await changes.taught("lesson-room", SETTING, settingOf(0.7, 0));
+    await changes.tried("cand-room", SETTING, settingOf(0.7, 0));
     const without = await usedBy("Τι κάνει το έργο;");
     expect(without?.parts).toEqual([{ part_id: SETTING, tokens: 0 }]);
     expect(without?.offered).toEqual([RULE]);

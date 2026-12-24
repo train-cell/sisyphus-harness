@@ -2,14 +2,15 @@
  * Switches that were measured for one model (plan §4 rules 6 and 7, §10.2, D43), in the real program with the real kernel and store.
  * stands in: the replay server, for a real model, which would cost money; and the word of the gate (`support/changes.ts` says why).
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { MEASURED_FLAGS } from "../../src/parts/switches.ts";
 import { KNOWN_FLAGS } from "../../src/work/flags.ts";
 import { setupOfRun } from "../../src/work/story.ts";
 import { Changes, MODEL, SWITCHES, switchesOf } from "../support/changes.ts";
+import { heardOf } from "../support/heard.ts";
 import { Workshop } from "../support/workshop.ts";
 
 let shop: Workshop;
@@ -17,12 +18,13 @@ let changes: Changes;
 beforeAll(async () => {
   shop = await Workshop.open();
   changes = await Changes.in(shop);
+  await shop.scene([says(text("Έτοιμο."))]);
 });
-beforeEach(() => shop.scene([says(text("Έτοιμο."))]));
 afterEach(closeReplays);
 afterAll(() => shop.close());
 
 const DEFERRAL = "tools.deferral";
+const COMPACTION = "context.compaction";
 
 /** One task. With `tools.deferral` some tools stand on the shelf, and the model has only their names. */
 async function run(...more: string[]) {
@@ -32,15 +34,13 @@ async function run(...more: string[]) {
   const { run_id } = done.json() as { run_id: string };
   const { contract } = await shop.at.system.call("run.get", { run_id });
   const setup = await setupOfRun(shop.at.system, run_id);
-  const { runs } = await shop.at.system.call("ledger.observe", { limit: 50 });
-  const [first] = server.player.requests;
   return {
     err: done.err,
     project: contract.project.project_id,
     isOnTheShelf: (setup?.on_the_shelf.length ?? 0) > 0,
     parts: setup?.parts ?? [],
-    used: runs.find((one) => one.run_id === run_id)?.used,
-    bytes: JSON.stringify(first?.request).length,
+    used: await heardOf(shop.at.system, run_id),
+    bytes: JSON.stringify(server.player.requests[0]?.request).length,
   };
 }
 
@@ -58,13 +58,60 @@ const set = async (...words: string[]) => {
   expect(done.exit, done.err).toBe(0);
 };
 
-describe("switches that were measured for a model", () => {
-  it("count from the next conversation on, stand in the record, and are shown to the person", async () => {
-    const before = await run();
-    expect([before.isOnTheShelf, before.parts]).toEqual([false, []]);
-    const files = switchesOf({ [DEFERRAL]: true, "context.compaction": false });
-    const sha256 = await changes.taught("lesson-a", SWITCHES, files);
+describe("a folder with parts, as a trial gives it", () => {
+  const MINE = "shelved-model";
+  /** The program of a trial does not look at the store. */
+  function folderWith(texts: Readonly<Record<string, string>>): string {
+    const folder = mkdtempSync(join(shop.at.home, "parts-"));
+    mkdirSync(join(folder, SWITCHES));
+    for (const [name, content] of Object.entries(texts))
+      writeFileSync(join(folder, SWITCHES, name), content);
+    return folder;
+  }
 
+  it("switches on what it says and nothing that only the person decides", async () => {
+    const files = switchesOf({ [DEFERRAL]: true, "trust.auto_review": true });
+    const done = await run("--parts", folderWith(files));
+    expect(done.used?.flags.map(({ flag_id }) => flag_id)).toEqual([DEFERRAL]);
+    expect(done.err).toContain("trust.auto_review");
+    expect(done.parts.map(({ arm }) => arm)).toEqual(["trial"]);
+  });
+
+  it.each([
+    ["of another model", switchesOf({ [DEFERRAL]: true }, MINE)],
+    [
+      "with a word in place of a switch",
+      {
+        "flags.json": `{"model_id":"${MODEL}","switches":[{"flag_id":"tools.deferral","is_on":"ναι"}]}`,
+      },
+    ],
+    [
+      "with the same switch twice",
+      {
+        "flags.json": `{"model_id":"${MODEL}","switches":[{"flag_id":"tools.deferral","is_on":true},{"flag_id":"tools.deferral","is_on":false}]}`,
+      },
+    ],
+    ["that is cut off", { "flags.json": `{"model_id":"${MODEL}","swi` }],
+    ["without its file", { "other.json": "{}" }],
+  ])("a file %s changes nothing, and the person hears it", async (_, files) => {
+    const done = await run("--parts", folderWith(files));
+    expect(done.used?.flags).toEqual([]);
+    expect(done.err).toContain(`${SWITCHES} cannot be read`);
+    expect(done.parts).toEqual([]);
+  });
+});
+
+describe("switches that were measured for a model and are in use", () => {
+  let before: Awaited<ReturnType<typeof run>>;
+  let sha256: string;
+  beforeAll(async () => {
+    before = await run();
+    const files = switchesOf({ [DEFERRAL]: true, [COMPACTION]: false });
+    sha256 = await changes.tried("cand-switches", SWITCHES, files);
+  });
+
+  it("count in the next conversation, stand in its record, and are shown to the person", async () => {
+    expect([before.isOnTheShelf, before.parts]).toEqual([false, []]);
     const after = await run();
     expect(after.isOnTheShelf).toBe(true);
     expect(after.bytes).toBeLessThan(before.bytes);
@@ -76,45 +123,37 @@ describe("switches that were measured for a model", () => {
     expect(shown).toMatch(new RegExp(`on +for ${MODEL} +measured`));
   });
 
-  it("stay below the word of the person for this model, and above the one for every model", async () => {
-    await set("context.compaction", "on");
+  it("stay above the row for every model and below the one of the person for this model", async () => {
+    await set(COMPACTION, "on");
+    // It was measured as no help for this model, so the word for all models does not switch it on.
+    expect((await run()).used?.flags.map(({ flag_id }) => flag_id)).toEqual([DEFERRAL]);
+    expect(await listed(COMPACTION)).toMatchObject({ value: true, measured: { [MODEL]: false } });
+    await set(COMPACTION, "off");
+
     await set(DEFERRAL, "off", "--model", MODEL);
-    const theirs = await run();
-    expect(theirs.isOnTheShelf).toBe(false);
+    expect((await run()).isOnTheShelf).toBe(false);
     expect(await listed(DEFERRAL)).toMatchObject({ measured: {} });
-    // It was measured as no help for this model, so the row for all models does not switch it on.
-    expect(await listed("context.compaction")).toMatchObject({
-      value: true,
-      measured: { [MODEL]: false },
-    });
-    await set("context.compaction", "off");
   });
 
-  it("are taken back like every other change", async () => {
-    await shop.cli(["flags", "set", DEFERRAL, "off", "--model", "another-model"]);
-    const { items } = await shop.at.system.call("store.list_artifacts", { limit: 200 });
-    expect(items.map(({ artifact_id }) => artifact_id)).toContain(SWITCHES);
-    const other = switchesOf({ [DEFERRAL]: false });
-    await changes.taught("lesson-b", SWITCHES, other);
-    expect((await listed("context.compaction"))?.measured).toEqual({});
+  it("are gone after one undo", async () => {
+    await set(DEFERRAL, "on", "--model", "another-model");
+    expect((await listed(COMPACTION))?.measured).toEqual({ [MODEL]: false });
+    const undone = await shop.cli(["undo", "cand-switches", "--yes"]);
+    expect(undone.exit, undone.err).toBe(0);
+    expect((await listed(COMPACTION))?.measured).toEqual({});
+    expect((await run()).parts.filter(({ sha256: live }) => live !== null)).toEqual([]);
   });
-});
 
-/** A trial gives the program a folder with the parts, and the store is not looked at. */
-function folderWith(texts: Readonly<Record<string, string>>): string {
-  const folder = join(shop.at.home, `teile-${Math.random().toString(36).slice(2)}`);
-  mkdirSync(join(folder, SWITCHES), { recursive: true });
-  for (const [name, content] of Object.entries(texts))
-    writeFileSync(join(folder, SWITCHES, name), content);
-  return folder;
-}
-
-describe("in a trial", () => {
-  const other = "shelved-model";
-  beforeEach(() => shop.models({ model: other }));
-
-  it("the folder decides", async () => {
-    expect((await run("--parts", folderWith(switchesOf({ [DEFERRAL]: true })))).parts).toHaveLength(1);
+  it("are only noted while they are watched, and change nothing", async () => {
+    await shop.modelSays([says(text("Έτοιμο."))]);
+    const files = switchesOf({ "context.read_cache": true });
+    await changes.watched("cand-watched", SWITCHES, files, before.project);
+    const seen = await run();
+    expect(seen.used?.flags).toEqual([]);
+    const story = await changes.story("cand-watched");
+    expect([story.watched.choices, story.watched.different, story.watched.errors]).toEqual([
+      1, 1, 0,
+    ]);
   });
 });
 

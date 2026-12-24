@@ -91,7 +91,9 @@ export function setOf(rows: readonly FeatureFlag[], modelId: string): string {
       mine.find(({ model_id }) => model_id === "*");
     return row?.value.kind === "switch" && row.value.value;
   });
-  return on.length === 0 ? "set.none" : `set.${on.length}.${shortName(on.sort().join()).slice(0, 8)}`;
+  return on.length === 0
+    ? "set.none"
+    : `set.${on.length}.${shortName(on.sort().join()).slice(0, 8)}`;
 }
 
 export interface Measured {
@@ -132,7 +134,8 @@ export async function measuredFor(given: {
     const used: UsedPart = { id, sha256, arm, ...(is_edited === undefined ? {} : { is_edited }) };
     if (sha256 === null) return { rows, used };
     const found = switchesIn(files);
-    if (found.modelId !== modelId) throw Object.assign(new Error("another model"), { code: "ERR_PART" });
+    if (found.modelId !== modelId)
+      throw Object.assign(new Error("another model"), { code: "ERR_PART" });
     const others = [...found.isOn.keys()].filter((flag) => !MEASURED_FLAGS.has(flag));
     if (others.length > 0)
       note(`${id} says something about ${others.join(", ")}, and only you decide about that`);
