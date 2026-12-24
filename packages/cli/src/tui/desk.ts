@@ -274,6 +274,7 @@ export class Desk {
     const task = this.#newTask(how, goal);
     const paper = this.paper("jsonl", task.stop.signal);
     let isDone = false;
+    let failure: { readonly error: unknown } | null = null;
     try {
       const root = this.facts?.project?.ref.root;
       if (how === "background" && root !== undefined) await task.lookAt(root);
@@ -281,10 +282,10 @@ export class Desk {
       const away = how === "background" ? givenAwayIn(paper.text) : null;
       isDone = away === null ? exit === EXIT.success : await task.follow(away);
     } catch (error) {
-      await this.#failed(task, error);
-      if (task.known === null) onNothing();
+      failure = { error };
     }
-    await this.#ended(task);
+    await this.#ended(task, failure);
+    if (failure !== null && task.known === null) onNothing();
     if (isDone) await this.safely(() => this.next());
     else if (this.view.waiting.length > 0) this.say(STILL_WAITS);
   }
@@ -292,13 +293,14 @@ export class Desk {
   /** Follows a run that somebody else works on. */
   async follow(runId: string): Promise<void> {
     const task = this.#newTask("elsewhere", null);
+    let failure: { readonly error: unknown } | null = null;
     try {
       await task.follow(runId);
     } catch (error) {
-      await this.#failed(task, error);
+      failure = { error };
     }
     if (task.isStopping) this.view.note("the run goes on without this screen");
-    await this.#ended(task);
+    await this.#ended(task, failure);
   }
 
   /** Asks the person. What they refuse is in the conversation, because the run itself does not say what it was. */
@@ -328,10 +330,12 @@ export class Desk {
     this.front.changed();
   }
 
-  async #ended(task: Task): Promise<void> {
+  /** The failure is told when the screen takes the next words again: it says what to type. */
+  async #ended(task: Task, failure: { readonly error: unknown } | null): Promise<void> {
     await task.end();
     if (this.#task === task) this.#task = null;
     this.front.changed();
+    if (failure !== null) await this.#failed(task, failure.error);
     await this.safely(() => this.look());
     void this.#outlook.askKernel();
   }

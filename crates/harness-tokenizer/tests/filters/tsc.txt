@@ -1,0 +1,4 @@
+bad.ts(1,7): error TS2322: Type 'string' is not assignable to type 'number'.
+bad.ts(3,1): error TS2554: Expected 2 arguments, but got 1.
+bad.ts(5,3): error TS2339: Property 'bcd' does not exist on type '{ a: number; }'.
+bad.ts(6,66): error TS2322: Type 'string' is not assignable to type 'number'.

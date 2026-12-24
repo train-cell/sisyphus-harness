@@ -16,6 +16,8 @@ export interface RunSettings {
   readonly graceMs: number;
   /** Answers in a row that may be refused, each for another reason, before the run gives up. */
   readonly maxRefusedAnswers: number;
+  /** Answers that a reader (`StreamWatch`) may stop in one run. After that it reads along no more. */
+  readonly maxStoppedAnswers: number;
 }
 
 export const DEFAULT_SETTINGS: RunSettings = {
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: RunSettings = {
   patience: DEFAULT_PATIENCE,
   graceMs: 5_000,
   maxRefusedAnswers: 5,
+  maxStoppedAnswers: 3,
 };
 
 /** The settings of a stored profile (`ProfileSettings`), as far as the loop uses them. */

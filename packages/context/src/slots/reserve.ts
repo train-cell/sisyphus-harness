@@ -164,6 +164,11 @@ export class Room {
     return this.#reservation.window - this.#reservation.left + this.#grown;
   }
 
+  /** Tokens that nobody has taken, or below zero what the next request has too many. */
+  get left(): number {
+    return this.#reservation.left - this.#grown;
+  }
+
   get usage(): ContextUsage {
     const { usage } = this.#reservation;
     return { ...usage, history: usage.history + this.#grown };
@@ -171,7 +176,7 @@ export class Room {
 
   /** Takes the room for a new message. The room of the answer is not given away. */
   grow(upperBound: number): void {
-    if (upperBound > this.#reservation.left - this.#grown) {
+    if (upperBound > this.left) {
       throw new ContextError(
         "ERR_CONTEXT_FULL",
         "the conversation does not fit any more; compact it",

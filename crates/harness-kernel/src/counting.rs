@@ -9,10 +9,14 @@
 //! The kernel does not count on these limits. Whoever asks waits for a turn and for the answer only so long, also when the
 //! process stands still, and then the kernel ends it. The kernel ends nothing but its own child, by the handle of that child.
 //!
+//! Long outputs of tools are shortened in the same way (plan 8.4), because their text also belongs to somebody else. Each one has
+//! a process of its own, so nobody who counts waits for it, and its memory is given back at once.
+//!
 //! What this does not do: the process has the rights of the user. Its limits help against a hostile file, and not against a
 //! file that takes the process over by a fault of the library. For that it has to run in the sandbox (plan 5.4, Appendix B).
 
 use harness_tokenizer::count::{Counted, Found, Here, ReadError, Reader, SearchError};
+use harness_tokenizer::filters::Filtered;
 use harness_trust::sandbox::only_streams;
 use nix::sys::resource::{UsageWho, getrusage};
 use nix::sys::time::TimeValLike;
@@ -62,6 +66,10 @@ enum Question {
         sha256: String,
         texts: Vec<String>,
     },
+    Filter {
+        output: String,
+        room: usize,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -69,6 +77,7 @@ enum Question {
 enum Reply {
     Found(Found),
     Counted(Vec<Counted>),
+    Filtered(Filtered),
     /// The folder cannot be searched.
     NoFolder,
     Failed(String),
@@ -82,8 +91,12 @@ pub struct CountProcess {
     counting: Mutex<Option<Running>>,
     /// A search may take a minute, so it has a process of its own, and nobody who counts waits for it.
     searching: Mutex<()>,
+    /// One output at a time is shortened, beside both.
+    shortening: Mutex<()>,
     /// The digests of the tokenizers at which a process ended, with the reason.
     refused: Mutex<BTreeMap<String, String>>,
+    /// The same for outputs. An output can be the text of a tokenizer file, and then both have one digest.
+    refused_outputs: Mutex<BTreeMap<String, String>>,
 }
 
 type Pipes = (ChildStdin, BufReader<ChildStdout>);
@@ -126,6 +139,7 @@ impl Ended {
 
 const TOKENIZER: &str = "the tokenizer";
 const SEARCH: &str = "the search";
+const OUTPUT: &str = "the output";
 
 impl CountProcess {
     /// `program` is the kernel itself. The process starts with the first question.
@@ -135,7 +149,9 @@ impl CountProcess {
             program,
             counting: Mutex::default(),
             searching: Mutex::default(),
+            shortening: Mutex::default(),
             refused: Mutex::default(),
+            refused_outputs: Mutex::default(),
         }
     }
 
@@ -147,6 +163,11 @@ impl CountProcess {
 
     fn refused(&self) -> MutexGuard<'_, BTreeMap<String, String>> {
         self.refused.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn refused_outputs(&self) -> MutexGuard<'_, BTreeMap<String, String>> {
+        let refused = self.refused_outputs.lock();
+        refused.unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Asks the process that counts. A reason that lies in the file is kept, and the file is not tried again.
@@ -190,13 +211,31 @@ impl CountProcess {
     }
 
     /// Asks a new process, which ends afterwards.
-    fn ask_once(&self, question: &Question) -> Result<Reply, String> {
-        let line = line_of(question)?;
-        let _turn =
-            turn(&self.searching, SEARCH_ANSWER_TIME).ok_or("another search is still running")?;
-        Running::start(&self.program)
-            .and_then(|mut process| process.ask(&line, SEARCH_ANSWER_TIME))
-            .map_err(|ended| ended.reason(SEARCH))
+    fn ask_once(&self, line: &str, most: Duration) -> Result<Reply, Ended> {
+        Running::start(&self.program)?.ask(line, most)
+    }
+
+    /// Shortens one output. A reason that lies in the output is kept, and it is not tried again. The question comes after the turn,
+    /// because it can have six times the size of the output, and many may wait.
+    fn shorten(&self, sha256: &str, output: &str, room: usize) -> Result<Reply, String> {
+        let began = Instant::now();
+        let _turn = turn(&self.shortening, TURN).ok_or("another output is being shortened now")?;
+        if let Some(reason) = self.refused_outputs().get(sha256) {
+            return Err(reason.clone());
+        }
+        let line = line_of(&Question::Filter {
+            output: output.to_owned(),
+            room,
+        })?;
+        let most = ANSWER_TIME.saturating_sub(began.elapsed());
+        self.ask_once(&line, most).map_err(|ended| {
+            let reason = ended.reason(OUTPUT);
+            if matches!(ended, Ended::TooSlow | Ended::TooLarge | Ended::TooLong) {
+                let mut refused = self.refused_outputs();
+                refused.insert(sha256.to_owned(), reason.clone());
+            }
+            reason
+        })
     }
 }
 
@@ -225,14 +264,18 @@ impl Reader for CountProcess {
         let question = Question::Search {
             root: root.to_owned(),
         };
-        match self.ask_once(&question).map_err(ReadError::Failed)? {
+        let line = line_of(&question).map_err(ReadError::Failed)?;
+        let _turn = turn(&self.searching, SEARCH_ANSWER_TIME)
+            .ok_or_else(|| ReadError::Failed("another search is still running".to_owned()))?;
+        let reply = self.ask_once(&line, SEARCH_ANSWER_TIME);
+        match reply.map_err(|ended| ReadError::Failed(ended.reason(SEARCH)))? {
             Reply::Found(found) => {
                 self.refused().clear();
                 Ok(found)
             }
             Reply::NoFolder => Err(SearchError::Root.into()),
             Reply::Failed(reason) => Err(ReadError::Failed(reason)),
-            Reply::Counted(_) => Err(ReadError::Failed("a search gave counts".to_owned())),
+            _ => Err(ReadError::Failed("a search gave no models".to_owned())),
         }
     }
 
@@ -250,6 +293,15 @@ impl Reader for CountProcess {
             Reply::Counted(counts) => Ok(counts),
             Reply::Failed(reason) => Err(ReadError::Failed(reason)),
             _ => Err(ReadError::Failed("a count gave no counts".to_owned())),
+        }
+    }
+
+    fn filter(&self, sha256: &str, output: &str, room: usize) -> Result<Filtered, ReadError> {
+        let reply = self.shorten(sha256, output, room);
+        match reply.map_err(ReadError::Failed)? {
+            Reply::Filtered(filtered) => Ok(filtered),
+            Reply::Failed(reason) => Err(ReadError::Failed(reason)),
+            _ => Err(ReadError::Failed("a filter gave no output".to_owned())),
         }
     }
 }
@@ -390,6 +442,9 @@ fn answer(here: &Here, question: &Question) -> Reply {
             here.count(path, sha256, &texts)
                 .map_or_else(failed, Reply::Counted)
         }
+        Question::Filter { output, room } => here
+            .filter("", output, *room)
+            .map_or_else(failed, Reply::Filtered),
     }
 }
 
@@ -398,7 +453,7 @@ fn within_limits<T>(kernel: Pid, question: &Question, work: impl FnOnce() -> T) 
     let (clock, began) = (Instant::now(), used().0);
     let is_over = |time: Duration| match question {
         Question::Search { .. } => time > SEARCH_TIME,
-        Question::Count { .. } => {
+        Question::Count { .. } | Question::Filter { .. } => {
             time > COUNT_TIME || time > KNOWN_TIME && clock.elapsed() > COUNT_CLOCK
         }
     };

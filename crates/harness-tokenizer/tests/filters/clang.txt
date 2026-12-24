@@ -1,0 +1,11 @@
+a.c:2:22: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'char[2]' [-Wint-conversion]
+    2 | int main(void) { int x = "a"; printf("%d\n", y); return 0 }
+      |                      ^   ~~~
+a.c:2:46: error: use of undeclared identifier 'y'
+    2 | int main(void) { int x = "a"; printf("%d\n", y); return 0 }
+      |                                              ^
+a.c:2:58: error: expected ';' after return statement
+    2 | int main(void) { int x = "a"; printf("%d\n", y); return 0 }
+      |                                                          ^
+      |                                                          ;
+3 errors generated.

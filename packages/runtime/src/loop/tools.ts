@@ -71,10 +71,16 @@ export class ToolRunner {
   readonly #options: ToolRunnerOptions;
   readonly #byName: ReadonlyMap<string, ToolSpec>;
   #batch: Batch | null = null;
+  /** Calls that may be changing something right now. */
+  #changing = 0;
 
   constructor(options: ToolRunnerOptions) {
     this.#options = options;
     this.#byName = new Map(options.tools.map((tool) => [tool.name, tool]));
+  }
+
+  get isChanging(): boolean {
+    return this.#changing > 0;
   }
 
   /** The tools as the vendored loop calls them. All of them are "parallel": the order is kept by `CallOrder`. */
@@ -251,10 +257,14 @@ export class ToolRunner {
   /** The tool itself. Without an outcome nobody knows what a change did, so its effects are then unknown. */
   async #run(call: PlannedCall): Promise<ToolOutcome> {
     const { control, host } = this.#options;
+    const changes = call.tool.changes ? 1 : 0;
+    this.#changing += changes;
     try {
       return await withGrace((signal) => host.run(call, signal), control.signal, this.#options);
     } catch (error) {
       return failure(codeOf(error, "ERR_TOOL_FAILED"), messageOf(error));
+    } finally {
+      this.#changing -= changes;
     }
   }
 

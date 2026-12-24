@@ -808,9 +808,10 @@ pub const METHODS: &[Spec] = &[
         SYSTEM,
         Run,
         false,
-        Missing("M2.5"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("OutputRequest"))
+    .answers(Answer::Shape("ShortOutput")),
     row("tokenizer.list_profiles", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("ProfilesOfModel"))
         .answers(Answer::Shape("TokenizerProfileList")),
@@ -1687,6 +1688,10 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("session_id", "string")],
     },
     Shape {
+        name: "LeftOut",
+        fields: &[("what", "string"), ("count", "integer")],
+    },
+    Shape {
         name: "LevelLowered",
         fields: &[
             ("level", "integer"),
@@ -2096,6 +2101,14 @@ pub const SHAPES: &[Shape] = &[
             ("key", "string"),
             ("payload", "any"),
             ("next_retry_utc", "string"),
+        ],
+    },
+    Shape {
+        name: "OutputRequest",
+        fields: &[
+            ("run_id", "string"),
+            ("sha256", "string"),
+            ("room", "integer"),
         ],
     },
     Shape {
@@ -2590,6 +2603,17 @@ pub const SHAPES: &[Shape] = &[
             ("run_id", "string"),
             ("effect_id", "string"),
             ("outcome", "string"),
+        ],
+    },
+    Shape {
+        name: "ShortOutput",
+        fields: &[
+            ("format", "string"),
+            ("text", "string"),
+            ("is_whole", "boolean"),
+            ("lines", "integer"),
+            ("shown", "integer"),
+            ("left_out", "[LeftOut]"),
         ],
     },
     Shape {
