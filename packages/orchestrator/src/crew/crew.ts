@@ -36,6 +36,9 @@ export const MOST_TRIES = 2;
 export const MOST_WORKERS = 4;
 /** Of a longer answer the record of the board has the end. All of it is in the conversation of the worker. */
 const MOST_LETTERS = 20_000;
+/** One line of the record has 64 KiB for everything, and a letter can need several of them. */
+const MOST_BYTES = 56 * 1024;
+const MOST_NAMES_BYTES = 32 * 1024;
 
 export interface CrewOptions {
   /** The whole task in the words of the person. */
@@ -190,7 +193,6 @@ export class Crew {
     const now = cardOn(board.state, card.id);
     const copy = copyOf(now);
     const { outcome, over } = ended;
-    const answer = endOf(ended.answer, MOST_LETTERS);
     const why = outcome === "done" ? null : (ended.why ?? "it has not done its part");
     if (outcome === "uncertain" && over === undefined) {
       // What it has written stays where it is, for whoever looks.
@@ -209,9 +211,16 @@ export class Crew {
     }
     if (over !== undefined) throw over;
     const { run_id } = workOf(now);
+    const { commit } = kept;
+    let { files } = kept;
+    if (bytesOf(files) > MOST_NAMES_BYTES) {
+      problem ??= `it has changed ${files.length} files, and that is more than the record of one part can name. It has to be done with fewer files`;
+      files = [];
+    }
+    const answer = endIn(ended.answer, MOST_BYTES - bytesOf([files, problem]));
     await board.write({
       ...{ change: "hand_in", card: card.id, run_id, answer, why: problem },
-      ...kept,
+      ...{ commit, files },
     });
     if (outcome !== "stopped") return this.#judge(card.id, stop);
     await board.write({ change: "return", card: card.id, why: why ?? "", failed: false });
@@ -267,7 +276,11 @@ export class Crew {
     let wrong: string | null;
     try {
       wrong = await judge(card.done, stop);
-      if (wrong === null && card.by !== undefined) wrong = await look(now, tried.commit);
+      if (wrong === null && card.by !== undefined) {
+        // Its own code has run in the checks, and could have put something else there for whoever reads it.
+        await stage.asTried(tried.commit);
+        wrong = await look(now, tried.commit);
+      }
       stop.throwIfAborted();
     } catch (error) {
       await stage.back();
@@ -321,6 +334,16 @@ export class Crew {
       return false;
     }
   }
+}
+
+/** As the record writes it. */
+const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
+
+/** The end of a text, as much of it as has room there. */
+function endIn(text: string, bytes: number): string {
+  let letters = MOST_LETTERS;
+  while (letters > 100 && bytesOf(endOf(text, letters)) > bytes) letters = Math.floor(letters / 2);
+  return endOf(text, letters);
 }
 
 function copyOf({ card, owner }: CardNow): Copy {

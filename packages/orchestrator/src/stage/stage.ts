@@ -144,6 +144,11 @@ export class Stage {
     return { commit: made };
   }
 
+  /** The folder has the tried work again as it came, whatever the checks have made of it. */
+  asTried(commit: string): Promise<void> {
+    return this.#clean(commit);
+  }
+
   /** What was tried is a part of the whole from now on. What the checks have left behind is not. */
   async accept(commit: string): Promise<void> {
     await this.#clean(commit);

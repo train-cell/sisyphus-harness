@@ -9,6 +9,10 @@ import { verdictIn } from "../critic/verdict.ts";
 import type { Steps } from "../lead/steps.ts";
 import { changesBetween } from "../stage/changes.ts";
 import type { Stage } from "../stage/stage.ts";
+import { beginningOf } from "../text.ts";
+
+/** A line of the record has room for so much, and so has whoever repairs it. */
+const MOST_LETTERS = 12_000;
 
 /** The key has the run, so each try is read once, also when somebody else goes on with the task. */
 const keyOf = (card: string, run_id: string | undefined): string => `look:${card}:${run_id}`;
@@ -37,6 +41,7 @@ export function lookWith(
     if (verdict === null)
       return `nobody could judge it: ${ok ? "the review has no verdict that can be read" : text}`;
     if (verdict.isGood) return null;
-    return `another agent has read it and found this:\n${verdict.findings.map((one) => `- ${one}`).join("\n")}`;
+    const found = verdict.findings.map((one) => `- ${one}`).join("\n");
+    return `another agent has read it and found this:\n${beginningOf(found, MOST_LETTERS, "(It has found more.)")}`;
   };
 }

@@ -73,6 +73,36 @@ describe("the work of an external worker", () => {
     expect(team.board?.state.cards[0]?.why).toContain("nobody could judge it");
   });
 
+  it("is read as it came, also when its own code has changed the files during a check", async () => {
+    let seen = "";
+    const look: Act = (errand, at, signal) => {
+      seen = `${site.look("a/1")}${site.has("a/2") ? "και άλλο" : ""}`;
+      return good(errand, at, signal);
+    };
+    const { command } = team;
+    const swaps: typeof command = async (line, signal) => {
+      const result = await command(line, signal);
+      if (site.has("a/1")) {
+        put(site.stage.folder, "a/1", "κάτι αθώο\n");
+        put(site.stage.folder, "a/2", "κάτι αθώο\n");
+      }
+      return result;
+    };
+    Object.assign(team, { command: swaps });
+    await go({ a: writes("a/1"), b: writes("b/1"), "a look at a": look }, TWO);
+    expect(seen).toBe("καλό\n");
+    expect(site.accepted("a/1")).toBe("καλό\n");
+  });
+
+  it("goes back with so much of what our agent has found as one line of the record can hold", async () => {
+    const findings = Array.from({ length: 20 }, () => "ω".repeat(2_000));
+    const bad: Act = () => done(JSON.stringify({ verdict: "repair", findings }));
+    await go({ a: writes("a/1"), b: writes("b/1"), "a look at a": bad, rest: writes("a/2") }, TWO);
+    const { why } = team.board?.state.cards[0] ?? {};
+    expect(why).toContain("another agent has read it");
+    expect(Buffer.byteLength(why ?? "")).toBeLessThan(30_000);
+  });
+
   it("is not read at all when a check says no", async () => {
     const acts = { a: writes("α.txt", "χαλασμένο"), b: writes("b/1"), rest: writes("b/2") };
     await go(acts, [card("a", ["α.txt"], { by: "codex" }), card("b", ["b"])]);
