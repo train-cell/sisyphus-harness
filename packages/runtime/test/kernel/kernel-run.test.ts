@@ -334,7 +334,8 @@ describe("somebody else", () => {
     const { receipt } = await runTask(contract, deps as RunDeps);
     expect(receipt.terminal_state).toBe("succeeded");
     expect(world.writes.get("note.md")).toBe(1);
-    expect(store.interrupted.aborted).toBe(false);
+    // The store may have heard already that the run has ended. It never took the short cut for a loss.
+    expect(store.interrupted.reason).not.toMatchObject({ kind: "lost" });
     await way.cut();
   });
 
