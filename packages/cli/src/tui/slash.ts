@@ -10,7 +10,7 @@ import { flags } from "../commands/flags.ts";
 import { history, sessions } from "../commands/history.ts";
 import { hooks } from "../commands/hooks.ts";
 import { explain, inspect } from "../commands/inspect.ts";
-import { learn } from "../commands/learn.ts";
+import { learn, learnOff, learnOn } from "../commands/learn.ts";
 import { models, modelsFind, modelsUse } from "../commands/models.ts";
 import { review } from "../commands/review.ts";
 import { sandbox } from "../commands/sandbox.ts";
@@ -200,6 +200,8 @@ export const SLASH: readonly Slash[] = [
   page(hooks),
   page(flags),
   page(learn),
+  page(learnOn),
+  page(learnOff),
   page(sandbox),
   page(doctor),
   { name: "quit", takes: "", summary: "leave", run: (desk) => desk.front.leave() },
