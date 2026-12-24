@@ -127,6 +127,19 @@ describe("the limits of the owner", () => {
     expect(done.err).toContain("config/limits.json");
   });
 
+  it("of the guide are ones that the kernel takes", async () => {
+    const guide = readFileSync(new URL("../../../docs/guides/CLI.md", import.meta.url), "utf8");
+    const [, block = ""] = /^```json config\/limits\.json\n([\s\S]*?)^```$/m.exec(guide) ?? [];
+    shop.limits(JSON.parse(block));
+    const wish = { provider_id: "replay", tokens_high: 10, cost_usd_high: 4 };
+    const { fits, limits } = await shop.at.system.call("guards.owner_budget", wish);
+    expect(fits).toBe(true);
+    const own = limits.filter(({ set_by }) => set_by === "owner").map(({ path }) => path);
+    expect(own).toEqual(
+      expect.arrayContaining(["/day/max_cost_usd", "/month/max_cost_usd", "/month/max_tokens"]),
+    );
+  });
+
   it("are no model of another computer: the work stays here, whatever the list allows", async () => {
     await shop.scene([says(text("Ναι."))]);
     const file = JSON.parse(readFileSync(join(shop.at.home, "config/models.json"), "utf8"));
