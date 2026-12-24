@@ -49,7 +49,11 @@ export const WORDS = {
       "The job {name} paused after five failures in a row. To start it again: {command}",
     digest_title: "Held back by quiet hours",
     status_line:
-      "Memory {memory}, load {load}, models {models}, sessions {sessions}, approvals waiting {approvals}.",
+      "Connections {clients} of {max}, free disk {disk}, approvals waiting {approvals}.",
+    disk_unknown: "not measured",
+    models_line: "Models set up: {models}.",
+    no_models: "No model is set up yet.",
+    not_built: "This command is not connected in this build yet.",
     help:
       "Commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Anything else is a task.",
   },
@@ -99,7 +103,11 @@ export const WORDS = {
       "Η εργασία {name} σταμάτησε μετά από πέντε αποτυχίες στη σειρά. Για να ξαναρχίσει: {command}",
     digest_title: "Κρατήθηκαν λόγω σιωπηλών ωρών",
     status_line:
-      "Μνήμη {memory}, φόρτος {load}, μοντέλα {models}, συνεδρίες {sessions}, εκκρεμείς εγκρίσεις {approvals}.",
+      "Συνδέσεις {clients} από {max}, ελεύθερος δίσκος {disk}, εγκρίσεις που περιμένουν {approvals}.",
+    disk_unknown: "δεν μετράται",
+    models_line: "Μοντέλα που έχεις ρυθμίσει: {models}.",
+    no_models: "Δεν έχει ρυθμιστεί ακόμη μοντέλο.",
+    not_built: "Αυτή η εντολή δεν είναι συνδεδεμένη σε αυτή την έκδοση ακόμη.",
     help:
       "Εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Ό,τι άλλο είναι εργασία.",
   },

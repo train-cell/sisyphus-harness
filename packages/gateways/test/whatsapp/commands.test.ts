@@ -1,0 +1,51 @@
+/** The commands of H15 are read as written, in Greek and in English; any other text is free text (plan H15, §0 rule 15). */
+import { describe, expect, it } from "vitest";
+import { commandOf } from "../../src/whatsapp/commands.ts";
+
+describe("commands", () => {
+  it("each command of H15 is read in Greek and in English", () => {
+    // The syntax of a command is English as H15 writes it; the words around it may be Greek.
+    expect(commandOf("diff SIS-42")).toEqual({ kind: "diff", id: "SIS-42" });
+    expect(commandOf("approve SIS-42 A9F3-C21B")).toEqual({ kind: "approve", id: "SIS-42", code: "A9F3-C21B" });
+    expect(commandOf("reject SIS-42 δεν μου αρέσει")).toEqual({
+      kind: "reject",
+      id: "SIS-42",
+      reason: "δεν μου αρέσει",
+    });
+    expect(commandOf("rollback artifact-7")).toEqual({ kind: "rollback", artifact: "artifact-7" });
+    expect(commandOf("/recall σύμβαση")).toEqual({ kind: "recall", query: "σύμβαση" });
+    expect(commandOf("/recall contract")).toEqual({ kind: "recall", query: "contract" });
+    expect(commandOf("/remember Η ραντεβού είναι Τρίτη")).toEqual({
+      kind: "remember",
+      text: "Η ραντεβού είναι Τρίτη",
+    });
+    expect(commandOf("/voice audio")).toEqual({ kind: "voice", mode: "audio" });
+    expect(commandOf("/status")).toEqual({ kind: "status" });
+    expect(commandOf("/models")).toEqual({ kind: "models" });
+    expect(commandOf("/away on")).toEqual({ kind: "away", on: true });
+    expect(commandOf("/away off")).toEqual({ kind: "away", on: false });
+    expect(commandOf("/screenshot")).toEqual({ kind: "screenshot" });
+  });
+
+  it("the verbs and the card number are read in any letter size, and the code too", () => {
+    expect(commandOf("Approve sis-42 a9f3-c21b")).toEqual({ kind: "approve", id: "sis-42", code: "A9F3-C21B" });
+    expect(commandOf("  /STATUS  ")).toEqual({ kind: "status" });
+  });
+
+  it("a word that is not a command is free text, Greek or English", () => {
+    expect(commandOf("Φτιάξε το bug στο compaction και τρέξε tests")).toBeUndefined();
+    expect(commandOf("Run the tests please")).toBeUndefined();
+    expect(commandOf("diff of the two files")).toBeUndefined();
+    expect(commandOf("approve it, please")).toBeUndefined();
+    expect(commandOf("")).toBeUndefined();
+  });
+
+  it("a command with a wrong shape is not run: it is a slash that is not known, or free text", () => {
+    expect(commandOf("/unknown")).toEqual({ kind: "unknown_slash" });
+    expect(commandOf("/away maybe")).toEqual({ kind: "unknown_slash" });
+    expect(commandOf("/recall")).toEqual({ kind: "unknown_slash" });
+    expect(commandOf("approve SIS-42 WRONG")).toBeUndefined();
+    expect(commandOf("approve SIS-42")).toBeUndefined();
+    expect(commandOf("reject SIS-42")).toBeUndefined();
+  });
+});
