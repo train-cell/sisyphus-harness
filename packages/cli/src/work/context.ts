@@ -18,6 +18,7 @@ import {
   type PinnedState,
   Room,
   readStateMessage,
+  rulesIn,
   type SharedLook,
   type StablePrefix,
   type SummaryWriter,
@@ -88,7 +89,6 @@ export function runContext(options: RunContextOptions): RunContext {
     sizes.set(message, size);
     return size;
   };
-  const readState = () => stateOf(options);
   const beside = flags.isOn("background_compaction")
     ? new BackgroundCompaction({
         writer: options.writer ?? extractSummary,
@@ -101,6 +101,12 @@ export function runContext(options: RunContextOptions): RunContext {
     // The prompt stands in front of the conversation and is no part of it: nothing shortens or changes it.
     const prompt = given.filter(({ role }) => role === "system");
     const messages = given.filter(({ role }) => role !== "system") as readonly ContextMessage[];
+    // A rule that woke up holds for the whole session, so it goes on in the pinned state when its message is summarized.
+    const constraints = rulesIn(messages).map(({ line }) => line);
+    const readState = async () => {
+      const state = await stateOf(options);
+      return { ...state, active_constraints: [...state.active_constraints, ...constraints] };
+    };
     const conversation = new Conversation({
       sessionId: contract.session_id,
       epoch: readStateMessage(messages[0])?.epoch ?? 0,

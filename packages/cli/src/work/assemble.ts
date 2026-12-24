@@ -53,6 +53,7 @@ import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { storedFlags } from "./flags.ts";
 import { adapterOf, type ChosenModel } from "./provider.ts";
+import { ruleWatch } from "./rules.ts";
 import type { Setup } from "./story.ts";
 
 export interface WorkOptions {
@@ -235,6 +236,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     }),
     close,
   );
+  const watch = await ruleWatch({ appHome, root, flags: contextFlags, note });
   const deps: RunDeps = {
     provider,
     modelId: model.info.id,
@@ -250,6 +252,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ),
     inbox: messages.inboxOf(run.run_id),
     context: context.door,
+    ...(watch === null ? {} : { watch }),
     signal,
     flags: new FlagSet(model.info.id, rows),
     observe,

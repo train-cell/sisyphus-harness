@@ -5,6 +5,15 @@ export {
   type TurnBorder,
 } from "./background/compaction.ts";
 export {
+  type AddedRule,
+  type RuleFile,
+  type RuleOrigin,
+  RuleWatch,
+  rulesIn,
+  type TriggeredRule,
+  usableRules,
+} from "./background/rules.ts";
+export {
   COMPACTION_STEPS,
   type CompactionInput,
   type CompactionPorts,

@@ -26,6 +26,7 @@ it("lists every flag of the program, all off", async () => {
     "context.follow_up_rules",
     "context.model_summary",
     "context.read_cache",
+    "context.triggered_rules",
     "hooks.enabled",
     "runtime.check_repair",
     "runtime.prompt_cache",
