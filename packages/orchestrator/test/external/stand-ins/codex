@@ -1,0 +1,29 @@
+#!/bin/sh
+# A stand-in for `codex app-server`: one JSON message in a line, in both directions, in the form of the public page
+# (https://learn.chatgpt.com/docs/app-server, read on 2026-12-24). As the real one it answers nothing before `initialized`. What it does in
+# its turn stands in the file `.stand-in` of the folder in which it works. Nothing here was taken from a real run.
+[ "$*" = app-server ] || { echo "error: unexpected argument '$*'" >&2 && exit 2; }
+ready=no
+say() { printf '%s\n' "$1"; }
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | /usr/bin/sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case $line in
+    *'"method":"initialize"'*) say "{\"id\":$id,\"result\":{\"userAgent\":\"stand-in\",\"platformFamily\":\"unix\",\"platformOs\":\"macos\"}}" ;;
+    *'"method":"initialized"'*) ready=yes ;;
+    *'"method":"thread/start"'*)
+      [ "$ready" = yes ] || { say "{\"id\":$id,\"error\":{\"code\":-32600,\"message\":\"Not initialized\"}}" && continue; }
+      say "{\"id\":$id,\"result\":{\"thread\":{\"id\":\"thr_1\",\"preview\":\"\",\"ephemeral\":false,\"modelProvider\":\"openai\",\"createdAt\":1}}}"
+      say '{"method":"thread/started","params":{"thread":{"id":"thr_1"}}}' ;;
+    *'"method":"turn/start"'*)
+      order=$line says="Έτοιμο." status=completed error=null report=yes asks=""
+      say "{\"id\":$id,\"result\":{\"turn\":{\"id\":\"turn_1\",\"status\":\"inProgress\",\"items\":[],\"error\":null}}}"
+      . ./.stand-in
+      if [ -n "$asks" ]; then
+        say "{\"id\":77,\"method\":\"$asks\",\"params\":{\"threadId\":\"thr_1\",\"turnId\":\"turn_1\",\"itemId\":\"item_9\"}}"
+        IFS= read -r answer && printf '%s\n' "$answer" >&2
+      fi
+      say "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"thr_1\",\"turnId\":\"turn_1\",\"item\":{\"type\":\"agentMessage\",\"id\":\"item_1\",\"text\":\"$says\"}}}"
+      [ "$report" = yes ] && say '{"method":"thread/tokenUsage/updated","params":{"threadId":"thr_1","turnId":"turn_1","tokenUsage":{"total":{"totalTokens":1240,"inputTokens":1200,"cachedInputTokens":200,"cacheWriteInputTokens":0,"outputTokens":40,"reasoningOutputTokens":10},"last":{"totalTokens":1240,"inputTokens":1200,"cachedInputTokens":200,"cacheWriteInputTokens":0,"outputTokens":40,"reasoningOutputTokens":10},"modelContextWindow":null}}}'
+      say "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"thr_1\",\"turn\":{\"id\":\"turn_1\",\"status\":\"$status\",\"items\":[],\"error\":$error}}}" ;;
+  esac
+done

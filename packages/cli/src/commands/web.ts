@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 import { PassThrough, Readable } from "node:stream";
 import type { Ports, WebOptions, WebServer } from "@harness/bff";
 import { type Begun, DEFAULT_PORT, type NewRun } from "@harness/bff/wire";
+import { isForOutside } from "@harness/orchestrator";
 import { BRAND } from "@harness/protocol";
 import { numberOf, readArguments, textOf } from "../arguments.ts";
 import { codeOf } from "../cause.ts";
@@ -161,6 +162,7 @@ function portsOf(io: Io, found: FoundProject | null): Ports {
         ? null
         : { id: found.ref.project_id, name: found.ref.display_name, branch: found.branch },
     branch: ({ session_id }) => branchOf(io, session_id),
+    needsTerminal: ({ contract }) => isForOutside(contract.privacy),
     begin: found === null ? null : (wish) => begin(io, found.ref.root, wish),
     changes: async ({ contract }, written, signal) => {
       // No other command waits for the files of the interface in the terminal.

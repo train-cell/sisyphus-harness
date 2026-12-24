@@ -17,6 +17,7 @@ import {
   isStuck,
 } from "../board/state.ts";
 import { boardTool } from "../board/tool.ts";
+import type { Look } from "../external/look.ts";
 import {
   type Copy,
   carryOver,
@@ -26,7 +27,7 @@ import {
   unlock,
   type Work,
 } from "../stage/stage.ts";
-import { endOf } from "../text.ts";
+import { bytesOf, endInLine } from "../text.ts";
 import type { Ended, Errand, Hands, Judge } from "./hands.ts";
 import { errandText } from "./words.ts";
 
@@ -35,6 +36,7 @@ export const MOST_TRIES = 2;
 export const MOST_WORKERS = 4;
 /** Of a longer answer the record of the board has the end. All of it is in the conversation of the worker. */
 const MOST_LETTERS = 20_000;
+const MOST_NAMES_BYTES = 32 * 1024;
 
 export interface CrewOptions {
   /** The whole task in the words of the person. */
@@ -43,6 +45,8 @@ export interface CrewOptions {
   readonly stage: Stage;
   readonly hands: Hands;
   readonly judge: Judge;
+  /** Reads the work of a program that is not ours, after the checks. */
+  readonly look: Look;
   /** How many workers there are at most. */
   readonly width: number;
   /** For the person: what cannot be done and stops nobody. */
@@ -163,7 +167,10 @@ export class Crew {
       ...{ run_id: owner?.run_id ?? "", role: "worker", title: `${card.id}: ${card.title}` },
       ...{ goal, folder },
       ...{ scope: card.scope, done: card.done, session_id: null },
-      tools: [boardTool(board, card.id)],
+      // A program of somebody else has its own tools, and none of ours.
+      ...(card.by === undefined
+        ? { tools: [boardTool(board, card.id)] }
+        : { tools: [], by: card.by }),
     };
   }
 
@@ -184,7 +191,6 @@ export class Crew {
     const now = cardOn(board.state, card.id);
     const copy = copyOf(now);
     const { outcome, over } = ended;
-    const answer = endOf(ended.answer, MOST_LETTERS);
     const why = outcome === "done" ? null : (ended.why ?? "it has not done its part");
     if (outcome === "uncertain" && over === undefined) {
       // What it has written stays where it is, for whoever looks.
@@ -203,9 +209,16 @@ export class Crew {
     }
     if (over !== undefined) throw over;
     const { run_id } = workOf(now);
+    const { commit } = kept;
+    let { files } = kept;
+    if (bytesOf(files) > MOST_NAMES_BYTES) {
+      problem ??= `it has changed ${files.length} files, and that is more than the record of one part can name. It has to be done with fewer files`;
+      files = [];
+    }
+    const answer = endInLine(ended.answer, MOST_LETTERS, [files, problem]);
     await board.write({
       ...{ change: "hand_in", card: card.id, run_id, answer, why: problem },
-      ...kept,
+      ...{ commit, files },
     });
     if (outcome !== "stopped") return this.#judge(card.id, stop);
     await board.write({ change: "return", card: card.id, why: why ?? "", failed: false });
@@ -228,7 +241,7 @@ export class Crew {
 
   /** Tries the work together with everything that was accepted before. */
   async #decide(now: CardNow, stop: AbortSignal): Promise<void> {
-    const { board, stage, judge } = this.#options;
+    const { board, stage, judge, look } = this.#options;
     const { card, commit, files, why } = now;
     const copy = copyOf(now);
     const work = workOf(now);
@@ -261,6 +274,11 @@ export class Crew {
     let wrong: string | null;
     try {
       wrong = await judge(card.done, stop);
+      if (wrong === null && card.by !== undefined) {
+        // Its own code has run in the checks, and could have put something else there for whoever reads it.
+        await stage.asTried(tried.commit);
+        wrong = await look(now, tried.commit);
+      }
       stop.throwIfAborted();
     } catch (error) {
       await stage.back();

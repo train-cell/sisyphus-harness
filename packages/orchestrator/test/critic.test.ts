@@ -41,6 +41,16 @@ describe("the need for a critic", () => {
   });
 });
 
+describe("a change that somebody reads", () => {
+  it("says how many files are not in its list", () => {
+    const files = Array.from({ length: 237 }, (_, at) => `src/αρχείο-${at}.ts`);
+    const text = changesText({ files, diff: "", added: files });
+    expect(text).not.toContain("αρχείο-236");
+    expect(text.split("and 37 more").length - 1).toBe(2);
+    expect(changesText({ files: files.slice(0, 200), diff: "", added: [] })).not.toContain("more");
+  });
+});
+
 describe("a verdict", () => {
   it("is read from the last line that has one", () => {
     const answer = `Κοίτα: {"verdict": "good"}\n\`\`\`json\n{"verdict": "repair", "findings": ["α.ts:3 λείπει το null", 7, ""]}\n\`\`\`\n`;
@@ -71,6 +81,13 @@ describe("a change that somebody reads", () => {
     site = await Site.open();
   });
   afterEach(() => site.close());
+
+  it("can be longer than git may tell, and then the files are named", async () => {
+    put(site.project, "α.txt", "γέμισμα\n".repeat(5_000_000));
+    const seen = await changesIn(site.project, site.base);
+    expect(seen.files).toEqual(["α.txt"]);
+    expect(seen.diff).toContain("too long to be shown");
+  });
 
   it("has the changed, deleted and new files, and leaves the folder and its index as they were", async () => {
     put(site.project, ".gitignore", "built/\n");

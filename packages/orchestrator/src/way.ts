@@ -33,6 +33,10 @@ export const ORCHESTRATION_FLAGS = {
     flag_id: "orchestration.critic",
     what: "Another agent reads a change that touches security, data, public interfaces or many files, or that no test covers",
   },
+  external: {
+    flag_id: "orchestration.external",
+    what: "A program of somebody else that you have switched on with `external on` may do a part of a task, when you give it one",
+  },
 } as const satisfies Readonly<Record<string, WayFlag>>;
 
 export interface WayChoice {

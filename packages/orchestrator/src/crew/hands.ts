@@ -4,6 +4,7 @@
  */
 import type { TaskOver } from "@harness/runtime";
 import type { Tool } from "@harness/tools";
+import type { ExternalName } from "../external/workers.ts";
 
 /** Which model a run gets. The surface knows the models, and this says only what for. */
 export type Role =
@@ -31,6 +32,8 @@ export interface Errand {
   readonly knowsTalk?: boolean;
   /** Tools beside the usual ones. */
   readonly tools: readonly Tool[];
+  /** The program of somebody else that is to do it. */
+  readonly by?: ExternalName;
 }
 
 export interface Ended {

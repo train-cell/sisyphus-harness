@@ -23,7 +23,7 @@ import {
   routedOf,
 } from "../work/route.ts";
 import { waysOn, whatChanged } from "../work/same-model.ts";
-import { heldIn, storyOf } from "../work/story.ts";
+import { heldIn, staysHere, storyOf } from "../work/story.ts";
 import type { Choices, Last } from "./choices.ts";
 import { contractFor } from "./words.ts";
 
@@ -117,7 +117,7 @@ async function castIn(given: Given, goal: string): Promise<Cast> {
   const file = await readModels(appHome);
   const changes = mode !== "plan";
   // What a conversation holds stays on this computer until the person names another place for it.
-  const localOnly = named === undefined && last.contract.privacy.local_only;
+  const localOnly = named === undefined && staysHere(last.contract, story);
   // Each server has its own time to answer.
   const { signal } = new AbortController();
   const chosen = await chooseForRun({
