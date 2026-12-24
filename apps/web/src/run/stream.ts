@@ -145,17 +145,18 @@ async function* heard(
 ): AsyncGenerator<SocketMessage> {
   let waiting: SocketMessage[] = [];
   let isOver = signal.aborted;
-  let wake = () => {};
+  // Only there while nothing has come and somebody waits.
+  let wake: (() => void) | null = null;
   const over = () => {
     isOver = true;
-    wake();
+    wake?.();
   };
   signal.addEventListener("abort", over, { once: true });
   socket.onopen = () => socket.send(JSON.stringify(request));
   socket.onclose = over;
   socket.onmessage = ({ data }) => {
     waiting.push(JSON.parse(String(data)) as SocketMessage);
-    wake();
+    wake?.();
   };
   for (;;) {
     const batch = waiting;
