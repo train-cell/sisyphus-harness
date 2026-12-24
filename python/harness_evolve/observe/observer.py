@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Final
+from typing import Any, Final
 
 from harness_protocol.client import KernelClient, KernelError
 
@@ -32,6 +32,8 @@ MOST_PAGES: Final = 200
 MOST_ERRORS: Final = 8
 MOST_GAPS: Final = 4
 MOST_SLOW_STEPS: Final = 4
+# So many tools keep the time of their longest call.
+MOST_TIMES: Final = 16
 WINDOW: Final = timedelta(days=30)
 MOST_EVENTS: Final = 2_000
 NOT_SAID: Final = "unknown"
@@ -123,44 +125,88 @@ def _add_one(counts: dict[str, int], name: str) -> None:
     counts[name] = counts.get(name, 0) + 1
 
 
+def recent(system: KernelClient, kind: str, since_utc: str) -> tuple[list[Json], bool]:
+    """The newest events of one kind, and whether older ones are missing."""
+    limit = MOST_EVENTS
+    while True:
+        query: Json = {"kind": kind, "since_utc": since_utc, "limit": limit}
+        try:
+            found: list[Json] = system.call("ledger.query_telemetry", query)
+        except KernelError as problem:
+            # Others write here too, and their events can be too large for one answer together.
+            if problem.code != "ERR_REPLY_TOO_LARGE" or limit == 1:
+                raise
+            limit //= 2
+            continue
+        return found, len(found) == limit
+
+
+Kind = tuple[Any, ...]
+
+
 class Before:
     """What earlier tasks of the same kind have cost, by the telemetry of the last 30 days."""
 
     def __init__(self, system: KernelClient, clock: Clock) -> None:
         since = utc_text(clock.now() - WINDOW)
-        self._spent: dict[tuple[str | None, ...], list[Spent]] = {}
+        self._costs: dict[Kind, list[Spent]] = {}
+        # A test of one project takes much longer than that of another one.
+        self._steps: dict[Kind, list[Spent]] = {}
         # The command line has compared these runs itself.
-        self._told: set[object] = set()
+        self._told: set[str] = set()
         for kind in ("task_done", "task_fail", "cost_spike"):
-            query: Json = {"kind": kind, "since_utc": since, "limit": MOST_EVENTS}
-            for event in system.call("ledger.query_telemetry", query):
+            for event in recent(system, kind, since)[0]:
                 facts = event["metadata"]
+                if not isinstance(facts, dict):
+                    continue
                 if kind == "cost_spike":
-                    self._told.add(facts.get("run_id"))
+                    self._told.add(str(facts.get("run_id")))
                 elif facts.get("form") == FORM:
-                    like = (event["model_id"], facts.get("task_class"), facts.get("project_type"))
-                    self._add(like, facts)
+                    like = (event["provider_id"], event["model_id"], str(facts.get("task_class")))
+                    spent = Spent(
+                        _number(facts.get("tokens")),
+                        _number(facts.get("cost_usd")),
+                        _times_in(facts.get("slowest")),
+                    )
+                    self._add(like, str(facts.get("project_type")), spent)
 
-    def _add(self, like: tuple[str | None, ...], facts: Json) -> None:
-        spent = Spent(facts.get("tokens"), facts.get("cost_usd"), facts.get("slowest") or {})
-        self._spent.setdefault(like, []).append(spent)
+    def _add(self, like: Kind, project_type: str, spent: Spent) -> None:
+        self._costs.setdefault(like, []).append(spent)
+        self._steps.setdefault((*like, project_type), []).append(spent)
 
     def rises(self, run: Run) -> list[Rise]:
         """What this run used far more of. The run counts for the next ones."""
-        like = (run.model_id or NOT_SAID, run.task_class, run.project_type)
-        before = self._spent.setdefault(like, [])
+        like = (run.provider_id or NOT_SAID, run.model_id or NOT_SAID, str(run.task_class))
+        project_type = str(run.project_type)
         now = Spent(run.tokens, run.cost_usd, slowest_in(run))
-        rise = None if run.run_id in self._told else cost_rise(before, now)
-        rises = [*([] if rise is None else [rise]), *step_rises(before, now)[:MOST_SLOW_STEPS]]
-        before.append(now)
+        rises = step_rises(self._steps.get((*like, project_type), []), now)[:MOST_SLOW_STEPS]
+        if run.run_id not in self._told and (rise := cost_rise(self._costs.get(like, []), now)):
+            rises.insert(0, rise)
+        self._add(like, project_type, now)
         return rises
 
 
-def slowest_in(run: Run) -> dict[str, int]:
-    slowest: dict[str, int] = {}
+def _number(value: object) -> float | None:
+    """None when somebody has written something else there."""
+    is_number = isinstance(value, int | float) and not isinstance(value, bool)
+    return value if is_number else None  # type: ignore[return-value]
+
+
+def _times_in(told: object) -> dict[str, float]:
+    steps = told if isinstance(told, list) else []
+    return {
+        str(step.get("tool")): ms
+        for step in steps
+        if isinstance(step, dict) and (ms := _number(step.get("ms"))) is not None
+    }
+
+
+def slowest_in(run: Run) -> dict[str, float]:
+    """The longest call of each tool, for the tools that took longest."""
+    longest: dict[str, float] = {}
     for step in run.steps:
-        slowest[step.tool] = max(slowest.get(step.tool, 0), step.longest_ms)
-    return slowest
+        longest[step.tool] = max(longest.get(step.tool, 0), step.longest_ms)
+    return dict(sorted(longest.items(), key=lambda one: (-one[1], one[0]))[:MOST_TIMES])
 
 
 def events_of(run: Run, before: Before) -> list[Json]:
@@ -181,7 +227,8 @@ def events_of(run: Run, before: Before) -> list[Json]:
     for gap in list(gaps_of(run))[:MOST_GAPS]:
         events.append(_event(run, "capability_gap", CAPABILITY_GAP, {}, gap))
     if run.retries:
-        reasons = {retry.code: retry.times for retry in run.retries}
+        # The name of a member is always ours: the ledger refuses one that sounds like a credential.
+        reasons = [{"code": retry.code, "times": retry.times} for retry in run.retries]
         events.append(_event(run, "retry", None, {"reasons": reasons}))
     if run.compactions:
         events.append(_event(run, "compaction", None, {"times": run.compactions}))
@@ -201,7 +248,7 @@ def _outcome(run: Run) -> Json:
         "cost_usd": run.cost_usd,
         "turns": run.turns,
         "compactions": run.compactions,
-        "slowest": slowest_in(run),
+        "slowest": [{"tool": tool, "ms": ms} for tool, ms in slowest_in(run).items()],
         # What was in the way, by cause. A task that succeeded was slowed by it.
         "troubles": sorted({cause for step in run.steps if (cause := cause_of(step, run))}),
     }
