@@ -14,6 +14,7 @@ import { models, modelsFind, modelsUse } from "../commands/models.ts";
 import { review } from "../commands/review.ts";
 import { sandbox } from "../commands/sandbox.ts";
 import { COMMANDS } from "../commands.ts";
+import { grow } from "../grow/grow.ts";
 import { evolve, evolveApprove, evolveReject, evolveShow, undo } from "../history/commands.ts";
 import { cells, wrapped } from "../show/look.ts";
 import * as acts from "./acts.ts";
@@ -198,6 +199,7 @@ export const SLASH: readonly Slash[] = [
   page(modelsUse),
   page(hooks),
   page(flags),
+  page(grow),
   page(sandbox),
   page(doctor),
   { name: "quit", takes: "", summary: "leave", run: (desk) => desk.front.leave() },
