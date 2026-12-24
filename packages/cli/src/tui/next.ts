@@ -20,7 +20,7 @@ import {
   routedOf,
 } from "../work/route.ts";
 import { waysOn, whatChanged } from "../work/same-model.ts";
-import { heldBy, storyOf } from "../work/story.ts";
+import { heldIn, storyOf } from "../work/story.ts";
 import type { Choices, Last } from "./choices.ts";
 import { contractFor } from "./words.ts";
 
@@ -114,7 +114,7 @@ async function chosenFor(given: Given, goal: string): Promise<Chosen> {
     changes: mode !== "plan",
     places: [],
     ...(named === undefined ? {} : { named }),
-    before: { model: last.model, tokens: heldBy(story) },
+    before: { model: last.model, tokens: await heldIn(system, last.contract, story) },
     // What a conversation holds stays on this computer until the person names another place for it.
     localOnly: named === undefined && last.contract.privacy.local_only,
     wordBytes: bytesOf([...own.instructions, ...setup.instructions]),

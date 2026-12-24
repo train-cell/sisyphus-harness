@@ -153,6 +153,8 @@ export async function leadTask(
     if (stop?.kind === "broken") throw stop.error;
     const answer = words?.text ?? "";
     if (stop?.kind === "ended") return { receipt: await standing(store), answer };
+    // Whoever follows this run has not seen the runs in which it was written.
+    if (answer !== "") journal.text(answer);
     if (words?.isSaid === false) {
       const goal = { role: "user", content: contract.goal, timestamp: clock.now() } as const;
       await journal.input(goal, 1, "user");

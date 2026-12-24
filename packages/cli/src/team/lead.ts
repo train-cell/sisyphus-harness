@@ -14,7 +14,13 @@ import {
 } from "@harness/orchestrator";
 import { BRAND, type ContractTypes, KernelClient } from "@harness/protocol";
 import { hasRecipes } from "@harness/router";
-import { type JsonRecord, KernelRunStore, type TaskContract, type Usage } from "@harness/runtime";
+import {
+  type JsonRecord,
+  KernelRunStore,
+  type TaskContract,
+  totalUse,
+  type Usage,
+} from "@harness/runtime";
 import { KernelTools } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
 import { RunApprover } from "../work/approver.ts";
@@ -53,7 +59,8 @@ export async function lead(options: LeadOptions): Promise<WorkResult> {
 
 async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult> {
   const { work, env, given, planner, route } = options;
-  const { appHome, grant, model, note, signal } = work;
+  const { appHome, own, hookFolders, asking, preference, history } = work;
+  const { grant, model, note, signal } = work;
   const { run } = grant;
   const { contract } = run;
   const close = (thing: { close(): unknown }) => thing.close();
@@ -62,7 +69,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
   const tell = (event: Parameters<typeof store.append>[0]) => store.append(event);
-  const approver = new RunApprover({ ...work.asking, system, run, note, tell });
+  const approver = new RunApprover({ ...asking, system, run, note, tell });
   const changes = () => changedIn(contract);
   const checks = new CommandChecks({
     ...{ contract, kernel, approver },
@@ -71,7 +78,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   });
   const guard = opened.add(
     await HelperGuard.open({
-      ...{ appHome, run, approver, flags: rows, folders: [...work.hookFolders] },
+      ...{ appHome, run, approver, flags: rows, folders: [...hookFolders] },
       ...{ modelId: model.info.id, providerId: model.provider.id },
       onProblem: ({ hook_id, text }) => note(`the hook ${hook_id}: ${text}`),
     }),
@@ -95,8 +102,12 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
     stage: await stageOf(system, run, given?.choice.way ?? null),
     hands: ({ until }) => {
       hands = new KernelHands({
-        ...{ around: work, env, system, lead: run, worker: model.name, planner, until, guard },
-        ...{ rooms, tell },
+        around: {
+          ...{ appHome, own, hookFolders, asking, note },
+          ...(preference === undefined ? {} : { preference }),
+        },
+        ...{ env, system, lead: run, worker: model.name, planner, until, guard, rooms, tell },
+        talk: history?.entry ?? null,
         ...(route === undefined ? {} : { route }),
       });
       return hands;
@@ -164,24 +175,7 @@ async function usageOf(
     const { receipt } = await system.call("run.receipt", { run_id: one.run_id });
     if (receipt !== null) all.set(one.run_id, receipt);
   }
-  return sumOf([...all.values()].map(({ usage }) => usage));
-}
-
-/** One unknown part makes a sum unknown. */
-export function sumOf(all: readonly Usage[]): Usage {
-  const sum = (
-    name: "input_uncached_tokens" | "input_cached_tokens" | "output_tokens" | "cost_usd",
-  ) =>
-    all.reduce<number | null>((so, usage) => {
-      const more = usage[name];
-      return so === null || more === null ? null : so + more;
-    }, 0);
-  return {
-    input_uncached_tokens: sum("input_uncached_tokens"),
-    input_cached_tokens: sum("input_cached_tokens"),
-    output_tokens: sum("output_tokens"),
-    cost_usd: sum("cost_usd"),
-  };
+  return totalUse([...all.values()].map(({ usage }) => usage));
 }
 
 function setupOf({ model, own, setup }: WorkOptions, planner: string): JsonRecord {

@@ -5,7 +5,7 @@ import type { ContractTypes, KernelClient, MethodResults } from "@harness/protoc
 import type { Preference } from "@harness/router";
 import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
-import { limitsOf } from "../runs.ts";
+import { limitsOf, taskOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
@@ -128,7 +128,8 @@ export async function earlier(
   const last = runs[0]?.run_id ?? (await runBefore(system, session));
   if (last === null)
     throw new UsageError("this conversation has no run, so there is nothing to go on with");
-  const run = await system.call("run.get", { run_id: last });
+  // An agent of the task may have worked in this conversation after the run that led it.
+  const run = await taskOf(system, last);
   const contract = { ...run.contract, caps: await limitsOf(system, run) };
   return {
     tree,

@@ -20,7 +20,9 @@ export function boardLine(payload: Payload): { readonly text: string; readonly t
     case "note":
       return { text: `${id} says: ${word("text")}`, tone: "quiet" };
     case "accept":
-      return { text: `${id} is done, and its work is taken`, tone: "good" };
+      return payload.commit === null
+        ? { text: `${id} is done, and it has changed nothing`, tone: "warn" }
+        : { text: `${id} is done, and its work is taken`, tone: "good" };
     case "return":
       return { text: `${id} goes back: ${word("why")}`, tone: "warn" };
     case "give_up":

@@ -35,6 +35,7 @@ export function changesText({ files, diff, added }: Changes): string {
     added.length === 0
       ? ""
       : `\n\nThese files are new. Read them:\n${added.slice(0, 200).join("\n")}`;
+  if (diff === "") return `Changed files:\n${list}${fresh}`;
   // Longer than any fence in the text itself.
   const longest = Math.max(2, ...[...diff.matchAll(/`{3,}/g)].map(([marks]) => marks.length));
   const fence = "`".repeat(longest + 1);

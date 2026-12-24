@@ -27,6 +27,8 @@ export interface Errand {
   readonly folder: string;
   /** The conversation that it goes on with at its end, or null for a new one. */
   readonly session_id: string | null;
+  /** A new conversation begins with everything that was said before this task. Without it the run knows its goal only. */
+  readonly knowsTalk?: boolean;
   /** Tools beside the usual ones. */
   readonly tools: readonly Tool[];
 }

@@ -462,6 +462,8 @@ class TaskRun {
         // First the place and then the budget, so that nobody holds back money while others work.
         if (!(await this.#hasPlace())) return false;
         charge = await this.#reserve(turn, inputTokens, room);
+        // The run is over, and its checks can take long.
+        if (charge === null) this.#leaveLine();
         return charge !== null;
       },
       onAttempt: async (done) => {

@@ -65,7 +65,7 @@ export async function secondLook(options: SecondLookOptions): Promise<SecondLook
     return without("the time of the task is over");
   const hands = new KernelHands({
     ...{ around, env, system, lead: run, worker: model.name, planner: job.planner ?? model.name },
-    ...{ until, rooms: new Rooms(system) },
+    ...{ until, rooms: new Rooms(system), talk: null },
     // The run that would ask the hooks has ended. The agent may change nothing, and the hooks see each of its calls.
     guard: { start: async (errand) => errand, stop: async () => undefined },
     tell: async () => undefined,

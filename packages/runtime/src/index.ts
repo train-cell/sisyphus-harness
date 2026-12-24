@@ -80,7 +80,7 @@ export type {
 export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
 export { type Line, type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";
-export { estimateTokens, NO_USE, type Usage } from "./loop/spend.ts";
+export { estimateTokens, NO_USE, totalUse, type Usage } from "./loop/spend.ts";
 export {
   type AdapterOptions,
   anthropicCompatible,

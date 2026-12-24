@@ -27,7 +27,7 @@ import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
-import { heldBy, storyOf } from "../work/story.ts";
+import { heldIn, storyOf } from "../work/story.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -142,7 +142,11 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     preference,
     ...(kind === undefined ? {} : { kind }),
     ...(byName === undefined ? {} : { named: byName }),
-    ...(before === null ? {} : { before: { model: before.model, tokens: heldBy(story) } }),
+    ...(before === null || story === null
+      ? {}
+      : {
+          before: { model: before.model, tokens: await heldIn(system, before.contract, story) },
+        }),
     ...{ localOnly, note, signal: io.interrupted },
     wordBytes: bytesOf([...own.instructions, ...setup.instructions]),
   });
@@ -150,7 +154,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   mustBeUsable(model);
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
   const { chosen, way, planner } = await castFor({
-    ...{ chosen: one, file, given, localOnly, note, goesOn, signal: io.interrupted },
+    ...{ chosen: one, file, given, localOnly, note, goesOn, cwd: io.cwd },
+    signal: io.interrupted,
     ...{ rows: await storedFlags(system), changes: mode !== "plan" },
     contract: { project: kept.ref, editable_scope: [...places] },
   });

@@ -212,6 +212,17 @@ export class Spend {
 const usedNothing = (use: Usage): boolean =>
   use.input_uncached_tokens === 0 && use.input_cached_tokens === 0 && use.output_tokens === 0;
 
+/** What several runs have used together. A model of this computer has no price, so beside one that has a price it costs nothing. */
+export function totalUse(all: readonly Usage[]): Usage {
+  const isFree = ({ cost_source }: Usage) => cost_source === "local_unpriced";
+  const isPriced = !all.every(isFree);
+  return all.reduce((total, next, at) => {
+    const { cost_source: _none, ...free } = next;
+    const one = isPriced && isFree(next) ? { ...free, cost_usd: 0 } : next;
+    return sum(total, one, at === 0);
+  }, NO_USE);
+}
+
 /** Adds what one more request used. What is unknown in one part is unknown in the sum. */
 function sum(total: Usage, next: Usage, first: boolean): Usage {
   const both = (left: number | null, right: number | null) =>

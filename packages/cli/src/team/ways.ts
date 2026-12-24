@@ -1,5 +1,6 @@
 /** How the person says that several agents do a task (plan §8.3), and what comes of it before anything begins. */
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import {
   cardsOf,
   chooseWay,
@@ -58,6 +59,8 @@ export function askedWay(given: Given): Way | null {
 
 export interface WayWanted {
   readonly given: Given;
+  /** The folder in which the person is. */
+  readonly cwd: string;
   readonly modelId: string;
   readonly rows: readonly FeatureFlag[];
   /** False for a run that may change nothing. */
@@ -75,7 +78,7 @@ export interface Chosen {
 
 /** Everything that can be wrong with it is said here, before a copy is made or a model is asked. */
 export async function wayOf(wanted: WayWanted): Promise<Chosen> {
-  const { given, modelId, rows, changes, goesOn, contract } = wanted;
+  const { given, cwd, modelId, rows, changes, goesOn, contract } = wanted;
   const asked = askedWay(given);
   if (asked !== null && asked !== "single" && !changes)
     throw new UsageError("a plan changes nothing, and one agent makes it");
@@ -87,7 +90,7 @@ export async function wayOf(wanted: WayWanted): Promise<Chosen> {
         "parts and scripts begin with what is in the last commit, so they need a conversation of their own. Leave out --continue and --session",
       );
     if (way === "planned") return { choice, plan: { way } };
-    if (way === "scripted") return { choice, plan: { way, script: await scriptIn(given) } };
+    if (way === "scripted") return { choice, plan: { way, script: await scriptIn(given, cwd) } };
     if (way === "single") return { choice, plan: null };
     const typed = given.options.part;
     const parts = Array.isArray(typed) ? await cardsOf(typed.map(partIn), contract) : null;
@@ -118,11 +121,11 @@ function partIn(typed: string, at: number): unknown {
 
 const MOST_LETTERS = 200_000;
 
-async function scriptIn(given: Given): Promise<string> {
+async function scriptIn(given: Given, cwd: string): Promise<string> {
   const file = textOf(given, "script") ?? "";
   let script: string;
   try {
-    script = await readFile(file, "utf8");
+    script = await readFile(resolve(cwd, file), "utf8");
   } catch (error) {
     throw new UsageError(`the script cannot be read: ${messageOf(error)}`);
   }

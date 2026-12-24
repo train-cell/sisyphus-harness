@@ -34,7 +34,7 @@ export async function planned(
   } as const satisfies Partial<Step>;
 
   const plan = await steps.run("plan", () => ({
-    ...{ ...reads, title: "the plan", session_id: null },
+    ...{ ...reads, title: "the plan", session_id: null, knowsTalk: true },
     goal: paragraphs(
       goal,
       "Make the plan for this, and change nothing yourself. Somebody else does the work after you and has only your plan and the project: name the files, what has to change in each of them, in which order, what has to stay as it is, and how one sees that it is right. Look at the project first. Leave out what is not needed.",

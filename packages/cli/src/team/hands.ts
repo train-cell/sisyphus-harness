@@ -26,7 +26,7 @@ import { checksFor } from "../work/checks.ts";
 import { contractOf } from "../work/contract.ts";
 import { projectAt } from "../work/project.ts";
 import { chooseModel, type KnownModel, meet, mustBeUsable } from "../work/provider.ts";
-import { type Chosen, chooseForRun, recordOfChoice } from "../work/route.ts";
+import { type Chosen, chooseForRun, inWay, recordOfChoice } from "../work/route.ts";
 import { storyOf } from "../work/story.ts";
 import { takeoverAfter } from "../work/takeover.ts";
 import type { HelperGuard } from "./guard.ts";
@@ -57,6 +57,8 @@ export interface HandsOptions {
   readonly until: number | null;
   readonly guard: Pick<HelperGuard, "start" | "stop">;
   readonly rooms: Pick<Rooms, "at">;
+  /** The last entry of the conversation before the task, or null when the task has begun it. */
+  readonly talk: string | null;
   /** Tells whoever follows the task. */
   readonly tell: (event: NewEvent) => Promise<unknown>;
 }
@@ -166,16 +168,7 @@ export class KernelHands implements Hands {
     const { project_id, display_name } = above.project;
     const project = { ...found, ref: { ...found.ref, project_id, display_name } };
     const chosen = name === worker ? null : await this.#choose(errand, name, signal);
-    const isPlan = errand.scope.length === 0;
-    const sessionId =
-      session_id ??
-      (
-        await system.call("ledger.session_create", {
-          ...{ surface: "tui", mode: isPlan ? "plan" : above.mode, model_profile: name },
-          ...{ project_id, repo_root: above.project.root, worktree_path: folder },
-          git_branch: found.branch,
-        })
-      ).session_id;
+    const sessionId = session_id ?? (await this.#newSession(errand, name, project));
     const before = await new SessionTrees(system).read(sessionId);
     const contract = this.#contractOf(errand, sessionId, project);
     const grant = await system.call("run.submit", {
@@ -184,6 +177,24 @@ export class KernelHands implements Hands {
     // A model of its own has a decision of its own. All others count with the task, as they were chosen with it.
     if (chosen !== null) await system.call("route.record", recordOfChoice(chosen, run_id, 0));
     return this.#jobOf(grant, name, before.last?.entry.entry_id ?? null);
+  }
+
+  async #newSession(
+    { scope, folder, knowsTalk }: Errand,
+    model_profile: string,
+    { ref, branch: git_branch }: Awaited<ReturnType<typeof projectAt>>,
+  ): Promise<string> {
+    const { system, lead, talk } = this.#options;
+    if (knowsTalk === true && talk !== null) {
+      const trees = new SessionTrees(system);
+      return (await trees.fork(await trees.read(lead.session_id), talk)).sessionId;
+    }
+    const { mode, project } = lead.contract;
+    const session = await system.call("ledger.session_create", {
+      ...{ surface: "tui", mode: scope.length === 0 ? "plan" : mode, model_profile },
+      ...{ project_id: ref.project_id, repo_root: project.root, worktree_path: folder, git_branch },
+    });
+    return session.session_id;
   }
 
   #contractOf(
@@ -224,7 +235,8 @@ export class KernelHands implements Hands {
       ...{ wordBytes: 0, note: () => undefined },
     });
     mustBeUsable(chosen.model);
-    return chosen;
+    // A plan or a review has no check, so it says nothing about the work of this model.
+    return inWay(chosen, "planner");
   }
 
   #jobOf(grant: RunGrant, model: string, after: string | null): Job {
@@ -288,7 +300,7 @@ export class KernelHands implements Hands {
     signal: AbortSignal,
   ): Promise<WorkResult> {
     const { around, system, rooms, tell } = this.#options;
-    const { own, asking: _shared, note, ...rest } = around;
+    const { appHome, own, hookFolders, preference, note } = around;
     const [model, setup] = [await this.#model(name), await readProject(folder)];
     const history = await historyOf(system, grant.run.session_id, after);
     const stop = new AbortController();
@@ -297,7 +309,9 @@ export class KernelHands implements Hands {
     signal.addEventListener("abort", cancel, { once: true });
     try {
       return await work({
-        ...{ ...rest, grant, model, tools, signal: stop.signal, line: await rooms.at(model) },
+        ...{ appHome, hookFolders, grant, model, tools, signal: stop.signal },
+        ...(preference === undefined ? {} : { preference }),
+        line: await rooms.at(model),
         setup: hasServers ? setup : { ...setup, servers: [] },
         own: hasServers ? own : { ...own, servers: [] },
         asking: { ...this.#asking, sitting: this.#sitting?.of(title) ?? null },

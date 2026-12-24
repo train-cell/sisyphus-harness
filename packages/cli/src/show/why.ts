@@ -121,7 +121,9 @@ function givenLines({ setup, follows }: Story): string[] {
     ...(setup.skills.length > 0
       ? [`the names of ${count(setup.skills.length, "skill")}: ${setup.skills.join(", ")}`]
       : []),
-    `${count(setup.tools.length, "tool")}: ${setup.tools.join(", ")}`,
+    ...(setup.tools.length === 0
+      ? []
+      : [`${count(setup.tools.length, "tool")}: ${setup.tools.join(", ")}`]),
     ...(setup.on_the_shelf.length > 0
       ? [
           `only the names of ${count(setup.on_the_shelf.length, "more tool")}, to save tokens: ${setup.on_the_shelf.join(", ")}`,
@@ -150,7 +152,9 @@ function useLines({ run, story }: Told): string[] {
   const tokens = usage === null ? null : tokensOf(usage);
   const of = (limit: string | null) => (limit === null ? ", no limit" : ` of ${limit}`);
   return [
-    `${count(story.turns.length, "turn")}${of(caps.max_turns === undefined ? null : `${caps.max_turns}`)}`,
+    story.agents.length > 0
+      ? `${count(story.agents.length, "agent")}, each with a contract of its own inside of these limits: inspect names them`
+      : `${count(story.turns.length, "turn")}${of(caps.max_turns === undefined ? null : `${caps.max_turns}`)}`,
     `${tokens === null ? "tokens unknown" : count(tokens, "token")}${of(caps.max_tokens === undefined ? null : caps.max_tokens.toLocaleString("en-US"))}`,
     ...(usage === null ? [] : cacheLine(usage)),
     `${duration(time)}${of(caps.max_wall_ms === undefined ? null : duration(caps.max_wall_ms))}`,

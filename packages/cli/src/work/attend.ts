@@ -47,7 +47,8 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
   for (let job = first; ; ) {
     const { result, model } = await oneRun(surface, job);
     await tellOfRise(system, job, output, look);
-    const next = await takeoverAfter(system, job, result.receipt);
+    // Each agent of a task has asked every other model that could go on with its work.
+    const next = job.team === undefined ? await takeoverAfter(system, job, result.receipt) : null;
     if (next === null || "why" in next || io.interrupted.aborted) {
       if (next !== null && "why" in next)
         output.note(look.quiet(`· nobody takes over: ${next.why}`));
