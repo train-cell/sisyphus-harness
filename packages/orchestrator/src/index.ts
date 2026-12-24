@@ -34,6 +34,7 @@ export {
   EXTERNAL_WORKERS,
   type ExternalName,
   isExternal,
+  isForOutside,
   isOutside,
   workerOf,
 } from "./external/workers.ts";

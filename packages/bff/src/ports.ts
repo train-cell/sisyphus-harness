@@ -28,6 +28,8 @@ export interface Ports {
     written: readonly string[],
     signal: AbortSignal,
   ) => Promise<readonly FileChange[]>;
+  /** Only a person at a terminal may allow what this run asks for. A script can sign in here, because it can read a code. */
+  readonly needsTerminal: (run: Run) => boolean;
   /** How the program is called in a terminal, for the lines that the page offers to copy. */
   readonly command: string;
 }

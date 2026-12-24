@@ -14,4 +14,8 @@ export const isExternal = (name: string): name is ExternalName => Object.hasOwn(
 export const isOutside = (provider: string): boolean =>
   Object.values(WORKERS).some((worker) => worker.provider === provider);
 
+/** Whether the task belongs to a program of somebody else: it may use nothing but the maker of that program. */
+export const isForOutside = ({ allowed_providers }: { allowed_providers: readonly string[] }) =>
+  allowed_providers.length > 0 && allowed_providers.every(isOutside);
+
 export const workerOf = (name: ExternalName): ExternalWorker => WORKERS[name];

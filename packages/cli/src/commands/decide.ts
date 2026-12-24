@@ -4,7 +4,7 @@
  * of somebody else has no such word: only a person at a terminal can allow it (plan §8.6).
  */
 
-import { isOutside } from "@harness/orchestrator";
+import { isForOutside } from "@harness/orchestrator";
 import { type ApprovalQuestion, BRAND, type KernelClient } from "@harness/protocol";
 import { type Given, numberOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
@@ -80,12 +80,11 @@ async function isConfirmed(
   return askYes(io, "Allow this once?", UNDECIDED);
 }
 
-/** Whether the run that asks is one of a program of somebody else. It may use nothing but the company of that program. */
+/** Whether the run that asks is one of a program of somebody else. */
 async function isStrange(owner: KernelClient, { approval }: ApprovalQuestion): Promise<boolean> {
   const { run_id } = approval;
   if (run_id === undefined || run_id === null) return false;
-  const { allowed_providers } = (await owner.call("run.get", { run_id })).contract.privacy;
-  return allowed_providers.length > 0 && allowed_providers.every(isOutside);
+  return isForOutside((await owner.call("run.get", { run_id })).contract.privacy);
 }
 
 async function find(owner: KernelClient, typed: string): Promise<ApprovalQuestion> {

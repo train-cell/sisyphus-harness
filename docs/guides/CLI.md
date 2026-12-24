@@ -220,7 +220,7 @@ sisyphus external off claude
   on), and `--give` with the name of the part. No model can give a part away, and `--split` never does.
 - **You are asked before each start**, with the whole command, also when one of your own rules allows it. A no counts for the rest of the task,
   and an agent of ours does the part. `approve` from another terminal works too, but only when you sit there: `--yes` does not count for such a
-  program. When it was switched off or replaced while the question waited, it does not start.
+  program, and the page (`web`) can only say no. When it was switched off or replaced while the question waited, it does not start.
 - **What it gets:** the words of its part, a copy of the project, and the program folders that you have opened. It can write only in the
   places of its part. It has none of the variables of your terminal, so also no key. The rest of the conversation goes to no other place because of it. After its time it is ended with everything that it has started:
   20 minutes (`--minutes`), and at most half of what the task has left.
