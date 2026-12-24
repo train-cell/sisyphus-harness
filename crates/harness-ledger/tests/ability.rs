@@ -11,6 +11,7 @@ use harness_ledger::runs::{self, FinishRun, SubmitRun, TransitionRun};
 use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::{Ledger, LedgerError};
 use harness_protocol::contracts_generated::run_generated::{RunMode, RunState, Surface};
+use rusqlite::{params, types::Value as SqlValue};
 use serde_json::{Value, json};
 
 const MODEL: &str = "local/qwen:27b";
@@ -516,6 +517,119 @@ fn no_wrong_bit_changes_what_a_model_has_shown() {
     }
     // Only the last digits of a bound can differ without a meaning.
     assert!(read < 200, "{read}");
+}
+
+/// Turns every bit of every column of these rows, one after the other, and gives back what each gave that is not damage.
+fn flipped(home: &Home, ledger: &Ledger, table: &str, number: i64) -> Vec<(String, Standing)> {
+    let raw = raw(home);
+    raw.execute_batch(
+        "PRAGMA synchronous = off; PRAGMA foreign_keys = off; PRAGMA ignore_check_constraints = on;",
+    )
+    .unwrap();
+    let statement = raw.prepare(&format!("SELECT * FROM {table}")).unwrap();
+    let columns = statement.column_names();
+    let mut read = Vec::new();
+    for column in columns {
+        let old: SqlValue = raw
+            .query_row(
+                &format!("SELECT {column} FROM {table} WHERE receipt_number = ?1"),
+                [number],
+                |row| row.get(0),
+            )
+            .unwrap();
+        // The text of a receipt is long, and its numbers have a test of their own.
+        let bits = match &old {
+            SqlValue::Text(text) => text.len().min(120) * 8,
+            SqlValue::Integer(_) => 63,
+            _ => 0,
+        };
+        for bit in 0..bits {
+            let new = match &old {
+                SqlValue::Text(text) => {
+                    let mut bytes = text.clone().into_bytes();
+                    bytes[bit / 8] ^= 1 << (bit % 8);
+                    SqlValue::Blob(bytes)
+                }
+                SqlValue::Integer(number) => SqlValue::Integer(number ^ (1 << bit)),
+                other => panic!("{other:?}"),
+            };
+            let cast = if matches!(old, SqlValue::Text(_)) {
+                "CAST(?1 AS TEXT)"
+            } else {
+                "?1"
+            };
+            let change = |new: &SqlValue, number: i64| {
+                raw.execute(
+                    &format!("UPDATE {table} SET {column} = {cast} WHERE receipt_number = ?2"),
+                    params![new, number],
+                )
+            };
+            change(&new, number).unwrap();
+            match ability::standing(ledger, &NAMED) {
+                Err(LedgerError::Corrupt(_)) => {}
+                Ok(found) => read.push((format!("{table}.{column}, bit {bit}"), found)),
+                Err(other) => panic!("{table}.{column}, bit {bit}: {other:?}"),
+            }
+            let now = match (&new, column) {
+                (SqlValue::Integer(new), "receipt_number") => *new,
+                _ => number,
+            };
+            change(&old, now).unwrap();
+        }
+    }
+    read
+}
+
+#[test]
+fn no_wrong_bit_brings_an_older_and_better_measurement_back() {
+    let (home, ledger) = fresh();
+    ability::record(&ledger, &measured(&ledger, "a", EACH)).unwrap();
+    let bad = measured(&ledger, "b", 2);
+    ability::record(&ledger, &bad).unwrap();
+    for (table, number) in [
+        ("ability_receipts", 2),
+        ("ability_receipts", 1),
+        ("ability_seeds", 2),
+        ("ability_seeds", 1),
+    ] {
+        for (what, found) in flipped(&home, &ledger, table, number) {
+            let Standing::Measured(found) = found else {
+                panic!("{what}: {found:?}");
+            };
+            assert_eq!(found.receipt["results"], bad["results"], "{what}");
+        }
+    }
+    // A damaged old one does no harm to a new measurement.
+    raw(&home)
+        .execute("UPDATE ability_receipts SET model_version = 'rev-3'", [])
+        .unwrap();
+    assert!(ability::standing(&ledger, &NAMED).is_err());
+    ability::record(&ledger, &measured(&ledger, "c", EACH)).unwrap();
+    assert_eq!(newest(&ledger).receipt["results"][0]["passed"], json!(EACH));
+}
+
+#[test]
+fn no_wrong_bit_takes_away_what_the_owner_has_lowered() {
+    let (home, ledger) = fresh();
+    ability::record(&ledger, &measured(&ledger, "a", EACH)).unwrap();
+    ledger
+        .write(|tx| ability::lower_in(&ledger, tx, &NAMED, 0, "τρεις φορές στη σειρά"))
+        .unwrap();
+    for table in ["ability_lowered", "ability_receipts"] {
+        for (what, found) in flipped(&home, &ledger, table, 1) {
+            let Standing::Measured(found) = found else {
+                panic!("{what}: {found:?}");
+            };
+            assert_eq!(found.lowered.map(|one| one.level), Some(0), "{what}");
+        }
+    }
+    raw(&home)
+        .execute("DELETE FROM ability_lowered", [])
+        .unwrap();
+    assert!(matches!(
+        ability::standing(&ledger, &NAMED),
+        Err(LedgerError::Corrupt(_))
+    ));
 }
 
 fn raw(home: &Home) -> rusqlite::Connection {

@@ -13,9 +13,9 @@ use crate::runs::{is_terminal, load};
 use crate::sessions;
 use harness_protocol::contracts_generated::ability_generated::{AbilityFamily, AbilityReceipt};
 use harness_protocol::contracts_generated::run_generated::{RunState, Surface};
-use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use rusqlite::{Connection, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How many receipts of one model stay, the newest among them. All its versions count together.
@@ -228,79 +228,139 @@ pub fn lower_in(
          ON CONFLICT (receipt_number) DO UPDATE SET level = ?2, reason = ?3, lowered_at = ?4",
         params![newest.number, lowered.level, lowered.reason, lowered.lowered_at],
     )?;
+    tx.execute(
+        "UPDATE ability_receipts SET lowered_sha256 = ?2 WHERE receipt_number = ?1",
+        params![newest.number, mark_of(newest.number, &lowered)],
+    )?;
     Ok(lowered)
 }
 
+/// Looks from the newest measurement of a model back to the one of this version. SQLite does not notice a wrong bit, so a row counts
+/// only when all that is known twice says the same. A newer one that is damaged ends the search: it may have been the one that was
+/// asked for. An older one does not matter, so a new measurement always helps.
 fn standing_on(connection: &Connection, model: &ModelRef<'_>) -> Result<Standing> {
-    let row = connection
+    let mut statement = connection.prepare(
+        "SELECT r.receipt_number, r.model_version, r.quantization, r.receipt_json, r.measured_utc, r.recorded_at,
+                r.lowered_sha256, l.level, l.reason, l.lowered_at
+         FROM ability_receipts r LEFT JOIN ability_lowered l USING (receipt_number)
+         WHERE r.provider_id = ?1 AND r.model_id = ?2 ORDER BY r.receipt_number DESC",
+    )?;
+    let mut rows = statement.query(params![model.provider_id, model.model_id])?;
+    // Each measurement has left its seed too.
+    let last: Option<i64> = connection
         .query_row(
-            "SELECT r.receipt_number, r.receipt_json, r.measured_utc, r.recorded_at, l.level, l.reason, l.lowered_at
-             FROM ability_receipts r LEFT JOIN ability_lowered l USING (receipt_number)
-             WHERE r.provider_id = ?1 AND r.model_id = ?2 AND r.model_version = ?3 AND r.quantization IS ?4
-             ORDER BY r.receipt_number DESC LIMIT 1",
-            params![
-                model.provider_id,
-                model.model_id,
-                model.version,
-                model.quantization
-            ],
-            newest_of,
-        )
-        .optional()
-        .map_err(unreadable)?;
-    let Some((text, newest)) = row else {
-        let is_known: bool = connection.query_row(
-            "SELECT EXISTS (SELECT 1 FROM ability_receipts WHERE provider_id = ?1 AND model_id = ?2)",
+            "SELECT max(receipt_number) FROM ability_seeds WHERE provider_id = ?1 AND model_id = ?2",
             params![model.provider_id, model.model_id],
             |row| row.get(0),
-        )?;
-        return Ok(if is_known {
-            Standing::Another
-        } else {
-            Standing::Never
-        });
-    };
-    let receipt = parse_stored(&text)?;
-    check_contract("AbilityReceipt", &receipt)
-        .map_err(|error| damaged(&format!("does not fit: {error}")))?;
-    // One wrong bit in a number would give a right that nobody has earned.
-    let typed: AbilityReceipt = serde_json::from_value(receipt.clone())
-        .map_err(|error| damaged(&format!("does not fit: {error}")))?;
-    check_version(&typed)
-        .and_then(|()| check_counts(&typed))
-        .map_err(|error| damaged(&format!("does not agree with itself: {error}")))?;
-    let named = &receipt["model"];
-    let is_its_own = named["provider_id"] == model.provider_id
-        && named["model_id"] == model.model_id
-        && named["version"] == model.version
-        && named["quantization"].as_str() == model.quantization;
-    if !is_its_own {
-        return Err(damaged("belongs to another model"));
+        )
+        .map_err(unreadable)?;
+    let mut newest = None;
+    while let Some(row) = rows.next()? {
+        let kept = Kept::of(row).map_err(unreadable)?;
+        if newest.is_none() {
+            newest = Some(kept.number);
+            if last != newest {
+                break;
+            }
+        }
+        if let Some(found) = kept.checked(model)? {
+            return Ok(Standing::Measured(Box::new(found)));
+        }
     }
-    let time = receipt["measured_utc"].as_str().unwrap_or_default();
-    if utc_input("/measured_utc", time).ok().as_ref() != Some(&newest.measured_utc) {
-        return Err(damaged("has two times"));
+    if last != newest {
+        return Err(damaged("is not the newest one that there was"));
     }
-    Ok(Standing::Measured(Box::new(Newest { receipt, ..newest })))
+    Ok(if newest.is_some() {
+        Standing::Another
+    } else {
+        Standing::Never
+    })
 }
 
-fn newest_of(row: &Row<'_>) -> rusqlite::Result<(String, Newest)> {
-    let lowered = match row.get::<_, Option<u8>>(4)? {
-        None => None,
-        Some(level) => Some(Lowered {
-            level,
-            reason: row.get(5)?,
-            lowered_at: row.get(6)?,
-        }),
-    };
-    let newest = Newest {
-        receipt: Value::Null,
-        measured_utc: row.get(2)?,
-        recorded_at: row.get(3)?,
-        lowered,
-        number: row.get(0)?,
-    };
-    Ok((row.get(1)?, newest))
+/// A row of `ability_receipts` with what was lowered.
+struct Kept {
+    number: i64,
+    version: String,
+    quantization: Option<String>,
+    text: String,
+    measured_utc: String,
+    recorded_at: String,
+    mark: Option<String>,
+    lowered: Option<Lowered>,
+}
+
+impl Kept {
+    fn of(row: &Row<'_>) -> rusqlite::Result<Self> {
+        let lowered = match row.get::<_, Option<u8>>(7)? {
+            None => None,
+            Some(level) => Some(Lowered {
+                level,
+                reason: row.get(8)?,
+                lowered_at: row.get(9)?,
+            }),
+        };
+        Ok(Self {
+            number: row.get(0)?,
+            version: row.get(1)?,
+            quantization: row.get(2)?,
+            text: row.get(3)?,
+            measured_utc: row.get(4)?,
+            recorded_at: row.get(5)?,
+            mark: row.get(6)?,
+            lowered,
+        })
+    }
+
+    /// The measurement, or `None` when it belongs to another version of the model. It is an error when the row is damaged.
+    fn checked(self, model: &ModelRef<'_>) -> Result<Option<Newest>> {
+        let receipt = parse_stored(&self.text)?;
+        check_contract("AbilityReceipt", &receipt)
+            .map_err(|error| damaged(&format!("does not fit: {error}")))?;
+        // One wrong bit in a number would give a right that nobody has earned.
+        let typed: AbilityReceipt = serde_json::from_value(receipt.clone())
+            .map_err(|error| damaged(&format!("does not fit: {error}")))?;
+        check_version(&typed)
+            .and_then(|()| check_counts(&typed))
+            .map_err(|error| damaged(&format!("does not agree with itself: {error}")))?;
+        let named = &typed.model;
+        let is_its_own = named.provider_id.0.as_str() == model.provider_id
+            && named.model_id.0.as_str() == model.model_id
+            && named.version == self.version
+            && named.quantization == self.quantization;
+        if !is_its_own {
+            return Err(damaged("belongs to another model"));
+        }
+        let time = receipt["measured_utc"].as_str().unwrap_or_default();
+        if utc_input("/measured_utc", time).ok().as_ref() != Some(&self.measured_utc) {
+            return Err(damaged("has two times"));
+        }
+        let mark = self.lowered.as_ref().map(|one| mark_of(self.number, one));
+        if mark != self.mark {
+            return Err(damaged("was lowered, and nobody can say how far"));
+        }
+        if self.version != model.version || self.quantization.as_deref() != model.quantization {
+            return Ok(None);
+        }
+        Ok(Some(Newest {
+            receipt,
+            measured_utc: self.measured_utc,
+            recorded_at: self.recorded_at,
+            lowered: self.lowered,
+            number: self.number,
+        }))
+    }
+}
+
+/// What the receipt keeps of its lowering.
+fn mark_of(receipt_number: i64, lowered: &Lowered) -> String {
+    let Lowered {
+        level,
+        reason,
+        lowered_at,
+    } = lowered;
+    digest(
+        &json!({"receipt_number": receipt_number, "level": level, "reason": reason, "lowered_at": lowered_at}),
+    )
 }
 
 /// Only the server can name a revision. A version that the harness has made itself says so, because it proves less.

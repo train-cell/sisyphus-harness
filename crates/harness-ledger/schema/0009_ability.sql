@@ -10,7 +10,9 @@ CREATE TABLE ability_receipts (
   quantization TEXT,
   receipt_json TEXT NOT NULL,
   measured_utc TEXT NOT NULL,
-  recorded_at TEXT NOT NULL
+  recorded_at TEXT NOT NULL,
+  -- Of the row in ability_lowered, or a lowering could vanish without anybody seeing it.
+  lowered_sha256 TEXT
 );
 CREATE INDEX ability_receipts_model ON ability_receipts(provider_id, model_id, receipt_number);
 

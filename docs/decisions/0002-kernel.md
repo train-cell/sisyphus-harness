@@ -521,8 +521,9 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
 - **A mark is no answer to a guess.** A worker can write the known beginning of a key, one more letter, and have the model say it back. So
   the filter knows only the first eight letters of a key (seven are public in most of them). From there on it hides whatever a key can be made
   of, right or wrong, as far as the key is long, and then the rest of the word. Encoded forms are treated the same, also over the
-  end of a line. The filter for the output of commands is the same one. What a guess can still find is the eighth letter, and of a
-  secret with spaces or other signs its length.
+  end of a line. The filter for the output of commands is the same one. What a guess can still find is the eighth letter, the length of the
+  secret, and which signs that belong to no word it has. In the text of a stream that is cut in many places the letters four to eight can
+  be found one by one, by whoever knows the first three. A secret that begins like ordinary words hides more than itself.
 - **When it ends.** With the run, with a new lease, with `stop`, with the kernel, and when nobody has asked for a minute. A run has at
   most 8 requests at once and all runs together 64, and a request whose thread breaks down gives its place back. Of those that have ended,
   the last 16 of a run can still be read. A connection that breaks is `ERR_PROVIDER_CONNECTION`: nobody knows whether the provider has
@@ -586,16 +587,25 @@ has no solution gets no right, however well it writes code. Half of the exercise
 so a model that always says "not possible" fails like one that never does.
 
 **A receipt is checked again when it is read.** Its version, its counts and its time have to agree as on the first day. SQLite does not notice
-one wrong bit, and one is enough to make 0.77 of 0.37. Such a row is `damaged`, and that is level 0.
+one wrong bit, and one is enough to make 0.77 of 0.37. A wrong bit in the name of the version would bring an older and better measurement
+back, and one in the number of a lowering would take the lowering away. So the kernel looks from the newest row back, each row has to agree
+with its receipt, the newest number has to be the one of the newest seed, and the receipt keeps a digest of its lowering. Whatever does not agree
+is `damaged`, and that is level 0. A damaged row that is older than the one that was asked for does not matter, so a new measurement always helps.
 
 **What this does not prove.** The command line runs the exercises and says which of them were right, so the receipt is as honest as the
 command line is. The kernel sees that the runs took place, with this model, each with a goal of its own, and that neither a run nor a seed
 counts twice. It does not see whether a goal was an exercise of the seed, nor whether the work was right. Who measures a model again and
 again gets a lucky result at some time: the answer has the newest one only, and a person sees when it was made.
 
-**A condition of M4.3.** Until a level gives a right, nobody gains anything with a wrong receipt. M4.3 is the first chunk that promotes a
-change because of a level. Before that the kernel itself has to draw the seed, start the examiner, hand out the exercises and keep the
-verdicts, so that the command line can only carry them. M4.3 may not be done without it.
+**A condition of M4.2 and M4.3.** Until a level gives a right, nobody gains anything with a wrong receipt. J3 looks at the level when a change
+is staged (M4.2) and again when it is promoted (M4.3), so the condition has to hold before the first of them is used. Neither may be done without it:
+
+1. The kernel draws the seed, starts the examiner, hands out the exercises and keeps the verdicts. The command line can only carry them.
+2. The examiner takes the work and the last answer from the record of the run, and not from what the command line sends.
+3. The kernel sets the time of the measurement.
+4. A measurement that has begun leaves a row at once. One that was broken off counts as the newest one and gives level 0, or somebody
+   could drop the bad ones and keep the old level.
+5. Receipts from before this change give no level any more.
 
 ## What a worker writes
 
