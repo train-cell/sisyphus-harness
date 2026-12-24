@@ -1,60 +1,134 @@
-# Gateways: channels, webhooks and the local API
+# Gateways: the local API, webhooks and channels
 
-This guide says what the gateway layer does, which parts are on, and how to switch each one on or off. It covers only what is built and tested in `packages/gateways`. Anything marked **open** is not working yet.
+Other programs can give work to this computer in two ways: over an API in the form of the OpenAI API, and with signed webhooks. A third way, messages from a chat, has its core here and no real channel yet. Everything is off until you switch it on, and everything listens on this computer only.
 
-## What is built
+**Με λίγα λόγια.** Άλλα προγράμματα του υπολογιστή σου μπορούν να δώσουν εργασίες από ένα API στη μορφή του OpenAI και με υπογεγραμμένα webhooks. Όλα είναι κλειστά μέχρι να τα ανοίξεις εσύ με `sisyphus flags set gateway.api on` ή `sisyphus flags set gateway.webhooks on`, και μετά τα ξεκινάς με `sisyphus gateway`. Κάθε πρόγραμμα χρειάζεται δικό του κλειδί (`sisyphus gateway token ΟΝΟΜΑ`). Από το API δεν εγκρίνεται τίποτα: όταν μια εργασία χρειάζεται το «ναι» σου, το λέει στην απάντησή της στα ελληνικά, και το δίνεις εσύ με `sisyphus approve`.
 
-- **The core.** A message from a channel is accepted once (a repeat is not handled twice). Our own echoes are dropped. An unknown sender gets no answer; the refusal is counted once and holds no sender or text. A message names its project with `#<name>`. When the project is unclear, or two projects share a name, the owner is asked. Replies are limited per channel per minute. Long answers are cut at words, never inside a code block, a Greek accent or an emoji.
-- **The outbox worker.** Replies go through the kernel's durable outbox. Before any send, the worker asks the channel whether a part is already there. A part that is surely absent is sent; a part that is present is not sent again. When the channel cannot tell, the owner is asked. Order inside one chat is kept. Real `SIGKILL`s at each point of a send lose nothing and double nothing.
-- **Webhooks** (`POST /hooks/<name>`). Standard Webhooks signatures (HMAC-SHA256 over the id, the time and the exact raw body). A time more than 5 minutes away is refused. Each id is accepted once, also after a kernel restart. A hook writes only to the target its own configuration names.
-- **The local API** (`/v1/...`). An OpenAI-compatible surface on `127.0.0.1` and `::1` only.
+## Start
 
-## Endpoints
+```bash
+sisyphus flags set gateway.api on
+sisyphus gateway token editor
+sisyphus gateway -C my-project
+```
 
-| Route | Method | Status |
+The token is shown once. Then any program that speaks the OpenAI API can use `http://127.0.0.1:7421/v1` with this token as its key:
+
+```sh
+curl http://127.0.0.1:7421/v1/chat/completions \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"model": "auto", "messages": [{"role": "user", "content": "Τι κάνει αυτό το project;"}]}'
+```
+
+Use `127.0.0.1` and not `localhost`. Another name is refused, because a page on the internet could have a name of its own lead here.
+
+## Switches
+
+| Flag | What it opens | When it is off |
 |---|---|---|
-| `/hooks/<name>` | POST | Works. Needs the signing key (see open items). |
-| `/v1/models` | GET | Works. Lists the kernel's model profiles by their `profile_id`. |
-| `/v1/chat/completions` | POST | **Open.** The request is checked strictly, then answered `501 not_implemented`. Nothing runs. |
+| `gateway.api` | the local API | nothing listens. A server that runs already answers `403 api_off` from the next request on |
+| `gateway.webhooks` | the webhooks | nothing listens. A receiver that runs already answers `503 ERR_WEBHOOK_OFF` |
 
-The two `/v1` routes need `Authorization: Bearer <token>`; without it they get `401` in the OpenAI error shape. An unknown path gets `404`.
+Both are off in a fresh profile, only the owner can turn them, and the kernel is asked at every request. `sisyphus gateway` serves what is on, until Ctrl-C.
 
-## Settings and switches
+## Commands
 
-Both surfaces are **off by default**. The owner turns each on with `enabled: true` in the configuration that starts it. Any other value (such as `"yes"`) is refused, so a typo cannot turn a surface on.
+| Command | What it does |
+|---|---|
+| `gateway` | serves what is on. `--port` (7421) and `--hooks-port` (7422) choose the ports, `-C` the project, `--mode`, `--local-only` and the limits (`--max-turns` and so on) count for every run of the API |
+| `gateway token NAME` | makes a token for one program and shows it once |
+| `gateway tokens` | which programs have one |
+| `gateway revoke NAME` | takes it back. It opens nothing from the next request on |
+| `gateway hook NAME --event EVENT` | sets up a sender of webhooks |
+| `gateway hooks` | the senders, and how many of their messages wait |
+| `gateway unhook NAME` | takes no messages of a sender any more and forgets its secret |
+| `gateway questions` | messages to you of which nobody knows whether they arrived |
+| `gateway answer ID ANSWER` | `arrived`, `again` or `drop` |
 
-| Surface | Start function | Switch | Off means |
-|---|---|---|---|
-| Webhooks | `startWebhooks` | `enabled` | Nothing listens; start fails with `ERR_WEBHOOK_OFF`. |
-| Local API | `startLocalApi` | `enabled` | Nothing listens; start fails with `ERR_LOCAL_API_OFF`. |
+## The local API
 
-Other settings:
+| Address | Method | What it gives |
+|---|---|---|
+| `/v1/models` | GET | `auto`, and the models that you have set up as `PROVIDER/MODEL` |
+| `/v1/chat/completions` | POST | an answer, whole or as a stream |
 
-- **Hooks**: a list of `{ name, secret, target }`. The name is lower-case letters, digits and dashes. The target is an outbox target name. Duplicate names are refused.
-- **Token file** (for the local API): a file holding only the SHA-256 digest of the token, written by `createToken` with mode `0600`. The token itself is shown once and never stored. A file that others can read is refused at start.
-- **Limits**: a webhook body is at most 64 KiB and a request must finish within 5 s. A local API body is at most 1 MiB. Both are refused before they are parsed, and a body that grows past its limit gets `413`.
-- **Channel rules**: allowed senders per channel, whether groups are on, which groups are allowed, the mention that a group message needs, and `max_replies_per_minute`.
+**A request is a run**, like one that you start with `sisyphus run`: with the same mode, limits, rules, sandbox and record. You find it in `sisyphus history`. Its ID is in the `id` of the answer (`chatcmpl-run-…`). The last message of the user is the goal, and the conversation before it goes along as text. The last text that the run says after its work is the end of the answer; what it says between its tools is there too.
 
-## How requests are refused
+**The API says yes to nothing.** When a command of a run needs your yes, the request ends with an answer that names the question and its code, in Greek or in English like the request. You answer on your own computer with `sisyphus approve CODE`, and the run goes on by itself. In the mode `ask` a change of a file cannot be asked about from here, so it is not made and the answer says so. Choose `--mode accept-edits` if programs may change files.
 
-- **Host** must be exactly `127.0.0.1:<port>` or `[::1]:<port>`. Any other name (including `localhost`) gets `403`. This stops DNS rebinding.
-- **Origin**: a request that carries an `Origin` header comes from a browser page, so it gets `403`. No `Access-Control-*` header is ever sent. A preflight carries an `Origin`, so it gets `403` too.
-- **Query string**: a request with `?` in its address gets `400`. A token is never accepted from an address.
-- **Repeated headers** on a webhook (`webhook-id`, `webhook-signature`, and others) get `400`.
-- **Unknown fields** in a chat request get `400 unrecognized_request_argument`. Only the fields the API knows are accepted.
+**A program that goes away ends its run.** So does the end of the server.
 
-## Open items
+### What a request may have
 
-- **Webhook signing key.** The kernel does not give a secret's value to a verifier, by design. Until a broker method exists, a production webhook gets `503 ERR_WEBHOOK_KEY_UNAVAILABLE` and writes nothing. The tests hold their own key.
-- **Chat completions**, including streaming (`stream: true`) and tools, need the run path (the runtime worker and an owner-configured model). Until then, valid requests get `501`.
-- **Kernel flags** are not used for the switches. Kernel flags are model experiments that need a proven benefit; the switches above are owner settings.
-- **Crash gap.** An inbound message accepted before a crash, but not yet answered, is lost. There is no inbound replay queue yet.
-- **In-flight sends.** A send still in flight when the worker gives up can arrive later. A later lookup may then say "absent", which would allow a second copy. A grace window is not built.
-- **Real channels** are not connected. They are pending a live check with the owner's session.
+| Fields | What happens |
+|---|---|
+| `model`, `messages`, `stream`, `stream_options` (`include_usage`), `tools`, `tool_choice` | used |
+| `temperature`, `top_p`, `presence_penalty`, `frequency_penalty`, `max_tokens`, `max_completion_tokens`, `seed`, `parallel_tool_calls`, `store`, `metadata`, `prediction`, `user`, `safety_identifier`, `prompt_cache_key`, `prompt_cache_retention`, `reasoning_effort`, `verbosity`, `service_tier` | checked and not used, because a run asks the model in its own way. The header `x-not-used` of the answer names those that you sent. The limits of a run are the ones of `sisyphus gateway` |
+| `n`, `stop`, `logprobs`, `top_logprobs`, `logit_bias`, `modalities`, `response_format` | only with the value that means "as usual". Anything else is refused |
+| any other field | refused with `400 unknown_parameter` |
+
+- **Messages** have a `role` (`system`, `developer`, `user`, `assistant`) and text. Pictures, sound and answers of tools are refused, and a `name` is not used and is named in `x-not-used`. All of them together have up to 100,000 characters.
+- **Tools** are those of the harness, and a request can choose among them by name: `{"type": "function", "function": {"name": "read"}}`. There are `read`, `edit`, `write` and `bash`. Without `tools` a run has all that its mode allows; with `[]` or `tool_choice: "none"` it has none. A function of your own, with a description or parameters, is refused: the harness cannot call it. What the harness does with its tools is not in the answer as `tool_calls`, because your program would try to do it once more.
+- **`finish_reason`** is `stop`, or `length` when a limit of the run was reached.
+- **`usage`** is there when the model has said how much it used, and is left out when not.
+
+### Errors
+
+They have the form `{"error": {"message", "type", "param", "code"}}`, and `param` says where in the request the mistake is, for example `messages[1].role`.
+
+| Status | `code` |
+|---|---|
+| 400 | `invalid_json`, `invalid_value`, `unknown_parameter`, `invalid_header`, `invalid_request`, `query_not_allowed` |
+| 401 | `invalid_api_key` |
+| 403 | `api_off`, `forbidden` (a page in a browser, or a tunnel from outside), `not_allowed` (the rules of this computer do not let this run begin) |
+| 404 | `unknown_url`, `model_not_found` |
+| 405, 413, 415 | `method_not_allowed`, `request_too_large` (more than 1 MiB), `unsupported_media_type` |
+| 421 | `wrong_host`. The message says which address is right |
+| 429 | `rate_limit_exceeded` (four runs work for programs already), `insufficient_quota` (a limit that you have set is used up) |
+| 500 | `run_failed`, `run_cancelled`, `internal_error` |
+| 503 | `model_failed`, `service_unavailable`, `outcome_unknown` (nobody knows whether the run has begun: look into `sisyphus history` before you ask again) |
+
+When a run has begun and then failed, the answer has `x-should-retry: false`, so that a client does not do the task a second time by itself. In a stream that has begun, the error comes as the last event, and `[DONE]` does not come.
+
+## Webhooks
+
+```bash
+sisyphus flags set gateway.webhooks on
+sisyphus gateway hook calendar --event calendar_changed --new-secret
+sisyphus gateway
+```
+
+A sender posts JSON to `http://127.0.0.1:7422/hooks/calendar` and signs it as [Standard Webhooks](https://www.standardwebhooks.com) describe it, with `webhook-id`, `webhook-timestamp` and `webhook-signature`. A signed message makes the jobs of the calendar due that wait for this event ([CRON.md](CRON.md)). The words of the message start nothing and are not given to the job: a job does what you have written into it, with the rights that you gave it.
+
+- The secret (`whsec_…`) is in the kernel only. The kernel checks the signature itself and gives the secret to nobody. `config/webhooks.json` has the name of the secret and the event. If others than you can change that file, it is not read.
+- While a sender changes its secret, `gateway hook` takes both with a space in between.
+- A message counts once, by its ID, also after a new start. The same message again gets `200` with `duplicate: true`; the same ID with another body gets `409`.
+
+| Status | `code` |
+|---|---|
+| 400 | `ERR_WEBHOOK_HEADERS`, `ERR_WEBHOOK_ID`, `ERR_HEADER_TWICE`, `ERR_BODY` |
+| 401 | `ERR_WEBHOOK_SIGNATURE`, `ERR_WEBHOOK_TIME` (more than 5 minutes away) |
+| 404, 405 | `ERR_NOT_FOUND`, `ERR_METHOD` |
+| 409 | `ERR_WEBHOOK_REPLAY` |
+| 413, 415 | `ERR_TOO_LARGE` (more than 256 KiB), `ERR_CONTENT_TYPE` |
+| 503 | `ERR_WEBHOOK_OFF`, `ERR_WEBHOOK_NOT_READY` (the secret is missing), `ERR_KERNEL_UNAVAILABLE` |
+
+## Channels
+
+The core is built and tested with a played channel (`APP_GATEWAY_MODE=mock`, the only mode). `sisyphus gateway` says "no channel for messages is connected", because no real one is.
+
+- A message is written down before anything is done with it, so a stop at any moment loses none, and none is handled twice.
+- An unknown sender gets no answer. In a group only a message that names the assistant is taken, and only when you have allowed the group.
+- A message names its project with `#name`. When that is not clear, you are asked.
+- An answer goes through the outbox of the kernel. When nobody knows whether a part of it arrived, the channel is asked first, and if it cannot tell, you are: `sisyphus gateway questions`. Until you answer, nothing else goes into that chat, and nothing is sent twice.
+- What a message says can ask for work. It can never change rights, senders or rules.
+
+## What is open
+
+- **Jobs do not start by themselves yet.** A webhook makes a job due, but no command of the program runs the scheduler of the calendar so far.
+- **Real channels** are not connected.
+- The answers of the API come from the run, so they need longer than those of a bare model, and `temperature` and the like have no effect.
 
 ## Where the code is
 
-- `packages/gateways/src/core/` (the core, the worker, the mock transport)
-- `packages/gateways/src/webhooks/` (signatures, the receiver, the hook configuration, the key source)
-- `packages/gateways/src/openai/` (the token, the guard, the errors, the chat check, the server)
-- `packages/gateways/test/` (the tests; `hostile.test.ts` holds the attack cases)
+`packages/gateways/src/core/` (channels, outbox, the door that listens), `packages/gateways/src/webhooks/`, `packages/gateways/src/openai/`, and the commands in `packages/cli/src/commands/gateway*.ts`.
