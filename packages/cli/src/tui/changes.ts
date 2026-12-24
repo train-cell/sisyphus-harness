@@ -5,7 +5,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, type Stats } from "node:fs";
-import { copyFile, lstat, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { type GitRunner, gitIn, readGit } from "@harness/context";
@@ -36,9 +36,12 @@ const MOST_BYTES = 1 << 20;
 const MOST_DIFFS = 100;
 const MOST_LINES = 2_000;
 const AT_ONCE = 6;
+/** One question to git about one file. Whoever waits for the changes shall not wait for something that never comes. */
+const GIT = { timeout: 20_000 };
 
 const NO_GIT = "without git nobody knows what was there before";
 const PRIVATE = "it may hold keys, so it is not shown";
+const NOT_PLAIN = "it is no plain file";
 const TOO_BIG = "it is too big to show what was there before";
 
 /** A file as it was: a copy of it, nothing, or a reason why nobody can say it. */
@@ -68,7 +71,7 @@ export class Before {
 
   /** Looks at the project before the run. `keep` is an empty folder that only this program can read. */
   static async look(root: string, keep: string): Promise<Before> {
-    const git = gitIn(root);
+    const git = gitIn(root, GIT);
     const state = await readGit(git);
     if (state === null) return new Before(root, null, null, new Map());
     const dirty = new Map<string, Was>();
@@ -78,9 +81,10 @@ export class Before {
     return new Before(root, git, state.head, dirty);
   }
 
-  /** A copy of the project that was made for the run began with exactly this commit. */
-  static clean(root: string, base: string | null): Before {
-    return new Before(root, gitIn(root), base, new Map());
+  /** A copy of the project that was made for the run began with exactly this commit. `signal`: nobody waits for the changes any more. */
+  static clean(root: string, base: string | null, signal?: AbortSignal): Before {
+    const git = gitIn(root, signal === undefined ? GIT : { ...GIT, signal });
+    return new Before(root, git, base, new Map());
   }
 
   /** `written`: files that the record of the run names, relative to the project. */
@@ -106,21 +110,22 @@ export class Before {
   async #changeOf(path: string, at: number): Promise<FileChange | null> {
     const was = this.#dirty.get(path);
     const place = join(this.#root, path);
-    const stat = await statAt(place);
-    if (stat?.isDirectory() === true) return null;
+    const now = await statAt(place);
+    if (now?.isDirectory() === true) return null;
     if (was !== undefined && "why" in was)
       return was.sha256 === (await digestOf(place)) ? null : only(path, was.why);
+    if (now !== null && !(await isPlain(place, now))) return only(path, NOT_PLAIN);
     if (isPrivateFile(path)) return (await this.#isInCommit(path)) ? null : only(path, PRIVATE);
     if (at >= MOST_DIFFS) return only(path, `only the first ${MOST_DIFFS} files are shown`);
-    if (stat !== null && stat.size > MOST_BYTES) return only(path, TOO_BIG);
+    if (now !== null && now.size > MOST_BYTES) return only(path, TOO_BIG);
     const copy = was === undefined ? undefined : was.copy;
     // A file that was clean is compared with the commit, and one that was not with its copy.
     const isInCommit = was === undefined && (await this.#hasInBase(path));
     const text = isInCommit
       ? await this.#diff([...HOW, "--no-renames", this.#base ?? "", "--", path])
-      : await this.#diff(filesOf(copy, stat === null ? null : path));
+      : await this.#diff(filesOf(copy, now === null ? null : path));
     const hadOne = isInCommit || typeof copy === "string";
-    const how = !hadOne ? "new" : stat === null ? "deleted" : "changed";
+    const how = !hadOne ? "new" : now === null ? "deleted" : "changed";
     return text === "" ? null : { path, how, ...linesIn(text) };
   }
 
@@ -154,7 +159,7 @@ export async function compared(
     if (was !== null) await writeFile(join(keep, names[0]), was, mode);
     await writeFile(join(keep, names[1]), now, mode);
     const args = filesOf(was === null ? null : names[0], names[1]);
-    const text = await diffOf(gitIn(keep), args);
+    const text = await diffOf(gitIn(keep, GIT), args);
     return { path, how: was === null ? "new" : "changed", ...linesIn(text) };
   } finally {
     for (const name of names) await rm(join(keep, name), { force: true });
@@ -194,10 +199,10 @@ const only = (path: string, why: string): FileChange => ({
 
 async function kept(place: string, path: string, copy: string, at: number): Promise<Was> {
   if (isPrivateFile(path)) return { why: PRIVATE, sha256: await digestOf(place) };
-  const stat = await statAt(place);
-  if (stat === null) return { copy: null };
-  if (!stat.isFile()) return { why: "it is no plain file", sha256: null };
-  if (stat.size > MOST_BYTES || at >= MOST_COPIES)
+  const now = await statAt(place);
+  if (now === null) return { copy: null };
+  if (!now.isFile()) return { why: NOT_PLAIN, sha256: null };
+  if (now.size > MOST_BYTES || at >= MOST_COPIES)
     return { why: TOO_BIG, sha256: await digestOf(place) };
   await copyFile(place, copy);
   return { copy };
@@ -213,10 +218,23 @@ async function statAt(place: string): Promise<Stats | null> {
   }
 }
 
+/**
+ * A file, or a link, of which git shows only where it leads. Git opens a pipe and waits until somebody writes into it, also when it is only
+ * at the end of a link.
+ */
+async function isPlain(place: string, now: Stats): Promise<boolean> {
+  if (!now.isSymbolicLink()) return now.isFile();
+  try {
+    return !(await stat(place)).isFIFO();
+  } catch {
+    // intentionally ignored: a link that leads nowhere is a link all the same
+    return true;
+  }
+}
+
 /** Null for what is not there, and for what is no plain file. */
 async function digestOf(place: string): Promise<string | null> {
-  const stat = await statAt(place);
-  if (stat?.isFile() !== true) return null;
+  if ((await statAt(place))?.isFile() !== true) return null;
   const hash = createHash("sha256");
   await pipeline(createReadStream(place), hash);
   return hash.digest("hex");

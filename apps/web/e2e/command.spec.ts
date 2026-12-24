@@ -1,9 +1,10 @@
 /** The command `web` as a process of its own: what it shows, what it refuses, and how it ends (plan Appendix C, H1). */
-import { mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Lab, type Worker } from "../../../packages/bff/test/support/lab.ts";
 import { shortId } from "../../../packages/cli/src/runs.ts";
-import { bash } from "../../../packages/cli/test/support/workshop.ts";
+import { bash, writes } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, signIn, test } from "./support/pages.ts";
 import { Stage } from "./support/stage.ts";
@@ -23,7 +24,36 @@ async function asks(word: string): Promise<string> {
   return run;
 }
 
+/** Programs of git that compare a file of this project, by what they were started with. */
+const gits = () =>
+  execFileSync("ps", ["-axo", "args="], { encoding: "utf8" })
+    .split("\n")
+    .filter((line) => line.includes("--no-index") && line.includes(stage.shop.root));
+
 test.describe("the command web", () => {
+  test("shows the changes of a run that has left a pipe behind, and leaves no git behind", async ({
+    page,
+  }) => {
+    await stage.shop.modelSays([
+      writes("pipe.txt", "x\n", "c1"),
+      bash("rm pipe.txt && mkfifo pipe.txt && ln -s pipe.txt link.txt", "c2"),
+      says(text("Έτοιμο.")),
+    ]);
+    const run = await stage.begins("Γράψε", "--mode", "accept-edits", "--check", "true");
+    await stage.shop.cli(["approve", await stage.shop.questionCode(), "--yes"]);
+    const own = await stage.web();
+    await signIn(page, `${new URL(own.url).origin}/runs/${run}`, own.code);
+    await expect(page.getByText(/^Done/).first()).toBeVisible();
+    const changes = page.getByRole("tabpanel");
+    for (const name of ["pipe.txt", "link.txt"])
+      await expect(changes.getByRole("group").filter({ hasText: name })).toContainText(
+        "it is no plain file",
+      );
+    expect(await own.stop()).toBe(0);
+    expect(gits()).toEqual([]);
+    for (const name of ["pipe.txt", "link.txt"]) rmSync(stage.shop.inProject(name));
+  });
+
   test("shows the code only in the terminal, and ends with Ctrl-C without anything left behind", async ({
     page,
   }) => {

@@ -207,6 +207,29 @@ describe("the changes of a run", () => {
     expect((await read()).revision).not.toBe(view.revision);
     expect((await browser.get("/files/diff")).status).toBe(404);
   });
+
+  it("are not looked for any longer than the session or the server lives", async () => {
+    const waiting: AbortSignal[] = [];
+    const changes: Ports["changes"] = (_run, _written, signal) =>
+      new Promise((_, fail) => {
+        waiting.push(signal);
+        signal.addEventListener("abort", () => fail(signal.reason));
+      });
+    const server = await lab.serve({ ports: { ...lab.ports, changes } });
+    const workers = [await lab.run("run-look-1"), await lab.run("run-look-2")];
+    const [one, two] = [await Browser.signIn(server), await Browser.signIn(server)];
+    const looks = [one, two].map((who, at) =>
+      who.get(`/files/diff?run=run-look-${at + 1}`).catch(() => "cut"),
+    );
+    await expect.poll(() => waiting.length).toBe(2);
+    await one.change("DELETE", "/auth/session");
+    await looks[0];
+    expect(waiting.map(({ aborted }) => aborted).sort()).toEqual([false, true]);
+    await server.close();
+    await looks[1];
+    expect(waiting.map(({ aborted }) => aborted)).toEqual([true, true]);
+    for (const worker of workers) await worker.ends();
+  });
 });
 
 describe("the health of the server", () => {

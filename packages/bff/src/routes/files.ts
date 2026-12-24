@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path";
 import { canonicalSha256, type JsonValue } from "@harness/protocol";
 import { badRequest, notFound } from "../errors.ts";
 import { read, runFor } from "../kernel.ts";
+import type { Session } from "../sessions.ts";
 import type { BlobPart, DiffView, Run } from "../wire.ts";
 import { type App, answer, type Request, route, type Server } from "./web.ts";
 
@@ -18,7 +19,7 @@ export function fileRoutes(app: App, server: Server): void {
     const key = `${run.run_id}/${run.last_seq}`;
     const look =
       looks.get(key) ??
-      diffOf(run, async () => {
+      diffOf(session, run, async () => {
         const { effects } = await read(session.kernel, (kernel) =>
           kernel.call("run.review", { run_id: run.run_id }),
         );
@@ -31,10 +32,14 @@ export function fileRoutes(app: App, server: Server): void {
     return answer(c, await look);
   });
 
-  async function diffOf(run: Run, writtenBy: () => Promise<string[]>): Promise<DiffView> {
+  async function diffOf(
+    session: Session,
+    run: Run,
+    writtenBy: () => Promise<string[]>,
+  ): Promise<DiffView> {
     const written = await writtenBy();
     const byRun = new Set(written);
-    const files = (await server.ports.changes(run, written)).map((file) => ({
+    const files = (await server.ports.changes(run, written, session.ended)).map((file) => ({
       ...file,
       by_run: byRun.has(file.path),
     }));

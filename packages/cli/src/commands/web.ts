@@ -24,6 +24,8 @@ import { run } from "./run.ts";
 const ANSWER_BYTES = 1 << 20;
 const MOST_NAMED = 50;
 const LAST_LOOK_MS = 2_000;
+/** So long the files are compared for the page, which waits a little longer. */
+const LOOK_MS = 45_000;
 
 export const web: Command = {
   name: "web",
@@ -160,16 +162,20 @@ function portsOf(io: Io, found: FoundProject | null): Ports {
         : { id: found.ref.project_id, name: found.ref.display_name, branch: found.branch },
     branch: ({ session_id }) => branchOf(io, session_id),
     begin: found === null ? null : (wish) => begin(io, found.ref.root, wish),
-    changes: async ({ contract }, written) => {
+    changes: async ({ contract }, written, signal) => {
       // No other command waits for the files of the interface in the terminal.
       const [{ Before }, { whyOf }] = await Promise.all([
         import("../tui/changes.ts"),
         import("../tui/once-more.ts"),
       ]);
+      const { project, base_revision } = contract;
+      const late = AbortSignal.timeout(LOOK_MS);
+      const until = AbortSignal.any([signal, late]);
       try {
-        return await Before.clean(contract.project.root, contract.base_revision).changes(written);
+        return await Before.clean(project.root, base_revision, until).changes(written);
       } catch (error) {
-        throw new NotAvailable(`the files of the project cannot be read: ${whyOf(error)}`);
+        const why = late.aborted ? `it takes longer than ${LOOK_MS / 1_000} s` : whyOf(error);
+        throw new NotAvailable(`the files of the project cannot be read: ${why}`);
       }
     },
   };

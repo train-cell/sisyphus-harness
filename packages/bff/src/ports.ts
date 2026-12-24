@@ -19,8 +19,15 @@ export interface Ports {
   readonly project: Project | null;
   /** The branch on which a run works. The kernel tells it only to the command line, so it is asked only for a run that the session may see. */
   readonly branch: (run: Run) => Promise<string | null>;
-  /** What is different in the files of the project since the commit of the run. `written`: files that the record of the run names. */
-  readonly changes: (run: Run, written: readonly string[]) => Promise<readonly FileChange[]>;
+  /**
+   * What is different in the files of the project since the commit of the run. `written`: files that the record of the run names.
+   * With the signal nobody waits for it any more, and whatever looks at the files has to end.
+   */
+  readonly changes: (
+    run: Run,
+    written: readonly string[],
+    signal: AbortSignal,
+  ) => Promise<readonly FileChange[]>;
   /** How the program is called in a terminal, for the lines that the page offers to copy. */
   readonly command: string;
 }
