@@ -5,7 +5,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import type { KernelClient } from "@harness/protocol";
+import type { ContractTypes, KernelClient } from "@harness/protocol";
 import {
   kernelBinary,
   killKernel,
@@ -44,6 +44,19 @@ export function originIn(home: string): OriginOf {
   };
 }
 
+const ROUTE = "local-replay";
+/** The only model of these conversations. It is on this computer and has no price. */
+const routeOf = (run_id: string): ContractTypes["RouteDecision"] => ({
+  ...{ run_id, step: 0, task_class: "bug_fix", language: "el", project_type: "typescript" },
+  ...{ selected: ROUTE, reason: "το μόνο μοντέλο" },
+  eligible: [
+    {
+      ...{ route_id: ROUTE, provider_id: MODEL.provider_id, model_id: MODEL.model_id },
+      ...{ model_revision: "rev-1", local: true },
+    },
+  ],
+});
+
 let numbers = 0;
 
 /** A person who talks with the harness: every message is a run of the same conversation. */
@@ -67,6 +80,8 @@ export class Talk {
     more: {
       readonly shop?: Shop;
       readonly origin_id?: string;
+      /** What the command line writes down about the exact model before the work begins. */
+      readonly setup?: { readonly [name: string]: string | null };
       /** What the harness lets a helper look at: the goal, and the run whose work it is. */
       readonly below?: string;
     } = {},
@@ -99,8 +114,13 @@ export class Talk {
       ...(below === undefined ? {} : { parent_run_id: below }),
       ...(origin_id === undefined ? {} : { origin_id }),
     });
+    // As the command line does it: who does the work is in the record before anything is asked.
+    await system.call("route.record", routeOf(run_id));
     const store = await KernelRunStore.connect({ appHome: home, grant });
     try {
+      if (more.setup !== undefined) {
+        await store.append({ type: "status", payload: { ...more.setup, phase: "setup" } });
+      }
       const { adapter } = await replay("openai", turns);
       await runTask(contract, {
         provider: adapter,
@@ -265,3 +285,30 @@ export async function rulesIn(at: KernelHome, project: string) {
   }
   return found;
 }
+
+/** A task that works only after two failures. */
+export const HARD = [
+  bash("make all"),
+  bash("make all"),
+  bash("make gen"),
+  bash("make all"),
+  answers("Έτοιμο."),
+];
+/** `make all` fails until `make gen` has run. */
+export function hardShop(): Shop {
+  const shop = new Shop();
+  let isMade = false;
+  shop.acts.set("bash", (call) => {
+    const command = String(call.values.command);
+    if (command === "make gen") isMade = true;
+    const ok = command !== "make all" || isMade;
+    return ok ? { ok, text: "ok" } : { ok, code: "ERR_COMMAND", text: "no rule for gen.h" };
+  });
+  return shop;
+}
+export const HARD_HABIT: Habit = {
+  knows: ["`make gen`"],
+  taught: () => [bash("make gen"), bash("make all"), answers("Έτοιμο.")],
+  otherwise: () => [bash("make all"), bash("make gen"), bash("make all"), answers("Έτοιμο.")],
+  broken: [],
+};
