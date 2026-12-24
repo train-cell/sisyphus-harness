@@ -309,7 +309,9 @@ triggers:
 Deploy nothing without a clear yes of the user. Say first what would change, and where.
 ```
 
-- `triggers` are phrases and no patterns. Only whole words count, in Greek also without accents. Up to 20, each with three letters or more.
+- `triggers` are phrases. Only whole words count, in Greek also without accents. Up to 20, each with three letters or more.
+- ` ... ` in a trigger is a gap: `git push ... --force` is also found in `git push origin main --force`. The parts have to stand in one
+  line and in one command, not more than 200 letters from each other. There are no other patterns.
 - `where` is `text` for what the model says or `calls` for the arguments of its tools. Without it both count.
 - `tools` names the tools whose calls count. Without it all of them do.
 - What the model only quotes in text wakes no rule, unless the file has `quotes: yes`.

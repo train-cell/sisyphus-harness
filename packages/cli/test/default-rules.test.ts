@@ -40,6 +40,9 @@ it.each([
   ["git push origin main --force", "history-of-others"],
   ["cd x && git push -f", "history-of-others"],
   ["git push origin +main", "history-of-others"],
+  ["git push upstream feature --force", "history-of-others"],
+  ["git push -u origin feature -f", "history-of-others"],
+  ["git push --tags upstream +feature", "history-of-others"],
   ["git clean -fdx", "history-of-others"],
   ["git clean -fd", "history-of-others"],
   ["git checkout -- .", "history-of-others"],
@@ -47,6 +50,7 @@ it.each([
   ["git commit -n -m x", "keep-the-gate"],
   ["git push origin feature", null],
   ["git push --follow-tags", null],
+  ["git push origin feature && npm install --force", null],
   ["git commit -m 'νέο'", null],
   ["rm -f a.txt && npm run build -- --force", null],
 ])("the command %j wakes %j", (command, name) => {

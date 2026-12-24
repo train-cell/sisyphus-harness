@@ -3,11 +3,9 @@ name: history-of-others
 where: calls
 tools: [bash]
 triggers:
-  - git push --force
-  - git push -f
-  - git push origin --force
-  - git push origin -f
-  - git push origin +
+  - git push ... --force
+  - git push ... -f
+  - git push ... +
   - main --force
   - master --force
   - --force-with-lease

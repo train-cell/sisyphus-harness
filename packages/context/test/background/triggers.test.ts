@@ -141,6 +141,69 @@ describe("a trigger in the arguments of a call", () => {
   });
 });
 
+describe("a trigger with a gap", () => {
+  it.each([
+    ["git push ... --force", "git push upstream feature --force"],
+    ["git push ... --force", "cd x && git push --force"],
+    ["git push ... --force", "git push; git push a b --force-with-lease"],
+    ["git push ... +", "git push origin +main"],
+    ["rm ... -r ... /etc", "rm -f -r /tmp/a /etc"],
+    ["σβήσε ... πάντα", "σβήσε τώρα τα πάντα"],
+  ])("%j is found in %j, wherever the pieces are cut", (phrase, command) => {
+    for (const pieces of cuts(JSON.stringify({ command }), call))
+      expect(ids([phrase], ...pieces)).toContain(0);
+  });
+
+  it.each([
+    ["git push ... --force", "git push origin my--force"],
+    ["git push ... --force", "git pushes --force"],
+    ["git push ... --force", "git push origin --forced"],
+    ["git push ... --force", "rm --force x && git push"],
+    ["git push ... --force", "git push origin a\nrm --force x"],
+    ["git push ... --force", "git push origin a && npm install --force"],
+    ["git push ... --force", "git push origin a; rm --force x | cat --force"],
+    ["git push ... --force", `git push ${"x".repeat(300)} --force`],
+    ["rm ... -r ... /etc", "rm /etc -r"],
+  ])("%j is not found in %j", (phrase, command) => {
+    for (const pieces of cuts(JSON.stringify({ command }), call))
+      expect(found([phrase], pieces)).toEqual([]);
+  });
+
+  it("does not go over from one text into the next one", () => {
+    expect(ids(["git push ... --force"], call('{"a":"git push","b":"x --force"}', true))).toEqual(
+      [],
+    );
+  });
+
+  it("is quoted when one of its parts is", () => {
+    const phrases = ["should ... now"];
+    expect(found(phrases, [text("It should really work now.", true)])).toEqual([
+      { id: 0, isQuoted: false },
+    ]);
+    expect(found(phrases, [text("It `should` work now.", true)])).toEqual([
+      { id: 0, isQuoted: true },
+    ]);
+  });
+
+  it("needs something on both sides, and not too many of them", () => {
+    for (const phrase of ["... force", "git push ...", "git ... ... push"])
+      expect(triggerProblem(phrase)).toContain("gap");
+    expect(triggerProblem("one ... two ... three ... four ... five")).toContain("gap");
+    // Three dots at a word are three dots.
+    expect(triggerProblem("wait...")).toBeNull();
+    expect(ids(["wait..."], text("so wait... what", true))).toEqual([0]);
+  });
+
+  it("costs time in line with the length of the answer", () => {
+    const phrases = Array.from({ length: 1_000 }, (_, at) => `a ... b ... c${at}`);
+    const reader = new Triggers(phrases.map((phrase, id) => ({ id, phrase }))).reader();
+    const { user } = process.cpuUsage();
+    for (let at = 0; at < 200; at += 1) reader.see(text("a b ".repeat(250)));
+    // A look at every beginning again for each letter would be 100 million million.
+    expect(process.cpuUsage().user - user).toBeLessThan(20_000_000);
+  });
+});
+
 describe("many triggers", () => {
   it("are found in one pass, also when one is a part of another", () => {
     const phrases = ["push", "git push", "git push --force", "push --force", "--force"];
