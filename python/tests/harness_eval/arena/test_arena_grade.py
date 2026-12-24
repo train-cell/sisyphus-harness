@@ -111,6 +111,22 @@ def test_the_command_of_the_grader_is_the_one_of_the_decision(tmp_path: Path) ->
     ]  # fmt: skip
 
 
+@pytest.mark.parametrize(
+    "said", ["", "null", "5", "[1]", '["--task"', '{"task": "x"}', "[" * 100_000]
+)
+def test_a_grader_that_is_told_nothing_ends_as_ours(tmp_path: Path, said: str) -> None:
+    """Python ends a crash with 1, and here 1 would mean that the answer has failed."""
+    done = subprocess.run(
+        grader_command(tmp_path),
+        cwd=tmp_path,
+        input=said,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (done.returncode, done.stdout) == (2, ""), done.stderr
+
+
 def test_the_grader_does_not_read_compiled_files_next_to_its_code(tmp_path: Path) -> None:
     # An arm could put its own there. An empty folder of its own cannot hold one.
     command = grader_command(tmp_path / "compiled")

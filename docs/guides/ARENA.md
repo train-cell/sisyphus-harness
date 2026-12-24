@@ -331,9 +331,12 @@ An attempt folder is not a sandbox. A program runs as you, and until the sandbox
 
 - it can read everything that you can read. It can search the disk for the tasks and their answers,
   and list processes and open files. The runner keeps the paths out of its own command line and that
-  of the grader, and out of the arguments and the environment of the arm, but not out of reach. The
-  wall around judged code (`sandbox-exec`) names the folder of the tasks for some milliseconds, until
-  the judged program takes its place;
+  of the grader, and out of the arguments and the environment of the arm, but not out of reach. An arm
+  of another arena at the same moment can see the folder of the tasks in the list of processes: for
+  a third of a second when `harness_eval.arena run` or `harness_evolve reproduce` starts, and for some
+  milliseconds in each grade of a code task (the Python that starts the wall, `sandbox-exec`, and a
+  `cat` that tries whether the wall holds). On Linux a program of the same user can also open the
+  standard input of the grader;
 - it can write everywhere. A write into the suite, the results or the judge is noticed: the first
   two make the attempt `crashed`, and a changed suite, judge or evidence ends the run as invalid.
   The next section says what counts as the judge. A write anywhere else is not noticed;
