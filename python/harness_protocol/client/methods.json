@@ -235,6 +235,17 @@
                   "of": {
                     "t": "str"
                   }
+                },
+                "small_size": {
+                  "t": "object",
+                  "fields": {
+                    "files": {
+                      "t": "int"
+                    },
+                    "lines": {
+                      "t": "int"
+                    }
+                  }
                 }
               }
             }
@@ -386,6 +397,17 @@
                   "t": "list",
                   "of": {
                     "t": "str"
+                  }
+                },
+                "small_size": {
+                  "t": "object",
+                  "fields": {
+                    "files": {
+                      "t": "int"
+                    },
+                    "lines": {
+                      "t": "int"
+                    }
                   }
                 }
               }
@@ -6474,6 +6496,341 @@
       "result": {
         "t": "contract",
         "name": "ModelProfile"
+      }
+    },
+    "promotion.candidates": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "CandidatesRequest",
+        "result": "ProposalPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "int"
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "artifact_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "cluster_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "status": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "contract",
+                "name": "CandidateStatus"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "candidate": {
+                  "t": "contract",
+                  "name": "EvolutionCandidate"
+                },
+                "contract": {
+                  "t": "contract",
+                  "name": "ChangeContract"
+                },
+                "economics": {
+                  "t": "contract",
+                  "name": "EvolutionEconomics"
+                },
+                "trial_id": {
+                  "t": "str"
+                },
+                "change_key": {
+                  "t": "str"
+                },
+                "authors": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "provider_id": {
+                        "t": "str"
+                      },
+                      "model_id": {
+                        "t": "str"
+                      },
+                      "version": {
+                        "t": "str"
+                      },
+                      "quantization": {
+                        "t": "optional",
+                        "of": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "str"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "promotion.propose": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ProposeRequest",
+        "result": "Proposal"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "trial_id": {
+              "t": "str"
+            },
+            "cluster_id": {
+              "t": "str"
+            },
+            "artifact_id": {
+              "t": "str"
+            },
+            "sha256": {
+              "t": "str"
+            },
+            "baseline_sha256": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            },
+            "authors": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "provider_id": {
+                    "t": "str"
+                  },
+                  "model_id": {
+                    "t": "str"
+                  },
+                  "version": {
+                    "t": "str"
+                  },
+                  "quantization": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "str"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "contract": {
+              "t": "contract",
+              "name": "ChangeContract"
+            },
+            "economics": {
+              "t": "contract",
+              "name": "EvolutionEconomics"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "candidate": {
+            "t": "contract",
+            "name": "EvolutionCandidate"
+          },
+          "contract": {
+            "t": "contract",
+            "name": "ChangeContract"
+          },
+          "economics": {
+            "t": "contract",
+            "name": "EvolutionEconomics"
+          },
+          "trial_id": {
+            "t": "str"
+          },
+          "change_key": {
+            "t": "str"
+          },
+          "authors": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "provider_id": {
+                  "t": "str"
+                },
+                "model_id": {
+                  "t": "str"
+                },
+                "version": {
+                  "t": "str"
+                },
+                "quantization": {
+                  "t": "optional",
+                  "of": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "promotion.reject": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "CandidateRejection",
+        "result": "Proposal"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            },
+            "reason": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "candidate": {
+            "t": "contract",
+            "name": "EvolutionCandidate"
+          },
+          "contract": {
+            "t": "contract",
+            "name": "ChangeContract"
+          },
+          "economics": {
+            "t": "contract",
+            "name": "EvolutionEconomics"
+          },
+          "trial_id": {
+            "t": "str"
+          },
+          "change_key": {
+            "t": "str"
+          },
+          "authors": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "provider_id": {
+                  "t": "str"
+                },
+                "model_id": {
+                  "t": "str"
+                },
+                "version": {
+                  "t": "str"
+                },
+                "quantization": {
+                  "t": "optional",
+                  "of": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
       }
     },
     "provider.open_request": {

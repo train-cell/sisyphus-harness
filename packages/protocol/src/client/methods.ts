@@ -24,6 +24,8 @@ import type { MemoryMethods } from "./table/memory.ts";
 import { memorySpecs } from "./table/memory.ts";
 import type { OrganMethods } from "./table/organs.ts";
 import { organSpecs } from "./table/organs.ts";
+import type { PromotionMethods } from "./table/promotion.ts";
+import { promotionSpecs } from "./table/promotion.ts";
 import type { ProviderMethods } from "./table/provider.ts";
 import { providerSpecs } from "./table/provider.ts";
 import type { RecordMethods } from "./table/records.ts";
@@ -59,6 +61,7 @@ export interface MethodTable
     CodeMethods,
     ProviderMethods,
     AbilityMethods,
+    PromotionMethods,
     RouteMethods {}
 
 export type MethodName = keyof MethodTable;
@@ -88,6 +91,7 @@ const JOINED = {
   ...codeSpecs,
   ...providerSpecs,
   ...abilitySpecs,
+  ...promotionSpecs,
   ...routeSpecs,
 };
 

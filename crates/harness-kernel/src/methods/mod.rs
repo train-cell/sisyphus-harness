@@ -14,6 +14,7 @@ pub mod kernel;
 pub mod ledger;
 pub mod memory;
 pub mod organs;
+pub mod promotion;
 mod provider;
 pub mod records;
 pub mod route;
@@ -222,6 +223,9 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.query_telemetry" => Some(ledger::query_telemetry),
         "ledger.observe" => Some(ledger::observe),
         "ledger.keep_findings" => Some(ledger::keep_findings),
+        "promotion.propose" => Some(promotion::propose),
+        "promotion.candidates" => Some(promotion::candidates),
+        "promotion.reject" => Some(promotion::reject),
         "ledger.query_gaps" => Some(ledger::query_gaps),
         "ledger.write_span" => Some(ledger::write_span),
         "ledger.query_trace" => Some(ledger::query_trace),

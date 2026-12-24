@@ -166,10 +166,10 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | Code | Meaning | `data.code` examples |
 |---|---|---|
 | -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_CODE_QUESTION`, `ERR_EDIT_INVALID`, `ERR_EDIT_OVERLAP`, `ERR_EDIT_ENCODING`, `ERR_INTERNAL` |
-| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED`, `ERR_NOT_RESERVED` |
-| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN` |
+| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED`, `ERR_NOT_RESERVED`, `ERR_MORE_RIGHTS`, `ERR_ABILITY_LEVEL` |
+| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
-| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE` |
+| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE`, `ERR_CHANGE_TOO_LARGE` |
 | -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 65 reads, 61 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 66 reads, 63 writes with a
 `command_id`, one same-key write and seven `not_safe` methods.
 
-- `command_id` (61 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (63 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -744,6 +744,39 @@ file is left out of that, because it differs each time.
 `ledger.query_telemetry` answers now also with the origin, the hashed session, the project, the provider and the metadata of an event. Without the origin nobody could leave out what
 a trial has caused.
 
+## What the self-upgrade engine may propose
+
+Steps 3, 4 and 11 of the cycle (plan §10.1). Appendix B has methods for the gate, the canary and the switch, and none by which a change gets there.
+M4.2 adds three.
+
+| Method | What it does |
+|---|---|
+| `promotion.propose` | The engine proposes one change of one artifact: the trial that the limits have admitted, the staged version, the live version that it starts from, the exact models that wrote a part of it, the whole change contract and the costs. All of it is kept, or nothing |
+| `promotion.candidates` | What was proposed, the newest first, with the reason of each rejection. It can be asked for one artifact, one case or one status |
+| `promotion.reject` | The engine or the owner ends a candidate for good, with a reason |
+
+**The files decide.** The kernel compares the two versions itself: which files differ, how many lines went and came (a long line counts as several), and what
+the new version asks for that the old one did not. That is a tool in `allowed-tools`, a member of a JSON file that gives a right or a place (`command`, `permissions`,
+`paths`, `hosts` and the like), the host of an address, a file that can run, and a protection that is off. The engine sends no size, ring, kind or
+summary, so it cannot be wrong about them. `session://…` in the list of lessons is a place in our own record and no address. A host without a scheme, and what a script does, are not seen; a script waits for a person in any case (Ring 2B).
+
+**What is refused:** a repair that asks for anything new (`ERR_MORE_RIGHTS`; what a new part asks for stands in its summary, for the person who decides), a file of
+Ring 0 in a change of the core (`ERR_RING0`), `SOUL.md` (`ERR_DENIED`), a start from anything but the live version (`ERR_STALE_BASE`), a second open
+change of the artifact (`ERR_CANDIDATE_OPEN`, also an index of the table), a trial that was admitted for something else or has given a candidate before, and a
+contract with a gap. A contract names at least one task that the change should put right; only the removal of a part that nobody uses has none.
+
+**The same change** is known by its content without capitals, spaces and the order of JSON members. When it was rejected, taken back or left undecided,
+it is refused with the reason of then (`ERR_CHANGE_KNOWN`). Other words around it change nothing.
+
+**Who wrote it.** A change has the lowest level of all its models (plan J3): 1 for Ring 2A and 2B, 2 for Ring 1, else `ERR_ABILITY_LEVEL`. With
+level 1 it has to be small (`small_size` in `policy/ability.json`, else `ERR_CHANGE_TOO_LARGE`). A model that was asked in the run of the trial, or
+in one below it, and that is not named as an author is a refusal: the budget knows it. A change without a model needs no level, because it comes from
+the rules of the program.
+
+**Costs** stand side by side in dollars, tokens and minutes of a person (`EvolutionEconomics`). They are never added and never converted, and what is not known is null.
+A promotion needs a measured saving that is more than the cost, except for safety and correctness: in dollars when some were spent, in tokens when the price is not
+known or nothing was paid.
+
 ## What a worker writes
 
 Appendix B names no method with which the runtime writes about its run. M1.3 adds six (the table test lists them by name, and refuses
@@ -902,6 +935,7 @@ The fourth one (`0004_memory.sql`) and the fifth one (`0005_organs.sql`) belong 
 The sixth one (`0006_cron.sql`) adds `cron_jobs.asked_utc` and an index over the executions that run. The seventh one
 (`0007_interaction.sql`) adds the run and the exact message of an entry and the folder of a run, and the eighth one (`0008_hardware.sql`) the
 measurements of the computer. The twelfth one (`0012_observed.sql`) adds the runs that the observer has read.
+The thirteenth one (`0013_proposals.sql`) adds what a proposal needs beyond its candidate.
 
 Changes to the schema of Appendix A:
 

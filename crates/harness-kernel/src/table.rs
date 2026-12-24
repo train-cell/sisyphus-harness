@@ -863,6 +863,23 @@ pub const METHODS: &[Spec] = &[
     )
     .answers(Answer::Unset)
     .repeats(Repeat::CommandId),
+    row("promotion.propose", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ProposeRequest"))
+        .answers(Answer::Shape("Proposal"))
+        .repeats(Repeat::CommandId),
+    row(
+        "promotion.candidates",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("CandidatesRequest"))
+    .answers(Answer::Shape("ProposalPage")),
+    row("promotion.reject", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("CandidateRejection"))
+        .answers(Answer::Shape("Proposal"))
+        .repeats(Repeat::CommandId),
     row("promotion.evaluate", SYSTEM, Global, false, Missing("M4.3")).answers(Answer::Unset),
     row("promotion.promote", SYSTEM, Global, true, Missing("M4.4"))
         .answers(Answer::Unset)
@@ -924,6 +941,7 @@ pub const SHAPES: &[Shape] = &[
             ("unreported_version_days", "integer"),
             ("small", "[string]"),
             ("large", "[string]"),
+            ("small_size", "ChangeSize"),
         ],
     },
     Shape {
@@ -1209,6 +1227,33 @@ pub const SHAPES: &[Shape] = &[
             ("turn", "?integer"),
             ("model_id", "?string"),
         ],
+    },
+    Shape {
+        name: "CandidateRejection",
+        fields: &[("candidate_id", "string"), ("reason", "string")],
+    },
+    Shape {
+        name: "CandidatesRequest",
+        fields: &[
+            ("limit", "integer"),
+            ("cursor", "?string|null"),
+            ("artifact_id", "?string|null"),
+            ("cluster_id", "?string|null"),
+            ("status", "?CandidateStatus|null"),
+        ],
+    },
+    Shape {
+        name: "ChangeAuthor",
+        fields: &[
+            ("provider_id", "string"),
+            ("model_id", "string"),
+            ("version", "string"),
+            ("quantization", "?string|null"),
+        ],
+    },
+    Shape {
+        name: "ChangeSize",
+        fields: &[("files", "integer"), ("lines", "integer")],
     },
     Shape {
         name: "ChangesRequest",
@@ -2296,6 +2341,35 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "ProjectRef",
         fields: &[("project_id", "string")],
+    },
+    Shape {
+        name: "Proposal",
+        fields: &[
+            ("candidate", "EvolutionCandidate"),
+            ("contract", "ChangeContract"),
+            ("economics", "EvolutionEconomics"),
+            ("trial_id", "string"),
+            ("change_key", "string"),
+            ("authors", "[ChangeAuthor]"),
+            ("reason", "string|null"),
+        ],
+    },
+    Shape {
+        name: "ProposalPage",
+        fields: &[("items", "[Proposal]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "ProposeRequest",
+        fields: &[
+            ("trial_id", "string"),
+            ("cluster_id", "string"),
+            ("artifact_id", "string"),
+            ("sha256", "string"),
+            ("baseline_sha256", "string|null"),
+            ("authors", "[ChangeAuthor]"),
+            ("contract", "ChangeContract"),
+            ("economics", "EvolutionEconomics"),
+        ],
     },
     Shape {
         name: "Protocol",

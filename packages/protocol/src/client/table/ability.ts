@@ -98,6 +98,8 @@ export interface AbilityRules {
   readonly unreported_version_days: number;
   readonly small: string[];
   readonly large: string[];
+  /** How much a change of level 1 may be at most. The kernel counts it in the files. */
+  readonly small_size: { readonly files: number; readonly lines: number };
 }
 
 const LEVEL_REASONS = [
@@ -167,6 +169,7 @@ const modelLevel = object<ModelLevel>({
       unreported_version_days: int,
       small: list(str),
       large: list(str),
+      small_size: object<AbilityRules["small_size"]>({ files: int, lines: int }),
     }),
   ),
 });

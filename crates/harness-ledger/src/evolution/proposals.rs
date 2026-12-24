@@ -76,6 +76,7 @@ fn rule(path: &str, message: impl Into<String>) -> LedgerError {
 
 /// Writes a proposal in the transaction of a command.
 pub fn propose_in(ledger: &Ledger, tx: &Transaction<'_>, new: &NewProposal) -> Result<Proposal> {
+    check_fixes(new)?;
     let run_id = check_trial(tx, new)?;
     check_authors(tx, new, &run_id)?;
     check_known(tx, new)?;
@@ -93,6 +94,18 @@ pub fn propose_in(ledger: &Ledger, tx: &Transaction<'_>, new: &NewProposal) -> R
     contracts::write_in(tx, &new.contract)?;
     economics::set_in(tx, &new.economics)?;
     load(tx, &made.candidate_id)
+}
+
+/// A change names what it should put right (plan §10.1), or nobody can compare it with what came of it. Only the removal of a part that
+/// nobody uses puts nothing right.
+fn check_fixes(new: &NewProposal) -> Result<()> {
+    if new.contract.expected_fixes.is_empty() && new.candidate.mode != Mode::HomeostasisPrune {
+        return Err(rule(
+            "/contract/expected_fixes",
+            "the change names no task that it should put right",
+        ));
+    }
+    Ok(())
 }
 
 /// The trial was admitted for this case, this artifact and this kind of change, and the run that asked for it still goes on. The answer is

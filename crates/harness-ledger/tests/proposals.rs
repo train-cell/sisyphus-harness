@@ -169,6 +169,9 @@ fn a_proposal_that_lacks_a_part_leaves_nothing() {
     let mut no_undo = good.clone();
     no_undo.contract.undo = vec![];
     assert_eq!(code(world.propose(&no_undo)), "ERR_SCHEMA_ITEMS");
+    let mut no_fix = good.clone();
+    no_fix.contract.expected_fixes = vec![];
+    assert_eq!(code(world.propose(&no_fix)), "ERR_CONTRACT_RULE");
     let mut below_zero = good.clone();
     below_zero.economics.trial_cost_tokens = Some(-1);
     assert_eq!(code(world.propose(&below_zero)), "ERR_SCHEMA_RANGE");

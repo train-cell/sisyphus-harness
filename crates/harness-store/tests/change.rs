@@ -91,6 +91,12 @@ fn whatever_asks_for_more_is_named() {
         more(&SKILL.replace("τόνους.", "τόνους στο https://User@Example.com:8443/x.")),
         ["address: example.com:8443"]
     );
+    // Where a lesson came from is a place in our own record. Nothing else may look like it.
+    let from = |place: &str| more(&SKILL.replace("τόνους.", place));
+    assert_eq!(from("τόνους: session://session-7/0/entry-1"), [""; 0]);
+    assert_eq!(from("(\"session://session-7/0/entry-1\")"), [""; 0]);
+    assert_eq!(from("xsession://evil.example"), ["address: evil.example"]);
+    assert_eq!(from("ws+session://evil.example"), ["address: evil.example"]);
     // Less, and the same in another order, ask for nothing.
     assert_eq!(more(&SKILL.replace("allowed-tools: read\n", "")), [""; 0]);
 
@@ -124,11 +130,24 @@ fn whatever_asks_for_more_is_named() {
 
 #[test]
 fn a_file_that_can_run_asks_for_that() {
-    let old = [part("SKILL.md", b"a\n"), part("x.sh", b"echo 1\n")];
-    let new = [part("SKILL.md", b"a\n"), exec_part("x.sh", b"echo 1\n")];
-    let change = between(&old, &new);
-    assert_eq!(change.asks_for, ["runs: x.sh"]);
-    assert_eq!(change.files, ["x.sh"]);
+    let text = || part("SKILL.md", b"a\n");
+    for (new, wanted) in [
+        (exec_part("tool", b"echo 1\n"), "runs: tool"),
+        (part("x.sh", b"echo 1\n"), "runs: x.sh"),
+        (part("notes", b"#!/bin/sh\necho 1\n"), "runs: notes"),
+    ] {
+        let change = between(&[text()], &[text(), new]);
+        assert_eq!(change.asks_for, [wanted]);
+    }
+    // The bit alone is a change, and a program that was there before asks for nothing new.
+    let (old, new) = (part("x", b"echo 1\n"), exec_part("x", b"echo 1\n"));
+    let change = between(&[old], &[new]);
+    assert_eq!(
+        (change.files, change.asks_for),
+        (vec!["x".into()], vec!["runs: x".into()])
+    );
+    let change = between(&[part("x.sh", b"echo 1\n")], &[part("x.sh", b"echo 2\n")]);
+    assert_eq!(change.asks_for, [""; 0]);
 }
 
 #[test]

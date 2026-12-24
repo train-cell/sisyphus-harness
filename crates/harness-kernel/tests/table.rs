@@ -45,6 +45,9 @@ const ADDED: &[(&str, &str)] = &[
     ("ledger.organ_accounts", "M3.4"),
     ("ledger.pin_organ", "M3.4"),
     ("ledger.organ_usage", "M3.4"),
+    ("promotion.candidates", "M4.2"),
+    ("promotion.propose", "M4.2"),
+    ("promotion.reject", "M4.2"),
     ("provider.open_request", "M2.1"),
     ("provider.read_answer", "M2.1"),
     ("guards.owner_budget", "M2.2"),
@@ -197,10 +200,14 @@ fn every_registered_method_has_a_handler_and_every_missing_one_has_none() {
 fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     let offered = offered_namespaces();
     assert!(offered.contains(&"kernel"));
-    assert!(
-        !offered.contains(&"promotion"),
-        "nobody has built one of its methods yet"
-    );
+    assert!(!offered.contains(&"nobody"));
+    let is_built = |name: &str| {
+        let own = METHODS
+            .iter()
+            .filter(|spec| spec.name.split('.').next() == Some(name));
+        own.clone().any(|spec| spec.state == State::Registered)
+    };
+    assert!(offered.iter().all(|name| is_built(name)), "{offered:?}");
     assert!(find("kernel.ping").is_some());
 }
 

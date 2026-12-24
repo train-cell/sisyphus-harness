@@ -29,6 +29,16 @@ pub struct Policy {
     pub small: Vec<String>,
     /// What it has to pass too for level 2.
     pub large: Vec<String>,
+    /// How much a change of level 1 may be at most. The kernel counts it in the files.
+    pub small_size: Size,
+}
+
+/// The files that change, and the lines that go and come.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Size {
+    pub files: usize,
+    pub lines: usize,
 }
 
 /// The exercises that count. A measurement with others was taken with another ruler.
@@ -61,6 +71,8 @@ impl Policy {
             && policy.suite.sha256.len() == 64
             && !policy.small.is_empty()
             && !policy.large.is_empty()
+            && policy.small_size.files >= 1
+            && policy.small_size.lines >= 1
             && policy.small.iter().chain(&policy.large).all(is_known);
         is_sound.then_some(policy)
     }
@@ -224,6 +236,8 @@ mod tests {
             ("/large", json!([])),
             ("/small", json!(["fame"])),
             ("/suite/sha256", json!("")),
+            ("/small_size/files", json!(0)),
+            ("/small_size/lines", json!(0)),
             ("/levels", json!({"best-model": 2})),
         ] {
             assert_eq!(changed(place, value.clone()), None, "{place} = {value}");

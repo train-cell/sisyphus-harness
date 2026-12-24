@@ -1,0 +1,288 @@
+//! What the self-upgrade engine may propose (plan §10.1 steps 3, 4 and 11, §10.6, H3): the kernel looks at the files itself, so nothing that the
+//! engine, a model or a case says about a change can make a larger one of it.
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use common::candidates::{File, wish, written};
+use common::in_process::{RUN, World, call, code};
+use harness_kernel::session::Session;
+use harness_ledger::budget::{self, Reservation};
+use harness_ledger::trials::{self, NewTrial};
+use serde_json::{Value, json};
+
+const RULE: &str = "# Συνέχεια\n\nΚράτα το έργο.\n";
+const BETTER: &str = "# Συνέχεια\n\nΚράτα το έργο και τον κλάδο.\n";
+
+struct Desk {
+    world: World,
+    system: Session,
+}
+
+impl Desk {
+    fn new() -> Self {
+        let world = World::new();
+        world.home.switches(true, true);
+        let system = world.session("system.token");
+        Self { world, system }
+    }
+
+    /// Stores a version that the harness has written, and gives its digest.
+    fn stage(&mut self, id: &str, kind: &str, ring: &str, files: &[File<'_>]) -> String {
+        let manifest = written(&self.world.home, id, kind, ring, files);
+        let digest = manifest["sha256"].as_str().unwrap().to_owned();
+        let ask = json!({"candidate": id, "manifest": manifest});
+        call(&mut self.system, "store.stage_candidate", ask);
+        digest
+    }
+
+    fn live(&mut self, id: &str, kind: &str, ring: &str, files: &[File<'_>]) -> String {
+        let digest = self.stage(id, kind, ring, files);
+        let artifacts = &self.world.app.store.artifacts;
+        artifacts.promote(id, &digest).unwrap();
+        digest
+    }
+
+    fn trial(&self, artifact: &str, part: &str) -> String {
+        let new = NewTrial {
+            cluster_id: "case-1".into(),
+            artifact_id: artifact.into(),
+            part: part.into(),
+            run_id: RUN.into(),
+        };
+        let ledger = &self.world.app.ledger;
+        let begun = ledger.write(|tx| trials::begin_in(ledger, tx, &new, 0, |_| Ok(())));
+        begun.unwrap().trial_id
+    }
+
+    /// The call for a change of a live artifact.
+    fn wish(&self, id: &str, artifact: &str, old: &str, new: &str) -> Value {
+        let trial = self.trial(artifact, "evolution");
+        wish(id, artifact, Some(old), new, &trial)
+    }
+
+    fn refusal(&mut self, wish: Value) -> String {
+        let refused = code(&mut self.system, "promotion.propose", wish);
+        let page = call(
+            &mut self.system,
+            "promotion.candidates",
+            json!({"limit": 10}),
+        );
+        assert_eq!(
+            page["items"],
+            json!([]),
+            "a refused proposal leaves nothing"
+        );
+        refused
+    }
+}
+
+/// A live rule and a better text for it.
+fn with_a_better_rule() -> (Desk, Value) {
+    let mut desk = Desk::new();
+    let old = desk.live(
+        "rule.follow-up",
+        "prompt_module",
+        "ring_2a",
+        &[("RULE.md", RULE)],
+    );
+    let new = desk.stage(
+        "rule.follow-up",
+        "prompt_module",
+        "ring_2a",
+        &[("RULE.md", BETTER)],
+    );
+    let wish = desk.wish("cand-1", "rule.follow-up", &old, &new);
+    (desk, wish)
+}
+
+#[test]
+fn a_small_change_is_kept_whole_and_a_repeat_changes_nothing() {
+    let (mut desk, wish) = with_a_better_rule();
+    let made = call(&mut desk.system, "promotion.propose", wish.clone());
+    let candidate = &made["candidate"];
+    assert_eq!(candidate["status"], json!("staged"));
+    // What the kernel has seen in the files, and not what anybody said.
+    assert_eq!(
+        candidate["summary"],
+        json!({"files": ["RULE.md"], "lines": 2, "asks_for": []})
+    );
+    assert_eq!(
+        (&candidate["artifact_type"], &candidate["trust_ring"]),
+        (&json!("prompt_module"), &json!("ring_2a"))
+    );
+    assert_eq!(made["contract"], wish["contract"]);
+    assert_eq!(made["economics"], wish["economics"]);
+    assert_eq!(
+        (&made["authors"], &made["reason"]),
+        (&json!([]), &Value::Null)
+    );
+
+    // The answer of a repeat is the first one, also when the engine is off by now.
+    desk.world.home.switches(false, false);
+    assert_eq!(call(&mut desk.system, "promotion.propose", wish), made);
+    let mut owner = desk.world.session("owner.token");
+    let page = call(&mut owner, "promotion.candidates", json!({"limit": 10}));
+    assert_eq!(page, json!({"items": [made], "next_cursor": null}));
+}
+
+#[test]
+fn what_was_rejected_is_known_again_in_other_letters() {
+    let (mut desk, wish) = with_a_better_rule();
+    call(&mut desk.system, "promotion.propose", wish.clone());
+    let mut owner = desk.world.session("owner.token");
+    let end = json!({"command_id": "cmd-no", "candidate_id": "cand-1", "reason": "Χάνει την αλλαγή έργου"});
+    let rejected = call(&mut owner, "promotion.reject", end.clone());
+    assert_eq!(rejected["reason"], json!("Χάνει την αλλαγή έργου"));
+    assert_eq!(call(&mut owner, "promotion.reject", end), rejected);
+
+    let shouted = BETTER.to_uppercase().replace(' ', "  ");
+    let new = desk.stage(
+        "rule.follow-up",
+        "prompt_module",
+        "ring_2a",
+        &[("RULE.md", &shouted)],
+    );
+    let old = wish["baseline_sha256"].as_str().unwrap();
+    let again = desk.wish("cand-2", "rule.follow-up", old, &new);
+    let refused = code(&mut desk.system, "promotion.propose", again);
+    assert_eq!(refused, "ERR_CHANGE_KNOWN");
+    let status = json!({"limit": 10, "status": "rejected", "artifact_id": "rule.follow-up", "cluster_id": "case-1"});
+    let page = call(&mut desk.system, "promotion.candidates", status);
+    assert_eq!(page["items"], json!([rejected]));
+}
+
+#[test]
+fn a_change_starts_from_what_is_live() {
+    let (mut desk, wish) = with_a_better_rule();
+    let nobody = "0".repeat(64);
+    let new = wish["sha256"].as_str().unwrap().to_owned();
+    let old = wish["baseline_sha256"].as_str().unwrap().to_owned();
+    for (name, value, wanted) in [
+        ("baseline_sha256", json!(new), "ERR_STALE_BASE"),
+        ("baseline_sha256", Value::Null, "ERR_STALE_BASE"),
+        ("sha256", json!(nobody), "ERR_NOT_FOUND"),
+        // Nothing changes.
+        ("sha256", json!(old), "ERR_CONTRACT_RULE"),
+        ("artifact_id", json!("../rule"), "ERR_INVALID_INPUT"),
+        ("trial_id", json!("trial-x"), "ERR_NOT_FOUND"),
+    ] {
+        let mut wrong = wish.clone();
+        wrong[name] = value;
+        assert_eq!(desk.refusal(wrong), wanted, "{name}");
+    }
+    // The live version has moved on.
+    let artifacts = &desk.world.app.store.artifacts;
+    artifacts.promote("rule.follow-up", &new).unwrap();
+    assert_eq!(desk.refusal(wish), "ERR_STALE_BASE");
+}
+
+#[test]
+fn a_repair_never_asks_for_more_than_there_was() {
+    let mut desk = Desk::new();
+    let skill = "---\nname: search\nallowed-tools: read\n---\n\nΨάξε.\n";
+    let old = desk.live("skill.search", "skill", "ring_2b", &[("SKILL.md", skill)]);
+    let more_tools = skill.replace("read", "read, bash");
+    let an_address = skill.replace("Ψάξε.", "Ψάξε στο https://example.com/find.");
+    let mut refused = |files: &[File<'_>], ring: &str| {
+        let new = desk.stage("skill.search", "skill", ring, files);
+        let wish = desk.wish("cand-1", "skill.search", &old, &new);
+        assert_eq!(desk.refusal(wish), "ERR_MORE_RIGHTS", "{files:?}");
+    };
+    refused(&[("SKILL.md", &more_tools)], "ring_2b");
+    refused(&[("SKILL.md", &an_address)], "ring_2b");
+    // Text that becomes a program moves to another ring.
+    let mut desk = Desk::new();
+    let old = desk.live("skill.search", "skill", "ring_2a", &[("SKILL.md", skill)]);
+    let files = [("SKILL.md", skill), ("find.sh", "echo 1\n")];
+    let new = desk.stage("skill.search", "skill", "ring_2b", &files);
+    let wish = desk.wish("cand-1", "skill.search", &old, &new);
+    assert_eq!(desk.refusal(wish), "ERR_MORE_RIGHTS");
+}
+
+#[test]
+fn nobody_proposes_a_change_of_the_judge_or_of_the_soul() {
+    let mut desk = Desk::new();
+    for path in [
+        "policy/ability.json",
+        "python/harness_eval/gate.py",
+        "crates/harness-ledger/src/lib.rs",
+        "packages/runtime/conftest.py",
+    ] {
+        let new = desk.stage("core.one", "core_code", "ring_1", &[(path, "x\n")]);
+        let trial = desk.trial("core.one", "growth");
+        let wish = wish("cand-1", "core.one", None, &new, &trial);
+        assert_eq!(desk.refusal(wish), "ERR_RING0", "{path}");
+    }
+    let new = desk.stage("soul", "soul_module", "ring_2a", &[("SOUL.md", "x\n")]);
+    let trial = desk.trial("soul", "growth");
+    let wish = wish("cand-1", "soul", None, &new, &trial);
+    assert_eq!(desk.refusal(wish), "ERR_DENIED");
+}
+
+#[test]
+fn each_kind_of_change_has_its_own_switch() {
+    let (mut desk, wish) = with_a_better_rule();
+    for evolution in [false, true] {
+        desk.world.home.switches(evolution, !evolution);
+        if evolution {
+            call(&mut desk.system, "promotion.propose", wish.clone());
+        } else {
+            assert_eq!(desk.refusal(wish.clone()), "ERR_EVOLUTION_OFF");
+        }
+    }
+    desk.world.home.switches(true, true);
+    let new = desk.stage("skill.new", "skill", "ring_2a", &[("SKILL.md", "Νέο\n")]);
+    let trial = desk.trial("skill.new", "growth");
+    desk.world.home.switches(true, false);
+    let grown = common::candidates::wish("cand-2", "skill.new", None, &new, &trial);
+    let refused = code(&mut desk.system, "promotion.propose", grown.clone());
+    assert_eq!(refused, "ERR_GROWTH_OFF");
+    desk.world.home.switches(false, true);
+    let made = call(&mut desk.system, "promotion.propose", grown);
+    assert_eq!(made["candidate"]["organ_kind"], json!("skill_hook"));
+}
+
+#[test]
+fn a_model_without_a_measurement_proposes_nothing() {
+    let (mut desk, mut wish) = with_a_better_rule();
+    let model = json!({"provider_id": "local", "model_id": "qwen-3", "version": "rev-1", "quantization": "Q4"});
+    wish["authors"] = json!([model]);
+    assert_eq!(desk.refusal(wish.clone()), "ERR_ABILITY_LEVEL");
+    // Nor does it help to leave its name out when it was asked in this trial.
+    wish["authors"] = json!([]);
+    let asked = Reservation {
+        run_id: RUN.into(),
+        attempt: 1,
+        provider_id: "local".into(),
+        tokens_high: 10,
+        cost_usd_high: Some(0.0),
+        turn: None,
+        model_id: Some("qwen-3".into()),
+    };
+    budget::reserve(&desk.world.app.ledger, &asked).unwrap();
+    assert_eq!(desk.refusal(wish), "ERR_CONTRACT_RULE");
+}
+
+#[test]
+fn only_the_engine_proposes_and_a_worker_sees_nothing() {
+    let (desk, wish) = with_a_better_rule();
+    let mut worker = desk.world.worker();
+    let mut owner = desk.world.session("owner.token");
+    assert_eq!(
+        code(&mut owner, "promotion.propose", wish.clone()),
+        "ERR_DENIED"
+    );
+    let reject = json!({"command_id": "cmd-no", "candidate_id": "cand-1", "reason": "no"});
+    for (method, ask) in [
+        ("promotion.propose", wish),
+        ("promotion.candidates", json!({"limit": 1})),
+        ("promotion.reject", reject.clone()),
+    ] {
+        assert_eq!(code(&mut worker, method, ask), "ERR_DENIED", "{method}");
+    }
+    assert_eq!(
+        code(&mut owner, "promotion.reject", reject),
+        "ERR_NOT_FOUND"
+    );
+}

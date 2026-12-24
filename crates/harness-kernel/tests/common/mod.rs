@@ -11,6 +11,7 @@
 
 pub mod ability;
 pub mod below;
+pub mod candidates;
 pub mod client;
 pub mod code;
 pub mod devices;

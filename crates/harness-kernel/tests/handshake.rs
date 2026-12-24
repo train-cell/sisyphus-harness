@@ -4,6 +4,7 @@
 mod common;
 
 use common::{Client, Home, start};
+use harness_kernel::table::offered_namespaces;
 use serde_json::{Value, json};
 use std::io::Write;
 
@@ -45,10 +46,8 @@ fn a_handshake_returns_the_protocol_the_version_and_the_offered_namespaces() {
         capabilities.contains(&json!("kernel")),
         "capabilities {capabilities:?}"
     );
-    assert!(
-        !capabilities.contains(&json!("promotion")),
-        "it is not offered until its chunk builds it"
-    );
+    // A namespace is offered when a method of it is registered, and not before.
+    assert_eq!(result["capabilities"], json!(offered_namespaces()));
     let instance = result["instance_id"].as_str().expect("an instance id");
     assert!(!instance.is_empty() && instance.len() <= 128);
 }

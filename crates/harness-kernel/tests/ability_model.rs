@@ -4,7 +4,8 @@
 
 mod common;
 
-use common::machine::{contract, ok, refused, start_calm, submit};
+use common::candidates::{File, wish, written};
+use common::machine::{contract, ok, refused, session, start_calm, submit};
 use common::work::{moves, receipt as run_receipt, token_of, worker};
 use common::{Client, Home};
 use harness_ledger::ability::{PROJECT, lower_bound};
@@ -393,4 +394,80 @@ fn few_exercises_give_no_level_however_well_they_went() {
     }
     ok(&mut system, "ability.record_model", short);
     assert_eq!(level_of(&mut system, ours), told(0, "measured"));
+}
+
+/// Stages a new part and gives the call that proposes it, written by our model. The locks of the parts are taken in their order.
+fn grown(home: &Home, system: &mut Client, id: &str, kind: &str, files: &[File<'_>]) -> Value {
+    let ring = if kind == "core_code" {
+        "ring_1"
+    } else {
+        "ring_2a"
+    };
+    let manifest = written(home, id, kind, ring, files);
+    let digest = manifest["sha256"].as_str().unwrap().to_owned();
+    ok(
+        system,
+        "store.stage_candidate",
+        json!({"candidate": id, "manifest": manifest}),
+    );
+    let command = format!("trial-{id}");
+    let admitted = ok(
+        system,
+        "guards.acquire_lock",
+        json!({"command_id": command, "locks": [{"kind": "artifact", "name": id}], "owner": "engine",
+               "trial": {"cluster_id": "case-1", "artifact_id": id, "part": "growth", "run_id": "run-nightly"}}),
+    );
+    let trial = admitted["trial"]["trial_id"].as_str().unwrap();
+    let mut call = wish(&format!("cand-{id}"), id, None, &digest, trial);
+    call["authors"] = json!([named("rev-1", Some("Q4"))]);
+    call
+}
+
+/// Scenario A6: what a model may propose follows its measurement, and what it proposes is measured in the files.
+#[test]
+fn a_level_opens_small_changes_first_and_the_core_last() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    home.switches(false, true);
+    let mut system = home.system();
+    session(&mut system, "sess-cron", "cron");
+    let nightly = contract("run-nightly", "sess-cron", "/Users/example/p", json!({}));
+    submit(&mut system, nightly, json!({}));
+
+    let long = "Μία γραμμή\n".repeat(201);
+    let small = grown(
+        &home,
+        &mut system,
+        "part.1",
+        "skill",
+        &[("SKILL.md", "Ψάξε.\n")],
+    );
+    let large = grown(
+        &home,
+        &mut system,
+        "part.2",
+        "skill",
+        &[("SKILL.md", &long)],
+    );
+    let core = [("packages/runtime/src/loop.ts", "export {};\n")];
+    let core = grown(&home, &mut system, "part.3", "core_code", &core);
+    let proposed =
+        |system: &mut Client, wish: &Value| refused(system, "promotion.propose", wish.clone());
+    assert_eq!(proposed(&mut system, &small), "ERR_ABILITY_LEVEL");
+
+    let receipt = measured(&home, &mut system, "a", [EACH, EACH, 9]);
+    ok(&mut system, "ability.record_model", receipt);
+    assert_eq!(proposed(&mut system, &core), "ERR_ABILITY_LEVEL");
+    assert_eq!(proposed(&mut system, &large), "ERR_CHANGE_TOO_LARGE");
+    // A change has the lowest level of all that wrote a part of it.
+    let mut together = small.clone();
+    together["authors"] = json!([named("rev-1", Some("Q4")), named("rev-2", None)]);
+    assert_eq!(proposed(&mut system, &together), "ERR_ABILITY_LEVEL");
+    let made = ok(&mut system, "promotion.propose", small);
+    assert_eq!(made["authors"], json!([named("rev-1", Some("Q4"))]));
+
+    let receipt = measured(&home, &mut system, "b", [EACH; 3]);
+    ok(&mut system, "ability.record_model", receipt);
+    ok(&mut system, "promotion.propose", core);
+    ok(&mut system, "promotion.propose", large);
 }

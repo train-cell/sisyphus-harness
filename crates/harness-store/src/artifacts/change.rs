@@ -2,10 +2,12 @@
 //! content that stays the same when only capitals and spaces differ. The numbers come from the files, never from whoever made them.
 
 use super::ArtifactStore;
+use super::ring::file_floor;
 use crate::error::StoreError;
 use crate::hash::sha256_hex;
 use crate::names::nfc;
 use harness_protocol::canonical::canonical_json;
+use harness_protocol::contracts_generated::artifact_generated::TrustRing;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -150,7 +152,8 @@ fn lines_between(old: &[u8], new: &[u8]) -> usize {
 fn rights_of(parts: &Parts) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for (path, part) in parts {
-        if part.executable {
+        let has_shebang = part.bytes.starts_with(b"#!");
+        if file_floor(path, part.executable, has_shebang) != TrustRing::Ring2a {
             found.insert(format!("runs: {path}"));
         }
         let is_json = path.to_ascii_lowercase().ends_with(".json");
@@ -213,12 +216,19 @@ fn rights_in(value: &Value, right: Option<&str>, found: &mut BTreeSet<String>) {
     }
 }
 
-/// The hosts of every address in a text, with their ports and without the names of people before an `@`.
+/// The hosts of every address in a text, with their ports and without the names of people before an `@`. `session://` is no address: it
+/// is the place in our own record where a person taught a lesson.
 fn addresses_in(text: &str) -> Vec<String> {
     let ends = |letter: char| {
         letter.is_whitespace() || "/?#\"'`<>()[]{}|\\,;".contains(letter) || letter.is_control()
     };
+    let is_own = |before: &str| {
+        before.strip_suffix("session").is_some_and(|rest| {
+            !rest.ends_with(|letter: char| letter.is_alphanumeric() || "+-.".contains(letter))
+        })
+    };
     text.match_indices("://")
+        .filter(|(at, _)| !is_own(&text[..*at]))
         .map(|(at, mark)| {
             let rest = &text[at + mark.len()..];
             // The address of a computer in its newest form stands in brackets.
