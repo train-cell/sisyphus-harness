@@ -5,7 +5,9 @@ import { stripVTControlCharacters } from "node:util";
 import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { submit } from "../src/work/begin.ts";
 import { cutOff } from "./support/cut-off.ts";
+import { twoModels } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -44,29 +46,54 @@ describe("resume", () => {
 
   it("writes down one more decision when the person names another model on the way", async () => {
     const server = await shop.scene([bash("touch x"), says(text("Το άλλαξα."))]);
-    const run_id = await cutOff(shop, "Φτιάξε το x", isTaken);
     const models = ["replay-model", "larger"].map((id) => ({ id, context_window: 128_000 }));
     const provider = { id: "replay", dialect: "openai", base_url: `${server.url}/v1`, models };
-    shop.models({ default: "replay/replay-model", providers: [provider] });
+    const file = { default: "replay/replay-model", providers: [provider] };
+    shop.models({ ...file, routing: { models: [file.default], prefer: "economy" } });
+    const run_id = await cutOff(shop, "Φτιάξε το x", isTaken);
+    // What the person prefers for the next tasks is another matter.
+    shop.models(file);
     const done = await shop.cli(["resume", run_id, "--model", "replay/larger"]);
     expect([done.exit, done.err]).toEqual([
       0,
       expect.stringContaining("replay/larger: you have chosen it"),
     ]);
     const { items } = await shop.at.system.call("route.list", { run_id });
-    const chosen = items.map(({ decision: { step, eligible, selected } }) => [
+    const chosen = items.map(({ decision: { step, eligible, selected, preference } }) => [
       step,
       eligible.find(({ route_id }) => route_id === selected)?.model_id,
+      preference,
     ]);
     expect(chosen).toEqual([
-      [1, "larger"],
-      [0, "replay-model"],
+      [1, "larger", "economy"],
+      [0, "replay-model", "economy"],
     ]);
     expect(JSON.stringify(server.player.requests[1])).toContain('"model":"larger"');
     const why = await shop.cli(["explain", run_id]);
     expect(why.out.indexOf("replay/replay-model:")).toBeLessThan(
       why.out.indexOf("replay/larger: you have chosen it"),
     );
+  });
+
+  it("goes on with the model and the way that were chosen for it, also when it has not begun yet", async () => {
+    const { small, large } = await twoModels(shop, [says(text("Ένα."))], [says(text("Δύο."))]);
+    expect((await shop.cli(["run", "Πρώτο;", "--prefer", "economy"])).exit).toBe(0);
+    const { system } = shop.at;
+    const { runs } = await system.call("run.list", { limit: 1 });
+    const { contract } = await system.call("run.get", { run_id: runs[0]?.run_id ?? "" });
+    const { items } = await system.call("route.list", { run_id: contract.run_id });
+    const [first] = items;
+    if (first === undefined) throw new Error("the first run has no decision");
+    const { actual: _, ...decision } = first.decision;
+    const other = decision.eligible.find(({ route_id }) => route_id !== decision.selected);
+    // A program that dies here has written nothing but the decision.
+    const run_id = "run-that-has-not-begun";
+    const next = { ...decision, run_id, selected: other?.route_id ?? "" };
+    await submit(system, { ...contract, run_id, goal: "Δεύτερο;" }, next);
+    await new Promise((done) => setTimeout(done, 5_500));
+    expect((await shop.cli(["resume", run_id])).exit).toBe(0);
+    expect([small, large].map(({ player }) => player.requests.length)).toEqual([1, 1]);
+    expect(JSON.stringify(large.player.requests[0])).toContain("Spend little");
   });
 
   it("does not take a run to a provider that it may not use", async () => {
