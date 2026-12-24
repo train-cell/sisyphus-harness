@@ -412,14 +412,15 @@ def test_an_arm_that_leaves_nothing_costs_no_waiting(tmp_path: Path) -> None:
 def test_a_tool_that_gives_no_answer_is_no_proof_that_nothing_is_left(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, started: Started, silent: str, way: str
 ) -> None:
-    # A lost child of this user, so that both tools are asked about somebody.
-    started([sys.executable, "-c", SLEEPS])
-    table = process_table()
+    # A lost child of this user, so that both tools are asked about somebody. Only this one: the one
+    # that answers would need long for all programs of a busy computer.
+    lost = started([sys.executable, "-c", SLEEPS]).pid
+    table = {lost: process_table()[lost]}
     folder = tmp_path / "tools"
     folder.mkdir()
     tools = Tools(monkeypatch, folder)
     if way == "hangs":
-        monkeypatch.setattr(processes, "TOOL_TIMEOUT_S", 1.0)
+        monkeypatch.setattr(processes, "TOOL_TIMEOUT_S", 5.0)
         tools.does(silent, "exec /bin/sleep 30")
     else:
         # A folder in which only this one is missing.
