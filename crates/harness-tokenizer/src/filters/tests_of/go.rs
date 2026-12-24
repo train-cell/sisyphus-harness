@@ -13,6 +13,10 @@ pub(in crate::filters) fn is_sign(line: &str) -> bool {
     starts.iter().any(|start| line.starts_with(start)) || line == RACE
 }
 
+fn is_end_of_program(line: &str) -> bool {
+    line.starts_with("panic: ") || line.starts_with("fatal error: ")
+}
+
 const RACE: &str = "WARNING: DATA RACE";
 
 /// `Read at 0x00c0000123a8 by goroutine 8:`, above the place of one side of a race.
@@ -54,9 +58,7 @@ pub(in crate::filters) fn mark(sheet: &mut Sheet<'_>) {
             let name = rest.split_once(' ').map_or("", |(_, rest)| name_in(rest));
             (speaks, has_passed, size) = (name, false, 0);
             (weight::NOISE, Kind::Step)
-        } else if line == RACE || is_side_of_race(line) {
-            (weight::FAULT, Kind::Failure)
-        } else if line.starts_with("panic: ") || line.starts_with("fatal error: ") {
+        } else if is_end_of_program(line) || line == RACE || is_side_of_race(line) {
             (weight::FAULT, Kind::Failure)
         } else if line.starts_with("FAIL\t") {
             (weight::TOTAL, Kind::Other)
