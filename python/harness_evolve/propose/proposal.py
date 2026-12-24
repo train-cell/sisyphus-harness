@@ -24,7 +24,7 @@ from harness_memory.errors import MemoryFailure
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import Clock
-from harness_evolve.economics.amounts import Amount, number_of
+from harness_evolve.economics.amounts import NOTHING, Amount, number_of
 from harness_evolve.economics.estimate import each_attempt
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.cases import CHANGE, Case, Occasion
@@ -292,7 +292,7 @@ class Proposer:
             raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is tried")
         self._tidy()
         nothing = Amount.of(0.0, 0, 0.0)
-        comparison = nothing if is_only_told else self._comparison(case)
+        comparison = nothing if is_only_told else self._comparison(case, beside=most)
         if is_free:
             comparison, most = (replace(one, dollars=nothing.dollars) for one in (comparison, most))
         writing = Writing(self._provider_of(case), None, most)
@@ -344,17 +344,19 @@ class Proposer:
             dollars = min(dollars, most.dollars)
         return Amount(dollars, min(likely.tokens, most.tokens), most.minutes)
 
-    def _comparison(self, case: Case) -> Amount:
+    def _comparison(self, case: Case, beside: Amount = NOTHING) -> Amount:
         """What is set aside for it. Each attempt is taken for as expensive as the most expensive
         task that was seen, or as a task of the arena may be, and none gets more. One that nobody
-        has counted can have been any of them, so it counts as an ordinary one."""
+        has counted can have been any of them, so it counts as an ordinary one. `beside` is what the
+        same trial sets aside for its writing."""
         attempts = self._attempts(case)
         tokens = [A_TASK_TOKENS if one.tokens is None else one.tokens for one in case.occasions]
         dollars = [self._cost_of(one) for one in case.occasions]
         known = [cost for cost in dollars if cost is not None]
         dearest = max(known) if known and len(known) == len(dollars) else None
         seen = max(tokens, default=0) or A_TASK_TOKENS
-        most = min(seen, largest_limit(), MOST_TOKENS // attempts)
+        left = MOST_TOKENS - int(number_of(beside.tokens) or 0)
+        most = min(seen, largest_limit(), max(0, left) // attempts)
         if dearest is not None:
             dearest *= most / seen
         return Amount.of(dearest, most, 0.0).times(attempts)
@@ -436,7 +438,7 @@ class Proposer:
         writing = Writing(model.provider_id, model.model_id, most)
         with self._trial(case, part, writing) as trial:
             try:
-                trial.begin(self._comparison(case))
+                trial.begin(self._comparison(case, beside=most))
                 # A lesson that was tried for this part has words of a person in it.
                 mine = [
                     (one.what, one.how) for one in tried if one.case_id == case.case_id and one.what
@@ -451,6 +453,9 @@ class Proposer:
                 if problem.code not in (UNFIT, "ERR_TWO_CHANGES", "ERR_NO_CHANGE"):
                     raise
                 return none_for(case, "unfit", problem.message, worth)
+            # What the answer has really used, also when that is more than it was allowed.
+            costs = replace(costs, trial=self._expected(case).plus(trial.spent))
+            worth = replace(worth, costs=costs)
             made = self._keep(case, shown, draft, worth, trial, [model.named()])
             forget(self._home, writes_of(trial.asks))
             return made
@@ -491,9 +496,6 @@ class Proposer:
             shown = [(task, SOLVED) for task in shown.shown_by]
         else:
             near = []
-        # An answer can have used more than anybody expected of the whole trial.
-        trial_costs = worth.costs.trial.at_least(trial.spent)
-        worth = replace(worth, costs=replace(worth.costs, trial=trial_costs))
         mode = "repair_optimize" if part.sha256 is not None else "organic_growth"
         wish: Json = {
             "command_id": f"{candidate_id}.propose",

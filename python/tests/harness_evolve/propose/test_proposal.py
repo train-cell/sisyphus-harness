@@ -34,6 +34,7 @@ from tests.harness_evolve.propose.propose_support import (
     held_tokens,
     runs_of,
     shown,
+    taught,
     whole_comparison,
     whole_trial,
 )
@@ -338,6 +339,8 @@ def test_a_task_that_nobody_has_counted_is_not_free(desk: Desk) -> None:
 def test_a_proposal_that_nobody_can_read_holds_its_own_part_only(desk: Desk) -> None:
     desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
     case = a_case(CONTEXT_LOSS)
+    # So much was taught that not all of it has room: then the rules know two changes of a setting.
+    taught(desk, "long", ["Γράψε πρώτα το τεστ. " * 10] * 8)
     broken = desk.propose(case)
     assert isinstance(broken, Proposal), broken
     with desk.work.lab.stopped(), sqlite3.connect(desk.home / "state" / "ledger.sqlite") as ledger:

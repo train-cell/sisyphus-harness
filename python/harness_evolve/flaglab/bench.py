@@ -32,22 +32,12 @@ from harness_eval.arena.record import Attempt
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.runner import RunStoppedError, run_suite
 from harness_eval.arena.task import Suite, load_suite
-from harness_eval.gate.evidence import rows_of
+from harness_eval.gate.evidence import rows_of, tokens_of
 from harness_eval.gate.policy import Policy
 from harness_eval.gate.run import MORE_TRIES, limits_from
 from harness_eval.gate.trial import BASELINE
-from harness_eval.stats import (
-    AttemptRow,
-    Claim,
-    Comparison,
-    ComparisonPlan,
-    Metric,
-    NoiseBand,
-    Typical,
-    evaluate,
-    from_suites,
-    typical_values,
-)
+from harness_eval.stats import AttemptRow, Metric, from_suites, typical_values
+from harness_eval.stats.bounds import MIN_FAMILIES
 from harness_eval.usage import PriceTable
 from harness_memory.distill.place import keep
 from harness_protocol.canonical import canonical_sha256
@@ -56,7 +46,8 @@ from harness_evolve.economics.amounts import Amount
 from harness_evolve.economics.used import ROOM, Used, used_in
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.flaglab.catalogue import FILE, file_of, switches_id
-from harness_evolve.flaglab.search import COSTS_MORE, HARMS, HELPS, SAME, UNKNOWN, NoRoom, Seen
+from harness_evolve.flaglab.compared import LEAST_GAIN, compared
+from harness_evolve.flaglab.search import NoRoom, Seen
 from harness_evolve.observe.record import Json
 from harness_evolve.prove.arm import PLACE, Tried, check_laid, lay
 from harness_evolve.prove.told import Told
@@ -68,6 +59,8 @@ ATTEMPTS: Final = "attempts"
 # The fewest repetitions that the statistics accept.
 REPEAT: Final = 3
 A_MINUTE_MS: Final = 60_000
+# So many letters of what a program has said when it crashed.
+LAST_WORDS: Final = 300
 HYPOTHESIS: Final = "another set of switches needs fewer tokens for a solved task of this model"
 STOPS: Final = "after the last planned attempt, or when the budget of the search is used up"
 
@@ -99,6 +92,15 @@ class Spent:
     minutes: float
 
 
+def suite_of(root: Path) -> Suite:
+    suite = load_suite(root)
+    families = {task.spec.family for task in suite.tasks}
+    if len(families) < MIN_FAMILIES:
+        text = f"{MIN_FAMILIES} families of tasks are the fewest, and these are {len(families)}"
+        raise EvolveFailure("ERR_SUITE_SMALL", text)
+    return suite
+
+
 @dataclass
 class ArenaBench:
     """`folder` keeps every run, so the same search goes on after a stop and makes no run twice.
@@ -119,12 +121,12 @@ class ArenaBench:
     # Attempts whose arm did not say what it has used.
     silent: int = 0
     attempts: int = 0
-    _typical: dict[Metric, Typical] = field(default_factory=dict)
+    # What each task needs with every switch off.
+    _usual: Mapping[str, float] = field(default_factory=dict)
     _limits: Limits = field(default_factory=dict)
-    _solved: int = 0
 
     def __post_init__(self) -> None:
-        self._suite: Suite = load_suite(self.suite_root)
+        self._suite: Suite = suite_of(self.suite_root)
         self._usual_run = ""
         self._why_no_room = ""
 
@@ -137,26 +139,49 @@ class ArenaBench:
         keep(self.folder / ARMS, [{"local": not self.tried.is_paid}])
         # An attempt that nobody could count is taken for as large as it may be.
         keep(self.folder / ROOM, {"tokens_each": largest})
-        run = self._run(USUAL, {BASELINE: frozenset()}, self._suite, None)
-        rows = self._rows(run)
-        self._solved = sum(row.outcome == "solved" for row in rows)
-        if self._solved == 0:
-            text = (
-                "with every switch off the arm solves none of the tasks, so nothing can be compared"
-            )
-            raise EvolveFailure("ERR_NOTHING_SOLVED", text)
-        self._typical = {
-            metric: typical_values(rows, BASELINE, metric)
-            for metric in (Metric.TOKENS, Metric.TIME)
-        }
-        self._limits = limits_from(rows, limits_of(self._suite), self.policy)
+        try:
+            run = self._run(USUAL, {BASELINE: frozenset()}, self._suite, None)
+            rows = self._rows(run)
+            counted = [row for row in rows if row.tokens is not None]
+            known = {row.task for row in counted}
+            solves = any(row.outcome == "solved" for row in rows)
+            if not solves or known != {row.task for row in rows}:
+                raise self._useless(
+                    [one for one in run.attempts if one.record.task_id not in known]
+                )
+        except EvolveFailure:
+            # The arm does not work. When somebody has repaired it, the same search begins again
+            # with these runs. The ones of before stay, because they have cost something.
+            number = len(list(self.folder.glob(f"{USUAL}-*")))
+            (self.folder / USUAL).rename(self.folder / f"{USUAL}-{number}")
+            raise
+        self._usual = typical_values(counted, BASELINE, Metric.TOKENS).values
+        self._limits = limits_from(counted, limits_of(self._suite), self.policy)
         self._usual_run = run.journal_sha256
+
+    def _useless(self, silent: Sequence[Attempt]) -> EvolveFailure:
+        """Why nothing can be compared with this arm. `silent` are attempts that nobody could count,
+        and the words of one that has crashed say the most."""
+        for item in silent:
+            place = evidence_folder(self.folder / USUAL, str(item.record.attempt)) / "stderr"
+            said = place.read_text(encoding="utf-8", errors="replace") if place.is_file() else ""
+            if item.record.outcome == "crashed" and said.strip():
+                words = said.strip().splitlines()[-1][:LAST_WORDS]
+                return EvolveFailure(
+                    "ERR_ARM", f"the arm has crashed. Its last words were: {words}"
+                )
+        if silent:
+            name = silent[0].record.task_id
+            text = f"nobody could count the tokens of {name}. Is `usage_dialect` right?"
+            return EvolveFailure("ERR_ARM", text)
+        text = "with every switch off the arm solves none of the tasks, so nothing can be compared"
+        return EvolveFailure("ERR_NOTHING_SOLVED", text)
 
     def room(self) -> int:
         spent, each = self.spent(), len(self._suite.tasks) * REPEAT
         if spent.used.tokens is None:
             return 0
-        tokens = sum(self._typical[Metric.TOKENS].values.values()) * REPEAT
+        tokens = sum(self._usual.values()) * REPEAT
         # An attempt takes longer than its program: a home, a judge, and the end of both.
         minutes = spent.minutes / spent.used.attempts * each
         left = [
@@ -185,22 +210,9 @@ class ArenaBench:
         name = f"flags-{canonical_sha256(self._identity(arms))[:32]}"
         self._register(name, len(arms))
         rows = self._rows(self._run(name, arms, suite, name))
-        plan = ComparisonPlan(
-            claim=Claim.PROMOTION,
-            primary=Metric.TOKENS,
-            baseline=BASELINE,
-            candidates=tuple(arm for arm in arms if arm not in (BASELINE, AGAIN)),
-            noise=((BASELINE, AGAIN),),
-            suites=from_suites([suite]),
-            repetitions=REPEAT,
-            typical=self._typical,
-            limit=self.policy.regression.limit_factor,
-            money_unknown=self.prices is None and not self.tried.is_paid,
-        )
-        found = evaluate(rows, plan)
-        return [
-            _seen(one, against, arms[one.candidate], found.noise, rows) for one in found.comparisons
-        ]
+        others = {arm: on for arm, on in arms.items() if arm not in (BASELINE, AGAIN)}
+        limit = self.policy.regression.limit_factor
+        return compared(rows, against, others, self._usual, limit, self.seed)
 
     def _identity(self, arms: Mapping[str, frozenset[str]]) -> Json:
         """The same comparison has the same name, so after a stop its runs are found again."""
@@ -220,7 +232,7 @@ class ArenaBench:
                 "experiment_id": name,
                 "hypothesis": HYPOTHESIS,
                 "primary_outcome": str(Metric.TOKENS),
-                "margin": Claim.PROMOTION.margin,
+                "margin": LEAST_GAIN,
                 "max_attempts": len(self._suite.tasks) * REPEAT * arms,
                 "stopping_rule": STOPS,
                 "scorer_sha256": code_digest(),
@@ -249,6 +261,9 @@ class ArenaBench:
         try:
             self._go(out, load_arms(out / ARMS), suite, experiment_id)
         except RunStoppedError:
+            silent = self._silent() if name == USUAL else ()
+            if len(silent) >= REPEAT or (silent and self._why_no_room):
+                raise self._useless(silent) from None
             if self._why_no_room:
                 raise NoRoom(self._why_no_room) from None
             raise
@@ -284,8 +299,17 @@ class ArenaBench:
             regrade(suite, out, dict(os.environ))
         raise ArenaError(NOT_FINISHED, "the runs are not complete; the same command goes on")
 
+    def _silent(self) -> Sequence[Attempt]:
+        """The first attempts, when nobody could count any of them. Each one is charged as the
+        largest, and more of them would show nothing else."""
+        out = self.folder / USUAL
+        so_far = attempts_so_far(out)[0] if (out / JOURNAL).is_file() else ()
+        return () if any(tokens_of(one) is not None for one in so_far) else so_far
+
     def _stops(self) -> str | None:
         """Asked before each attempt. Whatever the plan has said, nobody spends more than this."""
+        if not self._usual and len(self._silent()) >= REPEAT:
+            return "the arm does not work"
         spent = self.spent()
         most = max((limit["token_limit"] for limit in self._limits.values()), default=0)
         used = spent.used
@@ -357,38 +381,3 @@ def _account_in(place: Path) -> Json | None:
             # intentionally ignored: an account without it is counted like no account
             return None
     return None
-
-
-def _seen(
-    one: Comparison,
-    against: frozenset[str],
-    on: frozenset[str],
-    noise: NoiseBand,
-    rows: Sequence[AttemptRow],
-) -> Seen:
-    mine = [row for row in rows if row.arm == one.candidate]
-    ratio = one.ratios[Metric.TOKENS].per_solved
-    numbers = {} if ratio is None else {
-        "tokens": ratio.estimate, "lower": ratio.lower, "upper": ratio.upper
-    }  # fmt: skip
-    solved = sum(row.outcome == "solved" for row in mine)
-    return Seen(on, against, word_of(one, noise), solved, len(mine), **numbers)
-
-
-def word_of(one: Comparison, noise: NoiseBand) -> str:
-    """A difference counts when it is larger than the one between two runs of the same (plan §4
-    rule 5). Fewer tokens count only when no solved task was lost for them."""
-    success, ratio = one.success, one.ratios[Metric.TOKENS].per_solved
-    if success is None or noise.success is None:
-        return UNKNOWN
-    if one.protected_lost or success.estimate < -noise.success:
-        return HARMS
-    solves_more = success.estimate > noise.success
-    band = noise.ratios.get(Metric.TOKENS)
-    if ratio is None or band is None or ratio.lower is None or ratio.upper is None:
-        return COSTS_MORE if solves_more else UNKNOWN
-    if ratio.estimate * band < 1 and ratio.upper < 1:
-        return HELPS
-    if solves_more:
-        return COSTS_MORE
-    return HARMS if ratio.estimate > band and ratio.lower > 1 else SAME

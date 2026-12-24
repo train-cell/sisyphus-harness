@@ -28,6 +28,7 @@ from tests.harness_evolve.propose.propose_support import (
     runs_of,
     stored,
     used_tokens,
+    using,
     writes,
 )
 
@@ -171,6 +172,26 @@ def test_a_program_that_cannot_start_costs_nothing(desk: Desk, tmp_path: Path) -
     assert answer.code == "unfit"
     # Nobody was asked, so nothing is charged.
     assert (held_tokens(desk), used_tokens(desk)) == ((0, 0), 0)
+    # The part has its day of rest now, and what was set aside for a second trial is given back.
+    desk.limits(cooldown_hours=24, max_per_cluster=3, max_per_day=12)
+    answer = desk.propose(case, artifact_id=RULE, writer=writer)
+    assert isinstance(answer, NoProposal)
+    assert answer.code == "rests"
+    assert (held_tokens(desk), used_tokens(desk)) == ((0, 0), 0)
+
+
+def test_a_model_can_write_also_for_very_large_tasks(desk: Desk, tmp_path: Path) -> None:
+    """The contract of a run allows 100 million tokens, and the comparison leaves room for the
+    answer in them."""
+    case = using(a_case(CONTEXT_LOSS), 5_000_000)
+    left_to_a_model(desk, RULE, case)
+    model = Model("local", "able", "rev-1", "Q4")
+    measured(desk, model, "able", ABLE)
+    writer = writes(tmp_path, {"text": LINE, "tokens": 500, "cost_usd": 0.0}, model)
+    made = desk.propose(case, artifact_id=RULE, writer=writer)
+    assert isinstance(made, Proposal), made
+    held, _ = held_tokens(desk)
+    assert 99_000_000 < held <= 100_000_000 - 20_000
 
 
 def test_a_model_that_uses_more_than_it_may_is_charged_for_all_of_it(

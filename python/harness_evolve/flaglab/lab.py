@@ -26,7 +26,7 @@ from harness_protocol.client import KernelClient
 from harness_evolve.clock import Clock
 from harness_evolve.economics.amounts import NOTHING, Amount
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.flaglab.bench import ArenaBench, Budget
+from harness_evolve.flaglab.bench import ArenaBench, Budget, suite_of
 from harness_evolve.flaglab.catalogue import (
     FILE,
     TRIED,
@@ -46,7 +46,6 @@ from harness_evolve.propose.part import POLICY, Part, part_of
 from harness_evolve.propose.proposal import Proposal, Proposer, Searched
 from harness_evolve.propose.rank import saving_of
 from harness_evolve.propose.runs import LAST_STATES, is_late, run_of, search_folder
-from harness_evolve.propose.trial import OWNER
 from harness_evolve.propose.words import UNMEASURED
 from harness_evolve.prove.arm import Tried
 from harness_evolve.prove.told import Told, read_json
@@ -80,6 +79,9 @@ class Lab:
         model_id = self.tried.arm.get("model_id")
         if not isinstance(model_id, str) or not model_id:
             raise EvolveFailure("ERR_ARM", "the arm does not say which model it works with")
+        if self.tried.is_paid and self.budget.dollars is None:
+            text = "this model costs money, so say how many dollars the search may use"
+            raise EvolveFailure("ERR_BUDGET", text)
         for flag in self.only:
             if flag not in TRIED:
                 why = why_left_out(flag) or ("no switch has this name", "")
@@ -115,7 +117,7 @@ class Lab:
         about = {
             "model_id": model_id,
             "free": sorted(free),
-            "suite": load_suite(self.suite).digest,
+            "suite": suite_of(self.suite).digest,
             "own": dict(sorted(standing.own.items())),
             "seed": self.seed,
         }
@@ -206,6 +208,3 @@ def _places(folder: Path) -> Path:
         keep(kept, {"root": str(root)})
     told: Json = read_json(kept)
     return Path(told["root"])
-
-
-__all__ = ["OWNER", "Lab"]

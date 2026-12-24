@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Final
 
 from harness_evolve.flaglab.bench import ArenaBench, Spent
-from harness_evolve.flaglab.catalogue import LEFT_OUT, TRIED, Standing
-from harness_evolve.flaglab.search import COSTS_MORE, HARMS, HELPS, SAME, UNKNOWN, Found, Seen
+from harness_evolve.flaglab.catalogue import Standing
+from harness_evolve.flaglab.search import HARMS, HELPS, SAME, SOLVES_MORE, UNKNOWN, Found, Seen
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.operators import Say, say
 
@@ -21,7 +21,7 @@ WORDS: Final[dict[str, Say]] = {
     HELPS: ("helps", "βοηθά"),
     HARMS: ("harms", "βλάπτει"),
     SAME: ("no difference", "καμία διαφορά"),
-    COSTS_MORE: ("solves more, for more tokens", "λύνει περισσότερα, με περισσότερα tokens"),
+    SOLVES_MORE: ("solves more tasks", "λύνει περισσότερες εργασίες"),
     UNKNOWN: ("not known", "άγνωστο"),
     DEAD: ("never changed anything", "δεν άλλαξε ποτέ τίποτα"),
     NOT_TRIED: ("no room in the budget", "δεν χώρεσε στο όριο"),
@@ -171,7 +171,7 @@ class Report:
     def _by_hand(self, language: str) -> list[str]:
         """What the person can do on their own when the change does not go on by itself."""
         last = self.found.last
-        if self.candidate_id is not None or last is None or last.word not in (HELPS, COSTS_MORE):
+        if self.candidate_id is not None or last is None or last.word not in (HELPS, SOLVES_MORE):
             return []
         differ = sorted(last.on ^ self.standing.now)
         said = say(("You can set it yourself:", "Μπορείς να το ορίσεις εσύ:"), language)
@@ -235,10 +235,10 @@ def why_none(report: Report, language: str) -> str:
             "There was no room left to compare the set with what is switched on now.",
             "Δεν έμεινε χώρος για να συγκριθεί το σύνολο με ό,τι είναι ανοιχτό τώρα.",
         )
-    elif found.last.word == COSTS_MORE:
+    elif found.last.word == SOLVES_MORE:
         text = (
-            "The set solves more tasks and needs more tokens. Whether that is worth it, you say.",
-            "Το σύνολο λύνει περισσότερα και θέλει περισσότερα tokens. Αν αξίζει, το λες εσύ.",
+            "The set solves more tasks and saves no tokens. Whether that is worth it, you say.",
+            "Το σύνολο λύνει περισσότερα και δεν γλιτώνει tokens. Αν αξίζει, το λες εσύ.",
         )
     else:
         text = (
@@ -250,6 +250,3 @@ def why_none(report: Report, language: str) -> str:
 
 def _fixed(standing: Standing) -> frozenset[str]:
     return frozenset(flag for flag, is_on in standing.own.items() if is_on)
-
-
-__all__ = ["LEFT_OUT", "TRIED", "Report", "change_text", "why_none"]

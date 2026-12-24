@@ -128,7 +128,9 @@ class Trial:
         self._make_runs(comparison)
         works = run_of(self._system, self.works)
         assert works is not None
-        why = set_aside(purse_of(self._system, works), works) or self.purse_of_writer()[1]
+        writes, why = None, set_aside(purse_of(self._system, works), works)
+        if not why:
+            writes, why = self.purse_of_writer()
         if why:
             self.end("there is no budget for all of it")
             raise Refused("queued", why)
@@ -145,6 +147,9 @@ class Trial:
             self._look()
         except Refused as refused:
             if refused.code == "rests":
+                if writes is not None:
+                    # Nobody was asked.
+                    writes.settle(writes_of(self.asks), 0, 0.0)
                 self.end("no trial is allowed now")
             raise
         self.trial_id = answer["trial"]["trial_id"]

@@ -22,12 +22,13 @@ from harness_evolve.flaglab.catalogue import with_needs, without
 HELPS: Final = "helps"
 # It loses solved tasks, or it needs more tokens and gives nothing for them.
 HARMS: Final = "harms"
-# It solves more and needs more. Whether that is worth it, a person says.
-COSTS_MORE: Final = "solves_more_for_more"
+# It solves more, and nobody has seen that it saves something. Whether that is worth it, a person
+# says.
+SOLVES_MORE: Final = "solves_more"
 # No difference that is larger than the one between two runs of the same.
 SAME: Final = "no_difference"
 UNKNOWN: Final = "unknown"
-GOOD: Final = frozenset({HELPS, COSTS_MORE})
+GOOD: Final = frozenset({HELPS, SOLVES_MORE})
 # The runs of the last comparison: what is used now twice, and the set that was found.
 LAST: Final = 3
 
