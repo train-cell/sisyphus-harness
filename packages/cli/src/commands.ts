@@ -17,12 +17,14 @@ import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
 import { explain, inspect } from "./commands/inspect.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
+import { learn, learnYes } from "./commands/learn.ts";
 import { models, modelsFind, modelsUse } from "./commands/models.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
 import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
+import { switches, switchesSet } from "./commands/switches.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
 import { tui } from "./tui/command.ts";
@@ -53,6 +55,10 @@ export const COMMANDS: readonly Command[] = [
   externalOff,
   flags,
   flagsSet,
+  learn,
+  learnYes,
+  switches,
+  switchesSet,
   sandbox,
   sandboxOpen,
   sandboxClose,

@@ -21,6 +21,8 @@ export interface Job {
   /** How long a question waits for an answer from another surface when nobody sits at this one. */
   readonly patienceMs: number;
   readonly goalMessage?: string;
+  /** The files that the person took back since the run before this one, looked at before this run changed anything. */
+  readonly undone?: readonly string[];
   /** How much is spent on the task and how widely it is checked. */
   readonly preference?: Preference;
   /** `provider/model` of whoever plans, and looks at a change a second time. Absent when it is the one that does the work. */

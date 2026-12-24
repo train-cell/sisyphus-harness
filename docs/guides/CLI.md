@@ -49,6 +49,10 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `external off NAME` | lets it do nothing more |
 | `flags` | the features that can be switched on and off |
 | `flags set FLAG VALUE` | switches one |
+| `switches` | the two switches that decide what the harness may write by itself |
+| `switches set NAME on\|off` | switches one: `new-parts` (a lesson, a skill or a rule may be made) or `changes-of-itself` (a part in use may change) |
+| `learn [FOCUS...]` | keeps a lesson from your newest correction, or from the words of FOCUS. It is only proposed |
+| `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
 | `sandbox` | what the commands of a run can use beside the project |
 | `sandbox open FOLDER...` | lets commands read folders and run the programs in them |
 | `sandbox close FOLDER...` | takes them away again |
@@ -678,6 +682,8 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
+| `learning.corrections` | makes a test and a proposal of a correction you make in a conversation, and waits for your yes |
+| `learning.experience` | makes a skill draft of a hard task that worked in the end, after at least two failed attempts |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
 
 ```bash
@@ -685,6 +691,17 @@ sisyphus flags set hooks.enabled on
 sisyphus flags set runtime.check_repair 2
 sisyphus flags set context.compaction on --model qwen3-coder
 ```
+
+## What the harness learns from your words
+
+When you correct a run ("no, use pnpm, not npm"), the harness can keep the correction. Both flags, `learning.corrections` and `learning.experience`, are off until you switch them on. Nothing is looked at while they are off.
+
+- After each run of a conversation the harness looks at your newest message. If it is a correction, it makes a test of it and a proposal.
+- Before a new run the harness asks what you have taken back since the last one, so that an undo is seen.
+- `learn` does the same for the newest correction, or for the lesson that you name: `sisyphus learn "use pnpm, not npm"`. `/learn` in the interface is the same command.
+- A proposal waits. Nothing counts until you say yes with the words that it prints: `sisyphus learn yes ARTIFACT DIGEST`. A lesson is only written when `new-parts` is on (`sisyphus switches set new-parts on`); it is off at the beginning.
+
+What is not here yet: a lesson is tried in a copy of the project inside the sandbox before it is proposed, and that place is not in this build. Until it is, `learn` and the look after a run say so with `ERR_LEARN_ROOM`, and nothing is proposed. The yes is refused with `ERR_APPROVAL_REQUIRED` for the same reason, because the store has no promotion in this build.
 
 ## Rules that sleep
 

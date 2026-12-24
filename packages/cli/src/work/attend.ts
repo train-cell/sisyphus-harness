@@ -19,6 +19,7 @@ import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { Job } from "./begin.ts";
 import { hookFolders } from "./hook-places.ts";
+import { isWorthALine, type LearnPlace, learnedLines, lookAfter, runsOf } from "./learn.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
 import { takeoverAfter } from "./takeover.ts";
@@ -48,6 +49,7 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
   const word = new PersonsWord();
   for (let job = first; ; ) {
     const { result, model } = await oneRun(surface, job, word);
+    await lookAfterRun(surface, job, model);
     await tellOfRise(system, job, output, look);
     // Each agent of a task has asked every other model that could go on with its work.
     const next =
@@ -73,6 +75,23 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
     await pause(next.waitMs, io.interrupted);
     job = next.job;
   }
+}
+
+/** After a run: the learner looks at the newest message of the conversation. A line is shown only when there is one to show. */
+async function lookAfterRun(surface: Surface, job: Job, model: KnownModel): Promise<void> {
+  const { io, output, kernel, look } = surface;
+  const system = await kernel.system();
+  const { run } = job.grant;
+  const place: LearnPlace = {
+    appHome: kernel.appHome,
+    project: { project_id: run.contract.project.project_id, root: run.contract.project.root },
+    model: { model_id: model.info.id, provider_id: model.provider.id },
+  };
+  const runs = await runsOf(system, run.contract.session_id);
+  const undone = job.undone === undefined ? {} : { undone: job.undone };
+  const learned = await lookAfter(system, place, { runs, ...undone }, io.interrupted);
+  if (learned === null || !isWorthALine(learned)) return;
+  for (const text of learnedLines(learned)) output.note(look.quiet(`· ${text}`));
 }
 
 /** What a run and every agent below it get from this surface. */

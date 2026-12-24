@@ -42,8 +42,24 @@ export const EVOLVE_FLAGS: readonly KnownFlag[] = [
   },
 ].map(asSwitch);
 
+/**
+ * The two switches of learning from the words of the person (plan §9.2). The rows come from `learningFlagRows` in the runtime;
+ * a test keeps this list and that one equal, so a flag that is added there is not missing here.
+ */
+export const LEARNING_FLAGS: readonly KnownFlag[] = [
+  {
+    flag_id: "learning.corrections",
+    what: "Makes a test and a proposal of a correction you make in a conversation, and waits for your yes",
+  },
+  {
+    flag_id: "learning.experience",
+    what: "Makes a skill draft of a hard task that worked in the end, after at least two failed attempts",
+  },
+].map(asSwitch);
+
 export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...EVOLVE_FLAGS,
+  ...LEARNING_FLAGS,
   ...Object.values(RUNTIME_FLAGS),
   ...Object.values(CONTEXT_FLAGS).map(asSwitch),
   ...Object.values(TOOL_FLAGS).map(asSwitch),

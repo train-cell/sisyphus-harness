@@ -31,6 +31,8 @@ it("lists every flag of the program, all off", async () => {
     "evolve.observe",
     "evolve.propose",
     "hooks.enabled",
+    "learning.corrections",
+    "learning.experience",
     "orchestration.critic",
     "orchestration.external",
     "orchestration.parallel",
