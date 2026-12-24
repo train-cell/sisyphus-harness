@@ -134,7 +134,7 @@ async function castIn(given: Given, goal: string): Promise<Cast> {
   tell(announced(chosen, caps));
   const { contract, scope } = last;
   const cast = await castFor({
-    ...{ chosen, file, goal, localOnly, note, signal, changes, cwd: root },
+    ...{ chosen, file, goal, caps, localOnly, note, signal, changes, cwd: root },
     ...{ given: { options: {} }, goesOn: true, isCommitted: false },
     rows: await storedFlags(system),
     contract: { project: contract.project, editable_scope: [...scope] },

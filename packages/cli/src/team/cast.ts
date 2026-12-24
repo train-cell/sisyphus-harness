@@ -4,6 +4,7 @@ import { nameOf } from "@harness/router";
 import { textOf } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
 import type { ModelsFile } from "../models/settings.ts";
+import type { Caps } from "../work/budget.ts";
 import { chooseModel, type KnownModel, meet, mustBeUsable } from "../work/provider.ts";
 import { type Chosen, inWay } from "../work/route.ts";
 import { type Chosen as ChosenWay, type WayWanted, wayOf } from "./ways.ts";
@@ -13,6 +14,8 @@ export interface CastWanted extends Omit<WayWanted, "modelId"> {
   readonly file: ModelsFile;
   /** Nothing of the task may leave this computer. */
   readonly localOnly: boolean;
+  /** What the whole task may use, whoever works on it. */
+  readonly caps: Caps;
   readonly note: (text: string) => void;
   readonly signal: AbortSignal;
 }
@@ -39,12 +42,20 @@ export async function castFor(wanted: CastWanted): Promise<Cast> {
     return { chosen: inThisWay, way, planner: null };
   }
   const planner = await plannerFor(wanted);
+  if (planner.name !== model.name) tellOf(planner, wanted);
   const { local_only, allowed_providers } = chosen.privacy;
   const privacy = {
     local_only: local_only && planner.isLocal,
     allowed_providers: [...new Set([...allowed_providers, planner.provider.id])],
   };
   return { chosen: { ...inThisWay, privacy }, way, planner: planner.name };
+}
+
+/** Before anything is sent the person hears where to, and how much money the task can take at most (plan H4). */
+function tellOf({ name, notes, info }: KnownModel, { caps, note }: CastWanted): void {
+  for (const text of notes) note(text);
+  if (info.price !== null && caps.max_cost_usd !== undefined)
+    note(`${name} costs money: the whole task takes at most $${caps.max_cost_usd.toFixed(2)}`);
 }
 
 /** The one that the person has named, else the one of the owner, else the strongest one that the task may ask anyway. */

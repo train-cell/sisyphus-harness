@@ -156,7 +156,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const { chosen, way, planner } = await castFor({
     ...{ chosen: one, file, given, localOnly, note, goesOn, goal, cwd: io.cwd },
     isCommitted: kept.base !== null && kept.changed.length === 0,
-    signal: io.interrupted,
+    ...{ caps, signal: io.interrupted },
     ...{ rows: await storedFlags(system), changes: mode !== "plan" },
     contract: { project: kept.ref, editable_scope: [...places] },
   });
