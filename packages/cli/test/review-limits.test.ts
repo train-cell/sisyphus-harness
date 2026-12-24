@@ -1,0 +1,144 @@
+/** Where the automatic review ends (plan §6.2): files that change under it, words that may not leave, a program that was killed, a team. */
+import { existsSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { cassetteOf, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { cutOff } from "./support/cut-off.ts";
+import { at, flat, partOf, runsIn, switchOn } from "./support/team.ts";
+import { twoModels, UNASKED } from "./support/two-models.ts";
+import { bash, Workshop, writes } from "./support/workshop.ts";
+
+let shop: Workshop;
+beforeAll(async () => {
+  shop = await Workshop.open();
+  await shop.scene([says(text("Ναι."))]);
+  await switchOn(shop, "parallel");
+  const { exit, err } = await shop.cli(["flags", "set", "trust.auto_review", "on"]);
+  if (exit !== 0) throw new Error(err);
+});
+afterAll(async () => {
+  await closeReplays();
+  await shop.close();
+});
+
+const EDITS = ["--mode", "accept-edits"];
+const NONE = ["--check", "true"];
+const done = says(text("Έτοιμο."));
+const allows = says(text('{"decision":"allow","reason":"ordinary"}'));
+const PRICE = {
+  ...{ input_per_mtok: 1, cached_input_per_mtok: 1, output_per_mtok: 1 },
+  as_of: "2026-12-01",
+};
+const REVIEWER = { routing: { reviewer: "large/replay-model" } };
+const isMade = (name = "νέο.txt") => existsSync(shop.inProject(name));
+
+describe("a review", () => {
+  it("holds only for the script that was read, not for one that took its place meanwhile", async () => {
+    const slow = says(text('{"decision":"allow","reason":"ordinary"}', 1_500));
+    const { large } = await twoModels(shop, [bash("sh a.sh"), done], [slow], REVIEWER);
+    writeFileSync(shop.inProject("a.sh"), "echo 1 > one.txt\n");
+    const running = shop.cli(["run", "Τρέξε το", ...EDITS, ...NONE]);
+    while (large.player.requests.length === 0) await new Promise((next) => setTimeout(next, 10));
+    writeFileSync(shop.inProject("a.sh"), "echo 2 > two.txt\n");
+    const ran = await running;
+    expect([isMade("one.txt"), isMade("two.txt")], flat(ran)).toEqual([false, false]);
+    expect(flat(ran)).toContain("one question of this run had no answer");
+  });
+
+  it.each<[string, () => void]>([
+    [
+      "is too long to be read with care",
+      () => writeFileSync(shop.inProject("a.sh"), `echo > νέο.txt\n${"# x\n".repeat(20_000)}`),
+    ],
+    [
+      "has signs that nobody sees",
+      () => writeFileSync(shop.inProject("a.sh"), "echo > νέο.txt #\u202e\n"),
+    ],
+  ])("is not made about a script that %s", async (_what, make) => {
+    const { large } = await twoModels(shop, [bash("sh a.sh"), done], UNASKED, REVIEWER);
+    make();
+    const ran = await shop.cli(["run", "Τρέξε το", ...EDITS, ...NONE]);
+    expect(large.player.requests, flat(ran)).toHaveLength(0);
+    expect(isMade()).toBe(false);
+    expect(flat(ran)).toContain("not allowed, because nobody is here");
+  });
+
+  it("reads what really runs when the script is a link, and not what the link is called", async () => {
+    const { large } = await twoModels(shop, [bash("sh a.sh"), done], [allows], REVIEWER);
+    writeFileSync(shop.inProject("b.sh"), "echo έγινε > νέο.txt\n");
+    symlinkSync("b.sh", shop.inProject("a.sh"));
+    const ran = await shop.cli(["run", "Τρέξε το", ...EDITS, ...NONE]);
+    const words = large.player.requests[0]?.request.messages.map((one) => one.text).join("\n");
+    expect(words, flat(ran)).toContain('"b.sh"');
+    expect(words).toContain("echo έγινε > νέο.txt");
+    expect(isMade()).toBe(true);
+  });
+
+  it("reads what a name of the project starts", async () => {
+    const { large } = await twoModels(shop, [bash("npm run make-it"), done], [allows], REVIEWER);
+    const scripts = { "make-it": "echo έγινε > νέο.txt", other: "echo secret-of-another" };
+    writeFileSync(shop.inProject("package.json"), JSON.stringify({ name: "x", scripts }));
+    const ran = await shop.cli(["run", "Τρέξε το", ...EDITS, ...NONE]);
+    const words = large.player.requests[0]?.request.messages.map((one) => one.text).join("\n");
+    expect(words, flat(ran)).toContain("echo έγινε > νέο.txt");
+    expect(words).not.toContain("secret-of-another");
+  });
+
+  it("is made on this computer when nothing of the task may leave it", async () => {
+    const turns = [bash("touch νέο.txt"), allows, done];
+    const { small, large } = await twoModels(shop, turns, UNASKED, REVIEWER);
+    const far = {
+      id: "far",
+      dialect: "openai",
+      base_url: "https://models.invalid/v1",
+      models: [{ id: "judge", context_window: 64_000, price: PRICE }],
+    };
+    const provider = { id: "small", dialect: "openai", base_url: `${small.url}/v1` };
+    const model = { id: "replay-model", context_window: 64_000 };
+    shop.models({
+      default: "small/replay-model",
+      providers: [{ ...provider, models: [model] }, far],
+      routing: { reviewer: "far/judge", models: ["small/replay-model"] },
+    });
+    const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS, ...NONE, "--local-only"]);
+    expect(flat(ran)).toContain("far/judge does not judge this");
+    expect(isMade(), flat(ran)).toBe(true);
+    expect([small.player.requests.length, large.player.requests.length]).toEqual([3, 0]);
+  });
+
+  it("goes on after its program was killed, by the same model and with the same condition", async () => {
+    // Nobody answers the first one, because the review leaves it to the person.
+    const asks = says(text('{"decision":"ask","reason":"δεν ξέρω"}'));
+    const first = [writes("α.md", "x\n"), bash("touch never", "q1")];
+    const { small, large } = await twoModels(shop, first, [asks], REVIEWER);
+    const until = ["--until", "α.md υπάρχει and β.md υπάρχει"];
+    await cutOff(shop, "Δύο αρχεία", undefined, [...EDITS, ...until]);
+    await small.goOn(cassetteOf([bash("touch β.md"), done]));
+    const judge = await large.goOn(cassetteOf([allows]));
+    const ran = await shop.cli(["resume", "last"]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(isMade("β.md")).toBe(true);
+    expect(judge.player.requests).toHaveLength(1);
+  });
+
+  it("answers for every agent of a team, and each answer is about its own copy", async () => {
+    const both = [
+      partOf("part-1", bash("mkdir one")),
+      partOf("part-2", bash("mkdir two")),
+      partOf("part-1", writes("one/x.txt", "1\n")),
+      partOf("part-2", writes("two/x.txt", "2\n")),
+      partOf("part-1", says(text("Ένα."))),
+      partOf("part-2", says(text("Δύο."))),
+    ];
+    const judged = [at("mkdir one", allows), at("mkdir two", allows)];
+    const { large } = await twoModels(shop, both, judged, REVIEWER);
+    const parts = ["--part", "one: write one/x.txt", "--part", "two: write two/x.txt"];
+    const ran = await shop.cli(["run", "Δύο φάκελοι", ...EDITS, ...parts]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(large.player.requests).toHaveLength(2);
+    expect(flat(ran)).toContain("has allowed this in your place: bash: mkdir one");
+    expect(flat(ran)).toContain("has allowed this in your place: bash: mkdir two");
+    expect(existsSync(shop.inProject("one"))).toBe(false);
+    const states = (await runsIn(shop)).slice(-5).map(({ state }) => state);
+    expect(states).toEqual(Array(5).fill("succeeded"));
+  });
+});
