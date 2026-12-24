@@ -238,12 +238,16 @@ pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
 }
 
 /// The runs below a run have ended with it, in the same transaction. Here their commands are told to stop too, with every process of them. The
-/// answer has these runs with their last leases.
+/// answer has these runs with their last leases. A run that works below it has begun since then: it took over, or it looks at the work. A
+/// repeat of the call leaves that one alone, and so everything below it that works.
 pub(super) fn stop_below(app: &App, run_id: &str) -> Result<Vec<(String, i64)>, KernelError> {
     let mut stopped = Vec::new();
     for below in runs::below(&app.ledger, run_id).map_err(KernelError::from)? {
-        app.guards.stop_commands(&below);
         let record = runs::get(&app.ledger, &below).map_err(KernelError::from)?;
+        if !runs::is_terminal(record.state) {
+            continue;
+        }
+        app.guards.stop_commands(&below);
         app.workers.ended(&below, record.lease_epoch);
         stopped.push((below, record.lease_epoch));
     }

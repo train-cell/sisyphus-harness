@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { cutOff } from "./support/cut-off.ts";
 import { at, flat, partOf, runsIn, switchOn } from "./support/team.ts";
-import { twoModels } from "./support/two-models.ts";
+import { many, twoModels } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -70,6 +70,41 @@ describe("a task in parts whose program was killed", () => {
     // The receipt has the use of both programs.
     const { receipt } = await shop.at.system.call("run.receipt", { run_id: lead });
     expect(receipt?.terminal_state).toBe("succeeded");
+  });
+});
+
+describe("a task whose program was killed while a check ran", () => {
+  const yes = { isTerminal: true, replies: many(["Allow this once?", "y"] as const, 9) };
+
+  it("goes on, and the check runs again", async () => {
+    await shop.scene([
+      partOf("part-1", writes("one/x.txt", "1\n")),
+      partOf("part-1", done("Ένα.")),
+      partOf("part-2", done("Δύο.")),
+    ]);
+    /** Says yes to the check, and waits until it is on its way. */
+    const checking = async (runId: string) => {
+      const said = await shop.cli(["approve", await shop.questionCode()], yes);
+      expect(said.exit, flat(said)).toBe(0);
+      for (;;) {
+        const { effects } = await shop.at.system.call("run.review", { run_id: runId });
+        if (effects.some(({ state }) => state === "dispatched")) return;
+        await new Promise((next) => setTimeout(next, 20));
+      }
+    };
+    // What is ignored stays in the stage, so only the first check is slow.
+    writeFileSync(shop.inProject(".gitignore"), "built.log\n");
+    shop.git("add", ".gitignore");
+    shop.git("commit", "--quiet", "-m", "rules");
+    const parts = ["--part", "one: write one/x.txt", "--part", "two: look at two"];
+    // No rule knows this command, so it may change something, and nobody can say how far it came.
+    const slow = "test -f built.log || { touch built.log; sleep 30; }; test -f one/x.txt";
+    const check = ["--check", slow];
+    await cutOff(shop, "Δύο φάκελοι", checking, [...EDITS, ...parts, ...check]);
+    const ran = await shop.cli(["resume", "last"], yes);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(flat(ran)).toContain("part-1 is done, and its work is taken");
+    expect((await runsIn(shop)).slice(-3).map(({ state }) => state)).toEqual(many("succeeded", 3));
   });
 });
 

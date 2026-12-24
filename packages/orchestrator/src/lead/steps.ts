@@ -38,7 +38,7 @@ export class Steps {
       known === undefined || known.run_id === null
         ? null
         : await hands.goOn({ ...step, run_id: known.run_id }, listening, signal);
-    if (left !== null) return this.#end(key, left);
+    if (left !== null && left.outcome !== "stopped") return this.#end(key, left);
     const run_id = hands.newRunId();
     await board.write({ change: "step", key, run_id });
     return this.#end(key, await hands.work({ ...step, run_id }, listening, signal));

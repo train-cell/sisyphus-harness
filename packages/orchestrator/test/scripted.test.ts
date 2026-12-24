@@ -116,6 +116,23 @@ describe("a script", () => {
     expect(site.accepted("Κοινό/γράψε 3")).toBe("x");
   });
 
+  it("puts them one after the other also when the record is slow", async () => {
+    const { append } = team.store;
+    team.store.append = async (event) => {
+      await new Promise((next) => setTimeout(next, 15));
+      return append.call(team.store, event);
+    };
+    await go(
+      `await Promise.all(["Κοινό", "κοινό/x", "a"].map((place) => tools.agent({ task: place, scope: [place] })));`,
+      ({ folder, goal }) => {
+        put(folder, `${task(goal)}/αρχείο`, "x");
+        return done();
+      },
+    );
+    const cards = team.board?.state.cards.map(({ card }) => card) ?? [];
+    expect(cards.map(({ behind }) => behind)).toEqual([[], [cards[0]?.id], []]);
+  });
+
   it("that breaks ends the task with its reason, and what was accepted stays", async () => {
     const { receipt } = await go(
       `await tools.agent({ task: "a", scope: ["a"] }); throw new Error("λάθος στο σενάριο");`,

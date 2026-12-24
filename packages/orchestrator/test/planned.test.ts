@@ -91,6 +91,17 @@ describe("planner and executor", () => {
     expect(team.errands[3]?.goal).toContain("λείπει: νέο.txt");
   });
 
+  it("is no success when the repair was cut off, because half of it can be there", async () => {
+    const { receipt, answer } = await go({
+      ...{ "the plan": plan, "the work": works, "the review": () => repair("λείπει ο τίτλος") },
+      "the repair": () => failed("provider_down"),
+    });
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "provider_down" });
+    expect(receipt.checks).toMatchObject([{ outcome: "passed" }]);
+    expect(answer).toBe("Έφτιαξα το νέο αρχείο.");
+    expect(team.notes).toEqual(["the repair did not come to its end: provider_down"]);
+  });
+
   it("does the work without a plan when the planner cannot be asked, and nobody reviews then", async () => {
     const { receipt } = await go({ "the plan": () => failed("provider_down"), "the work": works });
     expect(receipt.terminal_state).toBe("succeeded");
@@ -118,6 +129,14 @@ describe("planner and executor", () => {
       ...{ "the plan": plan, "the work": () => failed("repeated_failure") },
     });
     expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "repeated_failure" });
+    expect(team.notes).toEqual([]);
+  });
+
+  it("says in words why the executor could not begin, because the receipt has no place for them", async () => {
+    const why = "an agent was refused: όχι τώρα";
+    const { receipt } = await go({ ...{ "the plan": plan, "the work": () => failed(why) } });
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "work_failed" });
+    expect(team.notes).toEqual([`the work did not come to its end: ${why}`]);
   });
 
   it("ends everywhere when a common limit is reached", async () => {

@@ -45,6 +45,18 @@ begins when the program is started or a key is written, and stops when the termi
 Not measured: the first start after the computer was switched on, when no file is in memory yet, and a first screen that has to start the
 kernel. The line for words does not wait for the kernel.
 
+## The page in the browser
+
+The same computer, 2026-12-24, in the headless browser of the tests, with a run of 1,500 calls on the page. The clock begins at the click
+and stops when the browser has drawn its effect: another tab, other colors.
+
+| Part | Budget | Load 11 to 12: p50, p95 | |
+|---|---|---|---|
+| An action on the page is acknowledged | 200 ms | 16, 17 ms | kept |
+
+`apps/web/e2e/follow.spec.ts` measures it at each full check and fails above the budget. That the button of an answer shows at once that
+the answer is on its way, also when the server is slow, is checked in `apps/web/e2e/review.spec.ts`.
+
 ## Where the time of a turn goes
 
 One turn that reads a file, 44 ms from one request to the next at load 11:

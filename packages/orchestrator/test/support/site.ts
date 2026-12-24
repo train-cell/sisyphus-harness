@@ -35,6 +35,8 @@ export const done = (answer = "Έτοιμο."): Ended => ({
   ...{ outcome: "done", why: null, answer, session_id: null },
 });
 export const failed = (why: string): Ended => ({ ...done(""), outcome: "failed", why });
+/** The whole task was stopped around it. */
+export const stopped = (): Ended => ({ ...failed("stopped with the task"), outcome: "stopped" });
 /** Nobody goes on after this. */
 export const over = (reason: string): Ended => ({
   ...failed(reason),

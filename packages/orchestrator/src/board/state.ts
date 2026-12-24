@@ -41,6 +41,8 @@ export interface CardNow {
   readonly state: CardState;
   /** Whoever works on it, or did last. */
   readonly owner: Owner | null;
+  /** How many workers have taken it, also those whose run never began. Each one has a copy with this number. */
+  readonly takes: number;
   /** Workers whose work did not become a part of the whole. */
   readonly failures: number;
   /** Why the last one failed. Null for work of which nobody has found anything wrong yet. */
@@ -103,7 +105,7 @@ export type Change =
     }
   /** `commit` is the one in which the whole has the work. */
   | { readonly change: "accept"; readonly card: string; readonly commit: string | null }
-  /** Somebody else tries. `failed` is false when the worker never began. */
+  /** Somebody else tries. `failed` is false when the worker never began, or was stopped together with the whole task. */
   | {
       readonly change: "return";
       readonly card: string;
@@ -173,7 +175,7 @@ export function after(board: BoardState, change: Change): BoardState {
         throw wrong(`the part ${card.id} is there already`);
       for (const other of [...card.after, ...card.behind]) cardOn(board, other);
       const fresh: CardNow = {
-        ...{ card, state: "waiting", owner: null, failures: 0, why: null },
+        ...{ card, state: "waiting", owner: null, takes: 0, failures: 0, why: null },
         ...{ commit: null, files: [], answer: "" },
       };
       return { ...board, cards: [...board.cards, fresh] };
@@ -221,7 +223,7 @@ function cardAfter(
       if (!isReady(board, id)) throw wrong(`the part ${id} has to wait for another one`);
       const { run_id, folder, branch, base } = change;
       const owner = { run_id, folder, branch, base, lease_epoch: null, session_id: null };
-      return { ...now, state: "working", owner };
+      return { ...now, state: "working", owner, takes: now.takes + 1 };
     }
     case "begin": {
       const { lease_epoch, session_id } = change;
@@ -235,11 +237,10 @@ function cardAfter(
     case "accept":
       return { ...now, state: "accepted", commit: change.commit, why: null };
     case "return":
-      return {
-        ...now,
-        ...{ state: "waiting", why: change.why },
-        failures: now.failures + (change.failed ? 1 : 0),
-      };
+      // Of a worker that has not failed the next one hears nothing new.
+      return change.failed
+        ? { ...now, state: "waiting", why: change.why, failures: now.failures + 1 }
+        : { ...now, state: "waiting" };
     case "give_up":
       return { ...now, state: "given_up", why: change.why, failures: now.failures + 1 };
     case "uncertain":

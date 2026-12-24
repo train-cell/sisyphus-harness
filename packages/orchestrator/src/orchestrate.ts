@@ -26,7 +26,7 @@ export type Plan =
   | { readonly way: "parallel"; readonly parts: readonly NewCard[] | null }
   | { readonly way: "scripted"; readonly script: string };
 
-export interface Orchestration extends Omit<LeadDeps, "checks"> {
+export interface Orchestration extends Omit<LeadDeps, "checks" | "isInCopy"> {
   readonly contract: TaskContract;
   /** The checks of the contract. */
   readonly checks: CheckRunner;
@@ -49,7 +49,7 @@ export function orchestrate(
   { hands: handsFor, ...rest }: Orchestration,
 ): Promise<Omit<RunResult, "flagsFired">> {
   const { contract, stage } = rest;
-  return leadTask(contract, rest, async (at) => {
+  return leadTask(contract, { ...rest, isInCopy: stage !== null }, async (at) => {
     const options = { ...rest, hands: handsFor(at) };
     const plan = (await recordedPlan(at)) ?? given?.plan;
     if (plan === undefined)

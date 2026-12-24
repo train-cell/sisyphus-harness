@@ -54,6 +54,52 @@ const HIDDEN =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: these signs are what is taken out
   /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu;
 
+/**
+ * Every sign that nobody sees, that looks like a space and is none, or that means nothing: controls, direction marks, joiners, letters
+ * without a shape, variants. The end of a line and the tabulator are among them, so whoever writes them out decides about those. This is the
+ * whole list. The one above has only what never belongs to a text, and is taken out of it without a word.
+ */
+const UNSEEN = /(?! )[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800\ufffc\u{16fe4}\u{1d159}]/gu;
+/** More accents on one letter than any language writes. They are drawn over the lines around it. */
+const PILED = /(\p{M}{6})(\p{M}+)/gu;
+
+type Name = (sign: string) => string;
+
+/**
+ * For a text that somebody says yes to: every such sign as `name` writes it. Pictures of several signs come apart too, because a command
+ * runs with all of them.
+ */
+export function written(text: string, name: Name): string {
+  return apart(
+    text.toWellFormed().replace(UNSEEN, (sign) => name(sign)),
+    name,
+  );
+}
+
+/** Scripts in which joiners, and variants of Mongolian, belong between the letters. */
+const JOINING =
+  "Arabic Syriac Nko Mongolian Devanagari Bengali Gurmukhi Gujarati Oriya Tamil Telugu Kannada Malayalam Sinhala Khmer Myanmar";
+const LETTER = `[${JOINING.replace(/\w+ ?/g, (name) => `\\p{Script=${name.trim()}}`)}]`;
+/** What stands in a text with good reason: pictures of several signs, spaces of other languages, signs of a font, and those joiners. */
+const USUAL = [
+  String.raw`\p{RGI_Emoji}|\p{Extended_Pictographic}[\ufe0e\ufe0f]|[\p{Co}\p{Cn}\p{Zs}]`,
+  String.raw`(?<=${LETTER})[\u200c\u200d\u180b-\u180d\u180f](?=${LETTER})`,
+].join("|");
+const USUAL_OR_UNSEEN = new RegExp(`(?<usual>${USUAL})|${UNSEEN.source}`, "gv");
+
+/** For a text that somebody reads, for example a changed file: only the signs that have no business there. */
+export function writtenInText(text: string, name: Name): string {
+  const found = text
+    .toWellFormed()
+    .replace(USUAL_OR_UNSEEN, (sign: string, usual: string | undefined) =>
+      usual === undefined ? name(sign) : sign,
+    );
+  return apart(found, name);
+}
+
+const apart = (text: string, name: Name): string =>
+  text.replace(PILED, (_all, few: string, more: string) => few + [...more].map(name).join(""));
+
 /** Greek and Latin letters without accents, in small letters and with one form of the last sigma, for a search. */
 export function folded(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("ς", "σ");

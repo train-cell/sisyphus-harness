@@ -1,0 +1,92 @@
+/** The way in: the code of the terminal becomes a session. The page keeps neither of them where a script could read it later. */
+import { useEffect, useRef, useState } from "react";
+import { ApiFailed, signIn } from "./api.ts";
+import { useNewSession } from "./data.ts";
+import { NAME } from "./name.ts";
+import { Button, Wrong } from "./parts.tsx";
+import { useWords } from "./words/index.ts";
+
+export function SignIn() {
+  const words = useWords();
+  const setSession = useNewSession();
+  const field = useRef<HTMLInputElement>(null);
+  const [code, setCode] = useState("");
+  const [isBusy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+
+  useEffect(() => {
+    document.title = `${words.signIn.title} · ${NAME}`;
+    field.current?.focus();
+  }, [words]);
+
+  const enter = async () => {
+    if (isBusy) return;
+    setError(null);
+    if (code.trim() === "") {
+      setProblem(words.signIn.empty);
+      field.current?.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      setSession(await signIn(code.trim()));
+    } catch (why) {
+      setBusy(false);
+      if (why instanceof ApiFailed && (why.status === 401 || why.status === 400)) {
+        setProblem(words.signIn.wrong);
+        // A code works once, so nothing of a wrong one is worth keeping.
+        setCode("");
+      } else if (why instanceof ApiFailed && why.status === 429) setProblem(words.signIn.tooMany);
+      else setError(why);
+      field.current?.focus();
+    }
+  };
+
+  return (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void enter();
+      }}
+      className="space-y-5 rounded-lg border border-subtle bg-surface p-5 sm:p-7"
+    >
+      <h1 className="text-2xl font-semibold tracking-tight">{words.signIn.title}</h1>
+      <p className="text-secondary">{words.signIn.about}</p>
+      <div className="space-y-1.5">
+        <label htmlFor="code" className="block font-medium">
+          {words.signIn.code}
+        </label>
+        <input
+          ref={field}
+          id="code"
+          name="code"
+          type="text"
+          value={code}
+          onChange={(event) => {
+            setCode(event.target.value);
+            setProblem(null);
+          }}
+          autoComplete="one-time-code"
+          autoCapitalize="characters"
+          spellCheck={false}
+          maxLength={64}
+          aria-invalid={problem !== null}
+          aria-describedby="code-hint code-problem"
+          className="min-h-11 w-full rounded-md border border-control bg-canvas px-3 font-mono text-lg tracking-widest uppercase"
+        />
+        <p id="code-hint" className="text-sm text-muted">
+          {words.signIn.hint(NAME)}
+        </p>
+        <p id="code-problem" role="alert" className="text-fail">
+          {problem}
+        </p>
+      </div>
+      <Button type="submit" look="main" isBusy={isBusy}>
+        {isBusy ? words.signIn.entering : words.signIn.enter}
+      </Button>
+      {error !== null && <Wrong error={error} />}
+    </form>
+  );
+}

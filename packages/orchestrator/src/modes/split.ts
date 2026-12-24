@@ -61,10 +61,14 @@ export async function cardsOf(
   return inOrder(cards);
 }
 
-/** Whether at least two of them can work at the same time. If not, one agent is the better way. */
+/**
+ * Whether at least two of them can change something at the same time. If not, one agent is the better way. A part without a place only
+ * reads: a planner that has forgotten the places would give work that nobody may do.
+ */
 export function isClear(cards: readonly NewCard[]): boolean {
-  return cards.some((one, at) =>
-    cards
+  const working = cards.filter(({ scope }) => scope.length > 0);
+  return working.some((one, at) =>
+    working
       .slice(at + 1)
       .some(
         (other) =>

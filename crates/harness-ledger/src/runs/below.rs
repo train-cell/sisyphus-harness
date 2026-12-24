@@ -4,16 +4,18 @@
 //!
 //! 1. It may do nothing that the run above it may not.
 //! 2. Of the runs of one task, no two may change the same place at once. A run and the one above it are no such pair, because what the lower
-//!    one may change is a part of what the upper one has. The upper one waits instead: it begins nothing while somebody below works in its
-//!    folder.
+//!    one may change is a part of what the upper one has. They take turns instead: the upper one begins nothing while somebody below works in
+//!    its folder, and nobody begins below it there before everything that it has begun is over. A command writes until it has ended, also when
+//!    its run has ended before it.
 //! 3. It does not outlive the run above it, and nothing begins below a run that has ended, with two exceptions: once the run that takes over from
 //!    a failed one, and whoever looks at the work of one that has succeeded and may change nothing.
 
 use super::finish::end_alone;
-use super::places::{Places, places_of};
+use super::places::{Place, Places, places_of};
 use super::{Folder, is_terminal, load};
 use crate::clock::utc_input;
 use crate::codec::{enum_of, from_stored, text_of};
+use crate::effects::check_may_act;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use harness_protocol::contracts_generated::run_generated::{RunMode, RunState, TaskContract};
@@ -50,6 +52,12 @@ pub(super) fn check(
     let own = places_of(contract, folder);
     let line = line_to(tx, parent)?;
     let takes_over = takes_over(tx, &line, own.is_empty())?;
+    // What the nearest run that works may not do now, nobody begins to do for it.
+    if let Some(leader) = line.iter().find(|step| !is_terminal(step.state))
+        && !own.is_empty()
+    {
+        check_may_act(leader.state)?;
+    }
     check_rights(&above.contract, contract)?;
     let above_in = folder_of(tx, parent)?;
     let is_same_name = above.contract.project.root == contract.project.root;
@@ -72,7 +80,30 @@ pub(super) fn check(
             return Err(write_taken(&other.run_id, &taken.text));
         }
     }
+    for above in &line {
+        if !has_effect_on_its_way(tx, &above.run_id)? {
+            continue;
+        }
+        let contract = load(tx, &above.run_id)?.contract;
+        let its = places_of(&contract, folder_of(tx, &above.run_id)?.as_ref());
+        // One that has ended is to the next one what any other run of the task is, so a copy is no way around it either.
+        let meets = |place: &&Place| {
+            places.meet_on_disk(place) || (is_terminal(above.state) && places.meet(place))
+        };
+        if let Some(taken) = its.iter().find(meets) {
+            return Err(write_taken(&above.run_id, &taken.text));
+        }
+    }
     Ok(takes_over)
+}
+
+/// Whether something that this run has begun may still change the project. When nobody knows what became of it (`unknown`), it does not run
+/// any more.
+fn has_effect_on_its_way(tx: &Transaction<'_>, run_id: &str) -> Result<bool> {
+    let mut look = tx.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM effects WHERE run_id = ?1 AND state IN ('prepared', 'dispatched'))",
+    )?;
+    Ok(look.query_row([run_id], |row| row.get(0))?)
 }
 
 fn write_taken(run_id: &str, place: &str) -> LedgerError {
@@ -241,7 +272,7 @@ struct AtWork {
 }
 
 impl AtWork {
-    fn places(&self) -> Vec<super::places::Place> {
+    fn places(&self) -> Vec<Place> {
         places_of(&self.contract, self.folder.as_ref())
     }
 }

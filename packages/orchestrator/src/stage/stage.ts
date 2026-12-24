@@ -5,6 +5,7 @@
  *
  * Git works here only in copies that this program has made. It runs no hook, and no filter that the repository itself brings.
  */
+import { rm } from "node:fs/promises";
 import { type GitRunner, gitIn } from "@harness/context";
 import { BRAND } from "@harness/protocol";
 import { OrchestratorError } from "../errors.ts";
@@ -52,6 +53,19 @@ function writerIn(folder: string): GitRunner {
   };
 }
 
+/**
+ * One command after the other. Git reads the entries of all copies when it makes one, takes one away or changes a branch, and it breaks off
+ * when another git is still writing such an entry. Workers begin and end at the same moment.
+ */
+function inLine(git: GitRunner): GitRunner {
+  let last: Promise<unknown> = Promise.resolve();
+  return (args) => {
+    const mine = last.then(() => git(args));
+    last = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
+    return mine;
+  };
+}
+
 const namesIn = (list: string): readonly string[] => list.split("\0").filter((one) => one !== "");
 
 export class Stage {
@@ -62,7 +76,7 @@ export class Stage {
   constructor(folder: string, branch: string) {
     this.folder = folder;
     this.branch = branch;
-    this.#git = writerIn(folder);
+    this.#git = inLine(writerIn(folder));
   }
 
   /** Where the copy for this try of a part will be, beside the stage. It makes nothing. */
@@ -75,12 +89,25 @@ export class Stage {
     await this.#git(["worktree", "add", "--quiet", "-b", branch, "--", folder, base]);
   }
 
-  /**
-   * Takes a copy away. What is in no commit makes git refuse that, unless `isOurs` says that no worker has been there. The branch stays,
-   * and with it the work.
-   */
-  async drop({ folder }: Pick<Copy, "folder">, isOurs = false): Promise<void> {
-    await this.#git(["worktree", "remove", ...(isOurs ? ["--force"] : []), "--", folder]);
+  /** Takes a copy away. What is in no commit makes git refuse that. The branch stays, and with it the work. */
+  async drop({ folder }: Pick<Copy, "folder">): Promise<void> {
+    await this.#git(["worktree", "remove", "--", folder]);
+  }
+
+  /** Takes away what there is of a copy in which no worker has been. The program can have been killed while git was still making it. */
+  async undo({ folder }: Pick<Copy, "folder">): Promise<void> {
+    try {
+      // The second word is for the lock with which git holds a copy that is not complete.
+      await this.#git(["worktree", "remove", "--force", "--force", "--", folder]);
+    } catch (error) {
+      if (!String(error).includes("is not a working tree")) throw error;
+    }
+  }
+
+  /** For whoever begins to work in the stage: a program that was killed may have left something there. */
+  async tidy(): Promise<void> {
+    await unlock(this.folder);
+    await this.back();
   }
 
   /** The branches of a part whose work is in the whole now, or of a run that never began. */
@@ -183,6 +210,18 @@ export class Stage {
 /** A diff as text, made without any program that the repository or the person has named for it. */
 const READ_ONLY_DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"];
 
+/** A git that was killed leaves its lock, and then no other one can write there. Only whoever has the copy alone may take it away. */
+export async function unlock(folder: string): Promise<void> {
+  const words = ["rev-parse", "--path-format=absolute", "--git-path", "index.lock"];
+  await rm((await writerIn(folder)(words)).replace(/\n$/, ""), { force: true });
+}
+
+/** What git ignores in a copy, a folder with nothing else in it as one name with a slash. It is in no commit, and it goes with the copy. */
+export async function ignoredIn({ folder }: Pick<Copy, "folder">): Promise<readonly string[]> {
+  const words = ["--others", "--ignored", "--exclude-standard", "--directory", "-z"];
+  return namesIn(await writerIn(folder)(["ls-files", ...words]));
+}
+
 /** The work in a copy as one commit of its branch. Whatever becomes of it, it is not lost any more. */
 export async function keep(copy: Copy, work: Work): Promise<Kept> {
   const git = writerIn(copy.folder);
@@ -207,6 +246,8 @@ export async function keep(copy: Copy, work: Work): Promise<Kept> {
   await mustNeedNoFilter(copy.folder, files);
   const tree = (await git(["write-tree"])).trim();
   const commit = await commitOf(git, tree, copy.base, work);
+  // A command of the worker may have gone to another branch there, and that one belongs to somebody else.
+  await git(["symbolic-ref", "HEAD", `refs/heads/${copy.branch}`]);
   await git(["reset", "--quiet", "--soft", commit]);
   return { commit, files };
 }
