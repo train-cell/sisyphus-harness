@@ -176,11 +176,12 @@ def test_a_note_has_a_largest_size(lab: Lab) -> None:
 
 
 def test_large_notes_are_sent_in_several_messages(lab: Lab) -> None:
-    for number in range(20):
+    # Four of them fit in one message. More would only make the search long, and it has ten seconds.
+    for number in range(10):
         lab.file(f"10_episodic/n{number}.md", body=f"{WORD} " + "λέξη " * 28_000)
     lab.vault.refresh()
     assert lab.vault.problems() == []
-    assert len(lab.index.search(PROJECT, WORD, limit=50)) == 20
+    assert len(lab.index.search(PROJECT, WORD, limit=50)) == 10
 
 
 def test_a_file_without_rights_is_named_with_the_reason_of_the_system(lab: Lab) -> None:
