@@ -179,11 +179,15 @@ def refused(rule: str, function: str, *places: Path) -> None:
 def put_back_in_vain(folder: Path) -> None:
     ground = Ground()
     ground.stand_on(folder)
-    deny(folder, "delete")
+    # The rule holds only for the name of the folder, so it is changed under another one.
+    away = folder.rename(folder.with_name("away"))
+    away.chmod(0o500)
+    away.rename(folder)
 
     (said,) = ground.mend()
 
     assert said.endswith("they cannot be put back: Operation not permitted")
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o500
     assert ground.mend() == []
 
 

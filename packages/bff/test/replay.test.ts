@@ -79,10 +79,11 @@ describe("the replay", () => {
     const worker = await lab.run("run-twice");
     await worker.says(...count(5));
     const old = await eventsOf("run-twice");
+    const log: string[] = [];
     const line = lineOf(async function* (sent) {
       yield* [...old.slice(3), ...old.slice(4)];
       for await (const event of sent) yield* [event, event, ...old.slice(4)];
-    });
+    }, log);
     const messages = start(line, "run-twice");
     const seen: string[] = [];
     for (let at = 0; at < 6; at += 1) {
@@ -93,6 +94,8 @@ describe("the replay", () => {
     expect([...seen, ...(await readTo(messages, 7))]).toEqual([
       ...["1", "2", "3", "4", "5", "live", "6", "7"],
     ]);
+    // Nothing is missing then, so nobody reads the record a second time.
+    expect(log.filter((one) => one.startsWith("run.events"))).toHaveLength(1);
     line.close();
   });
 

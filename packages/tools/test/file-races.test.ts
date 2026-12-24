@@ -83,6 +83,20 @@ describe("a folder that becomes a link after the kernel was asked", () => {
     const place = { absolute: join(root, "src/a.txt"), relative: "src/a.txt" };
     await expect(readTextFile(place)).rejects.toMatchObject({ code: "ERR_PATH_CHANGED" });
   });
+
+  // The system itself refuses only a link at the end of the path of a folder. Here it is in the middle.
+  it.each([
+    ["a new version", "src/in/a.txt", "same\n"],
+    ["a new file", "src/in/b.txt", null],
+    ["a new folder", "src/in/new/b.txt", null],
+  ])("is seen when %s is written below it", async (_what, name, before) => {
+    const root = folderWith({ "locked/in/a.txt": "same\n" });
+    symlinkSync("locked", join(root, "src"));
+    const writing = replaceFile(versionOf(root, name, "x\n", before), go);
+    await expect(writing).rejects.toMatchObject({ code: "ERR_PATH_CHANGED" });
+    expect(readdirSync(join(root, "locked/in"))).toEqual(["a.txt"]);
+    expect(read(root, "locked/in/a.txt")).toBe("same\n");
+  });
 });
 
 describe("a folder that a command turns into a link and back all the time", () => {
