@@ -58,8 +58,23 @@ export interface BoardState {
   readonly notes: readonly Note[];
   /** Why one agent does the rest by itself, or null. */
   readonly alone: string | null;
-  /** By their keys, the handles of what the steps of a script have given. */
-  readonly steps: ReadonlyMap<string, readonly string[]>;
+  /** Runs that are no part: a plan, a review, or a step of a script. By their keys. */
+  readonly steps: ReadonlyMap<string, StepNow>;
+}
+
+export interface StepNow {
+  /** The run that does it, or null for a step without one. */
+  readonly run_id: string | null;
+  /** Null as long as it has not ended. */
+  readonly result: StepResult | null;
+}
+
+/** What a step has given. It is small: long texts are shortened before they come here. */
+export interface StepResult {
+  readonly ok: boolean;
+  readonly text: string;
+  /** The conversation of its run. */
+  readonly session_id: string | null;
 }
 
 export type Change =
@@ -99,7 +114,8 @@ export type Change =
   | { readonly change: "uncertain"; readonly card: string; readonly why: string }
   | { readonly change: "note"; readonly card: string; readonly text: string }
   | { readonly change: "alone"; readonly why: string }
-  | { readonly change: "step"; readonly key: string; readonly result: readonly string[] };
+  | { readonly change: "step"; readonly key: string; readonly run_id: string }
+  | { readonly change: "step_end"; readonly key: string; readonly result: StepResult };
 
 export const EMPTY: BoardState = { way: null, cards: [], notes: [], alone: null, steps: new Map() };
 
@@ -169,9 +185,16 @@ export function after(board: BoardState, change: Change): BoardState {
     }
     case "alone":
       return { ...board, alone: board.alone ?? change.why };
-    case "step": {
-      if (board.steps.has(change.key)) throw wrong("a step of the script has one result");
-      return { ...board, steps: new Map([...board.steps, [change.key, change.result]]) };
+    case "step":
+    case "step_end": {
+      const { key } = change;
+      const before = board.steps.get(key);
+      if (before != null && before.result !== null) throw wrong(`the step ${key} has ended`);
+      const now: StepNow =
+        change.change === "step"
+          ? { run_id: change.run_id, result: null }
+          : { run_id: before?.run_id ?? null, result: change.result };
+      return { ...board, steps: new Map([...board.steps, [key, now]]) };
     }
     default: {
       const now = cardOn(board, change.card);

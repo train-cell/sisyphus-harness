@@ -134,6 +134,24 @@ describe("a part on the board", () => {
   });
 });
 
+describe("a step that is no part", () => {
+  const end = (key: string, text: string): Change => ({
+    ...{ change: "step_end", key, result: { ok: true, text, session_id: "s" } },
+  });
+
+  it("has a run and one result, and a run that never began can be begun again", async () => {
+    const { board } = await boardWith();
+    await board.write({ change: "step", key: "plan", run_id: "r1" });
+    await board.write({ change: "step", key: "plan", run_id: "r2" });
+    expect(board.state.steps.get("plan")).toEqual({ run_id: "r2", result: null });
+    await board.write(end("plan", "το σχέδιο"));
+    expect(board.state.steps.get("plan")?.result?.text).toBe("το σχέδιο");
+    await expect(board.write(end("plan", "x"))).rejects.toThrow("the step plan has ended");
+    await board.write(end("check", "no run is needed"));
+    expect(board.state.steps.get("check")?.run_id).toBeNull();
+  });
+});
+
 describe("the record of the board", () => {
   it("gives the same board again, whatever happened", async () => {
     for (let seed = 1; seed <= 60; seed += 1) {
@@ -158,7 +176,8 @@ describe("the record of the board", () => {
           { change: "return", card: id, why: text, failed: below(2) === 0 },
           { change: "give_up", card: id, why: text },
           { change: "note", card: id, text },
-          { change: "step", key: text, result: ["evidence://x"] },
+          { change: "step", key: id, run_id: text },
+          { change: "step_end", key: id, result: { ok: true, text, session_id: null } },
           { change: "alone", why: text },
         ];
         // Most of them cannot be, and then nothing is written.

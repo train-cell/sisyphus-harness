@@ -11,6 +11,7 @@
   "dependencies": {
     "@harness/context": "workspace:*",
     "@harness/protocol": "workspace:*",
+    "@harness/router": "workspace:*",
     "@harness/runtime": "workspace:*",
     "@harness/tools": "workspace:*"
   },

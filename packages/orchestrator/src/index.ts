@@ -1,0 +1,36 @@
+/** Public surface of @harness/orchestrator (plan §8.3, H4). Surfaces import from here. */
+export { Board } from "./board/board.ts";
+export { type Card, inOrder, MOST_CARDS, type NewCard, REST } from "./board/card.ts";
+export { mustBeNoLink, outside, placeIn, sharedPlace } from "./board/scope.ts";
+export {
+  after,
+  type BoardState,
+  type CardNow,
+  type CardState,
+  type Change as BoardChange,
+  EMPTY as EMPTY_BOARD,
+  type StepResult,
+} from "./board/state.ts";
+export { MOST_WORKERS } from "./crew/crew.ts";
+export type { Ended, Errand, Hands, Listening, Role } from "./crew/hands.ts";
+export { type Leave, Room } from "./crew/room.ts";
+export { titleOf } from "./crew/words.ts";
+export { criticStep } from "./critic/critic.ts";
+export { MANY_FILES, reasonsForCritic } from "./critic/need.ts";
+export { type Verdict, verdictIn } from "./critic/verdict.ts";
+export { type OrchestratorCode, OrchestratorError } from "./errors.ts";
+export type { RunCommand } from "./lead/judge.ts";
+export { cardsOf } from "./modes/split.ts";
+export { type Orchestration, orchestrate, type Plan } from "./orchestrate.ts";
+export { type Changes, changesIn } from "./stage/changes.ts";
+export { type Copy, Stage } from "./stage/stage.ts";
+export {
+  chooseWay,
+  isOn,
+  ORCHESTRATION_FLAGS,
+  WAYS,
+  type Way,
+  type WayChoice,
+  type WayFlag,
+  type WayWish,
+} from "./way.ts";

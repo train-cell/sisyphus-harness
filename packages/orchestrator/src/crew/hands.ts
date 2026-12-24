@@ -2,11 +2,20 @@
  * What the crew needs from the program around it: somebody who begins a run for a part and works on it until its end, and somebody who
  * runs a check. The crew itself knows neither the kernel nor a model.
  */
+import type { TaskOver } from "@harness/runtime";
 import type { Tool } from "@harness/tools";
+
+/** Which model a run gets. The surface knows the models, and this says only what for. */
+export type Role =
+  /** Plans, splits and reviews: the strongest model that the task may ask. */
+  | "planner"
+  /** Does the work, with the model that was chosen for the task. */
+  | "worker";
 
 /** One run below the run that leads the task. */
 export interface Errand {
   readonly run_id: string;
+  readonly role: Role;
   /** What it is, in one line for people. */
   readonly title: string;
   readonly goal: string;
@@ -16,7 +25,7 @@ export interface Errand {
   readonly done: readonly string[];
   /** Where it works. */
   readonly folder: string;
-  /** The conversation that it goes on with, or null for a new one. */
+  /** The conversation that it goes on with at its end, or null for a new one. */
   readonly session_id: string | null;
   /** Tools beside the usual ones. */
   readonly tools: readonly Tool[];
@@ -26,13 +35,18 @@ export interface Ended {
   readonly outcome:
     | "done"
     | "failed"
-    /** A limit that everybody shares is reached, or somebody has stopped the task. Nobody begins anything more. */
-    | "over"
     /** Something that it began has an end that nobody knows. */
     | "uncertain";
-  /** Why it is not done. For `over` it is a state reason of the record. */
+  /** Why it is not done. */
   readonly why: string | null;
   readonly answer: string;
+  /** The conversation in which it has worked. */
+  readonly session_id: string | null;
+  /**
+   * Set when nobody begins anything more, because a limit that everybody shares is reached or somebody has stopped the task: how the task
+   * ends then.
+   */
+  readonly over?: TaskOver;
 }
 
 export interface Listening {
@@ -51,14 +65,3 @@ export interface Hands {
 
 /** Tries work that is in the stage. The answer is what is wrong with it, or null. */
 export type Judge = (done: readonly string[], signal: AbortSignal) => Promise<string | null>;
-
-/** Nobody goes on with the task. The reason is a state reason of the record. */
-export class CrewOver extends Error {
-  readonly reason: string;
-
-  constructor(reason: string) {
-    super(`the task is over: ${reason}`);
-    this.name = "CrewOver";
-    this.reason = reason;
-  }
-}

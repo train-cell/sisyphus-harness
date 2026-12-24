@@ -19,12 +19,15 @@ import {
 } from "../board/state.ts";
 import { boardTool } from "../board/tool.ts";
 import { type Copy, carryOver, keep, type Stage, type Work } from "../stage/stage.ts";
-import { CrewOver, type Ended, type Errand, type Hands, type Judge } from "./hands.ts";
-import { partText } from "./words.ts";
+import { endOf } from "../text.ts";
+import type { Ended, Errand, Hands, Judge } from "./hands.ts";
+import { errandText } from "./words.ts";
 
 /** After so many failures of a part nobody tries it again by itself (plan H4, "2 failed tries"). */
 export const MOST_TRIES = 2;
 export const MOST_WORKERS = 4;
+/** Of a longer answer the record of the board has the end. All of it is in the conversation of the worker. */
+const MOST_LETTERS = 20_000;
 
 export interface CrewOptions {
   /** The whole task in the words of the person. */
@@ -53,7 +56,7 @@ export class Crew {
 
   /**
    * Works until every part has ended or can never begin. With `more` it goes on until that signal, because parts can still come. It throws
-   * `CrewOver` when the task is over, and any other error when the program itself is broken. Then the others are stopped too, and the board
+   * `TaskOver` when the task is over, and any other error when the program itself is broken. Then the others are stopped too, and the board
    * says where somebody can go on.
    */
   async work(more?: AbortSignal): Promise<void> {
@@ -117,7 +120,7 @@ export class Crew {
       const now = cardOn(board.state, card.id);
       const earlier =
         now.commit === null ? "none" : (await carryOver(copy, now.commit)) ? "there" : "gone";
-      const text = partText(goal, board.state, now, earlier);
+      const text = errandText(goal, board.state, now, earlier);
       const errand = this.#errand(now, copy, text);
       // Whoever goes on with the task finds a part that somebody took and never began.
       stop.throwIfAborted();
@@ -131,7 +134,7 @@ export class Crew {
   async #goOn(now: CardNow, stop: AbortSignal): Promise<void> {
     const { board, stage, hands, goal } = this.#options;
     const copy = copyOf(now);
-    const errand = this.#errand(now, copy, partText(goal, board.state, now, "none"));
+    const errand = this.#errand(now, copy, errandText(goal, board.state, now, "none"));
     const ended = await hands.goOn(
       errand,
       this.#listening(now, () => undefined),
@@ -149,7 +152,8 @@ export class Crew {
     const { board } = this.#options;
     const { owner } = cardOn(board.state, card.id);
     return {
-      ...{ run_id: owner?.run_id ?? "", title: `${card.id}: ${card.title}`, goal, folder },
+      ...{ run_id: owner?.run_id ?? "", role: "worker", title: `${card.id}: ${card.title}` },
+      ...{ goal, folder },
       ...{ scope: card.scope, done: card.done, session_id: null },
       tools: [boardTool(board, card.id)],
     };
@@ -171,9 +175,10 @@ export class Crew {
     const { board } = this.#options;
     const now = cardOn(board.state, card.id);
     const copy = copyOf(now);
-    const { outcome, answer } = ended;
+    const { outcome, over } = ended;
+    const answer = endOf(ended.answer, MOST_LETTERS);
     const why = outcome === "done" ? null : (ended.why ?? "it has not done its part");
-    if (outcome === "uncertain") {
+    if (outcome === "uncertain" && over === undefined) {
       // What it has written stays where it is, for whoever looks.
       await board.write({ change: "uncertain", card: card.id, why: why ?? "" });
       return;
@@ -186,7 +191,7 @@ export class Crew {
       kept = { commit: null, files: [] };
       problem ??= messageOf(error);
     }
-    if (outcome === "over") throw new CrewOver(why ?? "stopped");
+    if (over !== undefined) throw over;
     const { run_id } = workOf(now);
     await board.write({
       ...{ change: "hand_in", card: card.id, run_id, answer, why: problem },
@@ -195,13 +200,18 @@ export class Crew {
     await this.#judge(card.id, stop);
   }
 
+  /** Whoever wants something of the stage has it alone, with everything accepted so far. */
+  inStage<T>(work: () => Promise<T>): Promise<T> {
+    const mine = this.#judging.then(work);
+    this.#judging = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
+    return mine;
+  }
+
   #judge(id: string, stop: AbortSignal): Promise<void> {
-    const mine = this.#judging.then(async () => {
+    return this.inStage(async () => {
       stop.throwIfAborted();
       await this.#decide(cardOn(this.#options.board.state, id), stop);
     });
-    this.#judging = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
-    return mine;
   }
 
   /** Tries the work together with everything that was accepted before. */

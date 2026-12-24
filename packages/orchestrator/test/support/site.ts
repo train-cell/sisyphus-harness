@@ -5,7 +5,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ContractTypes } from "@harness/protocol";
-import type { NewEvent } from "@harness/runtime";
+import { type NewEvent, TaskOver } from "@harness/runtime";
 import { Board } from "../../src/board/board.ts";
 import { inOrder, type NewCard } from "../../src/board/card.ts";
 import { cardOn } from "../../src/board/state.ts";
@@ -31,8 +31,15 @@ export const card = (id: string, scope: string[], more: Partial<NewCard> = {}): 
   ...more,
 });
 
-export const done = (answer = "Έτοιμο."): Ended => ({ outcome: "done", why: null, answer });
-export const failed = (why: string): Ended => ({ outcome: "failed", why, answer: "" });
+export const done = (answer = "Έτοιμο."): Ended => ({
+  ...{ outcome: "done", why: null, answer, session_id: null },
+});
+export const failed = (why: string): Ended => ({ ...done(""), outcome: "failed", why });
+/** Nobody goes on after this. */
+export const over = (reason: string): Ended => ({
+  ...failed(reason),
+  over: new TaskOver(reason === "user_cancelled" ? "cancelled" : "budget_exhausted", reason),
+});
 
 /** What a worker does in its copy. `at` counts the workers of this part from 1. */
 export type Play = (
@@ -174,4 +181,5 @@ export class Site {
       .split("\n"),
   });
   has = (name: string): boolean => existsSync(join(this.stage.folder, name));
+  look = (name: string): string => read(this.stage.folder, name);
 }

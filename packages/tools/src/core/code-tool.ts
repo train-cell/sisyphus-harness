@@ -2,14 +2,7 @@
  * The direct tool `code` (plan §7.4): a short script that calls the other tools. It runs in a virtual machine that has
  * nothing but those calls: no file, no network, no process, no module, no environment. The model reads what it returns.
  */
-import { setTimeout as pause } from "node:timers/promises";
-import {
-  type CodemodeError,
-  type CodemodeResult,
-  CodemodeSandbox,
-  type CodemodeTool,
-  toCodemodeIdentifier,
-} from "@earendil-works/pi-codemode";
+import { type CodemodeError, toCodemodeIdentifier } from "@earendil-works/pi-codemode";
 import { codeOf, messageOf } from "../errors.ts";
 import { didYouMean } from "../names.ts";
 import { withoutRights } from "../run/pipeline.ts";
@@ -17,12 +10,12 @@ import type { Shelf } from "../run/shelf.ts";
 import { firstSentence } from "../text.ts";
 import type { ActContext, Outcome, Tool } from "../tool.ts";
 import { CODE, CORE } from "./names.ts";
-
-export interface ScriptLimits {
-  /** With the time of the tools that it calls. */
-  readonly timeoutMs: number;
-  readonly memoryBytes: number;
-}
+import {
+  type CodemodeResult,
+  type CodemodeTool,
+  runInSandbox,
+  type ScriptLimits,
+} from "./sandbox.ts";
 
 export const SCRIPT_LIMITS: ScriptLimits = { timeoutMs: 120_000, memoryBytes: 64 << 20 };
 
@@ -32,7 +25,6 @@ export const SCRIPT_EFFECT = { kind: "tool_call", target: "code, as far as the s
 const MAX_SCRIPT_BYTES = 256 << 10;
 /** For the end of the script and of the calls that it had begun. */
 const AROUND_MS = 15_000;
-const WORKER_END_MS = 5_000;
 const MAX_LINE = 120;
 
 export function codeTool(shelf: Shelf, changes: boolean, limits = SCRIPT_LIMITS): Tool {
@@ -88,22 +80,11 @@ async function runScript(
       },
     }),
   );
-  const ends: Promise<void>[] = [];
-  const sandbox = new CodemodeSandbox({
-    tools,
-    timeoutMs: limits.timeoutMs,
-    memoryLimitBytes: limits.memoryBytes,
-    onWorkerStarted: (exited) => ends.push(exited),
-  });
   let result: CodemodeResult;
   try {
-    result = await sandbox.execute(script, { signal: context.signal });
+    result = await runInSandbox(script, tools, limits, context.signal);
   } catch (error) {
     return { ok: false, code: "ERR_SCRIPT_SANDBOX", text: messageOf(error), effect: "done" };
-  } finally {
-    await sandbox.close();
-    // The machine is told to stop. The answer waits until it has.
-    await Promise.race([Promise.all(ends), pause(WORKER_END_MS, undefined, { ref: false })]);
   }
   // The changes of the calls inside are in the record one by one. The script itself changes nothing and has ended.
   return { ...answerOf(result, names), effect: "done" };

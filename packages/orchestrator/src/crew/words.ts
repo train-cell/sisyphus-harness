@@ -1,8 +1,9 @@
 /** What the agents of a task are told. The words of the person come first and whole. What agents have written is marked as theirs. */
 import { visible } from "@harness/tools";
+import { REST } from "../board/card.ts";
 import { type BoardState, type CardNow, cardOn } from "../board/state.ts";
 
-const quoted = (text: string): string =>
+export const quoted = (text: string): string =>
   visible(text)
     .split("\n")
     .map((line) => `> ${line}`)
@@ -10,13 +11,26 @@ const quoted = (text: string): string =>
 
 const listed = (items: readonly string[]): string => items.map((one) => `- ${one}`).join("\n");
 
-/** For the worker of one part. `earlier` says whether the work of the last worker is in its copy. */
-export function partText(
+type Earlier = "none" | "there" | "gone";
+
+/** `earlier` says whether the work of the last worker is in the copy of this one. */
+export function errandText(
   whole: string,
   board: BoardState,
   now: CardNow,
-  earlier: "none" | "there" | "gone",
+  earlier: Earlier,
 ): string {
+  const text =
+    now.card.id === REST ? restText(whole, board, now.card.goal) : partText(whole, board, now);
+  if (now.why === null) return text;
+  return paragraphs(
+    text,
+    `Somebody has tried this before, and it was not taken:\n${quoted(now.why)}\n${EARLIER[earlier]}`,
+  );
+}
+
+/** For the worker of one part. */
+function partText(whole: string, board: BoardState, now: CardNow): string {
   const { card } = now;
   const others = board.cards.filter((one) => one.card.id !== card.id);
   const before = card.after.map((id) => cardOn(board, id)).filter(({ answer }) => answer !== "");
@@ -36,9 +50,6 @@ export function partText(
       (one) =>
         `This is what the worker of ${one.card.id} has said about its part, which is there already:\n${quoted(one.answer)}`,
     ),
-    now.why === null
-      ? ""
-      : `Somebody has tried this part before, and it was not taken:\n${quoted(now.why)}\n${EARLIER[earlier]}`,
   );
 }
 
@@ -49,14 +60,15 @@ const EARLIER = {
 } as const;
 
 /** For the one agent that does the rest when the parts did not work out. */
-export function restText(whole: string, board: BoardState, why: string): string {
-  const accepted = board.cards.filter(({ state }) => state === "accepted");
-  const open = board.cards.filter(({ state }) => state !== "accepted");
+function restText(whole: string, board: BoardState, why: string): string {
+  const parts = board.cards.filter(({ card }) => card.id !== REST);
+  const accepted = parts.filter(({ state }) => state === "accepted");
+  const open = parts.filter(({ state }) => state !== "accepted");
   const line = ({ card, why: reason }: CardNow) =>
     `${card.id}: ${card.title}${reason === null ? "" : `. It was not taken: ${visible(reason)}`}`;
   return paragraphs(
     whole,
-    `Several agents have worked on this in parts, and now you do the rest by yourself, because ${visible(why)}`,
+    `Several agents have worked on this in parts, and now you do the rest by yourself. This is why:\n${quoted(why)}`,
     accepted.length === 0
       ? "Nothing of their work was taken."
       : `These parts are in the project already. Keep them, and change them only where the task needs it:\n${listed(accepted.map(({ card }) => `${card.id}: ${card.title}`))}`,
@@ -79,5 +91,5 @@ export const titleOf = (goal: string): string => {
   return letters.length > 80 ? `${letters.slice(0, 79).join("")}…` : line;
 };
 
-const paragraphs = (...all: readonly string[]): string =>
+export const paragraphs = (...all: readonly string[]): string =>
   all.filter((text) => text !== "").join("\n\n");

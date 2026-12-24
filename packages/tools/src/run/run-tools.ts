@@ -16,10 +16,11 @@ import type {
   ToolSpec,
 } from "@harness/runtime";
 import { bashTool } from "../core/bash-tool.ts";
-import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS, type ScriptLimits } from "../core/code-tool.ts";
+import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS } from "../core/code-tool.ts";
 import { editTool, readTool, writeTool } from "../core/file-tools.ts";
 import { CORE, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
+import type { ScriptLimits } from "../core/sandbox.ts";
 import { toolSearchTool } from "../core/tool-search.ts";
 import { ToolError } from "../errors.ts";
 import { type EditFormat, lineNumbers } from "../files/edit-format.ts";

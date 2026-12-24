@@ -1,8 +1,9 @@
 /** Several workers on one task: parts at the same time, work that is refused, crashes at every step, and ends (plan §8.3, H4). */
 import { join } from "node:path";
+import { TaskOver } from "@harness/runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CrewOver, type Judge } from "../src/crew/hands.ts";
-import { card, done, failed, git, type Play, put, read, Site } from "./support/site.ts";
+import type { Judge } from "../src/crew/hands.ts";
+import { card, done, failed, git, over, type Play, put, read, Site } from "./support/site.ts";
 
 let site: Site;
 beforeEach(async () => {
@@ -213,7 +214,7 @@ describe("work that is not taken", () => {
     await site.cards(card("a", ["a"]), card("b", ["a/x"]));
     const strange: Play = ({ folder }) => {
       put(folder, "a/1", "a");
-      return { outcome: "uncertain", why: "effect_unknown", answer: "" };
+      return { ...failed("effect_unknown"), outcome: "uncertain" };
     };
     await site.crew({ a: strange, b: writes("a/x", "b") }).work();
     expect(site.states()).toEqual({ a: "uncertain", b: "accepted" });
@@ -226,19 +227,18 @@ describe("the end of the whole task", () => {
   const waits: Play = async ({ folder }, _at, { signal, answered }) => {
     put(folder, "b/open", "b");
     answered();
-    await new Promise((over) => {
-      if (signal.aborted) over(null);
-      signal.addEventListener("abort", over, { once: true });
+    await new Promise((next) => {
+      if (signal.aborted) next(null);
+      signal.addEventListener("abort", next, { once: true });
     });
-    return { outcome: "over", why: "user_cancelled", answer: "" };
+    return over("user_cancelled");
   };
 
   it("stops every worker when a common limit is reached, and nobody begins any more", async () => {
     await site.cards(card("b", ["b"]), card("a", ["a"]), card("c", ["a"]));
-    const limit: Play = () => ({ outcome: "over", why: "token_limit", answer: "" });
-    await expect(site.crew({ a: limit, b: waits }).work()).rejects.toEqual(
-      new CrewOver("token_limit"),
-    );
+    await expect(
+      site.crew({ a: () => over("token_limit"), b: waits }).work(),
+    ).rejects.toMatchObject({ terminal: "budget_exhausted", reason: "token_limit" });
     expect(site.errands).toHaveLength(2);
     // The work of the one that was stopped is a commit of its branch, for whoever goes on.
     expect(git(site.project, "show", "b/whole-b-1:b/open")).toBe("b");
@@ -252,7 +252,7 @@ describe("the end of the whole task", () => {
       (now) => (now.cards.every(({ state }) => state === "working") ? 1 : null),
       AbortSignal.timeout(20_000),
     );
-    site.stop.abort(new CrewOver("user_cancelled"));
+    site.stop.abort(new TaskOver("cancelled", "user_cancelled"));
     await cancelled;
     expect(site.states()).toEqual({ a: "working", b: "working" });
   });

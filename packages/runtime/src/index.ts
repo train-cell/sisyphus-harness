@@ -49,6 +49,14 @@ export { type MemoryCommand, MemoryProgram, type SkillDesk } from "./learning/sk
 export { type Replayer, type ReplayPlace, type Room, replayIn } from "./learning/trial.ts";
 export { Cancelled } from "./loop/control.ts";
 export type { Observer } from "./loop/journal.ts";
+export {
+  type LastWords,
+  type Lead,
+  type LeadDeps,
+  type Leading,
+  leadTask,
+  TaskOver,
+} from "./loop/lead-task.ts";
 export type {
   AcceptanceCheck,
   CheckResult,
@@ -71,7 +79,7 @@ export type {
 export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
 export { type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";
-export { estimateTokens } from "./loop/spend.ts";
+export { estimateTokens, NO_USE, type Usage } from "./loop/spend.ts";
 export {
   type AdapterOptions,
   anthropicCompatible,

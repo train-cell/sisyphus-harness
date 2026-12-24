@@ -20,6 +20,8 @@ export interface Card {
 export type NewCard = Omit<Card, "behind">;
 
 export const MOST_CARDS = 64;
+/** The part in which one agent does by itself what the others have not done. */
+export const REST = "rest";
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
 
 /**
@@ -33,6 +35,7 @@ export function inOrder(given: readonly NewCard[]): readonly Card[] {
   // Each part gets a folder and a branch with its name, and a disk may not tell `A` from `a`.
   const names = new Set(given.map(({ id }) => id.toLowerCase()));
   if (names.size !== given.length) throw refused("two parts have the same name");
+  if (names.has(REST)) throw refused(`${REST} is the name of what is left at the end`);
   const odd = given.find(({ id }) => !NAME.test(id));
   if (odd !== undefined)
     throw refused(
