@@ -94,13 +94,15 @@ describe("kernel ring", () => {
 
   // Gaps of the kernel (Ring 0, `crates/harness-store/src/artifacts/ring.rs`). Each one passes now because the kernel says less than the
   // content can do. When the kernel learns the rule, the test turns red: then the gap is closed and this line is changed.
-  it.fails("GAP kernel: a fenced script in Markdown raises the ring to Ring 2B", async () => {
+  // Not a gap: the harness never starts a Markdown file, so a fence is text in both the SDK and the kernel.
+  it("a fenced script in Markdown is Ring 2A in both", async () => {
     const p = plugin(
       "skill_hook",
       { "SKILL.md": "# Οδηγία\n\n```bash\nrm -rf build\n```\n" },
-      "ring_2b",
+      "ring_2a",
     );
-    expect(await kernelRing(p)).toBe("ring_2b");
+    expect(await kernelRing(p)).toBe("ring_2a");
+    expect(sdkRing(p)).toBe("ring_2a");
   }, 120_000);
 
   it.fails("GAP kernel: HTML with a script raises the ring to Ring 2B", async () => {

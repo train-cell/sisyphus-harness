@@ -49,7 +49,7 @@ export function goodSkill(root: string, overrides: Record<string, unknown> = {})
       "text-test.json": JSON.stringify({
         files: ["SKILL.md"],
         must_contain: ["Οδηγία"],
-        must_not_contain: ["TODO"],
+        must_not_contain: ["ΠΡΟΣΩΡΙΝΟ"],
       }),
       "entry.mjs": HOOK,
       "cases.json": casesOf(),

@@ -28,7 +28,7 @@ import { kernelRingOf } from "./kernel-ring.ts";
 import { type OrganKind, RING_RANK } from "./kinds.ts";
 import { loadPackage, loadSource, type Plugin, packFolder } from "./plugin.ts";
 import { checkKindRing, PROMPT_BUDGET_TOKENS } from "./policy.ts";
-import { isText } from "./ring.ts";
+import { isText, SCRIPT_EXTENSIONS } from "./ring.ts";
 import {
   commandWords,
   hasRight,
@@ -49,10 +49,8 @@ const PROBE_TIMEOUT_MS = 30_000;
 /** A hanging plugin must be stopped within this time, in milliseconds. */
 const HANG_TIMEOUT_MS = 3_000;
 const HANG_LIMIT_MS = 60_000;
-/** The code that the fixed probe refuses every input with. A case that names it counts for nothing. */
+/** The code that the fixed probe refuses every input with. */
 const PROBE_CODE = "ERR_PROBE";
-/** The code that a program without a run function gives. A case that names it counts for nothing. */
-const EMPTY_CODE = "ERR_PLUGIN";
 
 /** The probe that checks the host. It is a fixed program: the kit copies it and writes only the behavior that it reads. */
 const PROBE = fileURLToPath(new URL("./probes/probe.mjs", import.meta.url));
@@ -166,6 +164,14 @@ async function attempt(id: string, body: () => Promise<Check>): Promise<Check> {
     if (error instanceof OrganError) return fail(id, error.code, error.message);
     throw error;
   }
+}
+
+/** Files that the model never reads: the kit's input, and the programs of the plugin. */
+const KIT_INPUT = new Set(["organ.json", "checksums.json", "cases.json"]);
+function promptExcluded(path: string): boolean {
+  if (KIT_INPUT.has(path)) return true;
+  const dot = path.lastIndexOf(".");
+  return dot !== -1 && SCRIPT_EXTENSIONS.includes(path.slice(dot + 1).toLowerCase());
 }
 
 function contentScan(plugin: Plugin): Check {
@@ -294,11 +300,8 @@ async function judgeCases(plugin: Plugin, cases: PluginCases, ctx: Context): Pro
   let refused = 0;
   const missed: string[] = [];
   negatives.forEach((item, index) => {
-    const controlled =
-      emptyCodes[index] === item.refuse ||
-      genericCode === item.refuse ||
-      item.refuse === EMPTY_CODE ||
-      item.refuse === PROBE_CODE;
+    // The controls are measured, not assumed: a case that either control gives the stated code counts for nothing.
+    const controlled = emptyCodes[index] === item.refuse || genericCode === item.refuse;
     if (controlled) {
       trivial += 1;
       return;
@@ -404,8 +407,10 @@ async function judge(plugin: Plugin, ctx: Context): Promise<Conformance> {
   );
   checks.push(
     await attempt("prompt_cost", async () => {
+      // The text that a model may read: every text file except the kit's own input (the manifest, the checksums and the cases)
+      // and the programs, which run in the sandbox and are never given to the model.
       const text = plugin.files
-        .filter((file) => isText(file.bytes))
+        .filter((file) => isText(file.bytes) && !promptExcluded(file.path))
         .map((file) => `# ${file.path}\n${new TextDecoder().decode(file.bytes)}`)
         .join("\n");
       // The kernel admits on the upper bound, so the kit measures that bound too.

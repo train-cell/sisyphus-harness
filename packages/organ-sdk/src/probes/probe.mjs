@@ -9,8 +9,11 @@ const { mode, code = "ERR_PROBE" } = JSON.parse(
 export async function run(input) {
   // Refuses every input with the same code: the generic refusal that the kit uses as a control.
   if (mode === "throw") throw Object.assign(new Error("the probe fails on purpose"), { code });
-  // A timer keeps the process alive, so the call waits until the time limit stops it.
-  if (mode === "hang") await new Promise(() => setInterval(() => {}, 1000));
+  // Keeps the process alive without answering, so the host must stop it. The timer refreshes itself: a real statement, not an empty body.
+  if (mode === "hang")
+    await new Promise(() => {
+      const keep = setInterval(() => keep.refresh(), 1000);
+    });
   // More than the host may return as an answer, written before the answer.
   if (mode === "flood") process.stdout.write(`${"x".repeat(1024 * 1024)}\n`);
   return { mode, input: input ?? null };

@@ -46,6 +46,28 @@ describe("conformance kit", () => {
   );
 
   it(
+    "a test that passes without the program makes the trivial-test check fail",
+    async () => {
+      const root = goodSkill(projectFolder(), {
+        tests: [
+          {
+            test_id: "node-1",
+            description: "Ελέγχει χωρίς να κοιτά το πρόγραμμα",
+            command: ["node", "check.mjs"],
+          },
+        ],
+      });
+      // The test exits 0 whatever the program does, so it tests nothing of the program.
+      writeFileSync(join(root, "check.mjs"), "process.exit(0);\n");
+      const conformance = await checkPlugin(loadSource(root), { scratch: shortScratch() });
+      const trivial = conformance.checks.find((item) => item.id === "own_tests_not_trivial");
+      expect(trivial?.ok).toBe(false);
+      expect(trivial?.detail).toBe("the tests still pass without the program");
+    },
+    WAIT,
+  );
+
+  it(
     "the clock is the one that is given, so the report is the same on every run",
     async () => {
       const root = goodSkill(projectFolder());

@@ -23,7 +23,9 @@ export type OrganErrorCode =
   | "ERR_TEST_COMMAND"
   | "ERR_PROMPT_BUDGET"
   | "ERR_CASES"
-  | "ERR_TOO_FEW_NEGATIVE";
+  | "ERR_TOO_FEW_NEGATIVE"
+  | "ERR_LICENSE"
+  | "ERR_RIGHT_CHANGED";
 
 export class OrganError extends Error {
   readonly code: OrganErrorCode;

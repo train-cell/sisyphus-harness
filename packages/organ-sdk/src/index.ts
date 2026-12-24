@@ -65,3 +65,12 @@ export {
   writeRules,
 } from "./run.ts";
 export { decodeText, type Finding, findingsOf, hiddenIn, scanBytes } from "./scan.ts";
+export {
+  type Admission,
+  type AdmitOptions,
+  admitStranger,
+  approveRights,
+  type Origin,
+  renew,
+  runnable,
+} from "./strangers.ts";
