@@ -3892,6 +3892,12 @@
                     "t": "str"
                   }
                 },
+                "policy": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
                 "prompt_tokens": {
                   "t": "nullable",
                   "of": {

@@ -5,8 +5,9 @@ CREATE TABLE observed_runs (
   seq INTEGER PRIMARY KEY,         -- the seq_id of the event with which the run ended
   run_id TEXT NOT NULL UNIQUE REFERENCES runs(run_id),
   project_id TEXT,
-  -- The first observed run of the project that was asked for the same thing. The run itself when it is the first one.
-  request_of TEXT NOT NULL,
+  -- The first observed run of the project that was asked for the same thing. The run itself when it is the first one, and NULL for a
+  -- follow-up: what `go on` asks for depends on the conversation.
+  request_of TEXT,
   -- The first observed run of the project that took the same steps. NULL when this one took too few to be a way of working.
   work_of TEXT,
   work_steps INTEGER NOT NULL DEFAULT 0 CHECK (work_steps >= 0)

@@ -12,6 +12,8 @@ pub(super) struct Line {
     pub task_id: String,
     pub went_on_as: Option<String>,
     pub is_helper: bool,
+    /// Something was said in the conversation before this task.
+    pub is_follow_up: bool,
     pub conversation_id: String,
     pub came_from: Vec<String>,
 }
@@ -54,10 +56,19 @@ pub(super) fn of(connection: &Connection, run_id: &str) -> Result<Line> {
         .prepare_cached("SELECT run_id FROM runs WHERE parent_run_id = ?1 AND takes_over = 1")?
         .query_row([run_id], |row| row.get(0))
         .optional()?;
+    // The rows of runs are in the order in which the runs were submitted.
+    let is_follow_up = connection
+        .prepare_cached(
+            "SELECT s.parent_session_id IS NOT NULL OR EXISTS (
+               SELECT 1 FROM runs before WHERE before.session_id = r.session_id AND before.parent_run_id IS NULL AND before.rowid < r.rowid)
+             FROM runs r JOIN sessions s USING (session_id) WHERE r.run_id = ?1",
+        )?
+        .query_row([&task_id], |row| row.get(0))?;
     Ok(Line {
         task_id,
         went_on_as,
         is_helper,
+        is_follow_up,
         conversation_id,
         came_from: came_from.into_iter().collect(),
     })

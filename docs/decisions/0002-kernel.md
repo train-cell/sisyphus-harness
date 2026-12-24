@@ -716,7 +716,7 @@ the words out.
 
 | Method | What it does |
 |---|---|
-| `ledger.observe` | The oldest runs that have ended and that the observer has not looked at (at most 50), in codes and numbers: the state and its reason, times, tokens, cost, the kind of task and the model, how the checks ended, which tools ended with which code and how long they took, repeats, refused answers, shortenings, and what the run came from |
+| `ledger.observe` | The oldest runs that have ended and that the observer has not looked at (at most 50), in codes and numbers: the state and its reason, times, tokens, cost, the kind of task, the model and the digest of the settings behind its choice, how the checks ended, which tools ended with which code and how long they took, repeats, refused answers, shortenings, and what the run came from |
 | `ledger.keep_findings` | Writes the telemetry events of such a page and the place where it ended, in one transaction. A page that begins anywhere but at the place where the last one ended is `ERR_STALE_BASE`, so of two observers one keeps its findings, a stop loses nothing, and nothing is counted twice |
 
 **A name has to look like one.** A model can ask for a tool that does not exist, so the name of a tool can be any text. A name, code or reason that has another
@@ -731,7 +731,7 @@ a conversation and calls a longer one not known.
 
 **The place** is that of the event with which a run ended. It is no time, so a clock that is set back hides nothing. The table `observed_runs` keeps for
 each run that was looked at which earlier run asked for the same thing and which one took the same steps. The same request is looked for among the
-newest 200 of the project. The same steps are at least three calls that did something, with the same arguments and in the same order. What a change writes into a
+newest 200 of the project that began a conversation. A follow-up is a request of its own, because what `go on` asks for depends on the conversation. The same steps are at least three calls that did something, with the same arguments and in the same order. What a change writes into a
 file is left out of that, because it differs each time.
 
 `ledger.query_telemetry` answers now also with the origin, the hashed session, the project, the provider and the metadata of an event. Without the origin nobody could leave out what

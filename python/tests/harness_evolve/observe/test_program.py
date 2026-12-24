@@ -1,0 +1,135 @@
+"""`python -m harness_evolve` as a person or a job starts it."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+from harness_eval.arena.cleanup import remove_tree
+from tests.harness_evolve.observe.evolve_support import MISSED, OBSERVE, PROPOSE, Json, Task, Work
+from tests.harness_evolve.observe.test_reproduce import GUESSES, arm
+from tests.harness_memory.memory_support import PATIENCE_S
+
+PYTHON_FOLDER = Path(__file__).resolve().parents[3]
+
+
+def command(work: Work, name: str, *more: str) -> list[str]:
+    home = str(work.lab.home)
+    return [sys.executable, "-m", "harness_evolve", name, "--app-home", home, *more]
+
+
+def started(work: Work, name: str, *more: str) -> tuple[int, Json, str]:
+    done = subprocess.run(
+        command(work, name, *more), cwd=PYTHON_FOLDER, capture_output=True, text=True, check=False
+    )
+    # What goes wrong is said on standard error, so a test that fails shows it.
+    print(done.stderr, file=sys.stderr)
+    return done.returncode, json.loads(done.stdout or "{}"), done.stderr
+
+
+@pytest.fixture
+def places(work: Work) -> Iterator[None]:
+    yield
+    for kept in work.lab.home.rglob("place.json"):
+        remove_tree(Path(json.loads(kept.read_text())))
+
+
+def test_the_whole_way_from_a_failure_to_its_example(
+    work: Work, places: None, tmp_path: Path
+) -> None:
+    for number in range(2):
+        work.run(f"Διόρθωσε το αρχείο {number}", MISSED)
+    work.run("Read b.txt", Task(language="en"))
+    code, look, _ = started(work, "observe")
+    assert (code, look["runs"], look["failed"], look["causes"]) == (0, 3, 2, {"missing_input": 2})
+    code, overview, _ = started(work, "cases")
+    [case] = overview["cases"]
+    assert (code, case["cause"], case["next_step"]) == (0, "missing_input", "check_input")
+
+    first, seen = tmp_path / "first", tmp_path / "seen"
+    waits = f"""import subprocess, time
+first, seen = pathlib.Path({str(first)!r}), pathlib.Path({str(seen)!r})
+if not first.exists():
+    first.with_suffix('.part').write_text(str(os.getpid()))
+    first.with_suffix('.part').rename(first)
+    time.sleep(600)
+if not seen.exists():
+    listed = subprocess.run(['ps', '-A', '-ww', '-o', 'args='], capture_output=True, text=True)
+    seen.write_text(listed.stdout)
+"""
+    (tmp_path / "arm.json").write_text(json.dumps(arm(waits + GUESSES)))
+    words = ("--case", case["case_id"], "--arm", str(tmp_path / "arm.json"))
+    refused = started(work, "reproduce", *words)
+    assert refused[0] == 1
+    assert "ERR_EVOLVE_OFF" in refused[2]
+
+    work.switch(PROPOSE)
+    with subprocess.Popen(
+        command(work, "reproduce", *words),
+        cwd=PYTHON_FOLDER, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    ) as running:  # fmt: skip
+        try:
+            wait_until(first.exists, "the first attempt")
+            running.send_signal(signal.SIGTERM)
+            _, said = running.communicate(timeout=PATIENCE_S)
+        finally:
+            running.kill()
+    assert (running.returncode, "goes on where it was" in said) == (130, True)
+    wait_until(lambda: not is_alive(int(first.read_text())), "the end of the arm")
+
+    code, done, said = started(work, "reproduce", *words)
+    assert (code, done["is_reproduced"], len(done["shown_by"])) == (0, True, 2), said
+    # The arm finds its own examples nowhere in the list of processes.
+    assert "harness_evolve --arguments-from-pipe" in seen.read_text()
+    assert case["case_id"] not in seen.read_text()
+
+
+def test_with_both_switches_off_the_program_says_so(work: Work) -> None:
+    work.switch(OBSERVE, False)
+    work.run("Διόρθωσε το a.txt", MISSED)
+    assert started(work, "observe")[1]["is_on"] is False
+    assert started(work, "cases")[1]["is_on"] is False
+    assert work.told() == []
+
+
+def test_wrong_input_is_named(work: Work, tmp_path: Path) -> None:
+    (tmp_path / "arm.json").write_text("[]")
+    words = ("--arm", str(tmp_path / "arm.json"))
+    code, _, said = started(work, "reproduce", "--case", "case-1", *words)
+    assert (code, "ERR_CASE" in said) == (1, True)
+    done = subprocess.run(
+        [sys.executable, "-m", "harness_evolve", "cases", "--app-home", str(tmp_path)],
+        cwd=PYTHON_FOLDER, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert done.returncode == 1
+    assert done.stderr.startswith("evolve: ")
+    assert "Traceback" not in done.stderr
+
+
+def test_the_command_line_knows_the_same_two_switches() -> None:
+    """The person sets them there, and this program reads them."""
+    text = (PYTHON_FOLDER.parent / "packages/cli/src/work/flags.ts").read_text(encoding="utf-8")
+    assert set(re.findall(r'flag_id: "(evolve\.\w+)"', text)) == {OBSERVE, PROPOSE}
+
+
+def wait_until(is_so: Callable[[], bool], what: str) -> None:
+    until = time.monotonic() + PATIENCE_S
+    while not is_so():
+        assert time.monotonic() < until, f"{what} did not come"
+        time.sleep(0.02)
+
+
+def is_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True

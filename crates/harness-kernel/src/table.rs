@@ -2047,6 +2047,7 @@ pub const SHAPES: &[Shape] = &[
             ("task_class", "string|null"),
             ("language", "string|null"),
             ("project_type", "string|null"),
+            ("policy", "string|null"),
             ("prompt_tokens", "integer|null"),
             ("cached_tokens", "integer|null"),
             ("completion_tokens", "integer|null"),

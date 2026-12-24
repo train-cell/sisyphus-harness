@@ -162,7 +162,7 @@ def run_trial(
     if student.allow_live:
         command += [word for name in names for word in ("--allow-live", name)]
     for _ in range(STARTS):
-        ended, said = _in_the_arena(command)
+        ended, said = in_the_arena(command)
         if ended != 1:
             break
     if ended != 0:
@@ -187,7 +187,7 @@ def _limits(suite: Suite, tokens: int) -> Mapping[str, Mapping[str, int]]:
     }
 
 
-def _in_the_arena(command: list[str]) -> tuple[int, str]:
+def in_the_arena(command: list[str]) -> tuple[int, str]:
     """The arena in a session of its own. When we are stopped, it is asked to end: it stops its
     student and closes its journal. A kill would leave the student at work."""
     with subprocess.Popen(

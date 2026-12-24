@@ -50,6 +50,8 @@ pub struct ObservedRun {
     pub task_class: Option<String>,
     pub language: Option<String>,
     pub project_type: Option<String>,
+    /// The digest of what stood behind the choice of the model: rules, template, settings and computer.
+    pub policy: Option<String>,
     /// Tokens by the receipt. `None` is unknown, never zero.
     pub prompt_tokens: Option<i64>,
     pub cached_tokens: Option<i64>,
@@ -67,7 +69,8 @@ pub struct ObservedRun {
     /// Answers of the model that were no use, by code.
     pub refused_answers: Vec<Counted>,
     pub steps: Vec<Step>,
-    /// The first run of the project that was asked for the same thing, when this one is not the first.
+    /// The first run of the project that was asked for the same thing, when this one is not the first. `None` for a follow-up: what `go on`
+    /// asks for depends on the conversation.
     pub same_request_as: Option<String>,
     /// The first run of the project that took the same steps. The run itself when nobody did before it, and `None` when there were too few.
     pub same_work_as: Option<String>,
@@ -122,11 +125,10 @@ pub fn keep_in(ledger: &Ledger, tx: &Transaction<'_>, found: &Findings) -> Resul
             "a page ends where one of its runs has ended",
         ));
     }
-    for (run, steps) in read(tx, &ends)? {
-        let request_of = run.same_request_as.as_ref().unwrap_or(&run.run_id);
+    for (run, kept) in read(tx, &ends)? {
         tx.execute(
             "INSERT INTO observed_runs (seq, run_id, project_id, request_of, work_of, work_steps) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![run.seq, run.run_id, run.project_id, request_of, run.same_work_as, steps],
+            params![run.seq, run.run_id, run.project_id, kept.request_of, run.same_work_as, kept.steps],
         )?;
     }
     for event in &found.events {
@@ -167,8 +169,14 @@ fn ends(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The runs, each with the number of steps by which its way of working is known.
-fn read(connection: &Connection, ends: &[(i64, String)]) -> Result<Vec<(ObservedRun, i64)>> {
+/// What later runs are compared with.
+struct Kept {
+    request_of: Option<String>,
+    /// The number of steps by which the way of working is known.
+    steps: i64,
+}
+
+fn read(connection: &Connection, ends: &[(i64, String)]) -> Result<Vec<(ObservedRun, Kept)>> {
     let mut page = kin::Page::default();
     ends.iter()
         .map(|(seq, run_id)| read_one(connection, *seq, run_id, &mut page))
@@ -191,7 +199,7 @@ fn read_one(
     seq: i64,
     run_id: &str,
     page: &mut kin::Page,
-) -> Result<(ObservedRun, i64)> {
+) -> Result<(ObservedRun, Kept)> {
     let row = connection
         .prepare_cached(
             "SELECT project_id, contract_json ->> '$.goal', contract_json ->> '$.mode', state, state_reason,
@@ -216,7 +224,7 @@ fn read_one(
     let done = steps::of(connection, run_id)?;
     let route = route_of(connection, run_id)?;
     let project_id = row.project_id.as_deref();
-    let same_request_as = page.same_request(connection, project_id, run_id, &row.goal)?;
+    let request_of = page.request(connection, project_id, run_id, &row.goal, line.is_follow_up)?;
     let same_work_as = page.same_work(connection, project_id, run_id, &done.work)?;
     let steps = match same_work_as {
         Some(_) => i64::try_from(done.work.len()).unwrap_or(i64::MAX),
@@ -243,6 +251,7 @@ fn read_one(
         task_class: route.task_class,
         language: route.language,
         project_type: route.project_type,
+        policy: route.policy,
         prompt_tokens: fresh.zip(cached).map(|(fresh, cached)| fresh + cached),
         cached_tokens: cached,
         completion_tokens,
@@ -254,10 +263,10 @@ fn read_one(
         retries: done.retries,
         refused_answers: done.refused_answers,
         steps: done.steps,
-        same_request_as,
+        same_request_as: request_of.clone().filter(|first| first != run_id),
         same_work_as,
     };
-    Ok((run, steps))
+    Ok((run, Kept { request_of, steps }))
 }
 
 fn wall_ms((begin, end): &(Option<String>, Option<String>)) -> Option<i64> {
@@ -271,13 +280,14 @@ struct Route {
     task_class: Option<String>,
     language: Option<String>,
     project_type: Option<String>,
+    policy: Option<String>,
 }
 
 /// The kind of the task, as the router saw it, and the model that was asked last. A run without a decision still has its requests.
 fn route_of(connection: &Connection, run_id: &str) -> Result<Route> {
     let route = connection
         .prepare_cached(
-            "SELECT provider_id, model_id, task_class, language, project_type FROM route_decisions
+            "SELECT provider_id, model_id, task_class, language, project_type, policy FROM route_decisions
              WHERE run_id = ?1 ORDER BY step DESC LIMIT 1",
         )?
         .query_row([run_id], |row| {
@@ -287,6 +297,7 @@ fn route_of(connection: &Connection, run_id: &str) -> Result<Route> {
                 task_class: row.get(2)?,
                 language: row.get(3)?,
                 project_type: row.get(4)?,
+                policy: row.get(5)?,
             })
         })
         .optional()?

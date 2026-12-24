@@ -127,6 +127,8 @@ export interface ObservedRun {
   readonly task_class: string | null;
   readonly language: string | null;
   readonly project_type: string | null;
+  /** The digest of what stood behind the choice of the model: rules, template, settings and computer. */
+  readonly policy: string | null;
   readonly prompt_tokens: number | null;
   readonly cached_tokens: number | null;
   readonly completion_tokens: number | null;
@@ -418,6 +420,7 @@ const observedRun = record<ObservedRun>({
   task_class: nullable(str),
   language: nullable(str),
   project_type: nullable(str),
+  policy: nullable(str),
   prompt_tokens: nullable(int),
   cached_tokens: nullable(int),
   completion_tokens: nullable(int),

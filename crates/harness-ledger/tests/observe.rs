@@ -297,7 +297,7 @@ fn a_run_is_told_in_codes_and_numbers() {
             "state": "failed", "state_reason": "repeated_failure", "ended_utc": "2026-12-23T18:00:01.000Z", "wall_ms": 1_000,
             // Who was asked, and not who was chosen.
             "provider_id": "cloud", "model_id": "large",
-            "task_class": "bug_fix", "language": "mixed", "project_type": "python",
+            "task_class": "bug_fix", "language": "mixed", "project_type": "python", "policy": "3b".repeat(32),
             "prompt_tokens": 1_000, "cached_tokens": 100, "completion_tokens": 50, "cost_usd": 0.02,
             "turns": 3, "compactions": 1, "repairs": 1,
             "checks": [{"kind": "command", "is_required": true, "outcome": "failed", "times": 1}],
@@ -569,9 +569,12 @@ fn who_took_over_and_who_helped_is_told_apart() {
 fn the_same_request_is_known_again_without_its_words() {
     let desk = Desk::new();
     desk.session("talk-two", Surface::Tui);
+    for talk in ["talk-three", "talk-four", "talk-five"] {
+        desk.session(talk, Surface::Tui);
+    }
     desk.done("run-a", TALK, "Τρέξε τα τεστ");
     desk.done("run-b", "talk-two", " Τρέξε τα τεστ\n");
-    desk.done("run-c", TALK, "Τρέξε τα άλλα τεστ");
+    desk.done("run-c", "talk-three", "Τρέξε τα άλλα τεστ");
     let page = desk.unread();
     let same = |page: &Unread| -> Vec<Option<String>> {
         page.runs
@@ -581,12 +584,37 @@ fn the_same_request_is_known_again_without_its_words() {
     };
     assert_eq!(same(&page), [None, Some("run-a".into()), None]);
     desk.keep(&page, vec![]);
-    desk.done("run-d", "talk-two", "Τρέξε τα τεστ");
-    desk.done("run-e", "talk-two", "Τρέξε τα άλλα τεστ");
+    desk.done("run-d", "talk-four", "Τρέξε τα τεστ");
+    desk.done("run-e", "talk-five", "Τρέξε τα άλλα τεστ");
     assert_eq!(
         same(&desk.unread()),
         [Some("run-a".into()), Some("run-c".into())]
     );
+}
+
+/// `Συνέχισε` means something else in each conversation.
+#[test]
+fn a_follow_up_is_a_request_of_its_own() {
+    let desk = Desk::new();
+    desk.session("talk-two", Surface::Tui);
+    desk.session("talk-three", Surface::Tui);
+    for (run, talk) in [("run-a", TALK), ("run-b", "talk-two")] {
+        desk.done(run, talk, run);
+        desk.done(&format!("{run}-then"), talk, "Συνέχισε");
+    }
+    let page = desk.unread();
+    assert!(page.runs.iter().all(|run| run.same_request_as.is_none()));
+    desk.keep(&page, vec![]);
+    // Somebody begins with it. That is no follow-up, and no follow-up is like it.
+    desk.done("run-c", "talk-three", "Συνέχισε");
+    // The run that takes over from a follow-up is a part of the same task.
+    desk.begin("run-d", TALK, "Συνέχισε", None);
+    desk.end("run-d", "failed", Some("repeated_failure"));
+    desk.begin("run-e", TALK, "Συνέχισε", Some("run-d"));
+    desk.end("run-e", "succeeded", None);
+    let page = desk.unread();
+    assert!(page.runs.iter().all(|run| run.same_request_as.is_none()));
+    assert_eq!(page.runs.last().unwrap().task_id, "run-d");
 }
 
 #[test]

@@ -29,6 +29,8 @@ const WALL_MS: u64 = 120_000;
 const LONGEST_WALL_MS: u64 = 3_600_000;
 /// What a person sees of a long command. The whole of it is in the record.
 const SHOWN: usize = 300;
+/// So much of the name of a project, and of a folder in it.
+const NAMED: usize = 60;
 
 /// Everything about a run that a decision needs.
 pub(super) struct Judge {
@@ -200,19 +202,26 @@ pub(super) fn value_of(value: &impl Serialize) -> Result<Value, KernelError> {
     serde_json::to_value(value).map_err(|_| KernelError::internal())
 }
 
-/// Text as a person can read it: what has no shape on a screen, or turns the direction of the text, is written as its number.
+/// Signs that nobody sees, that look like a plain space, or that turn the direction of the text. `UNSEEN` in `packages/tools/src/text.ts`
+/// names them by their classes. Signs that Unicode has not given a meaning yet are missing here.
+#[rustfmt::skip]
+fn is_unseen(sign: char) -> bool {
+    sign.is_control() || matches!(sign,
+        '\u{a0}' | '\u{ad}' | '\u{34f}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}' | '\u{890}'..='\u{891}' | '\u{8e2}'
+        | '\u{115f}'..='\u{1160}' | '\u{1680}' | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{2000}'..='\u{200f}'
+        | '\u{2028}'..='\u{202f}' | '\u{205f}'..='\u{206f}' | '\u{2800}' | '\u{3000}' | '\u{3164}' | '\u{e000}'..='\u{f8ff}'
+        | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffc}' | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1343f}'
+        | '\u{16fe4}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d159}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{10ffff}')
+}
+
+/// Text as a person can read it: each sign without a shape is written as its number.
 fn visible(text: &str) -> String {
-    let is_hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
-    };
     let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if is_hidden(c) {
-            out.extend(c.escape_unicode());
+    for sign in text.chars() {
+        if is_unseen(sign) {
+            out.extend(sign.escape_unicode());
         } else {
-            out.push(c);
+            out.push(sign);
         }
     }
     out
@@ -226,7 +235,15 @@ fn summary(project: &str, request: &Value) -> String {
         |text| format!("shell: {text}"),
     );
     let (project, line) = (visible(project), visible(&line));
-    let project: String = project.chars().take(80).collect();
+    let project: String = project.chars().take(NAMED).collect();
+    // The end of a path says more than its beginning.
+    let folder = request["folder"].as_str().map_or(String::new(), |folder| {
+        let folder = visible(folder);
+        let skipped = folder.chars().count().saturating_sub(NAMED);
+        let cut = if skipped > 0 { "…" } else { "" };
+        let end: String = folder.chars().skip(skipped).collect();
+        format!(", folder {cut}{end}")
+    });
     let length = line.chars().count();
     let shown: String = line.chars().take(SHOWN).collect();
     let rest = if length > SHOWN {
@@ -234,7 +251,7 @@ fn summary(project: &str, request: &Value) -> String {
     } else {
         String::new()
     };
-    format!("Run in {project}: {shown}{rest}")
+    format!("Run in {project}{folder}: {shown}{rest}")
 }
 
 /// `trust.check_permission`: what the rules of now say about an action of a run. Nothing is written down.
@@ -341,10 +358,64 @@ mod tests {
         );
         let argv = summary("p", &json!({"command": {"argv": ["ls", "a b"]}}));
         assert_eq!(argv, r#"Run in p: ["ls","a b"]"#);
-        let long = summary(&"π".repeat(300), &shell(&"\u{200b}".repeat(5000)));
+        // The same words delete something else in another folder.
+        let below = json!({"command": {"argv": ["rm", "-r", "old"]}, "folder": "αρχείο/src"});
+        assert_eq!(
+            summary("p", &below),
+            r#"Run in p, folder αρχείο/src: ["rm","-r","old"]"#
+        );
+        let deep =
+            json!({"command": {"argv": ["ls"]}, "folder": format!("a/{}end", "b/".repeat(200))});
+        assert!(summary("p", &deep).ends_with(r#"b/b/end: ["ls"]"#));
+        let mut long = shell(&"\u{200b}".repeat(5000));
+        long["folder"] = json!("φ/".repeat(400));
+        let long = summary(&"π".repeat(300), &long);
         assert!(
             long.chars().count() <= 500 && long.ends_with("more characters"),
             "{long}"
         );
+    }
+
+    /// The same signs as `written` in `packages/tools/src/text.ts`, which writes the command under the summary.
+    #[test]
+    fn a_sign_without_a_shape_is_written_as_its_number() {
+        for hidden in [
+            '\u{7}',
+            '\u{a0}',
+            '\u{ad}',
+            '\u{34f}',
+            '\u{61c}',
+            '\u{115f}',
+            '\u{1680}',
+            '\u{17b4}',
+            '\u{180b}',
+            '\u{180f}',
+            '\u{2003}',
+            '\u{200b}',
+            '\u{2028}',
+            '\u{202e}',
+            '\u{205f}',
+            '\u{2060}',
+            '\u{2800}',
+            '\u{3000}',
+            '\u{3164}',
+            '\u{e000}',
+            '\u{fe0f}',
+            '\u{feff}',
+            '\u{ffa0}',
+            '\u{fff9}',
+            '\u{fffc}',
+            '\u{16fe4}',
+            '\u{1d159}',
+            '\u{1d173}',
+            '\u{e0100}',
+        ] {
+            assert_eq!(
+                visible(&format!("α{hidden}b")),
+                format!("α\\u{{{:x}}}b", u32::from(hidden))
+            );
+        }
+        let usual = "rm -r «παλιό» été 漢字 🎉 ᾧ";
+        assert_eq!(visible(usual), usual);
     }
 }

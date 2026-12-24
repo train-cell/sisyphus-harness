@@ -13,7 +13,8 @@ const FEWEST_STEPS: usize = 3;
 struct Seen {
     project_id: Option<String>,
     goal: String,
-    request_of: String,
+    /// `None` for a follow-up, which is like no other request.
+    request_of: Option<String>,
     work: Vec<String>,
     work_of: Option<String>,
 }
@@ -25,32 +26,37 @@ pub(super) struct Page {
 }
 
 impl Page {
-    /// The first run of the project that was asked for the same thing, or `None` when this is the first one.
-    pub(super) fn same_request(
+    /// The first run of the project that was asked for the same thing, which can be this one. `None` for a follow-up.
+    pub(super) fn request(
         &mut self,
         connection: &Connection,
         project_id: Option<&str>,
         run_id: &str,
         goal: &str,
+        is_follow_up: bool,
     ) -> Result<Option<String>> {
         let goal = goal.trim();
-        let here = self
-            .seen
-            .iter()
-            .find(|seen| seen.project_id.as_deref() == project_id && seen.goal == goal)
-            .map(|seen| seen.request_of.clone());
-        let found = match here {
-            Some(first) => Some(first),
-            None => stored_request(connection, project_id, goal)?,
+        let is_same = |seen: &&Seen| {
+            seen.project_id.as_deref() == project_id
+                && seen.goal == goal
+                && seen.request_of.is_some()
+        };
+        let request_of = if is_follow_up {
+            None
+        } else if let Some(seen) = self.seen.iter().find(is_same) {
+            seen.request_of.clone()
+        } else {
+            let stored = stored_request(connection, project_id, goal)?;
+            Some(stored.unwrap_or_else(|| run_id.to_owned()))
         };
         self.seen.push(Seen {
             project_id: project_id.map(str::to_owned),
             goal: goal.to_owned(),
-            request_of: found.clone().unwrap_or_else(|| run_id.to_owned()),
+            request_of: request_of.clone(),
             work: Vec::new(),
             work_of: None,
         });
-        Ok(found)
+        Ok(request_of)
     }
 
     /// The first run of the project that took the same steps, which can be this one. `None` when it took too few.
@@ -88,7 +94,7 @@ fn stored_request(
 ) -> Result<Option<String>> {
     let mut earlier = connection.prepare_cached(
         "SELECT request_of, contract_json ->> '$.goal' FROM observed_runs o JOIN runs r USING (run_id)
-         WHERE o.project_id IS ?1 ORDER BY o.seq DESC LIMIT ?2",
+         WHERE o.project_id IS ?1 AND o.request_of IS NOT NULL ORDER BY o.seq DESC LIMIT ?2",
     )?;
     let mut rows = earlier.query(params![project_id, LOOKED_AT])?;
     while let Some(row) = rows.next()? {
