@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from harness_evolve.observe import Case, rises
+from harness_protocol.rules import SAFE_MAX
 from tests.harness_evolve.observe.evolve_support import (
     MISSED,
     PROJECT,
@@ -159,6 +160,20 @@ def test_one_request_and_one_conversation_are_one_occasion(work: Work) -> None:
     assert (overview.cases, overview.watched) == ((), 2)
 
 
+def test_the_parts_of_a_large_task_hide_no_request(work: Work) -> None:
+    work.run("Φτιάξε την αναφορά", MISSED)
+    lead = work.begin("Ένα μεγάλο έργο")
+    for number in range(200):
+        work.does(work.begin(f"μέρος {number}", above=lead), Task())
+    work.does(lead, Task())
+    work.look()
+    # The same request fails again. It is still one problem, however much was done in between.
+    work.run("Φτιάξε την αναφορά", MISSED)
+    work.look()
+    overview = work.cases()
+    assert (overview.cases, overview.watched) == ((), 1)
+
+
 def test_two_failures_open_a_case_in_each_language(work: Work) -> None:
     for language, goal in (("el", "Διόρθωσε το αρχείο"), ("en", "Repair the file")):
         for number in range(2):
@@ -234,6 +249,13 @@ def test_a_person_who_stops_a_task_has_seen_no_failure(work: Work) -> None:
     look = work.look()
     assert (look.stopped, look.failed) == (2, 0)
     assert work.told() == []
+
+
+def test_a_sum_that_nobody_reads_exactly_is_unknown(work: Work) -> None:
+    work.run("Διόρθωσε το αρχείο", Task(tokens=SAFE_MAX, answered=SAFE_MAX))
+    assert (work.look().done, work.look().runs) == (1, 0)
+    [end] = work.told()
+    assert end["metadata"]["tokens"] is None
 
 
 def test_the_clock_of_the_computer_may_jump(work: Work) -> None:

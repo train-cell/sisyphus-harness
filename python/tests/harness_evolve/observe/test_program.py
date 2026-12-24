@@ -70,7 +70,7 @@ if not first.exists():
     first.with_suffix('.part').rename(first)
     time.sleep(600)
 if not seen.exists():
-    ps = ['ps', '-A', '-ww', '-o', 'pid=,ppid=,args=']
+    ps = ['ps', '-A', '-ww', '-o', 'args=']
     listed = subprocess.run(ps, capture_output=True, text=True)
     seen.write_text(listed.stdout)
 """
@@ -96,25 +96,11 @@ if not seen.exists():
 
     code, done, said = started(work, "reproduce", *words)
     assert (code, done["is_reproduced"], len(done["shown_by"])) == (0, True, 2), said
-    # The arm finds its own examples nowhere in the list of processes.
-    ours = below(os.getpid(), seen.read_text())
-    assert any("harness_evolve --arguments-from-pipe" in one for one in ours)
-    assert [one for one in ours if case["case_id"] in one] == []
-
-
-def below(top: int, listed: str) -> list[str]:
-    """The arguments of the programs that this test has started, also through others. The same test
-    of another copy of the repository can run at the same time."""
-    rows = [line.split(None, 2) for line in listed.splitlines()]
-    above = {int(row[0]): int(row[1]) for row in rows}
-
-    def is_ours(pid: int) -> bool:
-        while (pid := above.get(pid, 0)) > 1:
-            if pid == top:
-                return True
-        return False
-
-    return [row[2] for row in rows if len(row) == 3 and is_ours(int(row[0]))]
+    # The arm finds its own examples nowhere in the list of processes. A weakness has the same name
+    # everywhere, so another test of this computer can show it. Only this folder is ours.
+    lines = seen.read_text().split("\n")
+    assert any("harness_evolve --arguments-from-pipe" in line for line in lines)
+    assert not any(str(work.lab.home / "evals") in line for line in lines)
 
 
 @pytest.mark.parametrize("how", [signal.SIGKILL, signal.SIGINT])

@@ -52,6 +52,8 @@ class Task:
     provider: str = "local"
     # The outcome of the one check, when the state does not say it.
     check: str | None = None
+    # Tokens of the answers.
+    answered: int = 0
 
 
 MISSED = Task([Call("read", "ERR_FILE_MISSING")], "failed", "repeated_failure")
@@ -191,7 +193,7 @@ def receipt_of(run_id: str, task: Task) -> Json:
         "usage": {
             "input_uncached_tokens": task.tokens,
             "input_cached_tokens": None if task.tokens is None else 0,
-            "output_tokens": None if task.tokens is None else 0,
+            "output_tokens": None if task.tokens is None else task.answered,
             "cost_usd": None,
         },
         "corrections": [],
