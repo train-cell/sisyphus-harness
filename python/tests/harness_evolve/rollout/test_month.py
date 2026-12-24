@@ -121,8 +121,9 @@ def test_a_month_brings_one_repair_into_use_and_nothing_that_harms(month: Month)
     told = {name: [status for _, who, status in month.story if who == name]
             for name in ("repair", "harm")}  # fmt: skip
     assert told["repair"] == ["awaiting_approval", "shadow", "canary", "promoted"]
-    # The kernel took it back as soon as the sessions said so, in the middle of a day.
-    assert told["harm"] == ["canary"]
+    # The kernel took it back as soon as the conversations said so: when the next one began, or in
+    # the night when it was the last one of a day. The lot decides which.
+    assert told["harm"] in (["canary"], ["canary", "rolled_back"])
     story = road.story(harm)
     assert (story["status"], road.live(RULE)) == ("rolled_back", None)
     assert "CANARY_" in story["reason"]
