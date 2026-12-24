@@ -103,6 +103,31 @@ describe("the rounds of a run", () => {
     expect(round?.failures).toBe(0);
     expect(JSON.stringify(round)).not.toContain("Learn this");
   });
+
+  it("keep a command that nobody could allow as the choice of the model, although it never began", async () => {
+    const { adapter } = await replay("openai", [bash("pnpm install"), answers("ok")]);
+    const ran = await run(adapter, {
+      contract: { ...CONTRACT, goal: "Install." },
+      world: new Shop(),
+      gate: {
+        check: async () => ({
+          allow: false,
+          code: "ERR_NOBODY_TO_ASK",
+          reason: "Nobody can say yes here.",
+        }),
+      },
+    });
+    const [round] = await roundsOfRun(ran);
+    expect(round?.acts[0]).toEqual(
+      expect.objectContaining({
+        kind: "command",
+        target: "pnpm install",
+        ok: false,
+        unasked: true,
+      }),
+    );
+    expect(round?.failures).toBe(0);
+  });
 });
 
 describe("a change that a person took back", () => {

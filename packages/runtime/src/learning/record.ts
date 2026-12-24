@@ -84,14 +84,16 @@ export async function roundsOf(
       if (call !== undefined) call.toolClass = String(payload.tool_class);
     } else if (event_type === "tool_result") {
       const call = calls.get(`${turn} ${payload.call_id}`);
+      // A command that nobody could allow never begins, but the model chose it, so it is an act (judge.ts `counted`).
+      const isUnasked = payload.code === "ERR_NOBODY_TO_ASK";
       // A call that never began did nothing. A refusal is a decision, and no failure to learn from.
-      if (call === undefined || call.toolClass === null) continue;
+      if (call === undefined || (call.toolClass === null && !isUnasked)) continue;
       const ok = payload.ok === true;
-      if (!ok) round.failures += 1;
+      if (!ok && !isUnasked) round.failures += 1;
       const code = typeof payload.code === "string" ? { code: payload.code } : {};
-      const unasked = payload.code === "ERR_NOBODY_TO_ASK" ? { unasked: true as const } : {};
+      const unasked = isUnasked ? { unasked: true as const } : {};
       round.acts.push({
-        ...actOf(call.toolClass, call.values),
+        ...actOf(call.toolClass ?? "", call.values),
         tool: String(payload.tool),
         ok,
         ...code,
