@@ -49,6 +49,7 @@ export type { IsOfPerson } from "./learning/record.ts";
 export { type MemoryCommand, MemoryProgram, type SkillDesk } from "./learning/skill-desk.ts";
 export { type Replayer, type ReplayPlace, type Room, replayIn } from "./learning/trial.ts";
 export { Cancelled } from "./loop/control.ts";
+export { type Grace, withGrace } from "./loop/grace.ts";
 export type { Observer } from "./loop/journal.ts";
 export {
   type LastWords,

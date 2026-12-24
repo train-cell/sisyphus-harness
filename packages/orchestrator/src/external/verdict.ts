@@ -58,7 +58,8 @@ function nothing({ end, said }: Ran): Problem {
       ...{ reason: "external_sign_in", again: false },
       why: "it has changed nothing, because it wants to sign in. Nobody gives it a password or a key here, and a command in the sandbox has no network and does not see your home folder, so it cannot do that by itself either",
     };
-  if (end.code === 127)
+  // A shell says 127 for a name that it does not find, and 126 for a program that it cannot start.
+  if (end.code === 126 || end.code === 127)
     return {
       ...{ reason: "external_not_found", again: false },
       why: "the program was not found, or something that it needs to start",

@@ -3,7 +3,7 @@
  * network, no home folder, and an end after its time. A person says yes to each start, also when a rule allows the command: such a rule was
  * made for the commands of our own agents. No review by a model stands in for that person.
  */
-import type { TaskContract } from "@harness/runtime";
+import { DEFAULT_SETTINGS, systemClock, type TaskContract, withGrace } from "@harness/runtime";
 import {
   type ActionRequest,
   type Approver,
@@ -76,7 +76,10 @@ export async function start(
   let end: CommandEnd;
   try {
     const approval = approvalId === undefined ? {} : { approvalId };
-    end = await kernel.command({ request, wallMs, ...approval }, signal);
+    // Without a kernel its client asks again until the whole time of the program is over. The program has ended with the kernel, and nobody waits.
+    const timing = { clock: systemClock, graceMs: DEFAULT_SETTINGS.graceMs };
+    const command = (stop: AbortSignal) => kernel.command({ request, wallMs, ...approval }, stop);
+    end = await withGrace(command, signal, timing);
   } catch (error) {
     if (error instanceof ToolError && error.effect === "none")
       return { refused: `the kernel did not start it: ${error.message}` };

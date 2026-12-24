@@ -27,7 +27,7 @@ import {
   unlock,
   type Work,
 } from "../stage/stage.ts";
-import { endOf } from "../text.ts";
+import { bytesOf, endInLine } from "../text.ts";
 import type { Ended, Errand, Hands, Judge } from "./hands.ts";
 import { errandText } from "./words.ts";
 
@@ -36,8 +36,6 @@ export const MOST_TRIES = 2;
 export const MOST_WORKERS = 4;
 /** Of a longer answer the record of the board has the end. All of it is in the conversation of the worker. */
 const MOST_LETTERS = 20_000;
-/** One line of the record has 64 KiB for everything, and a letter can need several of them. */
-const MOST_BYTES = 56 * 1024;
 const MOST_NAMES_BYTES = 32 * 1024;
 
 export interface CrewOptions {
@@ -217,7 +215,7 @@ export class Crew {
       problem ??= `it has changed ${files.length} files, and that is more than the record of one part can name. It has to be done with fewer files`;
       files = [];
     }
-    const answer = endIn(ended.answer, MOST_BYTES - bytesOf([files, problem]));
+    const answer = endInLine(ended.answer, MOST_LETTERS, [files, problem]);
     await board.write({
       ...{ change: "hand_in", card: card.id, run_id, answer, why: problem },
       ...{ commit, files },
@@ -334,16 +332,6 @@ export class Crew {
       return false;
     }
   }
-}
-
-/** As the record writes it. */
-const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
-
-/** The end of a text, as much of it as has room there. */
-function endIn(text: string, bytes: number): string {
-  let letters = MOST_LETTERS;
-  while (letters > 100 && bytesOf(endOf(text, letters)) > bytes) letters = Math.floor(letters / 2);
-  return endOf(text, letters);
 }
 
 function copyOf({ card, owner }: CardNow): Copy {
