@@ -272,3 +272,66 @@ describe("the copies", () => {
     expect(existsSync(join(shop.root, "one"))).toBe(false);
   });
 });
+
+describe("a task that lists its parts itself", () => {
+  const LIST = "Φτιάξε αυτά:\n- one/x.txt: γράψε 1\n- two/x.txt: γράψε 2";
+  const parts = () => [
+    partOf("part-1", write("one/x.txt", "1\n")),
+    partOf("part-2", write("two/x.txt", "2\n")),
+    partOf("part-1", done("Ένα.")),
+    partOf("part-2", done("Δύο.")),
+  ];
+
+  it("is worked on in parts without a word about it, and the person reads why", async () => {
+    await shop.scene(parts());
+    const ran = await shop.cli(["run", LIST, ...EDITS]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(flat(ran)).toContain(
+      "several agents work on parts of it at the same time, with replay/replay-model, because the task lists 2 parts with places of their own, and orchestration.parallel is switched on",
+    );
+    expect(
+      (await runsIn(shop)).slice(-2).every(({ parent_run_id }) => parent_run_id !== null),
+    ).toBe(true);
+  });
+
+  it.each<[string, readonly string[], (() => void) | null]>([
+    ["the person wants one agent", ["--single"], null],
+    ["a file is not committed yet", [], () => writeFileSync(shop.inProject("new.txt"), "x")],
+  ])("is done by one agent when %s", async (_what, words, before) => {
+    await shop.scene([done("Ένας είμαι.")]);
+    before?.();
+    const ran = await shop.cli(["run", LIST, ...EDITS, ...words]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(flat(ran)).not.toContain("several agents");
+    expect((await runsIn(shop)).at(-1)?.parent_run_id).toBeNull();
+  });
+});
+
+describe("four parts", () => {
+  it("come together, also with Greek names in both spellings of Unicode", async () => {
+    // The same letters with their accents apart, as macOS has written them for a long time.
+    const names = ["ένα", "δύο", "τρία", "τέσσερα"].map((name, at) =>
+      name.normalize(at % 2 === 0 ? "NFC" : "NFD"),
+    );
+    const file = (name: string) => `${name}/Άρθρο.md`;
+    await shop.scene(
+      names.flatMap((name, at) => [
+        partOf(`part-${at + 1}`, write(file(name), `${name}\n`)),
+        partOf(`part-${at + 1}`, done(`Το ${name} είναι έτοιμο.`)),
+      ]),
+    );
+    const parts = names.flatMap((name) => ["--part", `${name}: γράψε το άρθρο`]);
+    const ran = await shop.cli(["run", "Τέσσερα άρθρα", ...EDITS, ...parts]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    const quoted = ["-c", "core.quotePath=false"];
+    const there = shop
+      .git(...quoted, "ls-tree", "-r", "--name-only", branches()[0] ?? "")
+      .split("\n")
+      .filter((path) => path.includes("/"))
+      .map((path) => path.normalize("NFC"));
+    expect(there.sort()).toEqual(names.map((name) => file(name).normalize("NFC")).sort());
+    expect((await runsIn(shop)).slice(-4).map(({ state }) => state)).toEqual(
+      Array(4).fill("succeeded"),
+    );
+  });
+});

@@ -3,7 +3,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import type { ReplayServer } from "@harness/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
-import { askedWay, WAY_OPTIONS } from "../src/team/ways.ts";
+import { askedWay, listedParts, WAY_OPTIONS } from "../src/team/ways.ts";
 import { flat, runsIn, switchOff, switchOn } from "./support/team.ts";
 import { Workshop } from "./support/workshop.ts";
 
@@ -87,5 +87,46 @@ describe("the options", () => {
     for (const name of Object.keys(WAY_OPTIONS)) expect(out).toContain(`--${name}`);
     for (const flag of ["planned", "parallel", "scripted", "critic"])
       expect(out).toContain(`orchestration.${flag}`);
+  });
+});
+
+describe("a task that lists its parts", () => {
+  const listed = async (goal: string, editable_scope = ["."]) => {
+    const root = shop.root;
+    const project = { project_id: "p", root, display_name: "p" };
+    return (await listedParts(goal, { project, editable_scope })).map(
+      ({ id, goal: what, scope }) => [id, what, ...scope],
+    );
+  };
+
+  it("has a clear split when each item names places of its own", async () => {
+    const goal =
+      "Κάνε αυτά:\n- src/α.ts, README.md: γράψε το α: πρώτα το απλό\n* `docs`: explain it\n";
+    mkdirSync(shop.inProject("docs"), { recursive: true });
+    expect(await listed(goal)).toEqual([
+      ["part-1", "γράψε το α: πρώτα το απλό", "src/α.ts", "README.md"],
+      ["part-2", "explain it", "docs"],
+    ]);
+    expect(await listed("1. src/a.ts: one\n2) lib/b.ts: two")).toHaveLength(2);
+  });
+
+  it.each<[string, string]>([
+    ["has no list", "Φτιάξε το src/a.ts και το src/b.ts"],
+    ["has one item", "- src/a.ts: one"],
+    ["has more items than agents work at once", "abcde".replaceAll(/./g, "- src/$&.ts: x\n")],
+    ["has an item without a place", "- src/a.ts: one\n- and then test it"],
+    ["has an item that begins with a word", "- src/a.ts: one\n- Fix: the bug"],
+    ["has an item without words", "- src/a.ts: one\n- src/b.ts: "],
+    ["has two items with the same place", "- src/a.ts: one\n- src/A.ts: two"],
+    ["has an item inside of another one", "- src: one\n- src/b.ts: two"],
+    ["has a place outside of the project", "- src/a.ts: one\n- ../b.ts: two"],
+    ["has a place behind a link", "- src/a.ts: one\n- link/b.ts: two"],
+    ["has words with spaces for a place", "- src/a.ts: one\n- the file b.ts: two"],
+  ])("is one task when it %s", async (_what, goal) => {
+    expect(await listed(goal)).toEqual([]);
+  });
+
+  it("stays in the places of the task", async () => {
+    expect(await listed("- src/a.ts: one\n- lib/b.ts: two", ["src"])).toEqual([]);
   });
 });
