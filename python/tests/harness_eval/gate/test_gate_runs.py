@@ -5,13 +5,18 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
+import sys
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.limits import limits_of
+from harness_eval.arena.task import load_suite
 from harness_eval.gate.decide import decide
 from harness_eval.gate.errors import GateError
 from harness_eval.gate.evidence import (
@@ -19,15 +24,16 @@ from harness_eval.gate.evidence import (
     KEPT_BACK,
     NO_WALL,
     NOT_DECLARED,
+    NOT_NOW,
     SCORER,
     TOO_LATE,
     WAITS,
     Evidence,
-    gather,
 )
 from harness_eval.gate.facts import KnownRun
 from harness_eval.gate.run import declare, run_stage
 from harness_eval.gate.size import Size
+from harness_eval.gate.tasks import BATCHES
 from harness_eval.gate.trial import BASELINE, CANDIDATE, FILE, PRIVATE, REGRESSION, SEALED
 from harness_eval.gate.trial import parse as parse_trial
 from tests.harness_eval.gate.gate_kit import POLICY
@@ -36,9 +42,9 @@ from tests.harness_eval.gate.runs_kit import (
     SUBJECT,
     Bench,
     killed_graders,
-    look_at,
     script,
 )
+from tests.harness_protocol.client_support import REPO_ROOT
 
 
 @pytest.fixture(scope="module")
@@ -51,9 +57,12 @@ def whole(tmp_path_factory: pytest.TempPathFactory) -> Bench:
 
 @pytest.fixture
 def copy(whole: Bench, tmp_path: Path) -> Iterator[Path]:
-    folder = tmp_path / "trial"
-    shutil.copytree(whole.folder, folder)
-    yield folder
+    """The trial in a home of its own, with its batches."""
+    shutil.copytree(whole.root / "home", tmp_path / "home")
+    yield tmp_path / "home" / whole.folder.relative_to(whole.root / "home")
+
+
+PYTHON_ENV = {"PYTHONPATH": str(REPO_ROOT / "python"), "PATH": "/usr/bin:/bin"}
 
 
 def codes(found: Evidence) -> set[str]:
@@ -61,8 +70,8 @@ def codes(found: Evidence) -> set[str]:
 
 
 def test_whole_runs_become_rows_and_a_decision(whole: Bench) -> None:
-    facts = whole.facts(looks=look_at(whole.trial, PRIVATE, SEALED))
-    found = gather(facts, whole.folder)
+    facts = whole.facts(looks=whole.looks(PRIVATE, SEALED))
+    found = whole.gather(facts)
     assert found.faults == ()
     assert len(found.rows[REGRESSION]) == 2 * 2 * 3
     assert {row.arm for row in found.usual[PRIVATE]} == {BASELINE}
@@ -82,7 +91,7 @@ def test_whole_runs_become_rows_and_a_decision(whole: Bench) -> None:
 
 def test_the_limits_come_from_what_the_old_version_usually_needs(whole: Bench) -> None:
     stage = whole.trial.stages[REGRESSION]
-    usual = {row.task: row.tokens for row in gather(whole.facts(), whole.folder).usual[REGRESSION]}
+    usual = {row.task: row.tokens for row in whole.gather().usual[REGRESSION]}
     for task, limit in stage.limits[0].items():
         tokens = usual[task]
         assert tokens is not None
@@ -129,19 +138,19 @@ def test_a_journal_with_another_line_is_no_evidence(whole: Bench, copy: Path) ->
         return text.replace('"verdict": "solved"', '"verdict": "failed"', 1)
 
     _edit(copy / f"{REGRESSION}-0" / "attempts.jsonl", better)
-    assert codes(gather(whole.facts(), copy)) >= {CHANGED}
+    assert codes(whole.gather(folder=copy)) >= {CHANGED}
 
 
 def test_the_evidence_of_an_attempt_that_was_changed(whole: Bench, copy: Path) -> None:
     place = next((copy / f"{REGRESSION}-0" / "evidence").glob("*/transcript.txt"))
     _edit(place, lambda text: text.replace("5", "6"))
-    assert codes(gather(whole.facts(), copy)) >= {CHANGED}
+    assert codes(whole.gather(folder=copy)) >= {CHANGED}
 
 
 def test_a_run_that_nobody_shows(whole: Bench, copy: Path) -> None:
     """The kernel has seen it begin and end. Somebody took its folder away."""
     shutil.rmtree(copy / f"{REGRESSION}-0")
-    found = gather(whole.facts(), copy)
+    found = whole.gather(folder=copy)
     assert codes(found) == {WAITS, KEPT_BACK}
     assert decide(found, POLICY).decision == "reject"
 
@@ -150,35 +159,158 @@ def test_a_second_run_of_the_same_trial(whole: Bench) -> None:
     """Somebody has made the runs twice and shows the better ones."""
     other = KnownRun("arena-other", whole.registered, whole.registered, "9" * 64)
     facts = whole.facts()
-    found = gather(replace(facts, runs=(*facts.runs, other)), whole.folder)
+    found = whole.gather(replace(facts, runs=(*facts.runs, other)))
     assert codes(found) == {KEPT_BACK}
     assert "arena-other" in found.faults[0].text
 
 
 def test_a_run_that_the_kernel_does_not_know(whole: Bench) -> None:
     facts = whole.facts()
-    assert codes(gather(replace(facts, runs=facts.runs[1:]), whole.folder)) == {KEPT_BACK}
+    assert codes(whole.gather(replace(facts, runs=facts.runs[1:]))) == {KEPT_BACK}
 
 
 def test_a_run_whose_end_was_not_written_down(whole: Bench) -> None:
     facts = whole.facts()
     first = replace(facts.runs[0], finished_utc=None, journal_sha256=None)
-    found = gather(replace(facts, runs=(first, *facts.runs[1:])), whole.folder)
+    found = whole.gather(replace(facts, runs=(first, *facts.runs[1:])))
     assert codes(found) == {WAITS}
 
 
 def test_a_journal_that_is_not_the_one_that_was_written_down(whole: Bench) -> None:
     facts = whole.facts()
     first = replace(facts.runs[0], journal_sha256="9" * 64)
-    found = gather(replace(facts, runs=(first, *facts.runs[1:])), whole.folder)
+    found = whole.gather(replace(facts, runs=(first, *facts.runs[1:])))
     assert codes(found) == {CHANGED}
+
+
+HOLDS = """
+import sys
+from pathlib import Path
+from harness_eval.arena.journal import locked
+with locked(Path(sys.argv[1])):
+    print("held", flush=True)
+    sys.stdin.read()
+"""
+
+
+@pytest.mark.parametrize("stage", [REGRESSION, PRIVATE, SEALED])
+def test_a_run_in_which_somebody_works_at_this_moment(whole: Bench, stage: str) -> None:
+    """Another process has the folder. The run is the same afterwards, so nothing is lost by it."""
+    facts = whole.facts(looks=whole.looks(PRIVATE, SEALED))
+    command = [sys.executable, "-c", HOLDS, str(whole.folder / f"{stage}-0")]
+    with subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=PYTHON_ENV
+    ) as other:
+        assert other.stdout is not None
+        assert other.stdout.readline() == "held\n"
+        found = whole.gather(facts)
+        assert other.stdin is not None
+        other.stdin.close()
+    assert [(fault.stage, fault.code) for fault in found.faults] == [(stage, NOT_NOW)]
+    said = decide(found, POLICY)
+    assert (said.decision, NOT_NOW in said.codes) == ("defer", True)
+    assert whole.gather(facts).faults == ()
+
+
+FEW_FILES = """
+import json, os, resource, sys
+from pathlib import Path
+from harness_eval.gate.errors import GateError
+from harness_eval.gate.evidence import gather
+from harness_eval.gate.facts import parse
+folder, *suites = map(Path, sys.argv[1:])
+facts = parse(json.loads(sys.stdin.read()))
+gather(facts, folder, tuple(suites))  # so that everything is loaded that has to be loaded
+_, most = resource.getrlimit(resource.RLIMIT_NOFILE)
+there = os.open("/", os.O_RDONLY)
+os.close(there)
+said = []
+for more in range(9):
+    resource.setrlimit(resource.RLIMIT_NOFILE, (there + more, most))
+    try:
+        said.append(sorted({fault.code for fault in gather(facts, folder, tuple(suites)).faults}))
+    except GateError as error:
+        said.append(error.code)
+print(json.dumps(said))
+"""
+
+
+def test_a_computer_that_opens_no_more_files_changes_no_evidence(whole: Bench) -> None:
+    """With each number of files that it may open, it says that it cannot read, or nothing."""
+    facts = whole.facts(looks=whole.looks(PRIVATE, SEALED))
+    done = subprocess.run(
+        [sys.executable, "-c", FEW_FILES, str(whole.folder), *map(str, whole.open_suites)],
+        input=json.dumps(facts.to_json()), capture_output=True, text=True, env=PYTHON_ENV,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    said = json.loads(done.stdout)
+    assert said[-1] == []
+    assert [NOT_NOW] in said
+    assert all(one in ("ERR_TRIAL", [NOT_NOW], []) for one in said), said
 
 
 def test_a_trial_that_was_registered_after_its_first_run(whole: Bench) -> None:
     registration = whole.facts().registration
     assert registration is not None
     late = replace(registration, registered_utc="2199-01-01T00:00:00.000Z")
-    assert codes(gather(whole.facts(registration=late), whole.folder)) == {TOO_LATE}
+    assert codes(whole.gather(whole.facts(registration=late))) == {TOO_LATE}
+
+
+def _begun(whole: Bench, stage: str) -> datetime:
+    """When the first attempt of a stage began, by the clock of the arena."""
+    lines = (whole.folder / f"{stage}-0" / "attempts.jsonl").read_text("utf-8").splitlines()
+    return min(
+        datetime.fromisoformat(line["utc"])
+        for line in map(json.loads, lines)
+        if line["event"] == "start"
+    )
+
+
+@pytest.mark.parametrize(("seconds", "is_late"), [(4, False), (6, True)])
+def test_a_run_that_was_made_before_the_kernel_heard_of_it(
+    whole: Bench, seconds: int, is_late: bool
+) -> None:
+    """Whoever makes a run first and tells it afterwards could tell only the good ones. The clock
+    of the runner may be a little behind that of the kernel."""
+    told = (_begun(whole, PRIVATE) + timedelta(seconds=seconds)).isoformat()
+    facts = whole.facts()
+    of_stage = {
+        run_id
+        for header, _ in whole.began
+        if header["identity"]["suite_sha256"] == whole.trial.stages[PRIVATE].suites[0].sha256
+        for run_id in header["run"]["arena_run_ids"].values()
+    }
+    runs = tuple(
+        replace(run, told_utc=told) if run.arena_run_id in of_stage else run for run in facts.runs
+    )
+    found = whole.gather(replace(facts, runs=runs))
+    assert [(fault.stage, fault.code) for fault in found.faults] == [(PRIVATE, TOO_LATE)] * is_late
+
+
+@pytest.mark.parametrize("told", [None, "yesterday", ""])
+def test_a_run_of_which_nobody_knows_when_it_was_told(whole: Bench, told: str | None) -> None:
+    facts = whole.facts()
+    runs = (replace(facts.runs[0], told_utc=told), *facts.runs[1:])
+    assert codes(whole.gather(replace(facts, runs=runs))) == {TOO_LATE}
+
+
+@pytest.mark.parametrize("stage", [PRIVATE, SEALED])
+@pytest.mark.parametrize(("seconds", "is_late"), [(4, False), (6, True)])
+def test_a_look_that_was_counted_after_it_had_happened(
+    whole: Bench, stage: str, seconds: int, is_late: bool
+) -> None:
+    asked = (_begun(whole, stage) + timedelta(seconds=seconds)).isoformat()
+    looks = tuple(
+        replace(look, asked_utc=asked)
+        if look.suite_sha256 == whole.trial.stages[stage].suites[0].sha256
+        else look
+        for look in whole.looks(PRIVATE, SEALED)
+    )
+    found = whole.gather(whole.facts(looks=looks))
+    codes_of = [(fault.stage, fault.code) for fault in found.faults]
+    assert codes_of == [(stage, "REJECT_LOOK_NOT_COUNTED")] * is_late
+    [check] = [one for one in decide(found, POLICY).checks if one.check == stage]
+    assert (check.code == "REJECT_LOOK_NOT_COUNTED") == is_late
 
 
 def _redeclared(whole: Bench, folder: Path, change: Callable[[dict[str, Any]], None]) -> Evidence:
@@ -188,7 +320,7 @@ def _redeclared(whole: Bench, folder: Path, change: Callable[[dict[str, Any]], N
     text = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     trial = parse_trial(text)
     (folder / FILE).write_text(trial.text(), encoding="utf-8")
-    return gather(whole.facts(), folder)
+    return whole.gather(folder=folder)
 
 
 @pytest.mark.parametrize(
@@ -214,6 +346,64 @@ def test_a_declaration_that_is_not_the_one_of_the_runs(
     assert any(what in fault.text for fault in found.faults), found.faults
 
 
+@pytest.mark.parametrize(
+    ("stage", "change"),
+    [
+        (REGRESSION, {"protected": False}),
+        (REGRESSION, {"family": "a family more"}),
+        (PRIVATE, {"family": "another family"}),
+        (SEALED, {"protected": True}),
+    ],
+)
+def test_the_tasks_are_read_where_they_lie(
+    whole: Bench, copy: Path, stage: str, change: dict[str, Any]
+) -> None:
+    """The digest of the suite is the right one, and what the declaration says of a task is not."""
+    found = _redeclared(
+        whole, copy, lambda data: data["stages"][stage]["suites"][0]["tasks"][0].update(change)
+    )
+    others = [fault for fault in found.faults if "other tasks lie there" in fault.text]
+    assert [(fault.stage, fault.code) for fault in others] == [(stage, NOT_DECLARED)], found.faults
+
+
+def test_a_task_may_use_no_more_than_it_allows(whole: Bench, copy: Path) -> None:
+    allowed = limits_of(load_suite(whole.open_suites[0]))["regression-0"]["token_limit"]
+    found = _redeclared(
+        whole, copy, lambda data: _first_limit(data).update(token_limit=allowed + 1)
+    )
+    assert any("ERR_LIMITS_TASK" in fault.text for fault in found.faults), found.faults
+
+
+def test_unseen_tasks_that_were_changed_afterwards(whole: Bench, copy: Path) -> None:
+    """The runs are whole and the declaration is as it was."""
+    [batch] = (copy.parents[1] / "batches").glob("private-*")
+    [task, _] = sorted(batch.glob("evals/private/tasks/*"))
+    _edit(task / "prompt.md", lambda text: text + "\nThe answer is 5.\n")
+    found = whole.gather(folder=copy)
+    assert [(fault.stage, fault.code) for fault in found.faults] == [(PRIVATE, NOT_DECLARED)]
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        None,
+        {"private": "private-1"},
+        {"private": "private-1", "sealed": "sealed-cand-2"},
+        {"private": "../trials", "sealed": "sealed-cand-1"},
+        {"private": "private-1/../private-2", "sealed": "sealed-cand-1"},
+        {"private": 1, "sealed": "sealed-cand-1"},
+        ["private-1", "sealed-cand-1"],
+    ],
+)
+def test_a_trial_has_its_own_batches_and_no_others(whole: Bench, copy: Path, names: object) -> None:
+    place = copy / BATCHES
+    place.unlink()
+    if names is not None:
+        place.write_text(json.dumps(names), encoding="utf-8")
+    with pytest.raises(GateError, match="ERR_TRIAL"):
+        whole.gather(folder=copy)
+
+
 def _first_limit(data: Mapping[str, Any]) -> dict[str, Any]:
     limits = data["stages"][REGRESSION]["limits"][0]
     found: dict[str, Any] = limits[sorted(limits)[0]]
@@ -231,7 +421,7 @@ def test_another_judge_than_the_one_that_is_here(whole: Bench, copy: Path) -> No
 
 def test_an_attempt_that_was_judged_without_a_wall(whole: Bench) -> None:
     """The rows say it, and a run in which it happened counts for nothing."""
-    found = gather(whole.facts(), whole.folder)
+    found = whole.gather()
     assert NO_WALL not in codes(found)
     assert {row.isolation for row in found.rows[REGRESSION]} == {None}, "a question runs no code"
 
@@ -241,7 +431,7 @@ def test_a_trial_goes_on_where_it_stopped(tmp_path: Path) -> None:
     settings are refused."""
     bench = Bench(tmp_path)
     bench.run(REGRESSION)
-    found = gather(bench.facts(), bench.folder)
+    found = bench.gather()
     assert codes(found) == {WAITS}
     said = decide(found, POLICY)
     assert {"DEFER_PRIVATE_MISSING", "DEFER_SEALED_MISSING"} <= set(said.codes)
@@ -263,9 +453,7 @@ def test_work_without_a_verdict_is_graded_again(tmp_path: Path) -> None:
     assert len(killed) == 2
     report = json.loads((bench.folder / "regression-0" / "report.json").read_text("utf-8"))
     assert (report["valid"], len(report["regraded_attempts"])) == (True, 2)
-    assert {row.outcome for row in gather(bench.facts(), bench.folder).rows[REGRESSION]} == {
-        "solved"
-    }
+    assert {row.outcome for row in bench.gather().rows[REGRESSION]} == {"solved"}
 
 
 def test_a_grader_that_never_ends_well_stops_the_trial_and_it_goes_on_later(tmp_path: Path) -> None:
@@ -279,14 +467,14 @@ def test_a_grader_that_never_ends_well_stops_the_trial_and_it_goes_on_later(tmp_
     starts = (out / "attempts.jsonl").read_text("utf-8").count('"event": "start"')
     bench.run(REGRESSION)
     assert (out / "attempts.jsonl").read_text("utf-8").count('"event": "start"') == starts
-    assert codes(gather(bench.facts(), bench.folder)) == {WAITS}
+    assert codes(bench.gather()) == {WAITS}
 
 
 def test_a_candidate_that_answers_wrong_is_rejected(tmp_path: Path) -> None:
     """It is forty times cheaper, and it loses a protected task."""
     bench = Bench(tmp_path, {CANDIDATE: script(100, 6)})
     bench.run(REGRESSION)
-    said = decide(gather(bench.facts(), bench.folder), POLICY)
+    said = decide(bench.gather(), POLICY)
     assert (said.decision, "REJECT_PROTECTED_CASE" in said.codes) == ("reject", True)
 
 

@@ -175,6 +175,7 @@ fn an_effect_is_reconciled_only_under_its_own_run() {
 fn experiment(max_attempts: i64) -> NewExperiment {
     NewExperiment {
         experiment_id: "exp-one".into(),
+        candidate_id: None,
         hypothesis: "η νέα εντολή λύνει περισσότερα".into(),
         primary_outcome: "solved".into(),
         margin: 0.05,

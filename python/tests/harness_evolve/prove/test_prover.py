@@ -3,6 +3,7 @@ kernel, the arena and the gate are the real ones."""
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -10,10 +11,13 @@ import time
 from datetime import timedelta
 
 import pytest
+from harness_eval.arena.record import Attempt
+from harness_eval.gate.evidence import tokens_of
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.propose import Proposal
 from harness_evolve.propose.runs import NOT_TRIED
+from harness_evolve.propose.used import ROOM
 from harness_evolve.prove import CommandCritic
 from harness_evolve.switches import PROPOSE
 from harness_protocol.client import KernelClient, KernelError
@@ -26,6 +30,7 @@ from tests.harness_evolve.propose.propose_support import (
 )
 from tests.harness_evolve.prove.prove_support import (
     PYTHON_FOLDER,
+    SEEN,
     Bench,
     another,
     attempts_in,
@@ -63,7 +68,8 @@ def test_a_change_that_cures_nothing_ends_with_its_examples_also_after_kills(
     folder = bench.trial_folder()
     assert folder.name == said["decision"]["experiment_id"]
     made = {place.parent.name for place in folder.glob("*/attempts.jsonl")}
-    assert made == {"usual-regression-0", "usual-private-0", "repair-0"}
+    usual = {"usual-regression-0", "usual-regression-1", "usual-private-0"}
+    assert made == {*usual, "repair-0"}
     assert not mark.exists()
     # Every attempt was made once. Only the one of the kill was made again.
     ended = attempts_in(folder)
@@ -72,8 +78,8 @@ def test_a_change_that_cures_nothing_ends_with_its_examples_also_after_kills(
     # What they used is charged, all of it, and the rest is given back.
     assert held_tokens(bench.desk) == (0, 0)
     # The played model takes 450 to 499 tokens each time. Nobody has counted the killed attempt, so
-    # it costs the 1,000 that it was allowed.
-    used = used_tokens(bench.desk) - 1_000
+    # it costs all that it was allowed.
+    used = used_tokens(bench.desk) - allowed(bench)
     assert UP_TO_THE_EXAMPLES * 450 <= used < UP_TO_THE_EXAMPLES * 500
     # Asked again, it says the same and does nothing.
     assert bench.prover().prove(bench.candidate_id) == said
@@ -162,10 +168,33 @@ def test_a_change_that_nobody_tried_in_time_makes_room(bench: Bench) -> None:
     assert "cancelled" in runs_of(desk).values()
 
 
+def allowed(bench: Bench) -> int:
+    """How many tokens the trial has for one attempt."""
+    found: int = json.loads((bench.trial_folder() / ROOM).read_text())["tokens_each"]
+    return found
+
+
+def test_an_open_task_may_be_larger_than_those_of_the_weakness(bench: Bench) -> None:
+    """The weakness was seen in two tasks of about 3,000 tokens, and the tasks of the arena take
+    5,000. The old version solves them, so that is what has to stand there."""
+    bench.does(cured_from=900, work=12.5, work_of_old=12.5)
+    said = bench.prover().prove(bench.candidate_id)
+    ended = [Attempt.from_json(line["result"]) for line in attempts_in(bench.trial_folder())]
+    assert min(tokens_of(one) or 0 for one in ended) >= 5_000 > SEEN
+    assert {one.over_budget for one in ended} == {False}
+    usual = [one.record for one in ended if not one.record.task_id.startswith("case-")]
+    assert len(usual) == (OPEN + PRIVATE) * 3
+    assert {one.outcome for one in usual} == {"solved"}
+    # It ends with what it was asked, and not because of the money.
+    assert codes(said, "failed") == {"REJECT_NOT_FIXED"}
+    assert len(ended) == UP_TO_THE_EXAMPLES
+    assert allowed(bench) >= 30_000
+
+
 def test_what_the_old_version_needs_has_to_fit_into_the_money(bench: Bench) -> None:
-    """Each attempt has 1,000 tokens here. When they end one of the old version, nothing that
-    comes after it says anything."""
-    bench.does(work_of_old=5.0)
+    """Each attempt has room for an ordinary task, and a little more here. When that ends one of
+    the old version, nothing that comes after it says anything."""
+    bench.does(work_of_old=100.0)
     said = bench.prover().prove(bench.candidate_id)
     assert (said["decision"], said["proposal"]["candidate"]["status"]) == (None, "rejected")
     assert "too few for 3 of the tasks" in said["proposal"]["reason"]

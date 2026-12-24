@@ -11,13 +11,13 @@ import pytest
 from harness_eval.gate.decide import decide
 from harness_eval.gate.decision import MOST_LETTERS, passed, shown
 from harness_eval.gate.evidence import KEPT_BACK, WAITS, Evidence, Fault
-from harness_eval.gate.facts import Said, parse
+from harness_eval.gate.facts import parse
 from harness_eval.gate.trial import CANDIDATE, PRIVATE, REGRESSION, REPAIR, SEALED
 from harness_eval.stats import bounds
 from harness_protocol.canonical import canonical_json
 from tests.harness_eval.gate.gate_kit import (
-    AFTER,
     POLICY,
+    SAID,
     SHAPES,
     World3,
     receipt,
@@ -154,8 +154,8 @@ def test_what_a_model_may_change_at_each_level(ring: str, level: int) -> None:
 def test_what_a_critic_has_to_be_able_to(ring: str) -> None:
     needed = 2 if ring == "ring_1" else 1
     for level in (0, 1, 2):
-        critic = Said("cloud/critic", level, False, True, True, "B", AFTER)
-        change = with_facts(trust_ring=ring, critic=critic, conformance=receipt())
+        critics = (replace(SAID, level=level),)
+        change = with_facts(trust_ring=ring, critics=critics, conformance=receipt())
         found = decide(change(saving_trial()), POLICY)
         assert found.decision == ("accept" if level >= needed else "defer")
 
@@ -203,17 +203,24 @@ def test_after_a_fault_of_the_whole_trial_nothing_is_compared() -> None:
 
 
 def test_a_correlated_critic_is_named() -> None:
-    critic = Said("cloud/able", 2, True, True, True, "B", AFTER)
-    found = decide(with_facts(critic=critic)(saving_trial()), POLICY)
+    critic = replace(SAID, model_id="cloud/able", is_correlated=True)
+    found = decide(with_facts(critics=(critic,))(saving_trial()), POLICY)
     assert found.decision == "accept"
     assert "correlated" in found.checks[-1].text
+
+
+def test_a_critic_that_is_not_able_enough_does_not_stand_in_the_way_of_one_that_is() -> None:
+    weak = replace(SAID, model_id="local/tiny", level=0)
+    found = decide(with_facts(critics=(weak, SAID))(saving_trial()), POLICY)
+    assert (found.decision, found.checks[-1].state) == ("accept", "passed")
+    assert "cloud/critic" in found.checks[-1].text
 
 
 def test_the_answer_of_the_critic_belongs_to_the_letter_of_the_candidate() -> None:
     answer = '{"A": {"may_be_used": false, "why": "old"}, "B": {"may_be_used": true, "why": ""}}'
     for letter, word in (("A", "reject"), ("B", "accept")):
-        critic = Said("cloud/critic", 2, False, True, True, letter, answer)
-        assert decide(with_facts(critic=critic)(saving_trial()), POLICY).decision == word
+        critic = replace(SAID, new_is=letter, answer=answer)
+        assert decide(with_facts(critics=(critic,))(saving_trial()), POLICY).decision == word
 
 
 @pytest.mark.parametrize("make", [saving_trial, repair_trial])

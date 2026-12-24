@@ -205,6 +205,7 @@ fn an_experiment_a_run_and_an_attempt_that_their_contracts_refuse_are_not_kept()
     let (home, ledger) = common::fresh();
     let experiment = NewExperiment {
         experiment_id: "exp-one".into(),
+        candidate_id: None,
         hypothesis: "Βοηθά".into(),
         primary_outcome: "solved".into(),
         margin: 0.05,

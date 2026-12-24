@@ -51,8 +51,21 @@ from tests.harness_eval.stats.synthetic import (
 POLICY = load()
 OLD, NEW = "a" * 64, "b" * 64
 JUDGE, PYTHON = "c" * 64, "d" * 64
+# When the kernel has counted a look.
+ASKED = "2026-12-24T09:00:00.000Z"
 CANDIDATE_ID = "cand-1"
 AFTER = '{"A": {"may_be_used": true, "why": "ok"}, "B": {"may_be_used": true, "why": "ok"}}'
+# A whole answer to the question of this trial, of a critic that is able and has written nothing.
+SAID = Said(
+    model_id="cloud/critic",
+    level=2,
+    is_correlated=False,
+    is_of_this_trial=True,
+    has_ended=True,
+    is_whole=True,
+    new_is="B",
+    answer=AFTER,
+)
 # Nobody fails by bad luck here, so the truth of a candidate alone decides.
 SURE = World(success=1.0, noise=0.2, taste=0.05, limit=4.0)
 CHEAPER = Truth(ratio=0.6)
@@ -169,7 +182,7 @@ def _trial(benefit: str, what: World3, names: Sequence[str]) -> Evidence:
 def facts_for(trial: Trial, **changes: Any) -> Facts:
     """A skill that an able model has changed. The owner has switched on nothing."""
     looks = tuple(
-        Look(trial.experiment_id, split, trial.stages[name].suites[0].sha256, NEW)
+        Look(trial.experiment_id, split, trial.stages[name].suites[0].sha256, NEW, ASKED)
         for name, split in ((PRIVATE, PRIVATE_LOOK), (SEALED, SEALED_LOOK))
         if name in trial.stages
     )
@@ -197,10 +210,11 @@ def facts_for(trial: Trial, **changes: Any) -> Facts:
             max_attempts=10_000,
             scorer_sha256=trial.judge_sha256,
             registered_utc="2026-12-24T08:00:00.000Z",
+            candidate_id=trial.candidate_id,
         ),
         runs=(),
         looks=looks,
-        critic=Said("cloud/critic", 2, False, True, True, "B", AFTER),
+        critics=(SAID,),
     )
     return replace(facts, **changes)
 
@@ -220,7 +234,7 @@ def with_trial(**changes: Any) -> Change:
         trial = replace(found.trial, **changes)
         kept = {
             name: getattr(found.facts, name)
-            for name in ("expected_fixes", "trust_ring", "conformance", "critic")
+            for name in ("expected_fixes", "trust_ring", "conformance", "critics")
         }
         return replace(found, trial=trial, facts=facts_for(trial, **kept))
 

@@ -5,18 +5,21 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from typing import Any
 
 import pytest
 from harness_eval.gate.decide import decide
-from harness_eval.gate.evidence import NOT_DECLARED, WAITS, Evidence, Fault
-from harness_eval.gate.facts import Author, Look, Said
+from harness_eval.gate.evidence import NOT_DECLARED, NOT_NOW, WAITS, Evidence, Fault
+from harness_eval.gate.facts import Author, Look
 from harness_eval.gate.trial import AGAIN, BASELINE, CANDIDATE, PRIVATE, REGRESSION, REPAIR, SEALED
 from harness_eval.stats import AttemptRow
 from tests.harness_eval.gate.gate_kit import (
     AFTER,
+    ASKED,
     NEW,
     OLD,
     POLICY,
+    SAID,
     Change,
     both,
     receipt,
@@ -33,8 +36,9 @@ AGAINST_B = '{"A": {"may_be_used": true, "why": ""}, "B": {"may_be_used": false,
 AGAINST_A = '{"A": {"may_be_used": false, "why": "old"}, "B": {"may_be_used": true, "why": "ok"}}'
 
 
-def said(answer: str = AFTER, **changes: object) -> Said:
-    return replace(Said("cloud/critic", 2, False, True, True, "B", answer), **changes)  # type: ignore[arg-type]
+def said(*critics: dict[str, Any]) -> Change:
+    """What critics have answered, one after the other. Without a word it is a whole yes."""
+    return with_facts(critics=tuple(replace(SAID, **one) for one in critics))
 
 
 def of_candidate(*tasks: str, solved: bool | None = None) -> Callable[[AttemptRow], bool]:
@@ -77,9 +81,9 @@ def look_again(split: str, count: int, *, other_batch: bool = False) -> Change:
     def changed(found: Evidence) -> Evidence:
         mine = next(one for one in found.facts.looks if one.split == split)
         more = tuple(
-            Look(f"plan-{n}", split, "9" * 64, NEW)
+            Look(f"plan-{n}", split, "9" * 64, NEW, ASKED)
             if other_batch
-            else Look(f"plan-{n}", split, mine.suite_sha256, f"{n:064x}")
+            else Look(f"plan-{n}", split, mine.suite_sha256, f"{n:064x}", ASKED)
             for n in range(count)
         )
         return with_facts(looks=(*found.facts.looks, *more))(found)
@@ -188,9 +192,29 @@ REJECTED: dict[str, tuple[Change, str]] = {
         with_rows(SEALED, of_candidate("sealed-5-0", "sealed-6-0", "sealed-7-0"), outcome="failed"),
         "REJECT_SEALED",
     ),
-    "the critic is against it": (with_facts(critic=said(AGAINST_B)), "REJECT_CRITIC"),
+    "the critic is against it": (said({"answer": AGAINST_B}), "REJECT_CRITIC"),
     "a critic that is not able enough is against it": (
-        with_facts(critic=said(AGAINST_B, level=0)),
+        said({"answer": AGAINST_B, "level": 0}),
+        "REJECT_CRITIC",
+    ),
+    "the critic was against it in a run that was ended": (
+        said({"answer": AGAINST_B, "is_whole": False}),
+        "REJECT_CRITIC",
+    ),
+    "one critic is against it and the next one is not": (
+        said({"answer": AGAINST_B, "is_whole": False}, {}),
+        "REJECT_CRITIC",
+    ),
+    "one critic has nothing against it and another one does": (
+        said({}, {"answer": AGAINST_B}),
+        "REJECT_CRITIC",
+    ),
+    "the critic of an earlier trial of the same version was against it": (
+        said({"answer": AGAINST_B, "is_of_this_trial": False}, {}),
+        "REJECT_CRITIC",
+    ),
+    "the critic of an earlier trial saw it under the other letter": (
+        said({"answer": AGAINST_A, "new_is": "A", "is_of_this_trial": False}, {}),
         "REJECT_CRITIC",
     ),
 }
@@ -233,31 +257,43 @@ DEFERRED: dict[str, tuple[Change, str]] = {
         ),
         "DEFER_INCIDENTS",
     ),
-    "nobody has asked a critic": (with_facts(critic=None), "DEFER_CRITIC_MISSING"),
-    "the critic was asked something else": (
-        with_facts(critic=said(was_asked=False)),
+    "a run is in work": (fault(REGRESSION, NOT_NOW), NOT_NOW),
+    "a run on unseen tasks is in work": (fault(PRIVATE, NOT_NOW), NOT_NOW),
+    "a run on sealed tasks is in work": (fault(SEALED, NOT_NOW), NOT_NOW),
+    "nobody has asked a critic": (said(), "DEFER_CRITIC_MISSING"),
+    "a critic had nothing against it in an earlier trial": (
+        said({"is_of_this_trial": False}),
         "DEFER_CRITIC_MISSING",
     ),
     "the critic has not finished": (
-        with_facts(critic=said(has_ended=False)),
+        said({"has_ended": False, "is_whole": False}),
+        "DEFER_CRITIC_MISSING",
+    ),
+    "the run of the critic was ended after its yes": (
+        said({"is_whole": False}),
+        "DEFER_CRITIC_MISSING",
+    ),
+    "one critic has nothing against it and another one is at work": (
+        said({}, {"has_ended": False, "is_whole": False}),
         "DEFER_CRITIC_MISSING",
     ),
     "an answer without a last line": (
-        with_facts(critic=said("Both look fine to me.")),
+        said({"answer": "Both look fine to me."}),
+        "DEFER_CRITIC_UNCLEAR",
+    ),
+    "a second question because the first answer said nothing": (
+        said({"answer": "Both look fine to me."}, {}),
         "DEFER_CRITIC_UNCLEAR",
     ),
     "an answer about one of the two": (
-        with_facts(critic=said('{"B": {"may_be_used": true, "why": "ok"}}')),
+        said({"answer": '{"B": {"may_be_used": true, "why": "ok"}}'}),
         "DEFER_CRITIC_UNCLEAR",
     ),
     "a yes that is a text": (
-        with_facts(critic=said(AFTER.replace("true", '"yes"'))),
+        said({"answer": AFTER.replace("true", '"yes"')}),
         "DEFER_CRITIC_UNCLEAR",
     ),
-    "a critic that is not able enough": (
-        with_facts(critic=said(level=0)),
-        "DEFER_OWNER_REVIEW",
-    ),
+    "a critic that is not able enough": (said({"level": 0}), "DEFER_OWNER_REVIEW"),
     "a new part that asks for something": (
         both(with_facts(is_new=True, asks_for=("network",))),
         "DEFER_OWNER_REVIEW",
@@ -294,7 +330,21 @@ REGISTERED: dict[str, Change] = {
     "for another part": with_facts(artifact_id="skill.other"),
     "for another version": with_facts(candidate_sha256="f" * 64),
     "for another base": with_facts(baseline_sha256="f" * 64),
+    "for no change that the kernel knows": lambda found: _registered_for(None)(found),
+    "as the trial of another change": lambda found: _registered_for("cand-2")(found),
 }
+
+
+def _registered_for(candidate_id: str | None) -> Change:
+    """The declaration names this candidate, and the kernel has bound the trial to another one."""
+
+    def changed(found: Evidence) -> Evidence:
+        registration = found.facts.registration
+        assert registration is not None
+        other = replace(registration, candidate_id=candidate_id)
+        return with_facts(registration=other)(found)
+
+    return changed
 
 
 @pytest.mark.parametrize("name", [*REJECTED, *DEFERRED, *CONFORMANCE])

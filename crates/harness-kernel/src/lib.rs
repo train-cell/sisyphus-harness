@@ -6,6 +6,7 @@ pub mod answer;
 pub mod app;
 pub mod attach;
 pub mod base;
+mod built_in;
 pub mod catalog;
 pub mod cli;
 pub mod counting;

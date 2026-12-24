@@ -139,10 +139,13 @@ fn a_receipt_from_before_gives_nothing() {
     raw.execute_batch(
         "DROP TABLE critic_questions;
          DROP TABLE gate_decisions;
+         DROP INDEX idx_experiment_candidate;
+         ALTER TABLE experiments DROP COLUMN candidate_id;
          DROP INDEX idx_validation_batch;
          DROP INDEX idx_validation_candidate;
          ALTER TABLE validation_queries DROP COLUMN suite_sha256;
          ALTER TABLE arena_runs DROP COLUMN journal_sha256;
+         ALTER TABLE arena_runs DROP COLUMN told_utc;
          ALTER TABLE evolution_candidates DROP COLUMN is_untried;
          ALTER TABLE ability_receipts DROP COLUMN exam_number;
          DROP TABLE ability_exams;

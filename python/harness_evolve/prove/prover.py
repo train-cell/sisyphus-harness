@@ -78,6 +78,8 @@ PAGE: Final = 100
 CRITIC_STARTS: Final = 2
 # What the kernel says when a look has to wait, or when there is none left.
 NO_LOOK: Final = frozenset({"ERR_LOOK_TOO_EARLY", "ERR_BUDGET_EXHAUSTED"})
+# A change has one trial for good, and the kernel knows another one than the folder that is here.
+KNOWN: Final = "ERR_TRIAL_KNOWN"
 # The runs of this trial cannot go on: the judge or the harness is another one by now, or somebody
 # has changed what was written down.
 OVER: Final = frozenset(
@@ -89,10 +91,11 @@ OVER: Final = frozenset(
 LONGEST_REASON: Final = 1000
 REGISTERED: Final = "registered.json"
 NO_CRITIC: Final = "DEFER_CRITIC_MISSING"
+OWNER_REVIEW: Final = "DEFER_OWNER_REVIEW"
+NOT_NOW: Final = "DEFER_NOT_READABLE_NOW"
+UNSEEN: Final = frozenset({"DEFER_PRIVATE_MISSING", "DEFER_SEALED_MISSING"})
 # What is open as long as the critic and the unseen tasks have not had their turn.
-WAIT_FOR_LATER: Final = frozenset(
-    {NO_CRITIC, "DEFER_PRIVATE_MISSING", "DEFER_SEALED_MISSING", "DEFER_OWNER_REVIEW"}
-)
+WAIT_FOR_LATER: Final = UNSEEN | {NO_CRITIC, OWNER_REVIEW}
 
 
 @dataclass(frozen=True)
@@ -113,7 +116,7 @@ class _Work:
 
 
 class Prover:
-    """`critic` can be left out. Then the gate waits for one, and no unseen task is used up.
+    """`critic` can be left out. Then the change waits for one, and no unseen task is used up.
 
     A trial that somebody has stopped goes on with the same call: after a kill, after Ctrl-C, or
     when the owner has switched changes on again."""
@@ -139,7 +142,8 @@ class Prover:
         self._prices = prices
 
     def prove(self, candidate_id: str) -> Json:
-        """The last word of the gate with every check, and the candidate as it stands then."""
+        """The last word of the gate with every check, and the candidate as it stands then. When it
+        waits for a critic or for the owner, that is no last word, and the same call goes on."""
         if not is_on(self._system, PROPOSE):
             raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is tried")
         # The kernel opens it again when this connection ends.
@@ -153,6 +157,8 @@ class Prover:
             except (ArenaError, GateError, KernelError) as problem:
                 if problem.code == TOO_DEAR:
                     self._give_up(candidate_id, str(problem))
+                elif problem.code == KNOWN:
+                    make_room(self._system, candidate_id, str(problem)[:LONGEST_REASON])
                 elif problem.code in OVER:
                     self._stop_here(candidate_id, str(problem)[:LONGEST_REASON])
                 # Somebody else can have decided in the meantime. Then there is a last word.
@@ -160,9 +166,7 @@ class Prover:
                     code, text = problem.code, str(problem)
                     raise EvolveFailure(code, text.removeprefix(f"{code}: ")) from None
                 return last
-            last = self._last_word(candidate_id)
-            assert last is not None, "the gate was asked for its last word"
-            return last
+            return self._last_word(candidate_id) or self._so_far(candidate_id)
         finally:
             self._system.call("guards.release_lock", {**lock, "owner": "evolve"})
 
@@ -183,10 +187,10 @@ class Prover:
     def _last_word(self, candidate_id: str) -> Json | None:
         """What the gate has said at last, when there is nothing left to try. What was used is
         charged then, and the folders of the attempts go."""
-        one = self._candidate(candidate_id)
-        decision = self._system.call("promotion.decision", {"candidate_id": candidate_id})
+        said = self._so_far(candidate_id)
+        decision, status = said["decision"], said["proposal"]["candidate"]["status"]
         is_accepted = decision is not None and decision["decision"] == "accept"
-        if one["candidate"]["status"] in ("staged", "evaluating") and not is_accepted:
+        if status in ("staged", "evaluating") and not is_accepted:
             return None
         if (asks := self._asks(candidate_id)) is not None:
             works = run_of(self._system, works_of(asks))
@@ -195,7 +199,11 @@ class Prover:
         folder = folder_for(self._home, candidate_id)
         if folder is not None and (folder / PLACES).is_file():
             Places.of(folder).close()
-        return {"decision": decision, "proposal": one}
+        return said
+
+    def _so_far(self, candidate_id: str) -> Json:
+        decision = self._system.call("promotion.decision", {"candidate_id": candidate_id})
+        return {"decision": decision, "proposal": self._candidate(candidate_id)}
 
     def _give_up(self, candidate_id: str, why: str) -> None:
         """Nobody can try it with this money, so it does not stand in the way of the next one."""
@@ -337,6 +345,7 @@ class Prover:
                 "stopping_rule": "every stage as declared, and none after one that did not pass",
                 "scorer_sha256": trial.judge_sha256,
                 "registered_utc": utc_text(self._clock.now()),
+                "candidate_id": trial.candidate_id,
                 "verdict": None,
             }
             keep(kept, wish)
@@ -363,7 +372,7 @@ class Prover:
                 break
             self._run(work, stage)
             said = self._ask_gate(work)
-        if said["decision"]["decision"] == "defer":
+        if said["decision"]["decision"] == "defer" and not waits_for_somebody(said):
             self._ask_gate(work, is_last=True)
 
     def _ask_gate(self, work: _Work, *, is_last: bool = False) -> Json:
@@ -371,10 +380,15 @@ class Prover:
         return said
 
     def _ask_critic(self, work: _Work, said: Json) -> Json:
-        """Only when nothing else is open that costs less than the unseen tasks."""
-        for _ in range(CRITIC_STARTS):
-            still = {one["code"] for one in said["decision"]["checks"] if one["state"] == "open"}
-            if self._critic is None or NO_CRITIC not in still or still - WAIT_FOR_LATER:
+        """Only when nothing else is open that costs less than the unseen tasks. One that was not
+        able enough can be followed by another one, but not in the same call: that would only ask
+        the same model again."""
+        for turn in range(CRITIC_STARTS):
+            still = _open_in(said)
+            is_open = still.get("critic") == NO_CRITIC or (
+                still.get("critic") == OWNER_REVIEW and turn == 0
+            )
+            if self._critic is None or not is_open or set(still.values()) - WAIT_FOR_LATER:
                 break
             self._critic.look(work.candidate_id, work.trial.experiment_id)
             said = self._ask_gate(work)
@@ -434,6 +448,23 @@ class Prover:
                 "report": groups[name],
             }
             self._system.call("arena.finish_run", end)
+
+
+def _open_in(said: Json) -> dict[str, str]:
+    checks = said["decision"]["checks"]
+    return {one["check"]: one["code"] for one in checks if one["state"] == "open"}
+
+
+def waits_for_somebody(said: Json) -> bool:
+    """A critic that is able enough, the owner, or whoever works in a folder at this moment. No run
+    of ours can close that, and nothing is known against the change, so it stays open until then or
+    until its time is over."""
+    still = _open_in(said)
+    if NOT_NOW in still.values():
+        return True
+    if still.get("critic") in (NO_CRITIC, OWNER_REVIEW):
+        return not set(still.values()) - WAIT_FOR_LATER
+    return set(still) == {"rights"}
 
 
 def _read(path: Path) -> Any:

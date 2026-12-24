@@ -22,7 +22,7 @@ from harness_eval.gate.decision import (
     passed,
     word_for,
 )
-from harness_eval.gate.evidence import WAITS, Evidence
+from harness_eval.gate.evidence import NOT_NOW, WAITS, Evidence
 from harness_eval.gate.facts import PRIVATE_LOOK, SEALED_LOOK
 from harness_eval.gate.policy import Policy, RingRules
 from harness_eval.gate.trial import FIX, PRIVATE, REGRESSION, REPAIR, SEALED
@@ -31,6 +31,8 @@ AUTOMATIC: Final = "automatic"
 OWNER: Final = "owner"
 # The only thing that is still open when a candidate may look at the sealed tasks.
 SEALED_MISSING: Final = "DEFER_SEALED_MISSING"
+CRITIC_MISSING: Final = "DEFER_CRITIC_MISSING"
+OWNER_REVIEW: Final = "DEFER_OWNER_REVIEW"
 
 
 def decide(evidence: Evidence, policy: Policy) -> GateDecision:
@@ -54,7 +56,7 @@ def decide(evidence: Evidence, policy: Policy) -> GateDecision:
     may = (facts.is_sealed or not rules.needs_seal) and (
         facts.is_switched_on or not rules.needs_switch
     )
-    asks_more = any(check.code == "DEFER_OWNER_REVIEW" for check in checks)
+    asks_more = any(check.code == OWNER_REVIEW for check in checks)
     return GateDecision(
         candidate_id=facts.candidate_id,
         artifact_id=facts.artifact_id,
@@ -97,7 +99,7 @@ def _rights(evidence: Evidence, rules: RingRules) -> Check:
         return failed("rights", "REJECT_MORE_RIGHTS", text)
     if rules.decides == AUTOMATIC:
         text = f"a new part asks for something, so the owner decides: {wanted}"
-        return left_open("rights", "DEFER_OWNER_REVIEW", text)
+        return left_open("rights", OWNER_REVIEW, text)
     return passed("rights", f"the owner sees what it asks for: {wanted}")
 
 
@@ -164,7 +166,7 @@ def _registration(evidence: Evidence, policy: Policy) -> Check:
         text = "this trial was not registered before its first run"
         return failed("registration", "REJECT_NOT_REGISTERED", text)
     wanted = (
-        ("another candidate", trial.candidate_id == facts.candidate_id),
+        ("another candidate", trial.candidate_id == facts.candidate_id == found.candidate_id),
         ("another part", trial.artifact_id == facts.artifact_id),
         ("another version", trial.candidate_sha256 == facts.candidate_sha256),
         ("another base", trial.baseline_sha256 == facts.baseline_sha256),
@@ -183,11 +185,12 @@ def _registration(evidence: Evidence, policy: Policy) -> Check:
 def _runs(evidence: Evidence) -> Check:
     """The runs that everybody may see, and what holds for all of them."""
     faults = [fault for fault in evidence.faults if fault.stage not in (PRIVATE, SEALED)]
-    certain = [fault for fault in faults if fault.code != WAITS]
+    certain = [fault for fault in faults if fault.code not in (WAITS, NOT_NOW)]
     if certain:
         return failed("runs", certain[0].code, certain[0].text, len(certain))
     if faults:
-        return left_open("runs", WAITS, faults[0].text, len(faults))
+        first = next((fault for fault in faults if fault.code == NOT_NOW), faults[0])
+        return left_open("runs", first.code, first.text, len(faults))
     count = len(evidence.journals)
     return passed("runs", "every run is whole and is what was declared", count)
 
@@ -222,9 +225,11 @@ def _unseen(evidence: Evidence, policy: Policy, stage: str) -> Check:
         text = "the trial has declared no batch of tasks that nobody has seen"
         return left_open(stage, missing, text)
     faults = [fault for fault in evidence.faults if fault.stage == stage]
-    certain = [fault for fault in faults if fault.code != WAITS]
+    certain = [fault for fault in faults if fault.code not in (WAITS, NOT_NOW)]
     if certain:
         return failed(stage, certain[0].code, "the run on unseen tasks proves nothing")
+    if any(fault.code == NOT_NOW for fault in faults):
+        return left_open(stage, NOT_NOW, "the run on unseen tasks cannot be read at this moment")
     if faults:
         return left_open(stage, missing, "the tasks that nobody has seen were not tried yet")
     batch = declared.suites[0].sha256
@@ -248,22 +253,30 @@ def _unseen(evidence: Evidence, policy: Policy, stage: str) -> Check:
 
 
 def _critic(evidence: Evidence, rules: RingRules) -> Check:
-    said = evidence.facts.critic
-    if said is None or not said.was_asked:
+    """A no counts whoever says it and in whatever run, and it stays. For a yes the first whole
+    answer counts of a critic that is able enough, and nobody may still be at work."""
+    said = [(one, opinion(one)) for one in evidence.facts.critics]
+    for _, found in said:
+        if found.may_be_used is False:
+            return failed("critic", "REJECT_CRITIC", f"the critic is against it: {found.why}")
+    mine = [(one, found) for one, found in said if one.is_of_this_trial]
+    whole = [(one, found) for one, found in mine if one.is_whole]
+    if not mine:
         text = "no critic has looked at this change"
-        return left_open("critic", "DEFER_CRITIC_MISSING", text)
-    if not said.has_ended:
+        return left_open("critic", CRITIC_MISSING, text)
+    if not whole or any(not one.has_ended for one, _ in mine):
         text = "the critic has not come to an end"
-        return left_open("critic", "DEFER_CRITIC_MISSING", text)
-    found = opinion(said)
-    # A no counts whoever says it. For a yes the critic has to be able enough.
-    if found.may_be_used is False:
-        return failed("critic", "REJECT_CRITIC", f"the critic is against it: {found.why}")
+        return left_open("critic", CRITIC_MISSING, text)
+    able = [(one, found) for one, found in whole if one.level >= rules.critic_level]
+    if not able:
+        best = max((one for one, _ in whole), key=lambda one: one.level)
+        text = f"{best.model_id} is not able enough to judge this, so it counts only as no"
+        return left_open("critic", OWNER_REVIEW, text, best.level, rules.critic_level)
+    first, found = able[0]
     if found.may_be_used is None:
         text = f"the answer of the critic says nothing: {found.why}"
         return left_open("critic", "DEFER_CRITIC_UNCLEAR", text)
-    if said.level < rules.critic_level:
-        text = f"{said.model_id} is not able enough to judge this, so the owner does"
-        return left_open("critic", "DEFER_OWNER_REVIEW", text, said.level, rules.critic_level)
     remark = "; it is a model that wrote a part of it, so the two are correlated"
-    return passed("critic", f"{said.model_id} has nothing against it" + remark * said.is_correlated)
+    return passed(
+        "critic", f"{first.model_id} has nothing against it" + remark * first.is_correlated
+    )
