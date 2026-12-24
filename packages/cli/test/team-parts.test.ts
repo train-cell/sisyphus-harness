@@ -1,9 +1,10 @@
 /** The small rules of the command line about several agents, without a kernel. */
+import type { Errand } from "@harness/orchestrator";
 import type { ContractTypes } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { lookOf } from "../src/show/look.ts";
 import { boardLine, secondLookText } from "../src/show/team.ts";
-import { misfitOfErrand, requestsOfErrand } from "../src/team/guard.ts";
+import { changedBy, misfitOfErrand, requestsOfErrand } from "../src/team/guard.ts";
 import { endedOf } from "../src/team/hands.ts";
 import { agentsFor, bestOf, placesAt } from "../src/team/room-for.ts";
 import { inTurn } from "../src/team/sitting.ts";
@@ -51,6 +52,18 @@ describe("a change of a hook for an agent", () => {
     const reader = { ...first, scope: [] };
     expect(misfitOfErrand(reader, reader)).toBeNull();
     expect(misfitOfErrand(reader, { ...reader, scope: ["docs"] })).toContain("not to change docs");
+  });
+
+  it("may not name the run of another agent, whose places would count then", () => {
+    const errand: Errand = {
+      ...{ run_id: "run-1", role: "worker", title: "τα κείμενα", goal: "γράψε", folder: "/x" },
+      ...{ scope: ["docs"], done: [], session_id: null, tools: [] },
+    };
+    const own = { ...first, scope: ["docs/x"] };
+    expect(changedBy(errand, own)).toMatchObject({ run_id: "run-1", scope: ["docs/x"] });
+    expect(changedBy(errand, { ...own, run_id: "run-2", scope: ["src"] })).toEqual({
+      refusal: "a hook has named the run of another agent",
+    });
   });
 
   it("is looked at by the kernel as what the agent would do", () => {

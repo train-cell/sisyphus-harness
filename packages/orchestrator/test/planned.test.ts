@@ -129,6 +129,14 @@ describe("planner and executor", () => {
       ...{ "the plan": plan, "the work": () => failed("repeated_failure") },
     });
     expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "repeated_failure" });
+    expect(team.notes).toEqual([]);
+  });
+
+  it("says in words why the executor could not begin, because the receipt has no place for them", async () => {
+    const why = "an agent was refused: όχι τώρα";
+    const { receipt } = await go({ ...{ "the plan": plan, "the work": () => failed(why) } });
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "work_failed" });
+    expect(team.notes).toEqual([`the work did not come to its end: ${why}`]);
   });
 
   it("ends everywhere when a common limit is reached", async () => {

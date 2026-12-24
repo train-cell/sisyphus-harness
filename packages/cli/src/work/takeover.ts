@@ -19,6 +19,8 @@ import {
   SessionTrees,
   type TaskContract,
 } from "@harness/runtime";
+import { codeOf } from "../cause.ts";
+import { WRITE_TAKEN, whenGone } from "./again.ts";
 import { type Job, newRunId, submit } from "./begin.ts";
 import { type Routed, recordOfChoice } from "./route.ts";
 import { type Story, storyOf } from "./story.ts";
@@ -32,11 +34,15 @@ export interface Takeover {
   readonly waitMs: number;
 }
 
-/** What goes on after a run that has ended, or null. `why` says to a person that something could have gone on and does not. */
+/**
+ * What goes on after a run that has ended, or null. `why` says to a person that something could have gone on and does not. The last command
+ * of the first run can have a moment left, and nobody else writes there before it has ended.
+ */
 export async function takeoverAfter(
   system: System,
   { route, ...job }: Job,
   receipt: Receipt,
+  signal: AbortSignal,
 ): Promise<Takeover | { readonly why: string } | null> {
   if (route === undefined || receipt.terminal_state !== "failed") return null;
   const { routed, tried } = route;
@@ -57,7 +63,15 @@ export async function takeoverAfter(
   const contract: TaskContract = { ...run.contract, run_id, goal, caps };
   const choice: RouteChoice = { ...routed.choice, selected: to, reason: notice };
   const decision = recordOfChoice({ ...routed, choice }, run_id, 0, detour.kind);
-  const grant = await submit(system, contract, decision, run.run_id);
+  let grant: Job["grant"];
+  try {
+    const ask = () => submit(system, contract, decision, run.run_id);
+    grant = await whenGone(WRITE_TAKEN, ask, signal);
+  } catch (error) {
+    if (signal.aborted) return null;
+    if (codeOf(error) !== WRITE_TAKEN) throw error;
+    return { why: "a command of this run is still at work in the same place" };
+  }
   return {
     notice,
     waitMs,

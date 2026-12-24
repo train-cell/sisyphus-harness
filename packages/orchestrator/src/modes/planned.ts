@@ -51,7 +51,11 @@ export async function planned(
         )
       : goal,
   }));
-  if (!work.ok) throw new TaskOver("failed", reasonIn(work.text));
+  if (!work.ok) {
+    const reason = reasonIn(work.text);
+    if (reason !== work.text) note(`the work did not come to its end: ${work.text}`);
+    throw new TaskOver("failed", reason);
+  }
   const problem = await at.check();
 
   const review = plan.ok
