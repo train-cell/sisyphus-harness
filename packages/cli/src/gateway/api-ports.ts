@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ApiError, type ApiPorts } from "@harness/gateways";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import { messageOf } from "../cause.ts";
+import { NotBegun } from "../errors.ts";
 import { EXIT, exitOfError } from "../exit.ts";
 import type { Io } from "../io.ts";
 import { isLoopback, MODELS_FILE, readModels } from "../models/settings.ts";
@@ -59,6 +60,9 @@ async function modelsIn(appHome: string, localOnly: boolean) {
 /** Why no run has begun, for a program. It gets the same sentence as somebody at a terminal, without the name of the home folder. */
 function refusalOf(error: unknown, home: string | undefined): ApiError {
   const message = withoutHome(messageOf(error), home);
+  // There was a run already. Asking again by itself would make one more of them each time.
+  if (error instanceof NotBegun)
+    return new ApiError({ status: 503, code: "service_unavailable", message, hasBegun: true });
   switch (exitOfError(error)) {
     case EXIT.invalidRequest:
       return new ApiError({ status: 400, code: "invalid_request", message });

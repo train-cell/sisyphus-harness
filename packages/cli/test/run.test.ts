@@ -1,6 +1,6 @@
 /** `run` from the goal to the receipt: the real kernel, sandbox, runtime and tools, with a scripted model (plan H12, 7.1). */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { ContractTypes } from "@harness/protocol";
@@ -324,6 +324,23 @@ describe("in the background", () => {
     expect(existsSync(shop.inProject("x"))).toBe(true);
     // The log lies in a private folder, and the right to the run is not in it.
     expect(readFileSync(log, "utf8")).not.toMatch(/run_token|hrt_/);
+  });
+
+  it("leaves no run behind that waits for ever, when the program that works on it cannot begin", async () => {
+    await shop.scene([says(text("Κανείς δεν ρωτά."))]);
+    const logs = join(shop.at.home, "logs");
+    mkdirSync(logs, { recursive: true });
+    chmodSync(logs, 0o500);
+    try {
+      const done = await run(["Γράψε a report", "--detach", "--json"]);
+      expect([done.exit, done.json()]).toMatchObject([6, { error: { code: "ERR_NOT_BEGUN" } }]);
+      const { runs } = await shop.at.system.call("run.list", { limit: 1 });
+      expect(runs[0]).toMatchObject({ state: "cancelled" });
+      expect(done.out).toContain("The run is cancelled");
+      expect(done.out).toContain(shortId(runs[0] as { run_id: string }));
+    } finally {
+      chmodSync(logs, 0o700);
+    }
   });
 });
 
