@@ -16,6 +16,7 @@ import { type NoParams, OWNER, OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.
 
 type HardwareProfile = ContractTypes["HardwareProfile"];
 type AbilityReceipt = ContractTypes["AbilityReceipt"];
+type AbilityFamily = ContractTypes["AbilityFamily"];
 
 /** The newest measurement. It counts while nothing in `changed` differs on this computer. */
 export interface HardwareNewest {
@@ -56,7 +57,77 @@ export interface HardwareRecorded {
   readonly kept: number;
 }
 
-export interface ModelRecorded {
+/** A kind of exercise in a measurement, with what one attempt may use. */
+export interface ExamFamily {
+  readonly name: AbilityFamily;
+  readonly time_limit_s: number;
+  readonly token_limit: number;
+  /** How many of them there are at most. */
+  readonly attempts: number;
+  /** The level that is decided with it. Null when it only says something about the model. */
+  readonly decides: number | null;
+}
+
+/** What a measurement would ask, in its order. */
+export interface ExamPlan {
+  readonly suite: { readonly version: string; readonly sha256: string };
+  readonly families: ExamFamily[];
+}
+
+export interface ExamBegun {
+  readonly exam_id: string;
+  readonly began_at: string;
+}
+
+/** An exercise that has counted already, for another try that does not count. */
+export interface ExerciseAgain {
+  readonly task_family: AbilityFamily;
+  readonly exercise: number;
+}
+
+export interface ExerciseRequest {
+  readonly exam_id: string;
+  readonly again?: ExerciseAgain;
+}
+
+/** What the model gets: the words, and the project at the beginning. */
+export interface Exercise {
+  readonly task_family: AbilityFamily;
+  readonly exercise: number;
+  readonly counts: boolean;
+  readonly prompt: string;
+  readonly files: { readonly path: string; readonly text: string }[];
+  readonly language: string;
+  readonly time_limit_s: number;
+  readonly token_limit: number;
+}
+
+export interface ExerciseAnswer {
+  /** Null when the measurement has all that it needs. */
+  readonly exercise: Exercise | null;
+}
+
+export interface JudgeRequest {
+  readonly exam_id: string;
+  readonly run_id: string;
+}
+
+export interface ExerciseVerdict {
+  readonly task_family: AbilityFamily;
+  readonly exercise: number;
+  readonly counts: boolean;
+  readonly passed: boolean;
+  /** What was wrong. Null for an exercise that passed. */
+  readonly why: string | null;
+}
+
+export interface ExamEnd {
+  readonly exam_id: string;
+  readonly speed: ContractTypes["AbilitySpeed"];
+}
+
+export interface ExamResult {
+  readonly receipt: AbilityReceipt;
   readonly receipt_sha256: string;
   readonly recorded_at: string;
   readonly kept: number;
@@ -107,6 +178,8 @@ const LEVEL_REASONS = [
   "lowered",
   "not_measured",
   "another_version",
+  "unfinished",
+  "before_exams",
   "other_exercises",
   "too_old",
   "damaged",
@@ -128,7 +201,11 @@ export interface ModelLevel {
 export interface AbilityMethods {
   "ability.level": { params: ModelRequest; result: ModelLevel };
   "ability.lower": { params: LevelRequest; result: ModelLevel };
-  "ability.record_model": { params: AbilityReceipt; result: ModelRecorded };
+  "ability.exam_plan": { params: NoParams; result: ExamPlan };
+  "ability.begin_exam": { params: ContractTypes["AbilityModel"]; result: ExamBegun };
+  "ability.next_exercise": { params: ExerciseRequest; result: ExerciseAnswer };
+  "ability.judge": { params: JudgeRequest; result: ExerciseVerdict };
+  "ability.end_exam": { params: ExamEnd; result: ExamResult };
   "ability.hardware": { params: NoParams; result: HardwareAnswer };
   "ability.record_hardware": { params: HardwareProfile; result: HardwareRecorded };
 }
@@ -174,6 +251,10 @@ const modelLevel = object<ModelLevel>({
   ),
 });
 
+/** Longer than the kernel gives the examiner to make an exercise, and to judge one with programs that may hang. */
+const MADE_MS = 150_000;
+const JUDGED_MS = 930_000;
+
 export const abilitySpecs: Specs<AbilityMethods> = {
   "ability.level": {
     principals: OWNER_SYSTEM,
@@ -191,13 +272,89 @@ export const abilitySpecs: Specs<AbilityMethods> = {
     params: object<LevelRequest>({ ...exactModel, level: int, reason: str }),
     result: modelLevel,
   },
-  "ability.record_model": {
+  "ability.exam_plan": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    deadlineMs: JUDGED_MS,
+    types: { params: null, result: "ExamPlan" },
+    params: object<NoParams>({}),
+    result: object<ExamPlan>({
+      suite: object<ExamPlan["suite"]>({ version: str, sha256: str }),
+      families: list(
+        object<ExamFamily>({
+          name: contract("AbilityFamily"),
+          time_limit_s: int,
+          token_limit: int,
+          attempts: int,
+          decides: nullable(int),
+        }),
+      ),
+    }),
+  },
+  "ability.begin_exam": {
     principals: SYSTEM,
     writes: true,
-    repeat: "command_id",
-    types: { params: "AbilityReceipt", result: "ModelRecorded" },
-    params: contract("AbilityReceipt"),
-    result: object<ModelRecorded>({ receipt_sha256: str, recorded_at: str, kept: int }),
+    repeat: "not_safe",
+    deadlineMs: MADE_MS,
+    types: { params: "AbilityModel", result: "ExamBegun" },
+    params: contract("AbilityModel"),
+    result: object<ExamBegun>({ exam_id: str, began_at: str }),
+  },
+  "ability.next_exercise": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    deadlineMs: MADE_MS,
+    types: { params: "ExerciseRequest", result: "ExerciseAnswer" },
+    params: object<ExerciseRequest>({
+      exam_id: str,
+      again: optional(
+        object<ExerciseAgain>({ task_family: contract("AbilityFamily"), exercise: int }),
+      ),
+    }),
+    result: object<ExerciseAnswer>({
+      exercise: nullable(
+        object<Exercise>({
+          task_family: contract("AbilityFamily"),
+          exercise: int,
+          counts: bool,
+          prompt: str,
+          files: list(object<Exercise["files"][number]>({ path: str, text: str })),
+          language: str,
+          time_limit_s: int,
+          token_limit: int,
+        }),
+      ),
+    }),
+  },
+  "ability.judge": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "not_safe",
+    deadlineMs: JUDGED_MS,
+    types: { params: "JudgeRequest", result: "ExerciseVerdict" },
+    params: object<JudgeRequest>({ exam_id: str, run_id: str }),
+    result: object<ExerciseVerdict>({
+      task_family: contract("AbilityFamily"),
+      exercise: int,
+      counts: bool,
+      passed: bool,
+      why: nullable(str),
+    }),
+  },
+  "ability.end_exam": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "not_safe",
+    types: { params: "ExamEnd", result: "ExamResult" },
+    params: object<ExamEnd>({ exam_id: str, speed: contract("AbilitySpeed") }),
+    result: object<ExamResult>({
+      receipt: contract("AbilityReceipt"),
+      receipt_sha256: str,
+      recorded_at: str,
+      kept: int,
+    }),
   },
   "ability.hardware": {
     principals: OWNER_SYSTEM,

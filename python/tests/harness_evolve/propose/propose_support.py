@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import math
+import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_evolve.clock import SimClock, utc_text
+from harness_evolve.clock import SimClock
 from harness_evolve.observe.cases import CHANGE, FAILURE, Case, Occasion
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.observe.reproduce import Reproduction, Tries
@@ -29,7 +29,7 @@ from tests.harness_evolve.observe.evolve_support import (
     a_work,
     receipt_of,
 )
-from tests.harness_protocol.client_support import REPO_ROOT
+from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
 
 # The project in which the kernel looks for the runs of a measurement.
 ABILITY = "model-measurement"
@@ -164,21 +164,13 @@ EACH = 12
 POLICY: Json = json.loads((REPO_ROOT / "policy" / "ability.json").read_text())
 
 
-def _lower_bound(passed: int, attempts: int = EACH) -> float:
-    """The lower end of the range of Wilson, as the kernel counts it."""
-    z = 1.96
-    share, square = passed / attempts, z * z / attempts
-    spread = z * math.sqrt((share * (1 - share) + square / 4) / attempts)
-    return max(0.0, (share + square / 2 - spread) / (1 + square))
-
-
 def measured_in(
     system: KernelClient, home: Path, model: Model, prefix: str, passed: tuple[int, int, int]
 ) -> None:
-    """Real runs of a model in the real kernel, and the receipt about them. `passed` says how many
-    of twelve exercises of each family were right."""
+    """Real runs of a model in the real kernel, and a finished measurement about them that the
+    functions of the ledger itself write (`exam-probe`). `passed` says how many of twelve exercises
+    of each family were right. `harness_eval/ability` tests how the kernel holds a measurement."""
     attempts: list[Json] = []
-    results: list[Json] = []
     socket = home / "run" / "kernel.sock"
     named = f"{model.provider_id}/{model.model_id}"
     for family, good in zip(FAMILIES, passed, strict=True):
@@ -209,42 +201,29 @@ def measured_in(
 
                 event({"phase": "begin"}, "queued")
                 event({"phase": "begin"}, "running")
-                event({"phase": "setup", "model": named, "model_version": model.version})
+                about = {"model_version": model.version, "model_quantization": model.quantization}
+                event({"phase": "setup", "model": named, **about})
                 event({"phase": "checks"}, "verifying")
                 worker.call("run.finish", {"run_id": run_id, "receipt": receipt_of(run_id, Task())})
             is_good = exercise < good
             attempts.append(
                 {
                     "run_id": run_id,
-                    "task_family": family,
+                    "family": family,
                     "exercise": exercise,
-                    "passed": is_good,
                     "why": None if is_good else "cases: a value was not right",
                 }
             )
-        results.append(
-            {
-                "task_family": family,
-                "attempts": EACH,
-                "passed": good,
-                "lower_bound": _lower_bound(good),
-            }
-        )
-    unknown = dict.fromkeys(
-        ("input_uncached_tokens", "input_cached_tokens", "output_tokens", "cost_usd")
-    )
-    receipt: Json = {
-        "format": "ability_receipt/1",
+    told: Json = {
         "model": model.named() | {"revision": model.version},
         "suite": POLICY["suite"] | {"seed": prefix.encode().hex().ljust(64, "0")},
-        "measured_utc": utc_text(datetime.now(UTC)),
-        "harness_version": "0.1.0",
-        "speed": {"ttft_ms": None, "tokens_per_second": None, "at_once": []},
-        "results": results,
         "attempts": attempts,
-        "usage": unknown,
     }
-    system.call("ability.record_model", receipt)
+    done = subprocess.run(
+        [str(kernel_binary().with_name("exam-probe")), str(home / "state" / "ledger.sqlite")],
+        input=json.dumps(told), capture_output=True, text=True, timeout=60, check=False,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
 
 
 def measured(desk: Desk, model: Model, prefix: str, passed: tuple[int, int, int]) -> None:

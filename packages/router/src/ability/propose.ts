@@ -14,8 +14,11 @@ export interface FormatTrial {
 }
 
 /** The formats that are worth a look: none when the plain one never failed. */
-export function otherFormats(inUse: EditFormat, result: AbilityResult | undefined): EditFormat[] {
-  if (result === undefined || result.passed === result.attempts) return [];
+export function otherFormats(
+  inUse: EditFormat,
+  { passed, attempts }: Pick<FormatTrial, "passed" | "attempts">,
+): EditFormat[] {
+  if (passed === attempts) return [];
   return (["anchored", "replace", "patch"] as const).filter((format) => format !== inUse);
 }
 
