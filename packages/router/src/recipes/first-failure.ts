@@ -36,7 +36,8 @@ interface Program {
   readonly begin: RegExp;
   /** The line after which the next failure begins. */
   readonly next: RegExp;
-  readonly find: (lines: readonly string[]) => Omit<Found, "test"> | null;
+  /** Text: why the place cannot be told for sure. */
+  readonly find: (lines: readonly string[]) => Omit<Found, "test"> | string | null;
 }
 
 const MOST_BYTES = 512 * 1024;
@@ -60,6 +61,18 @@ const messageIn = (lines: readonly string[], pattern: RegExp): string | null =>
 const both = (message: string | null, place: Place | null) =>
   message === null || place === null ? null : { message, ...place };
 
+/** What a test has printed stands below its failure, and between two errors of one chain stands a sentence. */
+const PRINTED = /^-{3,} Captured /;
+const NEXT_ERROR =
+  /^(?:During handling of the above exception, another|The above exception was the direct cause)/;
+
+/** The error with which the test has ended. The ones before it were caught. */
+function lastError(lines: readonly string[]): readonly string[] {
+  const end = lines.findIndex((line) => PRINTED.test(line));
+  const own = end < 0 ? lines : lines.slice(0, end);
+  return own.slice(own.findLastIndex((line) => NEXT_ERROR.test(line)) + 1);
+}
+
 const SCRIPT = String.raw`((?:file:\/\/)?[^\s():]+\.[cm]?[jt]sx?)`;
 const NODE_PLACE = new RegExp(String.raw`^test at ${SCRIPT}:(\d+):\d+$`);
 const VITEST_PLACE = new RegExp(String.raw`^\s*❯ (?:\S+ )?${SCRIPT}:(\d+):\d+$`);
@@ -71,8 +84,10 @@ const PROGRAMS: readonly Program[] = [
     begin: /^_{3,} (\S.*?) _{3,}$/,
     next: /^_{3,} \S.* _{3,}$|^=+ /,
     // The last place is the test itself or what it called, and the first word after it is the error.
-    find: (lines) =>
-      both(messageIn(lines, /^E\s+(.+)$/), placeIn(lines, /^([^\s:]+\.py):(\d+): \w/, true)),
+    find: (lines) => {
+      const own = lastError(lines);
+      return both(messageIn(own, /^E\s+(.+)$/), placeIn(own, /^([^\s:]+\.py):(\d+): \w/, true));
+    },
   },
   {
     name: "vitest",
@@ -85,7 +100,10 @@ const PROGRAMS: readonly Program[] = [
     begin: /^---- (\S+) stdout ----$/,
     next: /^---- \S+ stdout ----$|^failures:$/,
     find: (lines) => {
-      const at = lines.findIndex((line) => /panicked at /.test(line));
+      const panics = lines.filter((line) => /panicked at /.test(line));
+      // One of them can have been caught, or can be of another thread.
+      if (panics.length > 1) return "there is more than one panic in it";
+      const at = lines.indexOf(panics[0] ?? "");
       const place = placeIn(lines.slice(at, at + 1), /panicked at (\S+\.rs):(\d+):\d+:$/);
       return at < 0 ? null : both(messageIn(lines.slice(at + 1), /^(\S.*)$/), place);
     },
@@ -158,6 +176,7 @@ function locate(state: State): State | string {
   const block = (end < 0 ? rest : rest.slice(0, end)).filter((line) => line.length <= MOST_LINE);
   const found = program.find(block);
   if (found === null) return `${program.name} did not say where it broke`;
+  if (typeof found === "string") return found;
   const file = inProject(found.file, log.root);
   if (file === null) return "it broke outside of the project";
   const named = program.begin.exec(lines[from] ?? "")?.[1];
