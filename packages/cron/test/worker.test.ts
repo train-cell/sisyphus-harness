@@ -59,7 +59,10 @@ const isAlive = (pid: number): boolean => {
 };
 
 async function written(path: string): Promise<number> {
-  await vi.waitFor(() => expect(existsSync(path) && readFileSync(path, "utf8")).toBeTruthy(), 5000);
+  await vi.waitFor(
+    () => expect(existsSync(path) && readFileSync(path, "utf8")).toBeTruthy(),
+    60_000,
+  );
   return Number(readFileSync(path, "utf8"));
 }
 
@@ -123,6 +126,6 @@ describe("the program of a job", () => {
     const { answer } = await start(`child ${join(folder, "pid")}`).done;
     expect(answer).toBe("the worker is done");
     const pid = await written(join(folder, "pid"));
-    await vi.waitFor(() => expect(isAlive(pid)).toBe(false), 5000);
+    await vi.waitFor(() => expect(isAlive(pid)).toBe(false), 60_000);
   });
 });

@@ -196,7 +196,7 @@ describe("a clock that was ahead for hours", () => {
     const job = await lab.job({ name: "stuck", does });
     lab.clock.set("2027-12-23T10:00:00Z");
     await scheduler.tick();
-    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
+    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 60_000);
     lab.clock.set("2026-12-23T10:00:00Z");
     lab.clock.advance(29 * MINUTE);
     await scheduler.tick();

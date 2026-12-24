@@ -4,6 +4,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import type { ReplayServer } from "@harness/testkit";
+import type { Approver } from "@harness/tools";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { submit } from "../../runtime/test/support/kernel-run.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -11,7 +12,7 @@ import type { Asked } from "../src/work/approver.ts";
 import { Asking } from "./support/asking.ts";
 import { flat, runsIn } from "./support/team.ts";
 import type { Reply, Said } from "./support/terminal.ts";
-import { twoModels, UNASKED } from "./support/two-models.ts";
+import { Thinking, twoModels, UNASKED } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -33,16 +34,19 @@ const EDITS = ["--mode", "accept-edits", "--check", "true"];
 const QUESTION = "Allow this once?";
 const LEFT = "the review leaves this to you";
 const done = says(text("Έτοιμο."));
-const decides = (decision: string, reason = "Συνηθισμένο βήμα", after_ms = 0) =>
-  says(text(JSON.stringify({ decision, reason }), after_ms));
+/** With a time the answer waits until the test lets the model go on. */
+const decides = (decision: string, reason = "Συνηθισμένο βήμα", waits = 0) =>
+  says(text(JSON.stringify({ decision, reason }), waits));
+const WAITS = 1;
 const allows = decides("allow");
 const REVIEWER = { routing: { reviewer: "large/replay-model" } };
 const SCRIPT = "sh φτιάξε.sh";
 
 async function scene(worker: unknown[], reviewer: unknown[], script = "mkdir -p έγινε\n") {
-  const models = await twoModels(shop, worker, reviewer, { ...REVIEWER, takesTime: true });
+  const thinking = new Thinking();
+  const models = await twoModels(shop, worker, reviewer, { ...REVIEWER, takesTime: thinking });
   writeFileSync(shop.inProject("φτιάξε.sh"), script);
-  return models;
+  return { ...models, thinking };
 }
 const isMade = (name = "έγινε") => existsSync(shop.inProject(name));
 const reads = ({ player }: ReplayServer): number => player.requests.length;
@@ -98,10 +102,11 @@ describe("an answer without a person", () => {
     ]);
     expect([first.byPerson, first.asked]).toEqual([[], []]);
     // The owner takes the switch back while the model still thinks. Its yes is one that the kernel does not take any more.
-    const { large } = await scene([bash(SCRIPT), done], [decides("allow", "ok", 4_000)]);
+    const { large, thinking } = await scene([bash(SCRIPT), done], [decides("allow", "ok", WAITS)]);
     const running = run("y");
     await isAsked(large);
     await auto("off");
+    thinking.goOn();
     const ran = await running;
     expect([ran.exit, isMade(), questions(ran)], flat(ran)).toEqual([0, true, 1]);
     const { byReview, byPerson, asked } = await record();
@@ -242,7 +247,10 @@ describe("an answer without a person", () => {
   });
 
   it("does not count while a question of the same task waits for the person", async () => {
-    const { small } = await scene([decides("allow", "ok", 1_500), allows, ...UNASKED], UNASKED);
+    const { small, thinking } = await scene(
+      [decides("allow", "ok", WAITS), allows, ...UNASKED],
+      UNASKED,
+    );
     writeFileSync(shop.inProject("b.txt"), "δύο\n");
     const run_id = "run-waits";
     const { grant } = await submit(shop.at.system, run_id, ownRun());
@@ -260,11 +268,13 @@ describe("an answer without a person", () => {
       await isAsked(small);
       // Over a file that is there only a person lets it write. Meanwhile the model says yes to the other one.
       const theirs = asking.ask(approver, wish("cp a.txt b.txt"));
+      await expect.poll(() => seen.length).toBe(1);
+      thinking.goOn();
       const noted = async () => {
         const page = await shop.at.system.call("run.events", { run_id, after_seq: 0 });
         return page.events.map(({ payload }) => (payload as { phase?: unknown }).phase);
       };
-      await expect.poll(noted, { timeout: 60_000 }).toContain("review");
+      await expect.poll(noted).toContain("review");
       const { approvals } = await shop.at.system.call("run.review", { run_id });
       expect([approvals.answers, approvals.questions.length, seen.length]).toEqual([[], 1, 1]);
       answer.resolve(true);
@@ -297,11 +307,20 @@ describe("an answer without a person", () => {
       };
       let waiting = false;
       const { approver } = asking.answerers({ ask });
+      let come = 0;
+      const counted: Approver = {
+        ask(question, signal) {
+          come += 1;
+          return approver.ask(question, signal);
+        },
+      };
       for (const at of [1, 2, 3, 4]) {
         waiting = false;
-        const theirs = asking.ask(approver, wish(`cp a.txt b${at}.txt`));
+        const theirs = asking.ask(counted, wish(`cp a.txt b${at}.txt`));
         await expect.poll(() => seen, { interval: 5 }).toBe(2 * at - 1);
-        const other = asking.ask(approver, wish(`mkdir n${at}`));
+        const other = asking.ask(counted, wish(`mkdir n${at}`));
+        // The kernel looks at the second one first. Until it has come here, nothing would wait beside the first one.
+        await expect.poll(() => come, { interval: 5 }).toBe(2 * at);
         waiting = true;
         for (const answer of [await theirs, await other])
           expect(answer).toMatchObject({ allow: true });
@@ -315,7 +334,7 @@ describe("an answer without a person", () => {
   });
 
   it("ends with the run", async () => {
-    const { large } = await scene([bash(SCRIPT), done], [decides("allow", "ok", 60_000)]);
+    const { large } = await scene([bash(SCRIPT), done], [decides("allow", "ok", WAITS)]);
     const stop = new AbortController();
     const running = shop.cli(["run", "Φτιάξε το", ...EDITS], {
       ...{ isTerminal: true, replies: [], interrupted: stop.signal },
@@ -329,7 +348,7 @@ describe("an answer without a person", () => {
   });
 
   it("is given to the next question also when the one before it was stopped", async () => {
-    const { small } = await scene([decides("allow", "ok", 60_000), allows], UNASKED);
+    const { small } = await scene([decides("allow", "ok", WAITS), allows], UNASKED);
     const { grant } = await submit(shop.at.system, "run-stopped", ownRun());
     const asking = await Asking.open(shop, grant);
     try {

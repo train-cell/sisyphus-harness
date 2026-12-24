@@ -35,13 +35,13 @@ const OURS = "APP_HOOK_PROBE";
 beforeAll(async () => {
   process.env[OURS] = "1";
   at = await scene();
-}, 60_000);
+});
 afterEach(async () => {
   closeHooks();
   // The next test begins without hooks.
   for (const id of (await readApprovals(at.home)).keys()) await withdrawHook(at.home, id);
   at.problems.splice(0);
-}, 60_000);
+});
 afterAll(() => endScene(at), 60_000);
 
 const SLOW = 120_000;
