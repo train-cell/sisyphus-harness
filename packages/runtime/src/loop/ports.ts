@@ -112,3 +112,36 @@ export type ContextDoor = (at: {
   readonly messages: readonly Message[];
   readonly signal: AbortSignal;
 }) => Promise<readonly Message[] | null>;
+
+/** A piece of an answer, in the order in which it came. */
+export interface StreamPiece {
+  /** What the model says, or the arguments of a call as JSON. What it only thinks is nobody's business. */
+  readonly kind: "text" | "arguments";
+  /** The place of the part in the answer. */
+  readonly index: number;
+  /** The tool of the call, or an empty text. */
+  readonly tool: string;
+  readonly delta: string;
+  /** The part has ended. */
+  readonly isEnd: boolean;
+}
+
+/** Words for the model that it needs before it goes on. */
+export interface Interjection {
+  readonly name: string;
+  readonly text: string;
+}
+
+export interface AnswerWatcher {
+  /** Whoever gives words here stops the answer. They are added to the conversation, and the model answers again. */
+  see(piece: StreamPiece): Interjection | null;
+}
+
+/**
+ * Reads along while an answer comes in. It costs the model nothing until it stops an answer. The watcher sees in the messages what
+ * was added before, also by another run of the session.
+ */
+export interface StreamWatch {
+  /** Before each request. Null: nobody has to read along with this answer. */
+  begin(at: { readonly turn: number; readonly messages: readonly Message[] }): AnswerWatcher | null;
+}

@@ -302,7 +302,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/mcp.json` | your own MCP servers |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
 | `config/rules.toml` | your own permission rules |
-| `instructions/`, `skills/`, `commands/`, `hooks/` | what counts in every project |
+| `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
 | `profiles/` | how to work with a model, one file for each |
 | `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
 
@@ -424,10 +424,19 @@ each server, each skill and the words of the project add to every request. What 
 }
 ```
 
-Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. When a request ends without
-an answer, nobody knows what it has used, so the most that it can have used stays counted. Helpers and repeated requests count with the
-task that they belong to. When a task uses more than three times of what such tasks usually do, you are told, and it is written down to be
-looked into.
+A model of which nobody knows the price is refused as long as one of these limits is about money. Write its price into
+`config/models.json`, also when it is 0.
+
+Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. Nobody can say before
+how many tokens a text is, so every letter counts as one there. That is several times the real cost, and a limit that is nearly used up
+stops a request a little early. Nothing is sent without this. When a request ends without an answer, nobody knows what it has used, so
+the most that it can have used stays counted against your limits. It is no cost: `costs` then calls the cost unknown, and `explain` says
+how much it can be at most. Helpers and repeated requests count with the task that they belong to. When a task is known to have used more
+than three times of what such tasks usually do, you are told, and it is written down to be looked into.
+
+Days and months are counted in UTC. A new one brings a new budget only when it is later than every one before, so a changed clock gives
+nothing twice. When the clock of the computer once stood far in the future, your limits would wait for that day. `costs` and the refused
+request then name the day, and `"wrong_days": ["2099-01-01"]` in `config/limits.json` says that it was wrong.
 
 ### What a model may change here
 
@@ -557,11 +566,14 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 
 | Flag | What it does |
 |---|---|
+| `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
 | `context.compaction` | makes room when the window of the model fills up. Without it a full window ends the run |
 | `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
 | `context.follow_up_rules` | asks, or changes the project, when a message says so |
-| `context.model_summary` | lets a model write the summary of a compaction, instead of the rules |
+| `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
+| `context.output_filters` | shortens test logs, builds, stack traces, diffs, JSON and logs by what they are. The whole output stays behind a handle |
 | `context.read_cache` | gives the result of a read again while nothing has changed |
+| `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
 | `hooks.enabled` | runs the hooks that you have approved |
 | `orchestration.critic` | another agent reads a change that touches security, data, public interfaces or many files, or that no test covers |
 | `orchestration.parallel` | independent parts of a task are worked on at the same time |
@@ -579,6 +591,36 @@ sisyphus flags set hooks.enabled on
 sisyphus flags set runtime.check_repair 2
 sisyphus flags set context.compaction on --model qwen3-coder
 ```
+
+## Rules that sleep
+
+A rule is a short text for the model that nobody needs most of the time. It lies in a Markdown file and costs no token. When one of
+its phrases appears in an answer, the answer is stopped, the rule is added to the conversation, and the model answers again. That
+happens once in a session for each rule. The feature is off until you switch on `context.triggered_rules`.
+
+Some rules come with the program. Yours lie in `rules/` of your folder, and those of a project in `.agents/rules/`:
+
+```text rules/ask-before-deploy.md
+---
+name: ask-before-deploy
+where: calls
+tools: [bash]
+triggers:
+  - make deploy
+  - kubectl apply
+---
+
+Deploy nothing without a clear yes of the user. Say first what would change, and where.
+```
+
+- `triggers` are phrases. Only whole words count, in Greek also without accents. Up to 20, each with three letters or more.
+- ` ... ` in a trigger is a gap: `git push ... --force` is also found in `git push origin main --force`. The parts have to stand in one
+  line and in one command, not more than 200 letters from each other. There are no other patterns.
+- `where` is `text` for what the model says or `calls` for the arguments of its tools. Without it both count.
+- `tools` names the tools whose calls count. Without it all of them do.
+- What the model only quotes in text wakes no rule, unless the file has `quotes: yes`.
+- A rule of yours takes the place of one of the program with the same name. A rule of a project takes the place of none.
+- A rule is only words. It gives no permission and changes no limit, whoever has written it.
 
 ## Hooks
 

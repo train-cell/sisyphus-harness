@@ -8,13 +8,12 @@ import type { ContractTypes } from "@harness/protocol";
 import type { ModelInfo } from "../providers/types.ts";
 import type { Counts } from "../providers/usage.ts";
 import { usageOf } from "../providers/usage.ts";
+import { highestCost, outputFor, type Weight } from "../providers/weight.ts";
 import type { TaskContract } from "./ports.ts";
 
 export type Usage = ContractTypes["Usage"];
 type Caps = ContractTypes["BudgetCaps"];
 
-/** Bytes for one token. Real text needs more, in Greek too, so the estimate is high. */
-const BYTES_PER_TOKEN = 3;
 /** A contract without a limit of turns still ends. */
 export const DEFAULT_MAX_TURNS = 200;
 
@@ -34,8 +33,6 @@ export interface AttemptUse {
 }
 
 export type LimitReason = "turn_limit" | "token_limit" | "cost_limit";
-
-export const estimateTokens = (bytes: number): number => Math.ceil(bytes / BYTES_PER_TOKEN);
 
 /**
  * The size of a message as a provider gets it. pi keeps more with it, such as how long an answer or a tool took. That must
@@ -166,9 +163,10 @@ export class Spend {
   }
 
   /** The most that a request with an answer of this length can cost. Null when nobody knows. */
-  highestCost(inputTokens: number, outputTokens: number): number | null {
+  highestCost({ mostInputTokens }: Weight, outputTokens: number): number | null {
     if (this.#isFree) return 0;
-    return this.#model.price === null ? null : this.#priceOf(inputTokens, outputTokens);
+    const { price } = this.#model;
+    return price === null ? null : highestCost(price, mostInputTokens, outputTokens);
   }
 
   /** The limit that the run has reached, or null. Asked before each request. */
@@ -182,21 +180,17 @@ export class Spend {
   }
 
   /** The most output tokens that a request may still ask for, or the limit that leaves no room for an answer. */
-  room(inputTokens: number, wanted: number): number | LimitReason {
+  room({ tokens, mostInputTokens }: Weight, wanted: number): number | LimitReason {
     let room = wanted;
     const { max_tokens, max_cost_usd } = this.#caps;
     if (max_tokens !== undefined) {
-      room = Math.min(room, max_tokens - this.#tokens - inputTokens);
+      room = Math.min(room, max_tokens - this.#tokens - tokens);
       if (room < 1) return "token_limit";
     }
     const price = this.#model.price;
     if (max_cost_usd !== undefined && price !== null) {
-      const left = max_cost_usd - this.#cost - this.#priceOf(inputTokens, 0);
-      if (left < 0) return "cost_limit";
-      if (price.outputPerMtok > 0) {
-        room = Math.min(room, Math.floor((left * 1_000_000) / price.outputPerMtok));
-        if (room < 1) return "cost_limit";
-      }
+      room = Math.min(room, outputFor(price, max_cost_usd - this.#cost, mostInputTokens));
+      if (room < 1) return "cost_limit";
     }
     return room;
   }

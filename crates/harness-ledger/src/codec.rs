@@ -55,7 +55,12 @@ pub fn fitting<T: Serialize>(name: &str, record: T) -> Result<T> {
 
 /// Checks an ID that a caller chose or named. `path` names the member in the refusal.
 pub fn check_id(path: &str, id: &str) -> Result<()> {
-    harness_protocol::validate("Id", &Value::String(id.to_owned())).map_err(|error| {
+    check_word("Id", path, id)
+}
+
+/// The same for another contract of one word, for example `ModelId`.
+pub fn check_word(name: &str, path: &str, word: &str) -> Result<()> {
+    harness_protocol::validate(name, &Value::String(word.to_owned())).map_err(|error| {
         LedgerError::Schema {
             code: error.code.as_str(),
             path: path.to_owned(),

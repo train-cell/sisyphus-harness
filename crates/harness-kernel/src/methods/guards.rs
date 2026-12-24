@@ -5,13 +5,13 @@ use super::{Context, command_key, decode, only_keys, write_with};
 use crate::errors::KernelError;
 use crate::session::Principal;
 use harness_guards::away::Work;
-use harness_guards::budget::{self, Outcome, Wish};
+use harness_guards::budget::{self, Outcome, Size, Wish};
 use harness_guards::killswitch::{Change, Part};
 use harness_guards::limits::Limits;
 use harness_guards::locks::{Kind, LockName};
 use harness_guards::loops::{self, Ask};
 use harness_guards::pressure::Battery;
-use harness_ledger::budget::{AtMost, Reservation};
+use harness_ledger::budget::AtMost;
 use harness_ledger::{LedgerError, Space, Transaction};
 use harness_protocol::error::{Code, ContractError};
 use serde::{Deserialize, Serialize};
@@ -143,13 +143,13 @@ pub fn release_lock(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     Ok(json!({"released": released}))
 }
 
-/// The limit of away mode, when it is on, for everything that was reserved since it began. It is asked in the transaction. The battery
-/// is read before that, because the machine may take its time to answer.
+/// The limit of away mode, when it is on, for everything that was reserved since it began. A reservation asks it in its transaction. The
+/// battery is read before that, because the machine may take its time to answer.
 fn check_away(
     context: &Context<'_>,
     battery: Battery,
     tx: &Transaction<'_>,
-    call: &Reservation,
+    call: Size,
 ) -> Result<(), LedgerError> {
     let guards = &context.app.guards;
     let moment = guards.moment(&context.app.ledger);
@@ -159,30 +159,32 @@ fn check_away(
     }
 }
 
+/// Only a limit is an answer to the question whether a call fits. Everything else is a question that cannot be asked.
+fn refusal_in(checked: Result<(), LedgerError>) -> Result<Option<Value>, KernelError> {
+    let Err(error) = checked else {
+        return Ok(None);
+    };
+    let error = KernelError::from(error);
+    if error.rpc != -32004 {
+        return Err(error);
+    }
+    Ok(Some(json!({"code": error.code, "message": error.message})))
+}
+
 /// `guards.check_budget`: would this call fit now? Nothing is reserved. The answer shows every limit and who set it.
 pub fn check_budget(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let wish: Wish = decode(params)?;
     let ledger = &context.app.ledger;
     let (limits, shown) = Limits::read_shown(context.app.home.root())?;
     let call = &wish.call;
-    let used = harness_ledger::budget::use_of(ledger, &call.run_id, &call.provider_id, call.turn)?;
+    let used = budget::use_of(ledger, &limits, &wish)?;
     let battery = context.app.guards.reading().battery;
     let checked = budget::check(ledger, &limits, &wish).and_then(|_| {
         ledger.write_with(Space::Reserve, |tx| {
-            check_away(context, battery, tx, &wish.call)
+            check_away(context, battery, tx, Size::of(call))
         })
     });
-    let refusal = match checked {
-        Ok(()) => None,
-        Err(error) => {
-            let error = KernelError::from(error);
-            // Only a limit is an answer to this question. Everything else is a question that cannot be asked.
-            if error.rpc != -32004 {
-                return Err(error);
-            }
-            Some(json!({"code": error.code, "message": error.message}))
-        }
-    };
+    let refusal = refusal_in(checked)?;
     Ok(json!({
         "fits": refusal.is_none(),
         "refusal": refusal,
@@ -191,6 +193,8 @@ pub fn check_budget(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         "day": used.days.day,
         "month": used.days.month,
         "turn": used.turn,
+        "later_day": used.days.later_day,
+        "later_month": used.days.later_month,
         "limits": shown,
     }))
 }
@@ -203,26 +207,30 @@ struct OwnerWish {
     cost_usd_high: Option<f64>,
 }
 
-/// `guards.owner_budget`: what all runs have used today and this month, and whether the limits of the owner would let such a call
-/// through now. A run does not have to be there yet: whoever chooses a model asks this before.
+/// `guards.owner_budget`: what all runs have used today and this month, and whether the limits of the owner and of away mode would let
+/// such a call through now. A run does not have to be there yet: whoever chooses a model asks this before.
 pub fn owner_budget(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let ask: OwnerWish = decode(params)?;
-    let size = budget::Size {
-        tokens_high: ask.tokens_high.max(0),
+    let size = Size {
+        tokens_high: ask.tokens_high,
         cost_usd_high: ask.cost_usd_high,
     };
     let (limits, shown) = Limits::read_shown(context.app.home.root())?;
-    let (days, judged) = budget::check_owner(&context.app.ledger, &limits, &ask.provider_id, size)?;
-    let refusal = judged.err().map(|error| {
-        let error = KernelError::from(error);
-        json!({"code": error.code, "message": error.message})
+    let ledger = &context.app.ledger;
+    let battery = context.app.guards.reading().battery;
+    let (days, judged) = budget::check_owner(ledger, &limits, &ask.provider_id, size)?;
+    let checked = judged.map_err(LedgerError::from).and_then(|()| {
+        ledger.write_with(Space::Reserve, |tx| check_away(context, battery, tx, size))
     });
+    let refusal = refusal_in(checked)?;
     Ok(json!({
         "fits": refusal.is_none(),
         "refusal": refusal,
         "provider_day": days.provider_day,
         "day": days.day,
         "month": days.month,
+        "later_day": days.later_day,
+        "later_month": days.later_month,
         "limits": shown,
     }))
 }
@@ -238,7 +246,7 @@ pub fn reserve(context: &Context<'_>, params: &Value) -> Result<Value, KernelErr
         |ledger, tx, wish: Wish| {
             let limits = Limits::read(context.app.home.root())?;
             let entry = budget::reserve_in(ledger, tx, &limits, &wish, || {
-                check_away(context, battery, tx, &wish.call)
+                check_away(context, battery, tx, Size::of(&wish.call))
             })?;
             to_value(&entry)
         },

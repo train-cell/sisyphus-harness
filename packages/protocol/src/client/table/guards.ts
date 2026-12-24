@@ -89,6 +89,8 @@ export interface BudgetWish {
   readonly cost_usd_high?: number | null;
   /** The turn of the run. All attempts of a turn count together against the limit of a turn. */
   readonly turn?: number;
+  /** The model that is asked. The kernel sends a request only for a reservation that names its model. */
+  readonly model_id?: string;
 }
 
 const budgetWish = object<BudgetWish>({
@@ -99,6 +101,7 @@ const budgetWish = object<BudgetWish>({
   tokens_high: int,
   cost_usd_high: optional(nullable(num)),
   turn: optional(int),
+  model_id: optional(str),
 });
 
 export interface BudgetRefusal {
@@ -150,6 +153,9 @@ export interface BudgetCheck {
   readonly month: BudgetTotals;
   /** The attempts of the turn that was asked about, and nothing when none was. */
   readonly turn: BudgetTotals;
+  /** A day later than today that the clock has said before. All use since then counts for today, or for this month. */
+  readonly later_day: string | null;
+  readonly later_month: string | null;
   readonly limits: LimitShown[];
 }
 
@@ -161,6 +167,8 @@ const budgetCheck = object<BudgetCheck>({
   day: budgetTotals,
   month: budgetTotals,
   turn: budgetTotals,
+  later_day: nullable(str),
+  later_month: nullable(str),
   limits: list(limitShown),
 });
 
@@ -185,6 +193,8 @@ const ownerBudget = object<OwnerBudget>({
   provider_day: budgetTotals,
   day: budgetTotals,
   month: budgetTotals,
+  later_day: nullable(str),
+  later_month: nullable(str),
   limits: list(limitShown),
 });
 
@@ -243,6 +253,8 @@ export interface BudgetReserve {
   readonly cost_usd_high?: number | null;
   /** The turn of the run. All attempts of a turn count together against the limit of a turn. */
   readonly turn?: number;
+  /** The model that is asked. The kernel sends a request only for a reservation that names its model. */
+  readonly model_id?: string;
 }
 
 const budgetReserve = object<BudgetReserve>({
@@ -253,6 +265,7 @@ const budgetReserve = object<BudgetReserve>({
   tokens_high: int,
   cost_usd_high: optional(nullable(num)),
   turn: optional(int),
+  model_id: optional(str),
 });
 
 export interface SwitchChange {

@@ -13,6 +13,8 @@ import {
   readGit,
   SharedLook,
   withEvidence,
+  withFilters,
+  withFilterWatch,
   withNotices,
   withReadCache,
 } from "@harness/context";
@@ -61,11 +63,13 @@ import { usesBelow } from "../runs.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
-import { contextDoor } from "./context.ts";
+import { runContext } from "./context.ts";
+import { outputFilters } from "./filters.ts";
 import { storedFlags } from "./flags.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
+import { ruleWatch } from "./rules.ts";
 import type { Setup } from "./story.ts";
 import { Triage } from "./triage.ts";
 
@@ -210,6 +214,13 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   if (hooks !== null) opened.add(hooks, close);
 
   await startServers(options, contract, { kernel, approver, registry }, opened);
+  const filters = outputFilters({
+    system,
+    runId: run.run_id,
+    store,
+    flags: contextFlags,
+    note,
+  });
   const tools = new RunTools({
     contract,
     kernel,
@@ -219,6 +230,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     approver,
     editFormat: code.format(options.editFormat ?? profile.settings.edit_format),
     watch: code.watch,
+    ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });
   opened.add(tools, close);
@@ -263,26 +275,26 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     options.observe?.(seen);
   };
   const messages = new SessionMessages(system, contract.session_id);
-  const host = withLook(
-    look,
-    withReadCache({
-      host: withEvidence({
-        host: tools,
-        evidence: new KernelEvidence(system),
-        flags: contextFlags,
-        maxBytes: settings.outputBytes,
-      }),
+  const evidence = new KernelEvidence(system);
+  const maxBytes = settings.outputBytes;
+  const cached = withReadCache({
+    host: withEvidence({
+      host: filters === null ? tools : withFilters({ host: tools, filters, evidence, maxBytes }),
+      evidence,
       flags: contextFlags,
-      scope: async () => ({
-        // A file can change without git seeing another state of it, so only a clean tree is known.
-        snapshot: await cleanSnapshot(git),
-        policy: digest(JSON.stringify([rows, profile.settings])),
-        model: model.name,
-        toolVersion: "1",
-      }),
-      now: Date.now,
+      maxBytes,
     }),
-  );
+    flags: contextFlags,
+    scope: async () => ({
+      // A file can change without git seeing another state of it, so only a clean tree is known.
+      snapshot: await cleanSnapshot(git),
+      policy: digest(JSON.stringify([rows, profile.settings])),
+      model: model.name,
+      toolVersion: "1",
+    }),
+    now: Date.now,
+  });
+  const host = withLook(look, filters === null ? cached : withFilterWatch(cached, filters));
   const triage = hasRecipes(model.info.id, rows) ? new Triage(kernel, contract.project.root) : null;
   const checks = new CommandChecks({
     triage,
@@ -292,6 +304,23 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
     goal: await goalFor(store, system, contract, options.goal),
   });
+  const context = opened.add(
+    runContext({
+      system,
+      contract,
+      model: model.info,
+      profile: profile.settings,
+      flags: contextFlags,
+      prefix,
+      look,
+      isKept: (handle) => kept.has(handle),
+      note,
+      firstTurn: options.history?.turn ?? 0,
+      hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
+    }),
+    close,
+  );
+  const watch = await ruleWatch({ appHome, root, flags: contextFlags, note });
   const flags = new FlagSet(model.info.id, rows);
   const asksOthers = reviewIsOn(rows) || asksForOpinion(contract);
   const deps: RunDeps = {
@@ -308,19 +337,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       tools.steering(),
     ),
     inbox: messages.inboxOf(run.run_id),
-    context: contextDoor({
-      system,
-      contract,
-      model: model.info,
-      profile: profile.settings,
-      flags: contextFlags,
-      prefix,
-      look,
-      isKept: (handle) => kept.has(handle),
-      note,
-      firstTurn: options.history?.turn ?? 0,
-      hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
-    }),
+    context: context.door,
+    ...(watch === null ? {} : { watch }),
     signal,
     ...(options.line === undefined ? {} : { line: options.line }),
     flags: isGoal(contract) ? flags.atLeast("check_repair", ROUNDS) : flags,

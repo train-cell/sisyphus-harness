@@ -1,4 +1,4 @@
-export { mostCost } from "./ability/cost.ts";
+export { mostCost, mostReserved } from "./ability/cost.ts";
 export {
   type AbilityFamily,
   type AbilityResult,

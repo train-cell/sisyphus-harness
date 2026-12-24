@@ -37,6 +37,7 @@ fn wish(run: &str, attempt: i64, provider: &str, cost: Option<f64>) -> Reservati
         tokens_high: 10,
         cost_usd_high: cost,
         turn: None,
+        model_id: None,
     }
 }
 
@@ -70,7 +71,7 @@ fn a_rule_sees_the_whole_tree_the_provider_and_the_day() {
     let request = wish("child", 2, "p", Some(4.0));
     ledger
         .write(|tx| {
-            budget::reserve_in(&ledger, tx, &request, |used| {
+            budget::reserve_in(&ledger, tx, &request, &[], |used| {
                 let seen: Vec<_> = used
                     .tree
                     .iter()
@@ -86,7 +87,7 @@ fn a_rule_sees_the_whole_tree_the_provider_and_the_day() {
             })
         })
         .unwrap();
-    let after = budget::use_of(&ledger, "child", "p", None).unwrap();
+    let after = budget::use_of(&ledger, ("child", "p"), None, &[]).unwrap();
     assert_eq!(after.days.provider_day.cost_known_usd, 5.0);
     assert_eq!(after.tree[1].used.cost_known_usd, 7.0);
 }
@@ -95,7 +96,7 @@ fn a_rule_sees_the_whole_tree_the_provider_and_the_day() {
 fn a_refusal_of_a_rule_leaves_nothing() {
     let (_home, ledger, _clock) = world(&[("run-one", None, None)]);
     let refused = ledger.write(|tx| {
-        budget::reserve_in(&ledger, tx, &wish("run-one", 1, "p", None), |_| {
+        budget::reserve_in(&ledger, tx, &wish("run-one", 1, "p", None), &[], |_| {
             Err(LedgerError::Refused {
                 code: "ERR_PRICE_UNKNOWN",
                 rpc: -32004,
@@ -109,7 +110,7 @@ fn a_refusal_of_a_rule_leaves_nothing() {
         ("ERR_PRICE_UNKNOWN", -32004)
     );
     assert_eq!(
-        budget::use_of(&ledger, "run-one", "p", None)
+        budget::use_of(&ledger, ("run-one", "p"), None, &[])
             .unwrap()
             .days
             .day,
@@ -121,7 +122,7 @@ fn a_refusal_of_a_rule_leaves_nothing() {
 #[test]
 fn a_clock_that_goes_back_frees_no_budget() {
     let (_home, ledger, clock) = world(&[("run-one", None, None)]);
-    let day = || budget::use_of(&ledger, "run-one", "p", None).unwrap();
+    let day = || budget::use_of(&ledger, ("run-one", "p"), None, &[]).unwrap();
     budget::reserve(&ledger, &wish("run-one", 1, "p", Some(1.0))).unwrap();
     assert_eq!(day().days.day.cost_known_usd, 1.0);
     clock.advance(DAY);
@@ -153,7 +154,7 @@ fn a_charge_keeps_its_day_when_it_is_settled_after_midnight() {
         })
         .unwrap();
     assert_eq!(
-        budget::use_of(&ledger, "run-one", "p", None)
+        budget::use_of(&ledger, ("run-one", "p"), None, &[])
             .unwrap()
             .days
             .day,
@@ -203,6 +204,7 @@ fn the_use_of_a_turn_and_of_a_month_is_known_apart() {
     let (_home, ledger, clock) = world(&[("run-one", None, None), ("run-two", None, None)]);
     let in_turn = |run: &str, attempt, turn| Reservation {
         turn: Some(turn),
+        model_id: None,
         ..wish(run, attempt, "p", Some(1.0))
     };
     budget::reserve(&ledger, &in_turn("run-one", 1, 0)).unwrap();
@@ -212,7 +214,7 @@ fn the_use_of_a_turn_and_of_a_month_is_known_apart() {
     clock.advance(DAY);
     let entry = budget::reserve(&ledger, &in_turn("run-one", 4, 1)).unwrap();
     assert_eq!(entry.turn, Some(1));
-    let of = |turn| budget::use_of(&ledger, "run-one", "p", turn).unwrap();
+    let of = |turn| budget::use_of(&ledger, ("run-one", "p"), turn, &[]).unwrap();
     assert_eq!(of(Some(0)).turn.cost_known_usd, 2.0);
     assert_eq!(of(Some(1)).turn.cost_known_usd, 2.0);
     assert_eq!(of(Some(7)).turn, budget::Totals::default());

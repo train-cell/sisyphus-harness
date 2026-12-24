@@ -10,24 +10,17 @@ use crate::runs::{self, RunRecord, is_terminal};
 use harness_protocol::contracts_generated::run_generated::{
     CheckOutcome, RouteDecision, RouteOption, RunState,
 };
-use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-/// How many of the newest decisions the counts of outcomes look at.
-pub const LOOKED_AT: u32 = 5_000;
+mod charged;
+mod outcomes;
 
-/// What the attempts of a run and of the runs below it were charged. A run below it that chose its own model has its own record.
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-pub struct Charged {
-    pub attempts: i64,
-    pub tokens: i64,
-    /// `None`: the cost of at least one attempt is not known, or the run has an answer for which nobody has reserved a request. Without a
-    /// request that counts it is zero: none was made, or the provider refused every one.
-    pub cost_usd: Option<f64>,
-}
+pub use charged::Charged;
+use charged::charged;
+pub use outcomes::{Group, LOOKED_AT, Outcomes, outcomes};
 
 /// A decision and what became of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,34 +32,9 @@ pub struct RouteRecord {
     pub state_reason: Option<String>,
     /// The run succeeded, and at least one check of it passed.
     pub is_verified: bool,
-    /// From the beginning to the end of the run. `None` while it goes on.
+    /// From the beginning to the end of the run. `None` while it goes on, and when the clock was set back in it.
     pub wall_ms: Option<i64>,
     pub charged: Charged,
-}
-
-/// Finished tasks of one kind on one model.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Outcomes {
-    #[serde(flatten)]
-    pub group: Group,
-    pub tries: i64,
-    pub verified: i64,
-    /// Of all tries, also the failed ones. `None` when one of them is not known.
-    pub cost_usd: Option<f64>,
-    /// In the same way.
-    pub wall_ms: Option<i64>,
-}
-
-/// What a count of outcomes belongs to.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Group {
-    pub provider_id: String,
-    pub model_id: String,
-    pub model_revision: String,
-    pub policy: String,
-    pub task_class: String,
-    pub language: String,
-    pub project_type: String,
 }
 
 /// Which decisions are asked for.
@@ -213,62 +181,6 @@ fn place_of(cursor: &str) -> Result<i64> {
         .map_err(|_| rule("/cursor", "this is no place in the list"))
 }
 
-/// What became of tasks on each model, from the newest decisions. Only work of the person counts: a trial or a test of the harness itself
-/// says nothing about real tasks. A run that used two routes is a proof for neither of them, and one that a person stopped is no failure.
-pub fn outcomes(ledger: &Ledger) -> Result<Vec<Outcomes>> {
-    ledger.read(|connection| {
-        let mut statement = connection.prepare(
-            "SELECT d.run_id, d.step, d.provider_id, d.model_id, d.model_revision, d.policy, d.task_class, d.language,
-                    d.project_type
-             FROM (SELECT * FROM route_decisions ORDER BY rowid DESC LIMIT ?1) d
-             JOIN runs r ON r.run_id = d.run_id
-             WHERE r.state IN ('succeeded', 'failed', 'budget_exhausted')
-               AND d.policy IS NOT NULL AND d.language IS NOT NULL AND d.project_type IS NOT NULL
-               AND (SELECT count(*) FROM route_decisions other WHERE other.run_id = d.run_id) = 1",
-        )?;
-        let found: Vec<(String, i64, Group)> = statement
-            .query_map([LOOKED_AT], |row| {
-                let group = Group {
-                    provider_id: row.get(2)?,
-                    model_id: row.get(3)?,
-                    model_revision: row.get(4)?,
-                    policy: row.get(5)?,
-                    task_class: row.get(6)?,
-                    language: row.get(7)?,
-                    project_type: row.get(8)?,
-                };
-                Ok((row.get(0)?, row.get(1)?, group))
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        let mut groups: BTreeMap<Group, Outcomes> = BTreeMap::new();
-        for (run_id, step, group) in found {
-            let origins = runs::origins_in(connection, &run_id)?;
-            if origins.iter().any(|origin| *origin != OriginId::User) {
-                continue;
-            }
-            let record = load(connection, &run_id, step)?;
-            let known = groups.entry(group.clone()).or_insert(Outcomes {
-                group,
-                tries: 0,
-                verified: 0,
-                cost_usd: Some(0.0),
-                wall_ms: Some(0),
-            });
-            known.tries += 1;
-            known.verified += i64::from(record.is_verified);
-            known.cost_usd = known
-                .cost_usd
-                .zip(record.charged.cost_usd)
-                .map(|(sum, one)| sum + one);
-            known.wall_ms = known
-                .wall_ms
-                .zip(record.wall_ms)
-                .map(|(sum, one)| sum.saturating_add(one));
-        }
-        Ok(groups.into_values().collect())
-    })
-}
-
 fn load(connection: &Connection, run_id: &str, step: i64) -> Result<RouteRecord> {
     let (text, decided_utc, steps): (String, String, i64) = connection
         .query_row(
@@ -290,11 +202,8 @@ fn load(connection: &Connection, run_id: &str, step: i64) -> Result<RouteRecord>
             let mut checks = receipt.checks.iter();
             checks.any(|check| check.outcome == CheckOutcome::Passed)
         });
-    let wall_ms = receipt.and_then(|receipt| {
-        let begin = contract_millis(&receipt.started_utc.0)?;
-        let end = contract_millis(&receipt.finished_utc.0)?;
-        Some(end.saturating_sub(begin).max(0))
-    });
+    let wall_ms =
+        receipt.and_then(|receipt| wall_ms(&receipt.started_utc.0, &receipt.finished_utc.0));
     Ok(RouteRecord {
         decision,
         decided_utc,
@@ -302,40 +211,57 @@ fn load(connection: &Connection, run_id: &str, step: i64) -> Result<RouteRecord>
         state_reason: run.state_reason,
         is_verified,
         wall_ms,
-        charged: charged(connection, run_id, run.state == RunState::Succeeded)?,
+        charged: charged(connection, run_id)?,
     })
 }
 
-fn charged(connection: &Connection, run_id: &str, has_answer: bool) -> Result<Charged> {
-    let row = connection.query_row(
-        "WITH RECURSIVE tree(run_id) AS (
-           SELECT ?1 UNION ALL
-           SELECT r.run_id FROM runs r JOIN tree t ON r.parent_run_id = t.run_id
-           WHERE NOT EXISTS (SELECT 1 FROM route_decisions d WHERE d.run_id = r.run_id))
-         SELECT count(*), COALESCE(sum(b.tokens), 0), sum(b.cost_usd), count(b.cost_usd)
-         FROM budget_entries b JOIN tree t ON b.run_id = t.run_id WHERE b.kind != 'refunded'",
-        [run_id],
-        |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, Option<f64>>(2)?,
-                row.get::<_, i64>(3)?,
-            ))
-        },
-    )?;
-    let (attempts, tokens, cost_usd, with_a_cost) = row;
-    let is_known = with_a_cost == attempts && (attempts > 0 || !has_answer);
-    Ok(Charged {
-        attempts,
-        tokens,
-        cost_usd: is_known.then(|| cost_usd.unwrap_or(0.0)),
-    })
+/// The time between two moments of a receipt. When the clock was set back in between, nobody knows it, and it is not zero.
+fn wall_ms(begin: &str, end: &str) -> Option<i64> {
+    let taken = contract_millis(end)?.checked_sub(contract_millis(begin)?)?;
+    (taken >= 0).then_some(taken)
 }
 
 fn rule(path: impl Into<String>, message: &str) -> LedgerError {
     LedgerError::ContractRule {
         path: path.into(),
         message: message.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{charged::sums, outcomes::ENDED};
+    use crate::Ledger;
+    use crate::clock::FixedClock;
+    use crate::ids::FixedIds;
+    use std::sync::Arc;
+
+    /// Somebody waits for these before a task begins. A look at every entry of the ledger for each run would grow with the square of it.
+    #[test]
+    fn what_a_run_was_charged_is_found_by_the_index() {
+        let folder = tempfile::tempdir().unwrap();
+        let ledger = Ledger::open(
+            &folder.path().join("state").join("ledger.sqlite"),
+            Arc::new(FixedClock::new(1_798_048_800_000)),
+            Arc::new(FixedIds::new()),
+        )
+        .unwrap();
+        for sql in [sums().as_str(), ENDED] {
+            let steps: Vec<String> = ledger
+                .read(|connection| {
+                    let mut plan = connection.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                    let steps = plan.query_map([1], |row| row.get(3))?;
+                    Ok(steps.collect::<rusqlite::Result<_>>()?)
+                })
+                .unwrap();
+            let of_entries: Vec<&String> = steps
+                .iter()
+                .filter(|step| step.starts_with("SCAN b") || step.starts_with("SEARCH b "))
+                .collect();
+            assert!(!of_entries.is_empty(), "{steps:?}");
+            for step in of_entries {
+                assert!(step.contains("USING INDEX idx_budget_attempt"), "{step}");
+            }
+        }
     }
 }

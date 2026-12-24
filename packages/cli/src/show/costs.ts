@@ -15,6 +15,8 @@ export interface CostsTold {
   readonly shared: { readonly tokens: number | null; readonly usd: number | null };
   /** Tokens of requests whose use nobody has said in full. They count with the most that it can be, and so does their cost. */
   readonly at_most_tokens: number;
+  /** A day later than today that the clock has said before, or null. The limits count all use since then. */
+  readonly later_day: string | null;
   readonly limits: MethodResults["guards.owner_budget"]["limits"];
   /** Of the newest task. */
   readonly adds: readonly Added[] | null;
@@ -23,7 +25,7 @@ export interface CostsTold {
 const HEAD = ["kind", "tries", "finished", "read", "written", "cost", "a finished one"];
 
 export function costsText(told: CostsTold, look: Look): string {
-  const { report, since, isWhole, shared, adds, at_most_tokens } = told;
+  const { report, since, isWhole, shared, adds, at_most_tokens, later_day } = told;
   const { all, groups, allInUsdPerVerified } = report;
   if (all.tries === 0) return "No task has begun in this month.";
   const quiet = (text: string) => look.quiet(wrapped(text, look.width));
@@ -40,6 +42,15 @@ export function costsText(told: CostsTold, look: Look): string {
     lines.push(
       quiet(
         `${count(at_most_tokens, "token")} of this month are of requests that did not say what they have used, and count with the most that it can be.`,
+      ),
+    );
+  if (later_day !== null)
+    lines.push(
+      look.warn(
+        wrapped(
+          `! The clock of this computer once said ${later_day}. Your limits count all use since then. If it was wrong, add that day to wrong_days in config/limits.json.`,
+          look.width,
+        ),
       ),
     );
   if (shared.tokens === null || shared.tokens > 0) {

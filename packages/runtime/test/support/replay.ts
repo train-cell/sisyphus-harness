@@ -105,6 +105,7 @@ export function request(content: string, extra: Partial<ModelRequest> = {}): Mod
     signal: new AbortController().signal,
     maxOutputTokens: 1_000,
     cache: false,
+    admit: async () => ({ chargeId: "charge-of-the-test", maxOutputTokens: 1_000 }),
     ...extra,
   };
 }

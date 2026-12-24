@@ -10,6 +10,7 @@ use crate::session::Principal;
 use crate::tokens::RunClaims;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use harness_ledger::budget::{self, Sending};
 use harness_ledger::runs;
 use harness_protocol::brand;
 use harness_protocol::error::{Code, ContractError};
@@ -37,13 +38,17 @@ fn refused(why: impl Into<String>) -> KernelError {
 #[derive(Debug, Serialize, Deserialize)]
 struct Ask {
     run_id: String,
+    /// It is needed. Its absence has an answer of its own, which says what to do.
+    #[serde(default)]
+    entry_id: Option<String>,
     provider: String,
     path: String,
     #[serde(default)]
     body: Value,
 }
 
-/// `provider.open_request`: sends a request to a provider of the owner, when the contract of the run allows it.
+/// `provider.open_request`: sends a request to a provider of the owner, when the contract of the run allows it and budget was reserved for
+/// it. The reservation is used up by the request, and its amounts are the most that the request may cost and have.
 pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let lease = lease(context)?;
     let ask: Ask = super::decode(params)?;
@@ -71,12 +76,14 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         return Err(refused("this run stays on this computer"));
     }
     has_price(&granted, &ask.body)?;
-    let request = ProviderRequest {
-        alias: SecretName::new(&ask.provider)?,
-        url: granted.url(&ask.path),
-        body: ask.body,
-        ceiling_micro_usd: run.contract.caps.max_cost_usd.map_or(u64::MAX, micro),
-    };
+    let entry_id = ask.entry_id.ok_or_else(|| {
+        KernelError::new(
+            -32001,
+            "ERR_NOT_RESERVED",
+            "a request needs a reservation of guards.reserve, and its name in entry_id",
+        )
+    })?;
+    let alias = SecretName::new(&ask.provider)?;
     let broker = Broker::new(
         context.app.trust.secrets.open()?,
         vec![granted.grant.clone()],
@@ -88,21 +95,37 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     } else {
         Http::with_roots(name, &[])
     };
-    let id = Flights::begin(
-        context.app,
-        &lease.run_id,
-        lease.lease_epoch,
-        broker,
-        request,
-        http,
-    )?;
+    let whose = (lease.run_id.as_str(), lease.lease_epoch);
+    let id = Flights::begin(context.app, whose, http, || {
+        let model = ask.body.get("model").and_then(Value::as_str);
+        let entry = budget::use_once(
+            &context.app.ledger,
+            &Sending {
+                entry_id: &entry_id,
+                run_id: &lease.run_id,
+                lease_epoch: lease.lease_epoch,
+                provider_id: &ask.provider,
+                model_id: model,
+            },
+        )?;
+        let request = ProviderRequest {
+            alias,
+            url: granted.url(&ask.path),
+            body: ask.body,
+            // Without a price no money was reserved, and then none may be spent.
+            ceiling_micro_usd: entry.cost_usd.map_or(0, micro),
+            ceiling_tokens: u64::try_from(entry.tokens).unwrap_or(0),
+        };
+        Ok((broker, request))
+    })?;
     Ok(json!({"request_id": id}))
 }
 
-/// A budget in whole millionths, rounded down.
+/// A budget in whole millionths, rounded down. A whole number of them stays the same number, although a computer cannot write most
+/// of them as a part of a dollar.
 fn micro(usd: f64) -> u64 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let whole = (usd.max(0.0) * 1_000_000.0) as u64;
+    let whole = (usd.max(0.0) * 1_000_000.0 + 0.001) as u64;
     whole
 }
 

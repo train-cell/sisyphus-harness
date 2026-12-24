@@ -3,53 +3,16 @@
 
 mod common;
 
+use common::budget::{code, day, reserve, wish};
 use common::ledger::{HOUR, NOW, World};
-use harness_guards::budget::{self, Outcome, Wish};
+use harness_guards::budget::{self, Outcome};
 use harness_guards::limits::{Cap, Limits};
-use harness_ledger::budget::{AtMost, BudgetEntry, Reservation};
-use harness_ledger::{LedgerError, budget as entries};
+use harness_ledger::budget as entries;
+use harness_ledger::budget::{AtMost, BudgetEntry};
 use harness_protocol::contracts_generated::run_generated::BudgetEntryKind;
 use serde_json::json;
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-fn wish(run: &str, attempt: i64, tokens: i64, cost: Option<f64>) -> Wish {
-    Wish {
-        call: Reservation {
-            run_id: run.into(),
-            attempt,
-            provider_id: "local".into(),
-            tokens_high: tokens,
-            cost_usd_high: cost,
-            turn: None,
-        },
-        lease_epoch: 0,
-    }
-}
-
-fn day(max_tokens: Option<i64>, max_cost_usd: Option<f64>) -> Limits {
-    Limits {
-        day: Cap {
-            max_tokens,
-            max_cost_usd,
-        },
-        ..Limits::default()
-    }
-}
-
-/// Asks first and reserves then. Both must say the same.
-fn reserve(world: &World, limits: &Limits, wish: &Wish) -> Result<BudgetEntry, LedgerError> {
-    let asked = budget::check(&world.ledger, limits, wish).map(|_| ());
-    let done = world
-        .ledger
-        .write(|tx| budget::reserve_in(&world.ledger, tx, limits, wish, || Ok(())));
-    assert_eq!(asked, done.clone().map(|_| ()));
-    done
-}
-
-fn code(result: Result<BudgetEntry, LedgerError>) -> &'static str {
-    result.map_or_else(|error| error.code(), |_| "ok")
-}
 
 #[test]
 fn a_day_gives_its_last_token_and_not_one_more() {
@@ -177,17 +140,51 @@ fn an_unknown_price_needs_a_limit_of_tokens_or_time_and_is_never_free() {
         None,
         &json!({"max_tokens": 100, "max_cost_usd": 0}),
     );
-    let paid = day(None, Some(5.0));
+    // The owner has lifted the limit of money, and nobody else can.
+    let lifted = day(None, None);
     let ask = |limits: &Limits, run: &str| code(reserve(&world, limits, &wish(run, 1, 1, None)));
-    assert_eq!(ask(&paid, "open"), "ERR_PRICE_UNKNOWN");
-    assert_eq!(ask(&paid, "no-money"), "ERR_PRICE_UNKNOWN");
+    assert_eq!(ask(&lifted, "open"), "ERR_PRICE_UNKNOWN");
+    assert_eq!(ask(&lifted, "no-money"), "ERR_PRICE_UNKNOWN");
     for run in ["tokens", "time", "child"] {
         // As long as nothing may cost money, a price that nobody knows is too much.
         assert_eq!(ask(&Limits::default(), run), "ERR_PRICE_UNKNOWN", "{run}");
-        assert_eq!(ask(&paid, run), "ok", "{run}");
+        assert_eq!(ask(&lifted, run), "ok", "{run}");
     }
-    let used = entries::use_of(&world.ledger, "tokens", "local", None).unwrap();
+    let used = entries::use_of(&world.ledger, ("tokens", "local"), None, &[]).unwrap();
     assert_eq!(used.days.day.unknown_cost_entries, 3);
+}
+
+/// Fifty calls of a price that nobody knows would leave a limit of one dollar as it was. So such a call fits into no limit of money.
+#[test]
+fn no_limit_of_money_of_the_owner_lets_a_call_of_unknown_price_through() {
+    let world = World::new();
+    world.run("a", None, &json!({"max_tokens": 1_000_000}));
+    let one = Cap {
+        max_tokens: None,
+        max_cost_usd: Some(1.0),
+    };
+    let open = day(None, None);
+    let with = |change: fn(&mut Limits, Cap)| {
+        let mut limits = open.clone();
+        change(&mut limits, one);
+        limits
+    };
+    for limits in [
+        with(|limits, one| limits.turn = one),
+        with(|limits, one| limits.day = one),
+        with(|limits, one| limits.month = one),
+        with(|limits, one| limits.provider_day = one),
+        with(|limits, one| {
+            limits.providers.insert("local".into(), one);
+        }),
+    ] {
+        let refused = reserve(&world, &limits, &wish("a", 1, 1, None)).unwrap_err();
+        assert_eq!(refused.code(), "ERR_PRICE_UNKNOWN");
+        assert!(refused.to_string().contains("config/models.json"));
+        // A price of nothing is a price.
+        assert!(budget::check(&world.ledger, &limits, &wish("a", 1, 1, Some(0.0))).is_ok());
+    }
+    assert_eq!(code(reserve(&world, &open, &wish("a", 1, 1, None))), "ok");
 }
 
 #[test]
@@ -269,7 +266,6 @@ fn a_free_call_is_allowed_when_the_money_is_used_up() {
 fn a_run_has_its_time_and_a_clock_that_goes_back_gives_no_more() {
     let world = World::new();
     world.run("root", None, &json!({"max_wall_ms": HOUR}));
-    world.run("child", Some("root"), &json!({}));
     world.run_until("dead", None, &json!({}), Some("2026-12-23T18:30:00Z"));
     // Of two ends the earlier one counts, whichever it is.
     let half = json!({"max_wall_ms": HOUR / 2});
@@ -285,6 +281,8 @@ fn a_run_has_its_time_and_a_clock_that_goes_back_gives_no_more() {
         world.clock.set(NOW + HOUR / 2);
         assert_eq!(ask(run, 2), "ERR_BUDGET_EXHAUSTED", "{run}");
     }
+    // By its own limit this one could go on for longer than the run above it.
+    world.run("child", Some("root"), &json!({"max_wall_ms": HOUR}));
     world.clock.set(NOW + HOUR - 1);
     assert_eq!(ask("child", 1), "ok");
     world.clock.set(NOW + HOUR);

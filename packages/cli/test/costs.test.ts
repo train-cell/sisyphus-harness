@@ -1,7 +1,12 @@
 /** What a person sees of the costs: each task, the cache, what is unknown, and what each source adds to the prompt (plan §8.5, H8). */
 import { mkdirSync, writeFileSync } from "node:fs";
+import { costReport } from "@harness/router";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, replay, says, text } from "../../runtime/test/support/replay.ts";
+import { sharedOf } from "../src/commands/costs.ts";
+import { costsText } from "../src/show/costs.ts";
+import { limitText } from "../src/show/events.ts";
+import { lookOf } from "../src/show/look.ts";
 import { addedBy } from "../src/work/adds.ts";
 import { Workshop, writes } from "./support/workshop.ts";
 
@@ -94,6 +99,60 @@ describe("costs", () => {
     expect(out.replaceAll(/\s+/g, " ")).toContain(
       `${at_most_tokens.toLocaleString("en-US")} tokens of this month are of requests that did not say what they have used, and count with the most that it can be.`,
     );
+  });
+});
+
+describe("the work that belongs to no single task", () => {
+  const month = {
+    ...{ reserved_tokens: 0, settled_tokens: 900, uncertain_tokens: 100, refunded_entries: 0 },
+    ...{ cost_known_usd: 3, unknown_cost_entries: 0 },
+  };
+  const task = {
+    ...{ attempts: 2, uncertain: 1, tokens: 600, uncertain_tokens: 100 },
+    ...{ cost_usd: null, cost_usd_at_most: 2.5 },
+  };
+
+  it("has a cost when every uncertain request belongs to a task", () => {
+    expect(sharedOf(month, [task])).toEqual({ tokens: 400, usd: 0.5 });
+  });
+
+  it("has an unknown cost when one of its own requests did not say what was used", () => {
+    expect(sharedOf({ ...month, uncertain_tokens: 101 }, [task]).usd).toBeNull();
+    expect(sharedOf({ ...month, reserved_tokens: 1 }, [task]).usd).toBeNull();
+    // Nothing is left, so nothing can have been paid.
+    const all = { ...task, cost_usd_at_most: 3 };
+    expect(sharedOf({ ...month, uncertain_tokens: 101 }, [all]).usd).toBe(0);
+  });
+
+  it("has an unknown cost when a price is missing, here or in a task", () => {
+    expect(sharedOf({ ...month, unknown_cost_entries: 1 }, [task]).usd).toBeNull();
+    expect(sharedOf(month, [task, { ...task, cost_usd_at_most: null }]).usd).toBeNull();
+  });
+});
+
+describe("a clock that once stood in the future", () => {
+  const row = { taskClass: "question", isVerified: true, inputFresh: 1, inputCached: 0, output: 1 };
+  const told = (later_day: string | null) => ({
+    ...{ since: "2026-12-01", isWhole: true, at_most_tokens: 0, limits: [], adds: null },
+    ...{ report: costReport([{ ...row, wallMs: 1, usd: 0 }], null), later_day },
+    shared: { tokens: null, usd: null },
+  });
+
+  it("is told with the way out, because the limits count all use since then", () => {
+    const io = { stdout: {}, env: {} } as Parameters<typeof lookOf>[0];
+    const shown = (day: string | null) =>
+      costsText(told(day), lookOf(io, true)).replaceAll(/\s+/g, " ");
+    expect(shown("2099-01-01")).toContain(
+      "The clock of this computer once said 2099-01-01. Your limits count all use since then. If it was wrong, add that day to wrong_days in config/limits.json.",
+    );
+    expect(shown(null)).not.toContain("clock");
+  });
+
+  it("is not told twice where the file of the limits stands", () => {
+    const usual = "today: no tokens are left";
+    expect(limitText(usual)).toBe(`${usual}. What you allow stands in config/limits.json`);
+    const later = `${usual}. The clock once said 2099-01-01. Add it to wrong_days in config/limits.json`;
+    expect(limitText(later)).toBe(later);
   });
 });
 

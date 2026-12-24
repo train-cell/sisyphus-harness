@@ -5,7 +5,6 @@
  */
 import { type ContractTypes, canonicalJson, type KernelClient } from "@harness/protocol";
 import { codeOf, RuntimeError } from "../errors.ts";
-import type { Run } from "../kernel/run-store.ts";
 import { mayWrite, stage, sweep } from "./candidate.ts";
 import { type Draft, draftOf, type SkillText } from "./draft.ts";
 import {
@@ -30,7 +29,7 @@ import {
 } from "./learned.ts";
 import type { Expectation, Language, Lesson } from "./lesson.ts";
 import { locked, STORE_LOCK } from "./lock.ts";
-import { isWorkOfPerson, type KnownRuns, type OriginOf } from "./origin.ts";
+import { Lineage, type OriginOf } from "./origin.ts";
 import { type Decision, type OwnFile, placeFor } from "./place.ts";
 import { read } from "./reading.ts";
 import { type Finding, recognize } from "./recognize.ts";
@@ -73,7 +72,6 @@ export interface Conversation {
 /** How many runs back a correction can reach, and how many `/learn` looks through. */
 const RECENT_RUNS = 6;
 const RUNS_FOR_LEARN = 20;
-const MAX_RETRIES = 20;
 const MAX_SOURCE = 512;
 interface Lead {
   readonly way: Way;
@@ -177,27 +175,18 @@ export class Learner {
   async #rounds(runs: readonly string[]): Promise<Round[] | null> {
     const { system, originOf, isOfPerson, project } = this.#deps;
     const rounds: Round[] = [];
-    const known: KnownRuns = new Set();
+    const lineage = new Lineage(system, originOf);
     for (const runId of runs) {
-      if (!(await isWorkOfPerson(system, runId, originOf, known))) return null;
       const recorded = await recordedInKernel(system, runId);
+      if (!(await lineage.isOfPerson(recorded.run))) return null;
       // A lesson of one project is never made of the work in another one.
       if (recorded.run.contract.project.project_id !== project.project_id) return null;
-      rounds.push(...(await roundsOf(recorded, await this.#goalBefore(recorded.run), isOfPerson)));
+      // What a helper did belongs to its task. Its goal is not in the words of the person.
+      if (!(await lineage.hasOwnGoal(recorded.run))) continue;
+      const before = await lineage.goalBefore(recorded.run);
+      rounds.push(...(await roundsOf(recorded, before, isOfPerson)));
     }
     return rounds;
-  }
-
-  /** A follow-up has the goal of the run before it in front of its own words. That run need not be one of those that were given. */
-  async #goalBefore({ parent_run_id, contract }: Run): Promise<string | null> {
-    let next = parent_run_id;
-    for (let steps = 0; next !== undefined && steps < MAX_RETRIES; steps += 1) {
-      const parent = await this.#deps.system.call("run.get", { run_id: next });
-      // A second try has the same goal as the first one.
-      if (parent.contract.goal !== contract.goal) return parent.contract.goal;
-      next = parent.parent_run_id;
-    }
-    return null;
   }
 
   /** Later changes count too, so a file that the newest run has written again is not taken for one that was undone. */

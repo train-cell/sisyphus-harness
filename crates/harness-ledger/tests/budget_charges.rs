@@ -50,6 +50,7 @@ fn reserve(
             tokens_high: tokens,
             cost_usd_high: cost,
             turn: None,
+            model_id: None,
         },
     )
 }

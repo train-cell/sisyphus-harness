@@ -89,12 +89,14 @@ function detourFor(
 }
 
 /** For an agent of a larger task, which has no decision of its own. The kernel holds the limits of the task for all its agents together. */
-const knownIn = ({ usage }: Receipt): Pick<RouteRecord["charged"], "tokens" | "cost_usd"> => ({
+const knownIn = ({
+  usage,
+}: Receipt): Pick<RouteRecord["charged"], "tokens" | "cost_usd_at_most"> => ({
   tokens:
     (usage.input_uncached_tokens ?? 0) +
     (usage.input_cached_tokens ?? 0) +
     (usage.output_tokens ?? 0),
-  cost_usd: usage.cost_usd ?? 0,
+  cost_usd_at_most: usage.cost_usd ?? 0,
 });
 
 /** What the runs before have not used. The kernel holds tokens and money for all of them together, and this holds the rest. */
@@ -104,14 +106,14 @@ function left(
   story: Story,
   /** By the budget of the kernel, in which a request without an answer counts with the most that it can have used. The receipt says only
    * what is known, and after an outage that is nothing. */
-  charged: Pick<RouteRecord["charged"], "tokens" | "cost_usd">,
+  charged: Pick<RouteRecord["charged"], "tokens" | "cost_usd_at_most">,
 ): ContractTypes["BudgetCaps"] | null {
   const used = {
     max_tokens: charged.tokens,
     max_turns: story.turns.length,
     max_wall_ms: Math.max(0, Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc)),
-    // An unknown cost leaves nothing: only a model without a price goes on then.
-    max_cost_usd: charged.cost_usd ?? caps.max_cost_usd ?? 0,
+    // A cost without a bound leaves nothing: only a model without a price goes on then.
+    max_cost_usd: charged.cost_usd_at_most ?? caps.max_cost_usd ?? 0,
   };
   const rest: { -readonly [K in keyof typeof caps]: (typeof caps)[K] } = { ...caps };
   for (const name of Object.keys(used) as (keyof typeof used)[]) {

@@ -1,5 +1,5 @@
 /** `costs`: what the tasks of this month have used, for each kind of task (plan §8.5, H8 "Accounting across the whole run"). */
-import { BRAND, type KernelClient, type RouteRecord } from "@harness/protocol";
+import { BRAND, type KernelClient, type MethodResults, type RouteRecord } from "@harness/protocol";
 import { type CostRow, costReport } from "@harness/router";
 import type { Command } from "../command.ts";
 import { EXIT } from "../exit.ts";
@@ -32,6 +32,7 @@ const NOTHING: CostsTold = {
   isWhole: true,
   shared: { tokens: 0, usd: 0 },
   at_most_tokens: 0,
+  later_day: null,
   limits: [],
   adds: null,
 };
@@ -46,17 +47,11 @@ export async function costsOf(system: Pick<KernelClient, "call">): Promise<Costs
   const budget = await system.call("guards.owner_budget", NO_WISH);
   const rows = await rowsOf(system, records);
   const { month } = budget;
-  const usedByTasks = {
-    tokens: records.reduce((sum, { charged }) => sum + charged.tokens, 0),
-    usd: records.reduce((sum, { charged }) => sum + (charged.cost_usd ?? 0), 0),
-  };
-  const isKnown = isWhole && month.unknown_cost_entries === 0;
-  const all = month.reserved_tokens + month.settled_tokens + month.uncertain_tokens;
-  // What belongs to no single task: trials, indexes and work in the background.
-  const shared = {
-    tokens: isWhole ? Math.max(0, all - usedByTasks.tokens) : null,
-    usd: isKnown ? Math.max(0, month.cost_known_usd - usedByTasks.usd) : null,
-  };
+  const tasks = records.map(({ charged }) => charged);
+  // What belongs to no single task: trials, indexes and work in the background. After a clock that was wrong the kernel counts more
+  // than this month, so the difference would say nothing.
+  const isComparable = isWhole && budget.later_month === null;
+  const shared = isComparable ? sharedOf(month, tasks) : { tokens: null, usd: null };
   const [newest] = records;
   const setup = newest === undefined ? null : await setupOfRun(system, newest.decision.run_id);
   return {
@@ -65,9 +60,33 @@ export async function costsOf(system: Pick<KernelClient, "call">): Promise<Costs
     isWhole,
     shared,
     at_most_tokens: month.uncertain_tokens,
+    later_day: budget.later_month ?? budget.later_day,
     limits: budget.limits,
     adds: setup?.adds ?? null,
   };
+}
+
+/** Less than any price, and more than the error of adding up. */
+const NOTHING_USD = 1e-9;
+
+/**
+ * What is left of a month without its tasks. Both count an uncertain request with the most that it can have cost, so the difference
+ * is a cost only when every uncertain request belongs to a task, or when nothing is left.
+ */
+export function sharedOf(
+  month: MethodResults["guards.owner_budget"]["month"],
+  tasks: readonly RouteRecord["charged"][],
+): { readonly tokens: number; readonly usd: number | null } {
+  const sum = (value: (task: RouteRecord["charged"]) => number) =>
+    tasks.reduce((all, task) => all + value(task), 0);
+  const uncertain = month.reserved_tokens + month.uncertain_tokens;
+  const tokens = Math.max(0, uncertain + month.settled_tokens - sum((task) => task.tokens));
+  const isBounded =
+    month.unknown_cost_entries === 0 && tasks.every((task) => task.cost_usd_at_most !== null);
+  if (!isBounded) return { tokens, usd: null };
+  const most = month.cost_known_usd - sum((task) => task.cost_usd_at_most ?? 0);
+  if (most < NOTHING_USD) return { tokens, usd: 0 };
+  return { tokens, usd: uncertain > sum((task) => task.uncertain_tokens) ? null : most };
 }
 
 async function monthOf(system: Pick<KernelClient, "call">, since: string) {
