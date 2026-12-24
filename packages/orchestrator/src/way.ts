@@ -1,6 +1,7 @@
 /**
  * How a task is worked on (plan §8.3). One agent does most work. The other ways are used when the person asks for one, or when the row of a
- * flag for this very model says so. Nothing else decides it: no word of the goal and no count.
+ * flag for this very model says so. Parts are worked on by themselves only when the task lists them with their places: no model and no
+ * guess about its words decides it.
  */
 import type { ContractTypes } from "@harness/protocol";
 import { OrchestratorError } from "./errors.ts";
@@ -22,7 +23,7 @@ export const ORCHESTRATION_FLAGS = {
   },
   parallel: {
     flag_id: "orchestration.parallel",
-    what: "Independent parts of a task are worked on at the same time, each in a copy of its own, when you ask for it",
+    what: "Independent parts of a task are worked on at the same time, each in a copy of its own, when you ask for it or when the task lists them",
   },
   scripted: {
     flag_id: "orchestration.scripted",
@@ -36,7 +37,8 @@ export const ORCHESTRATION_FLAGS = {
 
 export interface WayChoice {
   readonly way: Way;
-  readonly by: "person" | "flag" | "default";
+  /** `task`: the flag is on, and the task itself lists its parts. */
+  readonly by: "person" | "task" | "flag" | "default";
   readonly why: string;
 }
 
@@ -48,11 +50,13 @@ export interface WayWish {
   readonly rows: readonly FeatureFlag[];
   /** False for a run that may change nothing. */
   readonly changes: boolean;
+  /** How many independent parts the task lists, each with places of its own. */
+  readonly listed: number;
 }
 
 /** `switchOn` is how a person switches a flag on, for the words of the refusal. */
 export function chooseWay(wish: WayWish, switchOn: (flag: WayFlag) => string): WayChoice {
-  const { asked, modelId, rows, changes } = wish;
+  const { asked, modelId, rows, changes, listed } = wish;
   if (asked !== null) {
     if (asked !== "single" && !isOn(ORCHESTRATION_FLAGS[asked], modelId, rows)) {
       const { flag_id } = ORCHESTRATION_FLAGS[asked];
@@ -62,6 +66,11 @@ export function chooseWay(wish: WayWish, switchOn: (flag: WayFlag) => string): W
       );
     }
     return { way: asked, by: "person", why: "you have asked for it" };
+  }
+  if (changes && listed > 1 && isOn(ORCHESTRATION_FLAGS.parallel, modelId, rows)) {
+    const { flag_id } = ORCHESTRATION_FLAGS.parallel;
+    const why = `the task lists ${listed} parts with places of their own, and ${flag_id} is switched on for ${modelId}`;
+    return { way: "parallel", by: "task", why };
   }
   if (changes && isOn(ORCHESTRATION_FLAGS.planned, modelId, rows)) {
     const { flag_id } = ORCHESTRATION_FLAGS.planned;

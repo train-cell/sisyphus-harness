@@ -1,9 +1,13 @@
 /** How the person says that several agents do a task (plan §8.3), and what comes of it before anything begins. */
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import {
   cardsOf,
   chooseWay,
+  inOrder,
+  MOST_WORKERS,
+  type NewCard,
   ORCHESTRATION_FLAGS,
   OrchestratorError,
   type Plan,
@@ -67,6 +71,9 @@ export interface WayWanted {
   readonly changes: boolean;
   /** True when the conversation has runs already. */
   readonly goesOn: boolean;
+  readonly goal: string;
+  /** False while the project has something that no commit has, because a copy would not have it. */
+  readonly isCommitted: boolean;
   readonly contract: Pick<TaskContract, "project" | "editable_scope">;
 }
 
@@ -78,13 +85,17 @@ export interface Chosen {
 
 /** Everything that can be wrong with it is said here, before a copy is made or a model is asked. */
 export async function wayOf(wanted: WayWanted): Promise<Chosen> {
-  const { given, cwd, modelId, rows, changes, goesOn, contract } = wanted;
+  const { given, cwd, modelId, rows, changes, goesOn, contract, goal, isCommitted } = wanted;
   const asked = askedWay(given);
   if (asked !== null && asked !== "single" && !changes)
     throw new UsageError("a plan changes nothing, and one agent makes it");
   try {
-    const choice = chooseWay({ asked, modelId, rows, changes }, switchOn);
-    const { way } = choice;
+    const mayList = asked === null && !goesOn && isCommitted;
+    const listed = mayList ? await listedParts(goal, contract) : [];
+    const wish = { asked, modelId, rows, changes, listed: listed.length };
+    const choice = chooseWay(wish, switchOn);
+    const { way, by } = choice;
+    if (by === "task") return { choice, plan: { way: "parallel", parts: listed } };
     if (goesOn && needsParts(way))
       throw new UsageError(
         "parts and scripts begin with what is in the last commit, so they need a conversation of their own. Leave out --continue and --session",
@@ -117,6 +128,38 @@ function partIn(typed: string, at: number): unknown {
       `--part takes "PATH: WHAT", for example "docs: explain the new option", and not "${typed}"`,
     );
   return { id: `part-${at + 1}`, goal, scope: places.split(",") };
+}
+
+const ITEM = /^\s*(?:[-*•]|\d+[.)])\s/;
+/** `- docs/guide, README.md: explain the new option`, also with a number and with `code` around the places. */
+const LISTED = /^\s*(?:[-*•]|\d+[.)])\s+([^:]+):\s+(\S.*)$/;
+
+/**
+ * The parts that a task lists by itself, each with places that no other one has. Everything that could mean something else (an item
+ * without a place, two parts that share one, a place outside of the task) makes it a task for one agent.
+ */
+export async function listedParts(
+  goal: string,
+  contract: Pick<TaskContract, "project" | "editable_scope">,
+): Promise<readonly NewCard[]> {
+  const items = goal.split("\n").filter((line) => ITEM.test(line));
+  if (items.length < 2 || items.length > MOST_WORKERS) return [];
+  const parts = items.map((line, at) => {
+    const [, places = "", what = ""] = LISTED.exec(line) ?? [];
+    const scope = places.split(",").map((place) => place.trim().replace(/^`(.*)`$/, "$1"));
+    return { id: `part-${at + 1}`, goal: what, scope };
+  });
+  const { root } = contract.project;
+  const isPlace = (name: string) =>
+    /^\S+$/.test(name) && (/\/|\.\w+$/.test(name) || existsSync(join(root, name)));
+  if (!parts.every(({ goal: what, scope }) => what !== "" && scope.every(isPlace))) return [];
+  try {
+    const cards = await cardsOf(parts, contract);
+    return inOrder(cards).every(({ behind }) => behind.length === 0) ? cards : [];
+  } catch (error) {
+    if (error instanceof OrchestratorError) return [];
+    throw error;
+  }
 }
 
 const MOST_LETTERS = 200_000;

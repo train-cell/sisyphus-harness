@@ -154,7 +154,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   mustBeUsable(model);
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
   const { chosen, way, planner } = await castFor({
-    ...{ chosen: one, file, given, localOnly, note, goesOn, cwd: io.cwd },
+    ...{ chosen: one, file, given, localOnly, note, goesOn, goal, cwd: io.cwd },
+    isCommitted: kept.base !== null && kept.changed.length === 0,
     signal: io.interrupted,
     ...{ rows: await storedFlags(system), changes: mode !== "plan" },
     contract: { project: kept.ref, editable_scope: [...places] },

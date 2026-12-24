@@ -13,8 +13,11 @@ const row = (flag_id: string, model_id: string, value: boolean): Row => ({
 });
 const every = (value: boolean, model = "*") =>
   Object.values(ORCHESTRATION_FLAGS).map(({ flag_id }) => row(flag_id, model, value));
-const choose = (asked: Way | null, rows: readonly Row[], changes = true) =>
-  chooseWay({ asked, modelId: "model-a", rows, changes }, ({ flag_id }) => `Do: on ${flag_id}`);
+const choose = (asked: Way | null, rows: readonly Row[], changes = true, listed = 0) =>
+  chooseWay(
+    { asked, modelId: "model-a", rows, changes, listed },
+    ({ flag_id }) => `Do: on ${flag_id}`,
+  );
 
 describe("the way of working", () => {
   it("is one agent as long as nobody has switched anything on", () => {
@@ -51,6 +54,21 @@ describe("the way of working", () => {
   it("never works on parts or follows a script unless the person asks", () => {
     const rows = every(true).filter(({ flag_id }) => flag_id !== "orchestration.planned");
     expect(choose(null, rows)).toMatchObject({ way: "single", by: "default" });
+  });
+
+  it("works on parts by itself when the task lists them and the flag is on, and only then", () => {
+    const { flag_id } = ORCHESTRATION_FLAGS.parallel;
+    const rows = [row(flag_id, "model-a", true)];
+    expect(choose(null, rows, true, 3)).toEqual({
+      way: "parallel",
+      by: "task",
+      why: "the task lists 3 parts with places of their own, and orchestration.parallel is switched on for model-a",
+    });
+    expect(choose(null, every(true), true, 2)).toMatchObject({ way: "parallel", by: "task" });
+    expect(choose(null, rows, true, 1)).toMatchObject({ way: "single" });
+    expect(choose(null, rows, false, 3)).toMatchObject({ way: "single" });
+    expect(choose("single", rows, true, 3)).toMatchObject({ way: "single", by: "person" });
+    expect(choose(null, [], true, 3)).toMatchObject({ way: "single", by: "default" });
   });
 
   it("takes the row of the model before the row for every model", () => {
