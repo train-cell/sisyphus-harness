@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 /// A name that does not look like one can be text of a model or of a person, so it is not passed on.
 const OTHER: &str = "other";
 const LONGEST_NAME: usize = 64;
+const LONGEST_WORD: usize = 24;
+/// So many kinds of one thing are told apart in a run. A model can invent another name with every call, and a page has to fit a line.
+const MOST_KINDS: usize = 64;
 /// Tools of these classes change nothing. Looking around is no work that a person would want done for them.
 const LOOKING: [&str; 4] = ["read", "search", "memory", "session"];
 /// A change has another content each time. That there was one is what counts.
@@ -66,7 +69,7 @@ struct Calls {
 
 pub(super) fn of(connection: &Connection, run_id: &str) -> Result<Done> {
     let mut events = connection.prepare_cached(
-        "SELECT event_type, ts_utc, payload_json -> '$.payload' FROM stream_events
+        "SELECT event_type, ts_utc, payload_json FROM stream_events
          WHERE run_id = ?1 AND event_type IN ('status', 'tool_start', 'tool_result') ORDER BY run_seq",
     )?;
     let mut rows = events.query([run_id])?;
@@ -77,12 +80,12 @@ pub(super) fn of(connection: &Connection, run_id: &str) -> Result<Done> {
     let mut retries = BTreeMap::new();
     let mut refused = BTreeMap::new();
     while let Some(row) = rows.next()? {
-        let (kind, at, text): (String, String, Option<String>) =
-            (row.get(0)?, row.get(1)?, row.get(2)?);
+        let (kind, at, text): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
         // An event that cannot be read says nothing, and the others still count.
-        let Some(event) = text.and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
+        let Ok(whole) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
+        let event = &whole["payload"];
         let place = event["turn"].as_i64().zip(event["call"].as_i64());
         let phase = event["phase"].as_str().unwrap_or_default();
         match (kind.as_str(), phase) {
@@ -92,6 +95,8 @@ pub(super) fn of(connection: &Connection, run_id: &str) -> Result<Done> {
                     begun.insert(place, (contract_millis(&at), class));
                 }
             }
+            // This call never ran: the task was stopped, or another call of the same answer was no use. That says nothing about the tool.
+            ("tool_result", _) if event["ok"] != true && event["failure_key"].is_null() => {}
             ("tool_result", _) | ("status", "inside_result") => {
                 let known = place.and_then(|place| begun.get(&place));
                 let taken = match phase {
@@ -100,25 +105,28 @@ pub(super) fn of(connection: &Connection, run_id: &str) -> Result<Done> {
                         .and_then(|(from, _)| contract_millis(&at)?.checked_sub((*from)?))
                         .filter(|ms| *ms >= 0),
                 };
-                let tool = name_of(&event["tool"]);
+                let is_there = known.is_some() || phase == "inside_result";
+                let tool = name_of(&event["tool"], is_there);
                 let works = event["ok"].as_bool() == Some(true);
                 let code = (!works).then(|| code_of(&event["code"]));
                 if works && let Some((_, class)) = known {
                     done.did(class, &tool, &event["call_key"]);
                 }
-                let calls = calls.entry((tool.clone(), code.clone())).or_default();
+                last.insert(tool.clone(), code.clone());
+                let calls = one_of(&mut calls, (tool, code), |(_, code)| {
+                    (OTHER.to_owned(), code.map(|_| OTHER.to_owned()))
+                });
                 calls.times += 1;
                 calls.total_ms = calls.total_ms.saturating_add(taken.unwrap_or(0));
                 calls.longest_ms = calls.longest_ms.max(taken.unwrap_or(0));
-                last.insert(tool, code);
             }
             ("status", "request") => done.turns += 1,
             // A conversation that goes on from another one begins with its messages. That is no shortening.
             ("status", "context") if event["follows"].is_null() => done.compactions += 1,
             ("status", "repair") => done.repairs += 1,
-            ("status", "retry") => *retries.entry(word_of(&event["reason"])).or_insert(0) += 1,
+            ("status", "retry") => count(&mut retries, word_of(&event["reason"])),
             ("status", "answer") if !event["refused"].is_null() => {
-                *refused.entry(code_of(&event["refused"])).or_insert(0) += 1;
+                count(&mut refused, code_of(&event["refused"]));
             }
             _ => {}
         }
@@ -158,8 +166,9 @@ impl Done {
 pub(super) fn checks(connection: &Connection, run_id: &str) -> Result<Vec<Decided>> {
     let mut statement = connection.prepare_cached(
         "SELECT coalesce(a.value ->> '$.kind', 'other'), coalesce(a.value ->> '$.required', 1), c.value ->> '$.outcome', count(*)
-         FROM runs r JOIN json_each(r.receipt_json, '$.checks') c
-         LEFT JOIN json_each(r.contract_json, '$.acceptance_checks') a ON a.value ->> '$.check_id' = c.value ->> '$.check_id'
+         FROM runs r JOIN json_each(CASE WHEN json_valid(r.receipt_json) THEN r.receipt_json ELSE '{}' END, '$.checks') c
+         LEFT JOIN json_each(CASE WHEN json_valid(r.contract_json) THEN r.contract_json ELSE '{}' END, '$.acceptance_checks') a
+           ON a.value ->> '$.check_id' = c.value ->> '$.check_id'
          WHERE r.run_id = ?1 GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
     )?;
     let rows = statement.query_map([run_id], |row| {
@@ -173,6 +182,21 @@ pub(super) fn checks(connection: &Connection, run_id: &str) -> Result<Vec<Decide
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The place where something is counted. When there are too many kinds already, it is the one of all others.
+fn one_of<K: Ord, V: Default>(
+    kinds: &mut BTreeMap<K, V>,
+    kind: K,
+    other: impl Fn(K) -> K,
+) -> &mut V {
+    let is_known = kinds.len() < MOST_KINDS || kinds.contains_key(&kind);
+    let place = if is_known { kind } else { other(kind) };
+    kinds.entry(place).or_default()
+}
+
+fn count(times: &mut BTreeMap<String, i64>, code: String) {
+    *one_of(times, code, |_| OTHER.to_owned()) += 1;
+}
+
 fn counted(times: BTreeMap<String, i64>) -> Vec<Counted> {
     times
         .into_iter()
@@ -180,30 +204,51 @@ fn counted(times: BTreeMap<String, i64>) -> Vec<Counted> {
         .collect()
 }
 
-/// The name of a tool. A model can ask for a tool that does not exist, so the name can be anything.
-fn name_of(value: &Value) -> String {
-    known(value, |letter| {
-        letter.is_ascii_alphanumeric() || "_.:/-".contains(letter)
+/// The name of a tool. A tool that is there has a name that a provider takes. A model can also ask for one that is not there, and then
+/// the name is its own text, so it has to look like a name.
+fn name_of(value: &Value, is_there: bool) -> String {
+    let fits = |text: &str| {
+        text.chars()
+            .all(|letter| letter.is_ascii_alphanumeric() || "_-".contains(letter))
+            && (is_there || is_like_a_name(text))
+    };
+    known(value, fits)
+}
+
+/// A code as the harness writes it: `ERR_TOOL_ARGUMENTS`. A script can throw what looks like one.
+fn code_of(value: &Value) -> String {
+    known(value, |text| {
+        text.starts_with("ERR_")
+            && is_like_a_name(&text["ERR_".len()..])
+            && !text.contains(|letter: char| letter.is_ascii_lowercase() || letter == '-')
     })
 }
 
-/// A code as the harness writes it: `ERR_TOOL_ARGUMENTS`.
-fn code_of(value: &Value) -> String {
-    known(value, |letter| {
-        letter.is_ascii_uppercase() || letter.is_ascii_digit() || letter == '_'
-    })
+/// Words with `_` or `-` between them, and at most three digits after a word: `send_fax`, `utf8_decode`. A place, a number, a key and a
+/// digest look different.
+fn is_like_a_name(text: &str) -> bool {
+    let is_word = |word: &str| {
+        let letters = word.trim_end_matches(|letter: char| letter.is_ascii_digit());
+        letters.len() <= LONGEST_WORD
+            && word.len() - letters.len() <= 3
+            && letters.chars().all(|letter| letter.is_ascii_alphabetic())
+            && (word.is_empty() || !letters.is_empty())
+    };
+    text.contains(|letter: char| letter.is_ascii_alphabetic())
+        && text.split(['_', '-']).all(is_word)
 }
 
 /// A reason as the harness writes it: `provider_timeout`.
 fn word_of(value: &Value) -> String {
-    known(value, |letter| {
-        letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == '_'
+    known(value, |text| {
+        text.chars()
+            .all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == '_')
     })
 }
 
-fn known(value: &Value, fits: impl Fn(char) -> bool) -> String {
+fn known(value: &Value, fits: impl Fn(&str) -> bool) -> String {
     match value.as_str() {
-        Some(text) if !text.is_empty() && text.len() <= LONGEST_NAME && text.chars().all(fits) => {
+        Some(text) if !text.is_empty() && text.len() <= LONGEST_NAME && fits(text) => {
             text.to_owned()
         }
         _ => OTHER.to_owned(),
