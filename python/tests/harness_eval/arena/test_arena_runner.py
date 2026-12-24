@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -335,6 +336,22 @@ def test_a_full_disk_stops_the_run_before_the_next_attempt(
     assert bench.ends() == []
     monkeypatch.undo()
     assert bench.run(arm("one", LAZY)).valid
+
+
+def test_somebody_can_stop_a_run_between_two_attempts(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+
+    with pytest.raises(RunStoppedError, match="ERR_RUN_STOPPED: the owner said no"):
+        bench.run(
+            arm("one", GOOD), arm("two", GOOD), settings=replace(SETTINGS, repeat=2),
+            stops=lambda: "the owner said no" if len(bench.ends()) == 3 else None,
+        )  # fmt: skip
+
+    # The attempt before it is whole, and the same call makes only the one that is missing.
+    assert len(bench.ends()) == len(bench.lines("start")) == 3
+    assert not bench.report()["valid"]
+    again = bench.run(arm("one", GOOD), arm("two", GOOD), settings=replace(SETTINGS, repeat=2))
+    assert (again.attempts_run, again.valid) == (1, True)
 
 
 def test_a_missing_tool_is_said_before_anything_is_written(

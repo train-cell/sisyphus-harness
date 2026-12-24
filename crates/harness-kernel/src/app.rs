@@ -1,5 +1,6 @@
 //! The state of one running kernel: its home, its tokens, its instance ID and its stop flag.
 
+use crate::clock::{self, InSeconds};
 use crate::exam::Exams;
 use crate::guards::Guards;
 use crate::home::Home;
@@ -12,7 +13,7 @@ use crate::tokens::{RunSecret, Tokens};
 use crate::trust::Trust;
 use crate::workers::Workers;
 use harness_ledger::sealed_approvals::{self, Mark};
-use harness_ledger::{Ledger, RandomIds, SystemClock};
+use harness_ledger::{Clock, Ledger, RandomIds};
 use harness_protocol::version::PROTOCOL_VERSION;
 use harness_store::{Deps, Store};
 use harness_tokenizer::count::Book;
@@ -60,22 +61,27 @@ impl App {
         Self::open_with(home, secret_place::Kind::of_this_build(), None)
     }
 
-    /// Creates the tokens of this start and writes the start to the log.
     pub fn open_with(
         home: Home,
         secrets: secret_place::Kind,
         passphrase_file: Option<PathBuf>,
     ) -> io::Result<Self> {
+        Self::open_at(home, secrets, passphrase_file, clock::of_this_build())
+    }
+
+    /// Creates the tokens of this start and writes the start to the log.
+    pub fn open_at(
+        home: Home,
+        secrets: secret_place::Kind,
+        passphrase_file: Option<PathBuf>,
+        clock: Arc<dyn Clock>,
+    ) -> io::Result<Self> {
         let tokens = Tokens::create(&home.run_dir())?;
-        crate::exam::place::sweep(&home);
+        crate::own_program::place::sweep(&home);
         let instance_id = format!("kernel-{:016x}", random::<u64>());
         let ledger = Arc::new(
-            Ledger::open(
-                &home.ledger_path(),
-                Arc::new(SystemClock),
-                Arc::new(RandomIds),
-            )
-            .map_err(|error| io::Error::other(error.to_string()))?,
+            Ledger::open(&home.ledger_path(), Arc::clone(&clock), Arc::new(RandomIds))
+                .map_err(|error| io::Error::other(error.to_string()))?,
         );
         // Before anything reads an approval: a ledger that came back from a backup knows a used yes as an unused one.
         let mark = sealed_approvals::check_mark(&ledger)
@@ -89,7 +95,7 @@ impl App {
         let store = Store::open(
             &home.store_dir(),
             Deps {
-                clock: Arc::new(harness_store::SystemClock),
+                clock: Arc::new(InSeconds(clock)),
                 ids: Arc::new(harness_store::RandomIds),
                 journal: Arc::new(LedgerJournal::new(Arc::clone(&ledger))),
                 blob_index: Arc::new(LedgerBlobIndex::new(Arc::clone(&ledger))),
@@ -146,6 +152,7 @@ impl App {
                 app.instance_id
             ),
         );
+        crate::goods::resume(&app);
         Ok(app)
     }
 

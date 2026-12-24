@@ -1,5 +1,6 @@
 /** Why a run went as it did: who did the work, what it had, what it used of its limits, and what it did not do. */
 import { BRAND, type ContractTypes, type RouteRecord } from "@harness/protocol";
+import type { UsedPart } from "../parts/in-use.ts";
 import { wayText } from "../team/ways.ts";
 import type { Added } from "../work/adds.ts";
 import type { Story } from "../work/story.ts";
@@ -131,6 +132,7 @@ function givenLines({ setup, follows }: Story): string[] {
     ...(setup.skills.length > 0
       ? [`the names of ${count(setup.skills.length, "skill")}: ${setup.skills.join(", ")}`]
       : []),
+    ...((setup.parts ?? []).length > 0 ? [learnedText(setup.parts ?? [])] : []),
     ...(setup.tools.length === 0
       ? []
       : [`${count(setup.tools.length, "tool")}: ${setup.tools.join(", ")}`]),
@@ -142,6 +144,22 @@ function givenLines({ setup, follows }: Story): string[] {
     ...(setup.adds === undefined ? [] : [addsText(setup.adds)]),
   ];
 }
+
+/** The parts of the harness itself, each with the version that this run had. */
+const learnedText = (parts: readonly UsedPart[]): string =>
+  `what this harness has learned: ${parts.map(partText).join(", ")}`;
+const partText = ({ id, sha256, arm, is_edited }: UsedPart): string => {
+  const version = sha256 === null ? "" : ` ${sha256.slice(0, 8)}`;
+  if (is_edited === true) return `${id}${version}, as you have changed it by hand`;
+  return `${id}${version}${ARMS[arm]}`;
+};
+const ARMS: Readonly<Record<UsedPart["arm"], string>> = {
+  live: "",
+  old: " (the old version, while a new one is tried)",
+  new: " (a new version that is being tried)",
+  kept: " (the version with which the conversation began)",
+  trial: " (of a trial)",
+};
 
 /** What stands in front of every request, and whose it is. */
 export function addsText(adds: readonly Added[]): string {

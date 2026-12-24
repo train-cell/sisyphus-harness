@@ -46,7 +46,7 @@ fn the_methods_are_the_registered_rows_sorted_by_name_with_the_six_fields() {
         "result",
         "writes",
     ];
-    let optional = ["key", "reason", "note"];
+    let optional = ["key", "reason"];
     for method in methods {
         let keys: Vec<&str> = method
             .as_object()
@@ -108,6 +108,7 @@ fn the_params_are_null_only_for_a_method_that_takes_nothing_and_every_type_is_na
     assert_eq!(
         takes_nothing,
         vec![
+            "ability.brake",
             "ability.exam_plan",
             "ability.hardware",
             "guards.killswitch_status",
@@ -118,7 +119,9 @@ fn the_params_are_null_only_for_a_method_that_takes_nothing_and_every_type_is_na
             "kernel.shutdown",
             "kernel.version",
             "ledger.prune_expired",
+            "promotion.drift_check",
             "route.outcomes",
+            "store.last_good",
             "trust.approval_list",
         ]
     );
@@ -149,15 +152,9 @@ fn the_params_are_null_only_for_a_method_that_takes_nothing_and_every_type_is_na
 }
 
 #[test]
-fn a_method_that_never_answers_says_so_and_a_write_names_its_repeat_rule() {
+fn a_write_names_its_repeat_rule_and_a_read_has_none() {
     let catalog = catalog();
     let methods = catalog["methods"].as_array().expect("a list of methods");
-    let promote = methods
-        .iter()
-        .find(|method| method["method"] == "store.approve_and_promote")
-        .expect("store.approve_and_promote is listed");
-    assert_eq!(promote["result"], serde_json::json!("none"));
-    assert!(!promote["note"].as_str().unwrap_or_default().is_empty());
     for method in methods {
         let repeat = &method["repeat"];
         if method["writes"] == Value::Bool(true) {

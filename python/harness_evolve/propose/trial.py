@@ -32,19 +32,18 @@ from harness_evolve.propose.runs import (
     TOO_LATE,
     candidate_of,
     close,
+    make_session,
     provider_in,
     purse_for,
     purse_of,
     run_of,
     set_aside,
+    submit,
     works_of,
     writes_of,
 )
 
 OWNER: Final = "evolve"
-# What the engine works on is the program itself. The home of the owner is never a project.
-PROJECT: Final = "harness"
-ROOT: Final = str(Path(__file__).resolve().parents[3])
 # How long the comparison may take. The runs of it have their own limits.
 LASTS: Final = timedelta(days=7)
 # With less time than this a trial that somebody has left is not worth going on with.
@@ -74,6 +73,7 @@ class Trial:
     def __init__(
         self,
         system: KernelClient,
+        app_home: Path,
         clock: Clock,
         case: Case,
         part: Part,
@@ -84,6 +84,7 @@ class Trial:
     ) -> None:
         """`candidates` reads the ones of this part from the kernel."""
         self._system = system
+        self._home = app_home
         self._clock = clock
         self._case = case
         self._part = part
@@ -175,7 +176,7 @@ class Trial:
 
     def end(self, why: str) -> None:
         """No candidate comes of it."""
-        close(self._system, self.asks, why)
+        close(self._system, self._home, self.asks, why)
 
     def _lock(self, more: Json) -> Any:
         """The kernel tells two processes with the same name apart by their connections. The name
@@ -204,7 +205,7 @@ class Trial:
         """The runs of this trial. The ones of a trial that has ended keep their names, and the
         next trial gets the next number. A trial that somebody has left in the middle goes on with
         the provider, the numbers and the time with which it began."""
-        self._make_session()
+        make_session(self._system, SESSION)
         ends = utc_text(self._clock.now() + LASTS)
         writing = self._writing
         more = Amount(0.0, 0) if writing is None else writing.most
@@ -238,59 +239,10 @@ class Trial:
     def _origin(self) -> str:
         return "evolve_trial" if self._part.sha256 is not None else "growth_trial"
 
-    def _make_session(self) -> None:
-        """A job without a person has a conversation of its own, in which nobody speaks."""
-        wish: Json = {
-            "command_id": f"{SESSION}.create",
-            "session_id": SESSION,
-            "surface": "cron",
-            "mode": "ask",
-            "model_profile": "none",
-            "project_id": PROJECT,
-        }
-        try:
-            self._system.call("ledger.session_get", {"session_id": SESSION})
-        except KernelError as problem:
-            if problem.code != "ERR_NOT_FOUND":
-                raise
-            self._system.call("ledger.session_create", wish)
-
     def _submit(self, run_id: str, most: Amount, providers: list[str], ends: str) -> None:
-        caps: Json = {"max_tokens": most.tokens}
-        if most.dollars is not None:
-            caps["max_cost_usd"] = most.dollars
-        is_below = run_id != self.asks
-        above = {"parent_run_id": self.asks, "origin_id": self._origin} if is_below else {}
-        contract: Json = {
-            "run_id": run_id,
-            "session_id": SESSION,
-            "project": {
-                "project_id": PROJECT,
-                "root": ROOT,
-                "root_sha256": hashlib.sha256(ROOT.encode()).hexdigest(),
-                "display_name": "harness",
-            },
-            "base_revision": None,
-            "contract_revision": 1,
-            "goal": f"Try one change of {self._part.artifact_id} for {self._case.case_id}.",
-            "acceptance_checks": [
-                {
-                    "check_id": "gate",
-                    "kind": "person",
-                    "description": "the promotion gate decides",
-                    "target": "promotion.evaluate",
-                    "required": True,
-                }
-            ],
-            "mode": "ask",
-            "editable_scope": [],
-            "tool_classes": [],
-            "privacy": {"local_only": False, "allowed_providers": list(dict.fromkeys(providers))},
-            "caps": caps,
-            "deadline_utc": ends,
-        }
-        wish: Json = {"command_id": f"{run_id}.submit", "contract": contract, **above}
-        self._system.call("run.submit", wish)
+        above = None if run_id == self.asks else (self.asks, self._origin)
+        goal = f"Try one change of {self._part.artifact_id} for {self._case.case_id}."
+        submit(self._system, SESSION, run_id, goal, most, providers, ends, above=above)
 
 
 def _left_for(caps: Json, writing: Amount, wanted: Amount) -> Amount:

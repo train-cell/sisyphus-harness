@@ -3,19 +3,16 @@
 
 mod common;
 
+use common::candidates::{proposal, trial};
 use common::runs::{RUN, SESSION, key, submit_goal};
 use common::{fresh_clocked, hash_of, seed_session_on};
 use harness_ledger::budget::{self, Reservation};
-use harness_ledger::evolution::candidates::{
-    self, CandidateStatus as S, Evidence, Mode, NewCandidate, TrustRing,
-};
-use harness_ledger::evolution::contracts::ChangeContract;
-use harness_ledger::evolution::economics::Economics;
+use harness_ledger::evolution::candidates::{self, CandidateStatus as S, Evidence, Mode};
 use harness_ledger::evolution::pages::{self, Filter};
 use harness_ledger::evolution::proposals::{self, Author, Ended, NewProposal, Proposal};
 use harness_ledger::runs::{self, CancelRun};
-use harness_ledger::trials::{self, NewTrial};
 use harness_ledger::{FixedClock, Ledger, LedgerError};
+use rusqlite::Transaction;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -39,16 +36,7 @@ fn world() -> World {
 
 impl World {
     fn trial(&self, artifact: &str, part: &str) -> String {
-        let new = NewTrial {
-            cluster_id: "case-1".into(),
-            artifact_id: artifact.into(),
-            part: part.into(),
-            run_id: RUN.into(),
-        };
-        let begun = self
-            .ledger
-            .write(|tx| trials::begin_in(&self.ledger, tx, &new, 0, |_| Ok(())));
-        begun.unwrap().trial_id
+        trial(&self.ledger, artifact, part)
     }
 
     fn propose(&self, new: &NewProposal) -> Result<Proposal, LedgerError> {
@@ -58,7 +46,7 @@ impl World {
 
     fn reject(&self, id: &str, reason: &str) -> Result<Ended, LedgerError> {
         self.ledger
-            .write(|tx| proposals::reject_in(&self.ledger, tx, id, reason))
+            .write(|tx| proposals::reject_in(&self.ledger, tx, id, reason, true))
     }
 
     fn ask_a_model(&self, attempt: i64, model: Option<&str>) -> String {
@@ -81,44 +69,6 @@ impl World {
             .into_iter()
             .map(|one| one.candidate.candidate_id)
             .collect()
-    }
-}
-
-fn proposal(id: &str, trial_id: &str, content: &str) -> NewProposal {
-    NewProposal {
-        trial_id: trial_id.into(),
-        change_key: hash_of(content),
-        authors: vec![],
-        candidate: NewCandidate {
-            candidate_id: Some(id.into()),
-            mode: Mode::RepairOptimize,
-            cluster_id: "case-1".into(),
-            artifact_id: "rule.greek".into(),
-            organ_kind: None,
-            artifact_type: "prompt_module".into(),
-            trust_ring: TrustRing::Ring2a,
-            baseline_sha256: Some(hash_of("v1")),
-            candidate_sha256: hash_of(content),
-            summary: json!({}),
-        },
-        contract: ChangeContract {
-            candidate_id: id.into(),
-            mode: Mode::RepairOptimize,
-            weakness: "Χάνει το έργο μετά τη σύμπτυξη".into(),
-            change: "Κρατά το έργο πριν από τη σύνοψη".into(),
-            expected_fixes: vec![json!({"task_id": "follow-up-el", "outcome": "solved"})],
-            expected_risks: vec![],
-            expected_cost_delta: None,
-            expected_time_delta: None,
-            undo: vec![json!({"step": 1, "action": "roll back to the version before"})],
-            result: None,
-        },
-        economics: Economics {
-            candidate_id: id.into(),
-            trial_cost_tokens: Some(120_000),
-            expected_saving_30d_tokens: Some(123_000),
-            ..Economics::default()
-        },
     }
 }
 
@@ -361,6 +311,34 @@ fn a_page_of_large_proposals_ends_early() {
     }
     assert_eq!(seen, made);
     assert!(pages_seen > 1);
+}
+
+/// The computer was off for a week. That says nothing about the change.
+#[test]
+fn a_change_that_nobody_has_tried_may_come_again() {
+    let world = world();
+    let next = || world.trial("rule.greek", "evolution");
+    let late = |id: &str| {
+        let work = |tx: &Transaction<'_>| {
+            proposals::lapse_in(&world.ledger, tx, id, "nobody has tried it")
+        };
+        world.ledger.write(work)
+    };
+    world.propose(&proposal("cand-1", &next(), "v2")).unwrap();
+    let ended = late("cand-1").unwrap();
+    assert_eq!(
+        (ended.status, ended.reason.as_str()),
+        (S::Undecided, "nobody has tried it")
+    );
+    let page = pages::page(&world.ledger, &Filter::default(), 1, None).unwrap();
+    assert!(page.items[0].is_untried);
+    assert_eq!(page.items[0].reason.as_ref(), Some(&ended.reason));
+    world.propose(&proposal("cand-2", &next(), "v2")).unwrap();
+    // What somebody has said no to does not come again, whatever was before.
+    world.reject("cand-2", "Χάνει την αλλαγή έργου").unwrap();
+    assert_eq!(code(late("cand-2")), "ERR_INVALID_TRANSITION");
+    let again = world.propose(&proposal("cand-3", &next(), "v2"));
+    assert_eq!(code(again), "ERR_CHANGE_KNOWN");
 }
 
 /// Whoever was asked for text in this run has written a part of it, as far as anybody can know.

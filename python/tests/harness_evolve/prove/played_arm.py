@@ -1,0 +1,51 @@
+"""stands in: a model with its harness, which is outside of us. It knows the right answers, as
+`evals/dev/arms/scripted.py` does, and what it does with them depends on the part that it is given.
+
+    python played_arm.py <folder of the parts> <what.json>
+
+`what.json` says where the tasks lie, from which allowance on the examples of the weakness go right,
+which families only the old part does well, and how much each of the two works.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+from harness_eval.graders.spec import load_task
+from harness_eval.graders.workspace import apply_answer
+
+
+def main(part: Path, told: Path) -> int:
+    what = json.loads(told.read_text(encoding="utf-8"))
+    prompt = sys.stdin.read()
+    folders = (
+        folder for root in what["roots"] for folder in sorted(Path(root).glob(what["below"]))
+    )
+    place = next(f for f in folders if (f / "prompt.md").read_text(encoding="utf-8") == prompt)
+    task = load_task(place)
+    # Without the part the program has its own setting.
+    settings = [json.loads(place.read_text()) for place in part.glob("*/compaction.json")]
+    allowance = settings[0]["procedural_allowance_tokens"] if settings else 600
+    is_new = allowance != 600
+    is_right = task.family not in what["only_old"] or not is_new
+    if task.family.startswith("case-"):
+        is_right = is_new and allowance >= what["cured_from"]
+    answer = task.good if is_right else task.bad[0]
+    if not is_right and answer.base == "good":
+        apply_answer(Path.cwd(), task.good)
+    apply_answer(Path.cwd(), answer)
+    tokens = round(400 * (what["work"] if is_new else what["work_of_old"])) + len(prompt) % 50
+    usage = {
+        "input_tokens": tokens,
+        "input_tokens_details": {"cached_tokens": 0},
+        "output_tokens": 50,
+        "output_tokens_details": {"reasoning_tokens": 0},
+        "total_tokens": tokens + 50,
+    }
+    print(json.dumps({"usage": usage}))
+    print(json.dumps({"final_text": answer.final_text or ""}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(Path(sys.argv[1]), Path(sys.argv[2])))

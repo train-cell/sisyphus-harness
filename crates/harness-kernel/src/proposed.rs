@@ -1,11 +1,11 @@
 //! What a proposed change is (plan §10.1 steps 3 and 4, H3, J3), as the kernel sees it in the files and in the manifests of both versions: its kind,
 //! its ring, its size, what it asks for, and which level its authors need.
 
-use crate::ability::{Judged, Policy, Reason, judge};
+use crate::ability::{Policy, lowest_in};
 use crate::app::App;
 use crate::errors::{KernelError, short};
+use crate::rollout::needed_level;
 use harness_guards::killswitch::Part;
-use harness_ledger::ability::{self, ModelRef};
 use harness_ledger::evolution::candidates::{Mode, TrustRing};
 use harness_ledger::evolution::proposals::Author;
 use harness_ledger::{LedgerError, Transaction};
@@ -19,7 +19,6 @@ use serde_json::{Value, json};
 /// A person reads what a change asks for. Nobody reads more than this, and an answer has to hold it.
 const MOST_ASKED: usize = 100;
 const LARGEST_SUMMARY: usize = 32 * 1024;
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Which version somebody wants to put in the place of which one.
 #[derive(Debug, Clone, Copy)]
@@ -116,20 +115,40 @@ fn ring_of(
             "only the owner changes SOUL.md",
         ));
     }
-    let ring = both().fold(StoredRing::Ring2a, |ring, one| stricter(ring, one.ring));
-    let ring = match ring {
-        StoredRing::Ring0 => return Err(is_ring0(artifact_id)),
-        StoredRing::Ring1 => TrustRing::Ring1,
-        StoredRing::Ring2a => TrustRing::Ring2a,
-        StoredRing::Ring2b => TrustRing::Ring2b,
-    };
-    // The files of the core have the paths of the checkout. A skill may have a folder `scripts` of its own.
-    let protected = Ring0List::built_in();
-    let judge = change.files.iter().find(|path| protected.contains(path));
-    match judge.filter(|_| ring == TrustRing::Ring1) {
-        Some(path) => Err(is_ring0(path)),
-        None => Ok(ring),
+    if let Some(what) = ring0_of(old, new, change).first() {
+        return Err(is_ring0(what));
     }
+    match strictest(old, new) {
+        StoredRing::Ring0 => Err(is_ring0(artifact_id)),
+        StoredRing::Ring1 => Ok(TrustRing::Ring1),
+        StoredRing::Ring2a => Ok(TrustRing::Ring2a),
+        StoredRing::Ring2b => Ok(TrustRing::Ring2b),
+    }
+}
+
+fn strictest(old: Option<&ArtifactManifest>, new: &ArtifactManifest) -> StoredRing {
+    old.map_or(new.ring, |old| stricter(old.ring, new.ring))
+}
+
+/// What only a person changes, among the parts and the files of a change. The files of the core have the paths of the checkout. A skill may
+/// have a folder `scripts` of its own. The gate asks the same once more, long after the proposal.
+#[must_use]
+pub fn ring0_of(
+    old: Option<&ArtifactManifest>,
+    new: &ArtifactManifest,
+    change: &Change,
+) -> Vec<String> {
+    let ring = strictest(old, new);
+    let is_of_the_owner = |one: &ArtifactManifest| one.kind == ArtifactKind::SoulModule;
+    if ring == StoredRing::Ring0 || is_of_the_owner(new) || old.is_some_and(is_of_the_owner) {
+        return vec![new.artifact_id.0.clone()];
+    }
+    if ring != StoredRing::Ring1 {
+        return Vec::new();
+    }
+    let protected = Ring0List::built_in();
+    let judge = change.files.iter().filter(|path| protected.contains(path));
+    judge.cloned().collect()
 }
 
 fn is_ring0(what: &str) -> KernelError {
@@ -185,29 +204,9 @@ pub fn check_level(
     proposed: &Proposed,
     now_ms: i64,
 ) -> harness_ledger::Result<()> {
-    let policy = Policy::built_in();
     let change = &proposed.change;
-    let needed = if proposed.ring == TrustRing::Ring1 {
-        2
-    } else {
-        1
-    };
-    let mut lowest = 2;
-    for author in authors {
-        let (level, why) = level_of(tx, policy, author, now_ms)?;
-        if level < needed {
-            return Err(LedgerError::Refused {
-                code: "ERR_ABILITY_LEVEL",
-                rpc: -32001,
-                message: format!(
-                    "{} has level {level} and this change needs level {needed}: {why}",
-                    author.model_id
-                ),
-            });
-        }
-        lowest = lowest.min(level);
-    }
-    let Some(small) = policy.map(|policy| &policy.small_size) else {
+    let lowest = lowest_in(tx, authors, needed_level(proposed.ring), now_ms)?;
+    let Some(small) = Policy::built_in().map(|policy| &policy.small_size) else {
         return Ok(());
     };
     let is_small = change.files.len() <= small.files && change.lines <= small.lines;
@@ -225,60 +224,4 @@ pub fn check_level(
             small.lines
         ),
     })
-}
-
-/// Nothing records which version of a model has answered, so the version that somebody names here can only lower the level: it has to be
-/// measured itself, and every other version of the model that was measured in the last weeks counts too. The lowest one decides.
-fn level_of(
-    tx: &Transaction<'_>,
-    policy: Option<&Policy>,
-    author: &Author,
-    now_ms: i64,
-) -> harness_ledger::Result<(u8, String)> {
-    let named = judged(tx, policy, author, now_ms)?;
-    let mut lowest = (named.level, named.reason.text().to_owned());
-    let days = policy.map_or(0, |policy| policy.counted_days);
-    let since_ms = now_ms.saturating_sub(days.saturating_mul(DAY_MS));
-    let found = ability::versions_since(tx, &author.provider_id, &author.model_id, since_ms);
-    let versions = match found {
-        Ok(versions) => versions,
-        Err(LedgerError::Corrupt(_)) => return Ok((0, Reason::Damaged.text().to_owned())),
-        Err(error) => return Err(error),
-    };
-    for (version, quantization) in versions {
-        let other = Author {
-            version,
-            quantization,
-            ..author.clone()
-        };
-        let found = judged(tx, policy, &other, now_ms)?;
-        // What was measured with another ruler says nothing here.
-        if found.reason != Reason::OtherExercises && found.level < lowest.0 {
-            let why = format!(
-                "its version {} has this level, and nobody can prove which one was asked",
-                other.version
-            );
-            lowest = (found.level, why);
-        }
-    }
-    Ok(lowest)
-}
-
-fn judged(
-    tx: &Transaction<'_>,
-    policy: Option<&Policy>,
-    author: &Author,
-    now_ms: i64,
-) -> harness_ledger::Result<Judged> {
-    let model = ModelRef {
-        provider_id: &author.provider_id,
-        model_id: &author.model_id,
-        version: &author.version,
-        quantization: author.quantization.as_deref(),
-    };
-    match ability::standing_in(tx, &model) {
-        Ok(standing) => Ok(judge(policy, &standing, now_ms)),
-        Err(LedgerError::Corrupt(_)) => Ok(Judged::nothing(Reason::Damaged)),
-        Err(error) => Err(error),
-    }
 }

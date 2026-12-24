@@ -137,9 +137,24 @@ fn a_receipt_from_before_gives_nothing() {
     drop(ledger);
     let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
     raw.execute_batch(
-        "ALTER TABLE ability_receipts DROP COLUMN exam_number;
+        "DROP TABLE restores;
+         DROP TABLE drift_checks;
+         DROP TABLE good_states;
+         DROP TABLE brake_releases;
+         DROP TABLE change_ends;
+         DROP TABLE shadow_choices;
+         DROP TABLE session_versions;
+         DROP TABLE rollouts;
+         DROP TABLE critic_questions;
+         DROP TABLE gate_decisions;
+         DROP INDEX idx_validation_batch;
+         DROP INDEX idx_validation_candidate;
+         ALTER TABLE validation_queries DROP COLUMN suite_sha256;
+         ALTER TABLE arena_runs DROP COLUMN journal_sha256;
+         ALTER TABLE evolution_candidates DROP COLUMN is_untried;
+         ALTER TABLE ability_receipts DROP COLUMN exam_number;
          DROP TABLE ability_exams;
-         DELETE FROM schema_migrations WHERE version = 14;
+         DELETE FROM schema_migrations WHERE version >= 14;
          PRAGMA user_version = 13;",
     )
     .unwrap();

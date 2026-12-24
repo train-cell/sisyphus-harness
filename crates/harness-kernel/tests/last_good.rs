@@ -1,0 +1,208 @@
+//! Many small losses, and the way back to the last good state (plan §10.4 "Drift check", Appendix J4), on the real kernel.
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use common::evolving::{DAY_MS, Lab, Task};
+use common::machine::{ok, refused};
+use serde_json::{Value, json};
+
+const PROMOTE: &str = "promotion.promote";
+
+fn last_good(lab: &mut Lab) -> Value {
+    ok(&mut lab.owner, "store.last_good", json!({}))
+}
+
+fn keep(lab: &mut Lab) -> Value {
+    let seen = last_good(lab)["live_sha256"].clone();
+    ok(
+        &mut lab.owner,
+        "store.keep_good",
+        json!({"live_sha256": seen}),
+    )
+}
+
+fn restore(lab: &mut Lab, state: &Value) -> Value {
+    let ask = json!({"state_id": state["state_id"]});
+    ok(&mut lab.owner, "store.restore_good", ask)
+}
+
+fn names(steps: &Value) -> Vec<&str> {
+    let steps = steps.as_array().unwrap().iter();
+    steps
+        .map(|one| one["artifact_id"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn many_small_losses_are_found_and_taken_back_together() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", "rule.one", "Κράτα το έργο.");
+    lab.in_use("cand-2", "rule.two", "Μίλα ελληνικά.");
+    let state = keep(&mut lab);
+    assert_eq!(state["why"], "owner");
+    let good = lab.live_files();
+    // Each of them is a loss that the gate cannot tell from noise.
+    lab.in_use_with("cand-3", "rule.one", "Κράτα και τον κλάδο.", -0.02);
+    lab.in_use_with("cand-4", "rule.three", "Γράφε σύντομα.", -0.02);
+    assert_eq!(last_good(&mut lab)["due"], Value::Null);
+    lab.in_use_with("cand-5", "rule.one", "Κράτα και το αρχείο.", -0.02);
+    let now = last_good(&mut lab);
+    assert_eq!(now["due"], "losses", "{now}");
+    assert_eq!(
+        now["since"]["changes"],
+        json!(["cand-5", "cand-4", "cand-3"])
+    );
+    assert_eq!(names(&now["back"]["parts"]), ["rule.one", "rule.three"]);
+    // Nothing goes on by itself until somebody has looked at all of them together.
+    lab.accepted("cand-6", "rule.four", "Κάτι ακόμη.");
+    let shadow = "promotion.start_shadow";
+    assert_eq!(lab.step_refused(shadow, "cand-6"), "ERR_DRIFT_CHECK_DUE");
+    let check = ok(&mut lab.system, "promotion.drift_check", json!({}));
+    assert_eq!(
+        (&check["due"], &check["state"]),
+        (&now["due"], &now["state"])
+    );
+    assert_eq!(check["live_sha256"], now["live_sha256"]);
+    // Nobody but the owner goes back or says that it is good.
+    for (method, ask) in [
+        ("store.restore_good", json!({"state_id": state["state_id"]})),
+        (
+            "store.keep_good",
+            json!({"live_sha256": now["live_sha256"]}),
+        ),
+    ] {
+        assert_eq!(refused(&mut lab.system, method, ask), "ERR_DENIED");
+    }
+    // Everything is off, no model answers and Ring 0 is open. The way back needs none of it.
+    lab.home.switches(false, false);
+    lab.autopromote(false);
+    lab.checkout.write("Cargo.lock", "version = 5\n");
+    let done = restore(&mut lab, &state);
+    assert_eq!(
+        (names(&done["parts"]), &done["left"]),
+        (vec!["rule.one", "rule.three"], &json!([]))
+    );
+    assert_eq!(lab.live_files(), good, "byte for byte");
+    for id in ["cand-3", "cand-4", "cand-5"] {
+        let story = lab.story(id);
+        assert_eq!(story["status"], "rolled_back", "{story}");
+        assert!(
+            story["reason"]
+                .as_str()
+                .unwrap()
+                .contains("last good state")
+        );
+    }
+    let now = last_good(&mut lab);
+    assert_eq!(
+        (&now["due"], names(&now["back"]["parts"])),
+        (&Value::Null, vec![])
+    );
+}
+
+#[test]
+fn a_file_that_a_person_has_edited_stays_and_is_named() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", "rule.one", "Κράτα το έργο.");
+    let state = keep(&mut lab);
+    lab.in_use("cand-2", "rule.two", "Μίλα ελληνικά.");
+    lab.in_use_with("cand-3", "rule.one", "Κράτα και τον κλάδο.", -0.06);
+    std::fs::write(lab.live_file("rule.one"), "Δικά μου λόγια.\n").unwrap();
+    let shown = last_good(&mut lab)["back"].clone();
+    assert_eq!(
+        (names(&shown["parts"]), names(&shown["left"])),
+        (vec!["rule.two"], vec!["rule.one"])
+    );
+    let done = restore(&mut lab, &state);
+    assert_eq!(done["parts"], shown["parts"]);
+    assert_eq!(done["left"][0]["code"], "ERR_HUMAN_DRIFT_DETECTED");
+    assert_eq!(
+        lab.live_files().into_values().collect::<Vec<_>>(),
+        ["Δικά μου λόγια.\n"]
+    );
+    // It is still there, so nothing goes on by itself, until the owner says that it is good.
+    assert_eq!(last_good(&mut lab)["due"], "losses");
+    let state = keep(&mut lab);
+    assert_eq!(state["items"].as_object().unwrap().len(), 1);
+    assert_eq!(last_good(&mut lab)["due"], Value::Null);
+}
+
+#[test]
+fn the_owner_says_yes_only_to_what_they_have_seen() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", "rule.one", "Κράτα το έργο.");
+    let seen = last_good(&mut lab);
+    lab.in_use("cand-2", "rule.two", "Μίλα ελληνικά.");
+    let ask = json!({"live_sha256": seen["live_sha256"]});
+    assert_eq!(lab.owner_refused("store.keep_good", ask), "ERR_STALE_BASE");
+    keep(&mut lab);
+    let ask = json!({"state_id": seen["state"]["state_id"]});
+    assert_eq!(
+        lab.owner_refused("store.restore_good", ask),
+        "ERR_STALE_BASE"
+    );
+    let ask = json!({"state_id": "good-nobody"});
+    assert_eq!(
+        lab.owner_refused("store.restore_good", ask),
+        "ERR_STALE_BASE"
+    );
+}
+
+#[test]
+fn after_so_many_changes_or_days_the_whole_is_looked_at() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-0", "rule.zero", "Κράτα το έργο.");
+    keep(&mut lab);
+    // Without a change there is nothing to compare, however old it is.
+    lab.pass(40 * DAY_MS);
+    assert_eq!(last_good(&mut lab)["due"], Value::Null);
+    keep(&mut lab);
+    for number in 1..=9 {
+        lab.in_use(
+            &format!("cand-{number}"),
+            &format!("rule.part-{number}"),
+            "Λόγια.",
+        );
+        assert_eq!(last_good(&mut lab)["due"], Value::Null, "{number}");
+    }
+    lab.in_canary("cand-10", "rule.part-10", "Λόγια.");
+    lab.in_canary("cand-11", "rule.part-11", "Λόγια.");
+    lab.sessions("cand-10", 20, |_| Task::Good);
+    lab.sessions("cand-11", 20, |_| Task::Good);
+    assert_eq!(lab.step(PROMOTE, "cand-10")["status"], "promoted");
+    assert_eq!(last_good(&mut lab)["due"], "promotions");
+    assert_eq!(lab.step_refused(PROMOTE, "cand-11"), "ERR_DRIFT_CHECK_DUE");
+    // What a person has wanted goes on.
+    lab.taught("lesson-1", "rule.mine", "Μίλα μου ελληνικά.");
+    keep(&mut lab);
+    assert_eq!(lab.step(PROMOTE, "cand-11")["status"], "promoted");
+    lab.pass(29 * DAY_MS);
+    assert_eq!(last_good(&mut lab)["due"], Value::Null);
+    lab.pass(2 * DAY_MS);
+    assert_eq!(last_good(&mut lab)["due"], "days");
+}
+
+#[test]
+fn a_way_back_that_nobody_can_read_stops_everything_that_goes_by_itself() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", "rule.one", "Κράτα το έργο.");
+    let state = keep(&mut lab);
+    lab.in_canary("cand-2", "rule.two", "Μίλα ελληνικά.");
+    lab.sessions("cand-2", 20, |_| Task::Good);
+    let id = state["state_id"].as_str().unwrap();
+    lab.any_sql(&format!(
+        "INSERT INTO restores (restore_id, state_id, why, plan_json, begun_at) VALUES ('back-1', '{id}', 'owner', '[7]', '2026-12-24T00:00:00.000Z')"
+    ));
+    lab.again(&[]);
+    assert_eq!(lab.step_refused(PROMOTE, "cand-2"), "ERR_LEDGER_CORRUPT");
+    let ask = json!({"state_id": id});
+    assert_eq!(
+        lab.owner_refused("store.restore_good", ask),
+        "ERR_LEDGER_CORRUPT"
+    );
+    // One that can be read and moves nothing any more goes on by itself.
+    lab.any_sql("UPDATE restores SET plan_json = '[]'");
+    lab.again(&[]);
+    assert_eq!(lab.step(PROMOTE, "cand-2")["status"], "promoted");
+}

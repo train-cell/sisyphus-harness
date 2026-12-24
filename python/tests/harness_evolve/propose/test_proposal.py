@@ -11,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from harness_eval.gate.trial import FIX
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.cases import CHECK_INPUT, EXPLAIN, GROW, LEARN
 from harness_evolve.observe.diagnose import (
@@ -33,6 +34,7 @@ from tests.harness_evolve.propose.propose_support import (
     runs_of,
     shown,
     whole_comparison,
+    whole_trial,
 )
 from tests.harness_memory.memory_support import PATIENCE_S
 
@@ -54,7 +56,7 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
         "ring_2a",
     )
     assert contract["weakness"].startswith("Σε 3 ανεξάρτητες δουλειές")
-    assert contract["change"].startswith("Κράτα 700 αντί για 600 tokens")
+    assert contract["change"].startswith("Άφησε χώρο για 700 αντί για 600 tokens")
     assert [fix["task_id"] for fix in contract["expected_fixes"]] == ["case-one"]
     assert contract["expected_risks"][0]["task_id"] == "case-two"
     assert len(contract["expected_risks"]) == 3
@@ -63,8 +65,7 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
     assert economics["exempt_reason"] == "correctness"
     assert (economics["trial_cost_minutes"], economics["measured_saving_30d_tokens"]) == (2, None)
     assert kept["authors"] == []
-    # The whole comparison is set aside: every task of the open suite and the example, three times,
-    # with both versions.
+    # The whole trial that the gate asks for is set aside.
     spent = desk.system.call(
         "guards.check_budget",
         {
@@ -76,8 +77,7 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
             "cost_usd_high": 0.0,
         },
     )
-    tasks = len(list((PYTHON_FOLDER.parent / "evals" / "dev" / "tasks").iterdir()))
-    assert spent["run"]["reserved_tokens"] == (tasks + 1) * 3 * 2 * 1_000
+    assert spent["run"]["reserved_tokens"] == whole_trial(FIX) * 1_000
     # What is in use has not changed.
     assert desk.system.call("store.check_drift", {"artifact_id": made.artifact_id})["live"] is None
     assert not list((desk.home / "candidates").iterdir())
@@ -206,12 +206,12 @@ def test_what_does_not_pay_waits_and_nothing_is_begun(desk: Desk) -> None:
 
 
 def test_what_saves_more_than_it_costs_goes_and_says_no_exception(desk: Desk) -> None:
-    made = desk.propose(a_case(MODEL_LIMIT, 200))
+    made = desk.propose(a_case(MODEL_LIMIT, 2_100))
     assert isinstance(made, Proposal), made
     economics = made.kept["economics"]
     assert "exempt_reason" not in economics
-    assert economics["expected_saving_30d_tokens"] == 200_000
-    assert economics["trial_cost_tokens"] < 200_000
+    assert economics["expected_saving_30d_tokens"] == 2_100_000
+    assert economics["trial_cost_tokens"] < 2_100_000
     assert economics["expected_saving_30d_usd"] == 0
 
 

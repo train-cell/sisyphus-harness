@@ -5,7 +5,10 @@
 use super::{Context, decode, write};
 use crate::errors::KernelError;
 use crate::proposed::{self, Wish};
+use crate::rollout::{check_brake, check_circle};
+use crate::session::Principal;
 use harness_ledger::LedgerError;
+use harness_ledger::evolution::brake::is_lesson;
 use harness_ledger::evolution::candidates::{CandidateStatus, NewCandidate};
 use harness_ledger::evolution::contracts::ChangeContract;
 use harness_ledger::evolution::economics::Economics;
@@ -54,6 +57,11 @@ pub fn propose(context: &Context<'_>, params: &Value) -> Result<Value, KernelErr
             let proposed = compared.map_err(as_ledger)?;
             // Another version can have gone live since. The files of a version never change.
             proposed::starts_from_live(app, &ask.wish()).map_err(as_ledger)?;
+            // A person who teaches something is no loop, and may want again what was there before.
+            if !is_lesson(&ask.cluster_id) {
+                check_brake(tx)?;
+                check_circle(app, tx, &ask.artifact_id, &proposed.change.key)?;
+            }
             proposed::check_level(tx, &ask.authors, &proposed, ledger.now_ms())?;
             let new = NewProposal {
                 trial_id: ask.trial_id,
@@ -129,21 +137,25 @@ pub fn candidates(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
 struct RejectRequest {
     candidate_id: String,
     reason: String,
+    #[serde(default)]
+    is_untried: bool,
 }
 
-/// `promotion.reject`: ends a candidate for good. Its reason stays, so the same change is not tried again.
+/// `promotion.reject`: ends a candidate for good. Its reason stays, so the same change is not tried again. With `is_untried` it only
+/// makes room, and the same change may come again.
 pub fn reject(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let is_the_owner = *context.principal == Principal::Owner;
     write(
         context,
         "promotion.reject",
         params,
         |ledger, tx, ask: RejectRequest| {
-            to_value(&proposals::reject_in(
-                ledger,
-                tx,
-                &ask.candidate_id,
-                &ask.reason,
-            )?)
+            let (id, why) = (&ask.candidate_id, &ask.reason);
+            to_value(&if ask.is_untried {
+                proposals::lapse_in(ledger, tx, id, why)?
+            } else {
+                proposals::reject_in(ledger, tx, id, why, is_the_owner)?
+            })
         },
     )
 }

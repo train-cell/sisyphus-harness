@@ -5,18 +5,18 @@ from __future__ import annotations
 import contextlib
 import importlib
 import io
+import os
 import re
+import shutil
 import stat
+import subprocess
 import sys
-from collections.abc import Sequence
-from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple
 
 import pytest
-from harness_eval.graders.model import TaskSpec
-from harness_eval.graders.selftest import TaskTrial, self_test
+from harness_eval.graders.selftest import self_test
 from harness_eval.graders.spec import load_task
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -50,13 +50,12 @@ def _tree(root: Path) -> dict[str, bytes]:
 
 
 class Batch(NamedTuple):
-    """The six private tasks of SEED_TEXT. Making them runs their self-test, which takes seconds,
-    so the tests that only look at them share one batch."""
+    """The first six private tasks of SEED_TEXT. Making them runs their self-test, which takes
+    seconds, so the tests that only look at them share one batch."""
 
     app: Path
     ids: list[str]
     seed: Path
-    trials: list[TaskTrial]
 
     @property
     def folders(self) -> list[Path]:
@@ -75,16 +74,8 @@ class Command(NamedTuple):
 @pytest.fixture(scope="module")
 def batch(tmp_path_factory: pytest.TempPathFactory) -> Batch:
     folder = tmp_path_factory.mktemp("batch")
-    seed, trials = _seed(folder), []
-
-    def kept(tasks: Sequence[TaskSpec]) -> list[TaskTrial]:
-        trials.extend(self_test(tasks))
-        return trials
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(gen, "self_test", kept)
-        ids = gen.generate(folder / "app", seed, "private", 6)
-    return Batch(folder / "app", ids, seed, trials)
+    seed = _seed(folder)
+    return Batch(folder / "app", gen.generate(folder / "app", seed, "private", 6), seed)
 
 
 @pytest.fixture(scope="module")
@@ -112,20 +103,34 @@ def test_another_seed_gives_other_tasks(tmp_path: Path, batch: Batch) -> None:
 
 
 def test_generated_tasks_pass_their_own_self_test(batch: Batch) -> None:
-    assert [trial.task_id for trial in batch.trials] == batch.ids
-    assert [trial.task_id for trial in batch.trials if not trial.passed] == []
-    assert all(trial.record.known_bad_cases >= 10 for trial in batch.trials)
+    trials = self_test([load_task(folder) for folder in batch.folders])
+    assert [trial.task_id for trial in trials] == batch.ids
+    assert [trial.task_id for trial in trials if not trial.passed] == []
+    assert all(trial.record.known_bad_cases >= 10 for trial in trials)
 
 
-def test_a_batch_with_a_task_that_fails_its_self_test_is_not_written(
-    tmp_path: Path, batch: Batch, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    trials = [*batch.trials]
-    failed = trials[-1].record.model_copy(update={"passed": False})
-    trials[-1] = replace(trials[-1], record=failed)
-    monkeypatch.setattr(gen, "self_test", lambda _: trials)
-    with pytest.raises(gen.GenerateError, match="ERR_GENERATOR_SELF_TEST: 1 generated task"):
-        gen.generate(tmp_path / "app", batch.seed, "private", 6)
+def test_a_batch_with_a_task_that_fails_its_self_test_is_not_written(tmp_path: Path) -> None:
+    """The command from a copy of its folder. It has two families there, and in one of them the
+    good answer writes each line the wrong way round."""
+    folder = tmp_path / "copy" / "evals" / "generator"
+    shutil.copytree(REPO_ROOT / "evals" / "generator", folder)
+    code = folder / "private" / "python_files.py"
+    text = code.read_text(encoding="utf-8")
+    assert "{name} {stock[name]}" in text
+    code.write_text(text.replace("{name} {stock[name]}", "{stock[name]} {name}"), encoding="utf-8")
+    with (folder / "families_private.py").open("a", encoding="utf-8") as families:
+        families.write("FAMILIES = (python_files.new_option, python_files.callers_follow)\n")
+    command = [sys.executable, str(folder / "generate.py"), "--split", "private", "--count", "2"]
+    done = subprocess.run(
+        [*command, "--seed-file", str(_seed(tmp_path))],
+        env={**os.environ, "APP_HOME": str(tmp_path / "app")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 2
+    failed = "ERR_GENERATOR_SELF_TEST: 1 generated task(s) fail their self-test: one-more-option"
+    assert failed in done.stderr
     assert not (tmp_path / "app").exists()
 
 

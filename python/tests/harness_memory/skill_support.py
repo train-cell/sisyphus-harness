@@ -75,6 +75,7 @@ def promoted(
     name: str = "",
     description: str = "Does something.",
     body: str = "# Text\n",
+    header: str = "",
     more: dict[str, str] | None = None,
     kind: str = "skill",
     ring: str = "ring_2a",
@@ -84,7 +85,7 @@ def promoted(
     kernel stages it, and the switch is the one of the store. Gives the live folder."""
     candidate = lab.home / "candidates" / artifact
     shutil.rmtree(candidate, ignore_errors=True)
-    made_skill(candidate.parent, name or artifact, description, body, folder=artifact)
+    made_skill(candidate.parent, name or artifact, description, body, header, artifact)
     for path, text in (more or {}).items():
         (candidate / path).parent.mkdir(parents=True, exist_ok=True)
         (candidate / path).write_text(text)

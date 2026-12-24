@@ -124,6 +124,13 @@ fn a_rejected_new_part_is_known_again_under_another_name() {
 /// One row that nobody can read says nothing about the others, and its artifact is not closed for good.
 #[test]
 fn a_damaged_proposal_is_named_and_can_be_ended() {
+    // Refused, or its trial was over before anybody had tried it.
+    for (is_untried, status) in [(false, "rejected"), (true, "undecided")] {
+        ends_what_is_damaged(is_untried, status);
+    }
+}
+
+fn ends_what_is_damaged(is_untried: bool, status: &str) {
     let (kind, ring) = KIND;
     for damage in [
         "UPDATE evolution_candidates SET authors_json = '[{' WHERE candidate_id = 'cand-a'",
@@ -160,14 +167,14 @@ fn a_damaged_proposal_is_named_and_can_be_ended() {
         // The page after it is found too.
         let after = json!({"limit": 1, "cursor": "cand-a"});
         call(&mut desk.system, "promotion.candidates", after);
-        let end = json!({"command_id": "no", "candidate_id": "cand-a", "reason": "χάλασε"});
+        let end = json!({"command_id": "no", "candidate_id": "cand-a", "reason": "χάλασε", "is_untried": is_untried});
         let ended = call(&mut desk.system, "promotion.reject", end);
         assert_eq!(
             ended,
-            json!({"candidate_id": "cand-a", "status": "rejected", "reason": "χάλασε"})
+            json!({"candidate_id": "cand-a", "status": status, "reason": "χάλασε"})
         );
-        let rejected = json!({"limit": 10, "status": "rejected"});
-        let page = call(&mut desk.system, "promotion.candidates", rejected);
+        let over = json!({"limit": 10, "status": status});
+        let page = call(&mut desk.system, "promotion.candidates", over);
         assert_eq!(page["unreadable"][0]["candidate_id"], json!("cand-a"));
         // Its place is free, and it is ended only once.
         let end = json!({"command_id": "no-2", "candidate_id": "cand-a", "reason": "χάλασε"});

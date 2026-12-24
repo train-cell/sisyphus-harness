@@ -1,0 +1,11 @@
+{
+  "type": "GateCheck",
+  "value": {
+    "check": "regression",
+    "state": "passed",
+    "code": "PASS",
+    "text": "not worse on the open tasks",
+    "value": -0.021,
+    "needed": -0.1
+  }
+}
