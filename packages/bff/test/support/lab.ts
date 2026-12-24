@@ -160,6 +160,11 @@ export class Worker {
       await this.#system.call("ledger.append_stream_event", { ...this.#run, text });
   }
 
+  /** Gives its connection back. The kernel has only so many, and the run stays open. */
+  leaves(): void {
+    this.#client.close();
+  }
+
   async ends(): Promise<void> {
     const { run_id } = this.#run;
     await this.#system.call("run.cancel", { run_id, reason: "the test is over" });

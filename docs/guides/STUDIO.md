@@ -13,7 +13,7 @@ sisyphus web -C DIR       # the page sees only this project
 ```
 
 The terminal shows a code. Type it into the page. A code is good for one browser and for ten minutes, and Enter in the terminal shows the
-next one. A session lasts twelve hours, or until you sign out or stop the command with Ctrl-C. Runs that work in the background go on, and the command names them.
+next one. A session lasts twelve hours, or until you sign out or stop the command with Ctrl-C. Runs that work in the background go on, and the command names those that have not ended.
 
 Without `-C` the page sees every run of this computer and begins new ones in the project of the folder that you are in. With `-C` it sees
 only that project: another run looks the same as one that does not exist.

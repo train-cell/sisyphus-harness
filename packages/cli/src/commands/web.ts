@@ -53,15 +53,14 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   // A kernel that cannot start is better noticed here than in the browser.
   await kernel.owner();
   const showsCode = io.stderr.isTTY === true || given.options["print-code"] === true;
-  const only = named === undefined || found === null ? null : new Set([found.ref.project_id]);
+  const only = named === undefined ? undefined : found?.ref.project_id;
   // Only this command needs the server, so no other one waits for its files.
   const { PAGE_FOLDER, readPage, startWeb } = await import("@harness/bff");
   let server: WebServer | null = null;
+  const grant = { projects: only === undefined ? null : new Set([only]) };
   const showCode = () => {
     if (showsCode && server !== null)
-      output.note(
-        `${look.quiet("code for the page:")} ${look.strong(server.code({ projects: only }))}`,
-      );
+      output.note(`${look.quiet("code for the page:")} ${look.strong(server.code(grant))}`);
   };
   server = await open(startWeb, {
     ports: portsOf(io, found),
@@ -81,24 +80,24 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   } finally {
     await server.close();
   }
-  output.note(look.quiet(`· the page is closed. ${await stillAtWork(invocation, only)}`));
+  output.note(look.quiet(`· the page is closed. ${await stillOpen(invocation, only)}`));
   return EXIT.success;
 }
 
-/** What goes on without the page. Whoever has pressed Ctrl-C does not wait long for it. */
-async function stillAtWork(
-  { kernel, look }: Invocation,
-  only: ReadonlySet<string> | null,
-): Promise<string> {
+/** What has not ended when the page is closed. Whoever has pressed Ctrl-C does not wait long for it. */
+async function stillOpen({ kernel, look }: Invocation, projectId?: string): Promise<string> {
   try {
+    // The kernel chooses, so that runs of other projects take no place in the list.
+    const asked = {
+      open: true,
+      origin_id: "user" as const,
+      ...(projectId === undefined ? {} : { project_id: projectId }),
+      limit: MOST_NAMED,
+    };
     const owner = await kernel.owner();
-    const asked = { open: true, limit: MOST_NAMED };
     const { runs } = await owner.call("run.list", asked, { deadlineMs: LAST_LOOK_MS });
-    const own = runs.filter(
-      ({ origin_id, project_id }) => origin_id === "user" && (only?.has(project_id) ?? true),
-    );
-    if (own.length === 0) return "No run is at work";
-    return `These runs go on:\n${runsText(own, look)}`;
+    if (runs.length === 0) return "Every run has ended";
+    return `These runs have not ended:\n${runsText(runs, look)}`;
   } catch {
     // intentionally ignored: the page is closed all the same, and without the kernel nobody knows which runs there are
     return "Runs that work in the background go on";

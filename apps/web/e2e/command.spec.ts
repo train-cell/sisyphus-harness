@@ -1,6 +1,7 @@
 /** The command `web` as a process of its own: what it shows, what it refuses, and how it ends (plan Appendix C, H1). */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { Lab, type Worker } from "../../../packages/bff/test/support/lab.ts";
 import { shortId } from "../../../packages/cli/src/runs.ts";
 import { bash } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
@@ -48,9 +49,9 @@ test.describe("the command web", () => {
     const pressed = own.err;
     expect(await own.stop()).toBe(0);
     expect(() => process.kill(own.pid, 0)).toThrow(/ESRCH/);
-    // Whoever closes the page learns which work goes on without it.
+    // Whoever closes the page learns which work has not ended.
     const last = own.err.slice(pressed.length);
-    expect(last).toContain("the page is closed. These runs go on:");
+    expect(last).toContain("the page is closed. These runs have not ended:");
     expect(last).toContain(shortId({ run_id: run }));
     expect(last).toContain("Πρόσθεσε τη λέξη κανέλα");
     await expect(page.getByText(/^The server does not answer/)).toBeVisible();
@@ -73,6 +74,25 @@ test.describe("the command web", () => {
     expect((await stage.shop.cli(["cancel", run])).exit).toBe(0);
   });
 
+  test("names the open run of its project at the end, however many others are open", async () => {
+    const run = await asks("ρίγανη");
+    const lab = Lab.in(stage.shop.at);
+    const others: Worker[] = [];
+    for (let at = 0; at < 51; at += 1) {
+      const other = await lab.run(`run-x-${at}`);
+      other.leaves();
+      others.push(other);
+    }
+    const own = await stage.web("--project", stage.shop.root);
+    const pressed = own.err.length;
+    expect(await own.stop()).toBe(0);
+    const last = own.err.slice(pressed);
+    expect(last).toContain(shortId({ run_id: run }));
+    expect(last).not.toContain("run-x-");
+    for (const other of others) await other.ends();
+    expect((await stage.shop.cli(["cancel", run])).exit).toBe(0);
+  });
+
   test("gives a program the address and nothing else, and shows no code where nobody reads it", async () => {
     const silent = await stage.webWith("--port", "0", "--json");
     expect(JSON.parse(silent.out)).toEqual({ url: silent.url });
@@ -81,7 +101,7 @@ test.describe("the command web", () => {
     const pressed = silent.err;
     expect(await silent.stop()).toBe(0);
     expect(silent.err.slice(pressed.length)).not.toMatch(/code for the page/);
-    expect(silent.err.slice(pressed.length)).toContain("the page is closed. No run is at work");
+    expect(silent.err.slice(pressed.length)).toContain("the page is closed. Every run has ended");
 
     const asked = await stage.webWith("--port", "0", "--json", "--print-code");
     expect(JSON.parse(asked.out)).toEqual({ url: asked.url });
