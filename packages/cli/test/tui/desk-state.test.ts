@@ -1,4 +1,5 @@
 /** What the screen says is what the kernel has, and a task that begins from the line for words gets no more than on the command line. */
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -298,11 +299,13 @@ describe("whoever leaves", () => {
 
   it("before a task has ended leaves no copy of a changed file behind", async () => {
     await shop.scene([bash("touch x"), says(text("Έγινε."))]);
-    writeFileSync(shop.inProject("a.txt"), "του ανθρώπου\n");
+    // The folder for temporary files belongs to everybody, so the words belong to this test alone.
+    const words = `του ανθρώπου ${randomUUID()}\n`;
+    writeFileSync(shop.inProject("a.txt"), words);
     const copies = () =>
       readdirSync(tmpdir()).filter((name) => {
         const place = join(tmpdir(), name, "0");
-        return existsSync(place) && readFileSync(place, "utf8") === "του ανθρώπου\n";
+        return existsSync(place) && readFileSync(place, "utf8") === words;
       });
     const at = await again();
     void at.desk.submit("Φτιάξε το x");

@@ -96,11 +96,11 @@ describe("exit codes", () => {
 it("the last run is the last one of the person, however many the clock has started since", async () => {
   const run = (run_id: string, origin_id: string) => ({ run_id, origin_id });
   const all = [
-    ...Array.from({ length: 60 }, (_, n) => run(`run-cron-${n}`, "cron")),
+    ...Array.from({ length: 600 }, (_, n) => run(`run-cron-${n}`, "cron_run")),
     run("run-mine", "user"),
   ];
-  const call = async (_method: string, { limit }: { limit: number }) => ({
-    runs: all.slice(0, limit),
+  const call = async (_method: string, asked: { limit: number; origin_id: string }) => ({
+    runs: all.filter(({ origin_id }) => origin_id === asked.origin_id).slice(0, asked.limit),
   });
   expect(await findRun({ call } as unknown as KernelClient, "last")).toBe("run-mine");
 });
