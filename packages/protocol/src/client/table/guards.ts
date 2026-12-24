@@ -153,6 +153,9 @@ export interface BudgetCheck {
   readonly month: BudgetTotals;
   /** The attempts of the turn that was asked about, and nothing when none was. */
   readonly turn: BudgetTotals;
+  /** A day later than today that the clock has said before. All use since then counts for today, or for this month. */
+  readonly later_day: string | null;
+  readonly later_month: string | null;
   readonly limits: LimitShown[];
 }
 
@@ -164,6 +167,8 @@ const budgetCheck = object<BudgetCheck>({
   day: budgetTotals,
   month: budgetTotals,
   turn: budgetTotals,
+  later_day: nullable(str),
+  later_month: nullable(str),
   limits: list(limitShown),
 });
 
@@ -188,6 +193,8 @@ const ownerBudget = object<OwnerBudget>({
   provider_day: budgetTotals,
   day: budgetTotals,
   month: budgetTotals,
+  later_day: nullable(str),
+  later_month: nullable(str),
   limits: list(limitShown),
 });
 

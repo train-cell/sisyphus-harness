@@ -314,6 +314,10 @@ the most that it can have used stays counted against your limits. It is no cost:
 how much it can be at most. Helpers and repeated requests count with the task that they belong to. When a task is known to have used more
 than three times of what such tasks usually do, you are told, and it is written down to be looked into.
 
+Days and months are counted in UTC. A new one brings a new budget only when it is later than every one before, so a changed clock gives
+nothing twice. When the clock of the computer once stood far in the future, your limits would wait for that day. `costs` and the refused
+request then name the day, and `"wrong_days": ["2099-01-01"]` in `config/limits.json` says that it was wrong.
+
 ### What a model may change here
 
 A model works on your projects at every level. Changes of the harness itself are another matter: a model that is not measured, or that

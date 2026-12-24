@@ -118,9 +118,11 @@ export class EventLines {
   }
 }
 
-/** The kernel names the limit. A person has to know where it stands. */
+/** The kernel names the limit. A person has to know where it stands, when the kernel has not said it already. */
 export const limitText = (limit: string): string =>
-  /^(?:run|child)\b/.test(limit) ? limit : `${limit}. What you allow stands in config/limits.json`;
+  /^(?:run|child)\b/.test(limit) || limit.includes("config/limits.json")
+    ? limit
+    : `${limit}. What you allow stands in config/limits.json`;
 
 export const textOf = (value: JsonValue | undefined): string =>
   typeof value === "string" ? value : "";

@@ -155,14 +155,27 @@ fn judge_owner(
 ) -> Result<(), GuardError> {
     // What a turn may use holds for the call alone too, when nobody says to which turn it belongs.
     check_cap("this turn", &limits.turn, turn, call)?;
-    check_cap(
-        &format!("provider {provider_id} today"),
-        &limits.of_provider(provider_id),
-        &days.provider_day,
-        call,
-    )?;
-    check_cap("today", &limits.day, &days.day, call)?;
+    let whose = format!("provider {provider_id} today");
+    let of_provider = limits.of_provider(provider_id);
+    check_cap(&whose, &of_provider, &days.provider_day, call)
+        .and_then(|()| check_cap("today", &limits.day, &days.day, call))
+        .map_err(|error| with_the_clock(error, days.later_day.as_deref()))?;
     check_cap("this month", &limits.month, &days.month, call)
+        .map_err(|error| with_the_clock(error, days.later_month.as_deref()))
+}
+
+/// A limit that holds because the clock has said a later day before would hold until that day. So the refusal says it, and the way out.
+fn with_the_clock(error: GuardError, later: Option<&str>) -> GuardError {
+    match later {
+        Some(day) if error.code() == Code::BudgetExhausted => GuardError::new(
+            error.code(),
+            format!(
+                "{}. The clock once said {day}, and all use since then counts. If it was wrong, add that day to wrong_days in config/limits.json",
+                error.message()
+            ),
+        ),
+        _ => error,
+    }
 }
 
 /// Whether the limits of the owner would let a call through now, for whoever has no run yet. The limits of a run come on top.
@@ -173,7 +186,7 @@ pub fn check_owner(
     call: Size,
 ) -> Result<(Days, Result<(), GuardError>), LedgerError> {
     call.check()?;
-    let days = budget::days_of(ledger, provider_id)?;
+    let days = budget::days_of(ledger, provider_id, &limits.wrong_days)?;
     let judged = judge_owner(limits, provider_id, call, &days, &Totals::default());
     Ok((days, judged))
 }
@@ -199,18 +212,25 @@ pub fn reserve_in(
     wish: &Wish,
     rule: impl FnOnce() -> Result<(), LedgerError>,
 ) -> Result<BudgetEntry, LedgerError> {
-    budget::reserve_in(ledger, tx, &wish.call, |used| {
+    budget::reserve_in(ledger, tx, &wish.call, &limits.wrong_days, |used| {
         has_the_lease(wish, used)?;
         judge(limits, wish, used)?;
         rule()
     })
 }
 
+/// What stands against the limits now.
+pub fn use_of(ledger: &Ledger, limits: &Limits, wish: &Wish) -> Result<Use, LedgerError> {
+    let call = &wish.call;
+    let whose = (call.run_id.as_str(), call.provider_id.as_str());
+    budget::use_of(ledger, whose, call.turn, &limits.wrong_days)
+}
+
 /// The same question without a reservation. Somebody else may be faster afterwards.
 pub fn check(ledger: &Ledger, limits: &Limits, wish: &Wish) -> Result<Use, LedgerError> {
     let call = &wish.call;
     Size::of(call).check()?;
-    let used = budget::use_of(ledger, &call.run_id, &call.provider_id, call.turn)?;
+    let used = use_of(ledger, limits, wish)?;
     has_the_lease(wish, &used)?;
     budget::fits_the_runs(&used, &wish.call)?;
     judge(limits, wish, &used)?;

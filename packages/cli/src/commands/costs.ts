@@ -31,6 +31,7 @@ const NOTHING: CostsTold = {
   isWhole: true,
   shared: { tokens: 0, usd: 0 },
   at_most_tokens: 0,
+  later_day: null,
   limits: [],
   adds: null,
 };
@@ -47,8 +48,10 @@ export async function costsOf(system: Pick<KernelClient, "call">): Promise<Costs
   for (const record of records) rows.push(await rowOf(system, record));
   const { month } = budget;
   const tasks = records.map(({ charged }) => charged);
-  // What belongs to no single task: trials, indexes and work in the background.
-  const shared = isWhole ? sharedOf(month, tasks) : { tokens: null, usd: null };
+  // What belongs to no single task: trials, indexes and work in the background. After a clock that was wrong the kernel counts more
+  // than this month, so the difference would say nothing.
+  const isComparable = isWhole && budget.later_month === null;
+  const shared = isComparable ? sharedOf(month, tasks) : { tokens: null, usd: null };
   const [newest] = records;
   const setup = newest === undefined ? null : await setupOfRun(system, newest.decision.run_id);
   return {
@@ -57,6 +60,7 @@ export async function costsOf(system: Pick<KernelClient, "call">): Promise<Costs
     isWhole,
     shared,
     at_most_tokens: month.uncertain_tokens,
+    later_day: budget.later_month ?? budget.later_day,
     limits: budget.limits,
     adds: setup?.adds ?? null,
   };

@@ -7,6 +7,7 @@
 
 use crate::error::{Code, GuardError, Result};
 use crate::file::{Fault, Settings};
+use harness_ledger::clock::{day_text, utc_millis};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -53,6 +54,9 @@ pub struct Limits {
     pub provider_day: Cap,
     pub providers: BTreeMap<String, Cap>,
     pub trials: Trials,
+    /// Days (UTC) that the clock of this computer has said by mistake. No sum of a day or a month begins at one of them while it is
+    /// still to come.
+    pub wrong_days: Vec<String>,
 }
 
 impl Default for Limits {
@@ -68,6 +72,7 @@ impl Default for Limits {
             provider_day: Cap::default(),
             providers: BTreeMap::new(),
             trials: Trials::default(),
+            wrong_days: Vec::new(),
         }
     }
 }
@@ -107,6 +112,7 @@ struct LimitsText {
     provider_day: CapText,
     providers: BTreeMap<String, CapText>,
     trials: Trials,
+    wrong_days: Vec<String>,
 }
 
 impl From<LimitsText> for Limits {
@@ -124,6 +130,7 @@ impl From<LimitsText> for Limits {
                 .map(|(id, cap)| (id, cap.over(provider_day)))
                 .collect(),
             trials: text.trials,
+            wrong_days: text.wrong_days,
         }
     }
 }
@@ -146,12 +153,24 @@ pub struct Shown {
     pub set_by: SetBy,
 }
 
-fn has_a_list(value: &Value) -> bool {
-    match value {
-        Value::Array(_) => true,
-        Value::Object(members) => members.values().any(has_a_list),
-        _ => false,
+/// `wrong_days` is the one list of the file.
+fn has_a_wrong_list(file: &Value) -> bool {
+    fn has_a_list(value: &Value) -> bool {
+        match value {
+            Value::Array(_) => true,
+            Value::Object(members) => members.values().any(has_a_list),
+            _ => false,
+        }
     }
+    file.as_object().is_none_or(|members| {
+        let others = members.iter().filter(|(name, _)| *name != "wrong_days");
+        others.map(|(_, value)| value).any(has_a_list)
+    })
+}
+
+/// A day as the ledger writes it, for example 2099-01-01.
+fn is_a_day(text: &str) -> bool {
+    utc_millis(&format!("{text}T00:00:00.000Z")).is_some_and(|at| day_text(at) == text)
 }
 
 fn is_sound(cap: &Cap) -> bool {
@@ -175,7 +194,7 @@ impl Limits {
             Err(fault) => return Err(unusable(fault.as_str())),
         };
         // `serde` fills a struct from a list too, and a list says nowhere which number is which.
-        if has_a_list(&value) {
+        if has_a_wrong_list(&value) {
             return Err(unusable(Fault::WrongShape.as_str()));
         }
         let text: LimitsText =
@@ -190,12 +209,14 @@ impl Limits {
         .into_iter()
         .chain(limits.providers.values())
         .all(is_sound);
-        if is_usable {
-            let shown = limits.shown(&value);
-            Ok((limits, shown))
-        } else {
-            Err(unusable("a limit below zero"))
+        if !is_usable {
+            return Err(unusable("a limit below zero"));
         }
+        if !limits.wrong_days.iter().all(|day| is_a_day(day)) {
+            return Err(unusable("a wrong day is not written like 2099-01-01"));
+        }
+        let shown = limits.shown(&value);
+        Ok((limits, shown))
     }
 
     /// Every limit beside the file that was read.
@@ -248,6 +269,9 @@ impl Limits {
             ("max_per_day", trials.max_per_day),
         ] {
             shown.push(one(format!("/trials/{name}"), json!(value)));
+        }
+        if !self.wrong_days.is_empty() {
+            shown.push(one("/wrong_days".to_owned(), json!(self.wrong_days)));
         }
         shown
     }

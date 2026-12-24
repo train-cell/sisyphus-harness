@@ -177,7 +177,7 @@ pub fn check_budget(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     let ledger = &context.app.ledger;
     let (limits, shown) = Limits::read_shown(context.app.home.root())?;
     let call = &wish.call;
-    let used = harness_ledger::budget::use_of(ledger, &call.run_id, &call.provider_id, call.turn)?;
+    let used = budget::use_of(ledger, &limits, &wish)?;
     let battery = context.app.guards.reading().battery;
     let checked = budget::check(ledger, &limits, &wish).and_then(|_| {
         ledger.write_with(Space::Reserve, |tx| {
@@ -193,6 +193,8 @@ pub fn check_budget(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         "day": used.days.day,
         "month": used.days.month,
         "turn": used.turn,
+        "later_day": used.days.later_day,
+        "later_month": used.days.later_month,
         "limits": shown,
     }))
 }
@@ -227,6 +229,8 @@ pub fn owner_budget(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         "provider_day": days.provider_day,
         "day": days.day,
         "month": days.month,
+        "later_day": days.later_day,
+        "later_month": days.later_month,
         "limits": shown,
     }))
 }

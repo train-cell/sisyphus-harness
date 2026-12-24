@@ -3,54 +3,16 @@
 
 mod common;
 
+use common::budget::{code, day, reserve, wish};
 use common::ledger::{HOUR, NOW, World};
-use harness_guards::budget::{self, Outcome, Wish};
+use harness_guards::budget::{self, Outcome};
 use harness_guards::limits::{Cap, Limits};
-use harness_ledger::budget::{AtMost, BudgetEntry, Reservation};
-use harness_ledger::{LedgerError, budget as entries};
+use harness_ledger::budget as entries;
+use harness_ledger::budget::{AtMost, BudgetEntry};
 use harness_protocol::contracts_generated::run_generated::BudgetEntryKind;
 use serde_json::json;
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-fn wish(run: &str, attempt: i64, tokens: i64, cost: Option<f64>) -> Wish {
-    Wish {
-        call: Reservation {
-            run_id: run.into(),
-            attempt,
-            provider_id: "local".into(),
-            tokens_high: tokens,
-            cost_usd_high: cost,
-            turn: None,
-            model_id: None,
-        },
-        lease_epoch: 0,
-    }
-}
-
-fn day(max_tokens: Option<i64>, max_cost_usd: Option<f64>) -> Limits {
-    Limits {
-        day: Cap {
-            max_tokens,
-            max_cost_usd,
-        },
-        ..Limits::default()
-    }
-}
-
-/// Asks first and reserves then. Both must say the same.
-fn reserve(world: &World, limits: &Limits, wish: &Wish) -> Result<BudgetEntry, LedgerError> {
-    let asked = budget::check(&world.ledger, limits, wish).map(|_| ());
-    let done = world
-        .ledger
-        .write(|tx| budget::reserve_in(&world.ledger, tx, limits, wish, || Ok(())));
-    assert_eq!(asked, done.clone().map(|_| ()));
-    done
-}
-
-fn code(result: Result<BudgetEntry, LedgerError>) -> &'static str {
-    result.map_or_else(|error| error.code(), |_| "ok")
-}
 
 #[test]
 fn a_day_gives_its_last_token_and_not_one_more() {
@@ -187,7 +149,7 @@ fn an_unknown_price_needs_a_limit_of_tokens_or_time_and_is_never_free() {
         assert_eq!(ask(&Limits::default(), run), "ERR_PRICE_UNKNOWN", "{run}");
         assert_eq!(ask(&paid, run), "ok", "{run}");
     }
-    let used = entries::use_of(&world.ledger, "tokens", "local", None).unwrap();
+    let used = entries::use_of(&world.ledger, ("tokens", "local"), None, &[]).unwrap();
     assert_eq!(used.days.day.unknown_cost_entries, 3);
 }
 

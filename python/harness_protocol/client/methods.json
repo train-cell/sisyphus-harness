@@ -1980,6 +1980,18 @@
               }
             }
           },
+          "later_day": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "later_month": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
           "limits": {
             "t": "list",
             "of": {
@@ -2178,6 +2190,18 @@
               "refunded_entries": {
                 "t": "int"
               }
+            }
+          },
+          "later_day": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "later_month": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
             }
           },
           "limits": {

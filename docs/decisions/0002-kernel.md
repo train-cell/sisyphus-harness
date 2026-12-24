@@ -647,7 +647,9 @@ use, and whoever tells a person or compares models takes only the known cost. A 
 **Limits of a turn and a month.** A reservation can say to which turn of its run it belongs. `limits.json` has `turn` and `month` beside `day`
 (§8.5), with no number unless the owner writes one. All attempts of a turn count together, so a call that is made again uses what is left of its turn. A
 reservation that names no turn has to fit into the limit of a turn alone. The helpers of a run count against the limits of the run above them,
-and each of them has its own turns. A month is one of the calendar in UTC, and a clock that is set back does not give it a second time.
+and each of them has its own turns. A month is one of the calendar in UTC. A clock that is set back does not give it a second
+time, and neither does one that is put right again: only a month that is later than every one in which something was reserved gives a new
+budget (`guards.md`, "A day and a month when the clock changes").
 
 ## What a worker writes
 

@@ -493,3 +493,44 @@ fn a_size_that_no_call_can_have_is_no_question() {
         assert_eq!(code, "ERR_SCHEMA_RANGE", "{tokens} {cost}");
     }
 }
+
+/// The clock of this test cannot be moved, so an entry of a far day is put into the ledger by hand. The way out is read while the kernel runs.
+#[test]
+fn a_far_day_of_the_clock_is_named_and_the_owner_calls_it_wrong_without_a_new_start() {
+    let (home, _kernel) = world(json!({}));
+    let set = |more: &str| {
+        home.config(
+            "limits.json",
+            &format!(r#"{{"day":{{"max_tokens":100}}{more}}}"#),
+        )
+    };
+    set("");
+    let mut system = home.system();
+    ok(&mut system, "guards.reserve", wish(1, 60, Some(0.0)));
+    let ledger = rusqlite::Connection::open(home.path().join("state/ledger.sqlite")).unwrap();
+    let change = "UPDATE budget_entries SET day_utc = '2099-01-01'";
+    assert_eq!(ledger.execute(change, []).unwrap(), 1);
+    let before = json!({"provider_id": "local", "tokens_high": 50, "cost_usd_high": 0.0});
+    for (method, asked) in [
+        ("guards.check_budget", wish(2, 50, Some(0.0))),
+        ("guards.owner_budget", before.clone()),
+    ] {
+        let told = ok(&mut system, method, asked);
+        assert_eq!(told["fits"], json!(false), "{method}");
+        assert_eq!(told["later_day"], json!("2099-01-01"));
+        assert_eq!(told["later_month"], json!("2099-01-01"));
+        let said = told["refusal"]["message"].as_str().unwrap();
+        assert!(
+            said.ends_with("add that day to wrong_days in config/limits.json"),
+            "{said}"
+        );
+    }
+    set(r#","wrong_days":["2099-01-01"]"#);
+    let told = ok(&mut system, "guards.owner_budget", before);
+    assert_eq!(
+        (&told["fits"], &told["later_day"]),
+        (&json!(true), &Value::Null)
+    );
+    assert_eq!(limit(&told, "/wrong_days")["set_by"], json!("owner"));
+    ok(&mut system, "guards.reserve", wish(2, 100, Some(0.0)));
+}
