@@ -149,7 +149,7 @@ def test_the_owner_ends_a_trial_in_the_middle(bench: Bench, who: str) -> None:
 
 def test_a_change_that_nobody_tried_in_time_makes_room(bench: Bench) -> None:
     desk = bench.desk
-    desk.clock.advance(timedelta(days=8))
+    desk.clock.advance(timedelta(days=15))
     with pytest.raises(EvolveFailure, match="the time of this trial is over"):
         bench.prover().prove(bench.candidate_id)
     # Nobody has found anything against it, so it may be proposed again. Only the engine has moved

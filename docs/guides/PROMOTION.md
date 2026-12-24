@@ -169,6 +169,20 @@ The checks of a part come with the parts that grow (M5.1). Until then changes of
 A lesson that you have taught with a correction is not compared. It has one example, and one example proves nothing. You read its lines
 and decide.
 
+## How long it takes
+
+The attempts come one after the other, because two at once would slow each other down. To judge one takes about a second more.
+
+| One attempt takes | A whole trial of a saving takes |
+|---|---|
+| 1 second | a little more than an hour |
+| 30 seconds | 19 hours |
+| 300 seconds | 7.6 days |
+
+A trial has 14 days. The computer does not have to be on all the time, because the same command goes on where it was. You can change that in
+`config/limits.json` with `{"trials": {"max_days": 21}}`, from 1 to 60 days, and it holds for trials that begin afterwards. With 14 days an
+attempt may take nine minutes, and with 60 days 37 minutes. After that the change makes room for the next one.
+
 ## The rules
 
 They stand in `policy/promotion.json` and are built into the kernel. A file that is damaged, or that is not the one of the kernel, closes
