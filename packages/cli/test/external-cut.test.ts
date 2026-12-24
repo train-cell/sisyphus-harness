@@ -7,6 +7,7 @@ import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { cutOff } from "./support/cut-off.ts";
 import { groupsOf, ownGroup, sleepers } from "./support/sleepers.ts";
 import {
+  allow,
   atTerminal,
   CHECK,
   GIVEN,
@@ -78,7 +79,7 @@ describe("a task that ends while the program works", () => {
       shop,
       "Δύο φάκελοι",
       async () => {
-        const said = await shop.cli(["approve", await shop.questionCode(), "--yes"]);
+        const said = await allow(shop, await shop.questionCode());
         expect(said.exit, said.screen).toBe(0);
         await until(isMade("one/half.txt"));
       },
@@ -118,7 +119,7 @@ describe("a person who is somewhere else", () => {
       ...["run", "Δύο φάκελοι", ...GIVEN, ...CHECK, "--wait-minutes", "2"],
     ]);
     const code = await shop.questionCode();
-    const said = await shop.cli(["approve", code, "--yes"]);
+    const said = await allow(shop, code);
     expect(said.exit, said.screen).toBe(0);
     expect(flat(said)).toContain("--permission-mode acceptEdits --allowedTools Bash");
     const ran = await running;

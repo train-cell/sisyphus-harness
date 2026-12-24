@@ -66,6 +66,14 @@ export const atTerminal = (more: Around = {}): Around => ({
   ...more,
 });
 
+/** The person at another terminal, who sees the question there and says yes. `--yes` does not count for such a program. */
+export const allow = (shop: Workshop, code: string, words: readonly string[] = []): Promise<Said> =>
+  shop.cli(["approve", code, ...words], {
+    isTerminal: true,
+    columns: 200,
+    replies: [["Allow this once?", "ναι"]],
+  });
+
 /** Writes the file as the owner has agreed to it, for both programs. */
 export function bothOn(shop: Workshop, programs: string, minutes = 20): void {
   const on = (name: string) => ({ program: join(programs, name), minutes, agreed: TERMS_READ });
