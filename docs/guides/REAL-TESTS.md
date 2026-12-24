@@ -43,10 +43,9 @@ The scanner cannot tell a fault from the kind `ours`, so it counts both as `ours
 
 ## Counts
 
-Before is commit `d2bd6f7d`, read with the same scanner. Nothing had a reason then, and "watches" did not exist.
-What is left of `ours` is
-a fault, a person who answers at the screen, or a model that writes.
-"Open" has no reason yet (`LATER`).
+Before is commit `d2bd6f7d`, read with the same scanner. Nothing had a reason then, and "watches" did
+not exist. What is left of `ours` is a fault, a person who answers at the screen, or a model that
+writes. "Open" has no reason yet (`LATER`).
 
 | | before: limit | outside | ours | now: limit | watches | outside | ours, with its reason | open |
 |---|---|---|---|---|---|---|---|---|
@@ -68,7 +67,8 @@ a fault, a person who answers at the screen, or a model that writes.
 | `scripts/tests` | 1 | 4 | 12 | 1 | 0 | 4 | 3 | 0 |
 | all | 29 | 26 | 271 | 35 | 35 | 25 | 106 | 17 |
 
-Test files that start the real kernel, before and after:
+Test files that can start the real kernel, before and after. Each of them takes in the helper that starts
+it, by itself or through another helper. Not every one has to use it, so this is an upper limit:
 
 | | before | now |
 |---|---|---|
@@ -82,12 +82,12 @@ Test files that start the real kernel, before and after:
 | `packages/protocol` | 14 of 28 | 14 of 28 |
 | `packages/runtime` | 11 of 52 | 30 of 54 |
 | `packages/tools` | 2 of 19 | 16 of 19 |
-| `python/tests/harness_memory` | 16 of 16 | 16 of 16 |
+| `python/tests/harness_memory` | 16 of 16 | 17 of 17 |
 | `python/tests/harness_protocol` | 10 of 21 | 10 of 21 |
 
 The other packages have no test that needs the kernel by itself. The judge and the arena
-(`harness_eval`) are programs of their own, and their tests start those. The router is shown through the real command in
-`packages/cli/test/route-proof.test.ts`.
+(`harness_eval`) are programs of their own, and their tests start those. The router is shown through
+the real command in `packages/cli/test/route-proof.test.ts`.
 
 ## What is still shown only with a stand-in
 
@@ -100,5 +100,5 @@ that nothing needs any more makes the step red, so the list can only get shorter
   (`ReplayPlace` has no implementation), so M3.3-R8 and M3.3-R9 are shown only with the stand-in.
 - `python/tests/harness_eval/ability/` and `packages/cli/test/bench-model*` (M4.2): that chunk was
   being changed when this guide was written.
-- The switch for automatic changes (M3.4). It needs a sealed Ring 0, and only a person can seal it. One answer of the
-  real kernel is changed there.
+- The switch for automatic changes (M3.4-R10). It needs a sealed Ring 0, and only a person can seal
+  it. One answer of the real kernel is changed there.
