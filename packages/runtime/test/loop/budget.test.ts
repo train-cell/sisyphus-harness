@@ -10,6 +10,7 @@ import {
   call,
   calls,
   closeReplays,
+  DIALECTS,
   replay,
   says,
   testModel,
@@ -196,10 +197,13 @@ describe("the estimate before a request", () => {
 
   it("has the highest price of the longest answer, and the end has what it really cost", async () => {
     const { wish, state, costUsd } = await wishOf(true);
-    const input = wish.tokensHigh - testModel.maxOutputTokens;
-    const highest = (input * 10 + testModel.maxOutputTokens * 100) / 1e6;
     expect(wish).toMatchObject({ attempt: 1, turn: 1, providerId: "remote" });
-    expect(wish.costUsdHigh).toBeCloseTo(highest, 9);
+    expect(wish.modelId).toBe("replay-model");
+    // A third of the bytes stands for the tokens. For the money each letter can be one, and the kernel says how much comes on top.
+    const letters = (wish.tokensHigh - testModel.maxOutputTokens) * 3;
+    const least = ((letters + 1_024 + 2_048) * 20 + testModel.maxOutputTokens * 100) / 1e6;
+    expect(wish.costUsdHigh).toBeGreaterThan(least);
+    expect(wish.costUsdHigh).toBeLessThan(least + 0.01);
     expect(state).toBe("settled");
     expect(costUsd).toBeCloseTo((1_000 * 10 + 10 * 100) / 1e6, 9);
   });
@@ -213,5 +217,44 @@ describe("the estimate before a request", () => {
     const { book } = await ran([done(usage(10, 5))]);
     const [charge] = book.charges.values();
     expect([charge?.wish.costUsdHigh, charge?.costUsd, charge?.state]).toEqual([0, 0, "settled"]);
+  });
+});
+
+describe("the size of a request", () => {
+  it.each(DIALECTS)("is that of the body that leaves, in %s", async (dialect) => {
+    const { adapter, bodies } = await replay(dialect, [reads(), done()]);
+    const book = new Book();
+    await run(adapter, { store: book });
+    const sent = bodies.map((body) => {
+      const { max_tokens, max_completion_tokens } = JSON.parse(body);
+      return Math.ceil(Buffer.byteLength(body) / 3) + (max_tokens ?? max_completion_tokens);
+    });
+    expect(sent).toHaveLength(2);
+    expect([...book.charges.values()].map(({ wish }) => wish.tokensHigh)).toEqual(sent);
+  });
+
+  it("leaves the answer as much as the limit allows beside the whole body, tools too", async () => {
+    const limit = { max_tokens: 1_500 };
+    const { adapter, bodies } = await replay("openai", [done()]);
+    const book = new Book({ caps: limit });
+    const { receipt } = await run(adapter, { contract: { caps: limit }, store: book });
+    expect(receipt.terminal_state).toBe("succeeded");
+    const [body = ""] = bodies;
+    const { max_completion_tokens, tools } = JSON.parse(body);
+    expect(tools.length).toBeGreaterThan(0);
+    // One letter less in the number of the answer can make the body shorter by a token.
+    const all = Math.ceil(Buffer.byteLength(body) / 3) + max_completion_tokens;
+    expect([1_499, 1_500]).toContain(all);
+  });
+
+  it("is worked out before a request that somebody has stopped meanwhile, and then nothing leaves", async () => {
+    const stop = new AbortController();
+    const book = new Book();
+    book.refuses = () => {
+      stop.abort();
+      return null;
+    };
+    const { receipt, sent } = await ran([done()], { signal: stop.signal }, book);
+    expect([receipt.terminal_state, sent]).toEqual(["cancelled", 0]);
   });
 });

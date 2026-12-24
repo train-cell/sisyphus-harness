@@ -4,133 +4,13 @@
 
 mod common;
 
-use common::{Home, contract, fresh_clocked, receipt, runs::key, seed_session_on};
-use harness_ledger::budget::{self, Reservation};
-use harness_ledger::routes::{self, Asked, RouteRecord};
-use harness_ledger::runs::{self, FinishRun, SubmitRun, TransitionRun};
+use common::receipt;
+use common::routes::{World, decision, no_use, open, route, with};
+use harness_ledger::budget;
+use harness_ledger::routes::{self, Asked};
 use harness_ledger::sessions::{self, NewSession};
-use harness_ledger::{FixedClock, Ledger, LedgerError};
 use harness_protocol::contracts_generated::run_generated::{RunMode, RunState, Surface};
-use harness_protocol::decode::decode;
-use serde_json::{Value, json};
-use std::sync::Arc;
-
-struct World {
-    _home: Home,
-    ledger: Ledger,
-    clock: Arc<FixedClock>,
-}
-
-impl World {
-    fn new() -> Self {
-        let (home, ledger, clock) = fresh_clocked();
-        seed_session_on(&ledger, "session-one");
-        Self {
-            _home: home,
-            ledger,
-            clock,
-        }
-    }
-
-    fn run(&self, run: &str, parent: Option<&str>, privacy: &Value) {
-        self.run_in("session-one", run, parent, privacy);
-    }
-
-    fn run_in(&self, session: &str, run: &str, parent: Option<&str>, privacy: &Value) {
-        let mut contract = contract(run, session, "Διόρθωσε το test", &[("tests", true)]);
-        contract.privacy = serde_json::from_value(privacy.clone()).unwrap();
-        // The helpers of these tests change nothing, so any number of them can work at once.
-        if parent.is_some() {
-            contract.editable_scope.clear();
-        }
-        let request = SubmitRun {
-            key: key(&format!("cmd-{run}")),
-            contract,
-            parent_run_id: parent.map(str::to_owned),
-        };
-        runs::submit(&self.ledger, request).unwrap();
-    }
-
-    fn record(&self, decision: &Value) -> RouteRecord {
-        routes::record(&self.ledger, decision).unwrap()
-    }
-
-    /// The code and the place of the refusal. Whatever was refused is not there afterwards.
-    fn refused(&self, decision: &Value) -> (&'static str, String) {
-        let before = self.all().len();
-        let error = routes::record(&self.ledger, decision).unwrap_err();
-        assert_eq!(self.all().len(), before);
-        let place = match &error {
-            LedgerError::ContractRule { path, .. } => path.clone(),
-            _ => String::new(),
-        };
-        (error.code(), place)
-    }
-
-    fn all(&self) -> Vec<RouteRecord> {
-        let asked = Asked {
-            limit: 100,
-            ..Asked::default()
-        };
-        routes::list(&self.ledger, &asked).unwrap().items
-    }
-
-    fn charge(&self, run: &str, attempt: i64, tokens: i64, cost: Option<f64>) {
-        let wish = Reservation {
-            run_id: run.into(),
-            attempt,
-            provider_id: "local".into(),
-            tokens_high: tokens,
-            cost_usd_high: cost,
-            turn: None,
-        };
-        budget::reserve(&self.ledger, &wish).unwrap();
-    }
-
-    fn end(&self, run: &str, state: &str, outcome: &str) {
-        for to in [RunState::Queued, RunState::Running, RunState::Verifying] {
-            let step = TransitionRun {
-                run_id: run.into(),
-                lease_epoch: 0,
-                to,
-                reason: None,
-            };
-            runs::transition(&self.ledger, &step).unwrap();
-        }
-        let reason = (state != "succeeded").then_some("tests_failed");
-        let mut value = receipt(run, state, reason, &[("tests", outcome)]);
-        value["usage"] = json!({"input_uncached_tokens": 900, "input_cached_tokens": 100, "output_tokens": 50, "cost_usd": 0.02});
-        let request = FinishRun {
-            key: key(&format!("end-{run}")),
-            lease_epoch: 0,
-            receipt: decode(&value).unwrap(),
-        };
-        runs::finish(&self.ledger, &request).unwrap();
-    }
-}
-
-fn open() -> Value {
-    json!({"local_only": false, "allowed_providers": ["local", "cloud"]})
-}
-
-fn route(id: &str, provider: &str, is_local: bool) -> Value {
-    json!({"route_id": id, "provider_id": provider, "model_id": format!("model-{id}"), "model_revision": "2026-12", "local": is_local})
-}
-
-fn decision(run: &str, selected: &str) -> Value {
-    json!({
-        "run_id": run, "step": 0, "task_class": "bug_fix", "language": "mixed", "project_type": "python",
-        "policy": "3b".repeat(32), "preference": "balanced",
-        "eligible": [route("small", "local", true), route("large", "cloud", false)],
-        "refused": [{"route_id": "far", "name": "far/model", "reasons": ["nobody has said what it costs"]}],
-        "selected": selected, "reason": "το φθηνότερο που αρκεί", "shadow_choice": "large",
-    })
-}
-
-fn with(mut decision: Value, member: &str, value: Value) -> Value {
-    decision[member] = value;
-    decision
-}
+use serde_json::json;
 
 #[test]
 fn a_decision_is_written_once_and_never_anew() {
@@ -290,53 +170,6 @@ fn what_became_of_a_run_comes_from_its_receipt() {
 }
 
 #[test]
-fn a_decision_carries_what_its_run_and_its_helpers_were_charged() {
-    let world = World::new();
-    for (run, parent) in [
-        ("root", None),
-        ("helper", Some("root")),
-        ("below", Some("helper")),
-        ("other", Some("root")),
-        ("last", None),
-    ] {
-        world.run(run, parent, &open());
-    }
-    let nothing = world.record(&decision("root", "small")).charged;
-    // No request was made, or every one was given back. That has cost nothing, and it is known.
-    assert_eq!(
-        (nothing.attempts, nothing.tokens, nothing.cost_usd),
-        (0, 0, Some(0.0))
-    );
-    // This helper chose its own model, so it has its own record.
-    world.record(&decision("other", "large"));
-    world.charge("root", 1, 10, Some(0.25));
-    world.charge("root", 2, 10, Some(0.25));
-    world.charge("below", 1, 5, Some(0.5));
-    world.charge("other", 1, 1_000, Some(8.0));
-    world.charge("last", 1, 1_000, Some(8.0));
-    let charged = |run: &str| {
-        let asked = Asked {
-            run_id: Some(run),
-            limit: 1,
-            ..Asked::default()
-        };
-        routes::list(&world.ledger, &asked).unwrap().items[0].charged
-    };
-    let root = charged("root");
-    assert_eq!(
-        (root.attempts, root.tokens, root.cost_usd),
-        (3, 25, Some(1.0))
-    );
-    assert_eq!(charged("other").cost_usd, Some(8.0));
-    // One price that nobody knows makes the sum unknown. It is not zero.
-    world.charge("helper", 1, 1, None);
-    assert_eq!(
-        (charged("root").attempts, charged("root").cost_usd),
-        (4, None)
-    );
-}
-
-#[test]
 fn a_list_comes_in_pages_and_keeps_to_a_run_or_a_project() {
     let world = World::new();
     for number in 0..5 {
@@ -413,7 +246,7 @@ fn outcomes_count_finished_work_of_a_person_and_nothing_else() {
     ] {
         world.run(run, None, &open());
         world.record(&decision(run, "small"));
-        world.charge(run, 1, 10, Some(0.5));
+        world.paid(run, 1, 10, Some(0.5));
         world.end(run, state, outcome);
     }
     // Still going on, stopped by a person, and with two routes: no proof for anybody.
@@ -452,13 +285,18 @@ fn outcomes_count_finished_work_of_a_person_and_nothing_else() {
         ("large", "selected", json!("large")),
     ] {
         world.run(run, None, &open());
-        world.record(&with(decision(run, "small"), member, value));
+        let chosen = with(decision(run, "small"), member, value);
+        world.record(&chosen);
+        // Nobody knows the price of this one.
+        let provider = if run == "large" { "cloud" } else { "local" };
+        let entry = world.charge_at((run, 1), (provider, None), 10, None);
+        budget::settle(&world.ledger, &entry, 0, Some(10), None).unwrap();
         world.end(run, "succeeded", "passed");
     }
     let counted = routes::outcomes(&world.ledger).unwrap();
     let tries: i64 = counted.iter().map(|one| one.tries).sum();
     assert_eq!((counted.len(), tries), (5, 8));
-    // They have an answer, and nobody has reserved a request for it: their cost is not known, and not zero.
+    // A cost that is not known is not zero.
     assert_eq!(
         counted.iter().filter(|one| one.cost_usd.is_none()).count(),
         4
@@ -467,12 +305,95 @@ fn outcomes_count_finished_work_of_a_person_and_nothing_else() {
     // A task whose requests were all refused has cost nothing. It does not take the cost of the others away.
     world.run("refused", None, &open());
     world.record(&with(decision("refused", "large"), "language", json!("el")));
-    world.end("refused", "failed", "failed");
+    world.end_with("refused", "failed", "failed", no_use());
     world.run("paid", None, &open());
     world.record(&with(decision("paid", "large"), "language", json!("el")));
-    world.charge("paid", 1, 100, Some(0.5));
+    let entry = world.charge_at(("paid", 1), ("cloud", Some("model-large")), 100, Some(0.5));
+    budget::settle(&world.ledger, &entry, 0, Some(100), Some(0.5)).unwrap();
     world.end("paid", "succeeded", "passed");
     let counted = routes::outcomes(&world.ledger).unwrap();
     let both = counted.iter().find(|one| one.tries == 2).unwrap();
     assert_eq!(both.cost_usd, Some(0.5));
+}
+
+/// A decision can be written until the run ends, so also after the work. Who did the work is said by the requests that were paid for.
+#[test]
+fn a_model_that_was_not_asked_gets_no_proof_from_the_work_of_another_one() {
+    let world = World::new();
+    for (run, asked, tries, verified) in [
+        ("asked", vec![("local", Some("model-small"))], 1, 1),
+        ("unnamed", vec![("local", None)], 1, 1),
+        // A summary may be written by a smaller model of the same provider.
+        (
+            "helped",
+            vec![("local", Some("model-small")), ("local", Some("tiny"))],
+            1,
+            1,
+        ),
+        ("other", vec![("cloud", Some("model-large"))], 0, 0),
+        (
+            "both",
+            vec![
+                ("local", Some("model-small")),
+                ("cloud", Some("model-large")),
+            ],
+            0,
+            0,
+        ),
+        ("namesake", vec![("cloud", Some("model-small"))], 0, 0),
+        ("sister", vec![("local", Some("model-large"))], 0, 0),
+        ("nobody", vec![], 0, 0),
+    ] {
+        let world_of_one = World::new();
+        for world in [&world, &world_of_one] {
+            world.run(run, None, &open());
+            for (attempt, whom) in (1..).zip(&asked) {
+                let entry = world.charge_at((run, attempt), *whom, 10, Some(0.0));
+                budget::settle(&world.ledger, &entry, 0, Some(10), Some(0.0)).unwrap();
+            }
+            world.record(&decision(run, "small"));
+            world.end(run, "succeeded", "passed");
+        }
+        let counted = routes::outcomes(&world_of_one.ledger).unwrap();
+        let sums = counted
+            .first()
+            .map_or((0, 0), |one| (one.tries, one.verified));
+        assert_eq!(sums, (tries, verified), "{run}");
+    }
+    let counted = routes::outcomes(&world.ledger).unwrap();
+    assert_eq!((counted.len(), counted[0].tries), (1, 3));
+}
+
+/// Asking for a list of models is no work, and a failure without any request is still a try that did not come to its end.
+#[test]
+fn a_failed_try_counts_without_a_request_and_a_list_of_models_is_none() {
+    let world = World::new();
+    world.run("listed", None, &open());
+    let entry = world.charge_at(("listed", 1), ("cloud", None), 0, Some(0.0));
+    budget::settle(&world.ledger, &entry, 0, Some(0), Some(0.0)).unwrap();
+    world.record(&decision("listed", "small"));
+    world.end_with("listed", "failed", "failed", no_use());
+    let counted = routes::outcomes(&world.ledger).unwrap();
+    assert_eq!((counted[0].tries, counted[0].verified), (1, 0));
+    assert_eq!(counted[0].cost_usd, Some(0.0));
+}
+
+/// A run that ended before it began has a time that nobody knows. It was not done in no time.
+#[test]
+fn a_clock_that_goes_back_in_a_run_gives_it_no_time_of_zero() {
+    let world = World::new();
+    for (run, finished, wall) in [
+        ("back", "2026-12-23T17:59:59.999Z", None),
+        ("still", "2026-12-23T18:00:00.000Z", Some(0)),
+    ] {
+        world.run(run, None, &open());
+        world.record(&decision(run, "small"));
+        world.paid(run, 1, 10, Some(0.0));
+        world.work(run);
+        let mut value = receipt(run, "succeeded", None, &[("tests", "passed")]);
+        value["finished_utc"] = json!(finished);
+        world.finish(run, &value);
+        assert_eq!(world.all().remove(0).wall_ms, wall, "{run}");
+        assert_eq!(routes::outcomes(&world.ledger).unwrap()[0].wall_ms, None);
+    }
 }

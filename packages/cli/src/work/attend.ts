@@ -1,5 +1,4 @@
 /** Works on a run that has begun, and shows it: at the terminal of a person, for a program, or for nobody but the record. */
-import { setTimeout as sleep } from "node:timers/promises";
 import { readOwn, readProject } from "@harness/importers";
 import { Cancelled } from "@harness/runtime";
 import { Person } from "../ask.ts";
@@ -13,7 +12,7 @@ import { secondLookText } from "../show/team.ts";
 import type { Around } from "../team/hands.ts";
 import { lead } from "../team/lead.ts";
 import { type SecondLook, secondLook } from "../team/second-look.ts";
-import { historyOf } from "./again.ts";
+import { historyOf, pause } from "./again.ts";
 import type { Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { Job } from "./begin.ts";
@@ -48,7 +47,10 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
     const { result, model } = await oneRun(surface, job);
     await tellOfRise(system, job, output, look);
     // Each agent of a task has asked every other model that could go on with its work.
-    const next = job.team === undefined ? await takeoverAfter(system, job, result.receipt) : null;
+    const next =
+      job.team === undefined
+        ? await takeoverAfter(system, job, result.receipt, io.interrupted)
+        : null;
     if (next === null || "why" in next || io.interrupted.aborted) {
       if (next !== null && "why" in next)
         output.note(look.quiet(`· nobody takes over: ${next.why}`));
@@ -69,12 +71,6 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
     job = next.job;
   }
 }
-
-/** Ends early when somebody stops the command. The next run begins then and is cancelled at once, so its record says why. */
-const pause = (ms: number, signal: AbortSignal): Promise<void> =>
-  sleep(ms, undefined, { signal }).catch((error: unknown) => {
-    if (!signal.aborted) throw error;
-  });
 
 /** What a run and every agent below it get from this surface. */
 async function aroundOf(surface: Surface, job: Job, lines?: Lines): Promise<Around> {

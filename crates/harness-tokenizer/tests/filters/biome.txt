@@ -1,0 +1,63 @@
+bad.ts:1:7 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This variable count is unused.
+  
+  > 1 │ const count: number = "τρία";
+      │       ^^^^^
+    2 │ function f(a: string, b: number): void {}
+    3 │ f(1);
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend count with an underscore.
+  
+    1   │ - const·count:·number·=·"τρία";
+      1 │ + const·_count:·number·=·"τρία";
+    2 2 │   function f(a: string, b: number): void {}
+    3 3 │   f(1);
+  
+
+bad.ts:2:12 lint/correctness/noUnusedFunctionParameters  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This parameter a is unused.
+  
+    1 │ const count: number = "τρία";
+  > 2 │ function f(a: string, b: number): void {}
+      │            ^
+    3 │ f(1);
+    4 │ const x = { a: 1 };
+  
+  i Unused parameters might be the result of an incomplete refactoring.
+  
+  i Unsafe fix: If this is intentional, prepend a with an underscore.
+  
+    1 1 │   const count: number = "τρία";
+    2   │ - function·f(a:·string,·b:·number):·void·{}
+      2 │ + function·f(_a:·string,·b:·number):·void·{}
+    3 3 │   f(1);
+    4 4 │   const x = { a: 1 };
+  
+
+bad.ts:2:23 lint/correctness/noUnusedFunctionParameters  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This parameter b is unused.
+  
+    1 │ const count: number = "τρία";
+  > 2 │ function f(a: string, b: number): void {}
+      │                       ^
+    3 │ f(1);
+    4 │ const x = { a: 1 };
+  
+  i Unused parameters might be the result of an incomplete refactoring.
+  
+  i Unsafe fix: If this is intentional, prepend b with an underscore.
+  
+    1 1 │   const count: number = "τρία";
+    2   │ - function·f(a:·string,·b:·number):·void·{}
+      2 │ + function·f(a:·string,·_b:·number):·void·{}
+    3 3 │   f(1);
+    4 4 │   const x = { a: 1 };
+  
+
+Checked 2 files in 3ms. No fixes applied.
+Found 3 warnings.

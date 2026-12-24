@@ -3,9 +3,12 @@
 //! real path and its numbers, whatever the name in the contract leads to later.
 
 use crate::app::App;
+use crate::base::checkout_of;
 use crate::errors::KernelError;
 use crate::places::{folder_at, overlap, real_or_new};
+use harness_ledger::LedgerError;
 use harness_ledger::runs::{self, Folder, RunRecord};
+use harness_trust::sandbox::git_folders;
 use harness_trust::{Code, TrustError};
 use std::path::Path;
 
@@ -32,6 +35,28 @@ pub fn of_new_run(app: &App, root: &str) -> Result<Option<Folder>, KernelError> 
         ));
     }
     Ok(folder_at(&place))
+}
+
+/// Whether this folder is a copy of the one of another run: a worktree of the same repository, and in it the same part. What a `.git` file
+/// says is believed only when the data that it names point back to it, so no folder makes itself a copy. The main checkout of a repository is
+/// no copy of a worktree: it is the folder of a person. And no folder is a copy of itself, so for the usual run nothing is read.
+pub fn is_copy_of(app: &App, folder: &Folder, run_id: &str) -> Result<bool, KernelError> {
+    let above = match runs::folder_of(&app.ledger, run_id) {
+        Ok(Some(above)) => above,
+        // The ledger refuses a run below one that is not there, with its own answer.
+        Ok(None) | Err(LedgerError::NotFound(_)) => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    if *folder == above {
+        return Ok(false);
+    }
+    let (own, above) = (Path::new(&folder.path), Path::new(&above.path));
+    let (Ok(Some(copy)), Ok(Some(first))) = (checkout_of(own), checkout_of(above)) else {
+        return Ok(false);
+    };
+    let is_same_part = own.strip_prefix(copy.top).ok() == above.strip_prefix(first.top).ok();
+    let believed = git_folders(copy.top).unwrap_or_default();
+    Ok(is_same_part && copy.shared == first.shared && believed == [copy.shared])
 }
 
 /// The folder of a run at a call of it. `found` is where the name in its contract leads now.

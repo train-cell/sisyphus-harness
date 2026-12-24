@@ -40,6 +40,8 @@ export interface Ended {
   readonly outcome:
     | "done"
     | "failed"
+    /** The whole task was stopped around it, for example by the end of the program. It has done nothing wrong, and somebody goes on with it. */
+    | "stopped"
     /** Something that it began has an end that nobody knows. */
     | "uncertain";
   /** Why it is not done. */

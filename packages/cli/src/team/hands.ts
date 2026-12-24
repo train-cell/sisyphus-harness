@@ -3,7 +3,6 @@
  * contract of its own, below the run that leads the task, so the kernel holds it inside of the rights and the limits of that one (decision
  * D32). Everything that it may do is decided as always, and its questions come to the same person.
  */
-import { setTimeout as sleep } from "node:timers/promises";
 import { readProject } from "@harness/importers";
 import type { Ended, Errand, Hands, Listening } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
@@ -19,7 +18,15 @@ import { codeOf, messageOf } from "../cause.ts";
 import { BudgetGone, NotAvailable, UsageError } from "../errors.ts";
 import { readModels } from "../models/settings.ts";
 import { followerOf } from "../runs.ts";
-import { closeQuestions, historyOf, placeAfter, takeAgain } from "../work/again.ts";
+import {
+  closeQuestions,
+  historyOf,
+  pause,
+  placeAfter,
+  takeAgain,
+  WRITE_TAKEN,
+  whenGone,
+} from "../work/again.ts";
 import { type WorkOptions, type WorkResult, work } from "../work/assemble.ts";
 import { type Job, newRunId } from "../work/begin.ts";
 import { checksFor } from "../work/checks.ts";
@@ -63,12 +70,9 @@ export interface HandsOptions {
   readonly tell: (event: NewEvent) => Promise<unknown>;
 }
 
-/** The run that leads the task has stopped this one. When only the program was gone, somebody begins the work again. */
+/** The run that leads the task has stopped this one. When only the program was gone, somebody goes on with the work. */
 export const LEAD_STOPPED = "lead_stopped";
 const STOPPED_FROM_ABOVE = new Set([LEAD_STOPPED, "above_ended"]);
-/** The kernel gives a run away five seconds after its worker is gone, and whoever leads the task may come back a moment earlier. */
-const WORKER_GONE_MS = 20_000;
-const LOOK_EVERY_MS = 500;
 const SHORTEST_MS = 1_000;
 
 export class KernelHands implements Hands {
@@ -114,7 +118,10 @@ export class KernelHands implements Hands {
     } catch (error) {
       // Such an agent cannot begin, and whoever leads the task finds another way.
       const isKnown =
-        error instanceof NotAvailable || error instanceof UsageError || error instanceof BudgetGone;
+        error instanceof NotAvailable ||
+        error instanceof UsageError ||
+        error instanceof BudgetGone ||
+        codeOf(error) === WRITE_TAKEN;
       if (!isKnown) throw error;
       return notDone(messageOf(error));
     }
@@ -132,9 +139,11 @@ export class KernelHands implements Hands {
     }
     const { run_id, session_id, receipt } = run;
     if (receipt !== undefined) {
-      if (STOPPED_FROM_ABOVE.has(receipt.state_reason ?? "")) return null;
       this.#receipts.set(run_id, receipt);
-      return endedOf(receipt, await this.#answerOf(run), session_id);
+      const answer = await this.#answerOf(run);
+      if (STOPPED_FROM_ABOVE.has(receipt.state_reason ?? ""))
+        return { answer, session_id, outcome: "stopped", why: "it was stopped with the task" };
+      return endedOf(receipt, answer, session_id);
     }
     const { note, asking } = this.#options.around;
     const story = await storyOf(system, run_id);
@@ -171,9 +180,7 @@ export class KernelHands implements Hands {
     const sessionId = session_id ?? (await this.#newSession(errand, name, project));
     const before = await new SessionTrees(system).read(sessionId);
     const contract = this.#contractOf(errand, sessionId, project);
-    const grant = await system.call("run.submit", {
-      ...{ contract, command_id: run_id, parent_run_id: lead.run_id },
-    });
+    const grant = await submitBelow(system, lead.run_id, contract, signal);
     // A model of its own has a decision of its own. All others count with the task, as they were chosen with it.
     if (chosen !== null) await system.call("route.record", recordOfChoice(chosen, run_id, 0));
     return this.#jobOf(grant, name, before.last?.entry.entry_id ?? null);
@@ -191,7 +198,7 @@ export class KernelHands implements Hands {
     }
     const { mode, project } = lead.contract;
     const session = await system.call("ledger.session_create", {
-      ...{ surface: "tui", mode: scope.length === 0 ? "plan" : mode, model_profile },
+      ...{ surface: "tui", mode: modeFor(scope, mode), model_profile },
       ...{ project_id: ref.project_id, repo_root: project.root, worktree_path: folder, git_branch },
     });
     return session.session_id;
@@ -205,6 +212,7 @@ export class KernelHands implements Hands {
     const { lead, until } = this.#options;
     const { mode, privacy, caps, tool_classes, deadline_utc } = lead.contract;
     const isPlan = scope.length === 0;
+    // The checks and the tools of an evaluation are those of a copy.
     const own = isPlan ? "plan" : mode === "sandbox_eval" ? "worktree" : mode;
     const contract = contractOf({
       ...{ runId: run_id, sessionId, project, goal, mode: own, privacy, scope },
@@ -218,7 +226,7 @@ export class KernelHands implements Hands {
     });
     return {
       ...contract,
-      mode: isPlan ? "plan" : mode,
+      mode: modeFor(scope, mode),
       tool_classes: contract.tool_classes.filter((one) => tool_classes.includes(one)),
       ...(deadline_utc === undefined ? {} : { deadline_utc }),
     };
@@ -268,14 +276,14 @@ export class KernelHands implements Hands {
       this.#unanswered += result.unanswered;
       for (const [flag, times] of Object.entries(result.flagsFired))
         this.#fired.set(flag, (this.#fired.get(flag) ?? 0) + times);
-      const next = signal.aborted ? null : await takeoverAfter(system, job, receipt);
+      const next = signal.aborted ? null : await takeoverAfter(system, job, receipt, signal);
       if (next === null || "why" in next) {
         const ended = endedOf(receipt, result.answer, session_id);
         await guard.stop(errand, ended, signal);
         return ended;
       }
       around.note(`${errand.title}: ${next.notice}`);
-      await sleep(next.waitMs, undefined, { signal });
+      await pause(next.waitMs, signal);
       job = next.job;
     }
   }
@@ -345,22 +353,23 @@ export class KernelHands implements Hands {
   }
 }
 
+/** The place of an agent that was stopped is free when its last command has ended, a moment later. Two parts at once never have one. */
+export function submitBelow(
+  system: Pick<KernelClient, "call">,
+  lead: string,
+  contract: TaskContract,
+  signal: AbortSignal,
+): Promise<RunGrant> {
+  const wish = { contract, command_id: contract.run_id, parent_run_id: lead };
+  return whenGone(WRITE_TAKEN, () => system.call("run.submit", wish), signal);
+}
+
 /** The kernel gives the run away only when its last worker is surely gone. */
-export async function takeBack(
+export const takeBack = (
   system: Pick<KernelClient, "call">,
   run: Run,
   signal: AbortSignal,
-): Promise<RunGrant> {
-  const giveUp = Date.now() + WORKER_GONE_MS;
-  for (;;) {
-    try {
-      return await takeAgain(system, run);
-    } catch (error) {
-      if (codeOf(error) !== "ERR_WORKER_ALIVE" || Date.now() > giveUp) throw error;
-    }
-    await sleep(LOOK_EVERY_MS, undefined, { signal });
-  }
-}
+): Promise<RunGrant> => whenGone("ERR_WORKER_ALIVE", () => takeAgain(system, run), signal);
 
 export const notDone = (why: string): Ended => ({
   ...{ outcome: "failed", why, answer: "", session_id: null },
@@ -384,3 +393,7 @@ export function endedOf(receipt: Receipt, answer: string, session_id: string): E
     ? failed
     : { ...failed, why: `a check has failed. ${wrong.detail}` };
 }
+
+/** Who changes nothing only plans. In an evaluation nobody is asked, and there is no other mode below it. */
+const modeFor = (scope: Errand["scope"], mode: TaskContract["mode"]): TaskContract["mode"] =>
+  scope.length === 0 && mode !== "sandbox_eval" ? "plan" : mode;

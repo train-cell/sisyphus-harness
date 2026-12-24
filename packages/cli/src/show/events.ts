@@ -77,6 +77,9 @@ export class EventLines {
       case "resumed":
         return quiet("· the run goes on");
       case "retry": {
+        const rule = textOf(payload.rule);
+        if (rule !== "")
+          return warn(fit(`· the answer was stopped for the rule ${rule}, once more`, width));
         const wait = typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : "";
         const why = textOf(payload.reason).replaceAll("_", " ");
         return warn(fit(`· the answer did not come through (${why}), once more${wait}`, width));
@@ -98,6 +101,11 @@ export class EventLines {
         return typeof payload.refused === "string"
           ? warn(fit(`· the answer was refused: ${payload.refused}`, width))
           : null;
+      case "filter_asked": {
+        const { filter, asked } = payload;
+        const what = `the short output of ${textOf(filter)} was not enough, ${asked} times`;
+        return quiet(fit(`· ${what}`, width));
+      }
       case "check": {
         const line = `${textOf(payload.check_id)}: ${textOf(payload.detail)}`;
         if (payload.outcome === "passed") return good(fit(`✓ ${line}`, width));
@@ -131,9 +139,11 @@ export class EventLines {
 const hung = (text: string, width: number): string =>
   wrapped(text, width - 2).replaceAll("\n", "\n  ");
 
-/** The kernel names the limit. A person has to know where it stands. */
+/** The kernel names the limit. A person has to know where it stands, when the kernel has not said it already. */
 export const limitText = (limit: string): string =>
-  /^(?:run|child)\b/.test(limit) ? limit : `${limit}. What you allow stands in config/limits.json`;
+  /^(?:run|child)\b/.test(limit) || limit.includes("config/limits.json")
+    ? limit
+    : `${limit}. What you allow stands in config/limits.json`;
 
 export const textOf = (value: JsonValue | undefined): string =>
   typeof value === "string" ? value : "";

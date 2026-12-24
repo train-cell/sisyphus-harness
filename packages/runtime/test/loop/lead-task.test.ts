@@ -31,7 +31,9 @@ function scene(outcomes: CheckResult["outcome"][] = ["passed"], extra: Partial<L
     ...extra,
   };
   const phases = () =>
-    store.events.map(({ payload }) => (payload as { phase?: string }).phase ?? "end");
+    store.events.map(
+      ({ event_type, payload }) => (payload as { phase?: string }).phase ?? event_type,
+    );
   const run = (lead: Lead, more: Partial<LeadDeps> = {}) =>
     leadTask(contract, { ...deps, ...more }, lead);
   return { contract, clock, store, deps, run, phases, looks: () => looks };
@@ -47,7 +49,10 @@ describe("a run that a program leads", () => {
     expect(receipt).toMatchObject({ terminal_state: "succeeded", usage: USED });
     expect(receipt.checks).toEqual([{ check_id: "note", outcome: "passed", detail: "ματιά 1" }]);
     expect(answer).toBe("Δύο μέρη έγιναν.");
-    expect(phases()).toEqual(["started", "board", "verifying", "check", "input", "answer", "end"]);
+    expect(phases()).toEqual([
+      ...["started", "board", "verifying", "check"],
+      ...["token_delta", "input", "answer", "done"],
+    ]);
     expect(store.entries.map(({ role, text }) => [role, text])).toEqual([
       ["user", "Διόρθωσε τη σημείωση και τρέξε τα tests."],
       ["assistant", "Δύο μέρη έγιναν."],
@@ -73,7 +78,7 @@ describe("a run that a program leads", () => {
     expect(looks()).toBe(3);
     expect(phases()).toEqual([
       ...["started", "verifying", "check", "repair", "board", "verifying", "check"],
-      ...["verifying", "check", "end"],
+      ...["verifying", "check", "token_delta", "done"],
     ]);
   });
 
@@ -100,6 +105,27 @@ describe("a run that a program leads", () => {
       expect(receipt.checks).toMatchObject([{ outcome: "missing" }]);
       expect(looks()).toBe(0);
     }
+  });
+
+  it("does not succeed when whoever leads it says that work is left, and the checks still say what they saw", async () => {
+    const left: Lead = async () => ({
+      text: "Το ένα μέρος λείπει.",
+      isSaid: false,
+      left: "work_failed",
+    });
+    const { run, store } = scene();
+    const { receipt, answer } = await run(left);
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "work_failed" });
+    expect(receipt.checks).toMatchObject([{ outcome: "passed" }]);
+    // Somebody can go on with the conversation, so the words are there.
+    expect(answer).toBe("Το ένα μέρος λείπει.");
+    expect(store.entries.map(({ role }) => role)).toEqual(["user", "assistant"]);
+    // A check that did not pass says more.
+    const broken = await scene(["failed"]).run(left);
+    expect(broken.receipt).toMatchObject({
+      terminal_state: "failed",
+      state_reason: "check_failed",
+    });
   });
 
   it("ends when a person cancels it, when the time is over, and when somebody else has ended it", async () => {
@@ -135,7 +161,7 @@ describe("a run that a program leads", () => {
       return work;
     });
     expect(third.receipt).toMatchObject({ terminal_state: "cancelled" });
-    expect(outside.phases().filter((phase) => phase === "end")).toHaveLength(1);
+    expect(outside.phases()).toEqual(["started", "error"]);
   });
 
   it("stays open when the program itself is broken, and the next worker reads what was done", async () => {
@@ -174,6 +200,43 @@ describe("a run that a program leads", () => {
     );
     expect(receipt.terminal_state).toBe("succeeded");
     expect(looks()).toBe(2);
+  });
+
+  describe("whose worker was lost while a check ran", () => {
+    const target = { kind: "process_exec", target: "npm test" } as const;
+    /** The command is on its way, and nobody will hear how far it came. */
+    async function cutOff(more: Partial<LeadDeps> = {}) {
+      const one = scene();
+      const lost: Lead = async ({ append }) => {
+        await append({ type: "status", payload: { phase: "check" }, effects: [target] });
+        throw new TypeError("gone");
+      };
+      await expect(one.run(lost)).rejects.toThrow("gone");
+      const store = one.store.takeOver();
+      const deps = { ...one.deps, store, ...more };
+      let leads = 0;
+      const { receipt } = await leadTask(one.contract, deps, async () => {
+        leads += 1;
+        return SAID;
+      });
+      return { receipt, leads, store };
+    }
+
+    it("goes on in a copy of its own, where the next check begins from what is accepted", async () => {
+      const { receipt, leads, store } = await cutOff({ isInCopy: true });
+      expect([receipt.terminal_state, leads]).toEqual(["succeeded", 1]);
+      expect(receipt.outstanding_effects).toEqual([]);
+      const seen = store.events.find(({ payload }) => payload.phase === "reconciled");
+      // The record does not say more than what is known.
+      expect(seen?.payload.effects).toEqual([{ effect_id: expect.any(String), seen: "unknown" }]);
+    });
+
+    it("ends with a receipt in the folder of a person, who has to look", async () => {
+      const { receipt, leads } = await cutOff();
+      expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "effect_unknown" });
+      expect(leads).toBe(0);
+      expect(receipt.outstanding_effects).toMatchObject([target]);
+    });
   });
 
   it("refuses another contract than the one of the record", async () => {

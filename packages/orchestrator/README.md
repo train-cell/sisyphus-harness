@@ -25,7 +25,10 @@ One agent does most work. The other ways are off until their flag is on:
   the first one has its first answer, so the common beginning of their requests is in the cache.
 - **The stage** (`src/stage/`) is the copy of the project in which the parts come together. Each part is one commit. It is tried on top of everything accepted
   before, checked there, and then taken or given back. Git runs without hooks and filters of the repository.
+- **A stop is no failure.** A worker that was stopped with the whole task hands on what it has done, and the next one goes on with it. A copy goes
+  away only when everything in the places of its part is in a commit.
 - **Two failures** of a part, a split that is not clear, or a check that only the whole breaks: one agent does the rest with everything accepted.
+  When that one fails too, the task has failed (`LastWords.left`), whatever the checks see.
 
 ## Programs of others
 

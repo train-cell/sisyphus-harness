@@ -7,6 +7,7 @@
 use super::run::{required_command, to_value, with_token};
 use super::store::MAX_INLINE_BLOB;
 use super::{Context, only_keys, write_with};
+use crate::app::App;
 use crate::errors::KernelError;
 use crate::room;
 use crate::session::Principal;
@@ -16,7 +17,7 @@ use harness_ledger::effects::{self, NewEffect, Outcome};
 use harness_ledger::error::LedgerError;
 use harness_ledger::runs::{
     self, Answer, CommandKey, EventDraft, EventMessage, EventReceipt, FinishRun, RunEntry,
-    RunEventRequest, RunRecord,
+    RunEventRequest, RunRecord, Worker,
 };
 use harness_protocol::contracts_generated::run_generated::{ResultReceipt, RunEventType, RunState};
 use harness_protocol::decode::decode;
@@ -210,15 +211,23 @@ struct EffectOutcome {
 }
 
 /// `run.settle_effect`: what the worker knows about an effect that it has dispatched: it is confirmed, or nobody knows,
-/// and the run then waits for reconciliation. It may use the reserve: an outcome is recorded also on low disk.
+/// and the run then waits for reconciliation. It may use the reserve: an outcome is recorded also on low disk. What became of a command that
+/// the kernel runs is known to the kernel alone, and not before it has ended.
 pub fn settle_effect(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let lease = lease(context)?;
-    write_with(
+    let still_runs = Cell::new(false);
+    let settled = write_with(
         Space::Reserve,
         context,
         "run.settle_effect",
         params,
         |ledger, tx, request: EffectOutcome| {
+            // Asked in the transaction: whoever sees the effect as sent sees here that its command runs.
+            let running = context.app.guards.effects_running(&lease.run_id);
+            still_runs.set(running.contains(&request.effect_id));
+            if still_runs.get() {
+                return Err(LedgerError::Locked);
+            }
             encoded(&effects::settle_in(
                 ledger,
                 tx,
@@ -228,7 +237,13 @@ pub fn settle_effect(context: &Context<'_>, params: &Value) -> Result<Value, Ker
                 request.outcome,
             )?)
         },
-    )
+    );
+    if still_runs.get() {
+        return Err(KernelError::paused(
+            "the command of this effect still runs; the kernel writes down what became of it",
+        ));
+    }
+    settled
 }
 
 /// `run.finish`: ends the run with the receipt of its worker. The ledger refuses a success without its checks, and a
@@ -260,11 +275,15 @@ pub fn finish(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         .app
         .workers
         .ended(&answer.value.run_id, answer.value.lease_epoch);
-    super::run::stop_below(context.app, &answer.value.run_id)?;
-    // Nothing goes on in a run that has ended.
-    let guards = &context.app.guards;
-    guards.end_commands(&lease.run_id, lease.lease_epoch, || {})?;
+    end_all(context.app, &answer.value)?;
     Ok(json!({"run": to_value(&answer.value)?}))
+}
+
+/// Nothing goes on in a run that has ended, nor below it. All of them are told to stop before anybody waits for one.
+fn end_all(app: &App, run: &RunRecord) -> Result<(), KernelError> {
+    app.guards.stop_commands(&run.run_id);
+    super::run::end_below(app, &run.run_id)?;
+    app.guards.end_commands(&run.run_id, run.lease_epoch, || {})
 }
 
 /// `run.take_over`: gives a run whose worker is lost to the caller, with the token of a new lease epoch.
@@ -280,15 +299,16 @@ pub fn take_over(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
 pub(super) fn give_again(
     context: &Context<'_>,
     run_id: &str,
-    give: impl FnOnce(&dyn Fn(&RunRecord) -> bool) -> harness_ledger::Result<Answer<RunRecord>>,
+    give: impl FnOnce(&dyn Fn(&RunRecord) -> Worker) -> harness_ledger::Result<Answer<RunRecord>>,
 ) -> Result<Value, KernelError> {
     let giving = context.app.workers.giving();
     // Asked here and not inside of the transaction, because it reads the machine.
     let room = room::allow_again(context.app, run_id);
     let was_lost = Cell::new(false);
     let given = give(&|record| {
-        was_lost.set(is_lost(context)(record));
-        was_lost.get() && room.is_ok()
+        let worker = worker_of(context)(record);
+        was_lost.set(matches!(worker, Worker::Lost(_)));
+        if room.is_ok() { worker } else { Worker::Alive }
     });
     match (given, room) {
         (Err(LedgerError::WorkerAlive), Err(full)) if was_lost.get() => Err(full),
@@ -305,13 +325,14 @@ pub(super) fn give_again(
 pub fn close(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let (run_id, key) = lost_run(context, params)?;
     let giving = context.app.workers.giving();
-    let answer = runs::close(&context.app.ledger, &key, run_id, is_lost(context))
-        .map_err(KernelError::from)?;
+    let app = context.app;
+    let answer =
+        runs::close(&app.ledger, &key, run_id, worker_of(context)).map_err(KernelError::from)?;
     drop(giving);
-    let (guards, run) = (&context.app.guards, &answer.value);
-    super::run::stop_below(context.app, &run.run_id)?;
-    guards.end_commands(&run.run_id, run.lease_epoch, || {})?;
-    Ok(json!({"run": to_value(&answer.value)?}))
+    let run = &answer.value;
+    app.workers.ended(&run.run_id, run.lease_epoch);
+    end_all(app, run)?;
+    Ok(json!({"run": to_value(run)?}))
 }
 
 fn lost_run<'a>(
@@ -345,13 +366,17 @@ pub(super) fn end_commands_of_lost(
         .end_commands(&run.run_id, run.lease_epoch - 1, is_alive)
 }
 
-/// Whether the worker of a run is lost. Asked by the ledger inside its transaction, about the lease that it sees there.
-pub(super) fn is_lost(context: &Context<'_>) -> impl FnOnce(&RunRecord) -> bool {
+/// Whether the worker of a run is lost, and which of its commands still run then. Asked by the ledger inside its transaction, about the lease
+/// that it sees there. A command that is not in the list yet has not begun, and without the lease it does not begin any more.
+fn worker_of(context: &Context<'_>) -> impl FnOnce(&RunRecord) -> Worker {
     |record| {
-        context
-            .app
-            .workers
-            .lost(&record.run_id, record.lease_epoch, Instant::now())
+        let app = context.app;
+        let (run_id, epoch) = (&record.run_id, record.lease_epoch);
+        if app.workers.lost(run_id, epoch, Instant::now()) {
+            Worker::Lost(app.guards.effects_running(run_id))
+        } else {
+            Worker::Alive
+        }
     }
 }
 

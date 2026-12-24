@@ -158,7 +158,7 @@ The `run.event` example:
 | -32601 | `ERR_UNKNOWN_METHOD` | no such method, or a method this build does not register |
 | -32602 | `ERR_SCHEMA_*`, `ERR_CONTRACT_RULE` | parameters break their contract; `message` names the path |
 | -32001 | `ERR_DENIED`, `ERR_UNAUTHENTICATED` | the caller may not use the method, or has no valid token or handshake. The codes of trust and guards in each of these rows are in the table of decision 0002 |
-| -32002 | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_WRITE_TAKEN` | state conflicts from the ledger. `ERR_WRITE_TAKEN`: another open run of the same task may change this place |
+| -32002 | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_WRITE_TAKEN` | state conflicts from the ledger. `ERR_WRITE_TAKEN`: another run of the same task that works may change this place |
 | -32003 | `ERR_NOT_FOUND` | not found, or not visible to the caller (the same answer for both) |
 | -32004 | `ERR_TOO_MANY_CLIENTS`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_REPLY_TOO_LARGE`, `ERR_BLOB_TOO_LARGE` | limits. `ERR_TOO_MANY_CLIENTS` (the 65th connection) is not in decision 0002's table; this build adds it. `ERR_REPLY_TOO_LARGE`: the answer was over 4 MiB, so its bytes are kept as a blob of the caller's project and `data.details` gives `sha256` and `size`. Reading that blob is not a method yet. |
 | -32005 | `ERR_RECONCILE_REQUIRED`, `ERR_APPROVAL_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_NEEDS_REVIEW` | needs a person or reconciliation. `ERR_NEEDS_REVIEW` (a repeat of a command whose intent no known store state explains) is not in decision 0002's table; this build adds it |
@@ -172,11 +172,11 @@ with its exact members) and the notifications with their `type`. `params` and `r
 `[T]` for a list. `params` is `null` only for the eleven methods that take nothing; `result` is `none` for
 `store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 63
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 64
 methods are reads, 60 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
 `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server` and the two of `provider.*` are not safe to repeat.
 
-Registered now, by namespace (131 methods):
+Registered now, by namespace (132 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), `record_model` (system only).
 - `kernel.*`: `ping`, `version`, `health`, `resource_status`, `away_mode_set`, `away_mode_status`, `shutdown`. `kernel.handshake` is the protocol's own
@@ -189,7 +189,7 @@ Registered now, by namespace (131 methods):
 - `codeidx.*` (system only): `build_graph`, `changes`, `impact`, `search`, `read`, `propose_patch`, `open_server`, `talk_server`.
 - `run.*`: `submit`, `get`, `list`, `cancel`, `resume`, `receipt`, `events`, `review`, `reconcile`; for the worker of the run
   `append_event`, `dispatch_effect`, `settle_effect`, `finish`; for a run whose worker is lost `take_over`, `close`.
-- `tokenizer.*` (system only): `count`, `discover_local`, `list_profiles`, `tokenize_search`.
+- `tokenizer.*` (system only): `count`, `compress_tool_output`, `discover_local`, `list_profiles`, `tokenize_search`.
 - `ledger.*` (system only, but the owner may also call `session_search`, `get_entry`, `organ_accounts` and `organ_usage`): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
   `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `write_span`, `query_trace`,
   `save_turn_snapshot`, `get_turn_snapshots`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`, `outbox_pending`,
@@ -269,7 +269,8 @@ On macOS the kernel starts its own program again beside each command (`harness-k
 gone. Nobody else starts it.
 
 A lock of `guards.acquire_lock` belongs to its `owner` on its connection and ends with the connection. `guards.reserve` takes budget before a call to a
-provider and `guards.settle` says how the call ended; a call that nobody settled stays counted.
+provider and `guards.settle` says how the call ended; a call that nobody settled stays counted. `provider.open_request` sends one request for one
+reservation: `entry_id` is the name that `guards.reserve` gave, and the reservation has to name the model (`model_id`).
 
 ## Live events (`run.events`)
 

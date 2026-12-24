@@ -42,7 +42,7 @@ export class Meeting {
       toolCallSignal: provider.toolCallSignal,
       usageDialect: provider.usageDialect,
       model: (id) => provider.model(id),
-      listModels: (signal) => provider.listModels(signal),
+      listModels: (signal, chargeId) => provider.listModels(signal, chargeId),
       stream: (request) => {
         if (!isFirst) return provider.stream(request);
         isFirst = false;

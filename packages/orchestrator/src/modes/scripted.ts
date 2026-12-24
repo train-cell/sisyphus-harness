@@ -46,7 +46,7 @@ export async function scripted(
   // The crew works beside the script. When the task is over, the script is over too.
   const working = crew.work(more.signal).catch((error: unknown) => broken.abort(error));
   const stop = AbortSignal.any([at.signal, broken.signal]);
-  const tools = toolsFor({ ...options, at, board, crew, stop });
+  const tools = toolsFor({ ...options, at, board, crew, stop, inLine: line() });
   const limits = { timeoutMs: A_LONG_TIME_MS, memoryBytes: MEMORY_BYTES };
   let result: Awaited<ReturnType<typeof runInSandbox>>;
   try {
@@ -86,6 +86,17 @@ interface Around extends ScriptedOptions {
   readonly board: Board;
   readonly crew: Crew;
   readonly stop: AbortSignal;
+  /** One new agent after the other: each one has to see who is there before it, and the record takes its time. */
+  readonly inLine: <T>(work: () => Promise<T>) => Promise<T>;
+}
+
+function line(): Around["inLine"] {
+  let last: Promise<unknown> = Promise.resolve();
+  return (work) => {
+    const mine = last.then(work);
+    last = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
+    return mine;
+  };
 }
 
 function toolsFor(around: Around): ScriptTool[] {
@@ -138,31 +149,36 @@ async function checked(command: RunCommand, line: string, stop: AbortSignal) {
 }
 
 async function agent(
-  { contract, board, stop }: Around,
+  around: Around,
   key: string,
   values: unknown,
 ): Promise<{ ok: boolean; text: string; files: readonly string[] }> {
+  const { board, stop, inLine } = around;
   const id = `s-${key}`;
-  if (!board.state.cards.some(({ card }) => card.id === id)) {
-    if (board.state.cards.length >= MOST_AGENTS)
-      throw new OrchestratorError("ERR_SCRIPT", `a script has at most ${MOST_AGENTS} agents`);
-    const { task, scope, done, title } = asked(values);
-    const [found] = await cardsOf([{ id, goal: task, scope, done }], contract);
-    if (found === undefined) throw new TypeError("no part was made");
-    const open = board.state.cards.filter((one) => !hasEnded(one)).map(({ card }) => card);
-    const card: Card = {
-      ...found,
-      ...(typeof title === "string" && title.trim() !== "" ? { title: visible(title) } : {}),
-      behind: behindOf(found, open),
-    };
-    await board.write({ change: "card", card });
-  }
+  await inLine(() => cardFor(around, id, values));
   const { state, answer, why, files } = await board.until((now) => {
     const one = cardOn(now, id);
     return hasEnded(one) ? one : null;
   }, stop);
   const ok = state === "accepted";
   return { ok, text: ok ? answer : (why ?? ""), files: ok ? files : [] };
+}
+
+/** Puts the agent on the board, when no earlier run of the script has done it. */
+async function cardFor({ contract, board }: Around, id: string, values: unknown): Promise<void> {
+  if (board.state.cards.some(({ card }) => card.id === id)) return;
+  if (board.state.cards.length >= MOST_AGENTS)
+    throw new OrchestratorError("ERR_SCRIPT", `a script has at most ${MOST_AGENTS} agents`);
+  const { task, scope, done, title } = asked(values);
+  const [found] = await cardsOf([{ id, goal: task, scope, done }], contract);
+  if (found === undefined) throw new TypeError("no part was made");
+  const open = board.state.cards.filter((one) => !hasEnded(one)).map(({ card }) => card);
+  const card: Card = {
+    ...found,
+    ...(typeof title === "string" && title.trim() !== "" ? { title: visible(title) } : {}),
+    behind: behindOf(found, open),
+  };
+  await board.write({ change: "card", card });
 }
 
 function asked(values: unknown): Record<string, unknown> {

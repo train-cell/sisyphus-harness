@@ -46,7 +46,7 @@ export function originIn(home: string): OriginOf {
 
 let numbers = 0;
 
-/** A person who talks with the harness: every message is a run that goes on from the one before. */
+/** A person who talks with the harness: every message is a run of the same conversation. */
 export class Talk {
   readonly runs: string[] = [];
   readonly project_id: string;
@@ -64,7 +64,12 @@ export class Talk {
   async say(
     words: string,
     turns: unknown[],
-    more: { readonly shop?: Shop; readonly origin_id?: string } = {},
+    more: {
+      readonly shop?: Shop;
+      readonly origin_id?: string;
+      /** What the harness lets a helper look at: the goal, and the run whose work it is. */
+      readonly below?: string;
+    } = {},
   ): Promise<string> {
     const { system, home } = this.#at;
     this.#session ??= (
@@ -76,8 +81,10 @@ export class Talk {
       })
     ).session_id;
     const run_id = `talk-${++numbers}`;
-    const goal: string = this.#goal === null ? words : `${this.#goal}\n\n${words}`;
-    this.#goal = goal;
+    const { origin_id, below } = more;
+    const isOwn = below === undefined;
+    const goal: string = this.#goal === null || !isOwn ? words : `${this.#goal}\n\n${words}`;
+    if (isOwn) this.#goal = goal;
     const { project } = contractOf();
     const contract: TaskContract = contractOf({
       ...CONTRACT,
@@ -85,12 +92,11 @@ export class Talk {
       session_id: this.#session,
       goal,
       project: { ...project, project_id: this.project_id },
+      ...(isOwn ? {} : { mode: "plan", editable_scope: [], tool_classes: ["read"] }),
     });
-    const parent = this.runs.at(-1);
-    const { origin_id } = more;
     const grant = await system.call("run.submit", {
       contract,
-      ...(parent === undefined ? {} : { parent_run_id: parent }),
+      ...(below === undefined ? {} : { parent_run_id: below }),
       ...(origin_id === undefined ? {} : { origin_id }),
     });
     const store = await KernelRunStore.connect({ appHome: home, grant });

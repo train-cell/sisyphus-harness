@@ -18,10 +18,19 @@ export interface Carried {
   readonly path: string;
   /** Null for a list of models. */
   readonly body: string | null;
+  /** The name of the reservation that pays for it. */
+  readonly chargeId: string;
   readonly signal: AbortSignal | undefined;
 }
 
 export type Carrier = (request: Carried) => Promise<Response>;
+
+/** `fetch` for one endpoint. Each request says which reservation pays for it. */
+export type PaidFetch = (
+  input: Parameters<FetchFunction>[0],
+  init: Parameters<FetchFunction>[1],
+  chargeId: string | null,
+) => Promise<Response>;
 
 export interface TransportOptions {
   readonly providerId: string;
@@ -58,11 +67,11 @@ export function endpointUrl(baseUrl: string): URL {
   return url;
 }
 
-export function guardedFetch(options: TransportOptions): FetchFunction {
+export function guardedFetch(options: TransportOptions): PaidFetch {
   const base = endpointUrl(options.baseUrl);
   const folder = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
   const send = options.fetch ?? globalThis.fetch;
-  return async (input, init) => {
+  return async (input, init, chargeId) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.origin !== base.origin || !url.pathname.startsWith(folder)) {
       throw new RuntimeError("ERR_ENDPOINT", "a request left the configured endpoint");
@@ -73,8 +82,10 @@ export function guardedFetch(options: TransportOptions): FetchFunction {
       const isPlain = url.search === "" || url.search === "?beta=true";
       if (!isPlain || (body !== null && typeof body !== "string"))
         throw new RuntimeError("ERR_ENDPOINT", "this request cannot go through the kernel");
+      if (chargeId === null)
+        throw new RuntimeError("ERR_NOT_RESERVED", "no budget was taken for this request");
       const path = url.pathname.slice(folder.length);
-      return options.carrier({ path, body, signal: init?.signal ?? undefined });
+      return options.carrier({ path, body, chargeId, signal: init?.signal ?? undefined });
     }
     const headers = new Headers({
       accept: "application/json",

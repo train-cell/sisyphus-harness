@@ -15,7 +15,7 @@ import type {
   ToolPlan,
   ToolSpec,
 } from "@harness/runtime";
-import { bashTool } from "../core/bash-tool.ts";
+import { bashTool, type ShortenOutput } from "../core/bash-tool.ts";
 import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS } from "../core/code-tool.ts";
 import { editTool, readTool, writeTool } from "../core/file-tools.ts";
 import { CORE, TOOL_SEARCH } from "../core/names.ts";
@@ -43,6 +43,8 @@ export interface RunToolsOptions extends PipelineOptions {
   readonly editFormat?: EditFormat;
   /** Tells the model what an edit has broken. */
   readonly watch?: EditWatch;
+  /** Makes the output of a command short by what it is. Without it the middle is cut out. */
+  readonly shorten?: ShortenOutput;
   readonly insideLimits?: Partial<InsideLimits>;
   readonly scriptLimits?: Partial<ScriptLimits>;
 }
@@ -75,7 +77,7 @@ export class RunTools implements ToolHost, ToolGate {
       readTool(kernel, format, settings.outputBytes),
       editTool(format, options.watch),
       writeTool(options.watch),
-      { ...bashTool(kernel, settings.outputBytes), changes },
+      { ...bashTool(kernel, settings.outputBytes, options.shorten), changes },
       runStatusTool(kernel),
     ]);
     this.shelf = new Shelf(registry, contract, settings);

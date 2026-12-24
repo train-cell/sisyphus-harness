@@ -19,6 +19,8 @@ import {
   SessionTrees,
   type TaskContract,
 } from "@harness/runtime";
+import { codeOf } from "../cause.ts";
+import { WRITE_TAKEN, whenGone } from "./again.ts";
 import { type Job, newRunId, submit } from "./begin.ts";
 import { type Routed, recordOfChoice } from "./route.ts";
 import { type Story, storyOf } from "./story.ts";
@@ -32,11 +34,15 @@ export interface Takeover {
   readonly waitMs: number;
 }
 
-/** What goes on after a run that has ended, or null. `why` says to a person that something could have gone on and does not. */
+/**
+ * What goes on after a run that has ended, or null. `why` says to a person that something could have gone on and does not. The last command
+ * of the first run can have a moment left, and nobody else writes there before it has ended.
+ */
 export async function takeoverAfter(
   system: System,
   { route, ...job }: Job,
   receipt: Receipt,
+  signal: AbortSignal,
 ): Promise<Takeover | { readonly why: string } | null> {
   if (route === undefined || receipt.terminal_state !== "failed") return null;
   const { routed, tried } = route;
@@ -57,7 +63,15 @@ export async function takeoverAfter(
   const contract: TaskContract = { ...run.contract, run_id, goal, caps };
   const choice: RouteChoice = { ...routed.choice, selected: to, reason: notice };
   const decision = recordOfChoice({ ...routed, choice }, run_id, 0, detour.kind);
-  const grant = await submit(system, contract, decision, run.run_id);
+  let grant: Job["grant"];
+  try {
+    const ask = () => submit(system, contract, decision, run.run_id);
+    grant = await whenGone(WRITE_TAKEN, ask, signal);
+  } catch (error) {
+    if (signal.aborted) return null;
+    if (codeOf(error) !== WRITE_TAKEN) throw error;
+    return { why: "a command of this run is still at work in the same place" };
+  }
   return {
     notice,
     waitMs,
@@ -89,12 +103,14 @@ function detourFor(
 }
 
 /** For an agent of a larger task, which has no decision of its own. The kernel holds the limits of the task for all its agents together. */
-const knownIn = ({ usage }: Receipt): Pick<RouteRecord["charged"], "tokens" | "cost_usd"> => ({
+const knownIn = ({
+  usage,
+}: Receipt): Pick<RouteRecord["charged"], "tokens" | "cost_usd_at_most"> => ({
   tokens:
     (usage.input_uncached_tokens ?? 0) +
     (usage.input_cached_tokens ?? 0) +
     (usage.output_tokens ?? 0),
-  cost_usd: usage.cost_usd ?? 0,
+  cost_usd_at_most: usage.cost_usd ?? 0,
 });
 
 /** What the runs before have not used. The kernel holds tokens and money for all of them together, and this holds the rest. */
@@ -104,14 +120,14 @@ function left(
   story: Story,
   /** By the budget of the kernel, in which a request without an answer counts with the most that it can have used. The receipt says only
    * what is known, and after an outage that is nothing. */
-  charged: Pick<RouteRecord["charged"], "tokens" | "cost_usd">,
+  charged: Pick<RouteRecord["charged"], "tokens" | "cost_usd_at_most">,
 ): ContractTypes["BudgetCaps"] | null {
   const used = {
     max_tokens: charged.tokens,
     max_turns: story.turns.length,
     max_wall_ms: Math.max(0, Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc)),
-    // An unknown cost leaves nothing: only a model without a price goes on then.
-    max_cost_usd: charged.cost_usd ?? caps.max_cost_usd ?? 0,
+    // A cost without a bound leaves nothing: only a model without a price goes on then.
+    max_cost_usd: charged.cost_usd_at_most ?? caps.max_cost_usd ?? 0,
   };
   const rest: { -readonly [K in keyof typeof caps]: (typeof caps)[K] } = { ...caps };
   for (const name of Object.keys(used) as (keyof typeof used)[]) {

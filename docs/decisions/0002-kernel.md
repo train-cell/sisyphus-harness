@@ -166,7 +166,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | Code | Meaning | `data.code` examples |
 |---|---|---|
 | -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_CODE_QUESTION`, `ERR_EDIT_INVALID`, `ERR_EDIT_OVERLAP`, `ERR_EDIT_ENCODING`, `ERR_INTERNAL` |
-| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED` |
+| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED`, `ERR_NOT_RESERVED` |
 | -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE` |
@@ -196,7 +196,7 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 63 reads, 60 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 64 reads, 60 writes with a
 `command_id`, one same-key write and seven `not_safe` methods.
 
 - `command_id` (60 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
@@ -444,6 +444,19 @@ Rules:
 each with its other forms and aliases, and a mark for a word that says little. A program that compares words of its own uses this, so Greek
 is handled at one place.
 
+`tokenizer.compress_tool_output` (system, Appendix B, plan §8.4) gives a stored output of a run within `room` bytes (400 bytes to 1 MiB): test
+logs, compilers, stack traces, diffs, JSON and logs by what they are, and any other text without its middle.
+
+- **It only reads.** The whole output stays in the store. The answer says what the output is, how many lines are shown, and what is missing by
+  its kind. Whoever asks shows the digest beside it.
+- **What a terminal does not show is counted too:** a line that was written over, and a text in an order without an end. Such an output is
+  not called whole, and one without any letter says so. In a file with no other line end, `\r` is one.
+- **The run decides what may be read.** The output has to belong to the project of the run, as for `store.get_blob`.
+- **The kernel does not look into the output itself.** It belongs to somebody else. The program that counts tokens does it, with the same limits
+  of time and memory, in a process of its own for each output. So nobody who counts waits for a long output, and one at which the
+  process ended is not tried again. They are shortened one after the other, and the question for the process is written only when its turn
+  comes: it can have six times the size of the output. An output above 64 MiB is `ERR_BLOB_TOO_LARGE`.
+
 ## Not in this build
 
 - Automatic promotion. The switch and its conditions are there (`guards.killswitch_status` shows them), and nothing asks it before M4.4.
@@ -501,12 +514,25 @@ cannot name an address. Appendix B has no method for this, so M2.1 adds two, bot
 
 | Method | What it does |
 |---|---|
-| `provider.open_request` | Checks the request and sends it. The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit |
+| `provider.open_request` | Checks the request and sends it. `entry_id` names the reservation of `guards.reserve` that pays for it (see below); without a good one it is refused (`ERR_NOT_RESERVED`). The contract of the run must name the provider, and a run that stays on this computer reaches only `127.0.0.1` or `[::1]`. A model elsewhere without a price is refused (`ERR_PRICE_UNKNOWN`), because nobody could keep a limit |
 | `provider.read_answer` | The next part of the answer, at most 1 MiB, after at most `wait_ms` (30 seconds at most). What was taken once is gone. With `stop` the request ends now. At the end `failed` says what went wrong, or `most_micro_usd` says what the request can have cost at most, in millionths of a dollar |
 
 - **What is checked** by the broker of `harness-trust` before anything is sent: the whole address letter by letter, the model, the members of
-  the body, the most that the answer may cost against `max_cost_usd` of the contract, and that no part of the key stands in the body. A
-  refusal arrives with the first `provider.read_answer`. Reserving and settling a budget over several requests comes with M2.2.
+  the body, the most that the request can cost and have against what was reserved for it, and that no part of the key stands in the body. A
+  refusal arrives with the first `provider.read_answer`.
+- **One reservation, one request** (M2.2). The limits of a run, of the runs above it and of the owner stand in `guards.reserve`, which only the
+  runtime may call. The kernel does not take it from the worker that it was done. A reservation pays for a request when it is open, of the
+  same run, of the lease that the worker has now, of the same provider, and of the model that the body names. The kernel marks it as used
+  before the request leaves, in one write, so of two callers one gets it. A change of the lease and a start of the kernel close
+  every open reservation, so none pays a second time after a crash. A repeat is a new attempt with a reservation of its own, and so is
+  a list of models, which costs nothing. A request that finds no free place (`ERR_PAUSED`) has not used its reservation.
+- **How heavy a request is.** For money the kernel takes every letter of the body for a token and adds what a provider can add by itself. That
+  is several times what the input will really cost, and it is no guess that a strange text could pass. For tokens it takes a third of
+  the bytes and everything that may be written. Both sides work this out from the same body (`packages/runtime/src/providers/weight.ts` and
+  `crates/harness-trust/src/secrets/broker/body.rs`), and a test compares them to the last millionth. What was not used comes back with
+  `guards.settle`. A reservation without a cost has reserved no money, so its request may cost none.
+- **What this does not hold.** A model server on this computer without a key is asked directly and not through the kernel. The runtime reserves
+  for it in the same way, but nothing would stop another program of this user from asking it.
 - **The price of the input counts twice**, because writing to a cache for an hour costs that much. A provider can ask more for a very long
   request. This program does not know that, so the owner writes the higher price.
 - **The connection.** TLS with the roots that the system keeps in a file which only the system can change (`/etc/ssl/cert.pem` on macOS), no
@@ -616,19 +642,29 @@ Appendix A has a table for the choice of a model, and Appendix B no method for i
 | Method | What it does |
 |---|---|
 | `guards.owner_budget` | What all runs have used today and in this month, the limits of the owner, and whether they would let a call of this size through now. It belongs to no run and reserves nothing: whoever chooses a model asks it before there is a run |
-| `route.record` | The runtime keeps a decision (`RouteDecision`), once for each step of a run and before the work. The same decision again gives the stored one, and another one for the same step is a conflict. It is refused when one of its eligible routes leaves the contract of the run (a model far away for a run that stays here, a provider that the contract does not name), when it chooses or shadows a route that was not eligible, when it says itself what was used, and when the run has ended |
+| `route.record` | The runtime keeps a decision (`RouteDecision`), once for each step of a run and before the work. The same decision again gives the stored one, and another one for the same step is a conflict. It is refused when one of its eligible routes leaves the contract of the run (a model far away for a run that stays here, a provider that the contract does not name), when it calls a model one of this computer whose provider `config/models.json` has on another one, when it chooses or shadows a route that was not eligible, when it says itself what was used, and when the run has ended |
 | `route.list` | Decisions with what became of them, the newest first, or those of one run: the state of the run, whether a check of it passed, its time, and what its attempts and those of its helpers were charged. A caller that works for one project gets the decisions of that project |
-| `route.outcomes` | From the newest 5000 decisions, for each model and kind of task: how many ended, how many of them with a passed check, what they cost and how long they took |
+| `route.outcomes` | From the newest 2,000 decisions, for each model and kind of task: how many ended, how many of them with a passed check, what they cost and how long they took |
 
 **The numbers are the kernel's.** Which rule chose a model is said by the runtime. How the run ended, what it used and what it cost comes from its
 receipt and its budget. An outcome counts only work of a person: a measurement, a trial and a job of the calendar say nothing about real tasks. A
 run with two routes is a proof for neither of them, one that a person has stopped is no failure, and a cost that is not known makes the sum unknown.
-A run without a request that counts has cost nothing: none was made, or the provider refused every one.
+The same holds for a time: a run whose clock was set back has none. A decision can be written until the run ends, so also after the work. A
+run is therefore a proof only for a model that its own requests have asked, and for none when they have asked another provider too.
+A run without a request that counts has cost nothing only when neither it nor a run below it has succeeded or used anything by its receipt:
+then none was made, or the provider refused every one. With a use and no attempt that counts tokens, the cost is not known.
+
+What was charged says apart how many attempts are `uncertain`: they go on, or nobody has said what they used. `tokens` and `cost_usd_at_most` count
+them with the most that they can have used, as the limits do, and `uncertain_tokens` says how much of the tokens that is. `cost_usd` is then
+null, here and in the outcomes, because the most is no cost. Whoever hands a task over subtracts the most from what the next model may
+use, and whoever tells a person or compares models takes only the known cost. A model that bills nothing has cost nothing in every case.
 
 **Limits of a turn and a month.** A reservation can say to which turn of its run it belongs. `limits.json` has `turn` and `month` beside `day`
 (§8.5), with no number unless the owner writes one. All attempts of a turn count together, so a call that is made again uses what is left of its turn. A
 reservation that names no turn has to fit into the limit of a turn alone. The helpers of a run count against the limits of the run above them,
-and each of them has its own turns. A month is one of the calendar in UTC, and a clock that is set back does not give it a second time.
+and each of them has its own turns. A month is one of the calendar in UTC. A clock that is set back does not give it a second
+time, and neither does one that is put right again: only a month that is later than every one in which something was reserved gives a new
+budget (`guards.md`, "A day and a month when the clock changes").
 
 ## A run below another one
 
@@ -636,22 +672,48 @@ A run can name the run above it (`parent_run_id`). It is a helper of that task, 
 such runs three rules. The ledger holds them in the transaction that makes or ends a run, so no caller can forget them, and two helpers that
 begin in the same moment cannot both pass.
 
-1. **It may do nothing that the run above it may not.** It belongs to the same project, asks at least as often (`plan` least of all, then `ask`,
-   `worktree`, `accept_edits`; `sandbox_eval` only below itself), changes no other places, has no other kinds of tools, sends its words to
-   nobody else, and has a deadline that is no later when the run above it has one. The refusal is `ERR_CONTRACT_RULE` with the member.
-2. **Two runs of one task that work at once never may change the same place.** Asked are all open runs of the task but the ones above the new
-   one, which wait for it. The later one is refused with `ERR_WRITE_TAKEN` (-32002) and the ID of the run that has the place; when that one has
-   ended, the place is free. Places are compared by their names without case and in one form of Unicode, so another spelling is no other
-   place. A link is no way around it, because the permissions change nothing behind a link. A `plan` changes nothing and takes no place.
+A follow-up of the person is no such run: it begins a task of its own, and only the conversation joins it to the one before. Whoever reads a
+conversation, like the learning from corrections (§9.2), finds what was asked before by its session. The goal of a run below another one was
+written by the harness when it is not the goal of its task, so nobody learns from it what a person said.
+
+1. **It may do nothing that the run above it may not.** It asks at least as often (`plan` least of all, then `ask`, `worktree`,
+   `accept_edits`), changes no other places, has no other kinds of tools, sends its words to nobody else, and has no more turns, no more time
+   and no later deadline when the run above it has a limit for them. Below a `sandbox_eval` begins only another one: nobody is asked there, so a
+   `plan` would get a question where the run above it gets a no. The refusal is `ERR_CONTRACT_RULE` with the member. A run above that belongs to
+   another project is `ERR_NOT_FOUND`, like one that is not there.
+2. **Two runs of one task that work at once never may change the same place.** Asked are all runs of the task that work, but the ones above the
+   new one. The later one is refused with `ERR_WRITE_TAKEN` (-32002) and the ID of the run that has the place.
+   - *A place* is compared by its name in the project, without case and in one form of Unicode, so another spelling is no other place. A link is
+     no way around it, because the permissions change nothing behind a link. A `plan` changes nothing and takes no place.
+   - *The folder* of the lower run has to be the one of the run above it, by its real path and its numbers, or a worktree of the same repository
+     in which it is the same part. So one name always means one place. A `.git` file is believed only when the data that it names point
+     back to it, and the main checkout is no worktree. Which worktree it is, says whoever submits the run. All copies come together
+     in the end, so a place is taken in all of them.
+   - *A run works* until it has ended and none of its effects is on its way any more. The command of a run that has ended needs a moment to
+     stop, and until then its place is taken, also for the run that takes over from it, and whatever ended it (`run.finish`, `run.cancel`,
+     `run.close`). Whoever wants the place asks again.
+   - *The run above* is no such pair with the lower one, whose places are a part of its own. The two take turns instead: while somebody below it
+     works in its own folder, the upper one begins no effect (`ERR_WRITE_TAKEN`), and while something that it has begun there is prepared or on
+     its way, nobody below it gets a place there (`ERR_WRITE_TAKEN` too). In a copy the lower one disturbs nobody.
+   - *What the run above may not do now, nobody begins to do for it.* Below a run that waits for a person, is paused or reconciles begins only
+     a run that changes nothing. The refusal is the one that the run above gets for an effect of its own (`ERR_INVALID_TRANSITION`,
+     `ERR_RECONCILE_REQUIRED`). Asked is the nearest run above that has not ended. A helper that works already goes on.
 3. **It does not outlive the run above it.** Whatever ends a run (its worker, a cancel, a close, the kernel itself) ends every open run below
-   it in the same transaction, as `cancelled` with the reason `above_ended`. The kernel then stops the commands of each of them, with all
-   their processes. An effect that a helper had begun stays in its receipt as an open one. Nothing begins below a cancelled run.
+   it in the same transaction, as `cancelled` with the reason `above_ended`, the lowest one first. The kernel then stops the commands of each of
+   them and of the run itself, with all their processes. All are told before anybody waits for one. `run.finish` and `run.close` are answered
+   when these commands have ended, `run.cancel` at once. A repeat of the call waits for the same commands and stops nobody who has begun
+   below the run since then. An effect that
+   a helper had begun stays in its receipt as an open one, and no run succeeds while the outcome of a run below it is open.
+   - Nothing begins below a run that has ended, with two exceptions. Below a *failed* run begins the one that takes its task over. There is one of
+     them (`runs.takes_over`), and it has the place of the failed one: when that one was a helper, its lead has to work still. Below a run that has
+     *succeeded* somebody may look at the work, in a run that may change no place, like the critic of §8.3.
 
 What each helper really writes is held by the permissions of its own run, as for every run: this section only makes sure that these rights do not
 meet. The limits of the run above count for all of them together (see above).
 
 `ledger.session_list` leaves out the session of a helper that has one of its own: whoever goes on with the last conversation of a project
-means the task, and not the talk of a part of it. `ledger.session_get` still reads it.
+means the task, and not the talk of a part of it. A session in which a task has begun stays in the list, also when a helper works in it later.
+`ledger.session_get` reads all of them.
 
 ## What a worker writes
 
@@ -748,8 +810,13 @@ them in the transaction of the event. The body of an entry stays the text for pe
   and the open effects. The reason is `crashed` for a run whose worker is lost, and `closed_by_reconcile` for a run that reconciles and has no
   open effect any more. It works on low disk.
 - **A command of the lost worker** can still run in the sandbox, because somebody else may have asked for it. `run.take_over`, `run.resume` and
-  `run.close` stop it as `run.cancel` does: it would write beside the next worker, or in a run that has ended. Its effect stays `unknown`,
-  because its lease has ended. A repeat of the call stops nothing: the commands are those of the next worker by then.
+  `run.close` stop it as `run.cancel` does: it would write beside the next worker, or in a run that has ended. A repeat of the call stops
+  nothing: the commands are those of the next worker by then. An effect is `unknown` only when nothing of it runs any more: that of a command
+  at work stays `dispatched` until the command has ended, and the places of its run are taken until then, also when somebody cancels the run
+  in between. The kernel then marks it `unknown`, whoever has the lease by that time, so the next worker looks at it before it goes on.
+- **A command that the kernel runs** is settled by the kernel. `run.settle_effect` for its effect is refused with `ERR_PAUSED` while it runs:
+  a worker that says "confirmed" would free a place in which its command still writes. When the kernel could not write the outcome down, the
+  worker can say it afterwards.
 - **A run that has ended** has no worker to give it to, but its effects can be open: a cancel does not undo what was dispatched, and the
   worker may still say what came of it. Once it is lost, the kernel marks what is still prepared or dispatched as `unknown` by itself and
   ends the lease, so that `run.reconcile` works without a new start. The run keeps its end, its receipt and its last event. A command of the

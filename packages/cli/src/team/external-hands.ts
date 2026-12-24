@@ -28,10 +28,10 @@ import {
   type TaskContract,
 } from "@harness/runtime";
 import { KernelTools } from "@harness/tools";
-import { codeOf } from "../cause.ts";
+import { codeOf, messageOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { evidenceText } from "../show/external.ts";
-import { closeQuestions } from "../work/again.ts";
+import { closeQuestions, WRITE_TAKEN } from "../work/again.ts";
 import { RunApprover } from "../work/approver.ts";
 import { Opened } from "../work/assemble.ts";
 import { CommandChecks, checksFor } from "../work/checks.ts";
@@ -40,7 +40,7 @@ import { storedFlags } from "../work/flags.ts";
 import { projectAt } from "../work/project.ts";
 import { readyIn } from "./external-ready.ts";
 import type { HelperGuard } from "./guard.ts";
-import { type Around, endedOf, LEAD_STOPPED, notDone, takeBack } from "./hands.ts";
+import { type Around, endedOf, LEAD_STOPPED, notDone, submitBelow, takeBack } from "./hands.ts";
 import type { SharedSitting } from "./sitting.ts";
 
 type Run = ContractTypes["Run"];
@@ -93,9 +93,14 @@ export class ExternalHands implements Pick<Hands, "work" | "goOn"> {
     const errand = await guard.start(given, signal);
     if ("refusal" in errand) return notDone(`an agent was refused: ${errand.refusal}`);
     const contract = await this.#contractOf(errand, name);
-    const grant = await system.call("run.submit", {
-      ...{ contract, command_id: contract.run_id, parent_run_id: lead.run_id },
-    });
+    let grant: RunGrant;
+    try {
+      grant = await submitBelow(system, lead.run_id, contract, signal);
+    } catch (error) {
+      // The last command of another agent still works there, and whoever leads the task finds another way.
+      if (codeOf(error) !== WRITE_TAKEN) throw error;
+      return notDone(messageOf(error));
+    }
     return this.#toEnd(grant, errand, name, listening, signal);
   }
 

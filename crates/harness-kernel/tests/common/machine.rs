@@ -276,3 +276,30 @@ pub fn person_with_run(home: &Home, run: &str, caps: Value) {
         json!({}),
     );
 }
+
+fn git(root: &std::path::Path, arguments: &[&str]) {
+    let done = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-C"])
+        .arg(root)
+        .args(arguments)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+}
+
+/// Puts everything in this folder into a repository of its own.
+pub fn repository(root: &std::path::Path) {
+    git(root, &["init", "-q"]);
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", "x"]);
+}
+
+/// A worktree of the repository of this folder, beside the app home.
+pub fn copy_of(home: &Home, root: &std::path::Path, name: &str) -> PathBuf {
+    let copy = home.marker(name);
+    git(
+        root,
+        &["worktree", "add", "-q", "--detach", copy.to_str().unwrap()],
+    );
+    copy.canonicalize().unwrap()
+}

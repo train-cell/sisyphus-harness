@@ -1,0 +1,59 @@
+   Compiling totals v0.1.0 (/Users/example/demo/rs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (/Users/example/demo/rs-target/debug/build/totals/d58b7010c8a1d454/out/totals-d58b7010c8a1d454)
+
+running 29 tests
+test tests::a3 ... ok
+test tests::a4 ... ok
+test tests::a1 ... ok
+test tests::a2 ... ok
+test tests::a6 ... ok
+test tests::a5 ... ok
+test tests::a7 ... ok
+test tests::a8 ... ok
+test tests::a9 ... ok
+test tests::b1 ... ok
+test tests::b2 ... ok
+test tests::b3 ... ok
+test tests::b4 ... ok
+test tests::b5 ... ok
+test tests::b6 ... ok
+test tests::b7 ... ok
+test tests::b8 ... ok
+test tests::b9 ... ok
+test tests::c1 ... ok
+test tests::c2 ... ok
+test tests::c3 ... ok
+test tests::c4 ... ok
+test tests::c5 ... ok
+test tests::c6 ... ok
+test tests::c7 ... ok
+test tests::c8 ... ok
+test tests::c9 ... ok
+test tests::sums_all ... FAILED
+test tests::unwraps ... FAILED
+
+failures:
+
+---- tests::sums_all stdout ----
+οι τιμές
+
+thread 'tests::sums_all' (85743990) panicked at src/lib.rs:13:9:
+assertion `left == right` failed: όλες οι τιμές
+  left: 250
+ right: 350
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::unwraps stdout ----
+
+thread 'tests::unwraps' (85743991) panicked at src/lib.rs:18:14:
+called `Result::unwrap()` on an `Err` value: "δεν είναι αριθμός"
+
+
+failures:
+    tests::sums_all
+    tests::unwraps
+
+test result: FAILED. 27 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

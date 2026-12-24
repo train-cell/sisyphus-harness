@@ -14,6 +14,7 @@ import { lookWith } from "../external/look.ts";
 import { commandsOf, type RunCommand, stageJudge } from "../lead/judge.ts";
 import { Steps } from "../lead/steps.ts";
 import type { Stage } from "../stage/stage.ts";
+import { WORK_FAILED } from "./planned.ts";
 import { cardsOf, isClear, partsIn, splitStep } from "./split.ts";
 
 export interface ParallelOptions {
@@ -61,7 +62,10 @@ export async function parallel(
   const text = summaryText(board.state);
   // The checks of the task have the last word. A person reads here what came of each part.
   options.note(`everything that was accepted is on the branch ${stage.branch}`);
-  return { text, isSaid: false };
+  const rest = board.state.cards.find(({ card }) => card.id === REST);
+  // Nobody comes after the one who does the rest.
+  const isOpen = rest !== undefined && rest.state !== "accepted";
+  return { text, isSaid: false, ...(isOpen ? { left: WORK_FAILED } : {}) };
 }
 
 /** One agent with the rights of the whole task. */

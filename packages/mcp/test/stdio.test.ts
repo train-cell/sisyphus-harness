@@ -243,7 +243,8 @@ describe("a server that crashes", () => {
   });
 
   it("that never says anything is ended after its time", async () => {
-    const server = program({ mode: "hang-start" }, { limits: { connectMs: 300 } });
+    // On a busy computer the program itself needs a moment until it has written down who it is.
+    const server = program({ mode: "hang-start" }, { limits: { connectMs: 3_000 } });
     const at = await withServers([server.settings]);
     expect(at.servers.status()[0]).toMatchObject({ state: "failed", tools: [] });
     expect(isAlive(server.log()[0]?.pid)).toBe(false);

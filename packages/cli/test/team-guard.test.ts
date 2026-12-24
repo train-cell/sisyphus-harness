@@ -61,12 +61,15 @@ describe("questions of agents", () => {
     const going = shop.cli(["run", "Δύο φάκελοι", ...EDITS, ...TWO, "--wait-minutes", "2"]);
     const code = await shop.questionCode();
     const lead = (await runsIn(shop)).findLast(({ parent_run_id }) => parent_run_id === null);
-    const { events } = await shop.at.system.call("run.events", {
-      run_id: lead?.run_id ?? "",
-      after_seq: 0,
-    });
-    const asked = events.find(({ event_type }) => event_type === "approval_needed");
-    expect(asked?.payload).toMatchObject({ asked_by: "part-1: write one/x.txt" });
+    // The question is open a moment before the task has written it down.
+    const asked = async () => {
+      const wanted = { run_id: lead?.run_id ?? "", after_seq: 0 };
+      const { events } = await shop.at.system.call("run.events", wanted);
+      return events.find(({ event_type }) => event_type === "approval_needed")?.payload;
+    };
+    await expect
+      .poll(asked, { timeout: 30_000 })
+      .toMatchObject({ asked_by: "part-1: write one/x.txt" });
     const yes = await shop.cli(["approve", code], {
       isTerminal: true,
       replies: [["Allow this once?", "y"]],

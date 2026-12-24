@@ -89,9 +89,15 @@ const ADDED_FOR_FORMAT: u64 = 1_024;
 const FORMATS: [&str; 3] = ["response_format", "output_config", "text"];
 const CONVERSATION: [&str; 4] = ["messages", "input", "system", "instructions"];
 
+/// So many bytes of a text stand for a token at least, in the languages that people write. It is the rule by which a run reserves
+/// (`packages/runtime/src/loop/spend.ts`), and the measured number takes its place after the answer.
+const BYTES_OF_A_TOKEN: u64 = 3;
+
 pub(super) struct Checked {
     pub model: Option<String>,
     pub most_micro_usd: u64,
+    /// By this number a request counts against a limit of tokens, until somebody has measured it.
+    pub tokens: u64,
 }
 
 pub(super) fn check(
@@ -109,6 +115,7 @@ pub(super) fn check(
                 Ok(Checked {
                     model: None,
                     most_micro_usd: 0,
+                    tokens: 0,
                 })
             } else {
                 Err(denied("a list of models is asked for without a body"))
@@ -144,18 +151,33 @@ pub(super) fn check(
     if class == BodyClass::Chat {
         output = conversation(members, model)?;
     }
-    let most = if class == BodyClass::TokenCount {
-        0
+    let (most, tokens) = if class == BodyClass::TokenCount {
+        (0, 0)
     } else {
-        let input = u128::from(input_tokens(members, wire, &pictures, model)?);
+        let for_pictures = picture_tokens(&pictures, model)?;
+        let text = (wire.len() as u64).saturating_sub(pictures.bytes);
+        let tokens = text
+            .div_ceil(BYTES_OF_A_TOKEN)
+            .saturating_add(for_pictures)
+            .saturating_add(output);
+        let input = u128::from(input_tokens(members, wire, &pictures, for_pictures));
         let input = input * u128::from(model.input_micro_usd_per_million);
         let output = u128::from(output) * u128::from(model.output_micro_usd_per_million);
-        (input + output).div_ceil(1_000_000)
+        ((input + output).div_ceil(1_000_000), tokens)
     };
     Ok(Checked {
         model: Some(name.to_owned()),
         most_micro_usd: u64::try_from(most).unwrap_or(u64::MAX),
+        tokens,
     })
+}
+
+fn picture_tokens(pictures: &Pictures, model: &ModelGrant) -> Result<u64> {
+    match (pictures.count, model.most_tokens_per_image) {
+        (0, _) => Ok(0),
+        (_, None) => Err(denied("the grant of this model has no price for a picture")),
+        (count, Some(most)) => Ok(count.saturating_mul(most)),
+    }
 }
 
 /// More tokens than the provider can count for what goes in. Text is paid by its length, a picture by the number of the grant, and
@@ -164,13 +186,8 @@ fn input_tokens(
     members: &Map<String, Value>,
     wire: &[u8],
     pictures: &Pictures,
-    model: &ModelGrant,
-) -> Result<u64> {
-    let for_pictures = match (pictures.count, model.most_tokens_per_image) {
-        (0, _) => 0,
-        (_, None) => return Err(denied("the grant of this model has no price for a picture")),
-        (count, Some(most)) => count.saturating_mul(most),
-    };
+    for_pictures: u64,
+) -> u64 {
     let tools = members
         .get("tools")
         .and_then(Value::as_array)
@@ -181,11 +198,11 @@ fn input_tokens(
         ADDED_FOR_TOOLS + tools.saturating_mul(ADDED_FOR_EACH_TOOL)
     };
     let has_format = FORMATS.iter().any(|name| members.contains_key(*name));
-    Ok(longest_text(wire)
+    longest_text(wire)
         .saturating_sub(pictures.bytes)
         .saturating_add(for_pictures)
         .saturating_add(ADDED + for_tools)
-        .saturating_add(if has_format { ADDED_FOR_FORMAT } else { 0 }))
+        .saturating_add(if has_format { ADDED_FOR_FORMAT } else { 0 })
 }
 
 /// The length of the body as the tokenizer can see it. A token stands for one byte of that at least. Most tokenizers read the text

@@ -3,10 +3,10 @@
 
 mod common;
 
-use common::Home;
 use common::machine::{
     contract, ok, person_with_run, refused, start_calm, start_on_machine, submit,
 };
+use common::{Client, Home};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
@@ -453,4 +453,85 @@ fn a_kernel_that_dies_between_reserve_and_settle_keeps_the_reservation() {
         (&check["fits"], &check["run"]["settled_tokens"]),
         (&json!(true), &json!(200))
     );
+}
+
+/// Whoever chooses a model asks before there is a run. An answer that forgets a limit sends the task to a model that then gets nothing.
+#[test]
+fn the_question_before_a_run_knows_every_limit_that_a_reservation_meets() {
+    let (home, _kernel) = world(json!({}));
+    let mut system = home.system();
+    let before =
+        |tokens| json!({"provider_id": "local", "tokens_high": tokens, "cost_usd_high": 0.0});
+    let fits = |system: &mut Client, tokens| {
+        ok(system, "guards.owner_budget", before(tokens))["fits"].clone()
+    };
+    assert_eq!(fits(&mut system, 100), json!(true));
+    let set = json!({"command_id": "cmd-away", "until_utc": in_seconds(3600), "may_run": ["cron"], "max_tokens": 50});
+    ok(&mut home.owner(), "kernel.away_mode_set", set);
+    let told = ok(&mut system, "guards.owner_budget", before(100));
+    assert_eq!(told["fits"], json!(false));
+    let done = system.call("guards.reserve", wish(1, 100, Some(0.0)));
+    assert_eq!(told["refusal"]["message"], done["error"]["message"]);
+    // What was reserved since then counts, and exactly the rest still fits.
+    ok(&mut system, "guards.reserve", wish(1, 20, Some(0.0)));
+    assert_eq!(fits(&mut system, 30), json!(true));
+    assert_eq!(fits(&mut system, 31), json!(false));
+}
+
+/// A negative size would fit into every limit, so no question takes one.
+#[test]
+fn a_size_that_no_call_can_have_is_no_question() {
+    let (home, _kernel) = world(json!({}));
+    let mut system = home.system();
+    for (tokens, cost) in [(-1, 0.0), (10, -5.0), (10, 1e9)] {
+        let mut wrong = wish(1, tokens, Some(cost));
+        for method in ["guards.reserve", "guards.check_budget"] {
+            let code = refused(&mut system, method, wrong.clone());
+            assert_eq!(code, "ERR_SCHEMA_RANGE", "{method} {tokens} {cost}");
+        }
+        wrong = json!({"provider_id": "local", "tokens_high": tokens, "cost_usd_high": cost});
+        let code = refused(&mut system, "guards.owner_budget", wrong);
+        assert_eq!(code, "ERR_SCHEMA_RANGE", "{tokens} {cost}");
+    }
+}
+
+/// The clock of this test cannot be moved, so an entry of a far day is put into the ledger by hand. The way out is read while the kernel runs.
+#[test]
+fn a_far_day_of_the_clock_is_named_and_the_owner_calls_it_wrong_without_a_new_start() {
+    let (home, _kernel) = world(json!({}));
+    let set = |more: &str| {
+        home.config(
+            "limits.json",
+            &format!(r#"{{"day":{{"max_tokens":100}}{more}}}"#),
+        )
+    };
+    set("");
+    let mut system = home.system();
+    ok(&mut system, "guards.reserve", wish(1, 60, Some(0.0)));
+    let ledger = rusqlite::Connection::open(home.path().join("state/ledger.sqlite")).unwrap();
+    let change = "UPDATE budget_entries SET day_utc = '2099-01-01'";
+    assert_eq!(ledger.execute(change, []).unwrap(), 1);
+    let before = json!({"provider_id": "local", "tokens_high": 50, "cost_usd_high": 0.0});
+    for (method, asked) in [
+        ("guards.check_budget", wish(2, 50, Some(0.0))),
+        ("guards.owner_budget", before.clone()),
+    ] {
+        let told = ok(&mut system, method, asked);
+        assert_eq!(told["fits"], json!(false), "{method}");
+        assert_eq!(told["later_day"], json!("2099-01-01"));
+        assert_eq!(told["later_month"], json!("2099-01-01"));
+        let said = told["refusal"]["message"].as_str().unwrap();
+        assert!(
+            said.ends_with("add that day to wrong_days in config/limits.json"),
+            "{said}"
+        );
+    }
+    set(r#","wrong_days":["2099-01-01"]"#);
+    let told = ok(&mut system, "guards.owner_budget", before);
+    assert_eq!(
+        (&told["fits"], &told["later_day"]),
+        (&json!(true), &Value::Null)
+    );
+    assert_eq!(limit(&told, "/wrong_days")["set_by"], json!("owner"));
+    ok(&mut system, "guards.reserve", wish(2, 100, Some(0.0)));
 }

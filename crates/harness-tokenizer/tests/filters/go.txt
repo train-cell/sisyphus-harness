@@ -1,0 +1,25 @@
+--- FAIL: TestTotal (0.00s)
+    totals_test.go:10: Total() = 250, θέλουμε 350
+--- FAIL: TestMany (0.00s)
+    --- FAIL: TestMany/n40 (0.00s)
+        totals_test.go:18: n = 40
+--- FAIL: TestPanics (0.00s)
+panic: runtime error: slice bounds out of range [1:0] [recovered, repanicked]
+
+goroutine 97 [running]:
+testing.tRunner.func1.2({0x104cc0340, 0x5281ce5a6090})
+	/opt/homebrew/Cellar/go/1.27.2/libexec/src/testing/testing.go:2125 +0x1a0
+testing.tRunner.func1()
+	/opt/homebrew/Cellar/go/1.27.2/libexec/src/testing/testing.go:2128 +0x2c8
+panic({0x104cc0340?, 0x5281ce5a6090?})
+	/opt/homebrew/Cellar/go/1.27.2/libexec/src/runtime/panic.go:859 +0x120
+example.com/totals.Total(...)
+	/Users/example/demo/go/totals.go:5
+example.com/totals.TestPanics(0x5281ce5fcfc8?)
+	/Users/example/demo/go/totals_test.go:25 +0x20
+testing.tRunner(0x5281ce5fcfc8, 0x104ccb7d8)
+	/opt/homebrew/Cellar/go/1.27.2/libexec/src/testing/testing.go:2195 +0xc4
+created by testing.(*T).Run in goroutine 1
+	/opt/homebrew/Cellar/go/1.27.2/libexec/src/testing/testing.go:2260 +0x3b8
+FAIL	example.com/totals	0.161s
+FAIL

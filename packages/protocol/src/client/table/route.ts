@@ -8,12 +8,18 @@ type RouteDecision = ContractTypes["RouteDecision"];
 
 /**
  * What the attempts of a run and of its helpers were charged. A cost that nobody knows is null, and never zero. It is zero
- * when no request counts, because the provider refused every one.
+ * when no request counts and nothing shows a use, because the provider refused every one.
  */
 export interface RouteCharged {
   readonly attempts: number;
+  /** Attempts of these that go on, or of which nobody has said what they used. */
+  readonly uncertain: number;
+  /** The uncertain ones count with the most that they can have used, and `uncertain_tokens` says how much of it that is. */
   readonly tokens: number;
+  readonly uncertain_tokens: number;
   readonly cost_usd: number | null;
+  /** With the most that the uncertain ones can have cost. Null when that has no bound either. */
+  readonly cost_usd_at_most: number | null;
 }
 
 export interface RouteRecord {
@@ -67,7 +73,14 @@ const record = object<RouteRecord>({
   state_reason: nullable(str),
   is_verified: bool,
   wall_ms: nullable(int),
-  charged: object<RouteCharged>({ attempts: int, tokens: int, cost_usd: nullable(num) }),
+  charged: object<RouteCharged>({
+    attempts: int,
+    uncertain: int,
+    tokens: int,
+    uncertain_tokens: int,
+    cost_usd: nullable(num),
+    cost_usd_at_most: nullable(num),
+  }),
 });
 
 const outcome = object<RouteOutcome>({
