@@ -51,6 +51,8 @@ class Talk:
     requests: int
     # The words of a change stood in what the model was sent.
     is_told: bool
+    # Connections to other computers that were tried, and stopped.
+    outgoing: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +134,8 @@ class Person:
             raise ExperimentError("ERR_PILOT_TALK", f"no receipt: {said['notes'].strip()[-600:]}")
         result = said["result"]
         end = result["run_id"], result["terminal_state"]
-        return Talk(number, work, *end, said["requests"], said["is_told"])
+        outgoing = tuple(said["outgoing"])
+        return Talk(number, work, *end, said["requests"], said["is_told"], outgoing)
 
     def talks(self, given: Mapping[str, Any], env: Mapping[str, str] | None = None) -> Json:
         """The command `run` with a played model (`evals/experiments/e6/session.ts`)."""

@@ -129,7 +129,7 @@ class Learning:
         kept = self._folder / "accepted"
         beside = self._folder / "accepted.new"
         shutil.rmtree(beside, ignore_errors=True)
-        shutil.copytree(self._folder / "home", beside / "home", symlinks=True, ignore=_at_work)
+        shutil.copytree(self._folder / "home", beside / "home", symlinks=True, ignore=at_work)
         shutil.copytree(self._folder / "steps", beside / "steps")
         with suppress(FileNotFoundError):
             shutil.rmtree(kept)
@@ -262,6 +262,6 @@ def _status(steps: Any, name: str) -> str | None:
     return next((one["status"] for one in steps if one["candidate_id"] == name), None)
 
 
-def _at_work(_folder: str, names: list[str]) -> list[str]:
+def at_work(_folder: str, names: list[str]) -> list[str]:
     """What belongs to a kernel at work, and not to what it has written down."""
     return [name for name in names if name == "run"]
