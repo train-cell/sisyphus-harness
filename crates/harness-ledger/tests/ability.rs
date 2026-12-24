@@ -4,12 +4,11 @@
 mod common;
 
 use common::exams::{
-    EACH, NAMED, attempts, begin, exam, finish, measured, newest, ran, seed_of, work,
+    EACH, NAMED, attempts, begin, exam, finish, flipped, measured, newest, ran, raw, seed_of, work,
 };
-use common::{Home, START_MS, fresh, fresh_clocked, open_at};
+use common::{START_MS, fresh, fresh_clocked, open_at};
+use harness_ledger::LedgerError;
 use harness_ledger::ability::{self, KEPT, ModelRef, Standing, lower_bound, runs::newest_run};
-use harness_ledger::{Ledger, LedgerError};
-use rusqlite::{params, types::Value as SqlValue};
 use serde_json::{Value, json};
 
 /// Where a result is refused.
@@ -323,67 +322,6 @@ fn no_wrong_bit_changes_what_a_model_has_shown() {
     assert!(read < 200, "{read}");
 }
 
-/// Turns every bit of every column of these rows, one after the other, and gives back what each gave that is not damage.
-fn flipped(home: &Home, ledger: &Ledger, table: &str, number: i64) -> Vec<(String, Standing)> {
-    let raw = raw(home);
-    raw.execute_batch(
-        "PRAGMA synchronous = off; PRAGMA foreign_keys = off; PRAGMA ignore_check_constraints = on;",
-    )
-    .unwrap();
-    let statement = raw.prepare(&format!("SELECT * FROM {table}")).unwrap();
-    let columns = statement.column_names();
-    let mut read = Vec::new();
-    for column in columns {
-        let old: SqlValue = raw
-            .query_row(
-                &format!("SELECT {column} FROM {table} WHERE receipt_number = ?1"),
-                [number],
-                |row| row.get(0),
-            )
-            .unwrap();
-        // The text of a receipt is long, and its numbers have a test of their own.
-        let bits = match &old {
-            SqlValue::Text(text) => text.len().min(120) * 8,
-            SqlValue::Integer(_) => 63,
-            _ => 0,
-        };
-        for bit in 0..bits {
-            let new = match &old {
-                SqlValue::Text(text) => {
-                    let mut bytes = text.clone().into_bytes();
-                    bytes[bit / 8] ^= 1 << (bit % 8);
-                    SqlValue::Blob(bytes)
-                }
-                SqlValue::Integer(number) => SqlValue::Integer(number ^ (1 << bit)),
-                other => panic!("{other:?}"),
-            };
-            let cast = if matches!(old, SqlValue::Text(_)) {
-                "CAST(?1 AS TEXT)"
-            } else {
-                "?1"
-            };
-            let change = |new: &SqlValue, number: i64| {
-                raw.execute(
-                    &format!("UPDATE {table} SET {column} = {cast} WHERE receipt_number = ?2"),
-                    params![new, number],
-                )
-            };
-            change(&new, number).unwrap();
-            match ability::standing(ledger, &NAMED) {
-                Err(LedgerError::Corrupt(_)) => {}
-                Ok(found) => read.push((format!("{table}.{column}, bit {bit}"), found)),
-                Err(other) => panic!("{table}.{column}, bit {bit}: {other:?}"),
-            }
-            let now = match (&new, column) {
-                (SqlValue::Integer(new), "receipt_number") => *new,
-                _ => number,
-            };
-            change(&old, now).unwrap();
-        }
-    }
-    read
-}
-
 #[test]
 fn no_wrong_bit_brings_an_older_and_better_measurement_back() {
     let (home, ledger) = fresh();
@@ -397,7 +335,7 @@ fn no_wrong_bit_brings_an_older_and_better_measurement_back() {
         ("ability_exams", 2),
         ("ability_exams", 1),
     ] {
-        for (what, found) in flipped(&home, &ledger, table, number) {
+        for (what, found) in flipped(&home, &ledger, table, "receipt_number", number) {
             let Standing::Measured(found) = found else {
                 panic!("{what}: {found:?}");
             };
@@ -445,7 +383,7 @@ fn no_wrong_bit_takes_away_what_the_owner_has_lowered() {
         .write(|tx| ability::lower_in(&ledger, tx, &NAMED, 0, "τρεις φορές στη σειρά"))
         .unwrap();
     for table in ["ability_lowered", "ability_receipts"] {
-        for (what, found) in flipped(&home, &ledger, table, 1) {
+        for (what, found) in flipped(&home, &ledger, table, "receipt_number", 1) {
             let Standing::Measured(found) = found else {
                 panic!("{what}: {found:?}");
             };
@@ -459,8 +397,4 @@ fn no_wrong_bit_takes_away_what_the_owner_has_lowered() {
         ability::standing(&ledger, &NAMED),
         Err(LedgerError::Corrupt(_))
     ));
-}
-
-fn raw(home: &Home) -> rusqlite::Connection {
-    rusqlite::Connection::open(home.ledger_path()).unwrap()
 }

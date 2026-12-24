@@ -5,7 +5,8 @@
 mod common;
 
 use common::exams::{
-    EACH, NAMED, Work, attempts, begin, exam, finish, measured, newest, ran, seed_of, work,
+    EACH, NAMED, Work, attempts, begin, exam, finish, flipped, measured, newest, ran, raw, seed_of,
+    work,
 };
 use common::{Home, START_MS, fresh, fresh_clocked};
 use harness_ledger::ability::runs::{Shown, Wanted, newest_run, shown};
@@ -468,6 +469,62 @@ fn a_helper_of_another_run_and_a_run_that_counted_before_are_refused() {
     assert!(why(&ledger, used, &same).contains("earlier measurement"));
 }
 
-fn raw(home: &Home) -> rusqlite::Connection {
-    rusqlite::Connection::open(home.ledger_path()).unwrap()
+/// A row that is broken off has to stay the newest one. One wrong bit in its number would put it below an older and better one, and one
+/// in the name of its model would make it one of somebody else.
+#[test]
+fn no_wrong_bit_hides_a_measurement_that_was_broken_off() {
+    for last in [exam("gone", "rev-1"), UNNAMED] {
+        let (home, ledger) = fresh();
+        for name in ["off-1", "off-2", "off-3"] {
+            begin(&ledger, &exam(name, "rev-1"));
+        }
+        measured(&ledger, "good", EACH);
+        // Their numbers are free then, as after many measurements.
+        raw(&home)
+            .execute("DELETE FROM ability_exams WHERE receipt_number IS NULL", [])
+            .unwrap();
+        begin(&ledger, &last);
+        assert_eq!(standing(&ledger, "rev-1"), Standing::Unfinished);
+        for (what, found) in flipped(&home, &ledger, "ability_exams", "exam_number", 5) {
+            assert_eq!(found, Standing::Unfinished, "{what}");
+        }
+    }
+}
+
+/// What does not read can have been about any model, so it stands for each of them until that one is measured again.
+#[test]
+fn a_new_measurement_helps_its_own_model_after_a_wrong_bit() {
+    let (home, ledger) = fresh();
+    let small = ModelRef {
+        model_id: "qwen:9b",
+        ..NAMED
+    };
+    let of_small = |exam_id| NewExam {
+        model_id: "qwen:9b",
+        ..exam(exam_id, "rev-1")
+    };
+    measured(&ledger, "a", EACH);
+    begin(&ledger, &of_small("gone"));
+    raw(&home)
+        .execute(
+            "UPDATE ability_exams SET model_id = 'qwen:9c' WHERE exam_id = 'gone'",
+            [],
+        )
+        .unwrap();
+    let is_damaged = |model| {
+        let found = ability::standing(&ledger, model);
+        assert!(matches!(found, Err(LedgerError::Corrupt(_))), "{found:?}");
+    };
+    is_damaged(&NAMED);
+    is_damaged(&small);
+    measured(&ledger, "b", EACH);
+    assert!(matches!(standing(&ledger, "rev-1"), Standing::Measured(_)));
+    // Its measurement that was broken off is not forgotten because somebody has measured another model.
+    is_damaged(&small);
+    begin(&ledger, &of_small("again"));
+    assert_eq!(
+        ability::standing(&ledger, &small).unwrap(),
+        Standing::Unfinished
+    );
+    assert!(matches!(standing(&ledger, "rev-1"), Standing::Measured(_)));
 }

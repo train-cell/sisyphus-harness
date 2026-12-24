@@ -622,7 +622,10 @@ one wrong bit, and one is enough to make 0.77 of 0.37. A wrong bit in the name o
 back, and one in the number of a lowering would take the lowering away. So the kernel looks from the newest row back, each row has to agree
 with its receipt, the newest number has to be the one of the newest seed, and the receipt keeps a digest of its lowering. Whatever does not agree
 is `damaged`, and that is level 0. A damaged row that is older than the one that was asked for does not matter, and a new measurement gets a
-number above every other one, also above a wrong one, so it always helps.
+number above every other one, also above a wrong one, so it always helps. With the rows of `ability_exams` it is stricter: one that does not
+read is damage for every model wherever it stands, because its number or its name can be the part that is wrong, and it may have been the
+measurement that somebody broke off. The next beginning puts one row in the place of all of these, and that one stands for every model. So each model
+needs a new measurement then, and that one helps.
 
 **Who holds the measurement.** The command line lets the model work and names the run. It chooses nothing, judges nothing and counts nothing:
 

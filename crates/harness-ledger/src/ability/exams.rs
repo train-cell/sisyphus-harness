@@ -46,6 +46,8 @@ const COLUMNS: &str =
     "exam_number, exam_id, provider_id, model_id, model_version, model_revision, quantization,
      began_at, receipt_number, row_sha256";
 
+const LOST: &str = "began, and nobody can say of which model";
+
 impl Exam {
     fn mark(&self) -> String {
         digest(&json!({
@@ -75,8 +77,13 @@ impl Exam {
         if exam.mark() == mark {
             Ok(exam)
         } else {
-            Err(damaged("began, and nobody can say of which model"))
+            Err(damaged(LOST))
         }
+    }
+
+    /// It stands in the place of rows that did not read, so it can be about any model.
+    const fn is_lost(&self) -> bool {
+        self.provider_id.is_empty()
     }
 
     pub(super) fn is_of(&self, model: &ModelRef<'_>) -> bool {
@@ -109,19 +116,12 @@ pub fn begin_in(ledger: &Ledger, tx: &Transaction<'_>, new: &NewExam<'_>) -> Res
     if !is_named_right(new.version, new.revision) {
         return Err(rule("/version".into(), NAMED_WRONG));
     }
-    let number: i64 = tx
-        .query_row(
-            "SELECT max(coalesce((SELECT max(exam_number) FROM ability_exams), 0),
-                        coalesce((SELECT max(exam_number) FROM ability_receipts), 0),
-                        coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'ability_exams'), 0))",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(unreadable)?;
+    let (_, lost) = all_of(tx)?;
+    if !lost.is_empty() {
+        replace(ledger, tx, &lost)?;
+    }
     let exam = Exam {
-        number: number
-            .checked_add(1)
-            .ok_or_else(|| damaged("has the largest number that there is"))?,
+        number: next_number(tx)?,
         exam_id: new.exam_id.to_owned(),
         provider_id: new.provider_id.to_owned(),
         model_id: new.model_id.to_owned(),
@@ -131,6 +131,52 @@ pub fn begin_in(ledger: &Ledger, tx: &Transaction<'_>, new: &NewExam<'_>) -> Res
         began_at: ledger.now(),
         receipt_number: None,
     };
+    insert(tx, &exam)?;
+    Ok(Began {
+        began_at: exam.began_at,
+        runs_before: super::runs::newest_run_in(tx)?,
+    })
+}
+
+/// One more than every number that stands anywhere, also a wrong one.
+fn next_number(tx: &Transaction<'_>) -> Result<i64> {
+    let number: i64 = tx
+        .query_row(
+            "SELECT max(coalesce((SELECT max(exam_number) FROM ability_exams), 0),
+                        coalesce((SELECT max(exam_number) FROM ability_receipts), 0),
+                        coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'ability_exams'), 0))",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(unreadable)?;
+    number
+        .checked_add(1)
+        .ok_or_else(|| damaged("has the largest number that there is"))
+}
+
+/// Puts one row in the place of all that do not read. Nobody knows which models they were about, so it stands for every one, and it is
+/// newer than all that there was: each model needs a new measurement, and that one helps.
+fn replace(ledger: &Ledger, tx: &Transaction<'_>, lost: &[i64]) -> Result<()> {
+    let number = next_number(tx)?;
+    for old in lost {
+        tx.execute("DELETE FROM ability_exams WHERE exam_number = ?1", [old])?;
+    }
+    tx.execute("DELETE FROM ability_exams WHERE provider_id = ''", [])?;
+    let row = Exam {
+        number,
+        exam_id: format!("lost-{number}"),
+        provider_id: String::new(),
+        model_id: String::new(),
+        version: UNREPORTED.to_owned(),
+        revision: None,
+        quantization: None,
+        began_at: ledger.now(),
+        receipt_number: None,
+    };
+    insert(tx, &row)
+}
+
+fn insert(tx: &Transaction<'_>, exam: &Exam) -> Result<()> {
     tx.execute(
         &format!(
             "INSERT INTO ability_exams ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
@@ -148,10 +194,24 @@ pub fn begin_in(ledger: &Ledger, tx: &Transaction<'_>, new: &NewExam<'_>) -> Res
             exam.mark()
         ],
     )?;
-    Ok(Began {
-        began_at: exam.began_at,
-        runs_before: super::runs::newest_run_in(tx)?,
-    })
+    Ok(())
+}
+
+/// Every row, the newest first, and the numbers of those that do not read.
+fn all_of(connection: &Connection) -> Result<(Vec<Exam>, Vec<i64>)> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT {COLUMNS} FROM ability_exams ORDER BY exam_number DESC"
+    ))?;
+    let mut rows = statement.query([])?;
+    let (mut exams, mut lost) = (Vec::new(), Vec::new());
+    while let Some(row) = rows.next()? {
+        match Exam::of(row).map_err(unreadable).and_then(Exam::checked) {
+            Ok(exam) => exams.push(exam),
+            Err(LedgerError::Corrupt(_)) => lost.push(row.get(0)?),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok((exams, lost))
 }
 
 /// The row of a measurement that has no result yet.
@@ -192,19 +252,19 @@ pub(super) fn close(tx: &Transaction<'_>, mut exam: Exam, receipt_number: i64) -
 }
 
 /// What the receipts say, seen together with the measurements that have begun. `exam_number` is the one of the newest receipt of this
-/// version. A row that does not read could have been about this model, so it is damage as long as it is newer.
+/// version. A row that does not read could have been about this model, and its number can be the wrong part of it. So it is damage wherever
+/// it stands.
 pub(super) fn with_exams(
     connection: &Connection,
     model: &ModelRef<'_>,
     by_receipts: Standing,
     exam_number: Option<i64>,
 ) -> Result<Standing> {
-    let mut statement = connection.prepare(&format!(
-        "SELECT {COLUMNS} FROM ability_exams WHERE exam_number >= ?1 ORDER BY exam_number DESC"
-    ))?;
-    let mut rows = statement.query([exam_number.unwrap_or(0)])?;
-    while let Some(row) = rows.next()? {
-        let exam = Exam::checked(Exam::of(row).map_err(unreadable)?)?;
+    let (exams, lost) = all_of(connection)?;
+    if !lost.is_empty() {
+        return Err(damaged(LOST));
+    }
+    for exam in &exams {
         if Some(exam.number) == exam_number {
             let Standing::Measured(newest) = &by_receipts else {
                 break;
@@ -219,6 +279,7 @@ pub(super) fn with_exams(
             };
         }
         match exam.receipt_number {
+            _ if exam.is_lost() => return Err(damaged(LOST)),
             None if exam.concerns(model) => return Ok(Standing::Unfinished),
             Some(_) if exam.is_of(model) && exam.is_of_version(model) => {
                 return Err(damaged("has a newer result, and that one is not there"));
