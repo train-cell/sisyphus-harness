@@ -1,6 +1,7 @@
-"""The contract that the growth sends is the one that the kernel keeps (plan H10). `promotion.candidates`
-gives each item with its `contract`; the test compares its baseline, weakness, change, expected fixes
-and undo with what a person would read for this case. The kernel is the real one."""
+"""The contract that the growth sends is the one that the kernel keeps (plan H10).
+`promotion.candidates` gives each item with its `contract`; the test compares its baseline,
+weakness, change, expected fixes and undo with what a person would read for this case. The
+kernel is the real one."""
 
 from __future__ import annotations
 
