@@ -40,6 +40,9 @@ beforeAll(async () => {
     mkdirSync(dirname(shop.inProject(name)), { recursive: true });
     writeFileSync(shop.inProject(name), text);
   }
+  // As work begins: what is there is committed.
+  shop.git("add", ".");
+  shop.git("commit", "--quiet", "-m", "scene");
   const { exit, err } = await shop.cli(["flags", "set", "trust.auto_review", "on"]);
   if (exit !== 0) throw new Error(err);
   const project = { project_id: "demo", root: shop.root, display_name: "demo" };

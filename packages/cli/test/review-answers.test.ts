@@ -200,6 +200,8 @@ describe("an answer without a person", () => {
     const worker = [bash("cp a.txt b.txt", "c1"), bash("mv b.txt c.txt", "c2"), two, done];
     const { large } = await scene(worker, [allows, allows, ...UNASKED]);
     writeFileSync(shop.inProject("b.txt"), "δύο\n");
+    // The review may move only what git has.
+    shop.git("add", "b.txt");
     const ran = await run("n", "n");
     expect([reads(large), questions(ran)], flat(ran)).toEqual([2, 2]);
     expect([isMade("b.txt"), isMade("y")]).toEqual([false, true]);

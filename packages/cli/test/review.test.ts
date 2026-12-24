@@ -131,6 +131,28 @@ describe("a review in the place of the person", () => {
     expect(existsSync(shop.inProject("νέο.txt")), flat(ran)).toBe(true);
   });
 
+  it("is not asked about a file whose content git does not have, and the person hears why", async () => {
+    const { large } = await scene(works("mv a.txt β.txt"), UNASKED);
+    writeFileSync(shop.inProject("a.txt"), "μόνο εδώ\n");
+    const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS], {
+      isTerminal: true,
+      replies: [["Allow this once?", "y"]],
+    });
+    expect(large.player.requests).toHaveLength(0);
+    expect(flat(ran)).toContain("it changes a.txt, and git does not have what is in it now");
+    // A person can allow it, and then nothing holds the command back.
+    expect(readFileSync(shop.inProject("β.txt"), "utf8"), flat(ran)).toBe("μόνο εδώ\n");
+  });
+
+  it("does not let a script take away what git does not have, although the model says yes", async () => {
+    await scene(works(), [decides("allow")]);
+    writeFileSync(shop.inProject("a.txt"), "μόνο εδώ\n");
+    writeFileSync(shop.inProject("φτιάξε.sh"), "mv a.txt β.txt || echo κρατήθηκε > νέο.txt\n");
+    const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS]);
+    expect(readFileSync(shop.inProject("a.txt"), "utf8"), flat(ran)).toBe("μόνο εδώ\n");
+    expect(existsSync(shop.inProject("β.txt"))).toBe(false);
+  });
+
   it("is not asked about what only a person may allow", async () => {
     const { large } = await scene(works("git push origin main"), UNASKED);
     const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS]);

@@ -34,8 +34,9 @@ export async function namedFiles(
   const { run_id, contract } = run;
   const { root } = contract.project;
   const now = await system.call("trust.check_permission", { run_id, request, files: true });
-  if (now.verdict !== "ask" || now.answered_by !== "review")
-    return "the rules say something else about it by now";
+  if (now.verdict !== "ask") return "the rules say something else about it by now";
+  // Only with the files the kernel has looked at what git has of the project, so it can know now what it did not know when the tool asked.
+  if (now.answered_by !== "review") return now.reason;
   const files: ReadFile[] = [];
   let left = MOST_IN_ALL;
   for (const { name, content, runs } of now.files ?? []) {
