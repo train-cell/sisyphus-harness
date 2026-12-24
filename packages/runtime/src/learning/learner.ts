@@ -285,7 +285,7 @@ export class Learner {
       );
     } catch (error) {
       if (signal.aborted) throw error;
-      came = ["learning_failed", { error: codeOf(error) }];
+      came = [failureCode(codeOf(error)), { error: codeOf(error) }];
     }
     return this.#ended(came[0], lead, came[1]);
   }
@@ -383,6 +383,16 @@ export function linkOf({ session, turn, entry }: Source): string {
 }
 
 const languageOf = (text: string): Language => (isGreek(text) ? "el" : "en");
+
+/** The codes of a failed trial that have a sentence of their own. Any other failure is `learning_failed`. */
+const FAILED_AS: Readonly<Record<string, LearnedCode>> = {
+  ERR_LEARN_ROOM: "no_room",
+  ERR_LEARN_LESSON: "lesson_not_tried",
+  ERR_PAUSED: "computer_busy",
+  ERR_BUDGET_EXHAUSTED: "budget_is_out",
+};
+
+const failureCode = (code: string): LearnedCode => FAILED_AS[code] ?? "learning_failed";
 
 /** Rules for two kinds of requests stand side by side, so the request is a part of what the rule says. */
 function scopedClaim(lesson: Lesson, scope: string | null): Claim {

@@ -12,21 +12,19 @@ import {
   Learner,
   type LearnerDeps,
   learningIsOn,
-  type ReplayPlace,
-  type Room,
-  RuntimeError,
-  replayIn,
 } from "@harness/runtime";
 import { byForm } from "@harness/tools";
 import { storedFlags } from "./flags.ts";
+import { roomFor, type Trial } from "./room.ts";
 
 type FeatureFlag = Awaited<ReturnType<typeof storedFlags>>[number];
 
-/** The project and the model that a lesson is about. */
+/** The project and the model that a lesson is about, and the surface that a trial of it talks through. */
 export interface LearnPlace {
   readonly appHome: string;
   readonly project: { readonly project_id: string; readonly root: string };
   readonly model: { readonly model_id: string; readonly provider_id: string };
+  readonly trial: Trial;
 }
 
 /** True when one of the two flags of learning is on for this model. Nothing is looked at while both are off. */
@@ -44,7 +42,13 @@ export async function learnerFor(system: KernelClient, place: LearnPlace): Promi
     model: place.model,
     originOf: (runId) => originOf(system, runId),
     redact: byForm,
-    replay: replayIn(noRoom(project.root)),
+    replay: roomFor({
+      appHome: place.appHome,
+      system,
+      project,
+      model: place.model,
+      trial: place.trial,
+    }),
     // The memory program that opens skills is not connected to this command line yet. Without it only rules are changed or made.
     skills: null,
     ownFiles: async () =>
@@ -90,22 +94,6 @@ async function originOf(system: KernelClient, runId: string): Promise<string | n
   return runs.find((run) => run.run_id === runId)?.origin_id ?? null;
 }
 
-/**
- * A replay runs a lesson in a copy of the project, inside the sandbox. This build has no such place yet, so a lesson is not
- * tried here: the learner notes that the replay failed, and nothing is proposed. The reason is in the answer.
- */
-function noRoom(root: string): ReplayPlace {
-  return {
-    root,
-    open: async (): Promise<Room> => {
-      throw new RuntimeError(
-        "ERR_LEARN_ROOM",
-        "a lesson is tried in a copy of the project inside the sandbox, and this build has no such place yet",
-      );
-    },
-  };
-}
-
 /** What came of a lesson in the words of the person: the sentence, where it was found, and the proposal with its yes. */
 export function learnedLines({ explanation, where, error, proposal }: Learned): string[] {
   const lines = [explanation];
@@ -129,4 +117,13 @@ const QUIET: ReadonlySet<LearnedCode> = new Set([
 ]);
 
 /** Whether the answer after a run is worth a line. A run without a correction says nothing. */
+/** Codes that say nothing was tried, so the command ends with a failed check. */
+export const NOT_TRIED: ReadonlySet<LearnedCode> = new Set<LearnedCode>([
+  "learning_failed",
+  "no_room",
+  "lesson_not_tried",
+  "computer_busy",
+  "budget_is_out",
+]);
+
 export const isWorthALine = ({ code }: Learned): boolean => !QUIET.has(code);

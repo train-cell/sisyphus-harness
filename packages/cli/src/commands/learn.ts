@@ -12,8 +12,9 @@ import { setFlagsAll } from "../history/status.ts";
 import { readModels } from "../models/settings.ts";
 import { findRun } from "../runs.ts";
 import { EVERY_MODEL, isOn, LEARNING_FLAGS, storedFlags } from "../work/flags.ts";
-import { type LearnPlace, learnedLines, learnerFor, runsOf } from "../work/learn.ts";
+import { type LearnPlace, learnedLines, learnerFor, NOT_TRIED, runsOf } from "../work/learn.ts";
 import { chooseModel } from "../work/provider.ts";
+import type { Trial } from "../work/room.ts";
 
 export const learn: Command = {
   name: "learn",
@@ -109,11 +110,12 @@ function statusLines(
   ];
 }
 
-async function learnCommand({ given, output, kernel, io }: Invocation): Promise<ExitCode> {
+async function learnCommand({ given, output, kernel, io, look }: Invocation): Promise<ExitCode> {
   if (!kernel.hasHome) throw new UsageError("there is no conversation yet");
   const system = await kernel.system();
   const run = await system.call("run.get", { run_id: await findRun(system, "last") });
-  const place = await placeOf(kernel.appHome, run);
+  const trial = { env: io.env, look, note: (text: string) => output.note(look.quiet(`· ${text}`)) };
+  const place = await placeOf(kernel.appHome, run, trial);
   const learner = await learnerFor(system, place);
   const learned = await learner.learn(
     { runs: await runsOf(system, run.session_id) },
@@ -121,7 +123,7 @@ async function learnCommand({ given, output, kernel, io }: Invocation): Promise<
     io.interrupted,
   );
   output.result(learned, () => learnedLines(learned).join("\n"));
-  return learned.code === "learning_failed" ? EXIT.failedCheck : EXIT.success;
+  return NOT_TRIED.has(learned.code) ? EXIT.failedCheck : EXIT.success;
 }
 
 async function yesCommand({ given, output, kernel, look }: Invocation): Promise<ExitCode> {
@@ -156,6 +158,7 @@ async function placeOf(
   run: {
     readonly contract: { readonly project: { readonly project_id: string; readonly root: string } };
   },
+  trial: Trial,
 ): Promise<LearnPlace> {
   const model = chooseModel(await readModels(appHome), undefined);
   return {
@@ -165,5 +168,6 @@ async function placeOf(
       root: run.contract.project.root,
     },
     model: { model_id: model.info.id, provider_id: model.provider.id },
+    trial,
   };
 }

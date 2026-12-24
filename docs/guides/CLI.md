@@ -714,7 +714,9 @@ When you correct a run ("no, use pnpm, not npm"), the harness can keep the corre
 - `learn "use pnpm, not npm"` makes the lesson from the last correction of the conversation, or from the words that you name. `/learn` in the interface is the same command.
 - A proposal waits. Nothing counts until you say yes with the words that it prints: `sisyphus learn yes ARTIFACT DIGEST`. A lesson is only written when new parts are on (`sisyphus learn on`); everything is off at the beginning, and `sisyphus learn` says whether it is on.
 
-What is not here yet: a lesson is tried in a copy of the project inside the sandbox before it is proposed, and that place is not in this build. Until it is, `learn` and the look after a run say so with `ERR_LEARN_ROOM`, and nothing is proposed. The yes is refused with `ERR_APPROVAL_REQUIRED` for the same reason, because the store has no promotion in this build.
+A lesson is tried in a copy of the project that is thrown away (D47). The first try is a real run in that copy, in a conversation of its own, which asks nobody: a command that needs your yes is refused, and the refusal counts as the model's choice. Your conversations and `--continue` do not see that run. A project without a git commit has no copy, and `learn` says so in one sentence (`no_room`).
+
+What is not here yet: the text of a lesson does not go into the trial run yet. So the second try stops with `lesson_not_tried`, and nothing is proposed. Until that is built there is nothing for `learn yes` to say yes to. Also not yet: a trial that is stopped with Ctrl-C is not tested, and skills are not made from your words (no memory program is connected).
 
 ## What the harness changes in itself
 

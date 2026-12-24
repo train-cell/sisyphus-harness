@@ -24,6 +24,14 @@ export type LearnedCode =
   | "works_without_it"
   | "does_not_help"
   | "learning_failed"
+  /** The trial has no copy of the project to run in: no git, or no commit. */
+  | "no_room"
+  /** The text of the lesson is not put into a trial run yet, so nothing is tried. */
+  | "lesson_not_tried"
+  /** The computer is busy, so the trial did not run. */
+  | "computer_busy"
+  /** The budget of the day or of the month is used up, so the trial did not run. */
+  | "budget_is_out"
   /** A candidate waits for the gate. */
   | "proposed";
 
@@ -166,6 +174,22 @@ const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: str
   learning_failed: [
     "Learning broke off. No rule and no skill in use has changed.",
     "Η μάθηση διακόπηκε. Κανένας κανόνας και καμία δεξιότητα σε χρήση δεν άλλαξε.",
+  ],
+  no_room: [
+    "The lesson is tried in a copy of the project, and this project has no commit in git to copy, so nothing was tried.",
+    "Το μάθημα δοκιμάζεται σε αντίγραφο του έργου, και αυτό το έργο δεν έχει commit στο git για να αντιγραφεί, οπότε δεν δοκιμάστηκε τίποτα.",
+  ],
+  lesson_not_tried: [
+    "The text of the lesson cannot be put into a trial in this build yet, so nothing was tried and nothing is proposed.",
+    "Το κείμενο του μαθήματος δεν μπορεί ακόμα να μπει σε δοκιμή σε αυτή την έκδοση, οπότε δεν δοκιμάστηκε τίποτα και δεν προτείνεται τίποτα.",
+  ],
+  computer_busy: [
+    "The computer is busy, so the trial did not run and nothing was proposed.",
+    "Ο υπολογιστής είναι απασχολημένος, οπότε η δοκιμή δεν έτρεξε και δεν προτάθηκε τίποτα.",
+  ],
+  budget_is_out: [
+    "The budget of the day or of the month is used up, so the trial did not run and nothing was proposed.",
+    "Ο προϋπολογισμός της ημέρας ή του μήνα έχει εξαντληθεί, οπότε η δοκιμή δεν έτρεξε και δεν προτάθηκε τίποτα.",
   ],
   proposed: [
     "I made a proposal and a test for it. It counts only after it was checked.",

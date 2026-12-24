@@ -45,7 +45,7 @@ export type { Learned, LearnedCode, Proposal } from "./learning/learned.ts";
 export { type Conversation, Learner, type LearnerDeps } from "./learning/learner.ts";
 export type { OriginOf } from "./learning/origin.ts";
 export type { OwnFile } from "./learning/place.ts";
-export type { IsOfPerson } from "./learning/record.ts";
+export { type IsOfPerson, recordedInKernel, roundsOf } from "./learning/record.ts";
 export {
   type Files,
   isAsListed,
