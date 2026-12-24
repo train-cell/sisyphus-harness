@@ -134,4 +134,4 @@ def _write(place: Path, lesson: Json) -> None:
 
 
 if __name__ == "__main__":
-    begin("harness_memory.distill", "run", main)
+    begin("harness_memory.distill", ["run"], main)

@@ -3,10 +3,11 @@
 //! the riskier rings, and proven economics (plan §10.3 and §10.5).
 
 use crate::blobs;
-use crate::codec::{canonical, enum_of, parse_stored, text_of};
+use crate::codec::{canonical, enum_of, fitting, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
+use crate::evolution::economics;
 use crate::ledger::Ledger;
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -100,23 +101,27 @@ pub struct Evidence {
     pub critic_verdict: Option<String>,
 }
 
-/// One stored candidate.
+/// One stored candidate, which is the contract `EvolutionCandidate`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CandidateRecord {
-    /// The candidate.
     pub candidate_id: String,
-    /// The mode.
-    pub mode: Mode,
-    /// The artifact it changes.
-    pub artifact_id: String,
-    /// The trust ring.
-    pub trust_ring: TrustRing,
-    /// Its status.
-    pub status: CandidateStatus,
-    /// The candidate digest.
-    pub candidate_sha256: String,
-    /// When it last changed.
+    pub created_at: String,
     pub updated_at: String,
+    pub mode: Mode,
+    pub cluster_id: String,
+    pub artifact_id: String,
+    pub organ_kind: Option<String>,
+    pub artifact_type: String,
+    pub trust_ring: TrustRing,
+    pub baseline_sha256: Option<String>,
+    pub candidate_sha256: String,
+    pub eval_receipt_sha256: Option<String>,
+    pub conformance_receipt_sha256: Option<String>,
+    pub critic_verdict: Option<String>,
+    pub approval_id: Option<String>,
+    pub bundle_path: Option<String>,
+    pub status: CandidateStatus,
+    pub summary: Value,
 }
 
 /// True when the candidate table allows the move.
@@ -141,43 +146,47 @@ pub fn allowed(from: CandidateStatus, to: CandidateStatus) -> bool {
 
 /// Proposes a candidate, as staged.
 pub fn propose(ledger: &Ledger, input: &NewCandidate) -> Result<CandidateRecord> {
-    let now = ledger.now();
+    ledger.write(|tx| propose_in(ledger, tx, input))
+}
+
+/// The change of `propose`, inside a transaction that the caller holds.
+pub fn propose_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    input: &NewCandidate,
+) -> Result<CandidateRecord> {
     let id = input
         .candidate_id
         .clone()
         .unwrap_or_else(|| ledger.new_id("candidate"));
-    ledger.write(|tx| {
-        let taken: Option<String> = tx
-            .query_row(
-                "SELECT candidate_id FROM evolution_candidates WHERE candidate_id = ?1",
-                [&id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if taken.is_some() {
-            return Err(LedgerError::CommandConflict);
-        }
-        tx.execute(
-            "INSERT INTO evolution_candidates (candidate_id, created_at, updated_at, mode, cluster_id, artifact_id,
-                 organ_kind, artifact_type, trust_ring, baseline_sha256, candidate_sha256, status, summary_json)
-             VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'staged', ?11)",
-            params![
-                id,
-                now,
-                text_of(&input.mode)?,
-                input.cluster_id,
-                input.artifact_id,
-                input.organ_kind,
-                input.artifact_type,
-                text_of(&input.trust_ring)?,
-                input.baseline_sha256,
-                input.candidate_sha256,
-                canonical(&input.summary)
-            ],
-        )?;
-        blobs::refer_in(tx, "evidence", &id, [&input.summary])?;
-        load(tx, &id)
-    })
+    let is_taken: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM evolution_candidates WHERE candidate_id = ?1)",
+        [&id],
+        |row| row.get(0),
+    )?;
+    if is_taken {
+        return Err(LedgerError::CommandConflict);
+    }
+    tx.execute(
+        "INSERT INTO evolution_candidates (candidate_id, created_at, updated_at, mode, cluster_id, artifact_id,
+             organ_kind, artifact_type, trust_ring, baseline_sha256, candidate_sha256, status, summary_json)
+         VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'staged', ?11)",
+        params![
+            id,
+            ledger.now(),
+            text_of(&input.mode)?,
+            input.cluster_id,
+            input.artifact_id,
+            input.organ_kind,
+            input.artifact_type,
+            text_of(&input.trust_ring)?,
+            input.baseline_sha256,
+            input.candidate_sha256,
+            canonical(&input.summary)
+        ],
+    )?;
+    blobs::refer_in(tx, "evidence", &id, [&input.summary])?;
+    fitting("EvolutionCandidate", load(tx, &id)?)
 }
 
 /// Moves a candidate to a new state. The table must allow the move, and the gates of the target must pass.
@@ -187,34 +196,44 @@ pub fn move_to(
     to: CandidateStatus,
     evidence: &Evidence,
 ) -> Result<CandidateRecord> {
-    let now = ledger.now();
-    ledger.write(|tx| {
-        let current = load(tx, candidate_id)?;
-        if !allowed(current.status, to) {
-            return Err(LedgerError::InvalidTransition {
-                from: text_of(&current.status)?,
-                to: text_of(&to)?,
+    ledger.write(|tx| move_to_in(ledger, tx, candidate_id, to, evidence))
+}
+
+/// The change of `move_to`, inside a transaction that the caller holds.
+pub fn move_to_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    to: CandidateStatus,
+    evidence: &Evidence,
+) -> Result<CandidateRecord> {
+    let current = load(tx, candidate_id)?;
+    if !allowed(current.status, to) {
+        return Err(LedgerError::InvalidTransition {
+            from: text_of(&current.status)?,
+            to: text_of(&to)?,
+        });
+    }
+    if matches!(to, CandidateStatus::Approved | CandidateStatus::Promoted) {
+        gate_approval(tx, evidence)?;
+        if evidence.eval_receipt_sha256.is_none() {
+            return Err(LedgerError::ContractRule {
+                path: "/eval_receipt_sha256".into(),
+                message: "a change needs an eval receipt before it is approved".into(),
             });
         }
-        if matches!(to, CandidateStatus::Approved | CandidateStatus::Promoted) {
-            gate_approval(tx, evidence)?;
-            if evidence.eval_receipt_sha256.is_none() {
-                return Err(LedgerError::ContractRule {
-                    path: "/eval_receipt_sha256".into(),
-                    message: "a change needs an eval receipt before it is approved".into(),
-                });
-            }
+    }
+    if to == CandidateStatus::Promoted {
+        if current.trust_ring != TrustRing::Ring2a && evidence.conformance_receipt_sha256.is_none()
+        {
+            return Err(LedgerError::ContractRule {
+                path: "/conformance_receipt_sha256".into(),
+                message: "this ring needs a conformance receipt".into(),
+            });
         }
-        if to == CandidateStatus::Promoted {
-            if current.trust_ring != TrustRing::Ring2a && evidence.conformance_receipt_sha256.is_none() {
-                return Err(LedgerError::ContractRule {
-                    path: "/conformance_receipt_sha256".into(),
-                    message: "this ring needs a conformance receipt".into(),
-                });
-            }
-            gate_economics(tx, candidate_id)?;
-        }
-        tx.execute(
+        gate_economics(tx, candidate_id)?;
+    }
+    tx.execute(
             "UPDATE evolution_candidates SET status = ?2, updated_at = ?3, approval_id = COALESCE(?4, approval_id),
                  eval_receipt_sha256 = COALESCE(?5, eval_receipt_sha256),
                  conformance_receipt_sha256 = COALESCE(?6, conformance_receipt_sha256),
@@ -223,35 +242,25 @@ pub fn move_to(
             params![
                 candidate_id,
                 text_of(&to)?,
-                now,
+                ledger.now(),
                 evidence.approval_id,
                 evidence.eval_receipt_sha256,
                 evidence.conformance_receipt_sha256,
                 evidence.critic_verdict
             ],
         )?;
-        let receipts = [&evidence.eval_receipt_sha256, &evidence.conformance_receipt_sha256];
-        let receipts = receipts.into_iter().flatten().map(String::as_str);
-        blobs::refer(tx, "evidence", candidate_id, receipts)?;
-        load(tx, candidate_id)
-    })
+    let receipts = [
+        &evidence.eval_receipt_sha256,
+        &evidence.conformance_receipt_sha256,
+    ];
+    let receipts = receipts.into_iter().flatten().map(String::as_str);
+    blobs::refer(tx, "evidence", candidate_id, receipts)?;
+    load(tx, candidate_id)
 }
 
 /// Reads one candidate.
 pub fn get(ledger: &Ledger, candidate_id: &str) -> Result<CandidateRecord> {
-    ledger.read(|connection| load_on(connection, candidate_id))
-}
-
-/// The summary that was stored with a candidate.
-pub fn summary_of(ledger: &Ledger, candidate_id: &str) -> Result<Value> {
-    ledger.read(|connection| {
-        let text: String = connection.query_row(
-            "SELECT summary_json FROM evolution_candidates WHERE candidate_id = ?1",
-            [candidate_id],
-            |row| row.get(0),
-        )?;
-        parse_stored(&text)
-    })
+    ledger.read(|connection| load(connection, candidate_id))
 }
 
 /// The approval must exist and be approved by a person, and it is not consumed by a change yet.
@@ -276,62 +285,57 @@ fn gate_approval(tx: &Transaction<'_>, evidence: &Evidence) -> Result<()> {
 }
 
 /// Promotion needs proven economics: either a safety or correctness reason that exempts it, or measured
-/// savings over 30 days that cover the trial cost.
+/// savings over 30 days that are more than the trial cost.
 fn gate_economics(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
-    let row: Option<(f64, Option<f64>, Option<String>)> = tx
-        .query_row(
-            "SELECT trial_cost_usd, measured_saving_30d_usd, exempt_reason FROM evolution_economics WHERE candidate_id = ?1",
-            [candidate_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
-    let (trial_cost, measured, exempt) = row.ok_or_else(|| LedgerError::ContractRule {
+    let refused = |message: &str| LedgerError::ContractRule {
         path: "/economics".into(),
-        message: "promotion needs an economics record".into(),
-    })?;
-    if exempt.is_some() {
+        message: message.into(),
+    };
+    let economics = economics::get_on(tx, candidate_id)?
+        .ok_or_else(|| refused("promotion needs an economics record"))?;
+    if economics.exempt_reason.is_some() || economics.has_paid_back() {
         return Ok(());
     }
-    match measured {
-        Some(saving) if saving >= trial_cost => Ok(()),
-        _ => Err(LedgerError::ContractRule {
-            path: "/economics".into(),
-            message: "measured savings do not yet cover the trial cost".into(),
-        }),
-    }
+    Err(refused(
+        "the measured savings are not more than the trial cost yet",
+    ))
 }
 
-fn load(tx: &Transaction<'_>, id: &str) -> Result<CandidateRecord> {
-    load_on(tx, id)
-}
-
-fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<CandidateRecord> {
+/// Reads one candidate on a connection that the caller holds.
+pub(super) fn load(connection: &Connection, id: &str) -> Result<CandidateRecord> {
     let row = connection
         .query_row(
-            "SELECT candidate_id, mode, artifact_id, trust_ring, status, candidate_sha256, updated_at
+            "SELECT created_at, updated_at, mode, cluster_id, artifact_id, organ_kind, artifact_type, trust_ring,
+                    baseline_sha256, candidate_sha256, eval_receipt_sha256, conformance_receipt_sha256, critic_verdict,
+                    approval_id, bundle_path, status, summary_json
              FROM evolution_candidates WHERE candidate_id = ?1",
             [id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, String>(6)?,
-                ))
-            },
+            |row| Ok(read(row, id)),
         )
-        .optional()?
-        .ok_or_else(|| LedgerError::NotFound(format!("candidate {id}")))?;
+        .optional()?;
+    row.unwrap_or_else(|| Err(LedgerError::NotFound(format!("candidate {id}"))))
+}
+
+fn read(row: &Row<'_>, id: &str) -> Result<CandidateRecord> {
+    let text = |at: usize| row.get::<_, String>(at);
     Ok(CandidateRecord {
-        candidate_id: row.0,
-        mode: enum_of(&row.1)?,
-        artifact_id: row.2,
-        trust_ring: enum_of(&row.3)?,
-        status: enum_of(&row.4)?,
-        candidate_sha256: row.5,
-        updated_at: row.6,
+        candidate_id: id.to_owned(),
+        created_at: row.get(0)?,
+        updated_at: row.get(1)?,
+        mode: enum_of(&text(2)?)?,
+        cluster_id: row.get(3)?,
+        artifact_id: row.get(4)?,
+        organ_kind: row.get(5)?,
+        artifact_type: row.get(6)?,
+        trust_ring: enum_of(&text(7)?)?,
+        baseline_sha256: row.get(8)?,
+        candidate_sha256: row.get(9)?,
+        eval_receipt_sha256: row.get(10)?,
+        conformance_receipt_sha256: row.get(11)?,
+        critic_verdict: row.get(12)?,
+        approval_id: row.get(13)?,
+        bundle_path: row.get(14)?,
+        status: enum_of(&text(15)?)?,
+        summary: parse_stored(&text(16)?)?,
     })
 }

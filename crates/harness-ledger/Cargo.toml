@@ -7,8 +7,13 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 authors.workspace = true
-# Targets are listed by hand: the fault probe is built only for tests, as an example.
+# Targets are listed by hand: the fault probe is built only for tests, as an example. The exam probe is built beside the kernel, because
+# the tests in Python and TypeScript need it.
 autobins = false
+
+[[bin]]
+name = "exam-probe"
+path = "src/bin/exam-probe.rs"
 
 [[example]]
 name = "ledger-fault-probe"

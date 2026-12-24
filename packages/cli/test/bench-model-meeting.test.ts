@@ -1,82 +1,78 @@
-/** Several requests at once are measured only when they really are at once (plan Appendix J2, "Speed"). */
-import type { ProviderAdapter } from "@harness/runtime";
-import { afterEach, describe, expect, it, vi } from "vitest";
+/**
+ * Several requests at once are measured only when they really are at once (plan Appendix J2, "Speed"). The requests go through the real
+ * adapter over HTTP to a server of the test, which writes down what came to it.
+ */
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  closeReplays,
+  read,
+  replay,
+  request,
+  says,
+  text,
+} from "../../runtime/test/support/replay.ts";
 import { Meeting } from "../src/bench/model/meeting.ts";
 
-type Request = Parameters<ProviderAdapter["stream"]>[0];
+afterEach(closeReplays);
 
-/** A provider that writes down when it was asked, and answers with one event. */
-function provider(asked: string[], name: string): ProviderAdapter {
-  const attempt = {
-    events: {
-      async *[Symbol.asyncIterator]() {
-        yield { type: "done" };
-      },
-      result: async () => name,
-    },
-    wire: () => ({ ended: name }),
-    http: () => null,
-    refused: () => null,
-  };
-  return {
-    id: name,
-    local: true,
-    stream: () => {
-      asked.push(name);
-      return attempt;
-    },
-  } as unknown as ProviderAdapter;
-}
-
-const request = (signal = new AbortController().signal) => ({ signal }) as Request;
-const settle = () => new Promise((done) => setImmediate(done));
-
-afterEach(() => void vi.useRealTimers());
+const answers = (...words: string[]) =>
+  replay(
+    "openai",
+    words.map((word) => says(text(word))),
+  );
 
 describe("a meeting of requests", () => {
   it("sends the first ones together, and the later ones as they come", async () => {
-    const asked: string[] = [];
+    const { adapter, server } = await answers("ένα", "δύο", "τρία");
+    const { requests } = server.player;
     const meeting = new Meeting(2);
-    const [one, two] = [
-      meeting.around(provider(asked, "one")),
-      meeting.around(provider(asked, "two")),
-    ];
-    const first = one.stream(request());
-    await settle();
-    expect(asked).toEqual([]);
+    const [one, two] = [meeting.around(adapter), meeting.around(adapter)];
+    const first = one.stream(request("the first"));
+    const reading = read(first);
+    // Long enough for a request that does not wait for the other one.
+    await sleep(300);
+    expect(requests).toHaveLength(0);
     expect(meeting.isComplete).toBe(false);
-    const second = two.stream(request());
-    expect(await Promise.all([first.events.result(), second.events.result()])).toEqual([
-      "one",
-      "two",
+
+    const [{ events, message }] = await Promise.all([
+      reading,
+      read(two.stream(request("the second"))),
     ]);
-    expect([...asked].sort()).toEqual(["one", "two"]);
     expect(meeting.isComplete).toBe(true);
-    const kinds: string[] = [];
-    for await (const { type } of first.events) kinds.push(type);
-    expect(kinds).toEqual(["done"]);
-    expect(first.wire()).toEqual({ ended: "one" });
-    one.stream(request());
-    expect(asked.slice(2)).toEqual(["one"]);
+    expect(requests.map((one) => one.request.messages.at(-1)?.text).sort()).toEqual([
+      "the first",
+      "the second",
+    ]);
+    // What the run hears of its own answer is all there: the pieces, the end, the wire and the status.
+    expect(events.at(-1)?.type).toBe("done");
+    expect(message.content).toHaveLength(1);
+    expect(first.wire()).toMatchObject({ ended: true, cutByLength: false });
+    expect(first.http()?.status).toBe(200);
+    expect(first.refused()).toBeNull();
+
+    const { message: later } = await read(one.stream(request("the third")));
+    expect(later.content).toEqual([{ type: "text", text: "τρία" }]);
+    expect(requests).toHaveLength(3);
   });
 
-  it("waits neither for ever nor after a stop, and then nobody calls it a meeting", async () => {
-    const asked: string[] = [];
-    const stop = new AbortController();
-    const stopped = new Meeting(2);
-    const left = stopped.around(provider(asked, "stopped")).stream(request(stop.signal));
-    stop.abort();
-    await left.events.result();
-    expect(asked).toEqual(["stopped"]);
-    expect(stopped.isComplete).toBe(false);
+  it("does not wait for ever, and then nobody calls it a meeting", async () => {
+    const { adapter, server } = await answers("alone");
+    const meeting = new Meeting(2, 200);
+    const { message } = await read(meeting.around(adapter).stream(request("hello?")));
+    expect(message.content).toEqual([{ type: "text", text: "alone" }]);
+    expect(server.player.requests).toHaveLength(1);
+    expect(meeting.isComplete).toBe(false);
+  });
 
-    const over = new AbortController();
-    vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(over.signal);
-    const late = new Meeting(2);
-    const alone = late.around(provider(asked, "alone")).stream(request());
-    over.abort();
-    await alone.events.result();
-    expect(asked).toEqual(["stopped", "alone"]);
-    expect(late.isComplete).toBe(false);
+  it("ends with a stop of the person, and nothing is sent", async () => {
+    const { adapter, server } = await answers("never");
+    const stop = new AbortController();
+    const meeting = new Meeting(2);
+    const reading = read(meeting.around(adapter).stream(request("x", { signal: stop.signal })));
+    stop.abort();
+    expect((await reading).message.stopReason).toBe("aborted");
+    expect(server.player.requests).toHaveLength(0);
+    expect(meeting.isComplete).toBe(false);
   });
 });

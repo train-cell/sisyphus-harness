@@ -2,13 +2,7 @@ export { mostCost, mostReserved } from "./ability/cost.ts";
 export {
   type AbilityFamily,
   type AbilityResult,
-  type ExamFamily,
-  isStillOpen,
   lowerBound,
-  mayGoLarge,
-  resultOf,
-  type Step,
-  stepsOf,
 } from "./ability/exam.ts";
 export {
   type EditFormat,

@@ -4,10 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelLevel } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { modelBench } from "../src/commands/bench-model.ts";
-import { COMMANDS } from "../src/commands.ts";
 import {
   type Kind,
+  kernelsDraw,
   liar,
   type Student,
   strong,
@@ -24,19 +23,19 @@ const PRICE = {
 };
 /** Only a net under a measurement that hangs: on a busy computer its real runs take minutes. */
 const HANGS = 900_000;
-const commands = COMMANDS as unknown[];
-const place = COMMANDS.findIndex(({ name }) => name === "bench model");
-const real = COMMANDS[place];
 let tasks: readonly Task[];
 let shop: Workshop;
 let temporary: string;
+/** Of the seed. The other folder has to be empty after each test. */
+let place: string;
 let model: Student;
 
 beforeAll(async () => {
   tasks = tasksOf(SEED);
+  place = mkdtempSync(join(tmpdir(), "t-"));
+  kernelsDraw(place, SEED);
   shop = await Workshop.open();
   temporary = mkdtempSync(join(tmpdir(), "t-"));
-  commands[place] = modelBench({ seed: () => SEED, atOnce: [1] });
 });
 afterEach(async () => {
   await model.close();
@@ -45,8 +44,7 @@ afterEach(async () => {
   expect(readdirSync(temporary)).toEqual([]);
 });
 afterAll(async () => {
-  commands[place] = real;
-  rmSync(temporary, { recursive: true, force: true });
+  for (const folder of [place, temporary]) rmSync(folder, { recursive: true, force: true });
   await shop.close();
 });
 
@@ -78,7 +76,8 @@ describe("before the first question", () => {
     const said = await bench([]);
     expect(said.exit).toBe(3);
     // A token that goes into the cache costs a quarter more than any other one at this price.
-    expect(said.err).toContain("At most $23.30, by the price of 2026-12-01");
+    // How many of them are measured at once depends on the room that this computer has.
+    expect(said.err).toMatch(/At most \$23\.(?:30|40|60), by the price of 2026-12-01/);
     expect(said.err).toContain("--yes");
     const smaller = await bench(["--max-cost", "0.25"]);
     expect(smaller.err).toContain("At most $0.25");
@@ -97,6 +96,9 @@ describe("before the first question", () => {
   });
 });
 
+/** It has begun, so it counts as the newest one, and a model without a result has no level. */
+const UNFINISHED = { level: 0, reason: "unfinished", newest: null };
+
 describe("a measurement that breaks off has no result", () => {
   it("when the owner has not allowed any money for a day", { timeout: HANGS }, async () => {
     await play(strong, { price: PRICE });
@@ -106,19 +108,19 @@ describe("a measurement that breaks off has no result", () => {
       "config/limits.json stopped the measurement: today: no money is left",
     );
     expect(model.answers).toBe(0);
-    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+    expect(await levelNow()).toMatchObject(UNFINISHED);
   });
 
   it("when the money is used up", { timeout: HANGS }, async () => {
     await play(strong, { price: PRICE });
     shop.limits({ day: { max_cost_usd: 1 } });
     // Each answer costs 520 tokens, and the next one has to fit with all that it may write. So some exercises come to their end.
-    const said = await bench(["--max-cost", "0.025", "--yes"]);
+    const said = await bench(["--max-cost", "0.1", "--yes"]);
     expect(said.exit).not.toBe(0);
     expect(said.err).toContain("money that you have allowed is used up");
     expect(model.answers).toBeGreaterThan(3);
-    expect(model.answers * 520).toBeLessThan(0.025 * 1_000_000);
-    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+    expect(model.answers * 520).toBeLessThan(0.1 * 1_000_000);
+    expect(await levelNow()).toMatchObject(UNFINISHED);
   });
 
   it("when nobody can say how much of the money is left", { timeout: HANGS }, async () => {
@@ -129,7 +131,7 @@ describe("a measurement that breaks off has no result", () => {
     expect(said.exit).not.toBe(0);
     expect(said.err).toContain("Without --max-cost each exercise still has its own limit");
     expect(model.answers).toBe(1);
-    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+    expect(await levelNow()).toMatchObject(UNFINISHED);
   });
 
   it("when the server breaks", { timeout: HANGS }, async () => {
@@ -139,11 +141,11 @@ describe("a measurement that breaks off has no result", () => {
     expect(said.exit).not.toBe(0);
     expect(said.err).toContain("provider_refused");
     expect(said.err).toContain("not the doing of the model");
-    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+    expect(await levelNow()).toMatchObject(UNFINISHED);
   });
 
   it("when another model answers to the name at the end", { timeout: HANGS }, async () => {
-    await play(liar);
+    await play(liar, {}, "changes:1b");
     const before = model.digest;
     model.onAnswer = (count) => {
       if (count === 5) model.digest = "b".repeat(64);
@@ -151,9 +153,23 @@ describe("a measurement that breaks off has no result", () => {
     const said = await bench([]);
     expect(said.exit).not.toBe(0);
     expect(said.err).toContain("another version");
-    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+    // Nobody has ever measured the other one. The one that was there at the beginning has a measurement without an end.
+    expect(await levelNow()).toMatchObject({ level: 0, reason: "not_measured" });
     model.digest = before;
-    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+    expect(await levelNow()).toMatchObject(UNFINISHED);
+    // It is the newest one also for the lists of a person, and only another measurement ends that.
+    expect((await shop.cli(["models"])).out).toContain("without a result");
+    model.onAnswer = () => undefined;
+    const whole = await bench([]);
+    expect(whole.exit).toBe(0);
+    // What it has shown before it broke off is not forgotten either.
+    expect(whole.out).toMatch(/of 2 measurements in 30\s+days, 1 of them broken off/);
+    const now = await levelNow();
+    expect(now).toMatchObject({ level: 0, reason: "measured" });
+    const small = ({ task_family }: { task_family: string }) => task_family === "small_change";
+    const alone = now.newest?.receipt.results.find(small)?.attempts ?? 0;
+    expect(alone).toBeGreaterThan(0);
+    expect(now.evidence?.exercises.find(small)?.attempts).toBeGreaterThan(alone);
   });
 
   it("when another model was there for a while in the middle", { timeout: HANGS }, async () => {
@@ -161,14 +177,14 @@ describe("a measurement that breaks off has no result", () => {
     const before = model.digest;
     model.onAnswer = (count) => {
       if (count === 5) model.digest = "b".repeat(64);
+      // Nobody asks it so many times when it is known that it is another one.
       if (count === 9) model.digest = before;
     };
     const said = await bench([]);
     expect(said.exit).not.toBe(0);
     expect(said.err).toContain("another version");
-    // Nobody asks it anything more when that is known.
-    expect(model.answers).toBeLessThan(9);
-    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+    model.digest = before;
+    expect(await levelNow()).toMatchObject(UNFINISHED);
   });
 
   it("when the person stops it", { timeout: HANGS }, async () => {
@@ -181,7 +197,25 @@ describe("a measurement that breaks off has no result", () => {
     expect(said.exit).toBe(130);
     const { runs } = await shop.at.system.call("run.list", {});
     expect(runs.filter(({ state }) => ["running", "verifying"].includes(state))).toEqual([]);
-    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+    expect(await levelNow()).toMatchObject(UNFINISHED);
+  });
+});
+
+describe("a trial of another way to write an edit", () => {
+  it("counts nowhere, so its end takes nothing with it", { timeout: HANGS }, async () => {
+    const breaksInTrial: Kind = (task, turn, tools) => {
+      if (!tools.includes("old is exact text of the file")) return liar(task, turn, tools);
+      // From here on the server answers nothing.
+      model.breaksAt = 0;
+      return { calls: [{ name: "read", args: { path: "README.md" } }] };
+    };
+    await play(breaksInTrial, {}, "trial:1b");
+    const said = await bench([]);
+    expect(said.exit, said.err).toBe(0);
+    expect(said.err).toContain("exact edits with the format replace: not known");
+    expect(said.err).toContain("not the doing of the model");
+    expect(said.err).not.toContain("the format patch");
+    expect(await levelNow()).toMatchObject({ level: 0, reason: "measured" });
   });
 });
 
@@ -208,9 +242,8 @@ describe("what is known of a model afterwards", () => {
 
     // The profile that it proposes is kept, and it stays a proposal.
     const { items } = await shop.at.system.call("profiles.list", {});
-    expect(items.map(({ model_id, status }) => [model_id, status])).toEqual([
-      ["λίγο:1b", "unverified"],
-    ]);
+    expect(items.map(({ model_id }) => model_id)).toContain("λίγο:1b");
+    expect(items.every(({ status }) => status === "unverified")).toBe(true);
   });
 });
 

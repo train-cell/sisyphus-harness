@@ -1,7 +1,7 @@
 /** The measurement of a model in the words of a person: what it may do and why, then what it has shown. */
 import type { ModelLevel } from "@harness/protocol";
 import type { AbilityFamily } from "@harness/router";
-import { duration, type Look, table, wrapped } from "../../show/look.ts";
+import { count, duration, type Look, table, wrapped } from "../../show/look.ts";
 import type { Receipt } from "./measure.ts";
 
 const FAMILIES: Readonly<Record<AbilityFamily, string>> = {
@@ -23,19 +23,32 @@ const LEVELS: readonly string[] = [
   "level 2: it may propose changes of the harness, also of its own code",
 ];
 
-export const familyText = (name: AbilityFamily): string => FAMILIES[name];
+export const familyText = (name: string): string => FAMILIES[name as AbilityFamily] ?? name;
 
 /** Why a model has its level, in one sentence. */
 export function levelText({ level, reason, held_by, text }: ModelLevel): string {
   const what = LEVELS[level] ?? `level ${level}`;
   if (reason !== "measured") return `${what}. The reason: ${text}`;
-  const names = held_by.map((name) => familyText(name as AbilityFamily).toLowerCase());
+  const names = held_by.map((name) => familyText(name).toLowerCase());
   return names.length === 0 ? what : `${what}. For more it has to pass: ${names.join(" and ")}`;
+}
+
+/** What stands behind the level: all that was shown together, or whoever measures often enough would get a lucky one. */
+function evidenceText({ evidence, rules }: ModelLevel): string | null {
+  if (evidence === null || rules === null) return null;
+  const { measurements, broken_off, exercises } = evidence;
+  const all = exercises.reduce((sum, { attempts }) => sum + attempts, 0);
+  const passed = exercises.reduce((sum, one) => sum + one.passed, 0);
+  const from = count(measurements, "measurement");
+  const broken = broken_off === 0 ? "" : `, ${broken_off} of them broken off`;
+  const days = count(rules.counted_days, "day");
+  return `Behind it stand ${count(all, "exercise")} of ${from} in ${days}${broken}: ${passed} right`;
 }
 
 /** For lists: `level 1`, or that nobody has measured it. */
 export const shortLevel = ({ level, reason }: ModelLevel): string => {
   if (reason === "measured" || reason === "lowered") return `level ${level}`;
+  if (reason === "unfinished") return "without a result";
   return reason === "not_measured" ? "not measured" : "measured no more";
 };
 
@@ -61,9 +74,11 @@ export function receiptText(name: string, receipt: Receipt, level: ModelLevel, l
       .map((one) => [`Speed, each of ${one.requests} at once`, rate(one.tokens_per_second)]),
     ["Cost", usage.cost_usd === null ? "no price is known" : dollars(usage.cost_usd)],
   ];
+  const evidence = evidenceText(level);
   return [
     look.strong(name),
     wrapped(levelText(level), look.width),
+    ...(evidence === null ? [] : [wrapped(evidence, look.width)]),
     "",
     table(rows, look.width),
     ...wrong.map(({ task_family, exercise, why, run_id }) =>
