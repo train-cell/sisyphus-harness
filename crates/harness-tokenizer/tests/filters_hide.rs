@@ -138,3 +138,49 @@ fn checks_that_run_beside_each_other_in_pytest_are_counted_as_passed() {
     );
     assert!(!shown.contains("PASSED"), "{shown}");
 }
+
+/// Lines that nobody knows anything about.
+fn steps(count: usize) -> String {
+    (0..count).fold(String::new(), |mut text, at| {
+        let _ = writeln!(text, "building part {at}");
+        text
+    })
+}
+
+#[test]
+fn the_message_of_a_recursion_in_python_is_shown() {
+    let frame = "  File \"/Users/example/demo/a.py\", line 2, in f\n    return f(n - 1)\n           ^^^^^^^^\n";
+    let text = format!(
+        "{}Traceback (most recent call last):\n  File \"/Users/example/demo/a.py\", line 9, in <module>\n    f(900)\n{}  [Previous line repeated 996 more times]\ndemo.Stopped: πολύ βαθιά\n{}",
+        steps(400),
+        frame.repeat(3),
+        steps(400)
+    );
+    short(
+        &text,
+        700,
+        Format::Trace,
+        &["a.py\", line 9", "demo.Stopped: πολύ βαθιά"],
+    );
+}
+
+#[test]
+fn a_trace_of_javascript_goes_on_after_the_frames_that_were_joined() {
+    let text = format!(
+        "{}Error: δεν διαβάζεται\n    at check (/Users/example/demo/a.mjs:4:29)\n    ... 3 lines matching cause stack trace ...\n    at async run (node:internal/main:105:5) {{\n  [cause]: RangeError: βάθος\n      at check (/Users/example/demo/b.mjs:4:83)\n}}\n{}",
+        steps(400),
+        steps(400)
+    );
+    let shown = short(
+        &text,
+        600,
+        Format::Trace,
+        &[
+            "Error: δεν διαβάζεται",
+            "a.mjs:4:29",
+            "[cause]: RangeError: βάθος",
+            "b.mjs:4:83",
+        ],
+    );
+    assert!(!shown.contains("lines matching"), "{shown}");
+}

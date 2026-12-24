@@ -13,7 +13,7 @@ enum Frame {
     Python,
     /// `    at f (a.js:3:4)`. The message stands before the first one.
     At,
-    /// A tabulator and `/a/b.go:3 +0x1d`, below the name of its function.
+    /// A tabulator and `/a/b.go:3 +0x1d`, below the name of its function. In the report of a race there are spaces before it.
     Go,
 }
 
@@ -30,8 +30,8 @@ fn frame_of(line: &str) -> Option<Frame> {
         let is_place = rest.contains(':') && rest.bytes().any(|byte| byte.is_ascii_digit());
         return (is_place || rest.ends_with(')')).then_some(Frame::At);
     }
-    let is_go =
-        line.starts_with('\t') && place(text).is_some_and(|(path, _)| path.ends_with(".go"));
+    let is_go = (line.starts_with('\t') || line.contains(" +0x"))
+        && place(text).is_some_and(|(path, _)| path.ends_with(".go"));
     is_go.then_some(Frame::Go)
 }
 
@@ -47,6 +47,13 @@ pub(super) fn mark(sheet: &mut Sheet<'_>) {
         let line = sheet.lines.get(at);
         let Some(frame) = frame_of(line) else {
             match before {
+                // `  [Previous line repeated 996 more times]` and `    ... 3 lines matching cause stack trace ...`
+                Some(Frame::Python) if line.starts_with("  [Previous line ") => {
+                    sheet.set(at, weight::FAINT, Kind::Frame);
+                }
+                Some(Frame::At) if line.trim_start().starts_with("... ") => {
+                    sheet.set(at, weight::FAINT, Kind::Frame);
+                }
                 Some(Frame::Python) if line.starts_with("    ") => {
                     let weight = if is_own { weight::CODE } else { weight::FAINT };
                     sheet.set(at, weight, Kind::Code);
