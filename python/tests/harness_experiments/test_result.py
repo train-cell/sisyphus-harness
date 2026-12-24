@@ -75,6 +75,19 @@ def test_more_tokens_are_no_win_and_so_are_few_tokens_for_wrong_answers() -> Non
     assert result(_cheap_and_wrong).verdict("other")[0] == "no win"
 
 
+def test_one_hidden_note_among_the_hits_ends_it_whatever_the_numbers_say() -> None:
+    """stands in: a leak, because the memory program has none that a test could cause."""
+    made = result(_clear, specials=["leaks"])
+    assert made.verdict("other")[0] == "win"
+    at = next(i for i, item in enumerate(made.attempts) if item.arm == "other")
+    leaked = replace(made.attempts[at], specials={"leaks": 1.0})
+    word, reasons = replace(
+        made, attempts=(*made.attempts[:at], leaked, *made.attempts[at + 1 :])
+    ).verdict("other")
+    assert word == "no win"
+    assert reasons[0] == "1 hidden or unconfirmed notes were shown, and none is allowed"
+
+
 def test_a_task_without_a_usual_value_leaves_everything_undecided() -> None:
     made = result(_clear)
     first = replace(made.attempts[0], fresh_tokens=None, outcome="crashed", why="it crashed")

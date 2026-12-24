@@ -89,7 +89,11 @@ describe("eval experiment", () => {
     press.abort();
     const stopped = await running;
     expect([stopped.exit, stopped.out]).toEqual([130, ""]);
-    expect(stopped.err).toContain("goes on");
+    // The person has pressed it, so nothing is called broken.
+    expect(stopped.err).toContain(
+      "stopped. The same command with --out and the same folder goes on",
+    );
+    expect(stopped.err).not.toContain("ERR_");
     const listed = execFileSync("ps", ["-axo", "command="], { encoding: "utf8" });
     expect(listed.split("\n").filter((line) => line.includes(out))).toEqual([]);
 

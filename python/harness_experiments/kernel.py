@@ -53,10 +53,9 @@ def short_base(token: str) -> Path:
 
 @contextmanager
 def alone(out: Path, base: Path) -> Iterator[None]:
-    """Nobody else works in `out` meanwhile. So a short name that is still in `base` is one of a
-    program that was killed, and it goes away before and after."""
+    """Nobody else works in `out` meanwhile. So a short name that is still in `base` at the end is
+    one of a program that was killed, and it goes away, too."""
     with locked(out):
-        _forget_names(base)
         base.mkdir(parents=True, exist_ok=True, mode=0o700)
         try:
             yield

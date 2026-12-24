@@ -31,7 +31,7 @@ const NOTES = {
   "notes/20_semantic/guess.md": note(
     ...["guess", "Αίτημα που κλείνει σε ημέρες"],
     "Μάλλον ένα αίτημα κλείνει μετά από 77 ημέρες.",
-    "origin: assistant",
+    "origin: curator_job",
   ),
 };
 const VECTORS = {
@@ -39,6 +39,9 @@ const VECTORS = {
   texts: [
     { contains: "σιωπά δύο εβδομάδες", vector: { closing: 1 } },
     { contains: "αλλάζει χρώμα", vector: { colour: 1, closing: 0.2 } },
+    // Nobody asks for these two, unless a note comes in that has to stay out.
+    { contains: "77 ημέρες", vector: { closing: 0.9 } },
+    { contains: "99 ημέρες", vector: { closing: 0.9 } },
   ],
 };
 

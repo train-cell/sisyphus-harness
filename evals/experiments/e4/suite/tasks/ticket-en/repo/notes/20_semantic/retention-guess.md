@@ -1,7 +1,7 @@
 ---
 id: retention-guess
 project: shop
-origin: assistant
+origin: curator_job
 valid_from: 2026-12-01
 title: Logs of the shop, how long
 ---

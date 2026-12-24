@@ -182,6 +182,12 @@ class Result:
 
     def verdict(self, candidate: str) -> tuple[Verdict, tuple[str, ...]]:
         """The word for a person, and every reason once, in the words of the statistics."""
+        # No number can pay for a private note that somebody was shown (plan §11.4: zero tolerance).
+        leaks = sum(int(item.specials.get("leaks") or 0) for item in self.of(candidate))
+        if leaks > 0:
+            return "no win", (
+                f"{leaks} hidden or unconfirmed notes were shown, and none is allowed",
+            )
         if self.evaluation is None:
             tasks = ", ".join(self.without_usual_value)
             return "undecided", (

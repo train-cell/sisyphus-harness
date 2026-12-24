@@ -50,7 +50,7 @@ export async function readyMemory(search: Search): Promise<EmbeddingServer> {
   opened.push(() => vectors.close());
   const owner = new MemoryProgram(home, env, namedIn(vectors), true);
   try {
-    // What a model wrote by itself stays unconfirmed.
+    // What the program has written by itself stays unconfirmed.
     for (const { note } of await owner.ask<Waiting[]>("waiting", { project: PROJECT }))
       if (note.origin_id === "user")
         await owner.ask("confirm", { note: note.note_id, claim_sha256: note.content_sha256 });

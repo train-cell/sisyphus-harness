@@ -85,23 +85,26 @@ def test_a_runner_that_is_killed_leaves_nothing_at_work_and_the_same_command_goe
     assert not base.exists()
 
 
+@pytest.mark.parametrize("moment", [_in_the_earlier_work, _in_the_main_run])
 def test_a_stop_from_the_keyboard_and_from_a_program_at_once_still_ends_everything(
-    tmp_path: Path,
+    tmp_path: Path, moment: Callable[[Path], bool]
 ) -> None:
     """At a terminal Ctrl-C reaches every program, and the command line stops its helpers itself.
     The second signal must not break off what the first one has begun to clean."""
     lab = Lab(tmp_path)
+    lab.add_earlier_work(3)
+    lab.write()
     out = tmp_path / "out"
     base = short_base(Bench(out / "e1", print).token)
     first = _start(lab, out)
     _until(
-        lambda: (_in_the_main_run(out) and bool(at_work(base.name))) or first.poll() is not None,
+        lambda: (moment(out) and bool(at_work(base.name))) or first.poll() is not None,
         "the moment never came",
     )
     assert first.poll() is None, first.communicate()
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGINT):
         first.send_signal(number)
-        time.sleep(0.05)
+        time.sleep(0.02)
     exit_code, said, noted = _finish(first)
     assert (exit_code, said) == (130, None), noted
     assert "ERR_INTERRUPTED" in noted
@@ -124,6 +127,8 @@ def test_a_second_runner_in_the_same_folder_is_refused_and_disturbs_nothing(tmp_
     exit_code, said, noted = _finish(_start(lab, out))
     assert (exit_code, said) == (2, None)
     assert "ERR_RUN_BUSY" in noted
+    # It was refused before it did anything.
+    assert "registered" not in noted
     exit_code, said, noted = _finish(first)
     assert exit_code == 0, noted
     assert said is not None

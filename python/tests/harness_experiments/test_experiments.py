@@ -73,7 +73,9 @@ def test_the_experiment_runs_from_its_settings_to_its_page(name: str, tmp_path: 
     # Everything is counted: a number that nobody knows would be None here.
     for arm in arms.values():
         assert None not in [value for key, value in arm.items() if key != "specials"], arm
-    assert {item["verdict"] for item in found["verdicts"]} == {"undecided"}
+    assert [(item["candidate"], item["verdict"]) for item in found["verdicts"]] == [
+        (arm, "undecided") for arm, numbers in arms.items() if numbers["role"] == "candidate"
+    ]
     LOOKS[name](arms)
     page = render([load(tmp_path / name / RESULT_FILE)])
     assert "tested-isolated" in page
