@@ -47,9 +47,18 @@ export const asksForOpinion = ({ acceptance_checks }: Checks): boolean =>
   acceptance_checks.some(({ kind }) => kind === "model");
 
 /** How the tests stand now, before the run is there. A project in which nobody could say it later begins no such run. */
-export async function lookAtTests(root: string, base: string | null): Promise<TestsBefore> {
+export async function lookAtTests(
+  root: string,
+  base: string | null,
+  { acceptance_checks }: Checks,
+): Promise<TestsBefore> {
+  const measures = acceptance_checks.filter(({ kind }) => kind === "test" || kind === "command");
   try {
-    return await testsBefore(root, base);
+    return await testsBefore(
+      root,
+      base,
+      measures.map(({ target }) => target),
+    );
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     throw new UsageError(
@@ -80,7 +89,7 @@ export async function keptTests(
     after_seq = page.last_seq;
     if (page.events.length === 0 || after_seq >= page.head_seq) break;
   }
-  const before = given ?? (await lookAtTests(project.root, base_revision ?? null));
+  const before = given ?? (await lookAtTests(project.root, base_revision ?? null, contract));
   await store.append({
     type: "status",
     payload: { phase: PHASE },

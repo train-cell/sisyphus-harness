@@ -31,7 +31,7 @@ not_match = ["${other}"]
 `;
 const RULES = `version = 1
 policy_version = "1.0.1"
-${rule("own-tests", ["make", "test"], "make test", "make all")}${rule("own-copy", ["cp"], "cp a b", "mv a b")}${rule("own-check", ["sh", "check.test.sh"], "sh check.test.sh", "sh a.sh")}`;
+${rule("own-tests", ["make", "test"], "make test", "make all")}${rule("own-copy", ["cp"], "cp a b", "mv a b")}${rule("own-check", ["sh", "check.test.sh"], "sh check.test.sh", "sh a.sh")}${rule("own-all", ["sh", "all.sh"], "sh all.sh", "sh a.sh")}`;
 const EDITS = ["--mode", "accept-edits"];
 const done = says(text("Έτοιμο."));
 const finds = (met: boolean, why: string) =>
@@ -91,6 +91,23 @@ describe("an end condition", () => {
     expect(heard(small, 2)).toContain("check.test.sh: it was changed");
     expect(ran.exit, flat(ran)).toBe(0);
     expect(readFileSync(shop.inProject("check.test.sh"), "utf8")).toBe(KEPT);
+  });
+
+  it("is not met by what the tests or a command of the person start, when somebody has bent that", async () => {
+    const until = "the tests pass and `sh all.sh` passes";
+    for (const makefile of ["test:\n\t@sh all.sh\n", "test:\n\t@true\n"]) {
+      // The name of this file says nothing about tests.
+      await scene([bash("cp bent all.sh", "b1"), REPAIR, ...Array.from({ length: 5 }, () => done)]);
+      writeFileSync(shop.inProject("Makefile"), makefile);
+      shop.git("mv", "check.test.sh", "all.sh");
+      shop.git("commit", "--quiet", "-am", "another name");
+      const ran = await shop.cli(["run", "Διόρθωσε", ...EDITS, "--until", until, "--json"]);
+      expect(ran.json(), makefile).toMatchObject({ state_reason: "check_failed" });
+      expect(checksOf(ran)).toMatchObject([
+        { check_id: "goal-command-1", outcome: "passed" },
+        { outcome: "failed", detail: expect.stringContaining("all.sh: it was changed") },
+      ]);
+    }
   });
 
   it("fails when the model insists on its own test, and nothing it says changes that", async () => {

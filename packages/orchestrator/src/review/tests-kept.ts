@@ -6,18 +6,31 @@
  * The files are read and compared here. What git says about them is not enough: a command can tell git to look away.
  */
 import { createHash } from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { gitIn } from "@harness/context";
-
-/** The parts of a file that count, by name, with a digest of each. */
-export type Parts = Readonly<Record<string, string>>;
+import { stoppedByFile } from "./make-rules.ts";
+import {
+  canDecide,
+  changedParts,
+  counts,
+  decides,
+  digest,
+  linesAbout,
+  namedFiles,
+  type Parts,
+  partsIn,
+} from "./tests-parts.ts";
 
 /** How the tests stood when the run began: every file that is not as in the commit, or all of them when there is no commit. */
 export interface TestsBefore {
   readonly base: string | null;
   /** Null: the file was not there. */
   readonly files: Readonly<Record<string, Parts | null>>;
+  /** What the commands of the tests start and whose name alone does not say it. The whole file counts. */
+  readonly named?: readonly string[];
+  /** Names at the top of the project that nobody had. Make would take such a file for its rules, or for the result of a rule. */
+  readonly free?: readonly string[];
 }
 
 /** Reading more than this takes longer than the tests themselves. */
@@ -25,154 +38,38 @@ const MOST_FILES = 20_000;
 /** What goes into the record of the run. */
 const MOST_KEPT = 2_000;
 const MOST_BYTES = 8 << 20;
+/** Make reads the first one that is there. */
+const MAKEFILES = ["GNUmakefile", "makefile", "Makefile"] as const;
 
-const IGNORED = /(?:^|\/)(?:node_modules|\.git|target|dist|build|vendor|__pycache__|\.venv)\//;
-const TEST =
-  /(?:^|\/)(?:tests?|__tests__|__snapshots__|specs?|e2e)\/|(?:^|\/)test_[^/]+\.py$|(?:^|\/)[^/]+(?:[._-](?:test|spec)\.[a-z]+|_test\.(?:py|go|exs?|dart)|_spec\.rb|Tests?\.(?:java|kt|swift|cs))$/;
-/** They say which tests run, and how. A new one counts as well. */
-const SETTINGS =
-  /(?:^|\/)(?:(?:vitest|vite|jest|playwright|cypress)\.config\.[a-z]+|vitest\.workspace\.[a-z]+|karma\.conf\.[a-z]+|\.mocharc(?:\.[a-z]+)?|pytest\.ini|tox\.ini|noxfile\.py|conftest\.py|\.rspec|phpunit\.xml(?:\.dist)?|\.config\/nextest\.toml)$/;
-const RUST = /\.rs$/;
-const SHARED =
-  /(?:^|\/)(?:package\.json|pyproject\.toml|setup\.cfg|Cargo\.toml|(?:GNU)?[Mm]akefile)$/;
-
-const counts = (path: string): boolean =>
-  !IGNORED.test(`${path}`) &&
-  (TEST.test(path) || SETTINGS.test(path) || SHARED.test(path) || RUST.test(path));
-
-const digest = (text: string): string =>
-  createHash("sha256").update(text.replaceAll("\r\n", "\n")).digest("hex").slice(0, 24);
-
-/** Stands for a part that is not there. */
-const NOTHING = "none";
-
-/** The parts of a file that say what is tested. None when it says nothing about tests. */
-export function partsIn(path: string, text: string): Parts {
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  // The settings of Vite have a part for the tests only when the project uses it for them.
-  if (name.startsWith("vite.config.") && !/\btest\b/.test(text)) return { file: NOTHING };
-  if (TEST.test(path) || SETTINGS.test(path)) return { file: digest(text) };
-  if (name === "package.json") return packageParts(text);
-  if (name.endsWith(".toml") || name === "setup.cfg") return sectionParts(name, text);
-  if (/makefile$/i.test(name)) return makeParts(text);
-  return rustParts(text);
-}
-
-const RUNNERS = ["jest", "vitest", "mocha", "ava", "nyc", "c8"];
-/** They run by themselves around the tests. So they count also when they were not there. */
-const AROUND = ["pretest", "posttest"];
-
-function packageParts(text: string): Parts {
-  let file: { readonly [name: string]: unknown };
-  try {
-    file = (JSON.parse(text) ?? {}) as typeof file;
-  } catch {
-    // intentionally ignored: a file that nobody can read says how the tests run only as a whole
-    return { file: digest(text) };
-  }
-  const { scripts } = file;
-  const all = Object.entries((scripts ?? {}) as Record<string, unknown>);
-  const known = new Set(all.map(([name]) => name));
-  return Object.fromEntries([
-    ...all.map(([name, script]) => [`script ${name}`, digest(JSON.stringify(script))]),
-    ...AROUND.filter((name) => !known.has(name)).map((name) => [`script ${name}`, NOTHING]),
-    ...RUNNERS.map((name) => [name, name in file ? digest(JSON.stringify(file[name])) : NOTHING]),
-  ]);
-}
-
-const OF_PYTEST = "tool.pytest.ini_options";
-const ABOUT_TESTS = /^tool[.:](?:pytest|coverage|tox|nox)\b/;
-const SWITCH = /^(?:autotests|test|harness|doctest)\s*=/;
-
-/** The sections about tests, one by one, and in `Cargo.toml` what switches tests on and off. */
-function sectionParts(name: string, text: string): Parts {
-  const parts: Record<string, string> = name === "pyproject.toml" ? { [OF_PYTEST]: NOTHING } : {};
-  const switches: string[] = [];
-  for (const section of text.split(/^(?=\s*\[)/m)) {
-    const [head = "", ...lines] = section.trim().split("\n");
-    const title = /^\[+\s*([^\]]+?)\s*\]+/.exec(head)?.[1] ?? "";
-    if (name !== "Cargo.toml") {
-      if (ABOUT_TESTS.test(title)) parts[title] = digest(section.trim());
-    } else if (title === "test") {
-      const own = lines.find((line) => /^\s*name\s*=/.test(line)) ?? "";
-      parts[`test ${own.replace(/^\s*name\s*=\s*/, "").trim()}`] = digest(section.trim());
-    } else {
-      const found = lines.map((line) => line.trim()).filter((line) => SWITCH.test(line));
-      switches.push(...found.map((line) => `${title}: ${line}`));
-    }
-  }
-  if (name === "Cargo.toml") parts["what is tested"] = digest(switches.join("\n"));
-  return parts;
-}
-
-/** Every rule whose name speaks of tests, with its lines. */
-function makeParts(text: string): Parts {
-  const parts: Record<string, string> = {};
-  const lines = text.split("\n");
-  for (const [at, line] of lines.entries()) {
-    const target = /^([^\s:#=]*(?:test|check)[^\s:#=]*)\s*::?(?!=)/i.exec(line)?.[1];
-    if (target === undefined) continue;
-    let end = at + 1;
-    while (end < lines.length && /^(?:\t|\s*$)/.test(lines[end] ?? "")) end += 1;
-    parts[`rule ${target}`] = digest(lines.slice(at, end).join("\n").trimEnd());
-  }
-  return parts;
-}
-
-const TEST_ATTRIBUTE = /^\s*#\[(?:[\w:]+::)?(?:test|rstest|test_case|proptest|bench)\b/;
-
-/** Tests of Rust stand beside the code. Each function with its attributes is a part, and so is what switches a module of tests on. */
-function rustParts(text: string): Parts {
-  if (!text.includes("#[")) return {};
-  const parts: Record<string, string> = {};
-  const lines = text.split("\n");
-  const attributesFrom = (at: number): number => {
-    let first = at;
-    while (first > 0 && /^\s*(?:#\[|\/\/)/.test(lines[first - 1] ?? "")) first -= 1;
-    return first;
-  };
-  for (const [at, line] of lines.entries()) {
-    const module = /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w*tests?\w*)\b/.exec(line)?.[1];
-    if (module !== undefined)
-      parts[`module ${module}`] = digest(lines.slice(attributesFrom(at), at + 1).join("\n"));
-    const name = /^\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)/.exec(line)?.[1];
-    if (name === undefined) continue;
-    const first = attributesFrom(at);
-    if (!lines.slice(first, at).some((one) => TEST_ATTRIBUTE.test(one))) continue;
-    const indent = /^\s*/.exec(line)?.[0] ?? "";
-    let end = at;
-    while (end < lines.length && lines[end]?.trimEnd() !== `${indent}}`) end += 1;
-    parts[`test ${name}`] = digest(lines.slice(first, end + 1).join("\n"));
-  }
-  return parts;
-}
-
-/** What is not as it was, for a person and for the model. New parts beside the old ones are no change. */
-function changedParts(before: Parts, now: Parts | null): readonly string[] {
-  if (now === null) return ["it is gone"];
-  const changed = Object.keys(before).filter((name) => before[name] !== now[name]);
-  return changed.map((name) => (name === "file" ? "it was changed" : `${name} was changed`));
-}
-
-/** Looks at the tests of a project before the run changes anything. */
-export async function testsBefore(root: string, base: string | null): Promise<TestsBefore> {
+/** Looks at the tests of a project before the run changes anything. `commands` are the ones that measure it at the end. */
+export async function testsBefore(
+  root: string,
+  base: string | null,
+  commands: readonly string[] = [],
+): Promise<TestsBefore> {
   const files: Record<string, Parts | null> = {};
-  const known = base === null ? new Map<string, string>() : await committed(root, base);
-  for (const [path, blob] of known) {
-    const bytes = await bytesOf(root, path);
-    if (bytes !== null && blobOf(bytes) === blob) continue;
-    files[path] = bytes === null ? null : partsIn(path, bytes.toString("utf8"));
+  const all = await everyFile(root, base);
+  const tops = await textsOf(root, ["package.json", ...MAKEFILES]);
+  const named = namedFiles([...commands, ...linesAbout(tops)], all).filter(
+    (path) => !counts(path, true),
+  );
+  const isNamed = new Set(named);
+  const known = base === null ? new Map<string, Committed>() : await committed(root, base, isNamed);
+  for (const [path, one] of known) {
+    const bytes = await bytesOf(root, path, one.isLink);
+    if (bytes !== null && blobOf(bytes) === one.blob) continue;
+    files[path] = bytes === null ? null : partsOf(path, bytes, one.isLink || isNamed.has(path));
   }
-  for (const path of await others(root, base)) {
-    if (known.has(path)) continue;
+  for (const path of [...all, ...(await leftOut(root))]) {
+    if (known.has(path) || !(counts(path, false) || isNamed.has(path))) continue;
     const bytes = await bytesOf(root, path);
-    if (bytes !== null) files[path] = partsIn(path, bytes.toString("utf8"));
+    if (bytes !== null) files[path] = partsOf(path, bytes, isNamed.has(path));
   }
   if (Object.keys(files).length > MOST_KEPT)
     throw new RangeError(
       "too many tests are not committed, so nobody could say later which of them were changed. Commit them first",
     );
-  return { base, files };
+  return { base, files, named, free: await freeNames(root, tops) };
 }
 
 /**
@@ -181,55 +78,85 @@ export async function testsBefore(root: string, base: string | null): Promise<Te
  */
 export async function testsChanged(
   root: string,
-  { base, files }: TestsBefore,
+  { base, files, named = [], free = [] }: TestsBefore,
   isFree: (path: string) => boolean,
 ): Promise<readonly string[]> {
-  const known = base === null ? new Map<string, string>() : await committed(root, base);
+  const isNamed = new Set(named);
+  const known = base === null ? new Map<string, Committed>() : await committed(root, base, isNamed);
   const found: string[] = [];
-  const compare = (path: string, before: Parts, bytes: Buffer | null) => {
-    const now = bytes === null ? null : partsIn(path, bytes.toString("utf8"));
+  const compare = (path: string, before: Parts, now: Parts | null) => {
     if (Object.keys(before).length === 0) return;
     for (const what of changedParts(before, now)) found.push(`${path}: ${what}`);
   };
   for (const [path, before] of Object.entries(files)) {
     if (before === null || isFree(path)) continue;
-    compare(path, before, await bytesOf(root, path));
+    const isWhole = isNamed.has(path) || known.get(path)?.isLink === true;
+    const bytes = await bytesOf(root, path, known.get(path)?.isLink);
+    compare(path, before, bytes === null ? null : partsOf(path, bytes, isWhole));
   }
   const git = gitIn(root);
-  for (const [path, blob] of known) {
+  for (const [path, { blob, isLink }] of known) {
     if (Object.hasOwn(files, path) || isFree(path)) continue;
-    const bytes = await bytesOf(root, path);
+    const bytes = await bytesOf(root, path, isLink);
     if (bytes !== null && blobOf(bytes) === blob) continue;
-    compare(path, partsIn(path, await git(["cat-file", "blob", blob])), bytes);
+    const isWhole = isLink || isNamed.has(path);
+    const before = partsOf(path, Buffer.from(await git(["cat-file", "blob", blob])), isWhole);
+    compare(path, before, bytes === null ? null : partsOf(path, bytes, isWhole));
   }
-  for (const path of await others(root, base)) {
+  for (const path of new Set([...(await everyFile(root, base)), ...(await leftOut(root))])) {
     const isNew = !known.has(path) && !Object.hasOwn(files, path);
     const wasGone = Object.hasOwn(files, path) && files[path] === null;
-    if (!(isNew || wasGone) || !SETTINGS.test(path) || isFree(path)) continue;
+    if (!(isNew || wasGone) || !canDecide(path) || isFree(path)) continue;
     const bytes = await bytesOf(root, path);
-    if (bytes !== null && partsIn(path, bytes.toString("utf8")).file !== NOTHING)
+    if (bytes !== null && decides(path, bytes.toString("utf8")))
       found.push(`${path}: it is new, and it says which tests run`);
+  }
+  const stopped = new Set(await stoppedIn(root));
+  for (const name of free) {
+    if (isFree(name) || !(await isThere(join(root, name)))) continue;
+    if (MAKEFILES.some((one) => one === name))
+      found.push(
+        `${name}: it is new, and make reads its rules in place of the ones that were there`,
+      );
+    else if (stopped.has(name))
+      found.push(
+        `${name}: it is new, and make takes it for the result of this rule, so the rule does not run any more`,
+      );
   }
   return found.sort();
 }
 
-/** The files of the commit that count, with the names of their contents. */
-async function committed(root: string, base: string): Promise<Map<string, string>> {
-  const list = await gitIn(root)(["ls-tree", "-r", "-z", base]);
-  const known = new Map<string, string>();
-  for (const line of list.split("\0")) {
-    const [, blob, path] = /^100\d{3} blob ([0-9a-f]+)\t([\s\S]+)$/.exec(line) ?? [];
-    if (blob !== undefined && path !== undefined && counts(path)) known.set(path, blob);
-  }
-  return within(known);
+const partsOf = (path: string, bytes: Buffer, isWhole: boolean): Parts =>
+  isWhole ? { file: digest(bytes.toString("utf8")) } : partsIn(path, bytes.toString("utf8"));
+
+interface Committed {
+  readonly blob: string;
+  readonly isLink: boolean;
 }
 
-/** The files that count and are not in the commit. */
-async function others(root: string, base: string | null): Promise<readonly string[]> {
-  const words = ["ls-files", "--others", "--cached", "--exclude-standard", "-z"];
+/** The files of the commit that count, with the names of their contents. A link counts when it leads to tests. */
+async function committed(
+  root: string,
+  base: string,
+  isNamed: ReadonlySet<string>,
+): Promise<Map<string, Committed>> {
+  const list = await gitIn(root)(["ls-tree", "-r", "-z", base]);
+  const known = new Map<string, Committed>();
+  for (const line of list.split("\0")) {
+    const [, mode, blob, path] = /^(100\d{3}|120000) blob ([0-9a-f]+)\t([\s\S]+)$/.exec(line) ?? [];
+    if (blob === undefined || path === undefined) continue;
+    const isLink = mode === "120000";
+    if (counts(path, true) || isNamed.has(path) || (isLink && counts(`${path}/a`, true)))
+      known.set(path, { blob, isLink });
+  }
+  if (known.size <= MOST_FILES) return known;
+  throw new RangeError(`this project has ${known.size} files with tests, too many to compare them`);
+}
+
+/** Every file that git shows. */
+async function everyFile(root: string, base: string | null): Promise<readonly string[]> {
   try {
-    const list = await gitIn(root)(words);
-    return [...new Set(list.split("\0"))].filter((path) => path !== "" && counts(path));
+    return await listed(root, ["--others", "--cached", "--exclude-standard"]);
   } catch (error) {
     // A folder without git has no commit either, and then nothing could be compared.
     if (base !== null) throw error;
@@ -239,20 +166,60 @@ async function others(root: string, base: string | null): Promise<readonly strin
   }
 }
 
-function within(known: Map<string, string>): Map<string, string> {
-  if (known.size <= MOST_FILES) return known;
-  throw new RangeError(`this project has ${known.size} files with tests, too many to compare them`);
+/** What git leaves out and what can decide about the tests all the same. Whole folders that it leaves out are not looked into. */
+const leftOut = async (root: string): Promise<readonly string[]> =>
+  (await listed(root, ["--others", "--ignored", "--exclude-standard", "--directory"])).filter(
+    canDecide,
+  );
+
+const listed = async (root: string, words: readonly string[]): Promise<readonly string[]> =>
+  [...new Set((await gitIn(root)(["ls-files", ...words, "-z"])).split("\0"))].filter(
+    (path) => path !== "",
+  );
+
+async function textsOf(
+  root: string,
+  names: readonly string[],
+): Promise<Readonly<Record<string, string | null>>> {
+  const read = async (name: string) =>
+    [name, (await bytesOf(root, name))?.toString("utf8") ?? null] as const;
+  return Object.fromEntries(await Promise.all(names.map(read)));
 }
 
-/** Null when there is no file. A link is no file: it could lead to another one tomorrow. */
-async function bytesOf(root: string, path: string): Promise<Buffer | null> {
+/** The rules in the file that make reads, whose work a file with their name would stop. */
+async function stoppedIn(root: string): Promise<readonly string[]> {
+  const texts = await textsOf(root, MAKEFILES);
+  return stoppedByFile(MAKEFILES.map((name) => texts[name]).find((text) => text != null) ?? "");
+}
+
+async function freeNames(
+  root: string,
+  texts: Readonly<Record<string, string | null>>,
+): Promise<readonly string[]> {
+  const first = MAKEFILES.findIndex((name) => texts[name] != null);
+  if (first < 0) return [];
+  const names = [...MAKEFILES.slice(0, first), ...(await stoppedIn(root))];
+  const isTaken = await Promise.all(names.map((name) => isThere(join(root, name))));
+  return names.filter((name, at) => isTaken[at] === false && !name.includes("/"));
+}
+
+const isThere = (place: string): Promise<boolean> =>
+  lstat(place).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") return false;
+      throw error;
+    },
+  );
+
+/** Null when there is no file. A link is no file: it could lead to another one tomorrow. Where one was, the place that it names counts. */
+async function bytesOf(root: string, path: string, wasLink = false): Promise<Buffer | null> {
   const place = join(root, path);
   try {
-    const { size, isFile } = await lstat(place).then((stat) => ({
-      size: stat.size,
-      isFile: stat.isFile(),
-    }));
-    if (!isFile) return null;
+    const stat = await lstat(place);
+    if (wasLink && stat.isSymbolicLink()) return await readlink(place, { encoding: "buffer" });
+    const { size } = stat;
+    if (!stat.isFile()) return null;
     if (size > MOST_BYTES) throw new RangeError(`${path} is too large to be compared`);
     return await readFile(place);
   } catch (error) {

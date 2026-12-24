@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GOAL_TESTS, goalChecks, OPINION, partsOf, UnknownTests } from "../src/review/goal.ts";
 import { opinionIn, opinionResult, opinionStep } from "../src/review/opinion.ts";
-import { namedIn, partsIn, testsBefore, testsChanged } from "../src/review/tests-kept.ts";
+import { namedIn, testsBefore, testsChanged } from "../src/review/tests-kept.ts";
+import { partsIn } from "../src/review/tests-parts.ts";
 import { git, put, read } from "./support/site.ts";
 
 const NONE = { commands: [], files: [], wantsTests: false, open: [] };

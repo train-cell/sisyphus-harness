@@ -215,8 +215,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     const { root } = project.ref;
     const checks = await checksIn(root);
     if (until !== null) note(untilText(checks));
-    const stood = looksAtTests({ acceptance_checks: checks })
-      ? { testsBefore: await lookAtTests(root, project.base) }
+    const measures = { acceptance_checks: checks };
+    const stood = looksAtTests(measures)
+      ? { testsBefore: await lookAtTests(root, project.base, measures) }
       : {};
     const grant = await begin(system, {
       runId: run_id,
