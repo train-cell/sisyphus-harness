@@ -27,6 +27,9 @@ const LONGEST: Duration = Duration::from_secs(30);
 /// program of the project says what is in a file or which file has changed, and only a `.gitignore` or git's own `info/exclude` leaves a file out:
 /// the attributes come from an empty tree. Git reads its own `info/attributes` all the same, so with a filter in there it gives no answer. A git
 /// that does not know one of these words gives none either.
+///
+/// The index remembers which files were the same when somebody looked, and then a filter could answer. So git gets a copy of it that remembers
+/// nothing, and reads every file.
 const QUESTION: &str = r#"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_OPTIONAL_LOCKS=0
 top=$1
@@ -39,7 +42,10 @@ ask() {
   /usr/bin/git --work-tree="$top" --attr-source="$empty" -c core.untrackedCache=false -c core.checkStat=default -c core.trustctime=true \
     -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null "$@"
 }
-ask status --porcelain=v1 -z --untracked-files=all --ignored=matching --no-renames --ignore-submodules=all -- . &&
+(
+  ask ls-files -s -z --full-name > "$TMPDIR/has" && export GIT_INDEX_FILE="$TMPDIR/index" && ask update-index -z --index-info < "$TMPDIR/has" &&
+    ask status --porcelain=v1 -z --untracked-files=all --ignored=matching --no-renames --ignore-submodules=all -- .
+) &&
   printf '\0' && ask ls-files -v -s -z --full-name && printf '\0' && ask worktree list --porcelain -z
 "#;
 

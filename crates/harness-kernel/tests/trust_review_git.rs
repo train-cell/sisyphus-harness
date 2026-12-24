@@ -11,6 +11,7 @@ use common::review::{RUN, begun, start};
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::time::Duration;
 
 /// Who may answer for this command now, and why.
 fn who(client: &mut common::Client, text: &str) -> (Value, String) {
@@ -237,6 +238,10 @@ fn the_project_does_not_change_what_git_says() {
         put(&root, "σημείωση.md", "mine.\n");
         put(&root, "mine.md", "mine\n");
         put(&root, ".left-out", "*.tmp\nmine.md\n");
+        // The person looks what is new, as every editor does. In a later second than the change, git keeps what the filter has said and does not
+        // read the file again.
+        std::thread::sleep(Duration::from_millis(1_100));
+        git(&root, &["status"]);
         let (mut system, lease) = begun(&home, &root, "accept_edits");
         let end = run(&mut system, "1", lease, "python3 work.py");
         assert_eq!(end, Ok(json!(0)), "{name}");

@@ -622,6 +622,8 @@ review has said yes, and no person and no rule, the command runs with a tighter 
 - The project does not say what git answers. No filter and no monitor of it is started (`--attr-source` with the empty tree, `core.fsmonitor=false`),
   and no list but `.gitignore` and git's own `info/exclude` leaves a file out (`core.excludesFile=/dev/null`). Git reads its own `info/attributes`
   whatever it is told, so with a filter in there a person is asked. The same with a git older than 2.41, which does not know `--attr-source`.
+  The index of the project remembers which files were the same when somebody has looked, and a filter could have said so. So git gets a copy that
+  remembers nothing and reads every file: 0.4 seconds for 3,000 files that nobody has read before, and a person is asked after 30.
 - Another checkout below the project stays as it is, with all that is in it: every submodule of the index, every worktree of this repository, and every
   folder with a `.git` of its own. So does every folder with a `pyvenv.cfg`, whatever its name. Git does not speak of them when they lie in a folder
   that it leaves out, so the kernel looks for them on the disk (`permission/nested.rs`): at most 1,000,000 names and 10 seconds, about a third of a second for 200,000
