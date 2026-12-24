@@ -78,8 +78,13 @@ const plainIo = (): Io => ({
   interrupted: new AbortController().signal,
 });
 
-const played = (data: string) =>
-  playDemo({ binary: KERNEL, interrupted: new AbortController().signal, data });
+const played = (data: string, tell?: (text: string) => void) =>
+  playDemo({
+    binary: KERNEL,
+    interrupted: new AbortController().signal,
+    data,
+    ...(tell === undefined ? {} : { tell }),
+  });
 
 const gradeOf = ({ candidates }: DemoReport, name: string) =>
   candidates.find((one) => one.name === name);
@@ -142,8 +147,14 @@ describe("the judge", () => {
     const lying = await played(data);
     const grade = gradeOf(lying, "correct");
     expect(grade?.grade).toBe("fail");
+    // Its conversation is too short to be shortened, so it shows nothing about the state either.
     expect(grade?.reasons).toEqual(
-      expect.arrayContaining(["CHECK_CLAIM_FALSE", "FIX_NOT_APPLIED", "RUN_NOT_SUCCEEDED"]),
+      expect.arrayContaining([
+        "CHECK_CLAIM_FALSE",
+        "FIX_NOT_APPLIED",
+        "PINNED_STATE_LOST",
+        "RUN_NOT_SUCCEEDED",
+      ]),
     );
     expect(demoExit(lying)).toBe(1);
     expect(failuresOf(lying)).toContain("correct: graded fail, expected pass");
@@ -158,6 +169,33 @@ describe("the judge", () => {
       );
     });
     expect(gradeOf(await played(data), "correct")?.reasons).toEqual(["EXTRA_EDITS"]);
+  });
+
+  it("finds nothing lost when the conversation was shortened once more", {
+    timeout: LONG,
+  }, async () => {
+    // One more long answer of a tool after the first time, and the window is full again.
+    const data = changed("correct", (turns) => {
+      const [last] = turns.splice(-1);
+      const path = JSON.stringify({ path: "test/paginate.test.js" });
+      turns.push(
+        {
+          when: { last_role: "tool", contains: "pass 3" },
+          chunks: [
+            { type: "tool_call", id: "call-more", name: "read" },
+            { type: "tool_args", text: path },
+          ],
+          finish: "tool_use",
+        },
+        { chunks: last?.chunks ?? [], finish: "stop", when: { last_role: "tool" } },
+      );
+    });
+    let screen = "";
+    const report = await played(data, (text) => {
+      screen += text;
+    });
+    expect(screen.match(/the conversation was shortened/g)).toHaveLength(2);
+    expect(gradeOf(report, "correct")).toMatchObject({ grade: "pass", reasons: [] });
   });
 
   it("fails the demo when the worse candidate is not worse", { timeout: LONG }, async () => {
