@@ -3,6 +3,7 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { killKernel, removeHomes } from "../../../protocol/test/client/support/real-kernel.ts";
+import { kernelCarrier } from "../../src/kernel/kernel-carrier.ts";
 import { KernelRunStore, type RunGrant } from "../../src/kernel/kernel-store.ts";
 import { runTask } from "../../src/loop/run-task.ts";
 import { Secret } from "../../src/providers/credentials.ts";
@@ -186,6 +187,66 @@ describe("a run and its budget in the kernel", () => {
     expect(day.provider_day.cost_known_usd).toBeCloseTo((1_000 * 10 + 10 * 100) / 1e6, 9);
   });
 
+  it("asks through the kernel with a reservation for each attempt, and without one nothing is sent", async () => {
+    const price = {
+      input_per_mtok: 10,
+      cached_input_per_mtok: 1,
+      output_per_mtok: 100,
+      as_of: "2026-03-01",
+    };
+    const busy = { chunks: [], finish: { error: { status: 429, retry_after_ms: 1_000 } } };
+    const turns = [
+      busy,
+      reads(usage(700, 100)),
+      { ...done(), finish: "cut" },
+      done(usage(900, 50)),
+    ];
+    const { server } = await replay("openai", turns);
+    const models = [{ id: "replay-model", max_output_tokens: 4_096, price }];
+    const provider = { id: "paid", dialect: "openai", base_url: `${server.url}/v1`, models };
+    await writeFile(
+      join(at.home, "config", "models.json"),
+      JSON.stringify({ providers: [provider] }),
+      { mode: 0o600 },
+    );
+    const privacy = { local_only: true, allowed_providers: ["paid"] };
+    const through = (grant: RunGrant) =>
+      adapterFor("openai", server.url, {
+        id: "paid",
+        models: [
+          {
+            ...testModel,
+            price: {
+              inputPerMtok: 10,
+              cachedInputPerMtok: 1,
+              outputPerMtok: 100,
+              asOf: "2026-03-01",
+            },
+          },
+        ],
+        carrier: kernelCarrier({ appHome: at.home, grant, providerId: "paid" }),
+      });
+    // One request can cost about half a dollar, by its longest answer.
+    await limits({ providers: { paid: { max_cost_usd: 0.3 } }, day: { max_cost_usd: null } });
+    const poor = await submit(at.system, "poor", { privacy });
+    expect((await work(poor.grant, through(poor.grant))).receipt.state_reason).toBe("budget_limit");
+    expect(server.player.requests).toHaveLength(0);
+
+    await limits({ providers: { paid: { max_cost_usd: 1.5 } }, day: { max_cost_usd: null } });
+    const { grant } = await submit(at.system, "rich", { privacy });
+    expect((await work(grant, through(grant))).receipt.terminal_state).toBe("succeeded");
+    expect(server.player.requests).toHaveLength(4);
+    const day = await at.system.call("guards.owner_budget", {
+      provider_id: "paid",
+      tokens_high: 0,
+      cost_usd_high: 0,
+    });
+    // The refused one was given back, two were measured, and of the broken one nobody knows how much it was.
+    expect(day.provider_day).toMatchObject({ refunded_entries: 1, settled_tokens: 1_750 });
+    expect(day.provider_day.uncertain_tokens).toBeGreaterThan(testModel.maxOutputTokens);
+    expect(day.provider_day.cost_known_usd).toBeGreaterThan(0.4);
+  });
+
   it("keeps what a lost worker had asked for, and the next worker takes the next number", async () => {
     const { grant } = await submit(at.system, "lost");
     const lost = await KernelRunStore.connect({ appHome: at.home, grant });
@@ -195,6 +256,7 @@ describe("a run and its budget in the kernel", () => {
       attempt: 1,
       turn: 1,
       providerId: "local-replay",
+      modelId: "replay-model",
       tokensHigh: 4_000,
       costUsdHigh: 0,
     });

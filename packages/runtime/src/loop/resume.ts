@@ -6,11 +6,12 @@ import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-wor
 import { RuntimeError } from "../errors.ts";
 import type { JsonRecord, OpenedRun, RunEvent, RunStore } from "../kernel/run-store.ts";
 import type { ModelInfo } from "../providers/types.ts";
+import { estimateTokens } from "../providers/weight.ts";
 import type { Journal } from "./journal.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
 import type { CountedAnswer, RefusedAnswers } from "./refused.ts";
 import type { Repeats } from "./repeats.ts";
-import { type AttemptUse, bytesOf, estimateTokens, Spend } from "./spend.ts";
+import { type AttemptUse, bytesOf, Spend } from "./spend.ts";
 
 export interface RecordedResult {
   readonly turn: number;

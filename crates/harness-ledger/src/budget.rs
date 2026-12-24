@@ -4,8 +4,12 @@
 //! One entry is one attempt of one run. Its state changes in place, so a day boundary never creates a
 //! second entry. An unknown count or cost is `NULL`, and it is never counted as zero.
 
+mod sent;
+
+pub use sent::{Sending, use_once};
+
 use crate::clock::{day_text, utc_text};
-use crate::codec::{enum_of, text_of};
+use crate::codec::{enum_of, fitting, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::{Ledger, Space};
 use crate::runs::{self, RunRecord, is_terminal};
@@ -29,6 +33,9 @@ pub struct Reservation {
     /// The turn of the run that the attempt belongs to. The attempts of one turn count together.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<i64>,
+    /// The model that the attempt asks. The kernel sends a request only for a reservation of its own model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
 }
 
 /// One budget entry.
@@ -53,6 +60,9 @@ pub struct BudgetEntry {
     /// The turn of the run, when somebody said it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<i64>,
+    /// The model that the attempt asks, when somebody said it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
     /// When the entry was reserved.
     pub created_at: String,
 }
@@ -173,8 +183,9 @@ pub fn reserve_in(
     rule(&used)?;
     let entry_id = ledger.new_id("budget");
     tx.execute(
-        "INSERT INTO budget_entries (entry_id, run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at, turn)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8, ?9)",
+        "INSERT INTO budget_entries (entry_id, run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at, turn,
+                                     model_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8, ?9, ?10)",
         params![
             entry_id,
             request.run_id,
@@ -184,10 +195,11 @@ pub fn reserve_in(
             request.tokens_high,
             request.cost_usd_high,
             utc_text(now_ms),
-            request.turn
+            request.turn,
+            request.model_id
         ],
     )?;
-    entry(tx, &entry_id)
+    fitting("BudgetEntry", entry(tx, &entry_id)?)
 }
 
 /// What stands against the limits now, for a question that reserves nothing.
@@ -403,7 +415,8 @@ pub fn mark_uncertain(
     })
 }
 
-/// `mark_uncertain` in the transaction of a command.
+/// `mark_uncertain` in the transaction of a command. A start of the kernel makes a charge uncertain while its worker still waits for the
+/// answer, and what that worker then says about it counts too.
 pub fn mark_uncertain_in(
     tx: &Transaction<'_>,
     entry_id: &str,
@@ -415,7 +428,7 @@ pub fn mark_uncertain_in(
         tx,
         entry_id,
         lease_epoch,
-        &[BudgetEntryKind::Reserved],
+        &[BudgetEntryKind::Reserved, BudgetEntryKind::Uncertain],
         "uncertain",
         |tx, _| {
             at_most.lower(tx, entry_id)?;
@@ -600,7 +613,7 @@ fn entry(tx: &Transaction<'_>, entry_id: &str) -> Result<BudgetEntry> {
 fn entry_on(connection: &Connection, entry_id: &str) -> Result<BudgetEntry> {
     let row = connection
         .query_row(
-            "SELECT run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at, turn
+            "SELECT run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at, turn, model_id
              FROM budget_entries WHERE entry_id = ?1",
             [entry_id],
             |row| {
@@ -614,6 +627,7 @@ fn entry_on(connection: &Connection, entry_id: &str) -> Result<BudgetEntry> {
                     row.get::<_, Option<f64>>(6)?,
                     row.get::<_, String>(7)?,
                     row.get::<_, Option<i64>>(8)?,
+                    row.get::<_, Option<String>>(9)?,
                 ))
             },
         )
@@ -629,6 +643,7 @@ fn entry_on(connection: &Connection, entry_id: &str) -> Result<BudgetEntry> {
         tokens: row.5.unwrap_or(0),
         cost_usd: row.6,
         turn: row.8,
+        model_id: row.9,
         created_at: row.7,
     })
 }

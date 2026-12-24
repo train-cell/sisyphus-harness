@@ -49,6 +49,7 @@ fn reservation(run: &str, attempt: i64, tokens: i64, cost: Option<f64>) -> Reser
         tokens_high: tokens,
         cost_usd_high: cost,
         turn: None,
+        model_id: None,
     }
 }
 

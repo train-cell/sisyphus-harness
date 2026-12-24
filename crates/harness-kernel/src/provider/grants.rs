@@ -175,7 +175,7 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
             headers,
             endpoints,
             models,
-            // The budget of the run is the limit, and it comes with each request.
+            // What was reserved is the limit, and it comes with each request.
             ceiling_micro_usd: u64::MAX,
             longest_answer_bytes: LONGEST_ANSWER,
         },

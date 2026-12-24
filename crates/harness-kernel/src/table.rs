@@ -1138,6 +1138,7 @@ pub const SHAPES: &[Shape] = &[
             ("tokens_high", "integer"),
             ("cost_usd_high", "?number|null"),
             ("turn", "?integer"),
+            ("model_id", "?string"),
         ],
     },
     Shape {
@@ -1194,6 +1195,7 @@ pub const SHAPES: &[Shape] = &[
             ("tokens_high", "integer"),
             ("cost_usd_high", "?number|null"),
             ("turn", "?integer"),
+            ("model_id", "?string"),
         ],
     },
     Shape {
@@ -2202,6 +2204,7 @@ pub const SHAPES: &[Shape] = &[
         name: "ProviderAsk",
         fields: &[
             ("run_id", "string"),
+            ("entry_id", "string"),
             ("provider", "string"),
             ("path", "string"),
             ("body", "?any"),

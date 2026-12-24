@@ -22,6 +22,7 @@ fn wish(run: &str, attempt: i64, tokens: i64, cost: Option<f64>) -> Wish {
             tokens_high: tokens,
             cost_usd_high: cost,
             turn: None,
+            model_id: None,
         },
         lease_epoch: 0,
     }

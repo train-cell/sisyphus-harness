@@ -269,7 +269,8 @@ On macOS the kernel starts its own program again beside each command (`harness-k
 gone. Nobody else starts it.
 
 A lock of `guards.acquire_lock` belongs to its `owner` on its connection and ends with the connection. `guards.reserve` takes budget before a call to a
-provider and `guards.settle` says how the call ended; a call that nobody settled stays counted.
+provider and `guards.settle` says how the call ended; a call that nobody settled stays counted. `provider.open_request` sends one request for one
+reservation: `entry_id` is the name that `guards.reserve` gave, and the reservation has to name the model (`model_id`).
 
 ## Live events (`run.events`)
 

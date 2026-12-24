@@ -1,7 +1,11 @@
 //! A provider that is not one: a server on this computer that keeps each request and answers as the test says.
 
+use super::work::{ok, system};
+use super::{Client, Home};
+use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// One request as it came over the wire.
@@ -104,4 +108,64 @@ impl Provider {
     pub fn address(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
     }
+}
+
+/// A key that is made up and put together from pieces.
+pub fn key() -> String {
+    format!("{}{}", "sk-example-", "q7".repeat(12))
+}
+
+/// The settings of an owner who has one provider, at this address.
+pub fn models(address: &str) -> Value {
+    json!({
+        "providers": [{
+            "id": "cloud", "dialect": "openai", "base_url": format!("{address}/v1"), "secret": "cloud-key",
+            "models": [
+                {"id": "big", "max_output_tokens": 1000, "price": {
+                    "input_per_mtok": 3.0, "cached_input_per_mtok": 0.3, "output_per_mtok": 15.0, "as_of": "2026-12-01"
+                }},
+                {"id": "small"},
+            ],
+        }],
+    })
+}
+
+/// A home whose owner has a provider at this address and allows it to cost money.
+pub fn home_with(address: &str) -> Home {
+    let home = Home::new();
+    home.config("models.json", &models(address).to_string());
+    home.config("limits.json", "{\"day\": {\"max_cost_usd\": null}}");
+    home
+}
+
+pub fn keep_key(home: &Home) {
+    let mut owner = Client::connect(&home.socket());
+    owner.handshake(Some(&home.token("owner.token")));
+    let wish = json!({"name": "cloud-key", "value": key()});
+    ok(owner.call("trust.secret_set", wish));
+}
+
+pub fn question(text: &str) -> Value {
+    json!({"model": "big", "max_tokens": 100, "stream": true, "messages": [{"role": "user", "content": text}]})
+}
+
+/// Reserves for one request to the big model, with more than it can use. `change` has the members that are different.
+pub fn reserve(home: &Home, run_id: &str, change: Value) -> String {
+    static ATTEMPT: AtomicU64 = AtomicU64::new(1);
+    let mut system = system(home);
+    let run = ok(system.call("run.get", json!({"run_id": run_id})));
+    let mut wish = json!({
+        "run_id": run_id, "lease_epoch": run["lease_epoch"], "attempt": ATTEMPT.fetch_add(1, Ordering::SeqCst),
+        "provider_id": "cloud", "model_id": "big", "tokens_high": 1_000_000, "cost_usd_high": 1.0
+    });
+    let members = wish.as_object_mut().expect("an object");
+    for (name, value) in change.as_object().expect("an object") {
+        if name == "model_id" && value.is_null() {
+            members.remove(name);
+        } else {
+            members.insert(name.clone(), value.clone());
+        }
+    }
+    let entry = ok(system.call("guards.reserve", wish));
+    entry["entry_id"].as_str().expect("its ID").to_owned()
 }

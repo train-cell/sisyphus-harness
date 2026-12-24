@@ -200,26 +200,46 @@ impl Flights {
             .ok_or_else(|| LedgerError::NotFound("request".into()).into())
     }
 
-    /// Sends a request on a thread of its own and gives its ID. A request that is refused is refused when its answer is asked for.
+    /// Sends a request on a thread of its own and gives its ID. A request that the broker refuses is refused when its answer is asked for.
+    /// `pay` gives the request, and it is asked only when there is a place: a reservation is used up by a request that can leave.
     pub fn begin(
         app: &Arc<App>,
-        run_id: &str,
-        lease_epoch: i64,
-        broker: Broker,
-        request: ProviderRequest,
+        whose: (&str, i64),
         http: Http,
+        pay: impl FnOnce() -> Result<(Broker, ProviderRequest), KernelError>,
     ) -> Result<String, KernelError> {
-        let mut all = locked(&app.flights.0);
-        let running = || all.values().filter(|flight| !flight.has_ended());
-        let of_run = running().filter(|flight| flight.run_id == run_id).count();
+        let flight = Arc::new(Flight::new(whose.0, whose.1, http.cord()));
+        let id = format!("req-{:032x}", random::<u128>());
+        app.flights.keep_a_place(&id, &flight)?;
+        // The place is there before the lock is given back, so nobody waits for a write of the ledger.
+        let begun = pay().and_then(|paid| Self::leave(app, &flight, http, paid));
+        if begun.is_err() {
+            locked(&app.flights.0).remove(&id);
+        }
+        begun.map(|()| id)
+    }
+
+    fn keep_a_place(&self, id: &str, flight: &Arc<Flight>) -> Result<(), KernelError> {
+        let mut all = locked(&self.0);
+        let running = || all.values().filter(|one| !one.has_ended());
+        let of_run = running().filter(|one| one.run_id == flight.run_id).count();
         if of_run >= MOST_OF_RUN || running().count() >= MOST {
             return Err(KernelError::paused(
                 "as many requests as the kernel allows wait for a provider now",
             ));
         }
-        forget_the_oldest(&mut all, run_id);
-        let flight = Arc::new(Flight::new(run_id, lease_epoch, http.cord()));
-        let own = Arc::clone(&flight);
+        forget_the_oldest(&mut all, &flight.run_id);
+        all.insert(id.to_owned(), Arc::clone(flight));
+        Ok(())
+    }
+
+    fn leave(
+        app: &Arc<App>,
+        flight: &Arc<Flight>,
+        http: Http,
+        (broker, request): (Broker, ProviderRequest),
+    ) -> Result<(), KernelError> {
+        let own = Arc::clone(flight);
         let own_app = Arc::clone(app);
         thread::Builder::new()
             .name("provider".to_owned())
@@ -238,9 +258,7 @@ impl Flights {
                 });
             })
             .map_err(|_| KernelError::internal())?;
-        let id = format!("req-{:032x}", random::<u128>());
-        all.insert(id.clone(), flight);
-        Ok(id)
+        Ok(())
     }
 
     /// Called again and again by the loop of the server: ends what nobody asks for any more and what outlived its run.

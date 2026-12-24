@@ -307,7 +307,9 @@ each server, each skill and the words of the project add to every request. What 
 }
 ```
 
-Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. When a request ends without
+Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. Nobody can say before how
+many tokens a text is, so every letter counts as one there. That is several times the real cost, and a limit that is nearly used up
+stops a request a little early. Nothing is sent without this. When a request ends without
 an answer, nobody knows what it has used, so the most that it can have used stays counted. Helpers and repeated requests count with the
 task that they belong to. When a task uses more than three times of what such tasks usually do, you are told, and it is written down to be
 looked into.

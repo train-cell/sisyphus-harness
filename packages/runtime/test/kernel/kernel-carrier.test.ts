@@ -3,12 +3,15 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import type { Message } from "@earendil-works/pi-ai";
+import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { KernelClient } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { killKernel, removeHomes } from "../../../protocol/test/client/support/real-kernel.ts";
 import { kernelCarrier } from "../../src/kernel/kernel-carrier.ts";
 import type { RunGrant } from "../../src/kernel/kernel-store.ts";
-import type { ProviderAdapter } from "../../src/providers/types.ts";
+import type { ModelRequest, Price, ProviderAdapter } from "../../src/providers/types.ts";
+import { highestCost } from "../../src/providers/weight.ts";
 import { classify } from "../../src/retry/policy.ts";
 import { type KernelHome, kernelHome, submit } from "../support/kernel-run.ts";
 import { anthropicSse, closeRawServers, openaiSse, rawServer } from "../support/raw-server.ts";
@@ -68,12 +71,18 @@ afterAll(async () => {
 });
 
 /** An adapter for a server at this address that asks through the kernel. */
-async function through(dialect: TestDialect, url: string): Promise<ProviderAdapter> {
+async function through(
+  dialect: TestDialect,
+  url: string,
+  price?: typeof PRICE,
+): Promise<ProviderAdapter> {
   count += 1;
   const provider = {
     ...{ id: "cloud", dialect, secret: "cloud-key" },
     base_url: dialect === "openai" ? `${url}/v1` : url,
-    models: [{ id: "replay-model", max_output_tokens: 4_096 }],
+    models: [
+      { id: "replay-model", max_output_tokens: 4_096, ...(price === undefined ? {} : { price }) },
+    ],
   };
   const path = join(at.home, "config", "models.json");
   await writeFile(path, JSON.stringify({ providers: [provider] }), { mode: 0o600 });
@@ -83,13 +92,59 @@ async function through(dialect: TestDialect, url: string): Promise<ProviderAdapt
   return adapterFor(dialect, url, { id: "cloud", carrier });
 }
 
+/** As the owner writes it. The numbers are not whole millionths for a token. */
+const PRICE = {
+  input_per_mtok: 3.7,
+  cached_input_per_mtok: 0.37,
+  output_per_mtok: 15.3,
+  as_of: "2026-12-01",
+};
+const INFO: Price = {
+  inputPerMtok: PRICE.input_per_mtok,
+  cachedInputPerMtok: PRICE.cached_input_per_mtok,
+  outputPerMtok: PRICE.output_per_mtok,
+  asOf: PRICE.as_of,
+};
+const TOOLS = ["read", "διάβασε"].map((description, index) => ({
+  name: `tool_${index}`,
+  description,
+  parameters: { type: "object", properties: { path: { type: "string" } } } as never,
+}));
+
+const NOTHING = { tokens: 0, micro: 0 };
+let attempts = 0;
+
+/** Takes the budget for one request of the run at work. */
+async function reserve(more: {
+  readonly tokens_high: number;
+  readonly cost_usd_high?: number;
+}): Promise<string> {
+  attempts += 1;
+  const { run_id, lease_epoch } = grant.run;
+  const { entry_id } = await at.system.call("guards.reserve", {
+    ...{ run_id, lease_epoch, attempt: attempts, provider_id: "cloud", model_id: "replay-model" },
+    ...{ cost_usd_high: 0, ...more },
+  });
+  return entry_id;
+}
+
+/** A question with a budget of its own, taken as the run does it. */
+const paid = (content: string, extra: Partial<ModelRequest> = {}): ModelRequest =>
+  request(content, {
+    admit: async ({ tokens }) => ({
+      chargeId: await reserve({ tokens_high: tokens + 1_000 }),
+      maxOutputTokens: 1_000,
+    }),
+    ...extra,
+  });
+
 describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
   it("brings the same answer as without it", async () => {
     const turn = calls(text("Κοιτάζω. "), call("c1", "read"), args({ path: "σημείωση.md" }));
     const direct = await replay(dialect, [turn]);
     const wanted = await read(direct.adapter.stream(request("διάβασε")));
     const { server } = await replay(dialect, [turn]);
-    const attempt = (await through(dialect, server.url)).stream(request("διάβασε"));
+    const attempt = (await through(dialect, server.url)).stream(paid("διάβασε"));
     const got = await read(attempt);
     expect(got.events.map(({ type }) => type)).toEqual(wanted.events.map(({ type }) => type));
     expect(got.message.content).toEqual(wanted.message.content);
@@ -102,7 +157,7 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
   it("may use the cache of the provider, and the session is named only there", async () => {
     const { server } = await replay(dialect, [says(text("Ναι."))]);
     const adapter = await through(dialect, server.url);
-    const attempt = adapter.stream(request("μία φορά", { cache: true, sessionId: "sess-1" }));
+    const attempt = adapter.stream(paid("μία φορά", { cache: true, sessionId: "sess-1" }));
     expect((await read(attempt)).message.stopReason).toBe("stop");
     expect(attempt.refused()).toBeNull();
   });
@@ -110,7 +165,7 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
   it("gives the key to the provider in the header of its dialect and says who asks", async () => {
     const server = await rawServer({ body: ANSWER[dialect] });
     const adapter = await through(dialect, server.url);
-    expect((await read(adapter.stream(request("ποιος;")))).message.stopReason).toBe("stop");
+    expect((await read(adapter.stream(paid("ποιος;")))).message.stopReason).toBe("stop");
     const headers = server.seen[0]?.headers;
     if (dialect === "openai") expect(headers?.authorization).toBe(`Bearer ${KEY}`);
     else {
@@ -126,7 +181,7 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
     const { server } = await replay(dialect, [
       { chunks: [], finish: { error: { status: 429, retry_after_ms: 1500 } } },
     ]);
-    const attempt = (await through(dialect, server.url)).stream(request("x"));
+    const attempt = (await through(dialect, server.url)).stream(paid("x"));
     const { message } = await read(attempt);
     expect(message.stopReason).toBe("error");
     expect(attempt.http()?.status).toBe(429);
@@ -137,11 +192,11 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
   it("calls an answer that broke off cut, and a server that is gone unreachable", async () => {
     const { server } = await replay(dialect, [{ chunks: [text("μισή απ")], finish: "cut" }]);
     const adapter = await through(dialect, server.url);
-    const cut = adapter.stream(request("x"));
+    const cut = adapter.stream(paid("x"));
     await read(cut);
     expect(classify(cut, "", false).kind).toBe("cut");
     await closeReplays();
-    const gone = adapter.stream(request("x"));
+    const gone = adapter.stream(paid("x"));
     await read(gone);
     expect(gone.refused()).toBeNull();
     expect(classify(gone, "", false).kind).toBe("connection");
@@ -160,7 +215,7 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
       return ask.apply(this, given);
     } as typeof ask);
     try {
-      const cut = adapter.stream(request("x"));
+      const cut = adapter.stream(paid("x"));
       const { events } = await read(cut);
       expect(classify(cut, "", false).kind).toBe("cut");
       expect(JSON.stringify(events)).toContain("μισή απ");
@@ -172,7 +227,7 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
   it("does not repeat what the kernel refuses", async () => {
     const { server } = await replay(dialect, [says(text("Κανείς δεν ρωτά."))]);
     const adapter = await through(dialect, server.url);
-    const attempt = adapter.stream(request(`το κλειδί μου είναι ${KEY}`));
+    const attempt = adapter.stream(paid(`το κλειδί μου είναι ${KEY}`));
     const { message } = await read(attempt);
     expect(attempt.refused()).toMatchObject({ code: "ERR_DENIED" });
     expect(classify(attempt, "", false)).toMatchObject({
@@ -183,13 +238,69 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
     expect(server.player.requests).toHaveLength(0);
   });
 
+  it("weighs a request as the kernel does: one token or one millionth less, and nothing is sent", async () => {
+    await writeFile(
+      join(at.home, "config", "limits.json"),
+      JSON.stringify({ day: { max_cost_usd: null } }),
+      { mode: 0o600 },
+    );
+    const server = await rawServer({ body: ANSWER[dialect] });
+    const adapter = await through(dialect, server.url, PRICE);
+    const asked = async (words: string, tools: typeof TOOLS, less: Partial<typeof NOTHING>) => {
+      const messages: Message[] = [{ role: "user", content: words, timestamp: 1 }];
+      const { tokens: fewer, micro } = { ...NOTHING, ...less };
+      const attempt = adapter.stream({
+        ...request("", { maxOutputTokens: 300 }),
+        context: normalizeContext({ systemPrompt: "Είσαι βοηθός.", messages, tools }),
+        admit: async ({ tokens, mostInputTokens }) => ({
+          chargeId: await reserve({
+            tokens_high: tokens + 300 - fewer,
+            cost_usd_high: highestCost(INFO, mostInputTokens, 300) - micro / 1e6,
+          }),
+          maxOutputTokens: 300,
+        }),
+      });
+      await read(attempt);
+      return attempt.refused();
+    };
+    const texts = ["hello", "Καλημέρα κόσμε", 'half μισό ﬃ ㌀ ½ 🙂 "\u0001\n\\"'];
+    for (const words of texts)
+      for (const tools of [[], TOOLS]) {
+        expect(await asked(words, tools, {})).toBeNull();
+        const byMoney = await asked(words, tools, { micro: 1 });
+        const byTokens = await asked(words, tools, { tokens: 1 });
+        expect(byMoney).toMatchObject({ code: "ERR_DENIED" });
+        expect(byMoney?.message).toContain("millionths of a dollar");
+        expect(byTokens).toMatchObject({ code: "ERR_DENIED" });
+        expect(byTokens?.message).toContain("tokens");
+      }
+    expect(server.seen).toHaveLength(2 * texts.length);
+  });
+
+  it("sends nothing without a reservation, and a used one pays for no second request", async () => {
+    const server = await rawServer({ body: ANSWER[dialect] });
+    const adapter = await through(dialect, server.url);
+    const chargeId = await reserve({ tokens_high: 10_000 });
+    const admit = async () => ({ chargeId, maxOutputTokens: 1_000 });
+    expect((await read(adapter.stream(paid("α", { admit })))).message.stopReason).toBe("stop");
+    for (const extra of [{ admit }, { admit: async () => null }]) {
+      const attempt = adapter.stream(paid("α", extra));
+      expect((await read(attempt)).message.stopReason).toBe("error");
+      expect(attempt.http()).toBeNull();
+    }
+    const list = adapter.listModels(new AbortController().signal);
+    await expect(list).rejects.toMatchObject({ code: "ERR_NOT_RESERVED" });
+    expect(server.seen).toHaveLength(1);
+  });
+
   it("lists the models", async () => {
     const server = await rawServer({
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ data: [{ id: "a" }, { id: "β" }] }),
     });
     const adapter = await through(dialect, server.url);
-    expect(await adapter.listModels(new AbortController().signal)).toEqual(["a", "β"]);
+    const chargeId = await reserve({ tokens_high: 0 });
+    expect(await adapter.listModels(new AbortController().signal, chargeId)).toEqual(["a", "β"]);
     expect(server.seen[0]).toMatchObject({ method: "GET", url: "/v1/models", body: "" });
   });
 });
@@ -211,7 +322,7 @@ describe("a question that nobody waits for", () => {
       const { port } = server.address() as AddressInfo;
       const adapter = await through("openai", `http://127.0.0.1:${port}`);
       const stop = new AbortController();
-      const attempt = adapter.stream(request("x", { signal: stop.signal }));
+      const attempt = adapter.stream(paid("x", { signal: stop.signal }));
       const reading = read(attempt);
       await came.promise;
       const pressed = performance.now();

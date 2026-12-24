@@ -266,6 +266,7 @@ export class KernelRunStore implements RunStore {
           attempt: wish.attempt,
           turn: wish.turn,
           provider_id: wish.providerId,
+          model_id: wish.modelId,
           tokens_high: wish.tokensHigh,
           cost_usd_high: wish.costUsdHigh,
         },

@@ -18,7 +18,8 @@ import { type Clock, systemClock } from "../clock.ts";
 import { codeOf, RuntimeError } from "../errors.ts";
 import { FlagSet } from "../flags/registry.ts";
 import type { AttemptEnd, Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
-import type { ModelInfo, ProviderAdapter } from "../providers/types.ts";
+import type { Admitted, ModelInfo, ProviderAdapter } from "../providers/types.ts";
+import { estimateTokens, type Weight } from "../providers/weight.ts";
 import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
 import { RunControl } from "./control.ts";
@@ -43,15 +44,7 @@ import { RefusedAnswers } from "./refused.ts";
 import { Repeats } from "./repeats.ts";
 import { answerLeftCalls, countAgain, type Recorded, readRecorded, spentSoFar } from "./resume.ts";
 import { DEFAULT_SETTINGS, type RunSettings } from "./settings.ts";
-import {
-  type AttemptUse,
-  endOfTime,
-  estimateTokens,
-  NO_USE,
-  Sizes,
-  type Spend,
-  timeForChecks,
-} from "./spend.ts";
+import { type AttemptUse, endOfTime, NO_USE, Sizes, type Spend, timeForChecks } from "./spend.ts";
 import { ToolRunner } from "./tools.ts";
 import { repairText, runChecks, verdict } from "./verify.ts";
 
@@ -113,6 +106,11 @@ function endOf({ attempt }: Attempted, use: AttemptUse, costUsd: number | null):
   const { inputTotal, output } = counts;
   const tokens = inputTotal === null || output === null ? null : inputTotal + output;
   return { outcome: "used", tokens, costUsd, atMost };
+}
+
+/** The budget of one attempt, and the numbers by which it was taken. */
+interface Paid extends Admitted {
+  readonly inputTokens: number;
 }
 
 /** Leaves the vendored loop from inside one of its hooks. The reason is in the control. */
@@ -423,20 +421,21 @@ class TaskRun {
     const { provider } = this.#deps;
     const spend = this.#spent();
     const turn = spend.turns;
-    const inputTokens = estimateTokens(this.#sizes.of(messages));
-    const room = spend.room(inputTokens, this.#most(model));
-    if (typeof room !== "number") {
-      this.#control.end("budget_exhausted", room);
+    // The request is longer than its messages, so what does not fit now fits even less when it is written.
+    const least = estimateTokens(this.#sizes.of(messages));
+    const wanted = spend.room({ tokens: least, mostInputTokens: least }, this.#most(model));
+    if (typeof wanted !== "number") {
+      this.#control.end("budget_exhausted", wanted);
       throw new Left();
     }
     const cache = this.#flags.isOn("prompt_cache");
     if (cache) this.#flags.fired("prompt_cache");
-    let charge: string | null = null;
+    let paid: Paid | null = null;
     return {
       adapter: provider,
       request: {
         model,
-        maxOutputTokens: room,
+        maxOutputTokens: wanted,
         cache,
         ...(cache ? { sessionId: this.#contract.session_id } : {}),
       },
@@ -447,16 +446,17 @@ class TaskRun {
       patience: this.#settings.patience,
       clock: this.#clock,
       random: this.#deps.random ?? Math.random,
-      mayBegin: async () => {
-        charge = await this.#reserve(turn, inputTokens, room);
-        return charge !== null;
+      admit: async (weight) => {
+        paid = await this.#reserve(turn, model, weight, wanted);
+        return paid;
       },
       onAttempt: async (done) => {
-        this.#use = this.#measured(done, inputTokens, room);
+        const before = paid;
+        paid = null;
+        this.#use = this.#measured(done, before);
         spend.add(this.#use);
         const end = endOf(done, this.#use, spend.costOf(this.#use));
-        if (charge !== null) await this.#deps.store.settleCharge(charge, end);
-        charge = null;
+        if (before !== null) await this.#deps.store.settleCharge(before.chargeId, end);
       },
       onRetry: (failure, _made, waitMs) => this.#journal.retry(turn, failure, waitMs, this.#use),
       onAnswer: (message, checked) => {
@@ -472,16 +472,28 @@ class TaskRun {
    * Takes budget for one attempt. Null when a limit is in the way that this run cannot see from its contract alone: of a run above it,
    * or of the owner for a turn, a day, a month or a provider. The record says which one, and the run is over.
    */
-  async #reserve(turn: number, inputTokens: number, room: number): Promise<string | null> {
+  async #reserve(
+    turn: number,
+    model: ModelInfo,
+    weight: Weight,
+    wanted: number,
+  ): Promise<Paid | null> {
     const spend = this.#spent();
+    const room = spend.room(weight, wanted);
+    if (typeof room !== "number") {
+      this.#control.end("budget_exhausted", room);
+      return null;
+    }
     try {
-      return await this.#deps.store.reserve({
+      const chargeId = await this.#deps.store.reserve({
         attempt: spend.attempts + 1,
         turn,
         providerId: this.#deps.provider.id,
-        tokensHigh: inputTokens + room,
-        costUsdHigh: spend.highestCost(inputTokens, room),
+        modelId: model.id,
+        tokensHigh: weight.tokens + room,
+        costUsdHigh: spend.highestCost(weight, room),
       });
+      return { chargeId, maxOutputTokens: room, inputTokens: weight.tokens };
     } catch (error) {
       const code = codeOf(error);
       if (code !== "ERR_BUDGET_EXHAUSTED" && code !== "ERR_PRICE_UNKNOWN") throw error;
@@ -502,8 +514,11 @@ class TaskRun {
   }
 
   /** Of an answer that broke off nobody knows how much of it was made. It may have been all that was asked for. */
-  #measured({ attempt, outputBytes }: Attempted, inputTokens: number, room: number): AttemptUse {
+  #measured({ attempt, outputBytes }: Attempted, paid: Paid | null): AttemptUse {
+    // It was stopped before its body was written.
+    if (paid === null) return this.#spent().measure(null, false, 0, 0);
     const { usage, ended } = attempt.wire();
+    const { inputTokens, maxOutputTokens: room } = paid;
     const output = ended ? Math.min(room, estimateTokens(outputBytes)) : room;
     return this.#spent().measure(usage, mayHaveWorked(attempt), inputTokens, output);
   }

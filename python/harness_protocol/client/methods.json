@@ -1836,6 +1836,12 @@
             "of": {
               "t": "int"
             }
+          },
+          "model_id": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
           }
         }
       },
@@ -2292,6 +2298,12 @@
               "t": "optional",
               "of": {
                 "t": "int"
+              }
+            },
+            "model_id": {
+              "t": "optional",
+              "of": {
+                "t": "str"
               }
             }
           }
@@ -6021,6 +6033,10 @@
         "t": "object",
         "fields": {
           "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "entry_id": {
             "t": "contract",
             "name": "Id"
           },

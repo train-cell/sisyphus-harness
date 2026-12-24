@@ -131,6 +131,7 @@ fn ask(port: u16, http: &Http) -> Result<String, String> {
         url: format!("https://localhost:{port}/v1/models"),
         body: Value::Null,
         ceiling_micro_usd: 0,
+        ceiling_tokens: 0,
     };
     let mut text = Vec::new();
     Broker::new(Arc::new(store), vec![grant])

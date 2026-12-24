@@ -1,5 +1,5 @@
 /** The most that a measurement can use, before anything is sent (plan Appendix J2, "Cost"). */
-import type { Price } from "@harness/runtime";
+import { BYTES_PER_TOKEN, highestCost, type Price } from "@harness/runtime";
 
 const MILLION = 1_000_000;
 
@@ -17,3 +17,14 @@ export function mostCost(tokens: number, price: Price): number {
   const dearest = Math.max(inputPerMtok, cachedInputPerMtok, cacheWritePerMtok, outputPerMtok);
   return (tokens / MILLION) * dearest;
 }
+
+/**
+ * A limit of money that never ends a run before its limit of tokens does. A request reserves more than it can cost: what goes in
+ * counts by its letters, because nobody can say before how many tokens they are.
+ */
+export const mostReserved = (tokens: number, price: Price): number =>
+  Math.max(
+    mostCost(tokens, price),
+    highestCost(price, tokens * BYTES_PER_TOKEN, 0),
+    highestCost(price, 0, tokens),
+  );

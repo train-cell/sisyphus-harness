@@ -92,6 +92,7 @@ export interface AttemptWish {
   readonly attempt: number;
   readonly turn: number;
   readonly providerId: string;
+  readonly modelId: string;
   readonly tokensHigh: number;
   /** 0 for what costs nothing, and null when nobody knows the price. */
   readonly costUsdHigh: number | null;

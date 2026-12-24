@@ -26,6 +26,8 @@ const PASSING: ReadonlySet<string> = new Set([
   "ERR_CONNECTION_LOST",
   "ERR_DEADLINE",
   "ERR_KERNEL_NOT_RUNNING",
+  // A kernel that began anew between the reservation and the request. The repeat takes a new one.
+  "ERR_NOT_RESERVED",
   "ERR_PAUSED",
   "ERR_PROVIDER_CONNECTION",
   "ERR_TOO_MANY_CLIENTS",
@@ -72,10 +74,11 @@ class CarriedRequest {
     this.#run_id = options.grant.run.run_id;
   }
 
-  async begin({ path, body, signal }: Carried): Promise<Response> {
+  async begin({ path, body, chargeId, signal }: Carried): Promise<Response> {
     this.#client = await this.#connect();
     const asked = await this.#client.call("provider.open_request", {
       run_id: this.#run_id,
+      entry_id: chargeId,
       provider: this.#options.providerId,
       path,
       ...(body === null ? {} : { body: parseStrict(body) as JsonValue }),

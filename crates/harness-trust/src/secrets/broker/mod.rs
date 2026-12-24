@@ -32,8 +32,10 @@ pub struct ProviderRequest {
     pub url: String,
     /// `null` for a list of models.
     pub body: Value,
-    /// What is left of the budget of the run, in millionths of a dollar.
+    /// What was reserved for this request, in millionths of a dollar.
     pub ceiling_micro_usd: u64,
+    /// The tokens that were reserved for it.
+    pub ceiling_tokens: u64,
 }
 
 /// A checked request with its key, for the transport alone. Printing it shows no key.
@@ -191,6 +193,12 @@ impl Broker {
             return Err(denied(format!(
                 "the request can cost {} millionths of a dollar, and {ceiling} are allowed",
                 checked.most_micro_usd
+            )));
+        }
+        if checked.tokens > request.ceiling_tokens {
+            return Err(denied(format!(
+                "the request can have {} tokens, and {} are allowed",
+                checked.tokens, request.ceiling_tokens
             )));
         }
 

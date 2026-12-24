@@ -26,10 +26,18 @@ export class Meter {
     toolCallSignal: provider.toolCallSignal,
     usageDialect: provider.usageDialect,
     model: (id) => provider.model(id),
-    listModels: (signal) => provider.listModels(signal),
+    listModels: (signal, chargeId) => provider.listModels(signal, chargeId),
     stream: (request) => {
-      const began = performance.now();
-      const attempt = provider.stream(request);
+      let began = performance.now();
+      const attempt = provider.stream({
+        ...request,
+        // The budget is taken first, and that is no part of what the model needs.
+        admit: async (weight) => {
+          const admitted = await request.admit(weight);
+          began = performance.now();
+          return admitted;
+        },
+      });
       let first: number | null = null;
       const see = (type: string) => {
         if (first === null && type.endsWith("_delta")) first = performance.now();

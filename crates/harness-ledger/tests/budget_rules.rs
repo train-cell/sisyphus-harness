@@ -37,6 +37,7 @@ fn wish(run: &str, attempt: i64, provider: &str, cost: Option<f64>) -> Reservati
         tokens_high: 10,
         cost_usd_high: cost,
         turn: None,
+        model_id: None,
     }
 }
 
@@ -203,6 +204,7 @@ fn the_use_of_a_turn_and_of_a_month_is_known_apart() {
     let (_home, ledger, clock) = world(&[("run-one", None, None), ("run-two", None, None)]);
     let in_turn = |run: &str, attempt, turn| Reservation {
         turn: Some(turn),
+        model_id: None,
         ..wish(run, attempt, "p", Some(1.0))
     };
     budget::reserve(&ledger, &in_turn("run-one", 1, 0)).unwrap();
