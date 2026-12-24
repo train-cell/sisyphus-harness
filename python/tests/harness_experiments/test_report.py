@@ -37,6 +37,8 @@ def test_a_report_has_each_number_the_bounds_and_the_verdict() -> None:
     ):
         assert line in text
     assert "12 pairs" in text
+    # Each task by itself, so that nobody has to believe a sum.
+    assert "| `task-00` | 3 of 3 · 1,000 · 1 | 3 of 3 · 1,000 · 1 | 3 of 3 · 500 · 1 |" in text
     assert "left out by the settings: Greek tasks, because this one has none." in text
     assert "### Cost of the experiment itself" in text
     assert "cannot show how far the baseline differs from itself" in text

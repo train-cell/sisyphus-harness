@@ -31,6 +31,7 @@ WORDS: Mapping[str, str] = {
     "line_p95_ms": "time in the line of the model, p95, ms",
     "join_problems": "problems when the parts were joined",
     "warm_ms": "time of the same task again, with everything warm, ms",
+    "small_chosen": "tasks that the small model did",
 }
 # Of these the middle attempt says more than a sum.
 MIDDLE = frozenset({"search_ms", "memory_mb", "line_p95_ms", "warm_ms"})
@@ -84,6 +85,10 @@ def _missed(task: Task, account: Account, _answer: str) -> Value:
     return float(not set(right) & set(_catalog_calls(account, task["core"])))
 
 
+def _small(_task: Task, account: Account, _answer: str) -> Value:
+    return float("small" in account["models"])
+
+
 def _line(_task: Task, account: Account, _answer: str) -> Value:
     return percentile(account["waits_ms"], 0.95)
 
@@ -103,6 +108,7 @@ COUNTS: Mapping[str, Callable[[Task, Account, str], Value]] = {
     "wrong_choices": _wrong,
     "missed_choices": _missed,
     "line_p95_ms": _line,
+    "small_chosen": _small,
     **{
         name: _more(name)
         for name in (

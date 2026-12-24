@@ -6,7 +6,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Cassette, startReplayServer } from "../../../packages/testkit/src/index.ts";
+import {
+  type Cassette,
+  type ReplayServer,
+  startReplayServer,
+} from "../../../packages/testkit/src/index.ts";
 import { digestOf } from "./recording.ts";
 
 /** How long the played model takes. All of it is made up, and nothing here says how fast a real one is. */
@@ -32,6 +36,8 @@ export interface PlayedCall {
   readonly answer_ms: number;
   /** The recording says what the model does here. When it does not, the attempt is worth nothing. */
   readonly is_recorded: boolean;
+  /** The names of the tools that came with their definitions. */
+  readonly offered: readonly string[];
 }
 
 /** In the words of the provider whose dialect it speaks. */
@@ -44,6 +50,8 @@ export interface PlayedUsage {
 export interface ModelServer {
   readonly url: string;
   readonly calls: readonly PlayedCall[];
+  /** The recording begins anew, for the same task once more. The cache keeps what it has, so this time it is warm. */
+  again(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -66,20 +74,20 @@ export const tokensOf = (bytes: number): number => Math.ceil(bytes / BYTES_PER_T
 
 export async function startModelServer(options: ModelServerOptions): Promise<ModelServer> {
   const { model, cassette, contextWindow, pace = AT_ONCE, sentTo } = options;
-  const replay = await startReplayServer(cassette);
+  let replay = await startReplayServer(cassette);
   const calls: PlayedCall[] = [];
   const asked: Buffer[] = [];
   const line = new Slots(pace.at_once);
   // One after the other, so that the replay server sees the requests in the order in which they are counted here.
   let last: Promise<unknown> = Promise.resolve();
-  const play = (body: Buffer): Promise<{ said: Response; text: string }> => {
+  const play = (body: Buffer): Promise<Played> => {
     const next = last.then(async () => {
       const said = await fetch(`${replay.url}/v1/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: new Uint8Array(body),
+        body: withOffered(body),
       });
-      return { said, text: await said.text() };
+      return { said, text: await said.text(), isRecorded: isMatched(replay) };
     });
     last = next.catch(() => undefined); // intentionally ignored: whoever asked gets the error
     return next;
@@ -93,10 +101,10 @@ export async function startModelServer(options: ModelServerOptions): Promise<Mod
     const words = wordsOf(body);
     const cached = cachedOf(words, asked);
     asked.push(words);
-    const at = calls.push(OPEN) - 1;
+    const offered = offeredIn(body);
+    const at = calls.push({ ...OPEN, offered }) - 1;
     try {
-      const { said, text } = await play(body);
-      const isRecorded = replay.player.requests[at]?.matched === true;
+      const { said, text, isRecorded } = await play(body);
       const usage = said.ok
         ? {
             prompt_tokens: tokensOf(words.length),
@@ -108,7 +116,7 @@ export async function startModelServer(options: ModelServerOptions): Promise<Mod
       const share = 1 + pace.slower * Math.max(0, line.inside - 1);
       if (pace.answer_ms > 0) await sleep(pace.answer_ms * share);
       calls[at] = {
-        ...{ model, status: said.status, usage, is_recorded: isRecorded },
+        ...{ model, status: said.status, usage, is_recorded: isRecorded, offered },
         waited_ms: Math.round(startedAt - cameAt),
         answer_ms: Math.round(performance.now() - startedAt),
       };
@@ -126,7 +134,8 @@ export async function startModelServer(options: ModelServerOptions): Promise<Mod
   };
 
   const OPEN: PlayedCall = {
-    ...{ model, status: 0, usage: null, waited_ms: 0, answer_ms: 0, is_recorded: true },
+    ...{ model, status: 0, usage: null, waited_ms: 0, answer_ms: 0 },
+    ...{ is_recorded: true, offered: [] },
   };
   const server = createServer((request, response) => {
     const path = (request.url ?? "").split("?")[0] ?? "";
@@ -148,6 +157,11 @@ export async function startModelServer(options: ModelServerOptions): Promise<Mod
   return {
     url: `http://127.0.0.1:${port}`,
     calls,
+    async again() {
+      await last;
+      await replay.close();
+      replay = await startReplayServer(cassette);
+    },
     async close() {
       await new Promise<void>((done) => {
         server.close(() => done());
@@ -200,6 +214,35 @@ class Slots {
   }
 }
 
+interface Played {
+  readonly said: Response;
+  readonly text: string;
+  readonly isRecorded: boolean;
+}
+
+const isMatched = ({ player }: ReplayServer): boolean => player.requests.at(-1)?.matched === true;
+
+interface Asked {
+  readonly tools?: readonly { readonly function?: { readonly name?: string } }[];
+  readonly messages?: readonly unknown[];
+}
+
+const parsed = (body: Buffer): Asked => JSON.parse(body.toString("utf8")) as Asked;
+
+const offeredIn = (body: Buffer): readonly string[] =>
+  (parsed(body).tools ?? []).map((tool) => tool.function?.name ?? "");
+
+/**
+ * What a model does depends on the tools that it has. A recording can only ask for words in a request, so it finds the names of the tools in
+ * one message more, `[offered] NAME` for each. Only the recording sees it, and it is not counted.
+ */
+function withOffered(body: Buffer): string {
+  const request = parsed(body);
+  const lines = offeredIn(body).map((name) => `[offered] ${name}\n`);
+  const about = { role: "tool", tool_call_id: "offered", content: lines.join("") };
+  return JSON.stringify({ ...request, messages: [about, ...(request.messages ?? [])] });
+}
+
 async function bodyOf(request: IncomingMessage): Promise<Buffer> {
   const pieces: Buffer[] = [];
   for await (const piece of request) pieces.push(piece as Buffer);
@@ -208,10 +251,7 @@ async function bodyOf(request: IncomingMessage): Promise<Buffer> {
 
 /** What the model reads: the tools first, and then the messages. The other members of a request are for the server. */
 function wordsOf(body: Buffer): Buffer {
-  const { tools = [], messages = [] } = JSON.parse(body.toString("utf8")) as {
-    readonly tools?: unknown;
-    readonly messages?: unknown;
-  };
+  const { tools = [], messages = [] } = parsed(body);
   return Buffer.from(JSON.stringify([tools, messages]).slice(0, -2));
 }
 

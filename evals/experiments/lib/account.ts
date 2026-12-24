@@ -42,6 +42,8 @@ export interface Account {
   /** How long each request stood in the line of the model. */
   readonly waits_ms: readonly number[];
   readonly answers_ms: readonly number[];
+  /** The tools whose definitions came with the first request. */
+  readonly offered: readonly string[];
   readonly turns: number;
   /** Requests that were sent again. */
   readonly repeated: number;
@@ -67,24 +69,29 @@ export interface AccountParts {
   readonly said: Pick<Said, "exit" | "ms">;
   readonly calls: readonly PlayedCall[];
   readonly beginMs: number;
+  /** Runs that the home had before this attempt. They belong to the earlier work. */
+  readonly earlier: ReadonlySet<string>;
+}
+
+/** Every run that the home knows, the newest first. */
+export async function runsOf(system: Pick<KernelClient, "call">): Promise<readonly string[]> {
+  return (await system.call("run.list", { limit: 500 })).runs.map(({ run_id }) => run_id);
 }
 
 /** `end_ms` is known only when everything has ended, so the arm adds it. */
 export async function accountOf(
   system: Pick<KernelClient, "call">,
-  { experiment, arm, task, said, calls, beginMs }: AccountParts,
+  { experiment, arm, task, said, calls, beginMs, earlier }: AccountParts,
 ): Promise<Account> {
-  const { runs } = await system.call("run.list", { limit: 500 });
+  const runs = (await runsOf(system)).filter((run) => !earlier.has(run));
   const [first, ...later] = runs.toReversed();
-  const stories = await Promise.all(runs.map(({ run_id }) => storyOf(system, run_id)));
+  const stories = await Promise.all(runs.map((run) => storyOf(system, run)));
   const turns = stories.flatMap((story) => story.turns);
-  const inside = (await Promise.all(runs.map(({ run_id }) => insideOf(system, run_id)))).flat();
+  const inside = (await Promise.all(runs.map((run) => insideOf(system, run)))).flat();
   const receipt: Run | null =
-    first === undefined
-      ? null
-      : (await system.call("run.receipt", { run_id: first.run_id })).receipt;
+    first === undefined ? null : (await system.call("run.receipt", { run_id: first })).receipt;
   const routes =
-    first === undefined ? [] : (await system.call("route.list", { run_id: first.run_id })).items;
+    first === undefined ? [] : (await system.call("route.list", { run_id: first })).items;
   const route = routes.at(-1)?.decision;
   const outcomes = receipt?.checks.map(({ outcome }) => outcome) ?? [];
   const passed = outcomes.filter((one) => one === "passed").length;
@@ -100,6 +107,7 @@ export async function accountOf(
     models: modelsOf(calls),
     waits_ms: calls.map(({ waited_ms }) => waited_ms),
     answers_ms: calls.map(({ answer_ms }) => answer_ms),
+    offered: calls[0]?.offered ?? [],
     turns: turns.length,
     repeated: turns.reduce((sum, turn) => sum + turn.retries.length, 0),
     repairs: stories.reduce((sum, story) => sum + story.repairs, 0),

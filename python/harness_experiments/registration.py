@@ -79,7 +79,9 @@ def document_of(experiment: Experiment, protocol: Mapping[str, Any]) -> dict[str
             "the settings": experiment.digest(),
             "the tasks and the played answers": files_digest(own, folder),
             "the played models": files_digest([here / "models.json"], here),
-            "the program of the arms": files_digest([arms / "arm.ts", *_files(arms / "lib")], arms),
+            "the program of the arms": files_digest(
+                [*arms.glob("*.ts"), *_files(arms / "lib")], arms
+            ),
             "the harness": files_digest([*program, *_files(ROOT / "defaults")], ROOT),
             "the kernel": hashlib.sha256(kernel_binary().read_bytes()).hexdigest(),
             "the judge": code_digest(),

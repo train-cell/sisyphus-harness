@@ -1,9 +1,10 @@
 """Runs one experiment (plan §11.4, §11.6), always in the same order:
 
 1. everything is registered: the settings, the tasks, the played answers, the programs;
-2. an earlier run of the baseline alone gives the usual tokens, money and time of each task;
-3. the main run has the baseline twice and every candidate, in mixed order;
-4. the statistics of the Arena judge, and the result is written down.
+2. the earlier work is done, if the attempts begin with a home that has some;
+3. an earlier run of the baseline alone gives the usual tokens, money and time of each task;
+4. the main run has the baseline twice and every candidate, in mixed order;
+5. the statistics of the Arena judge, and the result is written down.
 
 The Arena runs and grades. An attempt gets the words of the task and a copy of its files, and
 neither its arm nor the played model knows the right answer. A run that was stopped goes on with the
@@ -38,8 +39,9 @@ from harness_protocol.reader import parse_strict
 from harness_experiments import registration, result
 from harness_experiments.account import Kept, calls_of, kept_of, money_of, tokens_of
 from harness_experiments.errors import ExperimentError
-from harness_experiments.kernel import ROOT, registry, short_base
+from harness_experiments.kernel import ROOT, alone, registry, short_base
 from harness_experiments.measures import specials_of
+from harness_experiments.preparation import prepare
 from harness_experiments.result import EARLIER, MAIN, AttemptNumbers, Result, RunFacts
 from harness_experiments.settings import PLAYED_FOLDER, Experiment
 
@@ -64,10 +66,14 @@ class Bench:
 
 
 def run_experiment(experiment: Experiment, bench: Bench) -> Result:
-    out, name = bench.out, experiment.id
     check_recordings(experiment)
-    out.mkdir(parents=True, exist_ok=True)
     base = short_base(bench.token)
+    with alone(bench.out, base):
+        return _run(experiment, bench, base)
+
+
+def _run(experiment: Experiment, bench: Bench, base: Path) -> Result:
+    out, name = bench.out, experiment.id
     suite = _quick_suite(experiment, out) if bench.quick else experiment.suite
     protocol = {
         "is_quick": bench.quick,
@@ -79,15 +85,12 @@ def run_experiment(experiment: Experiment, bench: Bench) -> Result:
     }
     digest = registration.register(experiment, protocol, out, base)
     bench.tell(f"{name}: registered as {digest[:12]}, before the first attempt")
-    runner = _Runner(experiment, bench, suite, protocol, digest, base)
-    try:
-        earlier = runner.run(EARLIER, [experiment.baseline], "baseline")
-        main = runner.run(MAIN, [arm.name for arm in experiment.arms], "candidate")
-        _record(experiment, out, base)
-    finally:
-        # Only a folder that nobody uses any more goes away.
-        if base.is_dir() and not any(base.iterdir()):
-            base.rmdir()
+    prepared = prepare(experiment, out, base, _models(experiment), bench.tell)
+    home = None if prepared is None else prepared.home
+    runner = _Runner(experiment, bench, suite, protocol, digest, base, home)
+    earlier = runner.run(EARLIER, [experiment.baseline], "baseline")
+    main = runner.run(MAIN, [arm.name for arm in experiment.arms], "candidate")
+    _record(experiment, out, base)
     found = registration.read(out)
     if found is None:
         raise ExperimentError("ERR_EXPERIMENT_CHANGED", f"{name}: its registration is gone")
@@ -100,6 +103,7 @@ def run_experiment(experiment: Experiment, bench: Bench) -> Result:
         runs=(earlier[0], main[0]),
         attempts=(*earlier[1], *main[1]),
         computer=hardware(),
+        preparation=None if prepared is None else prepared.account,
     )
     result.save(done, out / result.RESULT_FILE)
     return done
@@ -140,6 +144,8 @@ class _Runner:
     protocol: Mapping[str, Any]
     digest: str
     base: Path
+    # The home that every attempt gets a copy of.
+    home: Path | None
 
     def run(
         self, part: str, arms: Sequence[str], purpose: Purpose
@@ -176,12 +182,15 @@ class _Runner:
         node = shutil.which("node")
         if node is None:
             raise ExperimentError("ERR_EXPERIMENT_TOOLS", "node is not installed")
-        here = self.experiment.folder.parent
+        command = [node, str(HERE / "arm.ts"), self.experiment.id, arm]
+        command += ["--here", str(self.experiment.folder.parent)]
+        if self.home is not None:
+            command += ["--prepared", str(self.home)]
         return {
             "name": arm,
             "version": f"registered-{self.digest[:12]}",
             "adapter": "generic",
-            "command": [node, str(HERE / "arm.ts"), self.experiment.id, arm, "--here", str(here)],
+            "command": command,
             "stdin": "prompt",
             "usage_dialect": "openai_chat",
             "model_id": "played",
@@ -232,7 +241,7 @@ class _Runner:
             fresh_tokens=fresh,
             cached_tokens=cached,
             output_tokens=output,
-            usd=money_of(account, self._models()),
+            usd=money_of(account, _models(self.experiment)),
             program_ms=int(account["program_ms"]),
             around_ms=int(account["begin_ms"]) + int(account["end_ms"]),
             turns=int(account["turns"]),
@@ -241,11 +250,6 @@ class _Runner:
             helpers=int(account["helpers"]),
             calls=calls_of(account),
         )
-
-    def _models(self) -> Mapping[str, Any]:
-        path = self.experiment.folder.parent / "models.json"
-        models: Mapping[str, Any] = json.loads(path.read_text(encoding="utf-8"))["models"]
-        return models
 
     def _must_be_ours(self, attempts: Sequence[AttemptNumbers]) -> None:
         """A recording with a gap is no weakness of an arm. The experiment says nothing then."""
@@ -257,6 +261,13 @@ class _Runner:
                 f"{len(broken)} attempts could not be played, for example {first.arm} on "
                 f"{first.task}: {first.why}",
             )
+
+
+def _models(experiment: Experiment) -> Mapping[str, Any]:
+    """The played models with their made-up prices."""
+    path = experiment.folder.parent / "models.json"
+    models: Mapping[str, Any] = json.loads(path.read_text(encoding="utf-8"))["models"]
+    return models
 
 
 def _why(item: RecordedAttempt, kept: Kept) -> str | None:

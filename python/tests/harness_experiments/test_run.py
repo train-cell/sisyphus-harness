@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from harness_experiments.errors import ExperimentError
 from harness_experiments.registration import FILE
+from harness_experiments.report import render
 from harness_experiments.result import MAIN, RESULT_FILE, AttemptNumbers, Result, load
 from harness_experiments.run import Bench, run_experiment
 from harness_experiments.settings import load_experiment
@@ -167,6 +168,54 @@ def test_a_tool_that_another_tool_runs_is_one_call_of_the_model(tmp_path: Path) 
     )
 
 
+def test_earlier_work_is_done_once_and_is_a_cost_of_its_own(tmp_path: Path) -> None:
+    lab = Lab(tmp_path)
+    lab.add_earlier_work(3)
+    lab.write()
+    out = tmp_path / "out" / "e1"
+    done, told = _run(lab, out)
+    assert done.preparation is not None
+    assert (done.preparation["what"], done.preparation["runs"]) == (
+        "a home with a few questions",
+        3,
+    )
+    assert done.preparation["usd"] > 0
+    assert done.preparation["elapsed_ms"] > 0
+    # It comes after the registration and before the first attempt, and no attempt counts it.
+    order = [next(n for n, text in enumerate(told) if word in text) for word in ORDER]
+    assert order == sorted(order)
+    assert [(item.outcome, item.turns, item.helpers) for item in done.attempts] == [
+        ("solved", 2, 0)
+    ] * 4
+    assert "3 runs before it for a home with a few questions" in render([done])
+
+    # The same again finds it finished. The home is still the one from before.
+    made = (out / "prepared.json").read_bytes()
+    again, told = _run(lab, out)
+    assert not any("earlier work" in text for text in told)
+    assert (out / "prepared.json").read_bytes() == made
+    assert again.preparation == done.preparation
+
+    # Somebody has worked in that home since then, so it is not what the attempts began with.
+    (out / "prepared" / "home" / "config" / "limits.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ExperimentError, match="earlier work") as refused:
+        _run(lab, out)
+    assert refused.value.code == "ERR_EXPERIMENT_CHANGED"
+
+
+def test_earlier_work_that_cannot_be_played_gives_no_result(tmp_path: Path) -> None:
+    lab = Lab(tmp_path)
+    lab.add_earlier_work(1)
+    lab.warm_up[0]["turns"][1]["when"] = {"contains": "nobody says this"}
+    lab.write()
+    out = tmp_path / "out" / "e1"
+    with pytest.raises(ExperimentError, match="ERR_RECORDING_GAP") as refused:
+        _run(lab, out)
+    assert refused.value.code == "ERR_EXPERIMENT_RECORDING"
+    assert not (out / "earlier").exists()
+
+
+ORDER = ("registered as", "the earlier work", "the earlier run", "the main run")
 CHANGES: list[tuple[str, Callable[[Lab], Any], str]] = [
     ("the rule of a win", lambda lab: lab.settings.update(win="Any gain at all."), "win"),
     ("the target", lambda lab: lab.settings["measure"].update(target=0.5), "measure"),

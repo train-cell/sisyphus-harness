@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from harness_eval.arena.journal import locked
 from harness_protocol.client.client import KernelClient
 
 from harness_experiments.errors import ExperimentError
@@ -48,10 +49,31 @@ def short_base(token: str) -> Path:
 
 
 @contextmanager
+def alone(out: Path, base: Path) -> Iterator[None]:
+    """Nobody else works in `out` meanwhile. So a short name that is still in `base` is one of a
+    program that was killed, and it goes away before and after."""
+    with locked(out):
+        _forget_names(base)
+        base.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            yield
+        finally:
+            _forget_names(base)
+            # A folder of an attempt that could not be removed stays, and so does this one.
+            if not any(base.iterdir()):
+                base.rmdir()
+
+
+def _forget_names(base: Path) -> None:
+    for name in base.glob("h-*"):
+        if name.is_symlink():
+            name.unlink()
+
+
+@contextmanager
 def registry(home: Path, base: Path) -> Iterator[KernelClient]:
     """The kernel of `home`, and a connection to it as the program."""
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
-    base.mkdir(parents=True, exist_ok=True, mode=0o700)
     name = base / f"h-{secrets.token_hex(4)}"
     name.symlink_to(home, target_is_directory=True)
     try:

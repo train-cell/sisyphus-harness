@@ -4,6 +4,7 @@
     "packages/*/src",
     "packages/*/test",
     "evals/experiments/arm.ts",
+    "evals/experiments/prepare.ts",
     "evals/experiments/lib",
     "vitest.config.ts"
   ],

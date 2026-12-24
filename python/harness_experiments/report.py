@@ -16,7 +16,7 @@ from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT
 from harness_experiments.measures import WORDS
 from harness_experiments.result import RESULT_FILE, STATUS, Result, load, result_digest, save
-from harness_experiments.summary import arm_numbers, left_out, overhead
+from harness_experiments.summary import arm_numbers, left_out, overhead, task_numbers
 
 
 @dataclass(frozen=True)
@@ -78,6 +78,8 @@ def _experiment(result: Result) -> str:
         _registered(result),
         "### What the arms used",
         _numbers(arms),
+        "### Each task",
+        _tasks(result, [arm["arm"] for arm in arms]),
     ]
     if settings["specials"]:
         parts += ["### What this experiment counts", _specials(result, arms)]
@@ -126,6 +128,18 @@ def _numbers(arms: Sequence[Mapping[str, Any]]) -> str:
         ("time around the program, s", lambda arm: _seconds(arm["around_ms"])),
     ]
     return markdown.table(head, [[name, *(show(arm) for arm in arms)] for name, show in lines])
+
+
+def _tasks(result: Result, arms: Sequence[str]) -> str:
+    def cell(arm: str, task: str) -> str:
+        found = task_numbers(result, arm, task)
+        solved = f"{_count(found['solved'])} of {_count(found['attempts'])}"
+        return f"{solved} · {_count(found['tokens'])} · {_count(found['calls'])}"
+
+    rows = [[f"`{task}`", *(cell(arm, task) for arm in arms)] for task in result.protocol["tasks"]]
+    head = ["solved · tokens · calls of tools", *(f"`{arm}`" for arm in arms)]
+    note = "Tokens and calls are the ones of the middle attempt."
+    return f"{markdown.table(head, rows)}\n\n{note}"
 
 
 def _specials(result: Result, arms: Sequence[Mapping[str, Any]]) -> str:

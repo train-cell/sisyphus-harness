@@ -44,6 +44,7 @@ SPECIALS = frozenset(
         "line_p95_ms",
         "join_problems",
         "warm_ms",
+        "small_chosen",
     }
 )
 TEXTS = ("title", "question", "hypothesis", "change", "same", "stop_rule", "win")
@@ -52,7 +53,7 @@ FIELDS = frozenset(
         *TEXTS,
         *("format", "id", "arms", "tasks", "played", "suite_sha256", "measure", "specials"),
         *("repetitions", "earlier_repetitions", "order_seed", "excluded", "cannot_say"),
-        *("quick_task", "max_minutes"),
+        *("quick_task", "max_minutes", "prepare"),
     }
 )
 ID = re.compile(r"e[1-9][0-9]?")
@@ -176,6 +177,10 @@ def _check_fields(name: str, values: Mapping[str, Any]) -> None:
         raise _wrong(name, f"specials are some of {', '.join(sorted(SPECIALS))}")
     if not isinstance(values["played"], dict):
         raise _wrong(name, "played is no object")
+    wanted = values["prepare"]
+    is_said = isinstance(wanted, dict) and set(wanted) == {"what"}
+    if wanted is not None and not (is_said and isinstance(wanted["what"], str) and wanted["what"]):
+        raise _wrong(name, "prepare is null, or it says what is made before the first attempt")
 
 
 def _is_count(value: object, most: int) -> bool:

@@ -55,6 +55,16 @@ def arm_numbers(result: Result, arm: str) -> dict[str, Any]:
     }
 
 
+def task_numbers(result: Result, arm: str, task: str) -> dict[str, float | None]:
+    """The middle attempt of a task, so that one slow moment of the computer does not show."""
+    items = [item for item in result.of(arm) if item.task == task]
+    return {
+        "attempts": len(items),
+        "solved": sum(item.outcome == SOLVED for item in items),
+        **{name: _middle(items, name) for name in ("tokens", "calls", "program_ms")},
+    }
+
+
 def overhead(result: Result) -> dict[str, float | None]:
     """The time of the experiment itself. `around_ms` belongs to the arms, and `arena_ms` is what
     is left: copies of the tasks, watching, graders. The earlier run is a cost of it too."""

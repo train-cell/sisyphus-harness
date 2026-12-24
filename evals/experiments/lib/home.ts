@@ -4,8 +4,16 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import {
+  constants,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { kernelBinary } from "../../../packages/cli/src/kernel.ts";
 import { KNOWN_FLAGS, storedFlags, storeFlag } from "../../../packages/cli/src/work/flags.ts";
@@ -24,11 +32,18 @@ export interface Home {
   close(): Promise<void>;
 }
 
-/** `long` is the home that the Arena made for the attempt: `<base>/run-…/attempt-…/app_home`. */
-export async function openHome(long: string, env: NodeJS.ProcessEnv): Promise<Home> {
+/** Of a home that the Arena made for an attempt: `<base>/run-…/attempt-…/app_home`. */
+const baseOf = (long: string): string => resolve(long, "../../..");
+
+/** The short name of the home `long` stands in `base`. */
+export async function openHome(
+  long: string,
+  env: NodeJS.ProcessEnv,
+  base = baseOf(long),
+): Promise<Home> {
   const binary = kernelBinary(env);
   if (binary === null) throw new ExperimentError("ERR_KERNEL_START", "the kernel is not built");
-  const path = join(resolve(long, "../../.."), `h-${randomBytes(4).toString("hex")}`);
+  const path = join(base, `h-${randomBytes(4).toString("hex")}`);
   symlinkSync(long, path, "dir");
   const opened: KernelClient[] = [];
   let kernel: ChildProcess | null = null;
@@ -48,6 +63,18 @@ export async function openHome(long: string, env: NodeJS.ProcessEnv): Promise<Ho
     await close();
     throw error;
   }
+}
+
+/** What belongs to a kernel at work, and not to what it has written down. */
+const AT_WORK = "run";
+
+/** Every attempt gets a copy of its own of a home that was made before. No kernel serves that one any more. */
+export function beginWith(prepared: string, long: string): void {
+  cpSync(prepared, long, {
+    recursive: true,
+    mode: constants.COPYFILE_FICLONE,
+    filter: (path) => relative(prepared, path) !== AT_WORK,
+  });
 }
 
 /** The kernel ends when this program ends, however that happens: its standard input is a pipe that only this program holds. */

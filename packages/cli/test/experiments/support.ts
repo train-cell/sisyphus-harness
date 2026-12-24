@@ -110,14 +110,17 @@ export interface ArmCall {
   readonly prompt: string;
   readonly at: Attempt;
   readonly experiment?: string;
+  /** The home with which the attempt begins. */
+  readonly prepared?: string;
   /** Stops the arm as the Arena does it, as soon as this is true. */
   readonly stopWhen?: () => boolean;
 }
 
 export async function runArm(call: ArmCall): Promise<ArmSaid> {
-  const { here, arm, prompt, at, experiment = "e1", stopWhen } = call;
+  const { here, arm, prompt, at, experiment = "e1", prepared, stopWhen } = call;
   const program = join(EXPERIMENTS, "arm.ts");
-  const child = spawn(process.execPath, [program, experiment, arm, "--here", here], {
+  const more = prepared === undefined ? [] : ["--prepared", prepared];
+  const child = spawn(process.execPath, [program, experiment, arm, "--here", here, ...more], {
     ...{ cwd: at.work, env: at.env, stdio: "pipe" as const },
   });
   let [out, err] = ["", ""];

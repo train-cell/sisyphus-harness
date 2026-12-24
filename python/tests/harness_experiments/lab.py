@@ -103,6 +103,7 @@ class Lab:
                 {**says(f"It is 7.\n{answer(7)}"), "when": {"turn": 2}},
             ],
         }
+        self.warm_up: list[dict[str, Any]] = []
         self.settings: dict[str, Any] = {
             "format": "experiment/1",
             "id": "e1",
@@ -141,15 +142,36 @@ class Lab:
             "earlier_repetitions": 1,
             "order_seed": 7,
             "quick_task": "el-price",
+            "prepare": None,
             "max_minutes": 5,
         }
         self.write()
+
+    def add_earlier_work(self, times: int) -> None:
+        """Every attempt begins with a home in which so many questions were answered before."""
+        self.settings["prepare"] = {"what": "a home with a few questions"}
+        self.warm_up = [
+            {
+                "name": "question",
+                "times": times,
+                "model": "played",
+                "goal": "What is the limit in `limit-{n}.txt`?",
+                "files": {"limit-{n}.txt": "limit = {n}\n"},
+                "checks": ["test -f limit-{n}.txt"],
+                "turns": [
+                    {**calls("read", path="limit-{n}.txt"), "when": {"turn": 1}},
+                    {**says("It is {n}."), "when": {"contains": "limit = {n}"}},
+                ],
+            }
+        ]
 
     def write(self) -> None:
         """Everything as it stands now, as somebody would write it before the registration."""
         self.settings["suite_sha256"] = load_suite(self.folder / "suite").digest
         _write(self.folder / "experiment.json", self.settings)
         _write(self.root / "models.json", {"models": {"played": MODEL}})
+        if self.warm_up:
+            _write(self.folder / "warm-up.json", {"format": "warm_up/1", "patterns": self.warm_up})
         for task, turns in self.turns.items():
             _write(
                 self.folder / "played" / f"{task}.json",
