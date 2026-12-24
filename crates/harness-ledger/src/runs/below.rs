@@ -6,7 +6,8 @@
 //! 2. Of the runs of one task, no two may change the same place at once. A run and the one above it are no such pair, because what the lower
 //!    one may change is a part of what the upper one has. The upper one waits instead: it begins nothing while somebody below works in its
 //!    folder.
-//! 3. It does not outlive the run above it, and nothing begins below a run that has ended, but once the run that takes over from a failed one.
+//! 3. It does not outlive the run above it, and nothing begins below a run that has ended, with two exceptions: once the run that takes over from
+//!    a failed one, and whoever looks at the work of one that has succeeded and may change nothing.
 
 use super::finish::end_alone;
 use super::places::{Places, places_of};
@@ -45,10 +46,11 @@ pub(super) fn check(
         Ok(_) | Err(LedgerError::NotFound(_)) => return Err(unknown()),
         Err(error) => return Err(error),
     };
-    let line = line_to(tx, parent)?;
-    let takes_over = takes_over(tx, &line)?;
-    check_rights(&above.contract, contract)?;
     let folder = workplace.map(|place| place.folder);
+    let own = places_of(contract, folder);
+    let line = line_to(tx, parent)?;
+    let takes_over = takes_over(tx, &line, own.is_empty())?;
+    check_rights(&above.contract, contract)?;
     let above_in = folder_of(tx, parent)?;
     let is_same_name = above.contract.project.root == contract.project.root;
     let is_same = above_in.as_ref() == folder && (folder.is_some() || is_same_name);
@@ -60,7 +62,7 @@ pub(super) fn check(
                     .into(),
         });
     }
-    let places = Places::new(&places_of(contract, folder));
+    let places = Places::new(&own);
     let root = line.last().map_or(parent, |first| &first.run_id);
     for other in at_work_below(tx, root)? {
         if line.iter().any(|above| above.run_id == other.run_id) {
@@ -106,8 +108,9 @@ struct Step {
 }
 
 /// Below a run that works begins a helper of it. Below one that has failed begins the run that takes over, and there is one of them. That one
-/// has the place of the failed one, so whatever the failed one was a helper of has to work still: it is what ends this one.
-fn takes_over(tx: &Transaction<'_>, line: &[Step]) -> Result<bool> {
+/// has the place of the failed one, so whatever the failed one was a helper of has to work still: it is what ends this one. Below one that has
+/// succeeded somebody may look at the work, who changes nothing.
+fn takes_over(tx: &Transaction<'_>, line: &[Step], changes_nothing: bool) -> Result<bool> {
     let refused = |above: &Step| -> Result<bool> {
         Err(LedgerError::InvalidTransition {
             from: text_of(&above.state)?,
@@ -117,7 +120,7 @@ fn takes_over(tx: &Transaction<'_>, line: &[Step]) -> Result<bool> {
     let Some(above) = line.first() else {
         return Ok(false);
     };
-    if !is_terminal(above.state) {
+    if !is_terminal(above.state) || (above.state == RunState::Succeeded && changes_nothing) {
         return Ok(false);
     }
     let is_followed: bool = tx.query_row(

@@ -547,6 +547,20 @@ fn nothing_begins_below_a_run_that_has_done_its_work() {
     end(&ledger, LEAD, "succeeded").unwrap();
     let error = helper(&ledger, "run-late", &["a"]).unwrap_err();
     assert_eq!(error.code(), "ERR_INVALID_TRANSITION", "{error}");
+    // Somebody may look at the work, and has nobody below who could change it.
+    let look = json!({"mode": "plan", "editable_scope": ["."]});
+    begin(&ledger, with("run-look", &look), Some(LEAD)).unwrap();
+    assert!(below(&ledger, "run-late", &["a"], "run-look").is_err());
+}
+
+/// Work that did not come to its end is not looked at. Somebody goes on with it, or nobody.
+#[test]
+fn nobody_looks_at_a_run_that_was_cancelled() {
+    let (_home, ledger) = lead(&json!({}));
+    cancel(&ledger, LEAD);
+    let look = with("run-look", &json!({"mode": "plan", "editable_scope": []}));
+    let error = begin(&ledger, look, Some(LEAD)).unwrap_err();
+    assert_eq!(error.code(), "ERR_INVALID_TRANSITION", "{error}");
 }
 
 #[test]

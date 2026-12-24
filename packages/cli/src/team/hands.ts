@@ -171,9 +171,7 @@ export class KernelHands implements Hands {
     const sessionId = session_id ?? (await this.#newSession(errand, name, project));
     const before = await new SessionTrees(system).read(sessionId);
     const contract = this.#contractOf(errand, sessionId, project);
-    const grant = await system.call("run.submit", {
-      ...{ contract, command_id: run_id, parent_run_id: lead.run_id },
-    });
+    const grant = await this.#submit(contract, signal);
     // A model of its own has a decision of its own. All others count with the task, as they were chosen with it.
     if (chosen !== null) await system.call("route.record", recordOfChoice(chosen, run_id, 0));
     return this.#jobOf(grant, name, before.last?.entry.entry_id ?? null);
@@ -191,7 +189,7 @@ export class KernelHands implements Hands {
     }
     const { mode, project } = lead.contract;
     const session = await system.call("ledger.session_create", {
-      ...{ surface: "tui", mode: scope.length === 0 ? "plan" : mode, model_profile },
+      ...{ surface: "tui", mode: modeFor(scope, mode), model_profile },
       ...{ project_id: ref.project_id, repo_root: project.root, worktree_path: folder, git_branch },
     });
     return session.session_id;
@@ -205,6 +203,7 @@ export class KernelHands implements Hands {
     const { lead, until } = this.#options;
     const { mode, privacy, caps, tool_classes, deadline_utc } = lead.contract;
     const isPlan = scope.length === 0;
+    // The checks and the tools of an evaluation are those of a copy.
     const own = isPlan ? "plan" : mode === "sandbox_eval" ? "worktree" : mode;
     const contract = contractOf({
       ...{ runId: run_id, sessionId, project, goal, mode: own, privacy, scope },
@@ -218,7 +217,7 @@ export class KernelHands implements Hands {
     });
     return {
       ...contract,
-      mode: isPlan ? "plan" : mode,
+      mode: modeFor(scope, mode),
       tool_classes: contract.tool_classes.filter((one) => tool_classes.includes(one)),
       ...(deadline_utc === undefined ? {} : { deadline_utc }),
     };
@@ -250,17 +249,16 @@ export class KernelHands implements Hands {
     };
   }
 
+  /** The place of an agent that was stopped is free when its last command has ended, a moment later. Two parts at once never have one. */
+  #submit(contract: TaskContract, signal: AbortSignal): Promise<RunGrant> {
+    const { system, lead } = this.#options;
+    const wish = { contract, command_id: contract.run_id, parent_run_id: lead.run_id };
+    return whenGone("ERR_WRITE_TAKEN", () => system.call("run.submit", wish), signal);
+  }
+
   /** The kernel gives the run away only when its last worker is surely gone. */
-  async #takeAgain(run: Run, signal: AbortSignal): Promise<RunGrant> {
-    const giveUp = Date.now() + WORKER_GONE_MS;
-    for (;;) {
-      try {
-        return await takeAgain(this.#options.system, run);
-      } catch (error) {
-        if (codeOf(error) !== "ERR_WORKER_ALIVE" || Date.now() > giveUp) throw error;
-      }
-      await sleep(LOOK_EVERY_MS, undefined, { signal });
-    }
+  #takeAgain(run: Run, signal: AbortSignal): Promise<RunGrant> {
+    return whenGone("ERR_WORKER_ALIVE", () => takeAgain(this.#options.system, run), signal);
   }
 
   /** Works until the run has its end, also when another model takes it over. */
@@ -379,4 +377,21 @@ export function endedOf(receipt: Receipt, answer: string, session_id: string): E
   return wrong === undefined || reason !== "check_failed"
     ? failed
     : { ...failed, why: `a check has failed. ${wrong.detail}` };
+}
+
+/** Who changes nothing only plans. In an evaluation nobody is asked, and there is no other mode below it. */
+const modeFor = (scope: Errand["scope"], mode: TaskContract["mode"]): TaskContract["mode"] =>
+  scope.length === 0 && mode !== "sandbox_eval" ? "plan" : mode;
+
+/** Asks again while the kernel says that somebody who is gone still holds what is asked for. */
+async function whenGone<T>(code: string, ask: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  const giveUp = Date.now() + WORKER_GONE_MS;
+  for (;;) {
+    try {
+      return await ask();
+    } catch (error) {
+      if (codeOf(error) !== code || Date.now() > giveUp) throw error;
+    }
+    await sleep(LOOK_EVERY_MS, undefined, { signal });
+  }
 }
