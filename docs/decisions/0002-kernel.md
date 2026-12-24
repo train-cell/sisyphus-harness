@@ -836,26 +836,55 @@ M4.2 adds three.
 | Method | What it does |
 |---|---|
 | `promotion.propose` | The engine proposes one change of one artifact: the trial that the limits have admitted, the staged version, the live version that it starts from, the exact models that wrote a part of it, the whole change contract and the costs. All of it is kept, or nothing |
-| `promotion.candidates` | What was proposed, the newest first, with the reason of each rejection. It can be asked for one artifact, one case or one status |
+| `promotion.candidates` | What was proposed, the newest first, with the reason of each rejection. It can be asked for one artifact, one case or one status. A row that cannot be read is named beside the others |
 | `promotion.reject` | The engine or the owner ends a candidate for good, with a reason |
 
 **The files decide.** The kernel compares the two versions itself: which files differ, how many lines went and came (a long line counts as several), and what
-the new version asks for that the old one did not. That is a tool in `allowed-tools`, a member of a JSON file that gives a right or a place (`command`, `permissions`,
-`paths`, `hosts` and the like), the host of an address, a file that can run, and a protection that is off. The engine sends no size, ring, kind or
-summary, so it cannot be wrong about them. `session://…` in the list of lessons is a place in our own record and no address. A host without a scheme, and what a script does, are not seen; a script waits for a person in any case (Ring 2B).
+the new version asks for that the old one did not. The engine sends no size, ring, kind or summary, so it cannot be wrong about them. A change keeps the kind of
+its artifact, and it has the stricter ring of the two versions: nothing becomes less strict by a change of itself.
 
-**What is refused:** a repair that asks for anything new (`ERR_MORE_RIGHTS`; what a new part asks for stands in its summary, for the person who decides), a file of
+**What counts as asking for something** (`crates/harness-store/src/artifacts/rights.rs`). A right belongs to its place in a file, so each member of a JSON file
+and of the head of a skill is compared by its place. Everything that came, went or has another value counts, also a member that nobody of us knows: one that went
+can have been the one that protected somebody. Only a short list of members gives nobody a right, and it stands in the code: three numbers of `compaction.json`,
+what describes a part (`description`, `title`), the phrases for which a skill is offered, and the tools of `allowed-tools` as far as they become fewer. New
+programs, the hosts of new addresses (also when JSON hides them behind `\u0068`), and a settings file in a form that the kernel does not read count too.
+`session://…` is a place in our own record and no address. A host without a scheme, and what a script does, are not seen; a script waits for a person in any case (Ring 2B).
+
+**The head of a skill** is read as `harness_memory.vault.header` reads it, and only when it is written plainly: `name: value`, a list of words, one block below a
+name. YAML has many ways to write a member that a simple reader does not see (anchors, folded texts, quoted names, a second `---`). Such a head is not
+guessed about: the change counts as one that asks for more. Both readers go through the same cases (`crates/harness-store/tests/data/heads.json`).
+
+**What a person sees of it** (`summary.asks_for`) are names and places, and only short values. A value below a name such as `env`, `token` or `header`, a long text, the value of a flag and a path
+in the home of a person are not shown, and the redactor of the kernel goes over all of it. More than 100 things, or more than 32 KiB, is `ERR_CHANGE_TOO_LARGE`: nobody would look through it.
+
+**Nobody waits for a comparison.** It runs before the transaction, because two versions of 16 MiB take seconds and everybody else needs the ledger meanwhile. The
+transaction asks again whether the baseline is still the live version and whether the owner still has the switch on. The two versions themselves cannot change: they are stored by their digests.
+
+**What is refused:** another kind (`ERR_CONTRACT_RULE`), a repair that asks for anything new (`ERR_MORE_RIGHTS`; what a new part asks for stands in its summary, for the person who decides), a file of
 Ring 0 in a change of the core (`ERR_RING0`), `SOUL.md` (`ERR_DENIED`), a start from anything but the live version (`ERR_STALE_BASE`), a second open
-change of the artifact (`ERR_CANDIDATE_OPEN`, also an index of the table), a trial that was admitted for something else or has given a candidate before, and a
-contract with a gap. A contract names at least one task that the change should put right; only the removal of a part that nobody uses has none.
+change of the artifact (`ERR_CANDIDATE_OPEN`, also an index of the table), a prune that adds a line or a file, a trial that was admitted for something else or has given a candidate before, and a
+contract with a gap. A contract names at least one task that the change should put right; only the removal of a part that nobody uses has none. Each of its texts
+has a letter or a digit that a person can see, and no task and no step of the way back stands there twice.
 
-**The same change** is known by its content without capitals, spaces and the order of JSON members. When it was rejected, taken back or left undecided,
-it is refused with the reason of then (`ERR_CHANGE_KNOWN`). Other words around it change nothing.
+**The same change** is known by its content as a person reads it: without capitals, accents, spaces, signs that nobody sees, the order of JSON members, the names of the files and of the part, and with
+one letter for Greek, Cyrillic and Latin ones that look alike. When it was rejected, taken back or left undecided,
+it is refused with the reason of then (`ERR_CHANGE_KNOWN`), and a new part also under another ID. What a sign of punctuation says stays, because `-n` and `- n` are two commands. Two
+things are not found. Other words around the same idea are another change. And the same edit on top of a newer version is one too, because the base has moved: for that there are
+three trials for each case, 24 hours of rest for each artifact, and the gate. A case has the same three trials however its name is written, and its name is an ID.
 
 **Who wrote it.** A change has the lowest level of all its models (plan J3): 1 for Ring 2A and 2B, 2 for Ring 1, else `ERR_ABILITY_LEVEL`. With
 level 1 it has to be small (`small_size` in `policy/ability.json`, else `ERR_CHANGE_TOO_LARGE`). A model that was asked in the run of the trial, or
 in one below it, and that is not named as an author is a refusal: the budget knows it. A change without a model needs no level, because it comes from
-the rules of the program.
+the rules of the program. The budget knows the model and not its version. So the version that the engine names can only lower the level: it has to be measured itself, and
+of all versions of the model whose measurement began in the last 30 days with the same exercises, the lowest one counts. An older one does not, or a version that nobody uses any more would hold the model back for ever.
+
+**What stays a claim of the engine:** the expected saving, the reason for which a change need not pay (`exempt_reason`, only `safety` or `correctness`), and the words of the contract. The kernel
+checks what it can look up. The cost of the trial is at least what is set aside or used in its run and below it, a saving that somebody has measured is refused (the kernel works that out later, M4.7), and the costs are those of this candidate.
+
+**A row that cannot be read** is trouble of its own artifact. `promotion.candidates` names it in `unreadable`, with its state and what is wrong, and goes on with the others. `promotion.reject` can end it, or its
+artifact would be closed for good; so its answer is short: the candidate, its state and the reason. A page ends after 2 MiB, also before its limit, because an answer has at most 4 MiB.
+
+**Eleven trials at once** are allowed when they are of different artifacts: the limits are for a case, for an artifact and for a day (plan §10.6), and there is none for how many are open.
 
 **Costs** stand side by side in dollars, tokens and minutes of a person (`EvolutionEconomics`). They are never added and never converted, and what is not known is null.
 A promotion needs a measured saving that is more than the cost, except for safety and correctness: in dollars when some were spent, in tokens when the price is not
@@ -1022,7 +1051,7 @@ The fourth one (`0004_memory.sql`) and the fifth one (`0005_organs.sql`) belong 
 The sixth one (`0006_cron.sql`) adds `cron_jobs.asked_utc` and an index over the executions that run. The seventh one
 (`0007_interaction.sql`) adds the run and the exact message of an entry and the folder of a run, and the eighth one (`0008_hardware.sql`) the
 measurements of the computer. The twelfth one (`0012_observed.sql`) adds the runs that the observer has read.
-The thirteenth one (`0013_proposals.sql`) adds what a proposal needs beyond its candidate.
+The thirteenth one (`0013_proposals.sql`) adds what a proposal needs beyond its candidate, an index over its content for all artifacts, and one over the cases of the trials.
 
 Changes to the schema of Appendix A:
 
