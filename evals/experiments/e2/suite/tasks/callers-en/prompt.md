@@ -1,0 +1,1 @@
+I want to change what `round_half_up` returns. Which functions of the project call it themselves? Change nothing. End your answer with one line of JSON with exactly these keys: `status`, which is `done`, `question` (you need something from me first) or `not_possible`; and `callers`, a list with the names of these functions in alphabetical order.

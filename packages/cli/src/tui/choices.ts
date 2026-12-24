@@ -3,6 +3,7 @@ import { EFFORTS, type Preference } from "@harness/router";
 import { type Given, readArguments } from "../arguments.ts";
 import { preferenceIn, run } from "../commands/run.ts";
 import { UsageError } from "../errors.ts";
+import { untilIn } from "../review/until.ts";
 import { BUDGET_OPTIONS, type Caps, capsOf } from "../work/budget.ts";
 import { type Mode, modeOf } from "../work/contract.ts";
 import { MODE_NAMES } from "./strip.ts";
@@ -22,6 +23,8 @@ const BUDGET_SHAPE = { name: "budget", places: ["SIZE?"], options: BUDGET_OPTION
 export class Choices {
   last: Last | null = null;
   isBackground = false;
+  /** When the next task is done. It is about that task alone, so it is gone when the task has begun. */
+  until: string | null = null;
   /** What the settings of the person say as long as nobody has chosen here. */
   usualPreference: Preference = "balanced";
   #preference: Preference | undefined;
@@ -71,6 +74,10 @@ export class Choices {
     this.#preference = preferenceIn(readArguments(run, ["--prefer", word, "x"]));
   }
 
+  setUntil(words: string): void {
+    this.until = untilIn(readArguments(run, [`--until=${words}`, "x"]), this.mode);
+  }
+
   setMode(word: string): void {
     this.#mode = modeOf(readArguments(run, ["--mode", word, "x"]));
   }
@@ -99,6 +106,7 @@ export class Choices {
       ...(this.#folder === undefined ? [] : ["--project", this.#folder]),
       ...(this.#preference === undefined ? [] : ["--prefer", this.#preference]),
       ...this.#budget,
+      ...(this.until === null ? [] : [`--until=${this.until}`]),
       ...(this.isBackground ? ["--detach"] : []),
     ];
   }

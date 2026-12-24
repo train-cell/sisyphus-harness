@@ -8374,7 +8374,8 @@
                             "v": [
                               "owner",
                               "device",
-                              "channel"
+                              "channel",
+                              "system"
                             ]
                           },
                           "id": {
@@ -8393,6 +8394,20 @@
                       "t": "nullable",
                       "of": {
                         "t": "str"
+                      }
+                    },
+                    "review": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "object",
+                        "fields": {
+                          "model": {
+                            "t": "str"
+                          },
+                          "reason": {
+                            "t": "str"
+                          }
+                        }
                       }
                     }
                   }
@@ -9626,7 +9641,8 @@
                 "v": [
                   "owner",
                   "device",
-                  "channel"
+                  "channel",
+                  "system"
                 ]
               },
               "id": {
@@ -9711,6 +9727,12 @@
                 }
               }
             }
+          },
+          "files": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       },
@@ -9754,6 +9776,26 @@
           },
           "policy_version": {
             "t": "str"
+          },
+          "files": {
+            "t": "optional",
+            "of": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "name": {
+                    "t": "str"
+                  },
+                  "content": {
+                    "t": "str"
+                  },
+                  "runs": {
+                    "t": "bool"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -9990,6 +10032,178 @@
           },
           "stopped": {
             "t": "int"
+          }
+        }
+      }
+    },
+    "trust.review_allow": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ReviewYes",
+        "result": "GivenAnswer"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "lease_epoch": {
+              "t": "int"
+            },
+            "request": {
+              "t": "object",
+              "fields": {
+                "permission": {
+                  "t": "contract",
+                  "name": "PermissionName"
+                },
+                "tool_class": {
+                  "t": "contract",
+                  "name": "ToolClass"
+                },
+                "paths": {
+                  "t": "optional",
+                  "of": {
+                    "t": "list",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                },
+                "command": {
+                  "t": "optional",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "argv": {
+                        "t": "optional",
+                        "of": {
+                          "t": "list",
+                          "of": {
+                            "t": "str"
+                          }
+                        }
+                      },
+                      "shell": {
+                        "t": "optional",
+                        "of": {
+                          "t": "str"
+                        }
+                      }
+                    }
+                  }
+                },
+                "folder": {
+                  "t": "optional",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "target": {
+                  "t": "optional",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            },
+            "wall_ms": {
+              "t": "optional",
+              "of": {
+                "t": "int"
+              }
+            },
+            "files": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "name": {
+                    "t": "str"
+                  },
+                  "content": {
+                    "t": "str"
+                  }
+                }
+              }
+            },
+            "model": {
+              "t": "contract",
+              "name": "ModelId"
+            },
+            "reason": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "approval_id": {
+            "t": "str"
+          },
+          "summary": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "ApprovalStatus"
+          },
+          "answered_by": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "kind": {
+                  "t": "enum",
+                  "v": [
+                    "owner",
+                    "device",
+                    "channel",
+                    "system"
+                  ]
+                },
+                "id": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "surface": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "used_at": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "review": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "model": {
+                  "t": "str"
+                },
+                "reason": {
+                  "t": "str"
+                }
+              }
+            }
           }
         }
       }

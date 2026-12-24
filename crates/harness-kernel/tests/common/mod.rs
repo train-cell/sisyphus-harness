@@ -19,9 +19,11 @@ pub mod devices;
 pub mod fake;
 pub mod in_process;
 pub mod kills;
+pub mod loss;
 pub mod machine;
 pub mod models;
 pub mod provider;
+pub mod review;
 pub mod sandbox;
 pub mod work;
 

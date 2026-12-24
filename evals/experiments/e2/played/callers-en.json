@@ -1,0 +1,74 @@
+{
+  "format": "played_task/1",
+  "task": "callers-en",
+  "prompt_sha256": "610306a480d59e76dd953a9a3329d88a77764374dffaacec94d2cc4b5aa5cf89",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "shop/refund.py:5 refund_amount"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Two functions call it: `line_total` in `shop/invoice.py` and `refund_amount` in `shop/refund.py`.\n{\"status\": \"done\", \"callers\": [\"line_total\", \"refund_amount\"]}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "\"name\":\"code_impact\""
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "tool_search"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"call\": \"code_impact\", \"arguments\": {\"symbols\": [\"round_half_up\"]}}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[offered] code_impact\n",
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "code_impact"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"symbols\": [\"round_half_up\"]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[offered] tool_search\n",
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "tool_search"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"load\": [\"code_impact\"]}"
+          }
+        ],
+        "finish": "tool_use"
+      }
+    ]
+  }
+}

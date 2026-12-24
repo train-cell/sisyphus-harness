@@ -21,6 +21,8 @@ from harness_protocol.reader import JsonValue
 
 # The reader waits in steps of this length. It is long, because a close wakes the reader at once.
 READ_WAIT_S = 3600.0
+# How long a close waits for that. It takes less than a millisecond.
+READER_END_S = 5.0
 
 
 @dataclass
@@ -155,7 +157,8 @@ class Inbox:
 
     def fail_all(self, make: Callable[[Entry], KernelError], code: str, message: str) -> None:
         """Fails every open call with its own error, refuses later calls with `code`, and stops the
-        socket."""
+        socket. The reader has ended when this returns: a thread that wakes while the program ends
+        can crash Python 3.12."""
         with self.lock:
             if self.closed_code is None:
                 self.closed_code = code
@@ -168,3 +171,5 @@ class Inbox:
         with contextlib.suppress(OSError):
             self.sock.shutdown(socket.SHUT_RDWR)
         self.sock.close()
+        if threading.current_thread() is not self.reader:
+            self.reader.join(READER_END_S)

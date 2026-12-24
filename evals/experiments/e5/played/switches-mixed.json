@@ -1,0 +1,341 @@
+{
+  "format": "played_task/1",
+  "task": "switches-mixed",
+  "prompt_sha256": "730be84b5fe3011e820016ae49e07e88e03ef9a34b55c44726615dfc4c4c8538",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "64606f5625e2"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/mail.py\", \"digest\": \"64606f5625e2\", \"edits\": [{\"old\": \"RETRIES = 1\", \"text\": \"RETRIES = 3\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "d1c27ad35e66"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/cache.py\", \"digest\": \"d1c27ad35e66\", \"edits\": [{\"old\": \"SECONDS = 60\", \"text\": \"SECONDS = 300\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "e1ad2ac3abdc"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/search.py\", \"digest\": \"e1ad2ac3abdc\", \"edits\": [{\"old\": \"LIMIT = 10\", \"text\": \"LIMIT = 25\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "226ff0ee8309"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/log.py\", \"digest\": \"226ff0ee8309\", \"edits\": [{\"old\": \"LEVEL = \\\"debug\\\"\", \"text\": \"LEVEL = \\\"info\\\"\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/mail.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/cache.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/search.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/log.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] τρεις προσπάθειες (RETRIES); πέντε λεπτά (SECONDS)\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/mail.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] τρεις προσπάθειες (RETRIES); πέντε λεπτά (SECONDS)\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/cache.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] 25 αποτελέσματα (LIMIT); επίπεδο info (LEVEL)\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/search.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] 25 αποτελέσματα (LIMIT); επίπεδο info (LEVEL)\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/log.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] τρεις προσπάθειες (RETRIES)\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/mail.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] πέντε λεπτά (SECONDS)\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/cache.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] 25 αποτελέσματα (LIMIT)\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/search.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] επίπεδο info (LEVEL)\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"switches/log.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Έγιναν και τα τέσσερα."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Το κομμάτι μου είναι έτοιμο."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Το κομμάτι μου είναι έτοιμο."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Το κομμάτι μου είναι έτοιμο."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Το κομμάτι μου είναι έτοιμο."
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

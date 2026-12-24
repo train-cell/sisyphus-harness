@@ -6,6 +6,7 @@ import { SessionQueue, SessionTrees } from "@harness/runtime";
 import { PersonNeeded } from "../errors.ts";
 import type { Io } from "../io.ts";
 import { readModels } from "../models/settings.ts";
+import { needsJudge, withReviewer } from "../review/reviewer.ts";
 import { shortId } from "../runs.ts";
 import { type Cast, castFor } from "../team/cast.ts";
 import { wayText } from "../team/ways.ts";
@@ -54,7 +55,7 @@ export async function startNext(given: Given): Promise<Next | null> {
   const { system, sessionId, choices, env, appHome, note } = given;
   const { mode, caps, last, preference } = choices;
   const { widerChecks: isWide } = EFFORTS[preference];
-  let cast: Cast | null = null;
+  let cast: Judged | null = null;
   const choose = async (goal: string): Promise<Chosen["privacy"]> => {
     cast = await castIn(given, goal);
     return cast.chosen.privacy;
@@ -88,7 +89,7 @@ export async function startNext(given: Given): Promise<Next | null> {
   const { message, contract, grant } = found;
   const run = { messageId: message.id, text: message.text, runId: contract.run_id };
   if (grant === null || cast === null) return { ...run, job: null };
-  const { chosen: by, way, planner }: Cast = cast;
+  const { chosen: by, way, planner, reviewer }: Judged = cast;
   await system.call("route.record", recordOfChoice(by, contract.run_id, 0));
   const { nodes } = await new SessionTrees(system).read(sessionId);
   return {
@@ -102,13 +103,18 @@ export async function startNext(given: Given): Promise<Next | null> {
       hasServers: contract.tool_classes.includes("mcp"),
       goalMessage: message.id,
       ...(planner === null ? {} : { planner }),
+      ...(reviewer === null ? {} : { reviewer }),
       ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
     },
   };
 }
 
-/** The same choices that `run` makes for a conversation that goes on: who does it, and who plans and reviews when a flag says so. */
-async function castIn(given: Given, goal: string): Promise<Cast> {
+interface Judged extends Cast {
+  readonly reviewer: string | null;
+}
+
+/** The same choices that `run` makes for a conversation that goes on: who does it, and who plans, reviews and judges when a flag says so. */
+async function castIn(given: Given, goal: string): Promise<Judged> {
   const { system, choices, appHome, note, tell } = given;
   const { mode, caps, last, named, preference } = choices;
   const { root } = last.contract.project;
@@ -133,12 +139,16 @@ async function castIn(given: Given, goal: string): Promise<Cast> {
   if (what !== null) throw new PersonNeeded(`${what}. The message waits. ${waysOn(chosen.model)}`);
   tell(announced(chosen, caps));
   const { contract, scope } = last;
+  const rows = await storedFlags(system);
   const cast = await castFor({
-    ...{ chosen, file, goal, caps, localOnly, note, signal, changes, cwd: root },
+    ...{ chosen, file, goal, caps, preference, localOnly, note, signal, changes, cwd: root },
     ...{ given: { options: {} }, goesOn: true, isCommitted: false },
-    rows: await storedFlags(system),
+    rows,
     contract: { project: contract.project, editable_scope: [...scope] },
   });
   if (cast.way.plan !== null) tell(wayText(cast.way.choice, cast.planner, chosen.model.name));
-  return cast;
+  // In another mode the checks are other ones, and none of them asks a model.
+  const acceptance_checks = mode === contract.mode ? contract.acceptance_checks : [];
+  if (!needsJudge({ mode, acceptance_checks }, rows)) return { ...cast, reviewer: null };
+  return { ...cast, ...(await withReviewer({ ...cast, file, localOnly, caps, note, signal })) };
 }

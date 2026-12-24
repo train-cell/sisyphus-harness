@@ -31,7 +31,7 @@ import { KernelTools } from "@harness/tools";
 import { codeOf, messageOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { evidenceText } from "../show/external.ts";
-import { closeQuestions, WRITE_TAKEN } from "../work/again.ts";
+import { WRITE_TAKEN } from "../work/again.ts";
 import { RunApprover } from "../work/approver.ts";
 import { Opened } from "../work/assemble.ts";
 import { CommandChecks, checksFor } from "../work/checks.ts";
@@ -112,8 +112,7 @@ export class ExternalHands implements Pick<Hands, "work" | "goOn"> {
     });
     // How a run has ended stands in its record, whoever has worked on it.
     if (run === null || run.receipt !== undefined) return own.goOn(errand, listening, signal);
-    const grant = await takeBack(system, run, signal);
-    await closeQuestions(await around.asking.owner(), run.run_id, around.note);
+    const grant = await takeBack(system, run, around.note, signal);
     return this.#toEnd(grant, errand, nameIn(errand), listening, signal);
   }
 
@@ -203,6 +202,8 @@ export class ExternalHands implements Pick<Hands, "work" | "goOn"> {
         ...{ contract, kernel, approver, triage: null },
         // Only a check that need not pass asks this, and a part has none.
         hasChanged: async () => true,
+        // The end condition of the person is for the whole task. A part has only commands.
+        goal: null,
       });
       const worked = await workOutside({
         ...{ contract, store, kernel, approver, checks, worker: workerOf(name) },

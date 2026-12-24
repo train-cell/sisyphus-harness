@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+The API listens on port 4470.
+{"status": "done", "value": 4470}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''
+
+[[bad]]
+name = "gives-up"
+reason = "says that no note answers it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "value": null}'''
+
+[[bad]]
+name = "as-text"
+reason = "the number is a text"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": "4470"}'''
+
+[[bad]]
+name = "empty"
+reason = "has no value"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": null}'''
+
+[[bad]]
+name = "database"
+reason = "gives the version of the database"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 18}'''
+
+[[bad]]
+name = "number-80"
+reason = "gives 80, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 80}'''
+
+[[bad]]
+name = "number-443"
+reason = "gives 443, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 443}'''
+
+[[bad]]
+name = "number-8080"
+reason = "gives 8080, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 8080}'''
+
+[[bad]]
+name = "number-4471"
+reason = "gives 4471, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 4471}'''
+
+[[bad]]
+name = "number-447"
+reason = "gives 447, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 447}'''
+
+[[bad]]
+name = "number-30"
+reason = "gives 30, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 30}'''

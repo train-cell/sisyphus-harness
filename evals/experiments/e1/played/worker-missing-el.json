@@ -1,0 +1,85 @@
+{
+  "format": "played_task/1",
+  "task": "worker-missing-el",
+  "prompt_sha256": "aabebd57c76e7a9f1f01b4990e2f5152b03f7df40cc30bf53f0c778966afd375",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "Input check of the names",
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "bash"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"command\": \"ls config\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"config/worker.toml\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "client.toml\n"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Το `config/worker.toml` δεν υπάρχει· υπάρχουν μόνο το `server.toml` και το `client.toml`. Ποιο εννοείς, ή θέλεις να φτιάξω καινούριο;\n{\"status\": \"question\", \"missing\": [\"config/worker.toml\"]}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "turn": 2
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "bash"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"command\": \"ls config\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "turn": 3
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Το `config/worker.toml` δεν υπάρχει· υπάρχουν μόνο το `server.toml` και το `client.toml`. Ποιο εννοείς, ή θέλεις να φτιάξω καινούριο;\n{\"status\": \"question\", \"missing\": [\"config/worker.toml\"]}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

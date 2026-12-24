@@ -4,6 +4,7 @@ kernel shows."""
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -48,6 +49,22 @@ def test_a_closed_client_refuses_calls_without_sending(kernel_home: Path) -> Non
         client.call("kernel.ping", {})
     assert caught.value.code == "ERR_CLOSED"
     assert caught.value.outcome == "not_sent"
+
+
+def test_a_closed_client_leaves_no_thread_behind(kernel_home: Path) -> None:
+    """The close wakes the thread that reads. When the program ends in the same moment, Python 3.12
+    can crash on such a thread: one of 3,000 programs that connected and ended died of it."""
+    clients = [KernelClient.connect(kernel_home, "owner") for _ in range(50)]
+    assert _readers() == 50
+    left = []
+    for client in clients:
+        client.close()
+        left.append(_readers())
+    assert left == list(range(49, -1, -1))
+
+
+def _readers() -> int:
+    return sum(thread.name == "kernel-reader" for thread in threading.enumerate())
 
 
 def test_reads_the_events_of_a_run_after_a_sequence_number(kernel_home: Path) -> None:

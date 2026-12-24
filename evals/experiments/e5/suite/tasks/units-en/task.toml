@@ -1,0 +1,12 @@
+id = "units-en"
+family = "units"
+code_language = "python"
+request_language = "en"
+kind = "small_feature"
+prompt = "prompt.md"
+time_limit_s = 600
+token_limit = 200000
+protected = false
+grader = "python -m harness_eval.graders grade"
+writes = ["units/length.py", "units/weight.py", "units/heat.py", "units/volume.py"]
+tests = ["tests/test_units.py"]

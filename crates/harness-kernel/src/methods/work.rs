@@ -19,6 +19,7 @@ use harness_ledger::runs::{
     self, Answer, CommandKey, EventDraft, EventMessage, EventReceipt, FinishRun, RunEntry,
     RunEventRequest, RunRecord, Worker,
 };
+use harness_protocol::contracts_generated::rpc_generated::Id;
 use harness_protocol::contracts_generated::run_generated::{ResultReceipt, RunEventType, RunState};
 use harness_protocol::decode::decode;
 use harness_protocol::error::{Code, ContractError};
@@ -315,6 +316,16 @@ pub(super) fn give_again(
         (given, _) => {
             let answer = given?;
             end_commands_of_lost(context, &answer.value, giving)?;
+            let approvals = context.app.trust.approvals();
+            let closed = approvals.and_then(|all| all.close_questions(&Id(run_id.to_owned())));
+            if let Err(error) = closed {
+                // The new worker goes on. A question that stays open keeps every review away and lets no run succeed, so nothing is lost.
+                let text = format!(
+                    "the questions of {run_id} stay open: {}",
+                    error.code().as_str()
+                );
+                crate::logs::line(&context.app.home, &text);
+            }
             with_token(context, &answer.value)
         }
     }

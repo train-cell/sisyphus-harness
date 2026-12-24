@@ -61,6 +61,7 @@ const ADDED: &[(&str, &str)] = &[
     ("run.append_event", "M1.3"),
     ("run.list", "M1.9"),
     ("trust.approval_list", "M1.9"),
+    ("trust.review_allow", "M2.4"),
     ("run.close", "M1.3"),
     ("run.dispatch_effect", "M1.3"),
     ("run.finish", "M1.3"),

@@ -1,0 +1,6 @@
+# Limits of the worker.
+max_retries = 4
+timeout_s = 30
+
+[burst]
+max_retries = 9

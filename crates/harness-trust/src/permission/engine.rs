@@ -1,7 +1,7 @@
 //! The order of the lines: the class of the tool, the contract, the manifest of an organ, the mode, the paths, the rules.
 
 use super::target::{class_may, covers_path, host_and_port, scopes};
-use super::{CommandLine, Decision, Request, Ring, RunRights};
+use super::{Decision, Request, Ring, RunRights};
 use crate::error::{Code, Result, TrustError};
 use crate::paths::{Access, CheckedPath, PathGuard};
 use crate::rules::{Hit, Pattern, RuleSet, Verdict};
@@ -158,9 +158,7 @@ impl Engine {
                     .unwrap_or_else(|| Decision::deny(UNKNOWN, "the request names no path"))
             }
             PermissionName::ProcessExec => match &request.command {
-                Some(command) => {
-                    self.judge_command(command, request.folder.as_deref(), granted.as_deref())
-                }
+                Some(command) => super::command::judge(self, command, request, granted.as_deref()),
                 None => Decision::deny(UNKNOWN, "the request names no command"),
             },
             other => self.judge_target(other, request.target.as_deref(), granted.as_deref()),
@@ -287,16 +285,6 @@ impl Engine {
     pub(super) fn plan_refusal() -> Decision {
         Decision::deny(PLAN, PLAN_WHY)
     }
-
-    /// The command of a request, for the caller that runs it.
-    pub(super) fn judge_command(
-        &self,
-        line: &CommandLine,
-        folder: Option<&str>,
-        granted: Option<&[String]>,
-    ) -> Decision {
-        super::command::judge(self, line, folder, granted)
-    }
 }
 
 /// The refusal of the guard as a decision.
@@ -312,7 +300,10 @@ pub(super) fn by_hit(hit: Hit) -> Decision {
         Verdict::Ask if hit.ring_2b => {
             Decision::ask_person(&hit.rule_id, &hit.reason, Some(Ring::Ring2b))
         }
-        Verdict::Ask => Decision::ask(&hit.rule_id, &hit.reason),
+        Verdict::Ask => Decision {
+            by_owner: hit.by_owner,
+            ..Decision::ask(&hit.rule_id, &hit.reason)
+        },
         Verdict::Deny => Decision::deny(&hit.rule_id, &hit.reason),
     }
 }

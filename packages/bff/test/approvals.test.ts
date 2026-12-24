@@ -390,7 +390,8 @@ describe("a WebSocket", () => {
   });
 
   it("says again and again that it lives, because a page cannot see the signs of life of the connection", async () => {
-    const own = await lab.serve({ aliveMs: 40 });
+    // A browser that has not answered until the next sign is cut off, and on a busy computer an answer takes a while.
+    const own = await lab.serve({ aliveMs: 1_500 });
     const { heard } = await openSocket(await Browser.signIn(own), own);
     await expect.poll(() => heard.length).toBeGreaterThan(2);
     expect(heard[0]).toEqual({ type: "alive", run_id: null });

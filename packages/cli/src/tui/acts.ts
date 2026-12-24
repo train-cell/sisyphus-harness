@@ -74,6 +74,19 @@ const WAYS: Readonly<Record<Preference, string>> = {
   thorough: "with more checks",
 };
 
+/** About the next task that begins with words from this line. */
+export function until(desk: Desk, rest: string): void {
+  const words = rest.trim();
+  if (words === "off") desk.choices.until = null;
+  else if (words !== "") desk.choices.setUntil(words);
+  const { until: condition } = desk.choices;
+  desk.view.note(
+    condition === null
+      ? "the next task has no condition of its own. /until CONDITION says when it is done"
+      : `the next task that you begin here is done when: ${condition}`,
+  );
+}
+
 export async function budget(desk: Desk, words: Words): Promise<void> {
   if (words.length > 0) {
     desk.choices.setBudget(words);

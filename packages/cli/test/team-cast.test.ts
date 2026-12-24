@@ -61,7 +61,16 @@ async function cast(change: Change = {}) {
     choice: { errand: { named: {} }, eligible: eligible.map(route) },
   };
   const wanted = {
-    ...{ chosen, file: settings, localOnly, signal, cwd: "/", goal: "x", rows: ON },
+    ...{
+      chosen,
+      file: settings,
+      localOnly,
+      signal,
+      cwd: "/",
+      goal: "x",
+      rows: ON,
+      preference: "balanced",
+    },
     ...{ changes: true, goesOn: false, isCommitted: true, caps: { max_cost_usd: 1 } },
     given: { options: { "plan-first": true, ...(planner === undefined ? {} : { planner }) } },
     contract: { project: { root: "/" }, editable_scope: ["."] },
