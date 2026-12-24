@@ -6,6 +6,7 @@ import {
   KernelRunStore,
   type RunGrant,
   type TaskContract,
+  type ToolHost,
   type ToolOutcome,
   type Values,
 } from "@harness/runtime";
@@ -49,8 +50,8 @@ export interface KernelWorld {
   readonly code: CodeIntel | null;
   /** The run begins. A call does it by itself. */
   begin(): Promise<void>;
-  /** One call of the model, with every step that the runtime makes. */
-  call(name: string, values: unknown, signal?: AbortSignal): Promise<ToolOutcome>;
+  /** One call of the model, with every step that the runtime makes. A part of another package can stand around the tools as `host`. */
+  call(name: string, values: unknown, signal?: AbortSignal, host?: ToolHost): Promise<ToolOutcome>;
   /** The payloads of the events of one phase, from the record of the kernel. */
   events(phase: string): Promise<Record<string, unknown>[]>;
   /** What the run has changed or may have changed, by the record of the kernel. */
@@ -182,7 +183,8 @@ export async function kernelWorld(
     await store.append({ type: "status", payload: { phase: "started" }, nextState: "running" });
   };
   let turn = 0;
-  const call: KernelWorld["call"] = async (name, given, signal = new AbortController().signal) => {
+  const quiet = new AbortController().signal;
+  const call: KernelWorld["call"] = async (name, given, signal = quiet, host = tools) => {
     await begin();
     turn += 1;
     const tool = tools.tools.find((item) => item.name === name);
@@ -190,10 +192,10 @@ export async function kernelWorld(
     const values = structuredClone(given) as Values;
     const planned = { contract, turn, callId: `call-${turn}`, tool, values };
     try {
-      const ready = { ...planned, plan: await tools.plan(planned, signal) };
+      const ready = { ...planned, plan: await host.plan(planned, signal) };
       const decision = await tools.check(ready, signal);
       if (!decision.allow) return { ok: false, code: decision.code, text: decision.reason };
-      return await tools.run(ready, signal);
+      return await host.run(ready, signal);
     } catch (error) {
       const { code, message } = error as { code: string; message: string };
       return { ok: false, code, text: message };

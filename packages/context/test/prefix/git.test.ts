@@ -110,90 +110,120 @@ describe("the state of a repository", () => {
 });
 
 describe("one look for everybody who asks at the same moment", () => {
-  const counted = () => {
+  /** A repository of its own, the real git in it, and how often somebody has asked it for the state. */
+  function repository(now: () => number = () => 0) {
+    const root = mkdtempSync(join(tmpdir(), "ctx-look-"));
+    repositories.push(root);
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    const ask = gitIn(root);
     let asked = 0;
-    const runner: GitRunner = async () => {
-      asked += 1;
-      return `# branch.oid ${"a".repeat(40)}\0# branch.head main\0? file ${asked}\0`;
+    /** What the answers of git wait for on their way back. */
+    let way: Promise<void> = Promise.resolve();
+    const runner: GitRunner = async (args) => {
+      const isLook = args.includes("status");
+      if (isLook) asked += 1;
+      const until = way;
+      const answer = await ask(args);
+      if (isLook) await until;
+      return answer;
     };
-    return { runner, asked: () => asked };
-  };
+    return {
+      root,
+      look: new SharedLook(runner, now),
+      asked: () => asked,
+      change: (name: string) => writeFileSync(join(root, name), name),
+      /** The next answers stay on their way until this is called. */
+      hold: () => {
+        const held = Promise.withResolvers<void>();
+        way = held.promise;
+        return held.resolve;
+      },
+    };
+  }
+  const repositories: string[] = [];
+  afterAll(() => {
+    for (const root of repositories) rmSync(root, { recursive: true, force: true });
+  });
 
   it("asks git once for three of them, also when they ask together", async () => {
-    const { runner, asked } = counted();
-    const look = new SharedLook(runner);
+    const { look, asked } = repository();
     const [first, second] = await Promise.all([look.read(), look.read()]);
     expect([await look.read(), second]).toEqual([first, first]);
     expect(asked()).toBe(1);
   });
 
   it("looks again after a tool, which may have changed a file", async () => {
-    const { runner, asked } = counted();
-    const look = new SharedLook(runner);
-    await look.read();
+    const { look, asked, change } = repository();
+    expect((await look.read())?.changed).toEqual([]);
+    change("a.md");
+    expect((await look.read())?.changed).toEqual([]);
     look.forget();
-    expect((await look.read())?.changed).toEqual(["file 2"]);
+    expect((await look.read())?.changed).toEqual(["a.md"]);
     expect(asked()).toBe(2);
   });
 
   it("does not keep a look that began before the tool ended", async () => {
-    const { runner } = counted();
-    const look = new SharedLook(runner);
+    const { look, change, hold, asked } = repository();
+    const go = hold();
     const early = look.read();
+    await expect.poll(asked).toBe(1);
+    // Git has seen the folder without the file, and its answer comes after the next look.
+    await new Promise((done) => setTimeout(done, 300));
+    change("a.md");
     look.forget();
     const late = look.read();
-    expect([(await early)?.changed, (await late)?.changed]).toEqual([["file 1"], ["file 2"]]);
-    expect((await look.read())?.changed).toEqual(["file 2"]);
+    await expect.poll(asked).toBe(2);
+    go();
+    expect([(await early)?.changed, (await late)?.changed]).toEqual([[], ["a.md"]]);
+    expect((await look.read())?.changed).toEqual(["a.md"]);
+    expect(asked()).toBe(2);
   });
 
   it("looks again after a second, because the person works there too", async () => {
     let now = 5;
-    const { runner, asked } = counted();
-    const look = new SharedLook(runner, () => now);
+    const { look, asked, change } = repository(() => now);
     await look.read();
+    change("a.md");
     now += 999;
-    await look.read();
-    expect(asked()).toBe(1);
+    expect((await look.read())?.changed).toEqual([]);
     now += 1;
-    await look.read();
+    expect((await look.read())?.changed).toEqual(["a.md"]);
     expect(asked()).toBe(2);
   });
 
   it("can look ahead while something else is written, once at a time", async () => {
-    let asked = 0;
-    const waiting: (() => void)[] = [];
-    const look = new SharedLook(async () => {
-      asked += 1;
-      const mine = `? file ${asked}\0`;
-      await new Promise<void>((done) => waiting.push(done));
-      return mine;
-    });
+    const { look, asked, change, hold } = repository();
+    let go = hold();
     look.ahead();
     look.forget();
     look.ahead();
+    await expect.poll(asked).toBe(1);
     // The second one waits for whoever needs it: a large repository is not asked by many at once.
-    expect(asked).toBe(1);
+    await new Promise((done) => setTimeout(done, 100));
+    expect(asked()).toBe(1);
+    change("a.md");
     const needed = look.read();
-    expect(asked).toBe(2);
-    for (const done of waiting) done();
-    expect((await needed)?.changed).toEqual(["file 2"]);
+    await expect.poll(asked).toBe(2);
+    go();
+    expect((await needed)?.changed).toEqual(["a.md"]);
+    // Both looks have ended now, so the next one ahead begins at once.
+    await new Promise((done) => setTimeout(done, 50));
+    change("b.md");
     look.forget();
+    go = hold();
     look.ahead();
-    expect(asked).toBe(3);
-    waiting.at(-1)?.();
-    expect((await look.read())?.changed).toEqual(["file 3"]);
-    expect(asked).toBe(3);
+    await expect.poll(asked).toBe(3);
+    go();
+    expect((await look.read())?.changed).toEqual(["a.md", "b.md"]);
+    expect(asked()).toBe(3);
   });
 
   it("does not keep an error", async () => {
-    let isBroken = true;
-    const { runner } = counted();
-    const look = new SharedLook(async (args) => {
-      if (isBroken) throw new Error("git is broken");
-      return runner(args);
-    });
-    await expect(look.read()).rejects.toThrow("git is broken");
-    isBroken = false;
+    const { root, look } = repository();
+    // The folder is away for a moment, so git itself fails.
+    renameSync(root, `${root}-away`);
+    await expect(look.read()).rejects.toThrow();
+    renameSync(`${root}-away`, root);
     expect((await look.read())?.branch).toBe("main");
   });
 });

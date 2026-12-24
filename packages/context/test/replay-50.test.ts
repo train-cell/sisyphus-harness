@@ -1,9 +1,9 @@
 /**
- * Fifty turns through the real runtime and the replay server (card M1.4, plan 7.3): every request begins with the same
- * bytes until a compaction. The date, git and file news change all the time, and they are messages.
+ * Fifty turns through the real runtime, the real tools and the replay server (card M1.4, plan 7.3): every request begins with the
+ * same bytes until a compaction. The date, git and file news change all the time, and they are messages.
  */
 import { createHash } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   args,
   call,
@@ -14,16 +14,22 @@ import {
   says,
   text,
 } from "../../runtime/test/support/replay.ts";
-import { run, World } from "../../runtime/test/support/task.ts";
+import { closeKernelWorlds } from "../../tools/test/support/kernel-world.ts";
+import { realRun } from "../../tools/test/support/real-run.ts";
 import { compact } from "../src/compaction/compact.ts";
 import { readStateMessage } from "../src/compaction/state-message.ts";
 import { Conversation } from "../src/conversation.ts";
 import type { ContextMessage } from "../src/messages.ts";
 import { type Moment, Notices, withNotices } from "../src/prefix/notices.ts";
 import { buildPrefix, type PrefixSource, type StablePrefix } from "../src/prefix/prefix.ts";
-import { model, portsOf, usage } from "./support/session.ts";
+import { testKernel } from "./support/kernel.ts";
+import { model, usage } from "./support/session.ts";
 
 afterEach(closeReplays);
+// It removes every home, so it comes last: this hook is the first one here, and the last one that runs.
+afterAll(closeKernelWorlds);
+/** Where the compactions are kept. Each run has a kernel of its own. */
+const kernel = testKernel();
 
 const TURNS = 50;
 const source: PrefixSource = {
@@ -63,7 +69,7 @@ function headOf(body: string): string {
 const turns = Array.from({ length: TURNS - 1 }, (_, at) =>
   calls(
     text(`Βήμα ${at}`),
-    call(`c${at}`, at % 5 === 4 ? "edit" : "read"),
+    call(`c${at}`, at % 5 === 4 ? "write" : "read"),
     args(
       at % 5 === 4 ? { path: `n${at}.md`, text: "νέο" } : { path: at === 11 ? "none" : "note.md" },
     ),
@@ -76,24 +82,26 @@ describe.each(DIALECTS)("fifty turns through %s", (dialect) => {
     const { adapter, bodies } = await replay(dialect, [...turns, says(text("Έτοιμο"))]);
     const said = first === undefined ? [] : [first];
     let looks = 0;
-    const world = new World();
-    world.files.set("note.md", "κείμενο ".repeat(40));
-    const { receipt, store } = await run(adapter, {
-      world,
-      systemPrompt: prefix.text,
-      // A word of the user in the middle, beside the news.
-      steering: withNotices(new Notices(), news(), async () => {
-        looks += 1;
-        return looks === 21 ? ["Δες και το δεύτερο αρχείο"] : said.splice(0);
+    const { at, result, events } = await realRun(adapter, {
+      files: { "note.md": "κείμενο ".repeat(40) },
+      deps: () => ({
+        systemPrompt: prefix.text,
+        // A word of the user in the middle, beside the news.
+        steering: withNotices(new Notices(), news(), async () => {
+          looks += 1;
+          return looks === 21 ? ["Δες και το δεύτερο αρχείο"] : said.splice(0);
+        }),
       }),
-      contract: { caps: {} },
     });
-    expect([receipt.terminal_state, receipt.state_reason]).toEqual(["succeeded", undefined]);
+    const { terminal_state, state_reason } = result.receipt;
+    expect([terminal_state, state_reason]).toEqual(["succeeded", undefined]);
+    // Every fifth call has written a file, by the record of the kernel.
+    expect(await at.effects()).toHaveLength(9);
     expect(bodies).toHaveLength(TURNS);
     const messages: ContextMessage[] = [];
-    for (const { payload } of store.events) {
+    for (const { payload } of events) {
       const handles = (payload as { message?: string[] }).message;
-      if (handles !== undefined) messages.push(JSON.parse(await store.read(handles)));
+      if (handles !== undefined) messages.push(JSON.parse(await at.store.read(handles)));
     }
     return { bodies, messages: messages.filter(({ role }) => role !== "system") };
   }
@@ -111,20 +119,21 @@ describe.each(DIALECTS)("fifty turns through %s", (dialect) => {
     expect(failed).toHaveLength(1);
     expect(prefix.text).not.toContain("2026-12-");
 
+    const session = await kernel.session();
     const conversation = new Conversation({
-      sessionId: "session-1",
+      sessionId: session.id,
       model,
       effort: null,
       prefix,
       messages: before.messages,
     });
     expect(conversation.messages.length).toBeGreaterThan(TURNS * 2);
-    const ports = portsOf();
+    const ports = session.ports();
     const input = {
       conversation,
       turnIndex: TURNS,
       keepTokens: 300,
-      tokenizerProfileId: "letters",
+      tokenizerProfileId: "estimate-without-tokenizer",
       usage,
     };
     const kept = await compact(input, ports);
@@ -155,8 +164,9 @@ describe.each(DIALECTS)("fifty turns through %s", (dialect) => {
       next.conversation.messages[0]?.content as string,
     );
     const later = new Set(after.bodies.map(headOf));
+    expect(session.handoffs()).toEqual([1, 2]);
     expect(later.size).toBe(1);
     expect([...later][0]).not.toBe([...heads][0]);
     expect(after.bodies[0]).toContain("session_state");
-  }, 60_000);
+  });
 });
