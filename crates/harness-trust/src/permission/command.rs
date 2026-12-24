@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 mod looks;
 mod names;
+mod programs;
 mod steps;
 
 pub use steps::Step;
@@ -70,6 +71,7 @@ pub(super) fn judge(
     let steps = is_question.then(|| judge.steps_of(&script));
     Decision {
         steps: steps.unwrap_or_default(),
+        touched: Box::new(effects.touched.take()),
         started: effects.started(),
         ..decision
     }

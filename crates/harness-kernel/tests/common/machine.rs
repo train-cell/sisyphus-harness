@@ -277,7 +277,7 @@ pub fn person_with_run(home: &Home, run: &str, caps: Value) {
     );
 }
 
-fn git(root: &std::path::Path, arguments: &[&str]) {
+pub fn git(root: &std::path::Path, arguments: &[&str]) {
     let done = std::process::Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-C"])
         .arg(root)

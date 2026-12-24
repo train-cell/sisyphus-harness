@@ -10,9 +10,10 @@ mod ring3;
 mod set;
 
 pub use disguise::hidden_ring3;
-pub use known::{Act, LOST, Language, Look, act, makes};
+pub use known::{Act, LOST, Language, Look, act, is_of_python, makes};
 pub use review::{
-    has_hidden_signs, is_made_again, loads_beside, reaches_beyond, reviewed, unreadable,
+    FROZEN, has_hidden_signs, is_cache, is_frozen, is_made_again, loads_beside, reaches_beyond,
+    reviewed, unreadable,
 };
 pub use ring3::{DELETERS, ring3_reason};
 pub use set::{Hit, Pattern, RuleSet, Verdict, strictest};

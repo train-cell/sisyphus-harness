@@ -39,6 +39,20 @@ fn a_program_an_option_or_a_wrapper_that_no_rule_knows_is_for_a_person() {
         "npx eslint $FILES",
         "npx eslint -* src",
         "npx eslint *",
+        // The name of a reporter that a tool does not bring itself is the name of a module, and `@` names a file with more options.
+        "npx playwright test --reporter=noext",
+        "npx vitest run --reporter=evil",
+        "npx mocha -R evil tests",
+        "npx eslint --format=evil src",
+        "mypy @args.txt",
+        "npx tsc @args.txt",
+        "ruff check @args.txt",
+        // Without `--` npm takes the option for itself.
+        "npm exec prettier -c 'sh a.sh'",
+        "node inspect src/a.js",
+        "npx tsx watch src/a.ts",
+        "git rm src/a.ts",
+        "uniq src/a.ts src/b.ts",
     ]);
     scene.all_for_the_review(&[
         "npx eslint src",
@@ -47,6 +61,13 @@ fn a_program_an_option_or_a_wrapper_that_no_rule_knows_is_for_a_person() {
         "npx --no-install eslint src",
         "pnpm exec eslint src",
         "npm exec eslint src",
+        "npm exec -- eslint --fix src",
+        "npx playwright test --reporter=line",
+        "npx vitest run --reporter verbose",
+        "npx eslint -f json src",
+        "git rm --cached src/a.ts",
+        "npx tsc --showConfig | uniq -c",
+        "seq 1 10",
         "./node_modules/.bin/eslint src",
         "nice -n 5 npx eslint src",
         "time npx eslint src",
@@ -59,6 +80,41 @@ fn a_program_an_option_or_a_wrapper_that_no_rule_knows_is_for_a_person() {
         "git add -- src/a.ts",
         "git commit -am 'Διόρθωση: https://example.com/42'",
     ]);
+}
+
+/// `sed` and `awk` have a language of their own, and in both a file can be written in the middle of a harmless line.
+#[test]
+fn a_script_of_sed_or_awk_that_is_not_plain_is_for_a_person() {
+    let scene = scene(&[("in.txt", "1\n"), ("a.ts", "1\n")]);
+    scene.all_for_a_person(&[
+        "sed 's/[/]/g;#/w a.ts' in.txt",
+        "sed -n '/a\\/p;#/w a.ts' in.txt",
+        "sed '/a\\/d;a/w a.ts' in.txt",
+        "sed 's/[]/]/g;#/w a.ts' in.txt",
+        "sed 's/[^/;]/x/;w a.ts' in.txt",
+        "sed 's/a/b/;w a.ts' in.txt",
+        "awk '{print $1 > 5}' in.txt",
+        "awk '{print $1 >> \"a.ts\"}' in.txt",
+        "awk '{ if ($1 > 2) print $1 > name }' in.txt",
+        "awk '/;/ {printf /;/ > f}' in.txt",
+        "awk 'BEGIN {print \"{\" > f}' in.txt",
+        "awk '{print \\\n > f}' in.txt",
+    ]);
+    scene.all_for_the_review(&[
+        "sed 's/[0-9][0-9]*/n/g' in.txt",
+        "sed 's/[[:space:]]*$//' in.txt",
+        "sed -n '/^[α-ω]/p' in.txt",
+        "sed 's/a\\/b/c/' in.txt",
+        "sed 's,/,-,g' in.txt",
+        "awk '$3 > 5' in.txt",
+        "awk -F, '$2 >= 10 {print $1}' in.txt",
+        "awk '{ if ($1 > 2) print $1 }' in.txt",
+    ]);
+    // Only the sed of macOS takes the next word for an ending, whatever it is.
+    if cfg!(target_os = "macos") {
+        scene.all_for_a_person(&["sed -i p 'w a.ts' in.txt", "sed -i 's/1/2/' in.txt"]);
+    }
+    scene.all_for_the_review(&["sed -i '' 's/1/2/' in.txt", "sed -i.bak 's/1/2/' in.txt"]);
 }
 
 #[test]
@@ -124,6 +180,22 @@ fn what_is_there_is_not_written_over() {
         "tar -xzf x.tgz",
         "rm -rf target/",
         "rm -rf dist/../src",
+        // Who installs a package is a person, and what is there is started by another name.
+        "rm -rf node_modules",
+        "cp a.ts node_modules/.bin/tsc",
+        "mkdir -p Node_Modules/x",
+        "npx tsc > .venv/bin/python",
+        "tar czf site-packages/x.tgz src",
+        // A later part can meet what an earlier one has made, and the disk knows one name for both.
+        "mv a.ts n2; mv b.ts N2",
+        "mkdir d && mv a.ts d && mv b.ts d/a.ts",
+        "mkdir d; mv a.ts d; date > D/a.ts",
+        "cp -R src new && cp a.ts new/src/a.ts",
+        "mv src s2 && cp b.ts s2/a.ts",
+        // What is in this folder runs by itself.
+        "mkdir -p .husky && cp a.ts .husky",
+        "mkdir .github && cp -R src .github/workflows",
+        "cp -R src .Husky",
         "sed -i '' d a.ts",
     ]);
     scene.all_for_the_review(&[
@@ -134,6 +206,8 @@ fn what_is_there_is_not_written_over() {
         "mv a.ts c.ts",
         "mv a.ts new/",
         "mv έγγραφα κείμενα",
+        "mkdir -p lib && mv a.ts b.ts lib",
+        "mkdir -p lib/τμήμα; cp a.ts lib/τμήμα; cp b.ts lib/τμήμα",
         "npx tsc --showConfig > c.txt",
         "npx tsc --showConfig > out/c.txt",
         "npx tsc --showConfig > /dev/null",

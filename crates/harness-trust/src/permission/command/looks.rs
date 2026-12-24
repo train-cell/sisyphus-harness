@@ -1,46 +1,40 @@
-//! What of a command only the project itself can say, before an automatic review may answer for it (plan §6.2): what stands in the files that
-//! it starts, and whether something is lost where it writes. What was read here is what the approval binds (`Decision::started`).
+//! What of a command only the project itself can say, before an automatic review may answer for it (plan §6.2): whether something is lost where
+//! it writes, and whether a file has the name that it uses for something else. `programs.rs` reads what it starts.
 
 use super::Judge;
 use crate::paths::{Access, CheckedPath};
 use crate::permission::engine::refused;
 use crate::permission::harmless::DEVICES;
+use crate::permission::saved::Touched;
 use crate::permission::{Answerer, Decision, Started};
-use crate::rules::command::{Folders, Part, Script, Word, read_shell};
-use crate::rules::{
-    LOST, Language, Look, Verdict, has_hidden_signs, is_made_again, loads_beside, reaches_beyond,
-    reviewed,
-};
-use serde_json::Value;
-use sha2::{Digest, Sha256};
+use crate::rules::command::{Folders, Part, Script, Word};
+use crate::rules::{LOST, Look, Verdict, is_frozen, is_made_again, reviewed};
+use crate::text::fold;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// A model reads all of these files with care, and a small one can read so much. More is for a person.
-const MOST_FILES: usize = 16;
-const MOST_BYTES: usize = 32 << 10;
-const MOST_IN_ALL: usize = 64 << 10;
-/// So deep scripts may start scripts, and so many of them in all.
-const MOST_STEPS: usize = 4;
-const MOST_SCRIPTS: usize = 64;
 /// So many files of folders that one command moves or copies are looked at.
 const MOST_CARRIED: usize = 512;
+
+const PACKAGES: &str = "what is in it is started later under another name, and only whoever installs a package puts it there";
 
 /// What one command starts and makes, together with all scripts that it starts.
 #[derive(Default)]
 pub(super) struct Effects {
     /// The files that run, by their name in the project.
-    read: RefCell<BTreeMap<String, (String, Started)>>,
-    /// The places that it makes.
-    made: RefCell<BTreeSet<PathBuf>>,
+    pub(super) read: RefCell<BTreeMap<String, (String, Started)>>,
+    /// The places that it makes, as a disk compares names, and the folders that it makes for them.
+    made: RefCell<BTreeSet<String>>,
+    folders: RefCell<BTreeSet<PathBuf>>,
+    /// What it does to files that are there, for `Decision::with_saved`.
+    pub(super) touched: RefCell<Touched>,
     /// It gives files of the project another content.
     changes: Cell<bool>,
     /// How many commands do more than read. Each of them can be a build.
     works: Cell<usize>,
     /// How many scripts it starts, and how many files are in the folders that it takes with it.
-    scripts: Cell<usize>,
+    pub(super) scripts: Cell<usize>,
     carried: Cell<usize>,
 }
 
@@ -51,7 +45,7 @@ impl Effects {
     }
 }
 
-type Answer = Result<(), Decision>;
+pub(super) type Answer = Result<(), Decision>;
 
 impl Judge<'_> {
     /// Why only a person may answer for this script, or nothing when a review may.
@@ -93,6 +87,7 @@ impl Judge<'_> {
         for (_, word) in written {
             if part.adds {
                 self.effects.changes.set(true);
+                self.rewrites(part, word)?;
             } else {
                 self.makes(part, word, &[], false)?;
             }
@@ -117,9 +112,24 @@ impl Judge<'_> {
                 )
             }),
             Look::Deletes(name) => self.places_of(part, name)?.iter().try_for_each(|place| {
-                let is_made_again = is_made_again(&self.found(place)?.relative);
-                self.unless(!is_made_again, LOST)
+                let found = self.found(place)?;
+                self.unless(!is_made_again(&found.relative), LOST)?;
+                self.clears(found);
+                Ok(())
             }),
+            Look::Rewrites(words) => words.iter().try_for_each(|word| self.rewrites(part, word)),
+            Look::Folder(word) => self
+                .places_of(part, &word.text)?
+                .iter()
+                .try_for_each(|place| {
+                    self.may_hold(place)?;
+                    let found = self.found(place)?;
+                    if !found.exists {
+                        self.effects.folders.borrow_mut().insert(found.path);
+                    }
+                    Ok(())
+                }),
+            Look::NoShadow => self.shadows(&self.one_place(part, ".")?),
             Look::Changes => {
                 self.effects.changes.set(true);
                 Ok(())
@@ -127,7 +137,7 @@ impl Judge<'_> {
         }
     }
 
-    fn unless(&self, is_wrong: bool, why: &str) -> Answer {
+    pub(super) fn unless(&self, is_wrong: bool, why: &str) -> Answer {
         if is_wrong {
             Err(self.person(why))
         } else {
@@ -135,7 +145,48 @@ impl Judge<'_> {
         }
     }
 
-    fn found(&self, place: &Path) -> Result<CheckedPath, Decision> {
+    /// It changes what is here, or all that a pattern can mean. Whether something is lost says git (`Decision::with_saved`).
+    fn rewrites(&self, part: &Part, word: &Word) -> Answer {
+        let text = word.text.as_str();
+        let is_fixed = word.fixed && !text.contains("...");
+        let fixed = text.split(['*', '?', '[', '{']).next().unwrap_or_default();
+        let fixed = fixed.split("...").next().unwrap_or_default();
+        let name = if is_fixed {
+            text
+        } else {
+            fixed.rfind('/').map_or(".", |at| &fixed[..=at])
+        };
+        for place in self.places_of(part, name)? {
+            let path = self.found(&place)?.path;
+            self.effects.touched.borrow_mut().rewrites.push(path);
+        }
+        Ok(())
+    }
+
+    /// What is here goes away, because a build makes it again. Whether that is so says git.
+    fn clears(&self, found: CheckedPath) {
+        self.effects.touched.borrow_mut().clears.push(found.path);
+    }
+
+    /// Whether a command may make this file or folder, by the rules about it and about whatever is in it. The scope of the run is held by the
+    /// sandbox.
+    fn may_hold(&self, place: &Path) -> Answer {
+        let found = self.found(place)?;
+        self.unless(is_frozen(&found.relative), PACKAGES)?;
+        let is_file = found.exists && !found.path.is_dir();
+        let inside = (!is_file)
+            .then(|| self.found(&place.join("x")))
+            .transpose()?;
+        let rule = |found: &CheckedPath| self.engine.path_rule(found, Access::Write);
+        let mut rules = [Some(found), inside]
+            .into_iter()
+            .flatten()
+            .filter_map(|found| rule(&found));
+        let hit = rules.find(|decision| decision.verdict != Verdict::Allow);
+        hit.map_or(Ok(()), |decision| Err(for_a_person(decision)))
+    }
+
+    pub(super) fn found(&self, place: &Path) -> Result<CheckedPath, Decision> {
         let found = self.engine.guard.check(place, Access::Read);
         found.map_err(|error| for_a_person(refused(&error)))
     }
@@ -146,7 +197,7 @@ impl Judge<'_> {
         places.ok_or_else(|| self.person("it is not clear in which folder it runs"))
     }
 
-    fn one_place(&self, part: &Part, name: &str) -> Result<PathBuf, Decision> {
+    pub(super) fn one_place(&self, part: &Part, name: &str) -> Result<PathBuf, Decision> {
         let is_one = matches!(&part.folders, Folders::Known(names) if names.len() == 1);
         self.unless(!is_one, "it is not clear in which folder it runs")?;
         let place = self.places_of(part, name)?.pop();
@@ -161,6 +212,7 @@ impl Judge<'_> {
             "it is not clear where it writes",
         )?;
         for place in self.places_of(part, &target.text)? {
+            self.may_hold(&place)?;
             let found = self.found(&place)?;
             if is_made_again(&found.relative) {
                 self.unless(moves, LOST)?;
@@ -168,9 +220,11 @@ impl Judge<'_> {
                 self.effects
                     .changes
                     .set(self.effects.changes.get() || found.exists);
+                self.clears(found);
                 continue;
             }
-            let is_folder = !sources.is_empty() && found.path.is_dir();
+            let is_new_folder = self.effects.folders.borrow().contains(&found.path);
+            let is_folder = !sources.is_empty() && (found.path.is_dir() || is_new_folder);
             if sources.is_empty() {
                 self.makes_new(&found.path)?;
             }
@@ -189,15 +243,25 @@ impl Judge<'_> {
                 for from in self.places_of(part, &source.text)? {
                     self.carries(&self.found(&from)?.path, &to, moves)?;
                 }
+                if moves {
+                    self.rewrites(part, source)?;
+                }
             }
         }
         Ok(())
     }
 
+    /// Nothing is there, and no earlier part of the command has put something there.
     fn makes_new(&self, place: &Path) -> Answer {
         let found = self.found(place)?;
-        let is_first = self.effects.made.borrow_mut().insert(found.path);
-        self.unless(found.exists || !is_first, LOST)
+        let mut made = self.effects.made.borrow_mut();
+        let mut above = found
+            .path
+            .ancestors()
+            .map(|path| fold(&path.to_string_lossy()));
+        let is_made = above.any(|path| made.contains(&path));
+        made.insert(fold(&found.path.to_string_lossy()));
+        self.unless(found.exists || is_made, LOST)
     }
 
     /// A folder takes its files with it, and one of them can be a file that only a person changes.
@@ -227,196 +291,13 @@ impl Judge<'_> {
         }
         Ok(())
     }
-
-    /// Reads a file that runs, once for the whole command.
-    fn text_of(&self, place: &Path) -> Result<(String, String), Decision> {
-        let unread =
-            |name: &str| self.person(&format!("nobody can read {name} to its end, and it runs"));
-        let opened = self.engine.guard.open_read(place);
-        let opened =
-            opened.map_err(|_| unread(&place.file_name().unwrap_or_default().to_string_lossy()))?;
-        let name = opened.path.relative;
-        let mut read = self.effects.read.borrow_mut();
-        if let Some((text, _)) = read.get(&name) {
-            return Ok((name, text.clone()));
-        }
-        let mut bytes = Vec::new();
-        let length = opened
-            .file
-            .take(MOST_BYTES as u64 + 1)
-            .read_to_end(&mut bytes);
-        let in_all = read.values().map(|(text, _)| text.len()).sum::<usize>() + bytes.len();
-        let is_short = length.is_ok()
-            && bytes.len() <= MOST_BYTES
-            && in_all <= MOST_IN_ALL
-            && read.len() < MOST_FILES;
-        let sha256 = Sha256::digest(&bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let text = String::from_utf8(bytes)
-            .ok()
-            .map(|text| text.replace("\r\n", "\n"));
-        let text = text
-            .filter(|text| is_short && !has_hidden_signs(text))
-            .ok_or_else(|| unread(&name))?;
-        let started = Started {
-            name: name.clone(),
-            sha256,
-        };
-        read.insert(name.clone(), (text.clone(), started));
-        Ok((name, text))
-    }
-
-    /// A file of the project that runs. What it says is judged like the command itself.
-    fn runs(&self, part: &Part, file: &str, language: Option<Language>) -> Answer {
-        let place = self.one_place(part, file)?;
-        let (name, text) = self.text_of(&place)?;
-        let language = language.or_else(|| by_shebang(&text));
-        let language =
-            language.ok_or_else(|| self.person(&format!("nobody knows what reads {name}")))?;
-        if language == Language::Shell {
-            return self.text(&name, &text, self.one_place(part, ".")?);
-        }
-        // Another encoding makes another program of the same signs.
-        let mut head = text.lines().take(2).map(str::to_lowercase);
-        let is_encoded = head.any(|line| line.contains("coding") && !line.contains("utf-8"));
-        let is_beside = match language {
-            Language::Python if is_encoded => true,
-            Language::Python => imports(&text).iter().any(|module| {
-                let beside = self
-                    .found(&place)
-                    .ok()
-                    .and_then(|found| Some(found.path.parent()?.join(module)));
-                module.is_empty()
-                    || beside
-                        .is_some_and(|path| path.is_dir() || path.with_extension("py").exists())
-            }),
-            _ => loads_beside(&text),
-        };
-        self.unless(
-            is_beside,
-            &format!("{name} loads another file of the project, and nobody has read that one"),
-        )?;
-        self.unless(
-            reaches_beyond(&text),
-            &format!("{name} reaches beyond its own work"),
-        )
-    }
-
-    /// `npm run X`: the text of X, and of what npm starts before and after it.
-    fn script_of_package(&self, part: &Part, name: &str, more: &[String]) -> Answer {
-        let folder = self.one_place(part, ".")?;
-        let (file, text) = self.text_of(&folder.join("package.json"))?;
-        let package: Value = serde_json::from_str(&text).unwrap_or_default();
-        let script = |name: &str| package["scripts"][name].as_str();
-        let own =
-            script(name).ok_or_else(|| self.person(&format!("{file} has no script {name}")))?;
-        let own = more
-            .iter()
-            .fold(own.to_owned(), |text, word| format!("{text} {word}"));
-        for (name, text) in [
-            (format!("pre{name}"), None),
-            (name.to_owned(), Some(own.as_str())),
-            (format!("post{name}"), None),
-        ] {
-            if let Some(text) = text.or_else(|| script(&name)) {
-                self.text(&format!("{file}, {name}"), text, folder.clone())?;
-            }
-        }
-        Ok(())
-    }
-
-    /// The text of a script that starts in this folder.
-    fn text(&self, name: &str, text: &str, start: PathBuf) -> Answer {
-        let scripts = &self.effects.scripts;
-        scripts.set(scripts.get() + 1);
-        self.unless(
-            self.depth == MOST_STEPS || scripts.get() > MOST_SCRIPTS,
-            "scripts start scripts, and nobody follows them to the end",
-        )?;
-        let below = Judge {
-            engine: self.engine,
-            granted: self.granted,
-            reviewed: self.reviewed,
-            effects: self.effects,
-            depth: self.depth + 1,
-            began: self.began,
-            looked: self.looked.clone(),
-            steps: self.steps.clone(),
-            known: RefCell::default(),
-            start,
-        };
-        let decision = below.whole(text, &read_shell(text));
-        self.looked.set(below.looked.get());
-        self.steps.set(below.steps.get());
-        if decision.verdict == Verdict::Allow || decision.review_may_answer() {
-            return Ok(());
-        }
-        let reason = format!("{name}: {}", decision.reason);
-        Err(for_a_person(Decision { reason, ..decision }))
-    }
 }
 
 /// The same decision as a question, because the command itself is one.
-fn for_a_person(decision: Decision) -> Decision {
+pub(super) fn for_a_person(decision: Decision) -> Decision {
     Decision {
         verdict: Verdict::Ask,
         answered_by: Some(Answerer::Person),
         ..decision
     }
-}
-
-/// The language that the first line of a file names. A file without such a line is read by a shell.
-fn by_shebang(text: &str) -> Option<Language> {
-    let Some(rest) = text.strip_prefix("#!") else {
-        return Some(Language::Shell);
-    };
-    let mut words = rest.lines().next()?.split_whitespace();
-    let mut program = words.next()?;
-    if program == "/usr/bin/env" {
-        program = words.next()?;
-    } else {
-        let folders = [
-            "/bin/",
-            "/usr/bin/",
-            "/usr/local/bin/",
-            "/opt/homebrew/bin/",
-        ];
-        program = folders
-            .iter()
-            .find_map(|folder| program.strip_prefix(folder))?;
-    }
-    let language = match program {
-        "sh" | "bash" | "zsh" | "dash" => Language::Shell,
-        "node" => Language::JavaScript,
-        "python3" => Language::Python,
-        _ => return None,
-    };
-    let is_known =
-        |option: &str| language == Language::Shell && matches!(option, "-e" | "-u" | "-eu");
-    words.all(is_known).then_some(language)
-}
-
-/// The names that a program of Python imports, up to the first dot. An empty one is a module beside it.
-fn imports(text: &str) -> Vec<&str> {
-    let mut found = Vec::new();
-    for line in text.split(['\n', ';', ':']).map(str::trim_start) {
-        let behind = |word: &str| {
-            line.strip_prefix(word)
-                .filter(|rest| rest.starts_with([' ', '\t', '.']))
-        };
-        let names: Vec<&str> = match (behind("import"), behind("from")) {
-            (Some(names), _) => names.split(',').collect(),
-            (_, Some(name)) => vec![name],
-            _ => Vec::new(),
-        };
-        let is_end = |sign: char| !(sign.is_alphanumeric() || sign == '_');
-        found.extend(
-            names
-                .iter()
-                .filter_map(|name| name.trim_start().split(is_end).next()),
-        );
-    }
-    found
 }

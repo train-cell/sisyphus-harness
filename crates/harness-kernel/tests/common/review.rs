@@ -1,6 +1,6 @@
 //! A review that says yes to whatever it is asked, as a hostile one would.
 
-use super::machine::{ok, run_in};
+use super::machine::{ok, repository, run_in};
 use super::{Client, Home};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -36,8 +36,31 @@ pub fn start(id: &str, lease: i64, request: &Value, approval_id: &Value) -> Valu
     json!({"command_id": id, "run_id": RUN, "lease_epoch": lease, "request": request, "approval_id": approval_id})
 }
 
-/// A run in this mode, with the switch on.
+/// What a review that says yes to everything gets for this command: the yes, or the code of the refusal.
+pub fn hostile(
+    client: &mut Client,
+    id: &str,
+    lease: i64,
+    request: &Value,
+) -> Result<Value, String> {
+    let mut wish = yes(id, lease, request);
+    wish["files"] = files(client, request);
+    let answer = client.call("trust.review_allow", wish);
+    match answer.get("result") {
+        Some(given) => Ok(given["approval_id"].clone()),
+        None => {
+            // A test that fails shows why.
+            println!("{request}: {}", answer["error"]["message"]);
+            Err(answer["error"]["data"]["code"].as_str().unwrap().to_owned())
+        }
+    }
+}
+
+/// A run in this mode, with the switch on. A review answers only where git has the project, so what is there now is committed.
 pub fn begun(home: &Home, root: &Path, mode: &str) -> (Client, i64) {
+    if !root.ancestors().any(|folder| folder.join(".git").exists()) {
+        repository(root);
+    }
     ok(&mut home.owner(), "flags.set", switch(true));
     let mut system = home.system();
     let lease = run_in(&mut system, RUN, root, mode);

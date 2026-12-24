@@ -148,13 +148,13 @@ const TABLE: &[Entry] = &[
     },
 ];
 
-/// Folders that a build makes again. Everything else that goes away with all that is in it is for a person.
+/// Folders that a build makes again. Everything else that goes away with all that is in it is for a person. A name is only the first look: git
+/// says whether it leaves such a folder out (`permission/saved.rs`).
 const MADE_AGAIN: [&str; 24] = [
     "dist",
     "build",
     "out",
     "target",
-    "node_modules",
     "coverage",
     "htmlcov",
     "tmp",
@@ -170,10 +170,39 @@ const MADE_AGAIN: [&str; 24] = [
     ".mypy_cache",
     ".ruff_cache",
     ".tox",
+    ".hypothesis",
     ".gradle",
     ".eggs",
     "storybook-static",
     ".svelte-kit",
+];
+
+/// Those of them that only a tool makes, with its own `.gitignore` in it.
+const CACHES: [&str; 6] = [
+    "htmlcov",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".tox",
+    ".hypothesis",
+];
+
+/// Folders and files of package managers and build tools whose content is started later, by a command that names something else. Only whoever
+/// installs a package changes them, and that is for a person. Behind each stand the folders in it where tools keep their results: without
+/// them `vite build` and `vitest` do not start.
+pub const FROZEN: [(&str, &[&str]); 12] = [
+    ("node_modules", &[".cache", ".vite", ".vite-temp"]),
+    ("site-packages", &[]),
+    ("__pypackages__", &[]),
+    (".venv", &[]),
+    ("venv", &[]),
+    (".direnv", &[]),
+    (".yarn", &[]),
+    (".yarnrc.yml", &[]),
+    (".pnp.cjs", &[]),
+    (".pnp.loader.mjs", &[]),
+    (".pnpmfile.cjs", &[]),
+    (".mvn", &[]),
 ];
 
 /// Settings of one command that say nothing about which programs run and how.
@@ -272,6 +301,41 @@ const REACHING: &[&str] = &[
     "function(\"",
     ".constructor",
     "worker",
+    "_load",
+    "dlopen",
+    "node:vm",
+    "'vm'",
+    "\"vm\"",
+    "node:module",
+    "'module'",
+    "\"module\"",
+    "runinthiscontext",
+    "runinnewcontext",
+    "process.binding",
+    "runpy",
+    "run_module",
+    "run_path",
+    "module=",
+    "unittest.main(m",
+    "load_module",
+    "load_source",
+    "__loader__",
+    "__builtins__",
+    "builtins",
+    "addsitedir",
+    "pkgutil",
+    "pydoc",
+    "runsource",
+    "interact",
+    "timeit",
+    "cprofile",
+    "pickle",
+    "marshal",
+    "shelve",
+    "doctest",
+    "fileconfig",
+    "dictconfig",
+    "zipimport",
     "\\x",
     "\\u",
 ];
@@ -330,6 +394,20 @@ pub fn is_made_again(relative: &str) -> bool {
     relative.split('/').any(|part| MADE_AGAIN.contains(&part))
 }
 
+/// Whether it is in the folder of a tool that keeps nothing but its own results there.
+#[must_use]
+pub fn is_cache(relative: &str) -> bool {
+    relative.split('/').any(|part| CACHES.contains(&part))
+}
+
+/// Whether a path of the project is one of `FROZEN` or in it, also in a folder for results: a command that names such a place itself wants
+/// something there.
+#[must_use]
+pub fn is_frozen(relative: &str) -> bool {
+    let is_name = |part: &str| FROZEN.iter().any(|(name, _)| *name == part);
+    crate::text::fold(relative).split('/').any(is_name)
+}
+
 /// Whether the text of a program has a word that reaches beyond its own work.
 #[must_use]
 pub fn reaches_beyond(text: &str) -> bool {
@@ -340,10 +418,37 @@ pub fn reaches_beyond(text: &str) -> bool {
 /// Whether a program of JavaScript may load another file of the project.
 #[must_use]
 pub fn loads_beside(text: &str) -> bool {
-    ['\'', '"', '`'].iter().any(|quote| {
+    let is_beside = ['\'', '"', '`'].iter().any(|quote| {
         BESIDE
             .iter()
             .any(|start| text.contains(&format!("{quote}{start}")))
+    });
+    // A name with `#` is one of the project itself, by its `package.json`.
+    let dense: String = text.split_whitespace().collect();
+    let is_own = |start: &str| {
+        ["'#", "\"#"]
+            .iter()
+            .any(|name| dense.contains(&format!("{start}{name}")))
+    };
+    is_beside || ["from", "import"].into_iter().any(is_own) || requires_more(&dense)
+}
+
+/// Whether a program without its spaces uses `require` for anything but a package or a module of Node.js by its plain name.
+fn requires_more(dense: &str) -> bool {
+    dense.split("require").skip(1).any(|rest| {
+        // `requires` and `required` are other words.
+        if rest.starts_with(|sign: char| sign.is_alphanumeric() || matches!(sign, '_' | '$')) {
+            return false;
+        }
+        let name = ['\'', '"'].iter().find_map(|quote| {
+            let name = rest.strip_prefix('(')?.strip_prefix(*quote)?;
+            name.split_once(*quote)
+                .filter(|(_, rest)| rest.starts_with(')'))
+        });
+        name.is_none_or(|(name, _)| {
+            let is_plain = |sign: char| sign.is_alphanumeric() || "@/._-:".contains(sign);
+            name.starts_with(['.', '/', '#']) || !name.chars().all(is_plain)
+        })
     })
 }
 

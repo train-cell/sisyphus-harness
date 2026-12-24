@@ -18,8 +18,9 @@ use harness_protocol::error::{Code, ContractError};
 use harness_trust::TrustError;
 use harness_trust::approvals::{Action, STEPS};
 use harness_trust::paths::{PathGuard, check_ring0_path as judge_path};
-use harness_trust::permission::{Decision, Engine, Request, RunRights};
+use harness_trust::permission::{Decision, Engine, Request, RunRights, Saved};
 use harness_trust::rules::Verdict;
+use harness_trust::sandbox::{Sandbox, Stop, Warden, git_folders};
 use harness_trust::secrets::{Secret, SecretName, SecretStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -129,6 +130,40 @@ impl Judge {
             issuer: crate::trust::system(),
         })
     }
+
+    /// A question that a review may answer, with what git has of the project now. When that says that something would be lost, or when git does
+    /// not answer, it is a question for a person. After a stop nothing starts, so there is nothing to ask.
+    pub fn with_saved(&self, context: &Context<'_>, decision: Decision, stop: &Stop) -> Decision {
+        if !decision.review_may_answer() {
+            return decision;
+        }
+        let read = (!stop.is_set()).then(|| self.saved(context, stop));
+        let read = read.filter(|_| !stop.is_set());
+        decision.with_saved(read.unwrap_or_else(|| Ok(Saved::not_read())))
+    }
+
+    /// Git runs in the sandbox like every command, because the settings of a project can name programs for it. It only reads.
+    fn saved(&self, context: &Context<'_>, stop: &Stop) -> Result<Saved, String> {
+        let root = self.engine.guard().root();
+        let checkout = crate::base::checkout_of(root).map_err(|error| error.kind().to_string())?;
+        let top = checkout.ok_or("the project has no git")?.top;
+        let mut data = git_folders(top).map_err(|error| error.message().to_owned())?;
+        // The project can be a part of what git has. Git starts at its top and looks there for what it leaves out. Only the names below the
+        // project come back.
+        if root != top {
+            data.push(top.to_path_buf());
+        }
+        let spec = self.engine.saved_spec(top, data);
+        let answer = sandbox(context).and_then(|sandbox| sandbox.run(&spec, stop));
+        self.engine
+            .saved(top, &answer.map_err(|error| error.message().to_owned())?)
+    }
+}
+
+/// The sandbox of this machine. Nothing opens the folder of the kernel in it.
+pub(super) fn sandbox(context: &Context<'_>) -> Result<Sandbox, TrustError> {
+    let sandbox = Sandbox::of_this_machine(Warden::of_this_program()?)?;
+    sandbox.also_closed(context.app.home.root())
 }
 
 /// A command for the sandbox. Both the question about it and its run have these members.
@@ -254,21 +289,25 @@ fn summary(project: &str, request: &Value) -> String {
 }
 
 /// `trust.check_permission`: what the rules of now say about an action of a run. Nothing is written down. With `files` the answer also has the
-/// files that a command names or starts, with their content as an approval would bind it, so that a review reads the same ones.
+/// files that a command names or starts, with their content as an approval would bind it, so that a review reads the same ones, and git has said
+/// what the command would lose.
 pub fn check_permission(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["run_id", "request", "files"])?;
     let judge = Judge::of(context, id_param(params, "run_id")?)?;
     let request = params
         .get("request")
         .ok_or_else(|| wrong(Code::SchemaRequired, "/request", "request is missing"))?;
-    let decision = judge.engine.check_value(request);
-    let mut answer = value_of(&decision)?;
-    answer["policy_version"] = json!(judge.engine.policy_version());
     let wants_files = match params.get("files") {
         None => false,
         Some(Value::Bool(wanted)) => *wanted,
         Some(_) => return Err(wrong(Code::SchemaType, "/files", "files is true or false")),
     };
+    let mut decision = judge.engine.check_value(request);
+    if wants_files {
+        decision = judge.with_saved(context, decision, &Stop::default());
+    }
+    let mut answer = value_of(&decision)?;
+    answer["policy_version"] = json!(judge.engine.policy_version());
     // About what is refused nothing is told, also not which of its files are there.
     if wants_files && decision.verdict != Verdict::Deny {
         let opened = SandboxSettings::of(context, &judge.run)?;

@@ -11,6 +11,15 @@ pub(super) fn sed(options: &str, words: &[Word]) -> Result<Vec<Look>, Option<&'s
     };
     let in_place = |word: &Word| word.fixed && word.text.strip_prefix("-i").is_some_and(is_ending);
     let changes = words.iter().any(in_place);
+    // On macOS `-i` takes the next word as an ending, whatever it is, and then another word is the script.
+    let mut pairs = words.windows(2);
+    if cfg!(target_os = "macos")
+        && pairs.any(|pair| pair[0].text == "-i" && !(pair[1].fixed && pair[1].text.is_empty()))
+    {
+        return Err(Some(
+            "sed of this system takes the word behind -i as an ending; write -i ''",
+        ));
+    }
     let rest: Vec<Word> = words
         .iter()
         .enumerate()
@@ -21,14 +30,14 @@ pub(super) fn sed(options: &str, words: &[Word]) -> Result<Vec<Look>, Option<&'s
         .map(|(_, word)| word.clone())
         .collect();
     let read = read(options, &rest, false)?;
-    let first = read.words.first().map(|word| (*word).clone());
+    let mut files: Vec<Word> = read.words.into_iter().cloned().collect();
     let written = read
         .values
         .into_iter()
         .map(|(_, value)| value)
         .collect::<Vec<_>>();
     let scripts = if written.is_empty() {
-        first.into_iter().collect()
+        files.drain(..files.len().min(1)).collect()
     } else {
         written
     };
@@ -48,11 +57,40 @@ pub(super) fn sed(options: &str, words: &[Word]) -> Result<Vec<Look>, Option<&'s
     if changes && scripts.iter().any(empties) {
         return Err(Some(LOST));
     }
-    Ok(changes.then_some(Look::Changes).into_iter().collect())
+    Ok(if changes {
+        vec![Look::Changes, Look::Rewrites(files)]
+    } else {
+        Vec::new()
+    })
+}
+
+/// The script with a letter for each set like `[a-z]`. A set can hold the sign that ends a pattern elsewhere, so nothing for one that holds more
+/// than letters, numbers and a few plain signs.
+fn without_sets(script: &str) -> Option<String> {
+    const CLASSES: [&str; 6] = ["space", "alpha", "digit", "alnum", "upper", "lower"];
+    let mut text = script.to_owned();
+    for class in CLASSES {
+        text = text.replace(&format!("[:{class}:]"), "x");
+    }
+    let mut parts = text.split('[');
+    let mut out = parts.next()?.to_owned();
+    for part in parts {
+        let (set, rest) = part.split_once(']')?;
+        let is_plain = |sign: char| sign.is_alphanumeric() || " -^_.,:+*".contains(sign);
+        if set.is_empty() || !set.chars().all(is_plain) {
+            return None;
+        }
+        out.push('x');
+        out.push_str(rest);
+    }
+    Some(out)
 }
 
 /// The commands of `sed` that start a program, or read and write a file. A script that is not one of the plain ones counts as such.
 fn sed_reaches(script: &str) -> bool {
+    let Some(script) = without_sets(script) else {
+        return true;
+    };
     script.split(['\n', ';']).any(|command| {
         let command = command.trim_start_matches(|sign: char| {
             sign.is_ascii_digit() || matches!(sign, ' ' | ',' | '$' | '!' | '{' | '}' | '+' | '~')
@@ -60,6 +98,8 @@ fn sed_reaches(script: &str) -> bool {
         let command = command
             .strip_prefix('/')
             .and_then(|rest| rest.split_once('/'))
+            // An address that goes on behind `\/` ends somewhere else.
+            .filter(|(address, _)| !address.contains('\\'))
             .map_or(command, |(_, rest)| {
                 rest.trim_start_matches([' ', '!', 'I', '{'])
             });
@@ -90,7 +130,7 @@ fn sed_reaches(script: &str) -> bool {
             Some(
                 'd' | 'D' | 'p' | 'P' | 'q' | 'Q' | 'n' | 'N' | 'h' | 'H' | 'g' | 'G' | 'x' | '=',
             ) => !signs.as_str().trim_end_matches([' ', '}', 'x']).is_empty(),
-            Some('a' | 'i' | 'c' | '#') => false,
+            Some('a' | 'i' | 'c') => false,
             Some(_) => true,
         }
     })

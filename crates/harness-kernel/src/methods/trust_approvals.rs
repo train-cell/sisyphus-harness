@@ -19,6 +19,7 @@ use harness_protocol::validate;
 use harness_trust::TrustError;
 use harness_trust::approvals::{Decider, DeviceToken, Question, Review, Sealed};
 use harness_trust::rules::Verdict;
+use harness_trust::sandbox::Stop;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -194,6 +195,7 @@ pub fn review_allow(context: &Context<'_>, params: &Value) -> Result<Value, Kern
         return Err(only_a_person("it starts a server for tools"));
     }
     let decision = judge.engine.check_value(&ask.command.request);
+    let decision = judge.with_saved(context, decision, &Stop::default());
     match decision.verdict {
         Verdict::Ask if decision.review_may_answer() => {}
         Verdict::Ask => return Err(only_a_person(&decision.reason)),

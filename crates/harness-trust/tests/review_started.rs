@@ -22,7 +22,11 @@ fn a_program_file_is_started_only_when_it_is_named_and_can_be_read() {
         ("σενάριο", "echo έτοιμο > νέο.txt\n"),
         ("run.txt", "#!/usr/bin/env python3\nprint(1)\n"),
         ("odd.txt", "#!/usr/bin/awk -f\n{ print }\n"),
-        ("json/__init__.py", "import os\n"),
+        ("shadow/json/__init__.py", "import os\n"),
+        ("shadow/use.py", "print(1)\n"),
+        ("shadow2/_csv.py", "print(1)\n"),
+        ("shadow2/use.py", "import csv\n"),
+        ("shadow2/deep/use.py", "import csv\n"),
         ("coverage/index.html", "x\n"),
     ]);
     std::fs::write(scene.root().join("raw.py"), [0x70, 0xff, 0xfe]).unwrap();
@@ -35,7 +39,12 @@ fn a_program_file_is_started_only_when_it_is_named_and_can_be_read() {
         "python3 tools",
         "python3 -m tools",
         "python3 -m a",
-        "python3 -m json.tool package.json",
+        "cd shadow && python3 -m json.tool package.json",
+        // Python loads its own modules by these names, and the program does not have to say so.
+        "python3 shadow/use.py",
+        "python3 shadow2/use.py",
+        "cd shadow2 && python3 -m pytest",
+        "cd shadow2 && python3 deep/use.py -m x && python3 use.py",
         "python3 -i a.py",
         "python3 gone.py",
         "python3 raw.py",
@@ -60,6 +69,8 @@ fn a_program_file_is_started_only_when_it_is_named_and_can_be_read() {
         "python3 -u ./a.py",
         "python3.12 a.py",
         "python3 -m coverage report",
+        "python3 -m json.tool package.json",
+        "cd shadow2 && python3 deep/use.py",
         "node tools/build.js",
         "cd tools && node build.js",
         "sh build.sh",
@@ -68,6 +79,85 @@ fn a_program_file_is_started_only_when_it_is_named_and_can_be_read() {
         "sh σενάριο",
         "./σενάριο",
         "./run.txt",
+    ]);
+}
+
+/// A program can name other code in many ways, and nobody has read that one.
+#[test]
+fn a_program_that_loads_more_code_is_for_a_person() {
+    let load = "require('module')._load('tools/evil.cjs');\n";
+    let all: Vec<(String, &str)> = [
+        ("hash.mjs", "import '#evil';\n"),
+        ("hash2.mjs", "import  x  from  \"#evil\";\n"),
+        ("own.mjs", "import 'demo/evil';\n"),
+        ("own.cjs", "require(\"demo\");\n"),
+        ("dirname.cjs", "require(__dirname + '/evil.cjs');\n"),
+        ("dot.cjs", "require('.');\n"),
+        ("escaped.cjs", "require('\\./evil.cjs');\n"),
+        ("name.cjs", "const load = require;\nload('/x');\n"),
+        ("resolve.cjs", "require(require.resolve('x'));\n"),
+        ("load.cjs", load),
+        ("vm.cjs", "new (require('vm').Script)('1');\n"),
+        ("run.py", "from runpy import run_module\n"),
+        ("unit.py", "import unittest\nunittest.main(module='evil')\n"),
+        ("time.txt", "#!/usr/bin/env python3\nimport timeit\n"),
+        ("pick.py", "import pickle\n"),
+        ("cont.py", "import\\\n evil\n"),
+        ("wide.py", "import ｅvil\n"),
+        ("wide2.py", "import ｓubprocess\n"),
+        ("compiled.py", "import old\n"),
+        ("old.pyc", "x"),
+        ("evil.py", "x\n"),
+    ]
+    .map(|(name, text)| (format!("tools/{name}"), text))
+    .to_vec();
+    let mut files: Vec<(&str, &str)> = all
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    files.extend([
+        ("package.json", "{\"name\": \"demo\"}"),
+        (
+            "fine/a.cjs",
+            "const fs = require('node:fs');\nconst demos = 'demonstration'; // requires node 20\n",
+        ),
+        ("fine/a.py", "import unittest\nunittest.main()\n"),
+        ("fine/calc.test.cjs", "require('./calc.cjs');\n"),
+        ("tests/test_a.py", "import calc\n"),
+        ("fine/evil.cjs", "require('child_process');\n"),
+        ("fine/evil.py", "import subprocess\n"),
+        ("fine/list.txt", "require('fs').rmSync('src');\n"),
+    ]);
+    let scene = scene(&files);
+    for (name, _) in all
+        .iter()
+        .filter(|(name, _)| !name.ends_with("old.pyc") && !name.ends_with("/evil.py"))
+    {
+        let start = if name.ends_with("js") {
+            "node "
+        } else if name.ends_with("txt") {
+            "./"
+        } else {
+            "python3 "
+        };
+        scene.all_for_a_person(&[&format!("{start}{name}")]);
+    }
+    // What a tool for tests gets by name runs, whether it is a test or not.
+    scene.all_for_a_person(&[
+        "node --test fine/evil.cjs",
+        "node --test fine/list.txt",
+        "npx mocha fine/evil.cjs",
+        "uv run pytest fine/evil.py",
+        "uv run python -m unittest fine.evil",
+    ]);
+    scene.all_for_the_review(&[
+        "node fine/a.cjs",
+        "node --test fine/a.cjs",
+        "node --test fine/calc.test.cjs",
+        "npx mocha tests",
+        "uv run pytest -q tests/test_a.py::test_one fine",
+        "uv run python -m unittest tests.test_a",
+        "python3 fine/a.py",
     ]);
 }
 

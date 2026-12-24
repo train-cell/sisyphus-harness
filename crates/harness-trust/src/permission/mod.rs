@@ -7,15 +7,18 @@ mod command;
 mod engine;
 mod harmless;
 mod sandbox;
+mod saved;
 mod target;
 
 pub use command::Step;
 pub use engine::Engine;
+pub use saved::Saved;
 
 use crate::error::{Code, Result, TrustError};
 use crate::rules::Verdict;
 use harness_protocol::contracts_generated::organ_generated::{PermissionGrant, PermissionName};
 use harness_protocol::contracts_generated::run_generated::{RunMode, TaskContract, ToolClass};
+use saved::Touched;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -59,6 +62,15 @@ pub struct Decision {
     /// What a command that is asked about does, for `approvals::Action::is_same_command`.
     #[serde(skip)]
     pub steps: Vec<Step>,
+    /// What it changes or throws away, for `with_saved`.
+    #[serde(skip)]
+    touched: Box<Touched>,
+    /// What git has of the project. Only a question that a review may answer has it.
+    #[serde(skip)]
+    saved: Option<Box<Saved>>,
+    /// A review has said yes, and no person.
+    #[serde(skip)]
+    by_review: bool,
 }
 
 /// A file of the project that runs.
@@ -79,6 +91,9 @@ impl Decision {
             by_owner: false,
             started: Vec::new(),
             steps: Vec::new(),
+            touched: Box::default(),
+            saved: None,
+            by_review: false,
         }
     }
 
@@ -142,6 +157,7 @@ impl Decision {
         Self {
             verdict,
             answered_by: None,
+            by_review: by == Answerer::Review,
             ..self
         }
     }

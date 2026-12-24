@@ -4,22 +4,11 @@
 
 mod common;
 
+use common::Home;
 use common::machine::{ask, decision, ok, project, refused, shell, start_calm};
-use common::review::{RUN, begun, files, start, switch, yes};
-use common::{Client, Home};
-use serde_json::{Value, json};
+use common::review::{RUN, begun, hostile, start, switch};
+use serde_json::json;
 use std::path::Path;
-
-/// What a review that says yes to everything gets for this command: the yes, or the code of the refusal.
-fn hostile(client: &mut Client, id: &str, lease: i64, request: &Value) -> Result<Value, String> {
-    let mut wish = yes(id, lease, request);
-    wish["files"] = files(client, request);
-    let answer = client.call("trust.review_allow", wish);
-    match answer.get("result") {
-        Some(given) => Ok(given["approval_id"].clone()),
-        None => Err(answer["error"]["data"]["code"].as_str().unwrap().to_owned()),
-    }
-}
 
 fn put(root: &Path, name: &str, text: &str) {
     std::fs::write(root.join(name), text).unwrap();

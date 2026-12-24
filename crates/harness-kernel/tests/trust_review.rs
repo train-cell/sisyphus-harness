@@ -5,8 +5,8 @@
 mod common;
 
 use common::machine::{
-    ask, contract, decision, ok, project, refused, rewrite, run_in, session, shell, start_calm,
-    submit,
+    ask, contract, decision, ok, project, refused, repository, rewrite, run_in, session, shell,
+    start_calm, submit,
 };
 use common::review::{RUN, answers, begun, files, start, switch, yes};
 use common::{Client, Home};
@@ -424,6 +424,7 @@ fn only_the_owner_turns_the_review_on_and_off_and_off_ends_a_yes_that_was_not_us
     let home = Home::new();
     let _kernel = start_calm(&home);
     let root = project(&home);
+    repository(&root);
     let mut system = home.system();
     let lease = run_in(&mut system, RUN, &root, "accept_edits");
     let make = shell("mkdir a");

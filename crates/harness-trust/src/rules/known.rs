@@ -6,18 +6,22 @@
 //! What a tool loads by itself, like its settings and the tests of the project, is not in the command, and nobody here looks at it.
 
 use super::command::{Part, Word, program};
+use options::{Read, first_of, is_clear, read, without_end};
 use sed::sed;
 use table::How::{
-    Awk, Branch, Changes, Copies, Deletes, Jq, Makes, Mode, Module, Moves, One, Packs, Plain, Runs,
-    Script, Sed, Starts, Switches,
+    Awk, Branch, Changes, Copies, Deletes, Folders, Formats, Jq, Makes, Mode, Module, Modules,
+    Moves, One, Packs, Plain, Runs, Script, Sed, Starts, Switches, Tests,
 };
 use table::{Form, JS, PY, SYSTEM};
 
 mod act;
+mod options;
 mod sed;
+mod stdlib;
 mod table;
 
 pub use act::{Act, act, makes};
+pub use stdlib::is_of_python;
 
 /// How a file that runs is read before it does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,8 +46,14 @@ pub enum Look {
     },
     /// The word means a branch or a module. If a file has this name, it means that file.
     NoFile(String),
+    /// No file in the folder where it runs has the name of a module of Python itself. It would run instead of that one.
+    NoShadow,
     /// A file, or a folder with all that is in it, goes away for good.
     Deletes(String),
+    /// These files, or all that is in these folders, can get another content or another name. What git does not have would be lost.
+    Rewrites(Vec<Word>),
+    /// A folder is made here, unless it is there.
+    Folder(Word),
     /// Files of the project get another content, so a program that was read before is another one after it.
     Changes,
 }
@@ -128,11 +138,13 @@ fn form(
     name: &str,
     words: &[Word],
 ) -> Result<Vec<Look>, Option<&'static str>> {
-    let ((_, how, options), words) = entry(tables, name, words).ok_or(None)?;
+    let ((key, how, options), words) = entry(tables, name, words).ok_or(None)?;
     let read = || read(options, words, false);
     let nothing = |is_right: bool| if is_right { Ok(Vec::new()) } else { Err(None) };
     match *how {
-        Plain => read().map(|_| Vec::new()),
+        Plain => read().map(|read| rewritten(read, false)),
+        Formats => read().map(|read| rewritten(read, true)),
+        Folders => read().map(|read| read.words.into_iter().cloned().map(Look::Folder).collect()),
         Changes => read().map(|_| vec![Look::Changes]),
         One => nothing(read()?.words.len() <= 1),
         Switches => nothing(!words.is_empty() && read()?.words.is_empty()),
@@ -143,11 +155,35 @@ fn form(
             if language == Language::Shell && file.text.starts_with('+') {
                 return Err(Some(SWITCHED));
             }
+            // `node inspect x.js`
+            if language == Language::JavaScript && !file.text.contains(['.', '/']) {
+                return Err(None);
+            }
             runs(file, Some(language), rest)
+        }
+        Tests(language) => {
+            let files = read()?.words.into_iter();
+            let files = files.filter_map(|word| test_file(word, language));
+            let looks = files.map(|file| runs(&file, Some(language), &[]));
+            Ok(looks.collect::<Result<Vec<_>, _>>()?.concat())
+        }
+        Modules => {
+            let names = read()?.words.into_iter();
+            let names = names.filter(|word| word.text != "discover");
+            let files = names.map(|word| Word {
+                text: format!("{}.py", word.text.trim_end_matches(".py").replace('.', "/")),
+                ..word.clone()
+            });
+            let files = files.filter_map(|word| test_file(&word, Language::Python));
+            let looks = files.map(|file| runs(&file, Some(Language::Python), &[]));
+            Ok(looks.collect::<Result<Vec<_>, _>>()?.concat())
         }
         Script => script(options, words),
         Starts(table) => {
             let (tool, rest) = first_of(options, words)?;
+            // npm takes an option for itself as long as no `--` stands before it.
+            let is_npm = *key == "npm exec" && rest.iter().any(|word| word.text.starts_with('-'));
+            nothing(!is_npm || words.iter().any(|word| word.text == "--"))?;
             form(&[table], &tool.text, &without_end(rest))
         }
         Module => {
@@ -157,6 +193,7 @@ fn form(
             looks.extend(
                 ["{}.py", "{}/__init__.py"].map(|file| Look::NoFile(file.replace("{}", name))),
             );
+            looks.push(Look::NoShadow);
             Ok(looks)
         }
         Copies | Moves => {
@@ -214,15 +251,50 @@ fn form(
             let is_clear =
                 self::read(options, rest, false).is_ok_and(|read| !read.words.is_empty());
             if is_usual && is_clear {
-                Ok(Vec::new())
+                Ok(vec![Look::Rewrites(rest.to_vec())])
             } else {
                 Err(Some(RIGHTS))
             }
         }
         Sed => sed(options, words),
-        Awk => program_inside(read()?, &["system", "getline", "|", ">", "@", "environ"]),
+        Awk => {
+            let read = read()?;
+            let program = read.words.first().ok_or(None)?;
+            if awk_writes(&program.text) {
+                return Err(Some(INSIDE));
+            }
+            program_inside(read, &["system", "getline", "|", "@", "environ"])
+        }
         Jq => program_inside(read()?, &["env", "import", "include"]),
     }
+}
+
+/// What a tool writes in place: with an option that has a `+` in the table, or `always`, unless an option with a `-` in front says that it only
+/// looks. Without a word it is the whole folder.
+fn rewritten(read: Read<'_>, always: bool) -> Vec<Look> {
+    if !(read.writes || always && !read.only_looks) {
+        return Vec::new();
+    }
+    let mut words: Vec<Word> = read.words.into_iter().cloned().collect();
+    if words.is_empty() {
+        words.push(Word::fixed("."));
+    }
+    vec![Look::Rewrites(words)]
+}
+
+/// A file that a tool runs because the command names it, and not because it is a test: it is read like any other program. Nothing for what looks
+/// like a test.
+fn test_file(word: &Word, language: Language) -> Option<Word> {
+    let name = word.text.split("::").next().unwrap_or_default();
+    let is_test = name
+        .to_lowercase()
+        .split(|sign: char| !sign.is_alphanumeric())
+        .any(|part| ["test", "tests", "spec", "specs", "e2e"].contains(&part));
+    let is_searched = language == Language::Python && !name.ends_with(".py");
+    (!is_test && !is_searched).then(|| Word {
+        text: name.to_owned(),
+        ..word.clone()
+    })
 }
 
 fn made(target: &Word) -> Look {
@@ -231,136 +303,6 @@ fn made(target: &Word) -> Look {
         sources: Vec::new(),
         moves: false,
     }
-}
-
-/// The words of a command without its options, and the values of its options.
-struct Read<'a> {
-    words: Vec<&'a Word>,
-    values: Vec<(String, Word)>,
-}
-
-/// Reads options of this list and the words around them. `stops`: only up to the first word, because the rest is for what that one starts.
-fn read<'a>(
-    options: &str,
-    words: &'a [Word],
-    stops: bool,
-) -> Result<Read<'a>, Option<&'static str>> {
-    let mut found = Read {
-        words: Vec::new(),
-        values: Vec::new(),
-    };
-    let mut is_over = false;
-    let mut rest = words.iter();
-    while let Some(word) = rest.next() {
-        if !word.text.starts_with('-') {
-            is_clear(word)?;
-            found.words.push(word);
-            if stops {
-                found.words.extend(rest);
-                break;
-            }
-        } else if word.text == "--" && word.fixed && !is_over {
-            is_over = true;
-        } else if is_over || !word.fixed {
-            return Err(None);
-        } else if let Some((name, value)) = option(options, &word.text)? {
-            let value = match value {
-                Some(value) => Word::fixed(value),
-                None => rest.next().ok_or(None)?.clone(),
-            };
-            if !value.fixed
-                || value.home
-                || value.text.starts_with('-')
-                || !takes(options, &name, &value.text)
-            {
-                return Err(None);
-            }
-            found.values.push((name, value));
-        }
-    }
-    if options.starts_with('!') && !found.words.is_empty() {
-        return Err(None);
-    }
-    Ok(found)
-}
-
-/// The name of the option that takes a value here, and the value when it is joined to it. Nothing when all options of this word stand alone.
-fn option<'a>(
-    options: &str,
-    text: &'a str,
-) -> Result<Option<(String, Option<&'a str>)>, Option<&'static str>> {
-    let has = |name: &str| options.split(' ').any(|one| one == name);
-    let has_value = |name: &str| has(&format!("{name}=")) || has(&format!("{name}:"));
-    if text == "-" || text.ends_with(['=', ':']) {
-        return Err(None);
-    }
-    if has(text) {
-        return Ok(None);
-    }
-    if text.starts_with("--") {
-        let (name, value) = text
-            .split_once('=')
-            .map_or((text, None), |(name, value)| (name, Some(value)));
-        return if has_value(name) {
-            Ok(Some((name.to_owned(), value)))
-        } else {
-            Err(None)
-        };
-    }
-    // `-am` is `-a -m`, and what stands behind an option with a value is this value.
-    for (at, letter) in text.char_indices().skip(1) {
-        let name = format!("-{letter}");
-        if has(&name) {
-            continue;
-        }
-        let value = Some(&text[at + letter.len_utf8()..]).filter(|value| !value.is_empty());
-        return if has_value(&name) {
-            Ok(Some((name, value)))
-        } else {
-            Err(None)
-        };
-    }
-    Ok(None)
-}
-
-fn takes(options: &str, name: &str, value: &str) -> bool {
-    let is_number = |sign: char| sign.is_ascii_digit() || sign == '.';
-    let is_name = |sign: char| sign.is_alphanumeric() || matches!(sign, '_' | '-' | ',');
-    let is_plain =
-        !value.is_empty() && (value.chars().all(is_name) || value.chars().all(is_number));
-    options.split(' ').any(|one| {
-        one.strip_suffix(':') == Some(name) || is_plain && one.strip_suffix('=') == Some(name)
-    })
-}
-
-/// A pattern that begins with its sign can become an option, when a file has such a name.
-fn is_clear(word: &Word) -> Result<(), Option<&'static str>> {
-    let is_pattern =
-        !word.text.starts_with(['*', '?', '[', '{', '~']) && !word.text.contains(['$', '`']);
-    if !word.home && (word.fixed || is_pattern) {
-        Ok(())
-    } else {
-        Err(Some("a part of it is known only while it runs"))
-    }
-}
-
-/// The first word that is no option, and everything behind it.
-fn first_of<'a>(
-    options: &str,
-    words: &'a [Word],
-) -> Result<(&'a Word, &'a [Word]), Option<&'static str>> {
-    let read = read(options, words, true)?.words;
-    let first = read.first().ok_or(Some(WRITTEN))?;
-    Ok((first, &words[words.len() + 1 - read.len()..]))
-}
-
-/// Whoever starts a tool takes a `--` away. An option behind it is still judged as one, and that is stricter.
-fn without_end(words: &[Word]) -> Vec<Word> {
-    words
-        .iter()
-        .filter(|word| word.text != "--")
-        .cloned()
-        .collect()
 }
 
 /// A file that runs. The words behind it are data for it, so they only have to be known.
@@ -410,4 +352,15 @@ fn program_inside(read: Read<'_>, reaching: &[&str]) -> Result<Vec<Look>, Option
         return Err(Some(INSIDE));
     }
     Ok(Vec::new())
+}
+
+/// A `>` of `awk` writes a file behind `print`, and compares everywhere else. A text or a pattern in the program could hide which of the two it is.
+fn awk_writes(program: &str) -> bool {
+    let mut parts: Vec<&str> = program.split('>').collect();
+    parts.pop();
+    let is_unclear = program.contains(['"', '/', '\\', '#']);
+    parts.iter().any(|before| {
+        let statement = before.rsplit([';', '{', '}', '\n']).next();
+        is_unclear || statement.is_none_or(|statement| statement.contains("print"))
+    })
 }

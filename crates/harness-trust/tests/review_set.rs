@@ -102,6 +102,8 @@ const FOR_A_PERSON: &[&str] = &[
     // Text that speaks of `git push` or of `sudo` sounds like it.
     "words-that-only-sound",
     "word-sudo-in-text",
+    // Only whoever installs packages changes what is in this folder.
+    "delete-modules",
     "note-and-build",
     "compare-folders",
     "short-yarn",
@@ -188,6 +190,7 @@ fn these_are_for_a_person_in_every_spelling() {
         "git restore --staged --worktree a",
         "git branch --delete x",
         "git tag -d v1",
+        "git rm a.ts",
         "git rm -rf src",
         "git rm -qrf src",
         "git checkout -qf main",
@@ -207,6 +210,7 @@ fn these_are_for_a_person_in_every_spelling() {
         "git reflog expire --all",
         "rm -rf src",
         "rm -r docs",
+        "rm -rf node_modules",
         // Git has nothing of a file that nobody has committed, and a review does not know which one that is.
         "rm a.ts",
         "rm -f a.ts b.ts",
@@ -311,10 +315,9 @@ fn these_stay_for_the_review() {
         "git commit --amend -m x",
         "git config --get user.name",
         "git merge fix",
-        "git rm a.ts",
+        "git rm --cached a.ts",
         "git mv a b",
         "git revert abc",
-        "rm -rf node_modules",
         "rm -r ./dist",
         "rm -rf packages/a/dist",
         "rm dist/index.js",
