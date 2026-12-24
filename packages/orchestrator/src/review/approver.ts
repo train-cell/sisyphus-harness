@@ -25,6 +25,12 @@ export interface Yes {
   readonly reason: string;
 }
 
+interface Known {
+  readonly model: string;
+  readonly reason: string;
+  readonly isAllowed: boolean;
+}
+
 /** The way to the person. */
 export interface PersonApprover extends Approver {
   /**
@@ -56,8 +62,8 @@ const words = ({ request }: Question): string =>
 export class ReviewingApprover implements Approver {
   readonly #person: PersonApprover;
   readonly #desk: ReviewDesk;
-  /** What was allowed already, by all that the model saw. The same question has the same answer. */
-  readonly #known = new Map<string, { readonly model: string; readonly reason: string }>();
+  /** What was allowed or refused already, by all that the model saw. The same question has the same answer, so nobody asks until it is a yes. */
+  readonly #known = new Map<string, Known>();
   /** What was left to the person and got no yes, also when nobody was there. No review is asked about it afterwards. */
   readonly #refused = new Set<string>();
   #withoutYes = 0;
@@ -74,7 +80,7 @@ export class ReviewingApprover implements Approver {
     const mine = this.#last.then(() => {
       signal.throwIfAborted();
       const { theirWord } = this.#person;
-      if (theirWord !== null) return this.#leave(question, null, theirWord, signal);
+      if (theirWord !== null) return this.#handOver(question, null, theirWord, signal);
       return this.#withoutYes >= MOST_IN_A_ROW || this.#refused.has(words(question))
         ? this.#toPerson(question, signal)
         : this.#review(question, signal);
@@ -94,7 +100,8 @@ export class ReviewingApprover implements Approver {
     if (typeof files === "string") return this.#leave(question, null, files, signal);
     const text = reviewText(question, files);
     const known = this.#known.get(text);
-    if (known !== undefined) return this.#allow({ question, files, ...known }, text, signal);
+    if (known?.isAllowed === true) return this.#allow({ question, files, ...known }, text, signal);
+    if (known !== undefined) return this.#deny(question, known);
     const said = await this.#desk.answer(REVIEW_PROMPT, text, signal);
     signal.throwIfAborted();
     if ("problem" in said) return this.#leave(question, null, said.problem, signal);
@@ -105,8 +112,17 @@ export class ReviewingApprover implements Approver {
     const { decision, reason } = decided;
     if (decision === "ask") return this.#leave(question, model, reason, signal);
     if (decision === "allow") return this.#allow({ question, files, model, reason }, text, signal);
+    this.#known.set(text, { model, reason, isAllowed: false });
+    return this.#deny(question, { model, reason });
+  }
+
+  /** It counts each time: an agent that insists gets to the person in the end. */
+  async #deny(
+    { summary }: Question,
+    { model, reason }: Pick<Known, "model" | "reason">,
+  ): Promise<Answer> {
     this.#withoutYes += 1;
-    await this.#desk.tell({ decision, reason, model, summary: question.summary });
+    await this.#desk.tell({ decision: "deny", reason, model, summary });
     return { yes: false, reason: `the automatic review said no: ${reason}` };
   }
 
@@ -114,7 +130,7 @@ export class ReviewingApprover implements Approver {
     const { question, model, reason } = yes;
     // The model has thought for a while. The kernel looks too, but it does not hear of a question about a change of a file.
     const { theirWord } = this.#person;
-    if (theirWord !== null) return this.#leave(question, model, theirWord, signal);
+    if (theirWord !== null) return this.#handOver(question, model, theirWord, signal);
     let approvalId: string;
     try {
       approvalId = await this.#desk.allow(yes, signal);
@@ -125,19 +141,29 @@ export class ReviewingApprover implements Approver {
       return this.#leave(question, model, `the kernel did not take its yes: ${why}`, signal);
     }
     this.#withoutYes = 0;
-    this.#known.set(text, { model, reason });
+    this.#known.set(text, { model, reason, isAllowed: true });
     await this.#desk.tell({ decision: "allow", reason, model, summary: question.summary });
     return { yes: true, approvalId };
   }
 
-  /** The person answers. Where nobody is, that is a no. */
-  async #leave(
+  /** The review has no answer. */
+  #leave(
     question: Question,
     model: string | null,
     reason: string,
     signal: AbortSignal,
   ): Promise<Answer> {
     this.#withoutYes += 1;
+    return this.#handOver(question, model, reason, signal);
+  }
+
+  /** The person answers. Where nobody is, that is a no. */
+  async #handOver(
+    question: Question,
+    model: string | null,
+    reason: string,
+    signal: AbortSignal,
+  ): Promise<Answer> {
     await this.#desk.tell({ decision: "ask", reason, model, summary: question.summary });
     const why = `${question.reason}. The automatic review leaves it to you: ${reason}`;
     return this.#toPerson({ ...question, reason: why }, signal);

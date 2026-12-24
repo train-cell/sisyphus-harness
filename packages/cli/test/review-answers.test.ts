@@ -169,6 +169,18 @@ describe("an answer without a person", () => {
     expect(byReview.map(({ used_at }) => typeof used_at)).toEqual(Array(3).fill("string"));
   });
 
+  it("stays a no for the same question, however often the agent asks", async () => {
+    // Asked a second time, the model would say yes. The file is another one in the end, and that is another question.
+    const change = bash("printf '# άλλο\\n' >> φτιάξε.sh", "c3");
+    const worker = [bash(SCRIPT, "c1"), bash(SCRIPT, "c2"), change, bash(SCRIPT, "c4"), done];
+    const { small, large } = await scene(worker, [decides("deny", "Όχι έτσι"), allows]);
+    const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS]);
+    const heard = small.player.requests[2]?.request.messages.at(-1)?.text;
+    expect(heard, flat(ran)).toContain("the automatic review said no: Όχι έτσι");
+    expect([reads(large), isMade()], flat(ran)).toEqual([2, true]);
+    expect(flat(ran).split("has refused this in your place")).toHaveLength(3);
+  });
+
   it("is not tried for ever: after three without a yes the person is asked", async () => {
     const five = [1, 2, 3, 4, 5].map((at) => bash(`mkdir n${at}`, `c${at}`));
     const { large } = await scene([...five, done], [...Array(3).fill(decides("deny")), ...UNASKED]);
@@ -264,6 +276,39 @@ describe("an answer without a person", () => {
       // They have said yes, so the review has its word again.
       expect(await asking.ask(approver, wish("mkdir z"))).toMatchObject({ allow: true });
       expect([reads(small), seen.length]).toEqual([2, 2]);
+    } finally {
+      await asking.close();
+    }
+  });
+
+  it("is still there after many questions that were the person's anyway", async () => {
+    const { small } = await scene([allows], UNASKED);
+    // A yes to a command that has not run yet is not asked for twice, so each one is about another file.
+    for (const at of [1, 2, 3, 4]) writeFileSync(shop.inProject(`b${at}.txt`), "δύο\n");
+    const { grant } = await submit(shop.at.system, "run-many", ownRun());
+    const asking = await Asking.open(shop, grant);
+    try {
+      let seen = 0;
+      // stands in: somebody at a terminal who says yes to all, after the second question has come too.
+      const ask = async () => {
+        seen += 1;
+        await expect.poll(() => waiting, { interval: 5 }).toBe(true);
+        return true;
+      };
+      let waiting = false;
+      const { approver } = asking.answerers({ ask });
+      for (const at of [1, 2, 3, 4]) {
+        waiting = false;
+        const theirs = asking.ask(approver, wish(`cp a.txt b${at}.txt`));
+        await expect.poll(() => seen, { interval: 5 }).toBe(2 * at - 1);
+        const other = asking.ask(approver, wish(`mkdir n${at}`));
+        waiting = true;
+        for (const answer of [await theirs, await other])
+          expect(answer).toMatchObject({ allow: true });
+      }
+      expect([reads(small), seen]).toEqual([0, 8]);
+      expect(await asking.ask(approver, wish("mkdir z"))).toMatchObject({ allow: true });
+      expect([reads(small), seen]).toEqual([1, 8]);
     } finally {
       await asking.close();
     }
