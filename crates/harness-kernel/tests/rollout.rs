@@ -138,7 +138,7 @@ fn a_yes_that_somebody_wrote_into_the_ledger_is_none() {
         ),
     ] {
         let part = format!("rule.{id}");
-        lab.propose(id, &part, "Κράτα το έργο.", |_| {});
+        lab.propose(id, &part, &format!("Κράτα το έργο {id}."), |_| {});
         lab.decide(id, "accept", "owner", 0.0);
         lab.approve(id);
         lab.raw(&format!("{sql} WHERE candidate_id = '{id}'"));
@@ -146,18 +146,25 @@ fn a_yes_that_somebody_wrote_into_the_ledger_is_none() {
         assert_eq!(lab.step_refused(shadow, id), "ERR_APPROVAL_TAMPERED");
         assert_eq!(lab.status(id), "approved");
     }
-    // Neither is one that was moved from another change.
+    // Neither is a good one that was moved from another change.
+    lab.propose("cand-4", "rule.fourth", "Μίλα ελληνικά.", |_| {});
+    lab.decide("cand-4", "accept", "owner", 0.0);
+    lab.approve("cand-4");
     lab.propose("cand-3", "rule.third", "Κράτα το έργο.", |_| {});
     lab.decide("cand-3", "accept", "owner", 0.0);
     lab.step("promotion.start_shadow", "cand-3");
     lab.raw("UPDATE evolution_candidates SET status = 'approved' WHERE candidate_id = 'cand-3'");
     lab.raw(
-        "UPDATE rollouts SET (approved_at, approval_mark) = (SELECT approved_at, approval_mark FROM rollouts WHERE candidate_id = 'cand-1')
+        "UPDATE rollouts SET (approved_at, approval_mark) = (SELECT approved_at, approval_mark FROM rollouts WHERE candidate_id = 'cand-4')
          WHERE candidate_id = 'cand-3'",
     );
     assert_eq!(
         lab.step_refused("promotion.start_shadow", "cand-3"),
         "ERR_APPROVAL_TAMPERED"
+    );
+    assert_eq!(
+        lab.step("promotion.start_shadow", "cand-4")["status"],
+        "shadow"
     );
 }
 
