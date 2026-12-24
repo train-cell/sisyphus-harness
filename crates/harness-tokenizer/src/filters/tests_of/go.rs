@@ -41,6 +41,10 @@ pub(in crate::filters) fn mark(sheet: &mut Sheet<'_>) {
     for at in 0..lines.len() {
         let line = lines.get(at);
         let text = line.trim_start();
+        if line.starts_with("FAIL\t") || line.starts_with("ok  \t") {
+            // Here a package ends, and the next one can have checks with the same names.
+            said.clear();
+        }
         let (weight, kind) = if let Some(rest) = text.strip_prefix("--- FAIL: ") {
             (speaks, has_passed, size) = (name_in(rest), false, 0);
             said.remove(speaks);

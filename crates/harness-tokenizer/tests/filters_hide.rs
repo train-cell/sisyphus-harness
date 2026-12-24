@@ -261,6 +261,27 @@ fn what_passing_checks_of_go_have_said_takes_no_room_from_the_failing_ones() {
 }
 
 #[test]
+fn a_check_of_go_that_never_ended_is_not_taken_for_one_of_the_next_package() {
+    let fine = (0..300).fold(String::new(), |mut text, at| {
+        let _ = write!(
+            text,
+            "=== RUN   Test{at}\n    b_test.go:9: fine {at}\n--- PASS: Test{at} (0.00s)\n"
+        );
+        text
+    });
+    // The time was over, so nothing says how it went. The other package has a check with the same name.
+    let text = format!(
+        "{fine}=== RUN   TestStart\n    a_test.go:5: waits for δεύτερος\npanic: test timed out after 1s\nFAIL\texample.com/a\t1.0s\n=== RUN   TestStart\n--- PASS: TestStart (0.00s)\n{fine}ok  \texample.com/b\t0.1s\nFAIL\n"
+    );
+    short(
+        &text,
+        450,
+        Format::Go,
+        &["a_test.go:5: waits for δεύτερος", "panic: test timed out"],
+    );
+}
+
+#[test]
 fn a_race_in_go_is_shown_with_both_places_and_without_the_frames_of_the_library() {
     let library = "  testing.tRunner()\n      /usr/local/go/src/testing/testing.go:2195 +0x164\n";
     let text = format!(
