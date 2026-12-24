@@ -3,6 +3,7 @@ how many tokens that took. The grader, the journal and the evidence are the real
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -139,20 +140,23 @@ class Bench:
 
 
 @contextmanager
-def killed_graders(folder: Path, most: int) -> Iterator[list[int]]:
-    """Kills the first graders that work below this folder, as a system without memory does. Yields
-    their numbers."""
+def killed_graders(bench: Bench, stage: str, most: int) -> Iterator[list[int]]:
+    """Kills the first graders that judge the attempts of this stage, as a system without memory
+    does. Yields their numbers."""
     killed: list[int] = []
     is_over = threading.Event()
 
     def kill() -> None:
-        # The path is on the command line of our graders, and nobody else has it there.
-        # The one of the look before a run works elsewhere.
-        kept = f"{re.escape(str(folder))}/.*/evidence/"
-        words = ["/usr/bin/pgrep", "-f", f"harness_eval.graders.*--workspace {kept}"]
+        # What it judges reaches a grader through standard input. On its command line stands only
+        # the folder in which it works itself, and no other program has one of this test there.
+        own = f"pycache_prefix={re.escape(str(bench.ground.tmp_base))}/.*/compiled"
+        words = ["/usr/bin/pgrep", "-lf", f"{own} -m harness_eval.arena.judge"]
+        # The grader of the look before a run has to live, or no run begins (`check_judge`).
+        look = hashlib.sha256(str(bench.folder / f"{stage}-0").encode()).hexdigest()[:32]
         while not is_over.is_set() and len(killed) < most:
-            for pid in subprocess.run(words, capture_output=True, text=True).stdout.split():
-                if int(pid) not in killed and len(killed) < most:
+            for line in subprocess.run(words, capture_output=True, text=True).stdout.splitlines():
+                pid = line.split()[0]
+                if look not in line and int(pid) not in killed and len(killed) < most:
                     with suppress(ProcessLookupError):
                         os.kill(int(pid), signal.SIGKILL)
                         killed.append(int(pid))

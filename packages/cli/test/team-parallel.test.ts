@@ -230,9 +230,7 @@ describe("a model that is away", () => {
       interrupted: stop.signal,
     });
     // The task, its two agents, and the run that takes over from the first one. That one works after a pause.
-    await expect
-      .poll(async () => (await runsIn(shop)).length, { timeout: 30_000, interval: 20 })
-      .toBe(known + 4);
+    await expect.poll(async () => (await runsIn(shop)).length, { interval: 20 }).toBe(known + 4);
     stop.abort();
     const ran = await going;
     expect(ran.exit, flat(ran)).toBe(130);

@@ -9,8 +9,11 @@
 mod archive;
 mod change;
 mod drift;
+mod head;
+mod key;
 mod manifest;
 mod recover;
+mod rights;
 mod ring;
 mod swap;
 mod tree;
@@ -36,6 +39,7 @@ use crate::store::Deps;
 
 pub use archive::OrganState;
 pub use change::Change;
+use change::{Part, Parts};
 pub use drift::DriftReport;
 pub use recover::{RecoveryAction, RecoveryEntry, RecoveryReport};
 pub use ring::{effective_ring, rank, stricter};

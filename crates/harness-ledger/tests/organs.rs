@@ -178,11 +178,10 @@ fn happened(ledger: &Ledger, origin: &str, kind: EventKind, wall_ms: Option<i64>
 }
 
 fn used(names: &[(&str, i64)]) -> Value {
-    let used: serde_json::Map<String, Value> = names
+    let used = names
         .iter()
-        .map(|(name, tokens)| ((*name).to_owned(), json!(tokens)))
-        .collect();
-    json!({ "used": used })
+        .map(|(name, tokens)| json!({"part_id": name, "tokens": tokens}));
+    json!({ "used": used.collect::<Vec<_>>() })
 }
 
 fn usage_since(ledger: &Ledger, since: &str) -> Vec<OrganUse> {
@@ -256,6 +255,17 @@ fn use_is_counted_from_the_work_of_a_person_or_of_a_job_and_from_nothing_else() 
     assert_eq!(usage_since(&ledger, "2026-12-18T18:00:00Z"), []);
 }
 
+/// The ledger refuses a member of the metadata that is named like a credential. The name of a part is a value there, so it can be any.
+#[test]
+fn a_part_may_have_a_name_that_sounds_like_a_credential() {
+    let (_home, ledger) = fresh();
+    let organs = used(&[("skill.api-key-rotation", 210), ("skill.password", 4)]);
+    happened(&ledger, "user", EventKind::TaskDone, None, organs);
+    let found = usage_since(&ledger, "2026-12-22T18:00:00Z");
+    let ids: Vec<_> = found.iter().map(|one| one.organ_id.as_str()).collect();
+    assert_eq!(ids, ["skill.api-key-rotation", "skill.password"]);
+}
+
 #[test]
 fn a_report_of_use_in_another_form_counts_for_nothing_and_breaks_nothing() {
     let (_home, ledger) = fresh();
@@ -263,6 +273,8 @@ fn a_report_of_use_in_another_form_counts_for_nothing_and_breaks_nothing() {
         json!("skill.a"),
         json!(["skill.a"]),
         json!({"used": "skill.a"}),
+        json!({"used": {"skill.a": 100}}),
+        json!({"used": [null, 7, "skill.a", {"tokens": 3}, {"part_id": 5, "tokens": 3}]}),
         json!({"used": null, "wrong": {"x": "skill.a"}, "missed": [1, null, ["skill.a"]]}),
         json!({}),
     ] {
@@ -278,7 +290,7 @@ fn a_report_of_use_in_another_form_counts_for_nothing_and_breaks_nothing() {
         "user",
         EventKind::TaskDone,
         None,
-        json!({"used": {"skill.a": "many"}}),
+        json!({"used": [{"part_id": "skill.a", "tokens": -4}]}),
     );
     let found = usage_since(&ledger, "2026-12-22T18:00:00Z");
     assert_eq!(

@@ -12,8 +12,17 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from typing import Final
 
+from harness_evolve.economics.amounts import (
+    NOTHING,
+    Amount,
+    Dollars,
+    Measure,
+    Tokens,
+    lower_quartile,
+)
 from harness_evolve.observe.cases import FAILURE, Case
 from harness_evolve.observe.diagnose import MODEL_LIMIT
 
@@ -24,37 +33,7 @@ LANES: Final = (SAFETY, CORRECTNESS, SAVING)
 
 DOLLARS: Final = "dollars"
 TOKENS: Final = "tokens"
-MINUTES: Final = "minutes"
 A_MINUTE_MS: Final = 60_000
-
-
-@dataclass(frozen=True, slots=True)
-class Amount:
-    """One thing in three measures. None is unknown."""
-
-    dollars: float | None = None
-    tokens: int | None = None
-    minutes: float | None = None
-
-    def plus(self, other: Amount) -> Amount:
-        return Amount(
-            _sum(self.dollars, other.dollars),
-            _whole(_sum(self.tokens, other.tokens)),
-            _sum(self.minutes, other.minutes),
-        )
-
-    def times(self, number: int) -> Amount:
-        return Amount(
-            None if self.dollars is None else self.dollars * number,
-            None if self.tokens is None else self.tokens * number,
-            None if self.minutes is None else self.minutes * number,
-        )
-
-    def less(self, other: Amount) -> Amount:
-        return self.plus(other.times(-1))
-
-
-NOTHING: Final = Amount(0.0, 0, 0.0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,13 +69,17 @@ class Worth:
     def measure(self) -> str:
         """What decides: money when the price is known and some is spent, otherwise tokens."""
         spent, saved = self.costs.all.dollars, self.saving.dollars
-        return DOLLARS if spent is not None and spent > 0 and saved is not None else TOKENS
+        is_paid = spent is not None and spent.is_positive
+        return DOLLARS if is_paid and saved is not None else TOKENS
+
+    def _decides(self, amount: Amount) -> Dollars | Tokens | None:
+        return amount.dollars if self.measure == DOLLARS else amount.tokens
 
     @property
     def pays(self) -> bool:
         """More than it costs, and not just as much. What is not known does not pay."""
-        net = self.net.dollars if self.measure == DOLLARS else self.net.tokens
-        return net is not None and net > 0
+        net = self._decides(self.net)
+        return net is not None and net.is_positive
 
     @property
     def goes(self) -> bool:
@@ -106,14 +89,12 @@ class Worth:
     def missing(self) -> int | None:
         """How many more occasions it needs. None when no number of them is enough, or when nobody
         knows."""
-        each, cost = (
-            (self.saving_each.dollars, self.costs.all.dollars)
-            if self.measure == DOLLARS
-            else (self.saving_each.tokens, self.costs.all.tokens)
-        )
-        if each is None or cost is None or each <= 0:
-            return None
-        return max(0, int(cost // each) + 1 - self.occasions)
+        each, cost = self.saving_each, self.costs.all
+        if self.measure == DOLLARS:
+            enough = _enough(each.dollars, cost.dollars)
+        else:
+            enough = _enough(each.tokens, cost.tokens)
+        return None if enough is None else max(0, enough - self.occasions)
 
     def why(self, language: str = "en") -> str:
         """The numbers as a sentence."""
@@ -130,9 +111,16 @@ class Worth:
         )
 
     def _shown(self, amount: Amount) -> str:
-        if self.measure == DOLLARS:
-            return f"{amount.dollars:.2f}"
-        return f"{amount.tokens:,}"
+        decides = self._decides(amount)
+        assert decides is not None
+        return f"{decides.number:.2f}" if self.measure == DOLLARS else f"{decides.number:,}"
+
+
+def _enough[M: Measure](each: M | None, cost: M | None) -> int | None:
+    """So many times it has to come to be worth more than it costs."""
+    if each is None or cost is None or not each.is_positive:
+        return None
+    return each.goes_into(cost) + 1
 
 
 _UNITS: Final = {
@@ -171,10 +159,10 @@ def saving_of(case: Case) -> Amount:
     tokens = [one.tokens for one in case.occasions if one.tokens is not None]
     dollars = [one.cost_usd for one in case.occasions if one.cost_usd is not None]
     times = [one.wall_ms for one in case.occasions if one.wall_ms is not None]
-    wall = _lower_quartile(times)
-    return Amount(
-        dollars=_lower_quartile(dollars),
-        tokens=_whole(_lower_quartile(tokens)),
+    wall = lower_quartile(times)
+    return Amount.of(
+        dollars=lower_quartile(dollars),
+        tokens=lower_quartile(tokens),
         minutes=None if wall is None else wall / A_MINUTE_MS,
     )
 
@@ -198,15 +186,14 @@ def rank(found: Sequence[tuple[Case, Worth]]) -> Ranked:
     """Safety, then correctness, then what saves most. Those that wait come last in their lane."""
     is_priced = all(worth.net.dollars is not None for _, worth in found)
 
-    def place(one: tuple[Case, Worth]) -> tuple[int, bool, bool, float, int, str]:
+    def place(one: tuple[Case, Worth]) -> tuple[int, bool, bool, Decimal, int, str]:
         case, worth = one
         net = worth.net.dollars if is_priced else worth.net.tokens
-        unknown = net is None
         return (
             LANES.index(worth.lane),
             not worth.goes,
-            unknown,
-            -(net or 0),
+            net is None,
+            Decimal(0) if net is None else -net.exact,
             -worth.occasions,
             case.case_id,
         )
@@ -216,18 +203,6 @@ def rank(found: Sequence[tuple[Case, Worth]]) -> Ranked:
 
 def with_upkeep(costs: Costs, *, tokens_each: int, sessions: int) -> Costs:
     """A line in the prompt costs its tokens in every session, also in those that do not need it."""
-    upkeep = Amount(None if costs.trial.dollars is None else 0.0, tokens_each * sessions, 0.0)
+    is_priced = costs.trial.dollars is not None
+    upkeep = Amount.of(0.0 if is_priced else None, tokens_each * sessions, 0.0)
     return replace(costs, upkeep=upkeep)
-
-
-def _lower_quartile[N: (int, float)](values: Sequence[N]) -> N | None:
-    """A value that was really seen, and not one between two of them."""
-    return sorted(values)[(len(values) - 1) // 4] if values else None
-
-
-def _sum(one: float | None, other: float | None) -> float | None:
-    return None if one is None or other is None else one + other
-
-
-def _whole(value: float | None) -> int | None:
-    return None if value is None else int(value)

@@ -7,12 +7,11 @@ import signal
 import subprocess
 import sys
 import textwrap
-from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from harness_eval.gate.trial import FIX
+from harness_evolve.economics.amounts import Tokens
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.part import of_model
@@ -21,7 +20,8 @@ from tests.harness_evolve.propose.propose_support import (
     a_case,
     held_tokens,
     runs_of,
-    whole_trial,
+    using,
+    whole_comparison,
 )
 from tests.harness_memory.memory_support import PATIENCE_S
 
@@ -35,9 +35,10 @@ DIES = """
     from harness_evolve.clock import SystemClock
     from harness_evolve.propose import Proposer
     from harness_protocol.client import KernelClient
-    from tests.harness_evolve.propose.propose_support import a_case, shown
+    from tests.harness_evolve.propose.propose_support import a_case, shown, using
 
     home, method, when, times = Path(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4])
+    tokens = int(sys.argv[5])
 
     class Line(KernelClient):
         def call(self, name, params=None, **more):
@@ -51,17 +52,17 @@ DIES = """
                 os.kill(os.getpid(), signal.SIGKILL)
             return answer
 
-    case = a_case("context_loss")
+    case = using(a_case("context_loss"), tokens)
     with Line.connect(home, "system") as system:
         Proposer(system, home, SystemClock()).propose(case, shown(case))
 """
 
 
-def killed(desk: Desk, method: str, when: str, times: int = 1) -> None:
+def killed(desk: Desk, method: str, when: str, times: int = 1, tokens: int = 1_000) -> None:
     """Another process proposes, and dies at this call. It has no time to clean up."""
     command = [sys.executable, "-c", textwrap.dedent(DIES), str(desk.home), method, when]
     done = subprocess.run(
-        [*command, str(times)],
+        [*command, str(times), str(tokens)],
         cwd=PYTHON_FOLDER,
         capture_output=True,
         text=True,
@@ -105,22 +106,27 @@ def test_after_a_kill_the_same_call_goes_on_and_makes_nothing_twice(
     assert not half.exists() or not list(half.iterdir())
 
 
-def whole_comparison(tokens: int) -> int:
-    return whole_trial(FIX) * tokens
-
-
 def test_a_trial_that_was_left_goes_on_with_the_numbers_with_which_it_began(desk: Desk) -> None:
     killed(desk, "store.stage_candidate", "before")
     before = runs_of(desk)
     # Two days later the same case has more and dearer tasks.
     desk.clock.advance(timedelta(days=2))
-    grown = a_case(CONTEXT_LOSS, 5)
-    grown = replace(grown, occasions=tuple(replace(one, tokens=9_000) for one in grown.occasions))
-    made = desk.propose(grown)
+    made = desk.propose(using(a_case(CONTEXT_LOSS, 5), 9_000))
     assert isinstance(made, Proposal), made
     assert runs_of(desk) == before
     assert made.run_id in before
     assert held_tokens(desk) == (whole_comparison(1_000), 0)
+
+
+def test_a_trial_that_was_left_keeps_what_it_has_set_aside(desk: Desk) -> None:
+    killed(desk, "store.stage_candidate", "before", tokens=9_000)
+    # Meanwhile the dear tasks are older than 30 days, and the case has cheap ones.
+    made = desk.propose(a_case(CONTEXT_LOSS))
+    assert isinstance(made, Proposal), made
+    assert held_tokens(desk) == (whole_comparison(9_000), 0)
+    # That is the most it can cost. What it probably costs is told from what is known now.
+    assert made.kept["economics"]["trial_cost_tokens"] == whole_comparison(1_000)
+    assert made.worth.costs.trial.tokens == Tokens(whole_comparison(1_000))
 
 
 def test_a_trial_whose_time_is_over_gives_its_money_back(desk: Desk) -> None:

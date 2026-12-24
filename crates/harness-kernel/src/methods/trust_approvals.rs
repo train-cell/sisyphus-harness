@@ -3,20 +3,23 @@
 
 use super::guarded::once;
 use super::sandbox_settings::SandboxSettings;
-use super::trust::{Addressee, Command, Judge, value_of, wrong};
+use super::trust::{Addressee, Command, Judge, value_of, visible, wrong};
 use super::{Context, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::session::Principal;
 use crate::trust::{call, owner};
-use harness_ledger::{Ledger, devices, runs, sealed_approvals};
+use harness_ledger::{Ledger, devices, flags, runs, sealed_approvals};
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalDecision, ApprovalRecord, ApprovalStatus,
 };
 use harness_protocol::contracts_generated::rpc_generated::Id;
+use harness_protocol::contracts_generated::run_generated::{RunMode, ToolClass};
 use harness_protocol::error::Code;
 use harness_protocol::validate;
-use harness_trust::approvals::{Decider, DeviceToken, Question, Sealed};
+use harness_trust::TrustError;
+use harness_trust::approvals::{Decider, DeviceToken, Question, Review, Sealed};
 use harness_trust::rules::Verdict;
+use harness_trust::sandbox::Stop;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -45,7 +48,8 @@ struct CreateAsk {
 }
 
 /// `trust.approval_create`: asks a person about a command that the rules do not allow by themselves. The same question is asked once: while it
-/// is open the first one is the answer, and there are never two answers for one action.
+/// is open the first one is the answer, and there are never two answers for one action. A person can always answer: what a review has said about
+/// it before is void from now on. When a person has said yes to exactly this and nobody has used it, that yes is the answer.
 pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let ask: CreateAsk = decode(params)?;
     let app = context.app;
@@ -96,7 +100,7 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
         params,
         || Ok(json!({})),
         || {
-            let action = judge.action(&ask.command, &to, decision.ring, opened.as_ref())?;
+            let action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
             let approvals = app.trust.approvals()?;
             let now_ms = app.ledger.now_ms();
             let is_same = |record: &ApprovalRecord| {
@@ -110,16 +114,211 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
                     Err(taken("this question waits for somebody else already"))
                 };
             }
-            let is_answered = sealed_approvals::open(&app.ledger)?
-                .good
-                .iter()
-                .any(|row| row.record.status == ApprovalStatus::Approved && is_same(&row.record));
-            if is_answered {
-                return Err(taken("this action has a yes that was not used yet"));
-            }
-            question(&call(|| approvals.create(&action, now_ms, life))?)
+            let answered = call(|| approvals.before_asking(&action, now_ms))?;
+            question(&match answered {
+                Some(answered) => answered,
+                None => call(|| approvals.create(&action, now_ms, life))?,
+            })
         },
     )
+}
+
+/// The switch of the automatic review. Only the owner turns it on (`flags.set`), and for every model or for none.
+const AUTO_REVIEW: &str = "trust.auto_review";
+/// How much a review may say about its yes.
+const LONGEST_REASON: usize = 600;
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ReviewAsk {
+    #[serde(flatten)]
+    command: Command,
+    /// The files of the command as the review has read them (`trust.check_permission` with `files`).
+    files: Vec<ReadFile>,
+    model: String,
+    reason: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadFile {
+    name: String,
+    content: String,
+}
+
+/// The files of the command, and all that it starts, are the ones that the review has read, and each of them is bound by its content. What the
+/// kernel itself could not read, the review has not read either.
+fn check_files(read: &[ReadFile], bound: Option<&Value>) -> Result<(), KernelError> {
+    let bound = bound.and_then(Value::as_object);
+    let is_whole = |content: &Value| {
+        content
+            .as_str()
+            .is_some_and(|text| text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    if !bound.is_some_and(|files| files.values().all(is_whole)) {
+        return Err(only_a_person(
+            "not every file that this command names can be read",
+        ));
+    }
+    let read: serde_json::Map<String, Value> = read
+        .iter()
+        .map(|file| (file.name.clone(), json!(file.content)))
+        .collect();
+    if bound == Some(&read) {
+        Ok(())
+    } else {
+        Err(TrustError::new(
+            harness_trust::Code::ApprovalDrift,
+            "the files of this command are not the ones that the review has read",
+        )
+        .into())
+    }
+}
+
+/// `trust.review_allow`: the yes of the automatic review to one command (plan §6.2). The kernel cannot know whether a model has really read
+/// the action, so nothing rests on it: whatever a review may never answer is decided here again, by the rules of now, and a review that
+/// always says yes gets no further than ordinary work of the run, in the sandbox and in its scope. The approval works once, and `run.review`
+/// says that a program gave it, which model that was and why.
+pub fn review_allow(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: ReviewAsk = decode(params)?;
+    let app = context.app;
+    let judge = Judge::of(context, &ask.command.run_id)?;
+    ask.command.check(context, &judge.run)?;
+    let switch = review_switch(&app.ledger)?;
+    if !matches!(
+        judge.run.contract.mode,
+        RunMode::Worktree | RunMode::AcceptEdits
+    ) {
+        return Err(only_a_person("in this mode a person is asked"));
+    }
+    // The program of a server for tools runs outside of the sandbox.
+    if ask.command.request["tool_class"] == json!(ToolClass::Mcp) {
+        return Err(only_a_person("it starts a server for tools"));
+    }
+    let decision = judge.engine.check_value(&ask.command.request);
+    let decision = judge.with_saved(context, decision, &Stop::default());
+    match decision.verdict {
+        Verdict::Ask if decision.review_may_answer() => {}
+        Verdict::Ask => return Err(only_a_person(&decision.reason)),
+        Verdict::Deny => {
+            decision.clone().into_result()?;
+        }
+        Verdict::Allow => {
+            return Err(KernelError::contract_rule(
+                "/request",
+                "the rules allow this, so there is nothing to answer",
+            ));
+        }
+    }
+    if ask.command.request.get("command").is_none() {
+        return Err(KernelError::contract_rule(
+            "/request/command",
+            "this build uses an approval only for a command in the sandbox",
+        ));
+    }
+    validate("ModelId", &json!(ask.model)).map_err(|error| {
+        wrong(
+            error.code,
+            "/model",
+            "the review names the model that read the action",
+        )
+    })?;
+    let length = ask.reason.trim().chars().count();
+    if !(1..=LONGEST_REASON).contains(&length) {
+        return Err(wrong(
+            Code::SchemaRange,
+            "/reason",
+            "a yes has a reason in a few words",
+        ));
+    }
+    if app.trust.reveals(&json!(ask.reason))? {
+        return Err(KernelError::new(
+            -32001,
+            "ERR_DENIED",
+            "a stored secret stands in the reason; nothing was written down",
+        ));
+    }
+    let opened = SandboxSettings::of(context, &judge.run)?;
+    let review = Review {
+        model: ask.model.clone(),
+        reason: visible(ask.reason.trim()),
+    };
+    once(
+        context,
+        "trust.review_allow",
+        params,
+        || Ok(json!({})),
+        || {
+            let to = Addressee::owner();
+            let mut action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
+            check_files(&ask.files, action.payload.get("files"))?;
+            let of_a_person = action.payload.clone();
+            action.payload.insert(SWITCH.into(), json!(switch));
+            let approvals = app.trust.approvals()?;
+            let now_ms = app.ledger.now_ms();
+            let is_same = |record: &ApprovalRecord| {
+                record.run_id == action.run_id
+                    && [&action.payload, &of_a_person].contains(&&record.payload)
+            };
+            nobody_else_has_the_word(context, &ask.command.run_id)?;
+            let rows = sealed_approvals::open(&app.ledger)?.good;
+            let mut unused = rows.iter().map(|row| &row.record);
+            if unused.any(|record| record.status == ApprovalStatus::Approved && is_same(record)) {
+                return Err(taken("this action has a yes that was not used yet"));
+            }
+            let life = Duration::from_millis(LIFE_MS);
+            let yes = call(|| approvals.by_review(&action, review.clone(), now_ms, life))?;
+            given(&yes)
+        },
+    )
+}
+
+/// No review answers in a task where a person has said no, or where a question waits for them now, and no yes that it gave there before counts. The
+/// commands are not compared: the same thing can be written in too many ways. The next message of the person begins another task.
+pub(super) fn nobody_else_has_the_word(
+    context: &Context<'_>,
+    run_id: &str,
+) -> Result<(), KernelError> {
+    let app = context.app;
+    let approvals = app.trust.approvals()?;
+    let task = runs::of_task(&app.ledger, run_id)?;
+    let is_of_task = |record: &ApprovalRecord| {
+        let run = record.run_id.as_ref();
+        run.is_some_and(|id| task.contains(&id.0)) && still_waits(&app.ledger, record)
+    };
+    let waiting = call(|| approvals.pending(app.ledger.now_ms()))?;
+    if waiting
+        .questions
+        .iter()
+        .any(|open| is_of_task(&open.record))
+    {
+        return Err(taken(
+            "a person is asked something in this task, and until they have answered no review does",
+        ));
+    }
+    for run in &task {
+        if call(|| approvals.has_no(&Id(run.clone())))? {
+            return Err(only_a_person(
+                "a person has said no in this task, or somebody has changed an answer of it",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn only_a_person(why: &str) -> KernelError {
+    TrustError::new(harness_trust::Code::ApprovalRequired, why).into()
+}
+
+/// The member of a payload that a yes of a review has and the yes of a person has not.
+pub(super) const SWITCH: &str = "review_switch";
+
+/// The yes of a review counts as long as the switch is on, and it is bound to this revision of the switch. Whoever turns it off has taken back
+/// what was not used yet, also when they turn it on again.
+pub(super) fn review_switch(ledger: &Ledger) -> Result<String, KernelError> {
+    if !flags::enabled(ledger, AUTO_REVIEW, flags::ANY_MODEL)? {
+        return Err(only_a_person("the automatic review is off"));
+    }
+    Ok(flags::get(ledger, AUTO_REVIEW, flags::ANY_MODEL)?.updated_at)
 }
 
 fn taken(why: &str) -> KernelError {
@@ -190,6 +389,7 @@ fn given(sealed: &Sealed) -> Result<Value, KernelError> {
         "answered_by": sealed.answered_by(),
         "surface": value_of(&sealed.resolved_by_surface)?,
         "used_at": sealed.consumed_at_utc,
+        "review": sealed.review(),
     }))
 }
 

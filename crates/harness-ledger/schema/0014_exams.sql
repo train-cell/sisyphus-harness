@@ -10,6 +10,11 @@ CREATE TABLE ability_exams (
   -- Null when the server named none. Then nobody knows which version it was, and the row speaks about every one.
   model_revision TEXT,
   quantization TEXT,
+  -- The digest of the exercises. Only those of the same ones are counted together.
+  suite_sha256 TEXT NOT NULL,
+  -- Each verdict from the moment when it was given: the run, the kind, the number of the exercise, and whether it passed. They count for
+  -- the level also when the measurement was broken off later.
+  verdicts_json TEXT NOT NULL,
   began_at TEXT NOT NULL,
   receipt_number INTEGER UNIQUE,
   -- Of all the other columns, because SQLite does not notice a wrong bit.

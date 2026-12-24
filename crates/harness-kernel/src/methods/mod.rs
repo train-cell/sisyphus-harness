@@ -3,6 +3,7 @@
 //! own content, such as the project of a submitted contract.
 
 pub mod ability;
+pub mod accounts;
 pub mod artifacts;
 pub mod code;
 pub mod cron;
@@ -234,6 +235,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.keep_findings" => Some(ledger::keep_findings),
         "promotion.propose" => Some(promotion::propose),
         "promotion.candidates" => Some(promotion::candidates),
+        "promotion.accounts" => Some(accounts::accounts),
+        "promotion.go_on" => Some(accounts::go_on),
         "promotion.reject" => Some(promotion::reject),
         "promotion.evaluate" => Some(gate::evaluate),
         "promotion.decision" => Some(gate::decision),
@@ -319,6 +322,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.secret_set" => Some(trust::secret_set),
         "trust.secret_delete" => Some(trust::secret_delete),
         "trust.approval_create" => Some(trust_approvals::approval_create),
+        "trust.review_allow" => Some(trust_approvals::review_allow),
         "trust.approval_list" => Some(trust_approvals::approval_list),
         "trust.approval_resolve" => Some(trust_approvals::approval_resolve),
         "trust.device_pair" => Some(trust_approvals::device_pair),

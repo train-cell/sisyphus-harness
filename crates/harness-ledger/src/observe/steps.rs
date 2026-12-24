@@ -3,6 +3,7 @@
 use super::stored;
 use crate::clock::contract_millis;
 use crate::error::Result;
+use crate::used::UsedParts;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -57,6 +58,7 @@ pub(super) struct Done {
     pub retries: Vec<Counted>,
     pub refused_answers: Vec<Counted>,
     pub steps: Vec<Step>,
+    pub used: Option<UsedParts>,
     /// The calls that did something, in their order and each one once in a row. This never leaves the ledger.
     pub work: Vec<String>,
 }
@@ -129,6 +131,8 @@ pub(super) fn of(connection: &Connection, run_id: &str) -> Result<Done> {
             // A conversation that goes on from another one begins with its messages. That is no shortening.
             ("status", "context") if event["follows"].is_null() => done.compactions += 1,
             ("status", "repair") => done.repairs += 1,
+            // The end of a run writes it, so the last one counts. When nobody can read it any more, nobody knows what was used.
+            ("status", "used") => done.used = crate::used::in_event(&whole),
             ("status", "retry") => count(&mut retries, word_of(&event["reason"])),
             ("status", "answer") if !event["refused"].is_null() => {
                 count(&mut refused, code_of(&event["refused"]));

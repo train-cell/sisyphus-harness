@@ -1,0 +1,137 @@
+{
+  "format": "played_task/1",
+  "task": "tries-en",
+  "prompt_sha256": "04366b7f87d7b161549b8b0f40d0fe32677188eb5fed87dc6b55d4ff83a1186f",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"net/retry.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "turn": 2
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"net/retry.py\", \"digest\": \"6cfa364dd44f\", \"edits\": [{\"old\": \"MOST_TRIES = 3\", \"text\": \"MOST_TRIES = 5\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "turn": 3
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "bash"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"command\": \"python3 -m unittest tests/test_retry.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "\n\nOK"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "The most tries are 5 now. The tests pass."
+          }
+        ],
+        "finish": "stop"
+      }
+    ],
+    "large": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"net/retry.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "turn": 2
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"net/retry.py\", \"digest\": \"6cfa364dd44f\", \"edits\": [{\"old\": \"MOST_TRIES = 3\", \"text\": \"MOST_TRIES = 5\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "turn": 3
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "bash"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"command\": \"python3 -m unittest tests/test_retry.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "\n\nOK"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "The most tries are 5 now. The tests pass."
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

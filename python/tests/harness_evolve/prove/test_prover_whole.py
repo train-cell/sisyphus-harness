@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from harness_evolve.propose.part import CAREFUL
 from harness_evolve.propose.writer import Model
 from harness_evolve.prove import CommandCritic
 from tests.harness_evolve.observe.evolve_support import Json
@@ -18,6 +19,7 @@ from tests.harness_evolve.propose.propose_support import (
 )
 from tests.harness_evolve.prove.played_critic import DIGEST, MODEL, PlayedModel, played_model
 from tests.harness_evolve.prove.prove_support import Bench, bench, codes
+from tests.harness_memory.memory_support import PATIENCE_S
 from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
 
 __all__ = ["bench"]
@@ -46,7 +48,7 @@ def asks_the_critic(bench: Bench, model: PlayedModel, experiment_id: str) -> Non
             "HOME": str(home.parent),
             "HARNESS_KERNEL_BIN": str(kernel_binary()),
         },
-        capture_output=True, text=True, timeout=120, check=False, stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, timeout=PATIENCE_S, check=False, stdin=subprocess.DEVNULL,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr + done.stdout
 
@@ -80,6 +82,9 @@ def test_a_cure_without_enough_open_tasks_uses_up_nothing_unseen(
         "candidate_id": bench.candidate_id,
         "experiment_id": said["decision"]["experiment_id"],
     }
+    # The owner has stored a word that stands in both versions. A model does not get it.
+    template = str(CAREFUL["template_id"])
+    bench.desk.owner.call("trust.secret_set", {"name": "a.word", "value": template})
     with played_model() as model:
         verdict = {"may_be_used": True, "why": "δεν βρήκα κάτι"}
         model.answer = "I found nothing.\n" + json.dumps({"A": verdict, "B": verdict})
@@ -87,7 +92,9 @@ def test_a_cure_without_enough_open_tasks_uses_up_nothing_unseen(
         [asked] = model.asked
     question = json.dumps(asked["messages"], ensure_ascii=False)
     assert "Two versions of the same part" in question
-    assert '\\"procedural_allowance_tokens\\":700' in question
+    assert '\\"trigger_ratio\\":0.9' in question
+    assert "template_id" in question
+    assert template not in question
     # It has no tool, and nobody tells it which one is the new version.
     assert not asked.get("tools")
     for word in ("candidate", "baseline", "new version", bench.candidate_id):

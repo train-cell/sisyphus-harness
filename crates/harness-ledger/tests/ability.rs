@@ -4,13 +4,14 @@
 mod common;
 
 use common::exams::{
-    EACH, NAMED, attempts, begin, exam, finish, measured, newest, ran, seed_of, work,
+    EACH, NAMED, attempts, begin, end, exam, finish, flipped, judged, measured, newest, ran, raw,
+    seed_of, work,
 };
-use common::{Home, START_MS, fresh, fresh_clocked, open_at};
+use common::{START_MS, fresh, fresh_clocked, open_at};
+use harness_ledger::LedgerError;
 use harness_ledger::ability::{self, KEPT, ModelRef, Standing, lower_bound, runs::newest_run};
-use harness_ledger::{Ledger, LedgerError};
-use rusqlite::{params, types::Value as SqlValue};
 use serde_json::{Value, json};
+use std::cell::Cell;
 
 /// Where a result is refused.
 fn place<T: std::fmt::Debug>(result: Result<T, LedgerError>) -> String {
@@ -149,10 +150,15 @@ fn a_result_belongs_to_one_exact_model() {
 #[test]
 fn a_result_with_a_hole_or_a_copy_is_refused_and_leaves_nothing() {
     let (home, ledger) = fresh();
-    begin(&ledger, &exam("a", "rev-1"));
     let good = attempts(&ledger, "a", 6);
     let seed = seed_of("a");
-    let refused = |attempts: &[ability::Attempt]| place(finish(&ledger, "a", &seed, attempts, 0));
+    let number = Cell::new(0);
+    // Each has verdicts of its own, so each has a measurement of its own.
+    let refused = |attempts: &[ability::Attempt]| {
+        let exam_id = format!("bad-{}", number.replace(number.get() + 1));
+        begin(&ledger, &exam(&exam_id, "rev-1"));
+        place(finish(&ledger, &exam_id, &seed, attempts, 0))
+    };
     // An attempt that went wrong was left out, and its number is missing.
     let mut nicer = good.clone();
     nicer.remove(6);
@@ -175,6 +181,7 @@ fn a_result_with_a_hole_or_a_copy_is_refused_and_leaves_nothing() {
         let rows: i64 = raw(&home).query_row(&count, [], |row| row.get(0)).unwrap();
         assert_eq!(rows, 0, "{table}");
     }
+    begin(&ledger, &exam("a", "rev-1"));
     finish(&ledger, "a", &seed, &good, 0).unwrap();
     assert_eq!(place(finish(&ledger, "a", &seed, &good, 0)), "/exam_id");
     let nobody = finish(&ledger, "nobody", &seed, &good, 0);
@@ -191,9 +198,10 @@ fn a_seed_and_a_run_count_once_also_when_their_receipt_is_gone() {
     known[0].run_id = "a-small_change-0".into();
     let both_are_refused = |exam_id: &str| {
         begin(&ledger, &exam(exam_id, "rev-2"));
-        let known_seed = finish(&ledger, exam_id, &seed_of("a"), &old, 0);
+        judged(&ledger, exam_id, &old).unwrap();
+        let known_seed = end(&ledger, exam_id, &seed_of("a"), &old, 0);
         assert_eq!(place(known_seed), "/suite/seed");
-        let known_run = finish(&ledger, exam_id, &seed_of("z"), &known, 0);
+        let known_run = end(&ledger, exam_id, &seed_of("z"), &known, 0);
         assert_eq!(place(known_run), "/attempts/0/run_id");
     };
     both_are_refused("again");
@@ -205,10 +213,10 @@ fn a_seed_and_a_run_count_once_also_when_their_receipt_is_gone() {
         let sql = format!("SELECT count(*) FROM {table}");
         raw(&home).query_row(&sql, [], |row| row.get(0)).unwrap()
     };
-    // The measurement `a` is forgotten, and so is the one without a result that is older than all that are kept.
+    // The receipt of `a` is gone. Its row stays, and so does the one without a result: what they have shown still counts.
     assert_eq!(
         (count("ability_receipts"), count("ability_exams")),
-        (KEPT, KEPT)
+        (KEPT, KEPT + 2)
     );
     both_are_refused("later");
 }
@@ -323,67 +331,6 @@ fn no_wrong_bit_changes_what_a_model_has_shown() {
     assert!(read < 200, "{read}");
 }
 
-/// Turns every bit of every column of these rows, one after the other, and gives back what each gave that is not damage.
-fn flipped(home: &Home, ledger: &Ledger, table: &str, number: i64) -> Vec<(String, Standing)> {
-    let raw = raw(home);
-    raw.execute_batch(
-        "PRAGMA synchronous = off; PRAGMA foreign_keys = off; PRAGMA ignore_check_constraints = on;",
-    )
-    .unwrap();
-    let statement = raw.prepare(&format!("SELECT * FROM {table}")).unwrap();
-    let columns = statement.column_names();
-    let mut read = Vec::new();
-    for column in columns {
-        let old: SqlValue = raw
-            .query_row(
-                &format!("SELECT {column} FROM {table} WHERE receipt_number = ?1"),
-                [number],
-                |row| row.get(0),
-            )
-            .unwrap();
-        // The text of a receipt is long, and its numbers have a test of their own.
-        let bits = match &old {
-            SqlValue::Text(text) => text.len().min(120) * 8,
-            SqlValue::Integer(_) => 63,
-            _ => 0,
-        };
-        for bit in 0..bits {
-            let new = match &old {
-                SqlValue::Text(text) => {
-                    let mut bytes = text.clone().into_bytes();
-                    bytes[bit / 8] ^= 1 << (bit % 8);
-                    SqlValue::Blob(bytes)
-                }
-                SqlValue::Integer(number) => SqlValue::Integer(number ^ (1 << bit)),
-                other => panic!("{other:?}"),
-            };
-            let cast = if matches!(old, SqlValue::Text(_)) {
-                "CAST(?1 AS TEXT)"
-            } else {
-                "?1"
-            };
-            let change = |new: &SqlValue, number: i64| {
-                raw.execute(
-                    &format!("UPDATE {table} SET {column} = {cast} WHERE receipt_number = ?2"),
-                    params![new, number],
-                )
-            };
-            change(&new, number).unwrap();
-            match ability::standing(ledger, &NAMED) {
-                Err(LedgerError::Corrupt(_)) => {}
-                Ok(found) => read.push((format!("{table}.{column}, bit {bit}"), found)),
-                Err(other) => panic!("{table}.{column}, bit {bit}: {other:?}"),
-            }
-            let now = match (&new, column) {
-                (SqlValue::Integer(new), "receipt_number") => *new,
-                _ => number,
-            };
-            change(&old, now).unwrap();
-        }
-    }
-    read
-}
-
 #[test]
 fn no_wrong_bit_brings_an_older_and_better_measurement_back() {
     let (home, ledger) = fresh();
@@ -397,7 +344,7 @@ fn no_wrong_bit_brings_an_older_and_better_measurement_back() {
         ("ability_exams", 2),
         ("ability_exams", 1),
     ] {
-        for (what, found) in flipped(&home, &ledger, table, number) {
+        for (what, found) in flipped(&home, &ledger, table, "receipt_number", number) {
             let Standing::Measured(found) = found else {
                 panic!("{what}: {found:?}");
             };
@@ -445,7 +392,7 @@ fn no_wrong_bit_takes_away_what_the_owner_has_lowered() {
         .write(|tx| ability::lower_in(&ledger, tx, &NAMED, 0, "τρεις φορές στη σειρά"))
         .unwrap();
     for table in ["ability_lowered", "ability_receipts"] {
-        for (what, found) in flipped(&home, &ledger, table, 1) {
+        for (what, found) in flipped(&home, &ledger, table, "receipt_number", 1) {
             let Standing::Measured(found) = found else {
                 panic!("{what}: {found:?}");
             };
@@ -459,8 +406,4 @@ fn no_wrong_bit_takes_away_what_the_owner_has_lowered() {
         ability::standing(&ledger, &NAMED),
         Err(LedgerError::Corrupt(_))
     ));
-}
-
-fn raw(home: &Home) -> rusqlite::Connection {
-    rusqlite::Connection::open(home.ledger_path()).unwrap()
 }

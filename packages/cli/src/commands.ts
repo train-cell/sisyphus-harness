@@ -9,6 +9,7 @@ import { evolveCritic } from "./commands/critic.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
 import { doctor } from "./commands/doctor.ts";
+import { evalExperiment } from "./commands/experiment.ts";
 import { external, externalOff, externalOn } from "./commands/external.ts";
 import { flags, flagsSet } from "./commands/flags.ts";
 import { fork } from "./commands/fork.ts";
@@ -68,6 +69,7 @@ export const COMMANDS: readonly Command[] = [
   rollback,
   ...EVOLVING,
   evalCompare,
+  evalExperiment,
   doctor,
   demo,
   workOn,

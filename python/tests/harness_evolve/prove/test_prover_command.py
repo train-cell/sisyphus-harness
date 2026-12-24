@@ -48,7 +48,7 @@ def begun(bench: Bench, count: int) -> Path:
 
 def test_the_command_tries_a_change_on_the_real_open_suites(bench: Bench) -> None:
     roots = [bench.folder, bench.desk.home / "evals", EVALS / "dev", EVALS / "frozen"]
-    bench.does(cured_from=900, roots=[str(one) for one in roots])
+    bench.does(cured_from=0.99, roots=[str(one) for one in roots])
     first = started(bench)
     folder = begun(bench, 5)
     first.send_signal(signal.SIGINT)

@@ -104,6 +104,7 @@ fn keep(path: &Path, wish: Wish) -> Result<(), LedgerError> {
         version: &model.version,
         revision: model.revision.as_deref(),
         quantization: model.quantization.as_deref(),
+        suite_sha256: &suite.sha256,
     };
     let attempts: Vec<Attempt> = attempts
         .into_iter()
@@ -118,13 +119,16 @@ fn keep(path: &Path, wish: Wish) -> Result<(), LedgerError> {
         let began = ability::begin_in(&ledger, tx, &exam)?;
         let outcome = Outcome {
             suite_version: &suite.version,
-            suite_sha256: &suite.sha256,
             seed: &suite.seed,
             harness_version: "0.1.0",
             speed: &json!({"ttft_ms": null, "tokens_per_second": null, "at_once": []}),
             attempts: &attempts,
             runs_before: began.runs_before,
+            counted_days: 30,
         };
+        for attempt in &attempts {
+            ability::judged_in(tx, &exam_id, attempt)?;
+        }
         ability::finish_in(&ledger, tx, &exam_id, &outcome).map(|_| ())
     })
 }

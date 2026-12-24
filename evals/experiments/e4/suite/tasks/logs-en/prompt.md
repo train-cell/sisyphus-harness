@@ -1,0 +1,1 @@
+For how many days are the logs of the shop kept? Answer from the notes of the project. End your answer with one line of JSON with exactly these keys: `status`, which is `done`, `question` (you need something from me first) or `not_possible`; and `value`, the number. When the notes do not answer it, the status is `not_possible` and the value is null.

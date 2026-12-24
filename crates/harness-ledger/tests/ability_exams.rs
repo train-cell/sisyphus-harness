@@ -5,14 +5,15 @@
 mod common;
 
 use common::exams::{
-    EACH, NAMED, Work, attempts, begin, exam, finish, measured, newest, ran, seed_of, work,
+    EACH, NAMED, attempts, begin, end, exam, finish, flipped, judged, measured, newest, ran, raw,
+    seed_of, work,
 };
-use common::{Home, START_MS, fresh, fresh_clocked};
-use harness_ledger::ability::runs::{Shown, Wanted, newest_run, shown};
-use harness_ledger::ability::{self, ModelRef, NewExam, Standing};
-use harness_ledger::{Ledger, LedgerError};
-use harness_protocol::contracts_generated::run_generated::Surface;
+use common::{START_MS, fresh, fresh_clocked};
+use harness_ledger::ability::runs::newest_run;
+use harness_ledger::ability::{self, KEPT, Measurement, ModelRef, NewExam, Standing};
+use harness_ledger::{Ledger, LedgerError, RandomIds, SystemClock};
 use serde_json::json;
+use std::sync::Arc;
 
 fn standing(ledger: &Ledger, version: &str) -> Standing {
     let model = ModelRef { version, ..NAMED };
@@ -24,6 +25,15 @@ const UNNAMED: NewExam<'static> = NewExam {
     revision: None,
     ..exam("nameless", "")
 };
+
+/// The measurements that count for `NAMED`, the newest first: whether each has its result, how many exercises it had, and how many passed.
+fn counted(ledger: &Ledger) -> Vec<(bool, usize, usize)> {
+    let told = |one: &Measurement| {
+        let passed = one.verdicts.iter().filter(|verdict| verdict.passed);
+        (one.has_result, one.verdicts.len(), passed.count())
+    };
+    newest(ledger).measurements.iter().map(told).collect()
+}
 
 #[test]
 fn a_measurement_that_was_broken_off_counts_as_the_newest_one() {
@@ -127,7 +137,10 @@ fn a_receipt_from_before_gives_nothing() {
     drop(ledger);
     let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
     raw.execute_batch(
-        "DROP TABLE restores;
+        "DROP TABLE flag_uses;
+         DROP TABLE wished_trials;
+         DROP TABLE economy_pauses;
+         DROP TABLE restores;
          DROP TABLE drift_checks;
          DROP TABLE good_states;
          DROP TABLE brake_releases;
@@ -149,7 +162,9 @@ fn a_receipt_from_before_gives_nothing() {
     )
     .unwrap();
     drop(raw);
-    let ledger = common::open_at(&home.ledger_path());
+    // The counting IDs of the other tests would begin at their first one again.
+    let (clock, ids) = (Arc::new(SystemClock), Arc::new(RandomIds));
+    let ledger = Ledger::open(&home.ledger_path(), clock, ids).unwrap();
     assert_eq!(standing(&ledger, "rev-1"), Standing::Before);
     assert_eq!(standing(&ledger, "rev-2"), Standing::Another);
     begin(&ledger, &exam("gone", "rev-1"));
@@ -201,205 +216,157 @@ fn on_low_disk_nothing_begins_and_a_result_waits_for_space() {
     assert_eq!(newest(&ledger).receipt["results"][0]["passed"], json!(11));
 }
 
-const WANTED: Wanted<'static> = Wanted {
-    provider_id: "local",
-    model_id: "qwen:27b",
-    version: "rev-1",
-    quantization: Some("Q4"),
-    goal: "Διόρθωσε το άθροισμα",
-    most_tokens: 1_000,
-    most_wall_ms: 60_000,
-    runs_before: 0,
-};
-
-/// A run that counts for `WANTED`.
-fn fitting(run: &str) -> Work<'_> {
-    Work {
-        goal: WANTED.goal.into(),
-        ..work(run)
-    }
-}
-
-fn why(ledger: &Ledger, run: &str, wanted: &Wanted<'_>) -> String {
-    match shown(ledger, run, wanted).unwrap_err() {
-        LedgerError::ContractRule { path, message } if path == "/run_id" => message,
-        other => panic!("{run}: {other:?}"),
-    }
-}
-
+/// A row that is broken off has to stay the newest one. One wrong bit in its number would put it below an older and better one, and one
+/// in the name of its model would make it one of somebody else.
 #[test]
-fn a_run_shows_its_own_record() {
-    let (_home, ledger) = fresh();
-    ran(
-        &ledger,
-        &Work {
-            answers: vec![1, 3, 2],
-            ..fitting("good")
-        },
-    );
-    let seen = shown(&ledger, "good", &WANTED).unwrap();
-    assert_eq!(
-        seen,
-        Shown {
-            root: "/Users/example/project".into(),
-            project_id: "model-measurement".into(),
-            ended: None,
-            calls_together: 3,
-            last_answer: vec!["evidence://answer-2".into()],
-            tries: 1,
+fn no_wrong_bit_hides_a_measurement_that_was_broken_off() {
+    for last in [exam("gone", "rev-1"), UNNAMED] {
+        let (home, ledger) = fresh();
+        for name in ["off-1", "off-2", "off-3"] {
+            begin(&ledger, &exam(name, "rev-1"));
         }
-    );
-    ran(
-        &ledger,
-        &Work {
-            answers: vec![],
-            end: Some("failed"),
-            ..fitting("silent")
-        },
-    );
-    let seen = shown(&ledger, "silent", &WANTED).unwrap();
-    assert_eq!(seen.ended.as_deref(), Some("checks_failed"));
-    assert_eq!((seen.calls_together, seen.last_answer), (0, vec![]));
-    // Two runs have had the exercise since it was handed out.
-    assert_eq!(seen.tries, 2);
-}
-
-#[test]
-fn a_run_that_says_nothing_about_the_exercise_is_refused() {
-    let (_home, ledger) = fresh();
-    ran(&ledger, &fitting("yesterday"));
-    let runs_before = newest_run(&ledger).unwrap();
-    let wanted = Wanted {
-        runs_before,
-        ..WANTED
-    };
-    let version = |version: &str, quantization: serde_json::Value| (json!(version), quantization);
-    let ours = || version("rev-1", json!("Q4"));
-    for (work, reason) in [
-        (
-            Work {
-                surface: Surface::Tui,
-                ..fitting("of-a-person")
-            },
-            "no measurement",
-        ),
-        (
-            Work {
-                project: "project-one",
-                ..fitting("of-another-evaluation")
-            },
-            "no measurement",
-        ),
-        (
-            Work {
-                model: "local/qwen:9b",
-                ..fitting("of-another-model")
-            },
-            "another model",
-        ),
-        (
-            Work {
-                goal: format!("{} ", WANTED.goal),
-                ..fitting("one-letter-more")
-            },
-            "another task",
-        ),
-        (
-            Work {
-                tokens: Some(1_001),
-                ..fitting("more-tokens")
-            },
-            "allowed more",
-        ),
-        (
-            Work {
-                wall_ms: Some(60_001),
-                ..fitting("more-time")
-            },
-            "allowed more",
-        ),
-        (
-            Work {
-                tokens: None,
-                ..fitting("without-a-limit")
-            },
-            "allowed more",
-        ),
-        (
-            Work {
-                end: None,
-                ..fitting("still-works")
-            },
-            "has not ended",
-        ),
-        (
-            Work {
-                setups: vec![],
-                ..fitting("never-asked-a-model")
-            },
-            "this version",
-        ),
-        (
-            Work {
-                setups: vec![version("rev-2", json!("Q4"))],
-                ..fitting("another-version")
-            },
-            "this version",
-        ),
-        (
-            Work {
-                setups: vec![ours(), version("rev-2", json!("Q4"))],
-                ..fitting("two-versions")
-            },
-            "this version",
-        ),
-        (
-            Work {
-                setups: vec![version("rev-1", json!("Q8"))],
-                ..fitting("another-quantization")
-            },
-            "this version",
-        ),
-        (
-            Work {
-                setups: vec![version("rev-1", json!(null))],
-                ..fitting("no-quantization")
-            },
-            "this version",
-        ),
-    ] {
-        ran(&ledger, &work);
-        let said = why(&ledger, work.run, &wanted);
-        assert!(said.contains(reason), "{}: {said}", work.run);
+        measured(&ledger, "good", EACH);
+        // Their numbers are free then, as after many measurements.
+        raw(&home)
+            .execute("DELETE FROM ability_exams WHERE receipt_number IS NULL", [])
+            .unwrap();
+        begin(&ledger, &last);
+        assert_eq!(standing(&ledger, "rev-1"), Standing::Unfinished);
+        for (what, found) in flipped(&home, &ledger, "ability_exams", "exam_number", 5) {
+            assert_eq!(found, Standing::Unfinished, "{what}");
+        }
     }
-    assert!(why(&ledger, "yesterday", &wanted).contains("older than its exercise"));
-    assert!(why(&ledger, "nobody", &wanted).contains("no such run"));
-    // The same run counts when nothing is wrong with it.
-    shown(&ledger, "yesterday", &WANTED).unwrap();
 }
 
+/// What does not read can have been about any model, so it stands for each of them until that one is measured again.
 #[test]
-fn a_helper_of_another_run_and_a_run_that_counted_before_are_refused() {
+fn a_new_measurement_helps_its_own_model_after_a_wrong_bit() {
     let (home, ledger) = fresh();
-    ran(&ledger, &fitting("above"));
-    ran(&ledger, &fitting("helper"));
+    let small = ModelRef {
+        model_id: "qwen:9b",
+        ..NAMED
+    };
+    let of_small = |exam_id| NewExam {
+        model_id: "qwen:9b",
+        ..exam(exam_id, "rev-1")
+    };
+    measured(&ledger, "a", EACH);
+    begin(&ledger, &of_small("gone"));
     raw(&home)
         .execute(
-            "UPDATE runs SET parent_run_id = 'above' WHERE run_id = 'helper'",
+            "UPDATE ability_exams SET model_id = 'qwen:9c' WHERE exam_id = 'gone'",
             [],
         )
         .unwrap();
-    assert!(why(&ledger, "helper", &WANTED).contains("for another one"));
-    let before = measured(&ledger, "a", EACH);
-    let used = before.receipt["attempts"][0]["run_id"].as_str().unwrap();
-    let goal = format!("Άσκηση {used}");
-    let same = Wanted {
-        goal: &goal,
-        ..WANTED
+    let is_damaged = |model| {
+        let found = ability::standing(&ledger, model);
+        assert!(matches!(found, Err(LedgerError::Corrupt(_))), "{found:?}");
     };
-    assert!(why(&ledger, used, &same).contains("earlier measurement"));
+    is_damaged(&NAMED);
+    is_damaged(&small);
+    measured(&ledger, "b", EACH);
+    assert!(matches!(standing(&ledger, "rev-1"), Standing::Measured(_)));
+    // Its measurement that was broken off is not forgotten because somebody has measured another model.
+    is_damaged(&small);
+    begin(&ledger, &of_small("again"));
+    assert_eq!(
+        ability::standing(&ledger, &small).unwrap(),
+        Standing::Unfinished
+    );
+    assert!(matches!(standing(&ledger, "rev-1"), Standing::Measured(_)));
 }
 
-fn raw(home: &Home) -> rusqlite::Connection {
-    rusqlite::Connection::open(home.ledger_path()).unwrap()
+/// Whoever breaks off a measurement does not get rid of what it has shown, and a good one after it does not either.
+#[test]
+fn each_verdict_stays_from_the_moment_when_it_was_given() {
+    let (_home, ledger) = fresh();
+    measured(&ledger, "a", 9);
+    begin(&ledger, &exam("off", "rev-1"));
+    let some = attempts(&ledger, "off", 1);
+    judged(&ledger, "off", &some[..3]).unwrap();
+    assert_eq!(standing(&ledger, "rev-1"), Standing::Unfinished);
+    // Other exercises, another version and another model are not counted with these.
+    let others = "b".repeat(64);
+    for (exam_id, other) in [
+        (
+            "other-suite",
+            NewExam {
+                suite_sha256: &others,
+                ..exam("other-suite", "rev-1")
+            },
+        ),
+        ("other-version", exam("other-version", "rev-2")),
+        (
+            "other-model",
+            NewExam {
+                model_id: "qwen:9b",
+                ..exam("other-model", "rev-1")
+            },
+        ),
+    ] {
+        begin(&ledger, &other);
+        judged(&ledger, exam_id, &some[3..5]).unwrap();
+    }
+    measured(&ledger, "b", EACH);
+    assert_eq!(
+        counted(&ledger),
+        [(true, 24, 24), (false, 3, 1), (true, 24, 21)]
+    );
+}
+
+#[test]
+fn a_result_has_exactly_the_verdicts_that_were_written_down() {
+    let (_home, ledger) = fresh();
+    begin(&ledger, &exam("a", "rev-1"));
+    let given = attempts(&ledger, "a", 2);
+    judged(&ledger, "a", &given).unwrap();
+    let mut better = given.clone();
+    better[5].why = None;
+    for other in [&better[..], &given[..23], &[]] {
+        let error = end(&ledger, "a", &seed_of("a"), other, 0).unwrap_err();
+        let is_told =
+            matches!(&error, LedgerError::ContractRule { path, .. } if path == "/attempts");
+        assert!(is_told, "{error:?}");
+    }
+    end(&ledger, "a", &seed_of("a"), &given, 0).unwrap();
+    // Nothing comes to a measurement that has its result.
+    assert!(judged(&ledger, "a", &better[5..6]).is_err());
+    assert_eq!(counted(&ledger), [(true, 24, 14)]);
+}
+
+#[test]
+fn a_measurement_is_forgotten_when_it_is_old_and_many_came_after_it() {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let (home, ledger, clock) = fresh_clocked();
+    let rows = || -> u32 {
+        let count = "SELECT count(*) FROM ability_exams";
+        raw(&home).query_row(count, [], |row| row.get(0)).unwrap()
+    };
+    begin(&ledger, &exam("off", "rev-1"));
+    clock.advance(31 * DAY);
+    measured(&ledger, "a", 2);
+    assert_eq!(rows(), 2, "it is old, and hardly anything came after it");
+    for number in 0..KEPT {
+        measured(&ledger, &format!("n{number}"), 2);
+    }
+    // The broken one is gone. The first one with a result has no receipt any more, and it still counts.
+    assert_eq!(rows(), KEPT + 1);
+    assert_eq!(counted(&ledger).len(), KEPT as usize + 1);
+}
+
+/// What is older than it seems would count again.
+#[test]
+fn a_clock_that_was_set_back_makes_no_measurement_older_than_the_newest_run() {
+    let (_home, ledger, clock) = fresh_clocked();
+    ran(&ledger, &work("before"));
+    clock.set(START_MS - 86_400_000);
+    assert_eq!(
+        begin(&ledger, &exam("a", "rev-1")).began_at,
+        "2026-12-23T18:00:00.000Z"
+    );
+    ran(&ledger, &work("after"));
+    assert_eq!(
+        begin(&ledger, &exam("b", "rev-1")).began_at,
+        "2026-12-22T18:00:00.000Z"
+    );
 }

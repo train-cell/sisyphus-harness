@@ -7,6 +7,7 @@
   "min_attempts": 12,
   "least_bound": 0.5,
   "unreported_version_days": 30,
+  "counted_days": 30,
   "small": ["small_change", "no_solution"],
   "large": ["large_change"],
   "small_size": { "files": 4, "lines": 200 },

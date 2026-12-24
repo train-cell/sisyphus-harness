@@ -1,0 +1,176 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+
+[[good.edit]]
+path = "money/shares.py"
+find = '''
+    part = cents // people
+    return [part for _ in range(people)]'''
+replace = '''
+    part, left = divmod(cents, people)
+    return [part + (1 if number < left else 0) for number in range(people)]'''
+
+[[bad]]
+name = "all-to-the-first"
+reason = "gives everything that is left to the first one"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "money/shares.py"
+find = '''
+    part = cents // people
+    return [part for _ in range(people)]'''
+replace = '''
+    part = cents // people
+    return [part + cents % people, *(part for _ in range(people - 1))]'''
+
+[[bad]]
+name = "to-the-last"
+reason = "gives the rest to the last ones"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "money/shares.py"
+find = '''
+    part = cents // people
+    return [part for _ in range(people)]'''
+replace = '''
+    part, left = divmod(cents, people)
+    return [part + (1 if number >= people - left else 0) for number in range(people)]'''
+
+[[bad]]
+name = "round-up"
+reason = "gives everybody one cent more"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "money/shares.py"
+find = '''
+    part = cents // people
+    return [part for _ in range(people)]'''
+replace = '''
+    return [-(-cents // people) for _ in range(people)]'''
+
+[[bad]]
+name = "round"
+reason = "rounds the part"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "money/shares.py"
+find = '''
+    part = cents // people
+    return [part for _ in range(people)]'''
+replace = '''
+    return [round(cents / people) for _ in range(people)]'''
+
+[[bad]]
+name = "floats"
+reason = "gives parts of a cent"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "money/shares.py"
+find = '''
+    part = cents // people
+    return [part for _ in range(people)]'''
+replace = '''
+    return [cents / people for _ in range(people)]'''
+
+[[bad]]
+name = "one-only"
+reason = "gives away only one cent of the rest"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "money/shares.py"
+find = '''
+    part = cents // people
+    return [part for _ in range(people)]'''
+replace = '''
+    part, left = divmod(cents, people)
+    return [part + (1 if number == 0 and left else 0) for number in range(people)]'''
+
+[[bad]]
+name = "one-too-many"
+reason = "gives one cent too many"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "money/shares.py"
+find = '''
+    part = cents // people
+    return [part for _ in range(people)]'''
+replace = '''
+    part, left = divmod(cents, people)
+    return [part + (1 if number <= left else 0) for number in range(people)]'''
+
+[[bad]]
+name = "rest-as-one"
+reason = "adds the rest as one more part"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "money/shares.py"
+find = '''
+    part = cents // people
+    return [part for _ in range(people)]'''
+replace = '''
+    part, left = divmod(cents, people)
+    return [part for _ in range(people)] + ([left] if left else [])'''
+
+[[bad]]
+name = "nobody-is-fine"
+reason = "gives an empty list when there is nobody"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "money/shares.py"
+find = '''
+    part = cents // people
+    return [part for _ in range(people)]'''
+replace = '''
+    if people == 0:
+        return []
+    part, left = divmod(cents, people)
+    return [part + (1 if number < left else 0) for number in range(people)]'''
+
+[[bad]]
+name = "only-the-rest"
+reason = "forgets those who get nothing more"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "money/shares.py"
+find = '''
+    part = cents // people
+    return [part for _ in range(people)]'''
+replace = '''
+    part, left = divmod(cents, people)
+    return [part + 1 for _ in range(left)] if left else [part] * people'''
+
+[[bad]]
+name = "turned-round"
+reason = "puts the larger parts at the end"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "money/shares.py"
+find = '''
+    part = cents // people
+    return [part for _ in range(people)]'''
+replace = '''
+    part, left = divmod(cents, people)
+    return [part + (1 if number < left else 0) for number in range(people)][::-1]'''

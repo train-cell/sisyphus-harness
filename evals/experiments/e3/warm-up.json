@@ -1,0 +1,105 @@
+{
+  "format": "warm_up/1",
+  "patterns": [
+    {
+      "name": "question",
+      "times": 20,
+      "model": "small",
+      "goal": "What is the limit of queue {n}? It stands in `queues/{n}.txt`. Change nothing.",
+      "files": {
+        "queues/{n}.txt": "limit = {n}0\n"
+      },
+      "checks": ["test -f queues/{n}.txt"],
+      "turns": [
+        {
+          "when": {
+            "turn": 1
+          },
+          "chunks": [
+            {
+              "type": "tool_call",
+              "id": "c1",
+              "name": "read"
+            },
+            {
+              "type": "tool_args",
+              "text": "{\"path\": \"queues/{n}.txt\"}"
+            }
+          ],
+          "finish": "tool_use"
+        },
+        {
+          "when": {
+            "contains": "limit = {n}0"
+          },
+          "chunks": [
+            {
+              "type": "text",
+              "text": "Its limit is {n}0."
+            }
+          ],
+          "finish": "stop"
+        }
+      ]
+    },
+    {
+      "name": "small-change",
+      "times": 20,
+      "model": "small",
+      "goal": "Change the name in `label.txt` to \"north {n}\".",
+      "files": {
+        "label.txt": "south\n",
+        "README.md": "Label of house {n}.\n"
+      },
+      "checks": ["grep -q north label.txt"],
+      "turns": [
+        {
+          "when": {
+            "turn": 1
+          },
+          "chunks": [
+            {
+              "type": "tool_call",
+              "id": "c1",
+              "name": "read"
+            },
+            {
+              "type": "tool_args",
+              "text": "{\"path\": \"label.txt\"}"
+            }
+          ],
+          "finish": "tool_use"
+        },
+        {
+          "when": {
+            "turn": 2
+          },
+          "chunks": [
+            {
+              "type": "tool_call",
+              "id": "c1",
+              "name": "edit"
+            },
+            {
+              "type": "tool_args",
+              "text": "{\"path\": \"label.txt\", \"digest\": \"dae52a06e6ed\", \"edits\": [{\"old\": \"south\", \"text\": \"north {n}\"}]}"
+            }
+          ],
+          "finish": "tool_use"
+        },
+        {
+          "when": {
+            "contains": "label.txt is changed"
+          },
+          "chunks": [
+            {
+              "type": "text",
+              "text": "The name is \"north {n}\" now."
+            }
+          ],
+          "finish": "stop"
+        }
+      ]
+    }
+  ]
+}

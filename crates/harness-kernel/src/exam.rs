@@ -7,14 +7,14 @@
 pub mod examiner;
 pub mod order;
 
-use crate::ability::{Policy, judge};
+use crate::ability::{Evidence, Policy, judge};
 use crate::app::App;
 use crate::errors::KernelError;
 use examiner::{Question, ask, unmeasured};
 use harness_ledger::Space;
 use harness_ledger::ability::runs::{Wanted, newest_run, shown};
 use harness_ledger::ability::{Attempt, Began, ModelRef, NewExam, Outcome, Recorded};
-use harness_ledger::ability::{begin_in, finish_in, standing_in};
+use harness_ledger::ability::{begin_in, finish_in, judged_in, measurements, standing_in};
 use harness_ledger::evolution::brake;
 use order::{Family, Step};
 use rand::random;
@@ -63,6 +63,8 @@ pub struct Exam {
 struct State {
     steps: Vec<Step>,
     runs_before: i64,
+    /// What earlier measurements have shown that count together with this one.
+    before: Evidence,
     attempts: Vec<Attempt>,
     /// The exercise that the model works on now.
     given: Option<Given>,
@@ -215,7 +217,8 @@ impl Exams {
             Err(Stopped::Refused(error)) => Err(error),
             Err(Stopped::BrokenOff(why)) => {
                 self.remove(exam_id);
-                Err(unmeasured(&why))
+                let text = format!("{why}, so this measurement has no result");
+                Err(unmeasured(&text))
             }
         }
     }
@@ -239,7 +242,7 @@ impl Exams {
 enum Stopped {
     /// This run does not count, or nobody could judge it now. The exercise stays open.
     Refused(KernelError),
-    /// Nothing that comes after this could be a fair result.
+    /// This exercise cannot have a fair verdict any more, and a measurement without it could be no fair result.
     BrokenOff(String),
 }
 
@@ -252,6 +255,7 @@ impl From<KernelError> for Stopped {
 impl Exam {
     fn begin(&self, app: &App) -> Result<Began, KernelError> {
         let steps = steps_of(app, &self.seed, Question::Suite)?;
+        let policy = rules()?;
         let model = &self.model;
         let new = NewExam {
             exam_id: &self.exam_id,
@@ -260,11 +264,22 @@ impl Exam {
             version: &model.version,
             revision: model.revision.as_deref(),
             quantization: model.quantization.as_deref(),
+            suite_sha256: &policy.suite.sha256,
+        };
+        let exact = ModelRef {
+            provider_id: new.provider_id,
+            model_id: new.model_id,
+            version: new.version,
+            quantization: new.quantization,
         };
         let ledger = &app.ledger;
-        let began = ledger.write_with(Space::Normal, |tx| begin_in(ledger, tx, &new))?;
+        let (began, before) = ledger.write_with(Space::Normal, |tx| {
+            let began = begin_in(ledger, tx, &new)?;
+            Ok((began, measurements(tx, &exact, new.suite_sha256)?))
+        })?;
         let mut state = locked(&self.state);
         state.steps = steps;
+        state.before = Evidence::counted(policy, &before, ledger.now_ms());
         state.runs_before = began.runs_before;
         Ok(began)
     }
@@ -290,7 +305,7 @@ impl Exam {
             .iter()
             .map(|one| (one.family.as_str(), one.why.is_none()))
             .collect();
-        let coming = order::next(&state.steps, policy, &seen);
+        let coming = order::next(&state.steps, policy, &state.before, &seen);
         let (step, number) = match (coming, again) {
             (None, None) => return Ok(Value::Null),
             (Some(coming), None) => coming,
@@ -327,11 +342,45 @@ impl Exam {
     }
 
     fn judge(&self, app: &App, run_id: &str) -> Result<Value, Stopped> {
-        let policy = rules()?;
         let mut state = locked(&self.state);
         let Some(given) = &state.given else {
             return Err(wrong("/exam_id", "no exercise is open").into());
         };
+        let why = match self.graded(app, given, run_id) {
+            Ok(why) => why,
+            // What counts nowhere does not take the verdicts with it that count.
+            Err(Stopped::BrokenOff(why)) if !given.counts => {
+                state.given = None;
+                let text = format!("{why}. This one does not count, and the measurement goes on");
+                return Err(unmeasured(&text).into());
+            }
+            Err(stopped) => return Err(stopped),
+        };
+        let verdict = json!({
+            "task_family": given.family, "exercise": given.number, "counts": given.counts,
+            "passed": why.is_none(), "why": why,
+        });
+        let attempt = given.counts.then(|| Attempt {
+            run_id: run_id.to_owned(),
+            family: given.family.clone(),
+            exercise: given.number,
+            why,
+        });
+        if let Some(attempt) = &attempt {
+            // First on the disk: whoever breaks off now does not get rid of it.
+            let write =
+                |tx: &harness_ledger::Transaction<'_>| judged_in(tx, &self.exam_id, attempt);
+            let written = app.ledger.write_with(Space::Normal, write);
+            written.map_err(KernelError::from)?;
+        }
+        state.attempts.extend(attempt);
+        state.given = None;
+        Ok(verdict)
+    }
+
+    /// What was wrong with the work of a run, or `None` when it is right.
+    fn graded(&self, app: &App, given: &Given, run_id: &str) -> Result<Option<String>, Stopped> {
+        let policy = rules()?;
         let wanted = Wanted {
             provider_id: &self.model.provider_id,
             model_id: &self.model.model_id,
@@ -343,16 +392,14 @@ impl Exam {
             runs_before: given.runs_before,
         };
         let seen = shown(&app.ledger, run_id, &wanted).map_err(KernelError::from)?;
-        if seen.tries != 1 {
-            return Err(Stopped::BrokenOff(
-                "an exercise was tried more than once, so this measurement has no result".into(),
-            ));
-        }
         let ended = seen.ended.as_deref().unwrap_or("completed");
         if seen.ended.is_some() && !OWN_FAULTS.contains(&ended) {
             return Err(Stopped::BrokenOff(format!(
-                "a run ended with {ended}, and that was not the doing of the model, so this measurement has no result"
+                "a run ended with {ended}, and that was not the doing of the model"
             )));
+        }
+        if let Some(why) = seen.spoiled {
+            return Err(Stopped::BrokenOff(why.to_owned()));
         }
         let folder = Path::new(&seen.root)
             .canonicalize()
@@ -369,27 +416,15 @@ impl Exam {
         let Some(is_good) = said["passed"].as_bool() else {
             return Err(unmeasured("the examiner gave no verdict").into());
         };
-        let why = (!is_good).then(|| {
+        Ok((!is_good).then(|| {
             let why = said["why"].as_str().unwrap_or_default().trim();
             let why = if why.is_empty() {
                 "it was not right"
             } else {
                 why
             };
-            why.chars().take(MOST_WHY).collect::<String>()
-        });
-        let verdict = json!({
-            "task_family": given.family, "exercise": given.number, "counts": given.counts, "passed": is_good, "why": why,
-        });
-        let attempt = given.counts.then(|| Attempt {
-            run_id: run_id.to_owned(),
-            family: given.family.clone(),
-            exercise: given.number,
-            why,
-        });
-        state.attempts.extend(attempt);
-        state.given = None;
-        Ok(verdict)
+            why.chars().take(MOST_WHY).collect()
+        }))
     }
 
     fn end(&self, app: &App, speed: &Value) -> Result<Recorded, KernelError> {
@@ -400,17 +435,18 @@ impl Exam {
             .iter()
             .map(|one| (one.family.as_str(), one.why.is_none()))
             .collect();
-        if state.given.is_some() || order::next(&state.steps, policy, &seen).is_some() {
+        let is_open = state.given.as_ref().is_some_and(|given| given.counts);
+        if is_open || order::next(&state.steps, policy, &state.before, &seen).is_some() {
             return Err(wrong("/exam_id", "there are exercises without a verdict"));
         }
         let outcome = Outcome {
             suite_version: &policy.suite.version,
-            suite_sha256: &policy.suite.sha256,
             seed: &self.seed,
             harness_version: env!("CARGO_PKG_VERSION"),
             speed,
             attempts: &state.attempts,
             runs_before: state.runs_before,
+            counted_days: policy.counted_days,
         };
         let ledger = &app.ledger;
         let model = ModelRef {

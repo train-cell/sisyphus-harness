@@ -2,10 +2,9 @@
  * A task that several agents do (plan §8.3). This run asks no model itself. It leads the runs below it, joins what they give, runs the checks
  * of the task over the whole, and has one receipt for all of them.
  */
-import { gitIn, readGit } from "@harness/context";
+
+import { HOOKS_FLAG } from "@harness/hooks";
 import {
-  type Changes,
-  changesIn,
   MixedHands,
   ORCHESTRATION_FLAGS,
   orchestrate,
@@ -15,22 +14,21 @@ import {
 } from "@harness/orchestrator";
 import { BRAND, type ContractTypes, KernelClient } from "@harness/protocol";
 import { hasRecipes } from "@harness/router";
-import {
-  type JsonRecord,
-  KernelRunStore,
-  type TaskContract,
-  totalUse,
-  type Usage,
-} from "@harness/runtime";
+import { type JsonRecord, KernelRunStore, totalUse } from "@harness/runtime";
 import { KernelTools } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
+import { reviewedBy } from "../review/desk.ts";
+import { goalFor } from "../review/goal.ts";
+import { usesBelow } from "../runs.ts";
 import { RunApprover } from "../work/approver.ts";
 import { Opened, type WorkOptions, type WorkResult } from "../work/assemble.ts";
 import type { Job } from "../work/begin.ts";
+import { changedIn } from "../work/changed.ts";
 import { CommandChecks } from "../work/checks.ts";
 import { storedFlags } from "../work/flags.ts";
 import type { Setup } from "../work/story.ts";
 import { Triage } from "../work/triage.ts";
+import { usedIn } from "../work/used.ts";
 import { ExternalHands } from "./external-hands.ts";
 import { HelperGuard } from "./guard.ts";
 import { KernelHands } from "./hands.ts";
@@ -65,7 +63,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const { appHome, own, hookFolders, preference, parts, history } = work;
   // Everybody who asks for this task shares one person.
   const asking = { ...work.asking, sitting: inTurn(work.asking.sitting) };
-  const { grant, model, note, signal } = work;
+  const { grant, model, note, signal, reviewer, goal } = work;
   const { run } = grant;
   const { contract } = run;
   const close = (thing: { close(): unknown }) => thing.close();
@@ -74,12 +72,19 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
   const tell = (event: Parameters<typeof store.append>[0]) => store.append(event);
-  const approver = new RunApprover({ ...asking, system, run, note, tell });
+  const person = new RunApprover({ ...asking, system, run, note, tell });
+  const rooms = new Rooms(system);
+  const judge = reviewer === undefined ? {} : { reviewer };
+  const approver = reviewedBy(
+    { ...{ appHome, system, run, rows, model, tell, ...judge }, lineOf: (one) => rooms.at(one) },
+    person,
+  );
   const changes = () => changedIn(contract);
   const checks = new CommandChecks({
     ...{ contract, kernel, approver },
     triage: hasRecipes(model.info.id, rows) ? new Triage(kernel, contract.project.root) : null,
     hasChanged: async () => ((await changes())?.files.length ?? 1) > 0,
+    goal: await goalFor(store, system, contract, goal),
   });
   const guard = opened.add(
     await HelperGuard.open({
@@ -89,12 +94,20 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
     }),
     close,
   );
-  const rooms = new Rooms(system);
   const width = agentsFor(await placesAt(system, model));
   const setup: JsonRecord = { ...setupOf(work, planner), phase: "setup" };
   await store.append({ type: "status", payload: setup });
   let hands: KernelHands | null = null;
   let outside: ExternalHands | null = null;
+  // Its helpers have runs of their own, and each one says for itself what it used.
+  const firedHere = () => ({
+    ...outside?.flagsFired,
+    ...(given === null || given.choice.way === "single"
+      ? {}
+      : { [ORCHESTRATION_FLAGS[given.choice.way].flag_id]: 1 }),
+    ...(guard.fired === 0 ? {} : { [HOOKS_FLAG.flag_id]: guard.fired }),
+  });
+  store.tellsUse(() => usedIn({ modelId: model.info.id, fired: firedHere() }));
   const result = await orchestrate(given, {
     ...{ contract, store, checks, changes, width, note, signal },
     command: (target, stop) =>
@@ -109,7 +122,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
     hands: ({ until }) => {
       hands = new KernelHands({
         around: {
-          ...{ appHome, own, hookFolders, asking, note },
+          ...{ appHome, own, hookFolders, asking, note, ...judge },
           ...(preference === undefined ? {} : { preference }),
           ...(parts === undefined ? {} : { parts }),
         },
@@ -123,31 +136,13 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
       });
       return new MixedHands(hands, outside);
     },
-    usage: async () => usageOf(system, run, hands?.receipts ?? new Map()),
+    usage: async () => totalUse(await usesBelow(system, run, hands?.receipts)),
   });
   // TypeScript does not see that `orchestrate` has called the function above.
   const [crew, others] = [hands as KernelHands | null, outside as ExternalHands | null];
-  const flagsFired = {
-    ...crew?.flagsFired,
-    ...others?.flagsFired,
-    ...(given === null || given.choice.way === "single"
-      ? {}
-      : { [ORCHESTRATION_FLAGS[given.choice.way].flag_id]: 1 }),
-  };
-  const unanswered = approver.unanswered + (crew?.unanswered ?? 0) + (others?.unanswered ?? 0);
+  const flagsFired = { ...crew?.flagsFired, ...firedHere() };
+  const unanswered = person.unanswered + (crew?.unanswered ?? 0) + (others?.unanswered ?? 0);
   return { ...result, flagsFired, unanswered, refused: null };
-}
-
-/** What the project has now that it did not have when the task began. */
-export async function changedIn({
-  project,
-  base_revision,
-}: Pick<TaskContract, "project" | "base_revision">): Promise<Changes | null> {
-  if (base_revision !== null && base_revision !== undefined)
-    return changesIn(project.root, base_revision);
-  const now = await readGit(gitIn(project.root));
-  // Before the first commit there is nothing to compare with, but git knows which files are there.
-  return now === null ? null : { files: now.changed, added: [], diff: "" };
 }
 
 /**
@@ -169,31 +164,11 @@ async function stageOf(system: System, run: Run, way: WayChoice["way"] | null) {
   return null;
 }
 
-/** All runs below this one that have ended. What a run after this one uses is not a part of it. */
-async function usageOf(
-  system: System,
-  { run_id, contract }: Run,
-  known: ReadonlyMap<string, ContractTypes["ResultReceipt"]>,
-): Promise<Usage> {
-  const all = new Map(known);
-  const above = new Set([run_id]);
-  const { project_id } = contract.project;
-  const { runs } = await system.call("run.list", { project_id, limit: 500 });
-  // The oldest first, so that whoever took the work of an agent over comes after that agent.
-  for (const one of runs.toReversed()) {
-    if (one.parent_run_id === null || !above.has(one.parent_run_id)) continue;
-    above.add(one.run_id);
-    if (all.has(one.run_id)) continue;
-    const { receipt } = await system.call("run.receipt", { run_id: one.run_id });
-    if (receipt !== null) all.set(one.run_id, receipt);
-  }
-  return totalUse([...all.values()].map(({ usage }) => usage));
-}
-
-function setupOf({ model, own, setup }: WorkOptions, planner: string): JsonRecord {
+function setupOf({ model, own, setup, reviewer }: WorkOptions, planner: string): JsonRecord {
   const said: Setup = {
     ...{ model: model.name, model_version: model.facts.version },
     ...{ model_quantization: model.facts.quantization, planner, is_local: model.isLocal },
+    ...(reviewer === undefined ? {} : { reviewer }),
     ...{ instructions: setup.instructions.map(({ path }) => path) },
     ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },
   };

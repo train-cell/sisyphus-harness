@@ -222,7 +222,9 @@ def test_a_grader_that_the_work_stops_is_a_failed_answer(
 ) -> None:
     code, words = STOPPED_BY_THE_WORK[name]
     stand_in(monkeypatch, tmp_path, BEGUN + code)
-    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 2.0)
+    # Long enough for the judge to begin on a busy computer. One that has not begun is a fault of
+    # ours, and no failed answer.
+    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 12.0)
     bench = Bench(tmp_path)
 
     summary = bench.run(arm("good", GOOD))

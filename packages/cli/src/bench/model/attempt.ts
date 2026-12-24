@@ -64,6 +64,9 @@ export class BrokenOff extends Error {
   readonly code = "ERR_BENCH_BROKEN_OFF";
 }
 
+/** A limit of the person: no further run may begin. */
+export class LimitReached extends BrokenOff {}
+
 const NOTHING = { instructions: [], skills: [], commands: [], servers: [], notes: [] };
 const EXERCISE: Kind = {
   project_id: "model-measurement",

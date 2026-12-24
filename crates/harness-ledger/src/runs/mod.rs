@@ -17,20 +17,20 @@ mod places;
 mod transitions;
 
 pub use crate::stream::{Feed, feed};
-pub use below::{ABOVE_ENDED, WRITE_TAKEN, Workplace, below};
+pub use below::{ABOVE_ENDED, WRITE_TAKEN, Workplace, below, of_task};
 pub use commands::{Answer, CommandKey};
 pub use events::{
     EventDraft, EventReceipt, RunEventRequest, append_event, append_event_with, events_after,
     replayed_event,
 };
-pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition};
+pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, finish_with, transition};
 pub use folder::{Folder, folder_of, folders_of_projects, open_folders};
 pub use list::{MAX_RUNS, RunQuery, RunSummary, list};
 pub use lost::{
     CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, Worker, abandon_ended, close, take_over,
 };
 pub use message::{EventMessage, RunEntry};
-pub use origins::{foreground, is_for_a_person, origins, origins_in, working};
+pub use origins::{foreground, is_for_a_person, is_real_work, origins, origins_in, working};
 pub use transitions::{ALL_STATES, allowed, is_terminal};
 
 pub(crate) use below::check_waits;

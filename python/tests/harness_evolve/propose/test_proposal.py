@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import sys
 import textwrap
@@ -24,6 +25,7 @@ from harness_evolve.observe.diagnose import (
 )
 from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.part import of_model
+from harness_evolve.switches import FITTING
 from harness_protocol.client import KernelClient
 from tests.harness_evolve.observe.evolve_support import PROPOSE, Json, Task
 from tests.harness_evolve.propose.propose_support import (
@@ -32,6 +34,7 @@ from tests.harness_evolve.propose.propose_support import (
     held_tokens,
     runs_of,
     shown,
+    whole_comparison,
     whole_trial,
 )
 from tests.harness_memory.memory_support import PATIENCE_S
@@ -54,7 +57,7 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
         "ring_2a",
     )
     assert contract["weakness"].startswith("Σε 3 ανεξάρτητες δουλειές")
-    assert contract["change"].startswith("Άφησε χώρο για 700 αντί για 600 tokens")
+    assert contract["change"].startswith("Συντόμευε μια συζήτηση όταν γεμίσει το 90%")
     assert [fix["task_id"] for fix in contract["expected_fixes"]] == ["case-one"]
     assert contract["expected_risks"][0]["task_id"] == "case-two"
     assert len(contract["expected_risks"]) == 3
@@ -204,6 +207,7 @@ def test_what_does_not_pay_waits_and_nothing_is_begun(desk: Desk) -> None:
 
 
 def test_what_saves_more_than_it_costs_goes_and_says_no_exception(desk: Desk) -> None:
+    desk.work.switch(FITTING)
     made = desk.propose(a_case(MODEL_LIMIT, 2_100))
     assert isinstance(made, Proposal), made
     economics = made.kept["economics"]
@@ -311,6 +315,7 @@ def test_a_part_that_somebody_holds_is_left_alone(desk: Desk) -> None:
 
 
 def test_checks_that_fail_ask_first_for_the_skill(desk: Desk) -> None:
+    desk.work.switch(FITTING)
     made = desk.propose(a_case(FAILED_VERIFICATION))
     assert isinstance(made, Proposal)
     assert (made.artifact_id, made.kept["candidate"]["organ_kind"]) == (
@@ -319,3 +324,33 @@ def test_checks_that_fail_ask_first_for_the_skill(desk: Desk) -> None:
     )
     stored = desk.home / "store" / "artifacts" / made.artifact_id
     assert stored.is_dir()
+
+
+def test_a_task_that_nobody_has_counted_is_not_free(desk: Desk) -> None:
+    case = a_case(CONTEXT_LOSS)
+    one, other = case.occasions
+    case = replace(case, occasions=(replace(one, tokens=10), replace(other, tokens=None)))
+    made = desk.propose(case)
+    assert isinstance(made, Proposal), made
+    assert held_tokens(desk) == (whole_comparison(30_000), 0)
+
+
+def test_a_proposal_that_nobody_can_read_holds_its_own_part_only(desk: Desk) -> None:
+    desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
+    case = a_case(CONTEXT_LOSS)
+    broken = desk.propose(case)
+    assert isinstance(broken, Proposal), broken
+    with desk.work.lab.stopped(), sqlite3.connect(desk.home / "state" / "ledger.sqlite") as ledger:
+        ledger.execute("UPDATE evolution_candidates SET authors_json = '[{'")
+    waits = desk.propose(case, artifact_id=broken.artifact_id)
+    assert isinstance(waits, NoProposal)
+    assert broken.candidate_id in waits.reason
+    other = desk.propose(case)
+    assert isinstance(other, Proposal), other
+    assert other.artifact_id != broken.artifact_id
+    wish: Json = {"candidate_id": broken.candidate_id, "reason": "χάλασε"}
+    desk.owner.call("promotion.reject", wish)
+    # The same change does not come again, also when nobody can read what it was.
+    again = desk.propose(case, artifact_id=broken.artifact_id)
+    assert isinstance(again, Proposal), again
+    assert again.sha256 != broken.sha256

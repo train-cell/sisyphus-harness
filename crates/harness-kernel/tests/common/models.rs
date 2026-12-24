@@ -58,6 +58,13 @@ pub fn ran(home: &Home, system: &mut Client, ran: &Ran<'_>) {
         "run.append_event",
         json!({"run_id": run, "event_type": "status", "payload": setup}),
     );
+    // Budget for its one request, as the runtime takes it.
+    ok(
+        system,
+        "guards.reserve",
+        json!({"run_id": run, "lease_epoch": 0, "attempt": 1, "provider_id": "local", "model_id": "qwen:27b",
+               "tokens_high": 100, "cost_usd_high": 0.0}),
+    );
     ok(&mut worker, "run.append_event", moves(run, "verifying"));
     ok(
         &mut worker,
@@ -78,6 +85,20 @@ pub fn measured_with(
     prefix: &str,
     passed: [u32; 3],
     each: u32,
+) -> Value {
+    let suite = suite();
+    let digest = suite["sha256"].as_str().unwrap();
+    measured_as(home, system, prefix, passed, each, ("rev-1", digest))
+}
+
+/// The same for another version of the model, or with other exercises.
+pub fn measured_as(
+    home: &Home,
+    system: &mut Client,
+    prefix: &str,
+    passed: [u32; 3],
+    each: u32,
+    (version, suite_sha256): (&str, &str),
 ) -> Value {
     let mut attempts = Vec::new();
     for (family, good) in FAMILIES.into_iter().zip(passed) {
@@ -101,28 +122,32 @@ pub fn measured_with(
     }
     let path = home.path().join("state/ledger.sqlite");
     let ledger = Ledger::open(&path, Arc::new(SystemClock), Arc::new(RandomIds)).unwrap();
+    let suite = suite();
     let exam = NewExam {
         exam_id: &format!("exam-{prefix}"),
         provider_id: "local",
         model_id: "qwen:27b",
-        version: "rev-1",
-        revision: Some("rev-1"),
+        version,
+        revision: Some(version),
         quantization: Some("Q4"),
+        suite_sha256,
     };
     let digits: String = prefix.bytes().map(|byte| format!("{byte:02x}")).collect();
-    let suite = suite();
     let recorded = ledger
         .write(|tx| {
             let began = ability::begin_in(&ledger, tx, &exam)?;
             let outcome = Outcome {
                 suite_version: suite["version"].as_str().unwrap(),
-                suite_sha256: suite["sha256"].as_str().unwrap(),
                 seed: &format!("{digits:0<64}"),
                 harness_version: "0.1.0",
                 speed: &json!({"ttft_ms": null, "tokens_per_second": null, "at_once": []}),
                 attempts: &attempts,
                 runs_before: began.runs_before,
+                counted_days: 30,
             };
+            for attempt in &attempts {
+                ability::judged_in(tx, exam.exam_id, attempt)?;
+            }
             ability::finish_in(&ledger, tx, exam.exam_id, &outcome)
         })
         .unwrap();

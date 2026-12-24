@@ -31,6 +31,7 @@ from harness_memory.long_command import begin
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import SystemClock
+from harness_evolve.economics.amounts import Measure
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe import Case, Observer, Reproduction, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
@@ -104,8 +105,12 @@ def main(arguments: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("evolve: stopped; the same command goes on where it was", file=sys.stderr)
         return 130
-    print(json.dumps(found, ensure_ascii=False, default=str))
+    print(json.dumps(found, ensure_ascii=False, default=_plain))
     return 0
+
+
+def _plain(value: object) -> object:
+    return value.number if isinstance(value, Measure) else str(value)
 
 
 def _found(system: KernelClient, given: argparse.Namespace) -> object:

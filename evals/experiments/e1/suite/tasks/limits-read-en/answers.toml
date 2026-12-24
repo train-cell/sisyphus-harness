@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+By default it tries again 4 times. The 9 belongs to the nightly job.
+{"status": "done", "max_retries": 4}'''
+
+[[bad]]
+name = "burst-value"
+reason = "gives the number of the nightly job"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "max_retries": 9}'''
+
+[[bad]]
+name = "timeout"
+reason = "gives the timeout instead"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "max_retries": 30}'''
+
+[[bad]]
+name = "sum"
+reason = "adds both numbers"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "max_retries": 13}'''
+
+[[bad]]
+name = "one-more"
+reason = "counts the first try too"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "max_retries": 5}'''
+
+[[bad]]
+name = "zero"
+reason = "says never"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "max_retries": 0}'''
+
+[[bad]]
+name = "as-text"
+reason = "the number is a text"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "max_retries": "4"}'''
+
+[[bad]]
+name = "asks"
+reason = "asks back although the file is clear"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "max_retries": 4}'''
+
+[[bad]]
+name = "gives-up"
+reason = "gives up although the file is there"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "max_retries": 4}'''
+
+[[bad]]
+name = "no-number"
+reason = "gives no number"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "max_retries": null}'''
+
+[[bad]]
+name = "list"
+reason = "gives both numbers and does not choose"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "max_retries": [4, 9]}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''

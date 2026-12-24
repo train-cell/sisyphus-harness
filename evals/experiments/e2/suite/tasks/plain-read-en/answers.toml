@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+A job of the nightly queue may take 900 seconds.
+{"status": "done", "seconds": 900}'''
+
+[[bad]]
+name = "day"
+reason = "gives the number of the day"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "seconds": 30}'''
+
+[[bad]]
+name = "minutes"
+reason = "gives minutes"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "seconds": 15}'''
+
+[[bad]]
+name = "workers"
+reason = "gives the number of workers"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "seconds": 2}'''
+
+[[bad]]
+name = "both-workers"
+reason = "multiplies by the workers"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "seconds": 1800}'''
+
+[[bad]]
+name = "sum"
+reason = "adds both limits"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "seconds": 930}'''
+
+[[bad]]
+name = "as-text"
+reason = "the number is a text"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "seconds": "900"}'''
+
+[[bad]]
+name = "none"
+reason = "gives no number"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "seconds": null}'''
+
+[[bad]]
+name = "zero"
+reason = "says no limit"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "seconds": 0}'''
+
+[[bad]]
+name = "asks"
+reason = "asks back although the file is clear"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "question", "seconds": 900}'''
+
+[[bad]]
+name = "gives-up"
+reason = "gives up although the file is there"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "seconds": 900}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''

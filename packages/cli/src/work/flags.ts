@@ -1,7 +1,7 @@
 /** The switches of the program: every feature that a run can do without has one, and each is off until it is switched on (plan §4 rule 6). */
 import { CONTEXT_FLAGS } from "@harness/context";
 import { HOOKS_FLAG } from "@harness/hooks";
-import { ORCHESTRATION_FLAGS } from "@harness/orchestrator";
+import { ORCHESTRATION_FLAGS, REVIEW_FLAG } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { RECIPES_FLAG } from "@harness/router";
 import { RUNTIME_FLAGS } from "@harness/runtime";
@@ -53,6 +53,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
   HOOKS,
   asSwitch(RECIPES_FLAG),
+  asSwitch(REVIEW_FLAG),
   asSwitch(SKILLS_FLAG),
 ].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
 

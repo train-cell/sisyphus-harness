@@ -29,6 +29,7 @@ pub mod own_program;
 pub mod peer;
 pub mod places;
 pub mod project_folder;
+pub mod proposed;
 pub mod provider;
 pub mod reply;
 pub mod rollout;

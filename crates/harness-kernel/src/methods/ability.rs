@@ -227,6 +227,7 @@ fn told(
         "reason": judged.reason,
         "text": judged.reason.text(),
         "held_by": judged.held_by,
+        "evidence": judged.evidence,
         "failed_in_a_row": failed.candidates,
         "newest": newest,
         "rules": Policy::built_in(),

@@ -1,0 +1,1 @@
+How many days in a row did the build fail at most, according to `build.log`? Change nothing. End your answer with one line of JSON with exactly these keys: `status`, which is `done`, `question` (you need something from me first) or `not_possible`; and `days`, the number.

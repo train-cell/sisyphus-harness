@@ -119,6 +119,8 @@ pub struct Plan {
     pub(super) kept: Kept,
     /// Folders above them, which stay where they are.
     pub(super) pins: Vec<PathBuf>,
+    /// The names of `SandboxSpec::frozen` as patterns, with their open folders as exceptions.
+    pub(super) frozen: Vec<Pattern>,
     /// Patterns of Ring 0, when a writable folder is a checkout of this product.
     pub(super) ring0: Vec<String>,
     pub(super) environment: BTreeMap<String, String>,
@@ -224,6 +226,12 @@ fn unwritable(spec: &SandboxSpec) -> Vec<Pattern> {
     spec.unwritable.iter().chain(unreadable).cloned().collect()
 }
 
+fn frozen((name, open): &(&str, &[&str])) -> Pattern {
+    let folders = open.iter().map(|open| format!("**/{name}/{open}"));
+    let unless = folders.flat_map(|folder| [format!("{folder}/**"), folder]);
+    (format!("**/{name}"), unless.collect())
+}
+
 fn overlaps(one: &Path, other: &Path) -> bool {
     one.starts_with(other) || other.starts_with(one)
 }
@@ -257,6 +265,7 @@ impl Plan {
             unwritable: unwritable(spec),
             kept: Kept::default(),
             pins: Vec::new(),
+            frozen: spec.frozen.iter().map(frozen).collect(),
             ring0: Vec::new(),
             environment: environment(spec)?,
             proxy_port: spec.proxy_port.map(std::num::NonZero::get),
@@ -265,6 +274,11 @@ impl Plan {
             closed: closed.to_vec(),
             keys,
         };
+        for path in &spec.unsaved {
+            if plan.writable.iter().any(|root| overlaps(path, root)) {
+                plan.protected.push(readable(path.clone())?);
+            }
+        }
         if let Some(results) = &plan.results {
             if plan
                 .project
@@ -362,11 +376,25 @@ impl Plan {
             .iter()
             .map(|pattern| (anywhere(pattern), Vec::new()))
             .collect();
-        let is_kept = is_below(&self.protected) || fits(&self.unwritable) || fits(&ring0);
+        let is_kept = is_below(&self.protected)
+            || fits(&self.unwritable)
+            || fits(&self.frozen)
+            || fits(&ring0);
         if is_git || !is_below(&self.writable) || is_kept {
             return Reach::Read;
         }
         Reach::Write
+    }
+
+    /// The folders that stay open in a folder of `frozen`.
+    pub(super) fn open_in(&self, folder: &Path) -> Vec<PathBuf> {
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+        let own = |(pattern, _): &&Pattern| *pattern == anywhere(&fold(&name));
+        let unless = self.frozen.iter().filter(own).flat_map(|(_, open)| open);
+        unless
+            .filter(|open| !open.ends_with('*'))
+            .filter_map(|open| Some(folder.join(open.rsplit('/').next()?)))
+            .collect()
     }
 
     /// Every folder that the command can read by name.

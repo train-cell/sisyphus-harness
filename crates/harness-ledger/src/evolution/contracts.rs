@@ -47,6 +47,7 @@ pub fn write_in(tx: &Transaction<'_>, input: &ChangeContract) -> Result<()> {
     if input.result.is_some() {
         return Err(refused("/result", "nothing has happened yet"));
     }
+    check_words(input)?;
     if candidates::load(tx, &input.candidate_id)?.mode != input.mode {
         return Err(refused("/mode", "the candidate has another mode"));
     }
@@ -75,6 +76,54 @@ pub fn write_in(tx: &Transaction<'_>, input: &ChangeContract) -> Result<()> {
         ],
     )?;
     blobs::refer_in(tx, "evidence", &input.candidate_id, &input.undo)
+}
+
+/// A person decides after these words and goes back after these steps. So each of them says something, and nothing stands there twice.
+fn check_words(input: &ChangeContract) -> Result<()> {
+    let of = |list: &str, items: &[Value], name: &str| -> Vec<(String, String)> {
+        let texts = items.iter().enumerate().map(|(at, item)| {
+            let text = item[name].as_str().unwrap_or_default();
+            (format!("/{list}/{at}/{name}"), text.to_owned())
+        });
+        texts.collect()
+    };
+    let mut texts = vec![
+        ("/weakness".to_owned(), input.weakness.clone()),
+        ("/change".to_owned(), input.change.clone()),
+    ];
+    texts.extend(of("expected_fixes", &input.expected_fixes, "outcome"));
+    texts.extend(of("expected_risks", &input.expected_risks, "risk"));
+    texts.extend(of("undo", &input.undo, "action"));
+    if let Some((path, _)) = texts.into_iter().find(|(_, text)| !says_something(text)) {
+        return Err(LedgerError::ContractRule {
+            path,
+            message: "nobody can read anything in this text".into(),
+        });
+    }
+    for (list, items, name) in [
+        ("expected_fixes", &input.expected_fixes, "task_id"),
+        ("expected_risks", &input.expected_risks, "task_id"),
+        ("undo", &input.undo, "step"),
+    ] {
+        let twice = items
+            .iter()
+            .enumerate()
+            .find(|(at, item)| items[..*at].iter().any(|other| other[name] == item[name]));
+        if let Some((at, _)) = twice {
+            return Err(LedgerError::ContractRule {
+                path: format!("/{list}/{at}/{name}"),
+                message: "this stands there twice".into(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Whether there is a letter or a digit in a text. Some letters of Hangul have no form of their own, and nobody sees them.
+pub(super) fn says_something(text: &str) -> bool {
+    text.chars().any(|sign| {
+        sign.is_alphanumeric() && !matches!(sign, '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}')
+    })
 }
 
 /// Reads the contract of a candidate, with its result if written.

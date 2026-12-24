@@ -18,6 +18,9 @@ from harness_evolve.observe.cases import CHANGE, FAILURE, Case, Occasion
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.observe.reproduce import Reproduction, Tries
 from harness_evolve.propose import NoProposal, Proposal, Proposer
+from harness_evolve.propose.operators import Draft
+from harness_evolve.propose.part import FILE_OF, RULE, Part
+from harness_evolve.propose.stage import stage
 from harness_evolve.propose.writer import CommandWriter, Model
 from harness_protocol.client import KernelClient, Token
 from tests.harness_evolve.observe.evolve_support import (
@@ -30,6 +33,7 @@ from tests.harness_evolve.observe.evolve_support import (
     a_work,
     receipt_of,
 )
+from tests.harness_memory.memory_support import PATIENCE_S
 from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
 
 # The project in which the kernel looks for the runs of a measurement.
@@ -70,6 +74,11 @@ def a_case(cause: str = CONTEXT_LOSS, times: int = 2, **more: Any) -> Case:
         slowed=0,
     )
     return replace(made, **more)
+
+
+def using(case: Case, tokens: int) -> Case:
+    """The same case when each of its tasks has used so many tokens."""
+    return replace(case, occasions=tuple(replace(one, tokens=tokens) for one in case.occasions))
 
 
 def shown(case: Case, *, wrong: tuple[str, ...] = ("case-one",)) -> Reproduction:
@@ -115,6 +124,26 @@ class Desk:
     def switches(self, evolution: bool, growth: bool) -> None:
         wish: Json = {"evolution_enabled": evolution, "growth_enabled": growth}
         self.owner.call("guards.set_killswitch", wish)
+
+
+def goes_live(desk: Desk, artifact_id: str, sha256: str) -> None:
+    """As the way into use will do it later, with the real switch of the store. No kernel runs
+    meanwhile."""
+    probe = kernel_binary().with_name("store-probe")
+    with desk.work.lab.stopped():
+        done = subprocess.run(
+            [probe, desk.home / "store", "promote", artifact_id, sha256],
+            capture_output=True, text=True, check=False, timeout=PATIENCE_S,
+        )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+
+
+def taught(desk: Desk, name: str, lines: list[str]) -> None:
+    """Rules that corrections of the person have taught, in use."""
+    text = "---\nname: μάθημα\n---\n" + "".join(f"- {line}\n" for line in lines)
+    part = Part(f"rule.learned-{name}", RULE, "1.0.0", None, {})
+    draft = Draft(part, {FILE_OF[RULE]: text.encode()}, "μάθημα")
+    goes_live(desk, part.artifact_id, stage(desk.system, desk.home, draft, "case-taught"))
 
 
 @pytest.fixture
@@ -165,6 +194,11 @@ def held_tokens(desk: Desk) -> tuple[int, int]:
 def used_tokens(desk: Desk) -> int:
     found: int = _day(desk)["settled_tokens"]
     return found
+
+
+def whole_comparison(tokens: int) -> int:
+    """What a whole trial of a repair may use when each attempt uses so many."""
+    return whole_trial(FIX) * tokens
 
 
 # ---------- a model that has been measured, and one that writes ----------
@@ -231,7 +265,7 @@ def measured_in(
     }
     done = subprocess.run(
         [str(kernel_binary().with_name("exam-probe")), str(home / "state" / "ledger.sqlite")],
-        input=json.dumps(told), capture_output=True, text=True, timeout=60, check=False,
+        input=json.dumps(told), capture_output=True, text=True, timeout=PATIENCE_S, check=False,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
 
@@ -256,3 +290,17 @@ def writes(
 def asked(folder: Path) -> Json:
     found: Json = json.loads((folder / "asked.json").read_text())
     return found
+
+
+def stored(desk: Desk, made: Proposal, name: str) -> str:
+    folder = desk.home / "store" / "artifacts" / made.artifact_id / "versions" / made.sha256
+    return (folder / name).read_text()
+
+
+def left_to_a_model(desk: Desk, artifact_id: str, case: Case) -> None:
+    """The owner takes back every change that the fixed rules know for this part."""
+    desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
+    while isinstance(made := desk.propose(case, artifact_id=artifact_id), Proposal):
+        wish: Json = {"candidate_id": made.candidate_id, "reason": "δεν βοήθησε"}
+        desk.owner.call("promotion.reject", wish)
+    assert made.code == "nothing_left", made

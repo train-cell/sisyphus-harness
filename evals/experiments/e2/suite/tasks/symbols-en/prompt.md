@@ -1,0 +1,1 @@
+Which symbols of this project have `table` in their name (small or capital letters), and where are they defined? Change nothing. End your answer with one line of JSON with exactly these keys: `status`, which is `done`, `question` (you need something from me first) or `not_possible`; and `places`, an object with the name of each symbol and its place as `path:line`.

@@ -161,7 +161,7 @@ fn greek_text_is_stored_as_written() {
 /// Decision D12 adds `otel_span_days`, the daily totals of old spans, which Appendix A would put in `telemetry_events`.
 /// The tables beyond Appendix A: `blob_access` and `otel_span_days` (decision 0002), and `commands`, the command log of
 /// every write with a command ID (decision 0002, "Repeats"). M1.2 adds the four tables of `docs/decisions/guards.md`.
-const EXTRA_TABLES: [&str; 26] = [
+const EXTRA_TABLES: [&str; 29] = [
     "ability_exams",
     "ability_lowered",
     "ability_receipts",
@@ -175,6 +175,8 @@ const EXTRA_TABLES: [&str; 26] = [
     "commands",
     "critic_questions",
     "drift_checks",
+    "economy_pauses",
+    "flag_uses",
     "gate_decisions",
     "good_states",
     "hardware_profiles",
@@ -188,6 +190,7 @@ const EXTRA_TABLES: [&str; 26] = [
     "session_versions",
     "shadow_choices",
     "trials",
+    "wished_trials",
 ];
 
 /// The Appendix A table that the ledger does not create: `run_commands` is run-only, and the command log replaces it

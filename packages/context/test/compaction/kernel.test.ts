@@ -171,7 +171,7 @@ describe("two programs at once", () => {
     const both = await Promise.all([ends(id, "η μία"), ends(id, "the other")]);
     expect(both[0]).toEqual(both[1]);
     await isWhole(id, both[0]?.digest ?? "");
-  }, 60_000);
+  });
 });
 
 describe("kill -9 of the kernel", () => {

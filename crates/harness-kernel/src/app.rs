@@ -77,6 +77,7 @@ impl App {
         clock: Arc<dyn Clock>,
     ) -> io::Result<Self> {
         let tokens = Tokens::create(&home.run_dir())?;
+        crate::own_program::place::sweep(&home);
         let instance_id = format!("kernel-{:016x}", random::<u64>());
         let ledger = Arc::new(
             Ledger::open(&home.ledger_path(), Arc::clone(&clock), Arc::new(RandomIds))

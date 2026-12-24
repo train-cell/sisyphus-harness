@@ -96,6 +96,8 @@ pub struct Session {
     /// For each task.
     pub errors: f64,
     pub tokens: f64,
+    /// `None` when a request of the session has no price.
+    pub cost_usd: Option<f64>,
     pub safety: BTreeSet<String>,
 }
 
@@ -243,6 +245,7 @@ fn session(connection: &Connection, session_id: &str) -> Result<Option<Session>>
     let roots: Vec<(String, String)> = roots.collect::<rusqlite::Result<_>>()?;
     let (mut found, mut tasks) = (Session::default(), 0_i64);
     let (mut errors, mut tokens) = (0_i64, 0_i64);
+    let mut cost_usd = Some(0.0);
     for (run_id, state) in roots {
         let state = last_state(connection, &run_id, state)?;
         if !matches!(state.as_str(), "succeeded" | "failed" | "budget_exhausted") {
@@ -259,13 +262,16 @@ fn session(connection: &Connection, session_id: &str) -> Result<Option<Session>>
                 }
             }
         }
-        tokens = tokens.saturating_add(tokens_of(connection, &run_id)?);
+        let (some, price) = used_by(connection, &run_id)?;
+        tokens = tokens.saturating_add(some);
+        cost_usd = cost_usd.zip(price).map(|(sum, one)| sum + one);
     }
     if tasks == 0 {
         return Ok(None);
     }
     found.errors = errors as f64 / tasks as f64;
     found.tokens = tokens as f64 / tasks as f64;
+    found.cost_usd = cost_usd.map(|sum: f64| sum / tasks as f64);
     Ok(Some(found))
 }
 
@@ -292,11 +298,13 @@ fn tree(connection: &Connection, run_id: &str) -> Result<Vec<String>> {
     Ok(runs.collect::<rusqlite::Result<_>>()?)
 }
 
-/// What they have used together. A request of which nobody knows the end counts with the most that it can have used.
-fn tokens_of(connection: &Connection, run_id: &str) -> Result<i64> {
+/// What they have used together, in tokens and in dollars. A request of which nobody knows the end counts with the most that it can have used,
+/// and one without a price makes the dollars unknown.
+fn used_by(connection: &Connection, run_id: &str) -> Result<(i64, Option<f64>)> {
     let sql = format!(
-        "{TREE} SELECT coalesce(sum(b.tokens), 0) FROM tree t CROSS JOIN budget_entries b ON b.run_id = t.run_id WHERE b.kind != 'refunded'"
+        "{TREE} SELECT coalesce(sum(b.tokens), 0), CASE WHEN count(*) = count(b.cost_usd) THEN coalesce(sum(b.cost_usd), 0.0) END
+         FROM tree t CROSS JOIN budget_entries b ON b.run_id = t.run_id WHERE b.kind != 'refunded'"
     );
     let mut statement = connection.prepare_cached(&sql)?;
-    Ok(statement.query_row(params![run_id], |row| row.get(0))?)
+    Ok(statement.query_row(params![run_id], |row| Ok((row.get(0)?, row.get(1)?)))?)
 }

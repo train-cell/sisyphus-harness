@@ -31,13 +31,14 @@ import { KernelTools } from "@harness/tools";
 import { codeOf, messageOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { evidenceText } from "../show/external.ts";
-import { closeQuestions, WRITE_TAKEN } from "../work/again.ts";
+import { WRITE_TAKEN } from "../work/again.ts";
 import { RunApprover } from "../work/approver.ts";
 import { Opened } from "../work/assemble.ts";
 import { CommandChecks, checksFor } from "../work/checks.ts";
 import { contractOf } from "../work/contract.ts";
 import { storedFlags } from "../work/flags.ts";
 import { projectAt } from "../work/project.ts";
+import { usedIn } from "../work/used.ts";
 import { fileAt, readyIn } from "./external-ready.ts";
 import type { HelperGuard } from "./guard.ts";
 import { type Around, endedOf, LEAD_STOPPED, notDone, submitBelow, takeBack } from "./hands.ts";
@@ -112,8 +113,7 @@ export class ExternalHands implements Pick<Hands, "work" | "goOn"> {
     });
     // How a run has ended stands in its record, whoever has worked on it.
     if (run === null || run.receipt !== undefined) return own.goOn(errand, listening, signal);
-    const grant = await takeBack(system, run, signal);
-    await closeQuestions(await around.asking.owner(), run.run_id, around.note);
+    const grant = await takeBack(system, run, around.note, signal);
     return this.#toEnd(grant, errand, nameIn(errand), listening, signal);
   }
 
@@ -189,6 +189,8 @@ export class ExternalHands implements Pick<Hands, "work" | "goOn"> {
     signal.addEventListener("abort", cancel, { once: true });
     try {
       const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
+      // The other program has parts of its own. That it was asked is a use of the run above.
+      store.tellsUse(() => usedIn({ modelId: name, fired: {} }));
       const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
       const approver = new RunApprover({
         ...{ ...asking, system, run, sitting: asking.sitting?.of(title) ?? null },
@@ -203,6 +205,8 @@ export class ExternalHands implements Pick<Hands, "work" | "goOn"> {
         ...{ contract, kernel, approver, triage: null },
         // Only a check that need not pass asks this, and a part has none.
         hasChanged: async () => true,
+        // The end condition of the person is for the whole task. A part has only commands.
+        goal: null,
       });
       const worked = await workOutside({
         ...{ contract, store, kernel, approver, checks, worker: workerOf(name) },

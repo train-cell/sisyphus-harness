@@ -13,17 +13,20 @@ mod devices;
 mod seal;
 mod store;
 
-pub use action::{Action, Answers, Bound, Decider, Pending, Question, Sealed};
+pub use action::{Action, Answers, Bound, Decider, Pending, Question, Review, Sealed};
 pub use devices::{Device, DeviceStore, DeviceToken, Devices, Invitation, MemoryDevices};
 pub use seal::ApprovalKey;
 pub use store::{ApprovalStore, Effect, MemoryApprovals, Rows};
 
 use crate::error::{Code, Result, TrustError};
+use crate::permission::Answerer;
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::eval_generated::{
-    ApprovalDecision, ApprovalDecisionKind, ApprovalRecord, ApprovalStatus, Mac,
+    ApprovalDecision, ApprovalDecisionKind, ApprovalKind, ApprovalRecord, ApprovalStatus, Mac,
 };
-use harness_protocol::contracts_generated::rpc_generated::{Id, PrincipalKind, Sha256, UtcTime};
+use harness_protocol::contracts_generated::rpc_generated::{
+    Id, Principal, PrincipalKind, Sha256, UtcTime,
+};
 use harness_protocol::contracts_generated::run_generated::Surface;
 use serde_json::Value;
 use std::sync::Arc;
@@ -36,6 +39,8 @@ const LONGEST_LIFE: Duration = Duration::from_secs(7 * 24 * 3600);
 /// So many wrong codes in this time, and then even the right one waits.
 const WRONG_CODES: u32 = 5;
 const WAIT_MS: i64 = 15 * 60 * 1000;
+/// How the automatic review signs. No person and no device has a name of this kind.
+const REVIEWER: &str = "auto-review";
 /// A record changes at most twice before it is over: it gets its answer, and it is used.
 const ROUNDS: u32 = 4;
 
@@ -116,67 +121,61 @@ impl Approvals {
 
     /// Asks a person (`trust.approval_create`). The question ends by itself after `life`.
     pub fn create(&self, action: &Action, now_ms: i64, life: Duration) -> Result<Question> {
-        let life = i64::try_from(life.as_millis())
-            .ok()
-            .filter(|_| !life.is_zero() && life <= LONGEST_LIFE)
-            .ok_or_else(|| {
-                refused(
-                    Code::InvalidInput,
-                    "an approval lasts between a moment and seven days",
-                )
-            })?;
-        let random: [u128; 3] = rand::random();
-        let record = ApprovalRecord {
-            approval_id: Id(format!("apr_{:032x}", random[0])),
-            session_id: action.session_id.clone(),
-            project_id: action.project_id.clone(),
-            run_id: action.run_id.clone(),
-            kind: action.kind,
-            summary: action.summary.clone(),
-            payload: action.payload.clone(),
-            payload_sha256: Sha256(canonical_sha256(&Value::Object(action.payload.clone()))),
-            principal: action.principal.clone(),
-            grant_id: action.grant_id.clone(),
-            target: action.target.clone(),
-            scopes: action.scopes.clone(),
-            policy_version: action.policy_version.clone(),
-            nonce: format!("{:032x}{:032x}", random[1], random[2]),
-            receipt_mac: Mac("0".repeat(64)),
-            expires_at_utc: utc(now_ms.saturating_add(life))?,
-            status: ApprovalStatus::Pending,
-            resolved_by_surface: None,
-            base_revision: action.base_revision.clone(),
-            eval_receipt_sha256: action.eval_receipt_sha256.clone(),
-            critic_receipt_sha256: action.critic_receipt_sha256.clone(),
-            issuer: action.issuer.clone(),
-            decision_revision: 0,
-            consumed_at_utc: None,
-            created_at: utc(now_ms)?,
-        };
-        let value = serde_json::to_value(&record)
-            .map_err(|_| refused(Code::Internal, "the approval cannot be written"))?;
-        harness_protocol::validate("ApprovalRecord", &value).map_err(|_| {
-            refused(
-                Code::InvalidInput,
-                "the action does not fit the contract of an approval",
-            )
-        })?;
+        let record = pending(action, now_ms, life)?;
         let is_for_owner = action.grant_id.is_none();
         let owner_devices = if is_for_owner && !action.is_for_the_owner_alone() {
             self.owner_devices()?
         } else {
             Vec::new()
         };
+        let bound = Bound {
+            owner_devices,
+            ..Bound::default()
+        };
+        self.question(self.keep(record, bound)?)
+    }
+
+    /// The yes of the automatic review to one command (`trust.review_allow`, plan §6.2). Nobody is asked, so there is no question that
+    /// waits: the record is made with its answer. It works once and for exactly this action, like the yes of a person, and it says that a
+    /// program gave it. The caller has asked the rules whether a review may answer. What has a ring or leaves this computer is refused
+    /// here once more.
+    pub fn by_review(
+        &self,
+        action: &Action,
+        review: Review,
+        now_ms: i64,
+        life: Duration,
+    ) -> Result<Sealed> {
+        if action.ring.is_some()
+            || action.kind != ApprovalKind::ToolExec
+            || action.grant_id.is_some()
+        {
+            return Err(refused(
+                Code::Denied,
+                "a review answers only for ordinary work in the project",
+            ));
+        }
+        let mut record = pending(action, now_ms, life)?;
+        record.status = ApprovalStatus::Approved;
+        let bound = Bound {
+            owner_devices: Vec::new(),
+            answered_by: Some(Principal {
+                kind: PrincipalKind::System,
+                id: Id(REVIEWER.into()),
+            }),
+            review: Some(review),
+        };
+        self.keep(record, bound)
+    }
+
+    fn keep(&self, record: ApprovalRecord, bound: Bound) -> Result<Sealed> {
         let mut sealed = Sealed {
             record,
-            bound: Some(Bound {
-                owner_devices,
-                answered_by: None,
-            }),
+            bound: Some(bound),
         };
         self.key.seal(&mut sealed)?;
         self.store.insert(&sealed)?;
-        self.question(sealed)
+        Ok(sealed)
     }
 
     fn question(&self, record: Sealed) -> Result<Question> {
@@ -227,7 +226,8 @@ impl Approvals {
     pub fn answers(&self, run_id: &Id) -> Result<Answers> {
         let rows = self.checked(self.store.of_run(run_id)?)?;
         let is_answer = |record: &Sealed| {
-            record.resolved_by_surface.is_some() && record.run_id.as_ref() == Some(run_id)
+            (record.resolved_by_surface.is_some() || record.review().is_some())
+                && record.run_id.as_ref() == Some(run_id)
         };
         Ok(Answers {
             given: rows.records.into_iter().filter(is_answer).collect(),
@@ -247,6 +247,46 @@ impl Approvals {
             questions,
             tampered,
         })
+    }
+
+    /// Prepares the question to a person about an action that may have a yes already (`trust.approval_create`). What a review has said about this
+    /// command is void from now on, in every state of its files: only the answer of the person counts. The unused yes of a person to exactly
+    /// this action is that answer, and it comes back. Their yes to another state stays what it was, a yes to that state alone.
+    pub fn before_asking(&self, action: &Action, now_ms: i64) -> Result<Option<Question>> {
+        let is_the_answer = |record: &Sealed| {
+            let asked = Action {
+                principal: record.principal.clone(),
+                grant_id: record.grant_id.clone(),
+                ..action.clone()
+            };
+            !is_over(record, now_ms)
+                && asked.drift(record).is_none()
+                && asked.base_revision == record.base_revision
+        };
+        let mut answer = None;
+        for record in self.open()?.records {
+            if record.status != ApprovalStatus::Approved || !action.is_same_command(&record) {
+                continue;
+            }
+            if record.answerer() == Answerer::Review {
+                self.end(&record, ApprovalStatus::Expired)?;
+            } else if answer.is_none() && is_the_answer(&record) {
+                answer = Some(record);
+            }
+        }
+        answer.map(|record| self.question(record)).transpose()
+    }
+
+    /// Whether this one says yes, as far as its record tells. Whether it says so to the action of now is for `consume`.
+    pub fn is_yes(&self, approval_id: &Id) -> Result<bool> {
+        Ok(self.load(approval_id)?.status == ApprovalStatus::Approved)
+    }
+
+    /// Whether a person has said no to anything in this run. When somebody has changed an answer of the run nobody knows, and that counts as a no.
+    pub fn has_no(&self, run_id: &Id) -> Result<bool> {
+        let Answers { given, tampered } = self.answers(run_id)?;
+        let is_no = |record: &Sealed| record.status == ApprovalStatus::Denied;
+        Ok(!tampered.is_empty() || given.iter().any(is_no))
     }
 
     /// Finds the question that a person means by its short code. Wrong codes are counted for each person.
@@ -411,6 +451,10 @@ impl Approvals {
                 "base_revision has moved since the approval; ask again",
             ));
         }
+        // A review never had a word to say about this, whatever it was asked before.
+        if record.review().is_some() && now.ring.is_some() {
+            return Err(refused(Code::Denied, "only a person says yes to this"));
+        }
         // The yes of a device is worth as much as the device is now, and it never was one for what only the owner answers.
         if let Some(device_id) = record.device_for_owner()
             && (now.is_for_the_owner_alone() || !self.acts_for_owner(&record, device_id)?)
@@ -428,6 +472,14 @@ impl Approvals {
     /// Writes down which questions and answers are over. The answer says how many.
     pub fn expire_due(&self, now_ms: i64) -> Result<usize> {
         self.end_all(ApprovalStatus::Expired, |record| is_over(record, now_ms))
+    }
+
+    /// Ends the open questions of a run whose program is gone, because nobody would hear the answer. That is no answer of a person, and a yes that
+    /// they have given stays.
+    pub fn close_questions(&self, run_id: &Id) -> Result<usize> {
+        self.end_all(ApprovalStatus::Expired, |record| {
+            record.status == ApprovalStatus::Pending && record.run_id.as_ref() == Some(run_id)
+        })
     }
 
     /// Takes back every open question and every unused yes of a device or a channel that was removed. The answer says how many.
@@ -491,6 +543,56 @@ impl Approvals {
             ))
         }
     }
+}
+
+/// The record of a question that nobody has answered.
+fn pending(action: &Action, now_ms: i64, life: Duration) -> Result<ApprovalRecord> {
+    let life = i64::try_from(life.as_millis())
+        .ok()
+        .filter(|_| !life.is_zero() && life <= LONGEST_LIFE)
+        .ok_or_else(|| {
+            refused(
+                Code::InvalidInput,
+                "an approval lasts between a moment and seven days",
+            )
+        })?;
+    let random: [u128; 3] = rand::random();
+    let record = ApprovalRecord {
+        approval_id: Id(format!("apr_{:032x}", random[0])),
+        session_id: action.session_id.clone(),
+        project_id: action.project_id.clone(),
+        run_id: action.run_id.clone(),
+        kind: action.kind,
+        summary: action.summary.clone(),
+        payload: action.payload.clone(),
+        payload_sha256: Sha256(canonical_sha256(&Value::Object(action.payload.clone()))),
+        principal: action.principal.clone(),
+        grant_id: action.grant_id.clone(),
+        target: action.target.clone(),
+        scopes: action.scopes.clone(),
+        policy_version: action.policy_version.clone(),
+        nonce: format!("{:032x}{:032x}", random[1], random[2]),
+        receipt_mac: Mac("0".repeat(64)),
+        expires_at_utc: utc(now_ms.saturating_add(life))?,
+        status: ApprovalStatus::Pending,
+        resolved_by_surface: None,
+        base_revision: action.base_revision.clone(),
+        eval_receipt_sha256: action.eval_receipt_sha256.clone(),
+        critic_receipt_sha256: action.critic_receipt_sha256.clone(),
+        issuer: action.issuer.clone(),
+        decision_revision: 0,
+        consumed_at_utc: None,
+        created_at: utc(now_ms)?,
+    };
+    let value = serde_json::to_value(&record)
+        .map_err(|_| refused(Code::Internal, "the approval cannot be written"))?;
+    harness_protocol::validate("ApprovalRecord", &value).map_err(|_| {
+        refused(
+            Code::InvalidInput,
+            "the action does not fit the contract of an approval",
+        )
+    })?;
+    Ok(record)
 }
 
 /// The one question with this code. All of them are compared, so the time says nothing about how many begin alike.

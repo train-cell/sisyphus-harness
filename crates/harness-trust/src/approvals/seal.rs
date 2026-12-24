@@ -323,6 +323,7 @@ mod tests {
         let bound = Bound {
             owner_devices: Vec::new(),
             answered_by: Some(owner().principal),
+            review: None,
         };
         assert_eq!(answered.bound, Some(bound));
         assert_eq!(place.rows.load(&old.approval_id).unwrap(), Some(answered));
@@ -371,7 +372,7 @@ mod tests {
                 row.record.receipt_mac.0 = mac.to_owned();
                 row.bound = Some(Bound {
                     owner_devices: devices,
-                    answered_by: None,
+                    ..Bound::default()
                 });
                 row
             };

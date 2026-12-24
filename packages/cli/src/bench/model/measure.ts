@@ -17,6 +17,7 @@ import {
   attempt,
   type Bench,
   BrokenOff,
+  LimitReached,
   type Limits,
   NO_MONEY,
   type Task,
@@ -107,7 +108,7 @@ async function one(
     return { exercise, isRight };
   } catch (error) {
     // The kernel does not count this run. The person hears of the limit that ended it.
-    throw done.stoppedBy === null ? error : new BrokenOff(done.stoppedBy, { cause: error });
+    throw done.stoppedBy === null ? error : new LimitReached(done.stoppedBy, { cause: error });
   }
 }
 
@@ -127,6 +128,16 @@ async function isTheSame({ model, factsNow, signal }: Measurement): Promise<void
     throw new BrokenOff("the server gives another version of the model now than at the beginning");
 }
 
+/**
+ * Why a trial that counts nowhere has no result, or null for a failure that ends the whole measurement: another model behind the name,
+ * the person who stops it, a kernel that is gone.
+ */
+function whyUnknown(error: unknown): string | null {
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  const isOfTrial = error instanceof LimitReached || code === "ERR_ABILITY_UNMEASURED";
+  return isOfTrial ? String(message) : null;
+}
+
 /** The other ways to write an edit, when the one in use was not always right. They propose a profile and give no right. */
 async function formatTrials(
   given: Measurement,
@@ -138,12 +149,20 @@ async function formatTrials(
   for (const format of otherFormats(given.editFormat, plain)) {
     let passed = 0;
     let attempts = 0;
-    // The exercises of before, so that both formats had the same ones. One that is wrong is reason enough to stop.
-    while (attempts < plain.attempts && passed === attempts) {
-      const again = { task_family: "exact_edit", exercise: attempts } as const;
-      const done = await one(given, purse, { editFormat: format }, again);
-      attempts += 1;
-      passed += done?.isRight === true ? 1 : 0;
+    try {
+      // The exercises of before, so that both formats had the same ones. One that is wrong is reason enough to stop.
+      while (attempts < plain.attempts && passed === attempts) {
+        const again = { task_family: "exact_edit", exercise: attempts } as const;
+        const done = await one(given, purse, { editFormat: format }, again);
+        attempts += 1;
+        passed += done?.isRight === true ? 1 : 0;
+      }
+    } catch (error) {
+      const why = whyUnknown(error);
+      if (why === null) throw error;
+      // All that counts is there already, and what broke this trial would break the next one.
+      given.say(`· exact edits with the format ${format}: not known. ${why}`);
+      break;
     }
     trials.push({ format, attempts, passed });
     given.say(`· exact edits with the format ${format}: ${passed} of ${attempts} right`);
@@ -204,11 +223,11 @@ class Purse {
     const cost = this.#price === null ? null : mostReserved(token_limit, this.#price);
     if (cost === null || this.#most === null) return { time_limit_s, token_limit, cost };
     if (this.#paid === null)
-      throw new BrokenOff(
+      throw new LimitReached(
         "the server does not say enough about what it used, so nobody knows how much is left of the money that you have allowed. Without --max-cost each exercise still has its own limit",
       );
     const left = this.#most - this.#paid;
-    if (left <= 0) throw new BrokenOff(NO_MONEY);
+    if (left <= 0) throw new LimitReached(NO_MONEY);
     return { time_limit_s, token_limit, cost: Math.min(cost, left / together) };
   }
 

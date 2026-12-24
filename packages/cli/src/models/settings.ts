@@ -45,6 +45,8 @@ export interface RoutingSettings {
   readonly prefer: Preference;
   /** `provider/model` that plans, splits, and looks at changes a second time. Null: the strongest one that the task may ask. */
   readonly planner: string | null;
+  /** `provider/model` that answers for you about commands, and judges a goal where no test does. Null: the model of the task itself. */
+  readonly reviewer: string | null;
 }
 
 export interface ModelsFile {
@@ -118,8 +120,14 @@ function routingIn(
   providers: readonly ProviderSettings[],
   usual: string | null,
 ): RoutingSettings {
-  const given = members(value, "routing", ["models", "local_only", "prefer", "planner"]);
-  const { local_only = true, prefer = "balanced", planner = null } = given;
+  const given = members(value, "routing", [
+    "models",
+    "local_only",
+    "prefer",
+    "planner",
+    "reviewer",
+  ]);
+  const { local_only = true, prefer = "balanced", planner = null, reviewer = null } = given;
   const models = list(given.models ?? [], "routing: models").map((name) => {
     if (typeof name === "string" && findModel(providers, name) !== null) return name;
     throw wrong(`routing: models has "${String(name)}", which is not in the file`);
@@ -131,9 +139,15 @@ function routingIn(
   if (typeof local_only !== "boolean") throw wrong("routing: local_only is true or false");
   const known: readonly unknown[] = PREFERENCES;
   if (!known.includes(prefer)) throw wrong(`routing: prefer is ${PREFERENCES.join(", ")}`);
-  if (planner !== null && (typeof planner !== "string" || findModel(providers, planner) === null))
-    throw wrong(`routing: planner has "${String(planner)}", which is not in the file`);
-  return { models, local_only, prefer: prefer as Preference, planner };
+  const oneIn = (what: string, name: unknown): string | null => {
+    if (name === null || (typeof name === "string" && findModel(providers, name) !== null))
+      return name;
+    throw wrong(`routing: ${what} has "${String(name)}", which is not in the file`);
+  };
+  return {
+    ...{ models, local_only, prefer: prefer as Preference },
+    ...{ planner: oneIn("planner", planner), reviewer: oneIn("reviewer", reviewer) },
+  };
 }
 
 /** Finds `provider/model`. The ID of a model may have a slash too. */

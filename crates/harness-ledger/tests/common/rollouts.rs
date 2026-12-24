@@ -144,13 +144,7 @@ impl World {
     }
 
     pub fn reason(&self, id: &str) -> Option<String> {
-        let filter = proposals::Filter::default();
-        let page = proposals::page(&self.ledger, &filter, 100, None).unwrap();
-        let found = page
-            .items
-            .into_iter()
-            .find(|one| one.candidate.candidate_id == id);
-        found.unwrap().reason
+        proposals::get(&self.ledger, id).unwrap().reason
     }
 
     pub fn decide(&self, id: &str, word: &str, decides: &str) {

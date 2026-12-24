@@ -1,16 +1,12 @@
 /** `eval compare A B`: two arms of finished trials side by side (plan H12). The numbers come from `harness_eval`; nothing is counted here. */
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import type { Io } from "../io.ts";
 import { duration, type Look, table, wrapped } from "../show/look.ts";
-
-const ROOT = resolve(fileURLToPath(import.meta.url), "../../../../..");
+import { askPython, ROOT, refusalIn } from "../trials/python.ts";
 
 export const evalCompare: Command = {
   name: "eval compare",
@@ -78,31 +74,12 @@ async function compare({ given, io, output, look }: Invocation): Promise<ExitCod
 
 /** The answer of the program. */
 async function ask(words: readonly string[], io: Io): Promise<string> {
-  const python = resolve(ROOT, ".venv/bin/python");
-  if (!existsSync(python)) {
-    throw new NotAvailable("Python is not set up for trials. In a checkout: scripts/setup.sh");
-  }
   const args = ["-m", "harness_eval.report", "compare", "--root", ROOT, ...words];
-  const program = spawn(python, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
-  const stop = () => program.kill("SIGTERM");
-  if (io.interrupted.aborted) stop();
-  io.interrupted.addEventListener("abort", stop, { once: true });
-  let [out, err] = ["", ""];
-  program.stdout.setEncoding("utf8").on("data", (piece: string) => {
-    out += piece;
-  });
-  program.stderr.setEncoding("utf8").on("data", (piece: string) => {
-    err += piece;
-  });
-  const code = await new Promise<number | null>((done, fail) => {
-    program.once("error", fail);
-    program.once("close", done);
-  }).finally(() => io.interrupted.removeEventListener("abort", stop));
+  const { code, out, err } = await askPython({ args, io });
   if (io.interrupted.aborted) throw new Interrupted("nothing was compared");
   if (code === 0) return out;
-  // `report: ERR_…: words`: the code is for a program, and the words are for a person.
-  const refused = /^report: ERR_[A-Z_]+: (.+)$/m.exec(err)?.[1];
-  if (refused !== undefined) throw new UsageError(refused);
+  const refused = refusalIn("report", err);
+  if (refused !== null) throw new UsageError(refused.words);
   throw new NotAvailable(`the comparison broke off: ${err.trim().split("\n").at(-1) ?? code}`);
 }
 
