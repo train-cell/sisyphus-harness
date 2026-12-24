@@ -90,26 +90,34 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-24, 20:20. Build gate M0 has passed (tag `m0-build`), 32 of 61 chunks are on main, M4.2 is the last one. All chunks of
-M2 and M3 are on main, so their build gates can be built. Decision D27: a reviewed chunk may land before one that its card names, when it
-holds nothing of it. The order of landing is M4.3, M4.4, M4.7, then M4.5, M4.6 and M4.8. Before each landing the branch gets main merged in.
+State of 2026-12-24, 23:15. Build gate M0 has passed (tag `m0-build`), 32 of 61 chunks are on main, M4.2 is the last one. Decision D27: a
+reviewed chunk may land before one that its card names, when it holds nothing of it. The order of landing is M6.2, gate M2, M4.3, M4.4, M4.7,
+then M4.5, M4.6 and M4.8, then M5.1 and what stands on it. Before each landing the branch gets main merged in. The briefs of all reviews
+stand in `.cache/briefs/review-*.md`. A thing that a Haiku has built is always read by an Opus reviewer and by the orchestrator.
 
-- Real tests (`build/real-tests`): the owner wants no test that replaces a function of ours. The first review is done and the full check was
-  green. Next: main has to be merged in (12 files of tests), then a second reviewer reads it. It lands inside the next chunk.
+- Real tests (`build/real-tests`): no test may replace a function of ours. Full check green, main is merged in. A second reviewer reads it
+  (`review-second.md`). It lands inside the next chunk.
 - A repair of the sandbox (`build/sandbox-leftovers`, Ring 0): folders of runs whose kernel was killed while it removed them are taken away by
-  the next kernel. Under its first review; it needs a second one, and lands inside the next chunk too.
-- Gate M2 (`build/gate-M2`): being built. Then gate M3.
-- M4.3 (`build/M4.3`): the first review found that the gate believed times that it was told, that a change could get a second trial, and that a
-  single unlucky task ended a good change. A fixer repairs these (`.cache/briefs/M4.3-fix.md`, decisions D45 and D46). Then the second
-  review, one comparison of full size by hand, and the landing.
-- M4.4 (`build/M4.4`, already joined with M4.3 in the worktree `join2`): the first of its two reviews runs in `M4.4-B`.
-- M4.7 (`build/M4.7`, joined with both in `join3`): built, waits for its two reviews.
-- M4.5 (`build/M4.5`, flag lab), M4.6 (`build/M4.6`, radar) and M5.1 (`build/M5.1`, plugins): the first builder has finished. Each waits for a
-  reviewer who also completes it (`.cache/briefs/review-M4.5.md`, `review-M4.6.md`, `review-M5.1.md`).
-- M4.8 (`build/M4.8`, pilot): the orchestrator builds it. The five stories of E6 run with the real program and played models.
-- M6.2 (`build/M6.2`, channels): the first reviewer completes it. M8.4 (`build/M8.4`, final report): being built.
+  the next kernel. First review done and repaired. It needs the second one (`review-second.md`), and lands inside the next chunk too.
+- What a run has used (`build/used`, worktree `M4.4-B`, decision D48): the count of a flag and of a part stands with the end of its run.
+  Built, without a full check. It joins M4.5 or M5.4.
+- Gate M2 (`build/gate-M2`): built, full check green, waits for its review. Gate M3 (`build/gate-M3`): the learner is being completed.
+- M6.2 (`build/M6.2`, channels): the second reviewer found eight points, one of them that a client that asks again got its wish done three
+  times. They are repaired. Next: a look at the repair, then the landing.
+- M4.3 (`build/M4.3`): the fixer is at the end of the list (`M4.3-fix.md`, decisions D45 and D46). Then the second review, one comparison of
+  full size by hand, and the landing.
+- M4.4 (`build/M4.4`): the second reviewer repairs what the first one found (`M4.4-B-findings.md`). M4.7 (joined with both in `join3`): built,
+  waits for its two reviews.
+- M4.5 (`build/M4.5`, flag lab): the first builder has finished, a reviewer has to complete it.
+- M4.6 (`build/M4.6`, radar): the orchestrator has rebuilt it after twelve findings, two of them critical. It waits for its review and for the
+  join with M4.4.
+- M4.8 (`build/M4.8`, pilot): the orchestrator builds it. Four of the five stories of E6 are being played again in the worktree `pilot-run`,
+  because the arm had answered for the wrong shop. The final run comes after the join with M4.3, M4.4, M4.7 and M4.6.
+- M5.1 (`build/M5.1`, plugins) and M5.4 (`build/M5.4`, homeostasis): built, wait for reviewers who complete them. M5.2 (`build/M5.2`, `/grow`):
+  its builder closes the open rows. M8.4 (`build/M8.4`, final report): built, waits for its review, lands after M4.8.
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
+- Nothing starts what has a time yet (scheduler, gateway, the nightly work of the engine). The lasting program comes with M6.5.
 
 That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9). The real screen recorder was never started, it needs the
 permission of the owner (M3.5).
