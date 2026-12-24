@@ -321,6 +321,19 @@ importers:
         specifier: workspace:*
         version: link:../testkit
 
+  packages/gateways:
+    dependencies:
+      '@harness/cron':
+        specifier: workspace:*
+        version: link:../cron
+      '@harness/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@harness/testkit':
+        specifier: workspace:*
+        version: link:../testkit
+
   packages/hooks:
     dependencies:
       '@harness/protocol':
