@@ -31,7 +31,9 @@ function scene(outcomes: CheckResult["outcome"][] = ["passed"], extra: Partial<L
     ...extra,
   };
   const phases = () =>
-    store.events.map(({ payload }) => (payload as { phase?: string }).phase ?? "end");
+    store.events.map(
+      ({ event_type, payload }) => (payload as { phase?: string }).phase ?? event_type,
+    );
   const run = (lead: Lead, more: Partial<LeadDeps> = {}) =>
     leadTask(contract, { ...deps, ...more }, lead);
   return { contract, clock, store, deps, run, phases, looks: () => looks };
@@ -47,7 +49,10 @@ describe("a run that a program leads", () => {
     expect(receipt).toMatchObject({ terminal_state: "succeeded", usage: USED });
     expect(receipt.checks).toEqual([{ check_id: "note", outcome: "passed", detail: "ματιά 1" }]);
     expect(answer).toBe("Δύο μέρη έγιναν.");
-    expect(phases()).toEqual(["started", "board", "verifying", "check", "input", "answer", "end"]);
+    expect(phases()).toEqual([
+      ...["started", "board", "verifying", "check"],
+      ...["token_delta", "input", "answer", "done"],
+    ]);
     expect(store.entries.map(({ role, text }) => [role, text])).toEqual([
       ["user", "Διόρθωσε τη σημείωση και τρέξε τα tests."],
       ["assistant", "Δύο μέρη έγιναν."],
@@ -73,7 +78,7 @@ describe("a run that a program leads", () => {
     expect(looks()).toBe(3);
     expect(phases()).toEqual([
       ...["started", "verifying", "check", "repair", "board", "verifying", "check"],
-      ...["verifying", "check", "end"],
+      ...["verifying", "check", "token_delta", "done"],
     ]);
   });
 
@@ -135,7 +140,7 @@ describe("a run that a program leads", () => {
       return work;
     });
     expect(third.receipt).toMatchObject({ terminal_state: "cancelled" });
-    expect(outside.phases().filter((phase) => phase === "end")).toHaveLength(1);
+    expect(outside.phases().filter((phase) => phase === "done")).toHaveLength(1);
   });
 
   it("stays open when the program itself is broken, and the next worker reads what was done", async () => {
