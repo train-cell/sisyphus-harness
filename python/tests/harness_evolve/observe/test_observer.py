@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from harness_evolve.observe import Case, rises
+from harness_protocol.rules import SAFE_MAX
 from tests.harness_evolve.observe.evolve_support import (
     MISSED,
     PROJECT,
@@ -248,6 +249,13 @@ def test_a_person_who_stops_a_task_has_seen_no_failure(work: Work) -> None:
     look = work.look()
     assert (look.stopped, look.failed) == (2, 0)
     assert work.told() == []
+
+
+def test_a_sum_that_nobody_reads_exactly_is_unknown(work: Work) -> None:
+    work.run("Διόρθωσε το αρχείο", Task(tokens=SAFE_MAX, answered=SAFE_MAX))
+    assert (work.look().done, work.look().runs) == (1, 0)
+    [end] = work.told()
+    assert end["metadata"]["tokens"] is None
 
 
 def test_the_clock_of_the_computer_may_jump(work: Work) -> None:
