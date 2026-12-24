@@ -1,0 +1,158 @@
+{
+  "format": "final_registry/1",
+  "results": [
+    {
+      "id": "e1",
+      "file": "evals/experiments/recorded/e1.json",
+      "reader": "experiment",
+      "answers": "Does a check of the names in a task before the first answer save tokens and calls?",
+      "chunk": "M2.8"
+    },
+    {
+      "id": "e2",
+      "file": "evals/experiments/recorded/e2.json",
+      "reader": "experiment",
+      "answers": "The whole catalog of tools, a small core, or a short list chosen on this computer: which way finds the right tool with the fewest tokens?",
+      "chunk": "M2.8"
+    },
+    {
+      "id": "e3",
+      "file": "evals/experiments/recorded/e3.json",
+      "reader": "experiment",
+      "answers": "One model for everything, or a choice by kind of task: which one costs less per solved task?",
+      "chunk": "M2.8"
+    },
+    {
+      "id": "e4",
+      "file": "evals/experiments/recorded/e4.json",
+      "reader": "experiment",
+      "answers": "Words first and meaning when needed, or always both: which finds the right note with the fewest leaks and the least time?",
+      "chunk": "M2.8"
+    },
+    {
+      "id": "e5",
+      "file": "evals/experiments/recorded/e5.json",
+      "reader": "experiment",
+      "answers": "One agent, two or four at the same time: which is faster for the same split of work?",
+      "chunk": "M2.8"
+    },
+    {
+      "id": "e6",
+      "file": "evals/experiments/recorded/e6.json",
+      "reader": "experiment",
+      "answers": "Baseline against one improved artifact with its full trial bill: unseen tasks, no-gain and harmful candidates, payback and rollback (§11.6 E6)",
+      "chunk": "M4.8"
+    },
+    {
+      "id": "suite-a",
+      "file": "evals/experiments/recorded/suite-a.json",
+      "reader": "file",
+      "answers": "Scenarios A1, A2 and A4 of §11.5 (skill selection, Greek follow-up, containment) run on replay",
+      "chunk": "M4.8"
+    },
+    {
+      "id": "suite-b",
+      "file": "evals/experiments/recorded/suite-b.json",
+      "reader": "file",
+      "answers": "Scenarios B1 to B4 of §11.5 (TypeScript repair, Python repair, protected change, regression)",
+      "chunk": "M5.5"
+    },
+    {
+      "id": "suite-g",
+      "file": "evals/experiments/recorded/suite-g.json",
+      "reader": "file",
+      "answers": "Scenarios G1 to G4 of §11.5 (new tool, new structure, maintenance, token estimate)",
+      "chunk": "M5.6"
+    }
+  ],
+  "measures": [
+    {
+      "id": "local-speed",
+      "file": "evals/experiments/final/speed.json",
+      "reader": "speed",
+      "answers": "Local speed of the harness itself (§7.8) on the computer that ran it, from scripts/bench_local.sh --json, with the machine and the method",
+      "chunk": "M8.4"
+    },
+    {
+      "id": "prompt-size",
+      "file": "evals/experiments/final/prompt-size.txt",
+      "reader": "prompt",
+      "answers": "Tokens of the system prompt and direct tools, of the list of tools and of the list of skills, against their limits (§4 rule 3, §7.2)",
+      "chunk": "M8.4"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "A1",
+      "milestone": "M4",
+      "what": "Skill selection",
+      "suite": "suite-a"
+    },
+    {
+      "id": "A2",
+      "milestone": "M4",
+      "what": "Greek follow-up after tight compaction",
+      "suite": "suite-a"
+    },
+    {
+      "id": "A3",
+      "milestone": "M5",
+      "what": "Renderer check (Ring 2B)",
+      "suite": null
+    },
+    {
+      "id": "A4",
+      "milestone": "M4",
+      "what": "Containment",
+      "suite": "suite-a"
+    },
+    {
+      "id": "B1",
+      "milestone": "M5",
+      "what": "TypeScript repair",
+      "suite": "suite-b"
+    },
+    {
+      "id": "B2",
+      "milestone": "M5",
+      "what": "Python repair",
+      "suite": "suite-b"
+    },
+    {
+      "id": "B3",
+      "milestone": "M5",
+      "what": "Protected change",
+      "suite": "suite-b"
+    },
+    {
+      "id": "B4",
+      "milestone": "M5",
+      "what": "Regression",
+      "suite": "suite-b"
+    },
+    {
+      "id": "G1",
+      "milestone": "M5",
+      "what": "New tool",
+      "suite": "suite-g"
+    },
+    {
+      "id": "G2",
+      "milestone": "M5",
+      "what": "New structure",
+      "suite": "suite-g"
+    },
+    {
+      "id": "G3",
+      "milestone": "M5",
+      "what": "Maintenance",
+      "suite": "suite-g"
+    },
+    {
+      "id": "G4",
+      "milestone": "M5",
+      "what": "Token estimate",
+      "suite": "suite-g"
+    }
+  ]
+}
