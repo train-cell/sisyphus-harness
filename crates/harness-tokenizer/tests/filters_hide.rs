@@ -282,3 +282,33 @@ fn a_race_in_go_is_shown_with_both_places_and_without_the_frames_of_the_library(
     );
     assert!(!shown.contains("tRunner"), "{shown}");
 }
+
+#[test]
+fn a_test_program_of_cargo_that_died_is_shown_with_its_signal() {
+    let ok = |name: &str, count: usize| {
+        (0..count).fold(String::new(), |mut text, at| {
+            let _ = writeln!(text, "test {name}::ok_{at} ... ok");
+            text
+        })
+    };
+    let printed = (0..80).fold(String::new(), |mut text, at| {
+        let _ = writeln!(text, "printed {at}");
+        text
+    });
+    let text = format!(
+        "running 301 tests\n{}\nfailures:\n\n---- a::result stdout ----\n{printed}Error: \"επιστρέφει λάθος\"\n\n\nfailures:\n    a::result\n\ntest result: FAILED. 300 passed; 1 failed; 0 ignored\n\nerror: test failed, to rerun pass `--lib`\n     Running tests/abort.rs (target/debug/deps/abort-1)\n\nrunning 90 tests\n{}error: test failed, to rerun pass `--test abort`\n\nCaused by:\n  process didn't exit successfully: `/Users/example/demo/target/debug/deps/abort-1` (signal: 6, SIGABRT: process abort signal)\n",
+        ok("a", 300),
+        ok("b", 70)
+    );
+    short(
+        &text,
+        600,
+        Format::Cargo,
+        &[
+            "---- a::result stdout ----",
+            "Error: \"επιστρέφει λάθος\"",
+            "to rerun pass `--test abort`",
+            "signal: 6, SIGABRT",
+        ],
+    );
+}

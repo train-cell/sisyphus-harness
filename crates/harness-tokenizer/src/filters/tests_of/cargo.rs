@@ -33,8 +33,11 @@ enum Part {
 
 pub(in crate::filters) fn mark(sheet: &mut Sheet<'_>) {
     let mut part = Part::Run;
+    // A check that gives back an error prints it as its last line, and nothing panics.
+    let mut given_back = None;
     for at in 0..sheet.len() {
         let line = sheet.lines.get(at);
+        let is_block = part == Part::Printed;
         let next = |weight, kind, part| (Some((weight, kind)), part);
         let (found, then) = if let Some(outcome) = outcome(line) {
             match outcome {
@@ -56,6 +59,8 @@ pub(in crate::filters) fn mark(sheet: &mut Sheet<'_>) {
             next(weight::FAULT, Kind::Failure, Part::Message(0))
         } else if line.starts_with("note: run with `RUST_BACKTRACE") {
             next(weight::NOISE, Kind::Other, Part::Printed)
+        } else if line.starts_with("  process didn't exit successfully: ") {
+            next(weight::FAULT, Kind::Failure, Part::Run)
         } else if line == "failures:" {
             next(weight::FAINT, Kind::Other, Part::Names)
         } else if line.trim_start().starts_with("Running ") || line.starts_with("running ") {
@@ -78,5 +83,14 @@ pub(in crate::filters) fn mark(sheet: &mut Sheet<'_>) {
             sheet.set(at, weight, kind);
         }
         part = then;
+        if part != Part::Printed || line.starts_with("---- ") {
+            let is_over = !matches!(part, Part::Message(_));
+            if let Some(error) = given_back.take_if(|_| is_block && is_over) {
+                sheet.set(error, weight::FAULT, Kind::Failure);
+            }
+            given_back = None;
+        } else if line.starts_with("Error: ") {
+            given_back = Some(at);
+        }
     }
 }
