@@ -409,14 +409,14 @@
     },
     "EvolutionEconomics": {
       "type": "object",
-      "description": "Cost of a trial against its expected and measured saving over 30 days.",
+      "description": "What a change costs and saves in 30 days: US dollars, tokens and minutes of a person. The three are never added and never converted.",
       "properties": {
         "candidate_id": {
           "$ref": "rpc.schema.json#/$defs/Id"
         },
         "trial_cost_usd": {
-          "type": "number",
-          "description": "Cost of the trial in US dollars.",
+          "type": ["number", "null"],
+          "description": "What the trial, the review and 30 days of upkeep cost, in US dollars. Null when unknown.",
           "minimum": 0,
           "maximum": 100000
         },
@@ -432,6 +432,42 @@
           "minimum": -100000,
           "maximum": 100000
         },
+        "trial_cost_tokens": {
+          "type": ["integer", "null"],
+          "description": "What the trial, the review and 30 days of upkeep cost, in tokens. Null when unknown.",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "expected_saving_30d_tokens": {
+          "type": ["integer", "null"],
+          "description": "Expected saving in 30 days, in tokens. Null when unknown.",
+          "minimum": -1000000000000,
+          "maximum": 1000000000000
+        },
+        "measured_saving_30d_tokens": {
+          "type": ["integer", "null"],
+          "description": "Measured saving in 30 days, in tokens. Null when unknown.",
+          "minimum": -1000000000000,
+          "maximum": 1000000000000
+        },
+        "trial_cost_minutes": {
+          "type": ["number", "null"],
+          "description": "What the trial, the review and 30 days of upkeep cost, in minutes of a person. Null when unknown.",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "expected_saving_30d_minutes": {
+          "type": ["number", "null"],
+          "description": "Expected saving in 30 days, in minutes of a person. Null when unknown.",
+          "minimum": -100000,
+          "maximum": 100000
+        },
+        "measured_saving_30d_minutes": {
+          "type": ["number", "null"],
+          "description": "Measured saving in 30 days, in minutes of a person. Null when unknown.",
+          "minimum": -100000,
+          "maximum": 100000
+        },
         "exempt_reason": {
           "$ref": "#/$defs/ExemptReason"
         }
@@ -440,7 +476,13 @@
         "candidate_id",
         "trial_cost_usd",
         "expected_saving_30d_usd",
-        "measured_saving_30d_usd"
+        "measured_saving_30d_usd",
+        "trial_cost_tokens",
+        "expected_saving_30d_tokens",
+        "measured_saving_30d_tokens",
+        "trial_cost_minutes",
+        "expected_saving_30d_minutes",
+        "measured_saving_30d_minutes"
       ],
       "additionalProperties": false
     },

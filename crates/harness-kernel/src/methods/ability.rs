@@ -1,9 +1,11 @@
 //! `ability.record_hardware` and `ability.hardware` (plan Appendix J1): what this computer can do, as it was measured.
-//! `ability.record_model`, `ability.level` and `ability.lower` (Appendix J2 and J3): what a model can do, and what it may do with that.
+//! `ability.exam_plan`, `ability.begin_exam`, `ability.next_exercise`, `ability.judge` and `ability.end_exam` (Appendix J2): the
+//! measurement of a model, held by the kernel. `ability.level` and `ability.lower` (J3): what it may do with the result.
 
-use super::{Context, decode, only_keys, write};
+use super::{Context, decode, id_param, only_keys, write};
 use crate::ability::{Judged, Policy, Reason, judge};
 use crate::errors::KernelError;
+use crate::exam::{self, Again};
 use crate::room;
 use harness_guards::at_once::Machine;
 use harness_ledger::ability::{ModelRef, Standing};
@@ -76,30 +78,59 @@ pub fn hardware(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     }))
 }
 
-/// `ability.record_model`: keeps what a measurement of a model has shown. It has to come from the exercises of this build, and the ledger
-/// compares it with the runs that it names. A level is not in it: nobody can send one.
-pub fn record_model(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    harness_protocol::validate("AbilityReceipt", params)
+/// `ability.exam_plan`: what a measurement would ask, after a look whether work can be judged here at all.
+pub fn exam_plan(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &[])?;
+    exam::plan(context.app)
+}
+
+/// `ability.begin_exam`: begins the measurement of a model. From here on the model has no level until it has its result.
+pub fn begin_exam(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    harness_protocol::validate("AbilityModel", params)
         .map_err(|error| KernelError::params(&error))?;
-    let suite = Policy::built_in().map(|policy| &policy.suite);
-    let is_ours = suite.is_some_and(|ours| {
-        params["suite"]["version"] == ours.version && params["suite"]["sha256"] == ours.sha256
-    });
-    if !is_ours {
-        return Err(KernelError::contract_rule(
-            "/suite",
-            "these are not the exercises of this build",
-        ));
-    }
-    write(
-        context,
-        "ability.record_model",
-        params,
-        |ledger, tx, receipt: Value| {
-            let recorded = ability::record_in(ledger, tx, &receipt)?;
-            serde_json::to_value(recorded).map_err(|error| LedgerError::Internal(error.to_string()))
-        },
-    )
+    let app = context.app;
+    app.exams.begin(app, context.connection, decode(params)?)
+}
+
+#[derive(Deserialize, Serialize)]
+struct NextAsk {
+    exam_id: String,
+    #[serde(default)]
+    again: Option<Again>,
+}
+
+/// `ability.next_exercise`: the exercise that comes now. The kernel chooses it.
+pub fn next_exercise(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: NextAsk = decode(params)?;
+    let app = context.app;
+    let again = ask.again.as_ref();
+    app.exams.next(app, context.connection, &ask.exam_id, again)
+}
+
+#[derive(Deserialize, Serialize)]
+struct JudgeAsk {
+    exam_id: String,
+    run_id: String,
+}
+
+/// `ability.judge`: has the work of a run judged. The caller names the run, and says nothing about how it went.
+pub fn judge_run(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: JudgeAsk = decode(params)?;
+    let app = context.app;
+    app.exams
+        .judge(app, context.connection, &ask.exam_id, &ask.run_id)
+}
+
+/// `ability.end_exam`: writes the result. A level is not in it.
+pub fn end_exam(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["exam_id", "speed"])?;
+    let speed = &params["speed"];
+    harness_protocol::validate("AbilitySpeed", speed)
+        .map_err(|error| KernelError::params(&error))?;
+    let exam_id = id_param(params, "exam_id")?;
+    let app = context.app;
+    let recorded = app.exams.end(app, context.connection, exam_id, speed)?;
+    serde_json::to_value(recorded).map_err(|error| LedgerError::Internal(error.to_string()).into())
 }
 
 /// One exact model, as its provider and its receipt name it.
@@ -196,6 +227,7 @@ fn told(standing: Option<&Standing>, now_ms: i64) -> Value {
         "reason": judged.reason,
         "text": judged.reason.text(),
         "held_by": judged.held_by,
+        "evidence": judged.evidence,
         "newest": newest,
         "rules": policy,
     })

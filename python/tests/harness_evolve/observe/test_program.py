@@ -70,7 +70,8 @@ if not first.exists():
     first.with_suffix('.part').rename(first)
     time.sleep(600)
 if not seen.exists():
-    listed = subprocess.run(['ps', '-A', '-ww', '-o', 'args='], capture_output=True, text=True)
+    ps = ['ps', '-A', '-ww', '-o', 'args=']
+    listed = subprocess.run(ps, capture_output=True, text=True)
     seen.write_text(listed.stdout)
 """
     (tmp_path / "arm.json").write_text(json.dumps(arm(waits + GUESSES)))

@@ -398,6 +398,7 @@ function setupOf(
   const given: Setup = {
     model: model.name,
     model_version: model.facts.version,
+    model_quantization: model.facts.quantization,
     profile: { id: profile.id, source: profile.source, status: profile.status },
     is_local: model.isLocal,
     ...(reviewer === undefined ? {} : { reviewer }),

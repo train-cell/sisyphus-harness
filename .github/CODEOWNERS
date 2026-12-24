@@ -18,6 +18,8 @@
 /scripts/                        @owner
 /python/tests/harness_eval/      @owner
 /python/tests/harness_protocol/  @owner
+/.venv/                          @owner
+/.cache/target/*/harness-kernel  @owner
 /Cargo.toml                      @owner
 /Cargo.lock                      @owner
 /package.json                    @owner

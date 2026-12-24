@@ -22,6 +22,11 @@ paths = [
   # The tests of the judge. Whoever is judged cannot weaken them (plan §0 rule 11).
   "python/tests/harness_eval/**",
   "python/tests/harness_protocol/**",
+  # What the kernel and git start from this checkout with all rights of the person: the Python of the
+  # judges, and the kernel itself. Git does not hold these files, so the seal does not list them.
+  # The rest of the build folder is free, so that a run can build.
+  ".venv/**",
+  ".cache/target/*/harness-kernel",
   # Everything the files above need to build (plan §6.1).
   "Cargo.toml",
   "Cargo.lock",

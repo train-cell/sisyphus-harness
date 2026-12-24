@@ -1,0 +1,469 @@
+"""From a case to a proposal, or to the reason why there is none (plan §10.1 steps 3, 4, 11, H10).
+
+A proposal is one candidate in the kernel: one change of one part with its whole contract, the trial
+that was admitted for it, and money set aside for the whole comparison. It changes nothing that is
+in use. The gate decides about it later (M4.3), and a person where one is needed.
+
+Everything that is refused here is refused by the kernel again, from the files.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Final
+
+from harness_eval.arena.task import load_suite
+from harness_memory.distill.author import NOT_STARTED
+from harness_memory.errors import MemoryFailure
+from harness_protocol.client import KernelClient, KernelError
+
+from harness_evolve.clock import Clock
+from harness_evolve.errors import EvolveFailure
+from harness_evolve.observe.cases import CHANGE, Case, Occasion
+from harness_evolve.observe.examples import CODE_OF, EXAMPLES
+from harness_evolve.observe.record import Json
+from harness_evolve.observe.reproduce import OPEN_SUITE, REPEAT, Reproduction
+from harness_evolve.propose.answer import LostAnswer, answer_of, forget, forget_others
+from harness_evolve.propose.one import the_one_change
+from harness_evolve.propose.operators import Draft, drafts_for, parts_for, say
+from harness_evolve.propose.part import EDITED, RULE, SKILL, Part, part_of
+from harness_evolve.propose.rank import SAVING, Amount, Costs, Worth, weigh, with_upkeep
+from harness_evolve.propose.runs import GONE, NOBODY, tidy, writes_of
+from harness_evolve.propose.stage import stage
+from harness_evolve.propose.trial import Refused, Trial, Writing
+from harness_evolve.propose.words import (
+    BY_HAND,
+    LESSON,
+    LOST,
+    REASONS,
+    RISK,
+    SOLVED,
+    undo,
+    weakness,
+)
+from harness_evolve.propose.writer import UNFIT, Writer, draft_from, wish_for
+from harness_evolve.switches import PROPOSE, is_on
+
+# The new version and the one of now (plan §11.4).
+ARMS: Final = 2
+# When nobody has counted what a task of this kind uses.
+A_TASK_TOKENS: Final = 30_000
+# What a person needs to read a change of text.
+REVIEW: Final = Amount(0.0, 0, 2.0)
+# The most that one answer of a writing model may use.
+WRITING_TOKENS: Final = 20_000
+AT_RISK: Final = 3
+PAGE: Final = 100
+
+# What the kernel answers to a change, and what it means here.
+_REFUSALS: Final = {
+    "ERR_ABILITY_LEVEL": "level",
+    "ERR_CHANGE_TOO_LARGE": "level",
+    "ERR_MORE_RIGHTS": "refused",
+    "ERR_RING0": "refused",
+    "ERR_DENIED": "refused",
+    "ERR_CHANGE_KNOWN": "refused",
+    "ERR_CANDIDATE_OPEN": "refused",
+    "ERR_STALE_BASE": "refused",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class NoProposal:
+    code: str
+    reason: str
+    # What it would have been worth, when it came so far.
+    worth: Worth | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Proposal:
+    candidate_id: str
+    artifact_id: str
+    sha256: str
+    change: str
+    worth: Worth
+    trial_id: str
+    # The run that has the money for the comparison.
+    run_id: str
+    # The whole answer of the kernel.
+    kept: Json
+
+
+@dataclass(frozen=True, slots=True)
+class Tried:
+    """A change that did not stay."""
+
+    sha256: str
+    case_id: str
+    what: str
+    # Its last state, such as `rejected`.
+    how: str
+
+
+class Proposer:
+    """`writer` is asked only when the fixed rules have nothing left."""
+
+    def __init__(
+        self,
+        system: KernelClient,
+        app_home: Path,
+        clock: Clock,
+        *,
+        writer: Writer | None = None,
+        open_suite: Path = OPEN_SUITE,
+    ) -> None:
+        self._system = system
+        self._home = app_home
+        self._clock = clock
+        self._writer = writer
+        self._suite = open_suite
+        self._routes: dict[str, Json | None] = {}
+
+    def propose(
+        self, case: Case, shown: Reproduction, *, artifact_id: str | None = None
+    ) -> Proposal | NoProposal:
+        """One change for the case. `artifact_id` when it has to be a change of this part."""
+        if not is_on(self._system, PROPOSE):
+            raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is proposed")
+        if case.next_step != CHANGE:
+            return none_for(case, case.next_step)
+        if shown.case_id != case.case_id:
+            raise EvolveFailure("ERR_CASE", "this is what was shown for another case")
+        if not shown.is_reproduced or not shown.shown_by:
+            return none_for(case, "not_shown", shown.why_not or "no example goes wrong")
+        wanted = [one for one in parts_for(case) if artifact_id in (None, one[0])]
+        if not wanted:
+            raise EvolveFailure("ERR_PART", "this part has nothing to do with the case")
+        self._tidy()
+        left_out: list[str] = []
+        for draft in self._drafts(case, wanted, left_out):
+            return self._try(case, shown, draft)
+        return self._written(case, shown, wanted, left_out)
+
+    def _tidy(self) -> None:
+        """What earlier calls have left: trials without a candidate, and answers without a trial."""
+        still_open = tidy(self._system, self._clock, self.candidates_of)
+        forget_others(self._home, map(writes_of, still_open))
+
+    # ---------- which change ----------
+
+    def _drafts(
+        self, case: Case, wanted: Sequence[tuple[str, str]], left_out: list[str]
+    ) -> Iterator[Draft]:
+        """The changes that the rules know and that nobody has tried, the least powerful first."""
+        for part, tried in self._parts(wanted, left_out, case.language):
+            known = {one.sha256 for one in tried} | {one.what for one in tried}
+            for draft in drafts_for(case, part):
+                if known.isdisjoint((draft.sha256, draft.what)):
+                    yield draft
+
+    def _parts(
+        self, wanted: Sequence[tuple[str, str]], left_out: list[str], language: str | None
+    ) -> Iterator[tuple[Part, list[Tried]]]:
+        """The parts that may change now, each with what was tried and did not stay."""
+        for artifact_id, kind in wanted:
+            tried: list[Tried] = []
+            is_open = False
+            for one in self.candidates_of(artifact_id):
+                candidate = one["candidate"]
+                if candidate["status"] in GONE:
+                    # What the kernel cannot read is known by its content only.
+                    what = one["contract"]["change"] if "contract" in one else ""
+                    how = candidate["status"]
+                    sha256, case_id = candidate["candidate_sha256"], candidate["cluster_id"]
+                    tried.append(Tried(sha256, case_id, what, how))
+                    left_out.append(f"{what} ({one.get('reason') or how})".strip())
+                elif candidate["status"] != "promoted":
+                    is_open = True
+                    left_out.append(f"{artifact_id}: {candidate['candidate_id']}")
+            if is_open:
+                continue
+            try:
+                yield part_of(self._system, self._home, artifact_id, kind), tried
+            except EvolveFailure as problem:
+                if problem.code != EDITED:
+                    raise
+                left_out.append(say(BY_HAND, language).format(name=artifact_id))
+
+    def candidates_of(self, artifact_id: str | None = None) -> Iterator[Json]:
+        """The newest first. All of them, or the ones of one part. Of one that the kernel cannot
+        read there is only a `candidate` with its names, its content and its state."""
+        cursor = None
+        while True:
+            ask: Json = {"limit": PAGE, "cursor": cursor, "artifact_id": artifact_id}
+            page = self._system.call("promotion.candidates", ask)
+            yield from page["items"]
+            yield from ({"candidate": one} for one in page["unreadable"])
+            cursor = page["next_cursor"]
+            if cursor is None:
+                return
+
+    # ---------- a change of the rules ----------
+
+    def _try(self, case: Case, shown: Reproduction, draft: Draft) -> Proposal | NoProposal:
+        the_one_change(draft.part.files, draft.files)
+        worth = self.worth_of(case, shown, draft.tokens_each)
+        if not worth.goes:
+            return none_for(case, "waits", worth.why(case.language or "en"), worth)
+        with self._trial(case, draft.part) as trial:
+            try:
+                trial.begin(worth.costs.trial)
+            except Refused as refused:
+                return none_for(case, refused.code, refused.why, worth)
+            return self._keep(case, shown, draft, worth, trial, [])
+
+    def keep_one(
+        self, case: Case, shown: Reproduction, draft: Draft, authors: list[Json], *, is_staged: bool
+    ) -> Proposal | NoProposal:
+        """A change that somebody else has made, on the same way. `is_staged`: the store has this
+        version already."""
+        if not is_on(self._system, PROPOSE):
+            raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is proposed")
+        self._tidy()
+        worth = self.worth_of(case, shown, draft.tokens_each)
+        with self._trial(case, draft.part) as trial:
+            try:
+                trial.begin(worth.costs.trial)
+            except Refused as refused:
+                return none_for(case, refused.code, refused.why, worth)
+            return self._keep(case, shown, draft, worth, trial, authors, is_staged=is_staged)
+
+    def worth_of(self, case: Case, shown: Reproduction, tokens_each: int = 0) -> Worth:
+        """What the change is expected to bring, against the whole comparison, the time of the
+        person who reads it, and its tokens in every session."""
+        costs = Costs(self._comparison(case, len(shown.shown_by)), REVIEW)
+        return weigh(case, with_upkeep(costs, tokens_each=tokens_each, sessions=case.of_tasks))
+
+    def worth_before(self, case: Case) -> Worth:
+        """The same before anybody has shown the case again, for the order of the cases. The
+        examples of a case are at most so many."""
+        return weigh(case, Costs(self._comparison(case, EXAMPLES), REVIEW))
+
+    def _comparison(self, case: Case, examples: int) -> Amount:
+        """The examples of the case and the whole open suite, a few times, with both versions. Each
+        attempt is taken for as expensive as the most expensive task that was seen. One that nobody
+        has counted can have been any of them, so it counts as an ordinary one."""
+        tasks = examples + len(load_suite(self._suite).tasks)
+        attempts = tasks * REPEAT * ARMS
+        tokens = [A_TASK_TOKENS if one.tokens is None else one.tokens for one in case.occasions]
+        dollars = [self._cost_of(one) for one in case.occasions]
+        known = [cost for cost in dollars if cost is not None]
+        dearest = max(known) if known and len(known) == len(dollars) else None
+        most = max(tokens, default=0) or A_TASK_TOKENS
+        return Amount(dearest, most, 0.0).times(attempts)
+
+    def _trial(self, case: Case, part: Part, writing: Writing | None = None) -> Trial:
+        return Trial(
+            self._system,
+            self._clock,
+            case,
+            part,
+            self._provider_of(case),
+            lambda: self.candidates_of(part.artifact_id),
+            writing=writing,
+        )
+
+    def _provider_of(self, case: Case) -> str:
+        """Who served the newest task of the case. The comparison asks the same one."""
+        for one in reversed(case.occasions):
+            if (route := self._route_of(one)) is not None:
+                return str(route["provider_id"])
+        return NOBODY
+
+    def _cost_of(self, one: Occasion) -> float | None:
+        """A model on this computer takes no money, also when its server has counted nothing."""
+        if one.cost_usd is not None:
+            return one.cost_usd
+        route = self._route_of(one)
+        return 0.0 if route is not None and route["local"] is True else None
+
+    def _route_of(self, one: Occasion) -> Json | None:
+        """The route that served a task. The record of an old run can be gone."""
+        if one.run_id not in self._routes:
+            self._routes[one.run_id] = self._read_route(one.run_id)
+        return self._routes[one.run_id]
+
+    def _read_route(self, run_id: str) -> Json | None:
+        try:
+            page = self._system.call("route.list", {"run_id": run_id, "limit": 1})
+        except KernelError as problem:
+            if problem.code != "ERR_NOT_FOUND":
+                raise
+            return None
+        for item in page["items"]:
+            decision = item["decision"]
+            for option in decision["eligible"]:
+                if option["route_id"] == decision["selected"]:
+                    found: Json = option
+                    return found
+        return None
+
+    # ---------- a change that a model writes ----------
+
+    def _written(
+        self,
+        case: Case,
+        shown: Reproduction,
+        wanted: Sequence[tuple[str, str]],
+        left_out: list[str],
+    ) -> Proposal | NoProposal:
+        texts = [one for one in wanted if one[1] in (RULE, SKILL)]
+        # A setting has fixed steps, so nobody writes one.
+        found = (
+            next(self._parts(texts, [], case.language), None) if self._writer and texts else None
+        )
+        if self._writer is None or found is None:
+            return none_for(case, "nothing_left", "; ".join(dict.fromkeys(left_out)))
+        part, tried = found
+        model = self._writer.model
+        level = self._system.call("ability.level", model.named())
+        if level["level"] < 1:
+            return none_for(case, "level", level["text"])
+        worth = self.worth_of(case, shown)
+        most = Amount(self._writer.most_usd, WRITING_TOKENS, 0.0)
+        costs = Costs(worth.costs.trial.plus(most), REVIEW, worth.costs.upkeep)
+        worth = Worth(worth.lane, worth.occasions, worth.saving_each, costs)
+        if not worth.goes:
+            return none_for(case, "waits", worth.why(case.language or "en"), worth)
+        writing = Writing(model.provider_id, model.model_id, most)
+        with self._trial(case, part, writing) as trial:
+            try:
+                trial.begin(self._comparison(case, len(shown.shown_by)))
+                # A lesson that was tried for this part has words of a person in it.
+                mine = [
+                    (one.what, one.how) for one in tried if one.case_id == case.case_id and one.what
+                ]
+                draft = self._ask(case, part, trial, mine)
+                the_one_change(part.files, draft.files)
+            except Refused as refused:
+                return none_for(case, refused.code, refused.why, worth)
+            except EvolveFailure as problem:
+                trial.end(problem.code)
+                forget(self._home, writes_of(trial.asks))
+                if problem.code not in (UNFIT, "ERR_TWO_CHANGES", "ERR_NO_CHANGE"):
+                    raise
+                return none_for(case, "unfit", problem.message, worth)
+            made = self._keep(case, shown, draft, worth, trial, [model.named()])
+            forget(self._home, writes_of(trial.asks))
+            return made
+
+    def _ask(self, case: Case, part: Part, trial: Trial, tried: list[tuple[str, str]]) -> Draft:
+        """The answer of the model. What it used is charged also when its text is of no use."""
+        assert self._writer is not None
+        name = writes_of(trial.asks)
+        purse, why = trial.purse_of_writer()
+        if purse is None or why:
+            raise Refused("queued", why)
+        writer, wish = self._writer, wish_for(case, part, tuple(tried))
+        try:
+            written = answer_of(self._home, name, lambda: writer.write(wish))
+        except LostAnswer:
+            purse.settle(name, None, None)
+            raise EvolveFailure(UNFIT, say(LOST, case.language)) from None
+        except MemoryFailure as problem:
+            # Nobody was asked when the program did not even start.
+            used = (0, 0.0) if problem.code == NOT_STARTED else (None, None)
+            purse.settle(name, *used)
+            raise EvolveFailure(UNFIT, problem.message) from None
+        purse.settle(name, written.tokens, written.cost_usd)
+        trial.wrote(Amount(written.cost_usd, written.tokens))
+        return draft_from(case, part, written.text)
+
+    # ---------- the candidate ----------
+
+    def _keep(
+        self, case: Case, shown: Reproduction, draft: Draft, worth: Worth, trial: Trial,
+        authors: list[Json], *, is_staged: bool = False,
+    ) -> Proposal | NoProposal:  # fmt: skip
+        part = draft.part
+        candidate_id = trial.candidate_id
+        # A trial that was left goes on with its first numbers, and they can be larger.
+        trial_costs = worth.costs.trial.at_least(trial.spent)
+        worth = replace(worth, costs=replace(worth.costs, trial=trial_costs))
+        mode = "repair_optimize" if part.sha256 is not None else "organic_growth"
+        wish: Json = {
+            "command_id": f"{candidate_id}.propose",
+            "trial_id": trial.trial_id,
+            "cluster_id": case.case_id,
+            "artifact_id": part.artifact_id,
+            "sha256": draft.sha256,
+            "baseline_sha256": part.sha256,
+            "authors": authors,
+            "contract": {
+                "candidate_id": candidate_id,
+                "mode": mode,
+                "weakness": weakness(case),
+                "change": draft.what,
+                "expected_fixes": [
+                    {"task_id": task, "outcome": say(SOLVED, case.language)}
+                    for task in shown.shown_by
+                ],
+                "expected_risks": [
+                    {"task_id": task, "risk": say(RISK, case.language)}
+                    for task in self._at_risk(case, shown)
+                ],
+                # Nobody has measured it yet, and a guess would look like a number.
+                "expected_cost_delta": None,
+                "expected_time_delta": None,
+                "undo": undo(part, case.language),
+            },
+            "economics": _economics(candidate_id, worth),
+        }
+        try:
+            if not is_staged:
+                stage(self._system, self._home, draft, case.case_id)
+            kept = self._system.call("promotion.propose", wish)
+        except KernelError as problem:
+            meaning = _REFUSALS.get(problem.code)
+            if meaning is None:
+                raise
+            trial.end(problem.code)
+            return none_for(case, meaning, problem.message, worth)
+        return Proposal(
+            candidate_id=candidate_id,
+            artifact_id=part.artifact_id,
+            sha256=draft.sha256,
+            change=draft.what,
+            worth=worth,
+            trial_id=trial.trial_id,
+            run_id=trial.works,
+            kept=kept,
+        )
+
+    def _at_risk(self, case: Case, shown: Reproduction) -> list[str]:
+        """What goes right now and could go wrong: the other examples of the case, and tasks of the
+        open suite for the same kind of project."""
+        code = CODE_OF.get(case.project_type or "none")
+        near = [one.task for one in shown.tries if not one.goes_wrong]
+        suite = [task.spec for task in load_suite(self._suite).tasks]
+        alike = [spec.id for spec in suite if spec.code_language == code]
+        found = [*near, *alike, *(spec.id for spec in suite)]
+        return [task for task in dict.fromkeys(found) if task not in shown.shown_by][:AT_RISK]
+
+
+def none_for(case: Case, code: str, more: str = "", worth: Worth | None = None) -> NoProposal:
+    return NoProposal(code, say(REASONS[code], case.language).format(more=more).strip(), worth)
+
+
+def _economics(candidate_id: str, worth: Worth) -> Json:
+    """The three measures beside each other. What nobody knows stays null."""
+    cost, saving = worth.costs.all, worth.saving
+    found: Json = {
+        "candidate_id": candidate_id,
+        "trial_cost_usd": cost.dollars,
+        "trial_cost_tokens": cost.tokens,
+        "trial_cost_minutes": cost.minutes,
+        "expected_saving_30d_usd": saving.dollars,
+        "expected_saving_30d_tokens": saving.tokens,
+        "expected_saving_30d_minutes": saving.minutes,
+        "measured_saving_30d_usd": None,
+        "measured_saving_30d_tokens": None,
+        "measured_saving_30d_minutes": None,
+    }
+    return found if worth.lane == SAVING else {**found, "exempt_reason": worth.lane}
+
+
+__all__ = ["LESSON", "NoProposal", "Proposal", "Proposer", "none_for"]

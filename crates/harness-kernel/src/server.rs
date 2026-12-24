@@ -305,7 +305,7 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
                 }
                 if idle_closes(
                     session.is_ready(),
-                    session.is_subscribed(),
+                    session.is_subscribed() || session.holds_an_exam(),
                     last_line.elapsed(),
                 ) {
                     break;
@@ -316,10 +316,10 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
     }
 }
 
-/// Whether a connection is closed for idleness: a ready connection that is not a subscriber, and has asked for
-/// nothing for `IDLE_DEADLINE`. A subscriber is kept open by the kernel's keep-alives.
-pub fn idle_closes(ready: bool, subscribed: bool, idle_for: Duration) -> bool {
-    ready && !subscribed && idle_for >= IDLE_DEADLINE
+/// Whether a connection is closed for idleness: a ready connection that has asked for nothing for `IDLE_DEADLINE`. A subscriber is
+/// kept, and so is one that holds the measurement of a model.
+pub fn idle_closes(ready: bool, is_kept: bool, idle_for: Duration) -> bool {
+    ready && !is_kept && idle_for >= IDLE_DEADLINE
 }
 
 /// Writes one message and its newline, then flushes. The text is canonical JSON, the form in which the ledger stores the

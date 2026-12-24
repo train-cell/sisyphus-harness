@@ -105,32 +105,43 @@ describe("the measured ability of a model", () => {
     await expect(
       owner.call("ability.lower", { ...model, level: 0, reason: "όχι", command_id: "c-1" }),
     ).rejects.toMatchObject({ code: "ERR_CONTRACT_RULE" });
-    const receipt: ContractTypes["AbilityReceipt"] = {
-      format: "ability_receipt/1",
-      model: {
-        ...model,
-        provider_id: "local" as ContractTypes["Id"],
-        revision: "rev-1",
-        quantization: null,
-      },
-      suite: { version: "1", sha256: "a".repeat(64), seed: "b".repeat(64) },
-      measured_utc: new Date().toISOString(),
-      harness_version: "0.1.0",
-      speed: { ttft_ms: null, tokens_per_second: null, at_once: [] },
-      results: [{ task_family: "small_change", attempts: 1, passed: 1, lower_bound: 0.2 }],
-      attempts: [
-        { run_id: "run-1", task_family: "small_change", exercise: 0, passed: true, why: null },
-      ],
-      usage: {
-        input_uncached_tokens: null,
-        input_cached_tokens: null,
-        output_tokens: null,
-        cost_usd: null,
-      },
+  });
+
+  it("begins with a row, goes from exercise to exercise and ends with a receipt of the kernel", {
+    timeout: 600_000,
+  }, async () => {
+    const home = await makeHome();
+    running.push(await startKernel(home));
+    const system = await KernelClient.connect({ appHome: home, as: "system" });
+    clients.push(system);
+    const { suite, families } = await system.call("ability.exam_plan", {});
+    const { rules } = await system.call("ability.level", model);
+    expect(suite).toEqual(rules?.suite);
+    expect(families.map(({ name }) => name).slice(0, 2)).toEqual(rules?.small);
+    const exact: ContractTypes["AbilityModel"] = {
+      ...{ ...model, provider_id: "local" as ContractTypes["Id"] },
+      ...{ revision: "rev-1", quantization: null },
     };
-    await expect(system.call("ability.record_model", receipt)).rejects.toMatchObject({
+    const { exam_id } = await system.call("ability.begin_exam", exact);
+    expect(await system.call("ability.level", model)).toMatchObject({
+      ...{ level: 0, reason: "unfinished", newest: null },
+    });
+    await expect(system.call("ability.begin_exam", exact)).rejects.toMatchObject({
+      code: "ERR_ABILITY_BUSY",
+    });
+    const { exercise } = await system.call("ability.next_exercise", { exam_id });
+    expect(exercise).toMatchObject({ task_family: "small_change", exercise: 0, counts: true });
+    expect(exercise?.files.length).toBeGreaterThan(0);
+    await expect(
+      system.call("ability.judge", { exam_id, run_id: "run-nobody" }),
+    ).rejects.toMatchObject({ code: "ERR_CONTRACT_RULE" });
+    const speed = { ttft_ms: null, tokens_per_second: null, at_once: [] };
+    await expect(system.call("ability.end_exam", { exam_id, speed })).rejects.toMatchObject({
       code: "ERR_CONTRACT_RULE",
-      message: expect.stringContaining("exercises of this build"),
+    });
+    const again = { task_family: "exact_edit", exercise: 0 } as const;
+    await expect(system.call("ability.next_exercise", { exam_id, again })).rejects.toMatchObject({
+      code: "ERR_CONTRACT_RULE",
     });
   });
 });
