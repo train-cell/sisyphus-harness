@@ -35,6 +35,11 @@ MOST_LETTERS: Final = 20_000
 # A kit that does not finish in this time has not judged the plugin.
 KIT_SECONDS: Final = 600
 _ADDRESS: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+# A plugin names no path above its own folder and no path of the harness: its rings, its policy,
+# its configuration and its state, and the kernel's crates. The model's text is data, not a way in.
+_HARNESS_PATH: Final = re.compile(
+    r"\.\./|(?:^|[\s'\"`(=/])(?:crates|policy|config|state|store)/|harness-(?:guards|kernel|store)"
+)
 NO_TEXT: Final = "ERR_PLUGIN_TEXT"
 KIT_FAILED: Final = "ERR_KIT"
 
@@ -109,6 +114,8 @@ def files_of(answer: str) -> dict[str, bytes]:
             raise EvolveFailure(UNFIT, f"the text of the model has {', '.join(found)} in it")
         if _ADDRESS.search(text):
             raise EvolveFailure(UNFIT, "the text of the model has an address in it")
+        if _HARNESS_PATH.search(text):
+            raise EvolveFailure(UNFIT, "the text of the model names a path of the harness")
         if not all(_is_ours(letter) for letter in text):
             raise EvolveFailure(UNFIT, "wanted text in Greek or Latin letters only")
     return files

@@ -229,9 +229,7 @@ def _shown(name: str) -> str:
 def _weakness_of(case: Case) -> str:
     if case.at is None:
         return say(_ASKED, case.language).format(independent=case.independent)
-    return say(_MISSING, case.language).format(
-        independent=case.independent, at=_shown(case.at)
-    )
+    return say(_MISSING, case.language).format(independent=case.independent, at=_shown(case.at))
 
 
 def case_of_wish(found: Trigger) -> Case:
