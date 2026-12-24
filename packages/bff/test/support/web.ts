@@ -18,6 +18,7 @@ export const PAGE: Page = new Map([
   ["/assets/page-1.js", file("export {};", "text/javascript; charset=utf-8", true)],
 ]);
 
+/** stands in: the command line, for what a server says before it asks anybody. The lab gives the real kernel, runs and files. */
 export const NO_PORTS: Ports = {
   openKernel: () => Promise.reject(new Error("no kernel in this test")),
   begin: null,

@@ -1,46 +1,43 @@
-/** The replay with a kernel that says things in a wrong order, twice or not at all (plan Appendix C "Proof"). */
-import { type FollowOptions, type KernelClient, KernelError } from "@harness/protocol";
-import { describe, expect, it } from "vitest";
+/** The replay when the live events come in a wrong order, twice or not at all (plan Appendix C "Proof"). The kernel is the real one. */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { KernelLine } from "../src/sessions.ts";
 import { LiveBuffer } from "../src/stream/buffer.ts";
 import { follow } from "../src/stream/follow.ts";
 import { sseOf, within } from "../src/stream/sse.ts";
-import type { Run, RunEvent, StreamMessage } from "../src/wire.ts";
+import type { RunEvent, StreamMessage } from "../src/wire.ts";
+import { count, isType, Lab, until } from "./support/lab.ts";
 
-const eventAt = (run_seq: number): RunEvent =>
-  ({
-    run_id: "run-1",
-    run_seq,
-    event_type: "token_delta",
-    payload: { text: `${run_seq}` },
-  }) as unknown as RunEvent;
-const runAt = (last_seq: number): Run => ({ run_id: "run-1", last_seq }) as unknown as Run;
+let lab: Lab;
+beforeAll(async () => {
+  lab = await Lab.open();
+});
+afterAll(() => lab.close());
 
-const lost = () =>
-  new KernelError({ code: "ERR_CONNECTION_LOST", message: "gone", outcome: "unknown_outcome" });
+type Live = (sent: AsyncIterable<RunEvent>, after: number) => AsyncGenerator<RunEvent, void>;
 
-type Live = (options: FollowOptions, after: number) => AsyncIterable<RunEvent>;
+const asSent: Live = async function* (sent) {
+  yield* sent;
+};
 
-/** A kernel whose record goes up to `last()`, and whose live events are whatever `live` says. */
-function kernelOf(last: () => number, live: Live, log: string[] = []): KernelLine {
-  const client = {
-    call: async (method: string, params: { after_seq?: number }) => {
-      log.push(method === "run.events" ? `${method} ${params.after_seq}` : method);
-      if (method === "run.get") return runAt(last());
-      const after = params.after_seq ?? 0;
-      const events = Array.from({ length: Math.min(3, last() - after) }, (_, at) =>
-        eventAt(after + at + 1),
-      );
-      return { run_id: "run-1", events, last_seq: after + events.length, head_seq: last() };
-    },
-    follow: (_run: string, after: number, options: FollowOptions) => live(options, after),
-    close: () => undefined,
-  };
-  return new KernelLine(() => Promise.resolve(client as unknown as KernelClient));
+/** A line to the kernel. What the kernel sends live goes through `live`, and `log` gets the calls. */
+function lineOf(live: Live = asSent, log: string[] = [], at: Lab = lab): KernelLine {
+  return new KernelLine(async () => {
+    const client = await at.ports.openKernel();
+    const { call, follow: real } = client;
+    client.call = ((method, params, options) => {
+      log.push(method === "run.events" ? `${method} ${JSON.stringify(params)}` : method);
+      return call.call(client, method, params, options);
+    }) as typeof call;
+    // stands in: a connection that brings events twice or leaves some out. The kernel never sends them so, thus only their order is changed.
+    client.follow = (run, after = 0, options) =>
+      live(real.call(client, run, after, options), after);
+    return client;
+  });
 }
 
-const forever = (signal: AbortSignal | undefined) =>
-  new Promise<void>((done) => signal?.addEventListener("abort", () => done(), { once: true }));
+async function eventsOf(run_id: string): Promise<readonly RunEvent[]> {
+  return (await lab.at.system.call("run.events", { run_id, limit: 500 })).events;
+}
 
 async function readTo(
   messages: AsyncGenerator<StreamMessage, void>,
@@ -64,11 +61,12 @@ function moment(): { readonly come: Promise<void>; readonly now: () => void } {
 
 const start = (
   line: KernelLine,
-  more: { after?: number; limits?: { events: number; bytes: number } } = {},
+  runId: string,
+  more: { signal?: AbortSignal; limits?: { events: number; bytes: number } } = {},
 ) =>
   follow({
     line,
-    runId: "run-1",
+    runId,
     after: 0,
     signal: new AbortController().signal,
     pauseMs: () => 1,
@@ -77,72 +75,77 @@ const start = (
 
 describe("the replay", () => {
   it("drops what comes twice, from the record and from the live events", async () => {
-    const line = kernelOf(
-      () => 5,
-      async function* (options) {
-        for (const seq of [4, 5, 5, 6, 6, 5, 7]) yield eventAt(seq);
-        await forever(options.signal);
-      },
-    );
-    expect(await readTo(start(line), 7)).toEqual(["1", "2", "3", "4", "5", "live", "6", "7"]);
+    const worker = await lab.run("run-twice");
+    await worker.says(...count(5));
+    const old = await eventsOf("run-twice");
+    const line = lineOf(async function* (sent) {
+      yield* [...old.slice(3), ...old.slice(4)];
+      for await (const event of sent) yield* [event, event, ...old.slice(4)];
+    });
+    const messages = start(line, "run-twice");
+    const seen: string[] = [];
+    for (let at = 0; at < 6; at += 1) {
+      const { value } = await messages.next();
+      seen.push(value?.type === "event" ? `${value.event.run_seq}` : `${value?.type}`);
+    }
+    await worker.says("έξι", "seven");
+    expect([...seen, ...(await readTo(messages, 7))]).toEqual([
+      ...["1", "2", "3", "4", "5", "live", "6", "7"],
+    ]);
+    line.close();
   });
 
   it("reads what the live events leave out from the record, and only that", async () => {
-    let last = 2;
+    const worker = await lab.run("run-left-out");
+    await worker.says(...count(2));
     const log: string[] = [];
-    const caughtUp = moment();
-    const line = kernelOf(
-      () => last,
-      async function* (options, after) {
-        if (after > 2) await forever(options.signal);
-        await caughtUp.come;
-        last = 6;
-        for (const seq of [3, 6]) yield eventAt(seq);
-        await forever(options.signal);
-      },
-      log,
-    );
-    const messages = start(line);
+    const line = lineOf(async function* (sent, after) {
+      if (after > 2) return yield* sent;
+      const held: RunEvent[] = [];
+      for await (const event of sent) {
+        held.push(event);
+        if (event.run_seq === 6)
+          yield* held.filter(({ run_seq }) => run_seq === 3 || run_seq === 6);
+      }
+    }, log);
+    const messages = start(line, "run-left-out");
     for (let at = 0; at < 3; at += 1) await messages.next();
-    caughtUp.now();
+    await worker.says("τρία", "four", "πέντε", "six");
     expect(await readTo(messages, 6)).toEqual(["3", "4", "5", "6"]);
-    expect(log.filter((one) => one.startsWith("run.events"))).toEqual([
-      "run.events 0",
-      "run.events 3",
-    ]);
+    const asked = log.filter((one) => one.startsWith("run.events"));
+    expect(asked.map((one) => /"after_seq":(\d+)/.exec(one)?.[1])).toEqual(["0", "3"]);
+    line.close();
   });
 
   it("begins at a snapshot when more has gathered than there is room for", async () => {
-    let last = 1;
-    const [caughtUp, gathered] = [moment(), moment()];
-    const line = kernelOf(
-      () => last,
-      async function* (options) {
-        await caughtUp.come;
-        for (last = 2; last < 20; last += 1) yield eventAt(last);
-        yield eventAt(last);
-        gathered.now();
-        await forever(options.signal);
-      },
-    );
-    const messages = start(line, { limits: { events: 4, bytes: 1_000_000 } });
+    const worker = await lab.run("run-much");
+    await worker.says("α");
+    const gathered = moment();
+    const line = lineOf(async function* (sent) {
+      for await (const event of sent) {
+        yield event;
+        // Whoever asks for the next one has put this one away.
+        if (event.run_seq === 20) gathered.now();
+      }
+    });
+    const messages = start(line, "run-much", { limits: { events: 4, bytes: 1_000_000 } });
     await messages.next();
     expect((await messages.next()).value).toEqual({ type: "live", cursor: 1 });
-    caughtUp.now();
+    await worker.says(...count(19));
     await gathered.come;
     const reset = (await messages.next()).value;
     expect(reset).toMatchObject({ type: "reset", why: "overflow", cursor: 20 });
     await messages.return();
+    line.close();
   });
 
   it("counts bytes too, and gives what comes after a reset", async () => {
+    const worker = await lab.run("run-bytes");
+    await worker.says(...count(3));
+    const events = await eventsOf("run-bytes");
     const buffer = new LiveBuffer({ events: 100, bytes: 10 });
-    const put = (seq: number, bytes: number) =>
-      buffer.put({ kind: "event", event: eventAt(seq), bytes });
     const { signal } = new AbortController();
-    put(1, 6);
-    put(2, 6);
-    put(3, 6);
+    for (const event of events) buffer.put({ kind: "event", event, bytes: 6 });
     expect(await buffer.take(signal)).toEqual({ kind: "overflow" });
     expect(await buffer.take(signal)).toMatchObject({ event: { run_seq: 3 } });
     buffer.put({ kind: "end" });
@@ -154,58 +157,73 @@ describe("the replay", () => {
   });
 
   it("says once that the kernel is lost, and gives up when it stays away", async () => {
-    const away = new KernelLine(() => Promise.reject(lost()));
-    const seen: string[] = [];
-    const read = async () => {
-      for await (const { type } of start(away)) seen.push(type);
-    };
-    await expect(read()).rejects.toThrow("gone");
-    expect(seen).toEqual(["lost"]);
+    const own = await Lab.open();
+    try {
+      const worker = await own.run("run-away");
+      await worker.says("α");
+      const messages = start(lineOf(asSent, [], own), "run-away");
+      const seen: string[] = [];
+      const read = async () => {
+        for await (const { type } of messages) {
+          seen.push(type);
+          if (type === "live") await own.crash();
+        }
+      };
+      await expect(read()).rejects.toMatchObject({ code: "ERR_KERNEL_NOT_RUNNING" });
+      expect(seen).toEqual(["event", "live", "lost"]);
+    } finally {
+      await own.close();
+    }
   });
 
   it("does not turn in circles when the record itself has a hole", async () => {
+    const worker = await lab.run("run-hole");
+    await worker.says(...count(9));
+    lab.ledger("DELETE FROM stream_events WHERE run_id = ? AND run_seq IN (2, 3)", "run-hole");
+    // The kernel sees it, and says how the run stands instead.
+    const [reset] = await until(start(lineOf(), "run-hole"), isType("live"));
+    expect(reset).toMatchObject({ type: "reset", why: "expired", cursor: 9 });
+    // stands in: a kernel that gives the record with its hole. Ours never does, thus two events of its answer are taken away.
     const log: string[] = [];
-    const line = kernelOf(
-      () => 9,
-      async function* (options) {
-        yield* [];
-        await forever(options.signal);
-      },
-      log,
-    );
+    const line = lineOf(asSent, log);
     const client = await line.client();
-    client.call = (async (method: string) => {
-      log.push(method);
-      return method === "run.get"
-        ? runAt(9)
-        : { run_id: "run-1", events: [eventAt(1), eventAt(4)], last_seq: 4, head_seq: 9 };
-    }) as unknown as typeof client.call;
-    await expect(readTo(start(line), 9)).rejects.toMatchObject({ code: "ERR_FOLLOW_RESET" });
+    const { call } = client;
+    const worse = await lab.run("run-worse");
+    await worse.says(...count(9));
+    client.call = (async (...given: Parameters<typeof call>) => {
+      const answer = await call.call(client, ...given);
+      if (given[0] !== "run.events") return answer;
+      const page = answer as { events: RunEvent[] };
+      return { ...page, events: page.events.filter(({ run_seq }) => run_seq === 1 || run_seq > 3) };
+    }) as typeof call;
+    await expect(readTo(start(line, "run-worse"), 9)).rejects.toMatchObject({
+      code: "ERR_FOLLOW_RESET",
+    });
     expect(log.length).toBeLessThan(20);
+    line.close();
   });
 
   it("ends without a word when the reader has gone", async () => {
+    const worker = await lab.run("run-left");
+    await worker.says("α");
     const end = new AbortController();
-    const line = kernelOf(
-      () => 1,
-      async function* (options) {
-        yield* [];
-        await forever(options.signal);
-      },
-    );
-    const messages = follow({ line, runId: "run-1", after: 0, signal: end.signal });
+    const line = lineOf();
+    const messages = start(line, "run-left", { signal: end.signal });
     await messages.next();
     await messages.next();
     const next = messages.next();
     end.abort();
     expect(await next).toEqual({ done: true, value: undefined });
+    line.close();
   });
 });
 
 describe("the text of the event stream", () => {
-  it("has one line for each message, whatever is in it, and a number only where the cursor moves", () => {
+  it("has one line for each message, whatever is in it, and a number only where the cursor moves", async () => {
     const text = "α\nevent: ended\ndata: {}\n\nω\u2028\r";
-    const event = { ...eventAt(7), payload: { text } } as RunEvent;
+    const worker = await lab.run("run-text");
+    await worker.says(...count(6), text);
+    const event = (await eventsOf("run-text")).at(-1) as RunEvent;
     const lines = sseOf({ type: "event", event }).split("\n");
     expect(lines).toHaveLength(5);
     expect(lines.slice(0, 2)).toEqual(["id: 7", "event: event"]);
@@ -214,7 +232,8 @@ describe("the text of the event stream", () => {
       text,
     });
     expect(lines[2]).not.toContain("\r");
-    expect(sseOf({ type: "reset", why: "expired", cursor: 9, run: runAt(9) })).toMatch(/^id: 9\n/);
+    const run = await lab.at.system.call("run.get", { run_id: "run-text" });
+    expect(sseOf({ type: "reset", why: "expired", cursor: 9, run })).toMatch(/^id: 9\n/);
     for (const type of ["live", "ended"] as const)
       expect(sseOf({ type, cursor: 3 })).toBe(`event: ${type}\ndata: {"cursor":3}\n\n`);
   });
