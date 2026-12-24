@@ -95,19 +95,19 @@ pub fn enqueue_in(
     Ok((load(tx, &id)?, false))
 }
 
-/// The message under a key, inside a transaction that the caller holds.
-pub fn under_key_in(tx: &Transaction<'_>, key: &str) -> Result<OutboxRecord> {
-    let id: Option<String> = tx
-        .query_row(
-            "SELECT outbox_id FROM durable_outbox WHERE idempotency_key = ?1",
-            [key],
-            |row| row.get(0),
-        )
-        .optional()?;
-    load(
-        tx,
-        &id.ok_or_else(|| LedgerError::NotFound("outbox message under this key".into()))?,
-    )
+/// The message under a key.
+pub fn under_key(ledger: &Ledger, key: &str) -> Result<OutboxRecord> {
+    ledger.read(|connection| {
+        let id: Option<String> = connection
+            .query_row(
+                "SELECT outbox_id FROM durable_outbox WHERE idempotency_key = ?1",
+                [key],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let missing = || LedgerError::NotFound("outbox message under this key".into());
+        load_on(connection, &id.ok_or_else(missing)?)
+    })
 }
 
 /// Pending messages that are due at a UTC time, oldest first.

@@ -13,8 +13,7 @@ use harness_ledger::snapshots::NewSnapshot;
 use harness_ledger::spans::NewSpan;
 use harness_ledger::telemetry::{EventKind, NewTelemetry};
 use harness_ledger::{
-    Space, blobs, entries, entry_tree, handoffs, outbox, retention, snapshots, spans, stream,
-    telemetry,
+    Space, blobs, entries, entry_tree, handoffs, retention, snapshots, spans, stream, telemetry,
 };
 use harness_protocol::contracts_generated::run_generated::SessionStatus;
 use harness_protocol::error::{Code, ContractError};
@@ -101,12 +100,12 @@ pub fn session_list(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     Ok(json!({"sessions": to_value(&records)?}))
 }
 
-fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, KernelError> {
+pub(super) fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, KernelError> {
     serde_json::to_value(value).map_err(|_| KernelError::internal())
 }
 
 /// A stored record as the answer of a write's change.
-fn stored<T: Serialize>(value: &T) -> harness_ledger::error::Result<Value> {
+pub(super) fn stored<T: Serialize>(value: &T) -> harness_ledger::error::Result<Value> {
     serde_json::to_value(value)
         .map_err(|_| LedgerError::Internal("a stored record does not serialize".into()))
 }
@@ -281,92 +280,6 @@ pub fn replay_stream_events(context: &Context<'_>, params: &Value) -> Result<Val
     ledger_call(context, params, |ledger, request: ReplayRequest| {
         stream::replay(ledger, &request.run_id, request.after_seq, request.limit)
     })
-}
-
-#[derive(Serialize, Deserialize)]
-struct OutboxRequest {
-    target: String,
-    key: String,
-    payload: Value,
-    next_retry_utc: String,
-}
-
-/// `ledger.outbox_enqueue`. A message leaves this computer or waits for a person, so no stored secret of the owner is in it (plan Appendix B,
-/// "Redaction"). Only what goes to a session stays as it was written: it is for the model of that session, and nothing delivers it outward.
-pub fn outbox_enqueue(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    let target = params.get("target").and_then(Value::as_str).unwrap_or("");
-    let redactor = if target.starts_with(&outbox::session_target("")) {
-        None
-    } else {
-        Some(context.app.trust.redactor()?)
-    };
-    let clean = |payload: &Value| match &redactor {
-        Some(redactor) => redactor.value(payload),
-        None => payload.clone(),
-    };
-    write(
-        context,
-        "ledger.outbox_enqueue",
-        params,
-        |ledger, tx, request: OutboxRequest| {
-            let payload = clean(&request.payload);
-            let (key, target) = (&request.key, &request.target);
-            let (record, repeated) = match outbox::enqueue_in(
-                ledger,
-                tx,
-                target,
-                key,
-                &payload,
-                &request.next_retry_utc,
-            ) {
-                Err(LedgerError::CommandConflict) => {
-                    // The same words, and a secret that was stored after the first time: it still stands in that row.
-                    let first = outbox::under_key_in(tx, key)?;
-                    if first.target != *target || clean(&first.payload) != payload {
-                        return Err(LedgerError::CommandConflict);
-                    }
-                    (first, true)
-                }
-                done => done?,
-            };
-            Ok(json!({"outbox": stored(&record)?, "created": !repeated}))
-        },
-    )
-}
-
-#[derive(Serialize, Deserialize)]
-struct OutboxPending {
-    target: String,
-    limit: u32,
-    #[serde(default)]
-    after: Option<String>,
-}
-
-/// `ledger.outbox_pending`: what waits for one target, oldest first. `after` is the last row of the page before.
-pub fn outbox_pending(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: OutboxPending| {
-        outbox::pending_after(
-            ledger,
-            &request.target,
-            request.after.as_deref(),
-            request.limit,
-        )
-    })
-}
-
-#[derive(Serialize, Deserialize)]
-struct OutboxAck {
-    outbox_id: String,
-}
-
-pub fn outbox_ack(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write_with(
-        Space::Reserve,
-        context,
-        "ledger.outbox_ack",
-        params,
-        |ledger, tx, request: OutboxAck| stored(&outbox::ack_in(ledger, tx, &request.outbox_id)?),
-    )
 }
 
 #[derive(Serialize, Deserialize)]

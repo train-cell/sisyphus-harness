@@ -7,6 +7,8 @@ mod common;
 use common::machine::{ok, refused, start_calm};
 use common::{Client, Home, start};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 /// Made here, so that no secret stands in a file. It has every sign that JSON writes in another way.
 fn secret() -> String {
@@ -172,4 +174,94 @@ fn a_message_that_was_sent_just_now_is_known_after_a_cleanup_whatever_time_it_wa
         json!(false),
         "it would be sent a second time"
     );
+}
+
+/// How long a call takes, and the longest that another connection waits meanwhile for a small write.
+fn beside(home: &Home, call: impl FnOnce()) -> (Duration, Duration) {
+    let is_over = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let small = scope.spawn(|| {
+            let (mut system, mut longest, mut number) = (home.system(), Duration::ZERO, 0);
+            while !is_over.load(Ordering::SeqCst) {
+                let begun = Instant::now();
+                number += 1;
+                send(
+                    &mut system,
+                    "session/s-1",
+                    &format!("small-{begun:?}-{number}"),
+                    &json!({"t": "α"}),
+                );
+                longest = longest.max(begun.elapsed());
+            }
+            longest
+        });
+        let begun = Instant::now();
+        call();
+        let took = begun.elapsed();
+        is_over.store(true, Ordering::SeqCst);
+        (took, small.join().unwrap())
+    })
+}
+
+/// To look for the secrets in a long message takes a while. Nobody else can write while a transaction is open, so it is none of its work.
+#[test]
+fn nobody_waits_while_the_secrets_are_taken_out_of_a_long_message() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    system.wait_up_to(Duration::from_secs(120));
+    for number in 0..10 {
+        let own = format!("k{number}-{}", "abcdefgh".repeat(4));
+        keep(&home, &format!("more.{number}"), &own);
+    }
+    let later = ["ghp_", &"Ab3".repeat(9)].concat();
+    let long = json!({"text": format!("{}{later}", "k1-abc! λόγια ".repeat(60_000))});
+    let (took, waited) = beside(&home, || {
+        assert_eq!(
+            send(&mut system, "gateway/mock", "long", &long)["created"],
+            json!(true)
+        );
+    });
+    assert!(
+        waited < took / 3,
+        "a small write waited {waited:?} of {took:?}"
+    );
+    // The first text is looked through once more when a secret came after it.
+    keep(&home, "later.key", &later);
+    let (took, waited) = beside(&home, || {
+        assert_eq!(
+            send(&mut system, "gateway/mock", "long", &long)["created"],
+            json!(false)
+        );
+    });
+    assert!(
+        waited < took / 3,
+        "a small write waited {waited:?} of {took:?}"
+    );
+}
+
+/// Whoever reads what waits gets each message whole in one line. One that no line can hold would stop all that wait behind it.
+#[test]
+fn a_message_that_could_not_be_read_again_is_not_taken() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let line = 4 * 1024 * 1024;
+    let with = |size: usize| json!({"text": "x".repeat(size)});
+    for target in ["gateway/mock", "session/s-1"] {
+        let much = message(target, &format!("much:{target}"), &with(line - 400));
+        assert_eq!(
+            refused(&mut system, "ledger.outbox_enqueue", much),
+            "ERR_SCHEMA_LENGTH"
+        );
+        let most = with(line - 10 * 1024);
+        let sent = message(target, &format!("most:{target}"), &most);
+        assert_eq!(
+            ok(&mut system, "ledger.outbox_enqueue", sent)["created"],
+            json!(true)
+        );
+        let page = json!({"target": target, "limit": 1});
+        let waiting = ok(&mut system, "ledger.outbox_pending", page);
+        assert_eq!(waiting[0]["payload"], most);
+    }
 }
