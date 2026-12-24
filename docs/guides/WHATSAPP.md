@@ -32,7 +32,8 @@ Before the first real use the owner must read the notice: WhatsApp may restrict 
 - **Baileys.** The socket library is not in this repository and is not installed. The owner checks its version, licence and install scripts before the first real use. The loader names it only after the switch is on, and says what to install when it is missing.
 - **Voice notes.** Transcription needs the local speech model of M6.3, which the owner installs.
 - **Alerts, memory, subscriptions, review and rollback, logs, and a day on the simulated clock with a real kill.** Planned in the trace (`docs/trace/M6.4.md`), not built here.
-- **Forwarded and edited messages** are not recognised, because the core's message shape has no field for them.
+- **Forwarded and edited messages** are refused by the socket layer (`socket.ts`), so that they can never be an answer or a command. The socket layer is not connected to the channel yet. The core's message shape has no field for forwarded text, so forwarded text is not read as free text; that needs a change of the core, outside this folder.
+- **The socket** (`socket.ts`) holds the calls the plugin makes to the WhatsApp library and nothing else, the mapping of a raw message to the core's shape (forwarded, edited, bot, own echo, voice note, mention), and the marks of its own parts (`outgoing.ts`). The library is not installed and not loaded here. Its raw shapes must be checked with the real library before its first use (pending-live). A send that throws is uncertain, and `lookup` decides.
 - **A changed file between card and yes** is not yet refused by the kernel check (trace R68, open).
 
 Tests: `packages/gateways/test/whatsapp/`. Run them with `APP_GATEWAY_MODE=mock` and a kernel binary built from this worktree.
