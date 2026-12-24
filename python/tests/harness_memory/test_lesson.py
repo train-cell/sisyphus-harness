@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -17,7 +18,7 @@ from harness_memory.distill.purse import LimitPurse, Need
 from harness_memory.distill.rules import careful_count, gives_away
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault.index import Json
-from harness_protocol.client import KernelError
+from harness_protocol.client import KernelClient, KernelError, Token
 from tests.harness_memory.distill_support import SOMEBODYS_HOME, a_lesson, approved, lesson_json
 from tests.harness_memory.memory_support import Lab
 from tests.harness_protocol.client_support import CASE_FILE
@@ -108,119 +109,192 @@ def test_what_is_no_lesson_is_refused() -> None:
 
 
 class Recorded:
-    """The kernel with one finished run, as the runtime writes it (`packages/runtime`)."""
+    """A run in the real kernel. A worker with its lease writes the events, in the form in which the
+    runtime writes them. That a run of the runtime itself has this form is shown by
+    `packages/runtime/test/loop/lesson.test.ts`."""
 
-    def __init__(
-        self,
-        state: str = "succeeded",
-        tool: str = "write",
-        tool_class: str = "write",
-        arguments: Json | None = None,
-    ) -> None:
-        given = arguments or {"path": "a.py", "text": "x = 1\ny = 2\n"}
-        call = {"type": "toolCall", "id": "k1", "name": tool, "arguments": given}
-        said = [
-            {"role": "assistant", "content": [{"type": "text", "text": "Γράφω."}, call]},
-            {"role": "toolResult", "content": [{"type": "text", "text": "ok, 2 γραμμές"}]},
-            {"role": "assistant", "content": [{"type": "text", "text": "Έτοιμο."}]},
+    def __init__(self, lab: Lab) -> None:
+        self._system = lab.system
+        self._numbers = itertools.count(1)
+        contract = json.loads(CASE_FILE.read_text())["contract_template"]
+        self._project: str = contract["project"]["project_id"]
+        self._base = contract["base_revision"]
+        self._checks = [check["check_id"] for check in contract["acceptance_checks"]]
+        self.run_id = f"run-{lab.session(project=self._project)}"
+        contract |= {
+            "run_id": self.run_id,
+            "session_id": lab.session(project=self._project),
+            "goal": "Φτιάξε το a.py",
+        }
+        grant = lab.system.call("run.submit", {"contract": contract})
+        assert isinstance(grant, dict)
+        self._worker = KernelClient.connect_with(
+            lab.home / "run/kernel.sock", Token(grant["run_token"])
+        )
+
+    def writes(self, kind: str, payload: Json, **more: Any) -> None:
+        self._worker.call(
+            "run.append_event",
+            {"run_id": self.run_id, "event_type": kind, "payload": payload, **more},
+        )
+
+    def begins(self) -> None:
+        payload = {"phase": "input", "turn": 1}
+        self.writes("status", payload, next_state="running")
+
+    def keeps(self, piece: bytes) -> str:
+        """A piece of a message, kept before the event that names it."""
+        blob = self._system.call(
+            "store.put_blob",
+            {
+                "project_id": self._project,
+                "retention_class": "session",
+                "data_hex": piece.hex(),
+            },
+        )
+        assert isinstance(blob, dict)
+        return f"evidence://{blob['sha256']}"
+
+    def answers(self, message: Json | list[str]) -> None:
+        """An answer of the model: a message, or the names of its pieces."""
+        payload: Json = {"phase": "answer", "turn": next(self._numbers)}
+        if isinstance(message, list):
+            self.writes("status", payload | {"message": message})
+        else:
+            self.writes("status", payload, message={"content": told(message)})
+
+    def uses(self, tool: str = "write", tool_class: str = "write", *, times: int = 1) -> None:
+        for number in range(times):
+            call = {"call_id": f"k{number + 1}", "tool": tool}
+            begin = {**call, "tool_class": tool_class, "summary": "a.py"}
+            self.writes("tool_start", begin)
+            saw = {"role": "toolResult", "content": [{"type": "text", "text": "ok, 2 γραμμές"}]}
+            self.writes("tool_result", {**call, "ok": True}, message={"content": told(saw)})
+
+    def ends(self, state: str = "succeeded") -> str:
+        """The run is over. It gives its number."""
+        kept = self.keeps(b"2 passed")
+        outcome = "passed" if state == "succeeded" else "failed"
+        checks: list[Json] = [
+            {"check_id": name, "outcome": outcome, "detail": "2 passed", "evidence": kept}
+            for name in self._checks
         ]
-        self.blobs = [json.dumps(message, ensure_ascii=False).encode() for message in said]
-        handles = [f"evidence://{index}" for index in range(3)]
-        steps: list[tuple[str, Json]] = [
-            ("status", {"phase": "input", "turn": 1}),
-            ("status", {"phase": "answer", "turn": 1, "message": [handles[0]]}),
-            (
-                "tool_start",
-                {"call_id": "k1", "tool": tool, "tool_class": tool_class, "summary": "a.py"},
-            ),
-            (
-                "tool_result",
-                {"call_id": "k1", "tool": tool, "ok": True, "message": [handles[1]]},
-            ),
-            ("status", {"phase": "answer", "turn": 2, "message": [handles[2]]}),
-            ("done", {}),
-        ]
-        self.events: list[Json] = [
-            {"event_type": kind, "payload": payload, "run_seq": number}
-            for number, (kind, payload) in enumerate(steps, 1)
-        ]
-        self.state = state
-
-    def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 0) -> Any:
-        asked = params or {}
-        if method == "run.get":
-            receipt = {"terminal_state": self.state, "checks": [PASSED]}
-            project = {"project": {"project_id": "p"}, "goal": "Φτιάξε το a.py"}
-            return {"contract": project, "receipt": receipt}
-        if method == "run.events":
-            page = [event for event in self.events if event["run_seq"] > asked["after_seq"]][:2]
-            return {"events": page, "last_seq": page[-1]["run_seq"], "head_seq": len(self.events)}
-        assert method == "store.get_blob" and asked["project_id"] == "p"
-        data = self.blobs[int(asked["sha256"])]
-        return {"data_hex": data.hex(), "total": len(data)}
+        nothing = dict.fromkeys(
+            ("input_uncached_tokens", "input_cached_tokens", "output_tokens", "cost_usd")
+        )
+        receipt: Json = {
+            "run_id": self.run_id, "terminal_state": state, "checks": checks, "evidence": [kept],
+            "base_revision": self._base, "approvals": [], "outstanding_effects": [],
+            "started_utc": "2026-12-23T18:00:00Z", "finished_utc": "2026-12-23T18:00:01Z",
+            "usage": nothing, "corrections": [], "rollback_available": False,
+        }  # fmt: skip
+        if state != "succeeded":
+            receipt["state_reason"] = "check_failed"
+        self.writes("status", {"phase": "checks"}, next_state="verifying")
+        self._worker.call("run.finish", {"run_id": self.run_id, "receipt": receipt})
+        self._worker.close()
+        return self.run_id
 
 
-def test_a_run_becomes_a_draft_that_waits_for_its_yes() -> None:
-    draft = draft_of_run(Recorded(), "run-1", "task-1", "teacher")
-    assert draft["steps"] == [{"did": "write: a.py", "saw": "ok, 2 γραμμές"}]
-    assert (draft["written"], draft["answer"]) == (["x = 1\ny = 2\n"], "Έτοιμο.")
-    assert draft["from_outside"] == []
-    assert code_of(draft) == "ERR_LESSON_NOT_APPROVED"
-    read_lesson(draft | {"approved": {"by": "owner", "sha256": approval_digest(draft)}})
+def told(message: Json) -> str:
+    return json.dumps(message, ensure_ascii=False)
+
+
+def calling(tool: str = "write", arguments: Json | None = None) -> Json:
+    given = arguments or {"path": "a.py", "text": "x = 1\ny = 2\n"}
+    call = {"type": "toolCall", "id": "k1", "name": tool, "arguments": given}
+    return {"role": "assistant", "content": [{"type": "text", "text": "Γράφω."}, call]}
+
+
+READY = {"role": "assistant", "content": [{"type": "text", "text": "Έτοιμο."}]}
+
+
+def run_with(
+    lab: Lab,
+    state: str = "succeeded",
+    tool: str = "write",
+    tool_class: str = "write",
+    arguments: Json | None = None,
+) -> str:
+    run = Recorded(lab)
+    run.begins()
+    run.answers(calling(tool, arguments))
+    run.uses(tool, tool_class)
+    run.answers(READY)
+    return run.ends(state)
+
+
+def draft(lab: Lab, run_id: str) -> Json:
+    return draft_of_run(lab.system, run_id, "task-1", "teacher")
+
+
+def test_a_run_becomes_a_draft_that_waits_for_its_yes(lab: Lab) -> None:
+    made = draft(lab, run_with(lab))
+    assert made["steps"] == [{"did": "write: a.py", "saw": "ok, 2 γραμμές"}]
+    assert (made["goal"], made["written"]) == ("Φτιάξε το a.py", ["x = 1\ny = 2\n"])
+    assert (made["answer"], made["from_outside"]) == ("Έτοιμο.", [])
+    assert code_of(made) == "ERR_LESSON_NOT_APPROVED"
+    read_lesson(made | {"approved": {"by": "owner", "sha256": approval_digest(made)}})
     with pytest.raises(MemoryFailure, match="has not succeeded"):
-        draft_of_run(Recorded("failed"), "run-1", "task-1", "teacher")
+        draft(lab, run_with(lab, "failed"))
 
 
-def test_the_solution_is_known_in_whatever_way_it_was_written() -> None:
+def test_the_solution_is_known_in_whatever_way_it_was_written(lab: Lab) -> None:
     # An edit gives a list of places, and one of them is a single short line.
     edits = [{"from": 2, "text": "    return sum(xs)"}, {"from": 9, "text": "a = 1\nb = 2"}]
     arguments = {"path": "calc/total.py", "digest": "ab12", "edits": edits}
-    draft = draft_of_run(Recorded("succeeded", "edit", "edit", arguments), "run-1", "t", "m")
-    assert sorted(draft["written"]) == ["    return sum(xs)", "a = 1\nb = 2"]
-    lesson = read_lesson(approved(written=draft["written"]))
+    made = draft(lab, run_with(lab, "succeeded", "edit", "edit", arguments))
+    assert sorted(made["written"]) == ["    return sum(xs)", "a = 1\nb = 2"]
+    lesson = read_lesson(approved(written=made["written"]))
     assert gives_away("In that place write `return  sum(xs)`.", lesson, ["return 0"])
     assert not gives_away("Write `return  sum(xs)`.", lesson, ["it was: return sum(xs)"])
     assert not gives_away("Add the numbers up, and return what comes out.", lesson, ["return 0"])
     # A command is a way to work. Only a text of several lines in it can be a file.
     for command, written in (("make test", []), ("cat > a <<E\nx y\nE", ["cat > a <<E\nx y\nE"])):
-        run = Recorded("succeeded", "run", "shell", {"command": command})
-        assert draft_of_run(run, "run-1", "t", "m")["written"] == written
+        run_id = run_with(lab, "succeeded", "run", "shell", {"command": command})
+        assert draft(lab, run_id)["written"] == written
 
 
-def test_a_long_message_is_read_in_all_its_pieces_or_not_at_all() -> None:
-    run = Recorded(arguments={"path": "a.py", "text": "γραμμή ένα\n" * 50})
-    whole = run.blobs[0]
+def test_a_long_message_is_read_in_all_its_pieces_or_not_at_all(lab: Lab) -> None:
+    whole = told(calling(arguments={"path": "a.py", "text": "γραμμή ένα\n" * 50})).encode()
     # The cut goes through a Greek letter.
     middle = whole.index("γ".encode()) + 1
-    run.blobs = [whole[:middle], *run.blobs[1:], whole[middle:]]
-    run.events[1]["payload"]["message"] = ["evidence://0", "evidence://3"]
-    assert draft_of_run(run, "run-1", "t", "m")["written"] == ["γραμμή ένα\n" * 50]
-    run.events[1]["payload"]["message"] = ["evidence://0"]
-    with pytest.raises(MemoryFailure, match="is not kept any more"):
-        draft_of_run(run, "run-1", "t", "m")
+    is_whole = {True: [whole[:middle], whole[middle:]], False: [whole[:middle]]}
+    for fits, pieces in is_whole.items():
+        run = Recorded(lab)
+        run.begins()
+        run.answers([run.keeps(piece) for piece in pieces])
+        run.uses()
+        run.answers(READY)
+        run_id = run.ends()
+        if fits:
+            assert draft(lab, run_id)["written"] == ["γραμμή ένα\n" * 50]
+        else:
+            with pytest.raises(MemoryFailure, match="is not kept any more"):
+                draft(lab, run_id)
 
 
-def test_words_of_others_stay_marked() -> None:
+def test_words_of_others_stay_marked(lab: Lab) -> None:
     for tool_class, marks in (("network", ["network"]), ("mcp", ["mcp"]), ("shell", [])):
-        run = Recorded(tool_class=tool_class, arguments={"q": "x"})
-        draft = draft_of_run(run, "run-1", "t", "m")
-        assert draft["from_outside"] == marks
-        value = draft | {"approved": {"sha256": approval_digest(draft)}}
+        made = draft(lab, run_with(lab, tool_class=tool_class, arguments={"q": "x"}))
+        assert made["from_outside"] == marks
+        value = made | {"approved": {"sha256": approval_digest(made)}}
         assert read_lesson(value).from_outside == tuple(marks)
         # The mark is part of what the person says yes to.
         assert code_of(value | {"from_outside": ["none"]}) == "ERR_LESSON_NOT_APPROVED"
 
 
-def test_a_lesson_has_at_most_so_many_steps() -> None:
-    run = Recorded()
-    start: Json = run.events[2]
+def test_a_lesson_has_at_most_so_many_steps(lab: Lab) -> None:
     for steps, fits in ((400, True), (401, False)):
-        run.events[2:] = [{**start, "run_seq": number} for number in range(3, 3 + steps)]
+        run = Recorded(lab)
+        run.begins()
+        run.uses(times=steps)
+        run_id = run.ends()
         if fits:
-            assert len(draft_of_run(run, "run-1", "t", "m")["steps"]) == steps
+            assert len(draft(lab, run_id)["steps"]) == steps
         else:
             with pytest.raises(MemoryFailure, match="the run has 401 steps"):
-                draft_of_run(run, "run-1", "t", "m")
+                draft(lab, run_id)
 
 
 # The author and the money
@@ -244,48 +318,35 @@ def test_an_author_is_a_program_that_answers_in_json() -> None:
         CommandAuthor([sys.executable, "-c", slow], seconds=0.5).write(request)
 
 
-class Budget:
-    """The kernel, with an answer for a reservation."""
-
-    def __init__(self, refusal: str = "") -> None:
-        self.refusal = refusal
-        self.calls: list[tuple[str, Json]] = []
-
-    def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 0) -> Any:
-        self.calls.append((method, params or {}))
-        if self.refusal:
-            raise KernelError(code=self.refusal, message="nothing is left", outcome="answered")
-        return {"entry_id": "entry-1"}
+def _run_with(lab: Lab, tokens: int) -> dict[str, Any]:
+    """A run in the kernel with so many tokens, and what its worker says with every call."""
+    contract = json.loads(CASE_FILE.read_text())["contract_template"]
+    session = lab.session(project=contract["project"]["project_id"])
+    contract |= {"run_id": "run-distill", "session_id": session, "caps": {"max_tokens": tokens}}
+    lab.owner.call("run.submit", {"command_id": "cmd-1", "contract": contract})
+    return {"run_id": "run-distill", "lease_epoch": 0, "provider_id": "local"}
 
 
-def test_money_is_set_aside_in_the_kernel_and_what_nobody_counted_stays_charged() -> None:
-    kernel = Budget()
-    purse = KernelPurse(kernel, run_id="run-1", lease_epoch=3, provider_id="local")
-    assert purse.set_aside("x-1", Need(500, None)) == ""
-    purse.settle("x-1", 120, 0.5)
-    purse.settle("x-1", None, None)
-    reserve, used, unknown = (params for _, params in kernel.calls)
-    assert (reserve["tokens_high"], reserve["cost_usd_high"], reserve["lease_epoch"]) == (
-        500,
-        None,
-        3,
-    )
-    assert (used["outcome"], used["tokens"], used["cost_usd"]) == ("used", 120, 0.5)
-    assert unknown["outcome"] == "unknown"
-    assert "tokens" not in unknown
-    empty = KernelPurse(Budget("ERR_BUDGET_EXHAUSTED"), run_id="r", lease_epoch=1, provider_id="p")
-    assert empty.set_aside("x-1", Need(1, None)) == "nothing is left"
-    broken = KernelPurse(Budget("ERR_STALE_LEASE"), run_id="r", lease_epoch=1, provider_id="p")
-    with pytest.raises(KernelError):
-        broken.set_aside("x-1", Need(1, None))
+def test_money_is_set_aside_in_the_kernel_and_what_nobody_counted_stays_charged(lab: Lab) -> None:
+    lease = _run_with(lab, 1000)
+    purse = KernelPurse(lab.system, **lease)
+    assert purse.set_aside("x-1", Need(500, 0.0)) == ""
+    # A worker that has lost the run is no purse without money. It is an error.
+    with KernelClient.connect(lab.home, "system") as system:
+        lost = KernelPurse(system, **{**lease, "lease_epoch": 7})
+        with pytest.raises(KernelError) as caught:
+            lost.set_aside("x-4", Need(1, 0.0))
+    assert caught.value.code == "ERR_STALE_LEASE"
+    purse.settle("x-1", 120, 0.0)
+    # 880 are left. What nobody counted costs all that was set aside for it.
+    assert purse.set_aside("x-2", Need(400, 0.0)) == ""
+    purse.settle("x-2", None, None)
+    assert "token" in purse.set_aside("x-3", Need(481, 0.0))
+    assert purse.set_aside("x-3", Need(480, 0.0)) == ""
 
 
 def test_the_kernel_takes_each_thing_once_also_from_two_students_in_one_run(lab: Lab) -> None:
-    contract = json.loads(CASE_FILE.read_text())["contract_template"]
-    session = lab.session(project=contract["project"]["project_id"])
-    contract |= {"run_id": "run-distill", "session_id": session, "caps": {"max_tokens": 1000}}
-    lab.owner.call("run.submit", {"command_id": "cmd-1", "contract": contract})
-    lease: Json = {"run_id": "run-distill", "lease_epoch": 0, "provider_id": "local"}
+    lease = _run_with(lab, 1000)
     # A call of the run itself has the number of our first round.
     lab.system.call(
         "guards.reserve", lease | {"attempt": 1, "tokens_high": 100, "cost_usd_high": 0.0}
