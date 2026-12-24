@@ -4,6 +4,7 @@ import { benchHardware } from "./commands/bench.ts";
 import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
 import { evalCompare } from "./commands/compare.ts";
+import { costs } from "./commands/costs.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
 import { doctor } from "./commands/doctor.ts";
@@ -34,6 +35,7 @@ export const COMMANDS: readonly Command[] = [
   resume,
   explain,
   inspect,
+  costs,
   fork,
   history,
   sessions,

@@ -17,6 +17,8 @@ import {
 } from "@harness/protocol";
 import { codeOf, RuntimeError } from "../errors.ts";
 import {
+  type AttemptEnd,
+  type AttemptWish,
   digestIn,
   type EffectRef,
   type Entry,
@@ -254,6 +256,45 @@ export class KernelRunStore implements RunStore {
     );
   }
 
+  async reserve(wish: AttemptWish): Promise<string> {
+    const { entry_id } = await this.#held((options) =>
+      this.#system.call(
+        "guards.reserve",
+        {
+          run_id: this.runId,
+          lease_epoch: this.#run.lease_epoch,
+          attempt: wish.attempt,
+          turn: wish.turn,
+          provider_id: wish.providerId,
+          model_id: wish.modelId,
+          tokens_high: wish.tokensHigh,
+          cost_usd_high: wish.costUsdHigh,
+        },
+        options,
+      ),
+    );
+    return entry_id;
+  }
+
+  async settleCharge(chargeId: string, end: AttemptEnd): Promise<void> {
+    const known = end.outcome === "used" ? { tokens: end.tokens, cost_usd: end.costUsd } : {};
+    const { tokens: at_most_tokens, costUsd: at_most_cost_usd } =
+      end.outcome === "not_made" ? { tokens: null, costUsd: null } : end.atMost;
+    await this.#held((options) =>
+      this.#system.call(
+        "guards.settle",
+        {
+          run_id: this.runId,
+          lease_epoch: this.#run.lease_epoch,
+          entry_id: chargeId,
+          outcome: end.outcome,
+          ...withoutNull({ ...known, at_most_tokens, at_most_cost_usd }),
+        },
+        options,
+      ),
+    );
+  }
+
   async account(): Promise<RunAccount> {
     const { effects } = await this.#system.call(
       "run.review",
@@ -409,6 +450,12 @@ export class KernelRunStore implements RunStore {
     return this.#run.contract.project.project_id;
   }
 }
+
+/** What is not known is left out. */
+const withoutNull = (given: { readonly [name: string]: number | null }) =>
+  Object.fromEntries(
+    Object.entries(given).filter((entry): entry is [string, number] => entry[1] !== null),
+  );
 
 /** The form of an effect in a receipt, which the kernel compares with its own. */
 function refOf(effect: EffectRecord): EffectRef {

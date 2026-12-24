@@ -87,6 +87,10 @@ export interface BudgetWish {
   readonly provider_id: string;
   readonly tokens_high: number;
   readonly cost_usd_high?: number | null;
+  /** The turn of the run. All attempts of a turn count together against the limit of a turn. */
+  readonly turn?: number;
+  /** The model that is asked. The kernel sends a request only for a reservation that names its model. */
+  readonly model_id?: string;
 }
 
 const budgetWish = object<BudgetWish>({
@@ -96,6 +100,8 @@ const budgetWish = object<BudgetWish>({
   provider_id: str,
   tokens_high: int,
   cost_usd_high: optional(nullable(num)),
+  turn: optional(int),
+  model_id: optional(str),
 });
 
 export interface BudgetRefusal {
@@ -144,6 +150,12 @@ export interface BudgetCheck {
   readonly run: BudgetTotals;
   readonly provider_day: BudgetTotals;
   readonly day: BudgetTotals;
+  readonly month: BudgetTotals;
+  /** The attempts of the turn that was asked about, and nothing when none was. */
+  readonly turn: BudgetTotals;
+  /** A day later than today that the clock has said before. All use since then counts for today, or for this month. */
+  readonly later_day: string | null;
+  readonly later_month: string | null;
   readonly limits: LimitShown[];
 }
 
@@ -153,6 +165,36 @@ const budgetCheck = object<BudgetCheck>({
   run: budgetTotals,
   provider_day: budgetTotals,
   day: budgetTotals,
+  month: budgetTotals,
+  turn: budgetTotals,
+  later_day: nullable(str),
+  later_month: nullable(str),
+  limits: list(limitShown),
+});
+
+export interface OwnerBudgetWish {
+  readonly provider_id: string;
+  readonly tokens_high: number;
+  readonly cost_usd_high?: number | null;
+}
+
+const ownerBudgetWish = object<OwnerBudgetWish>({
+  provider_id: str,
+  tokens_high: int,
+  cost_usd_high: optional(nullable(num)),
+});
+
+/** What the owner allows for all runs together. The limits of a run come on top. */
+export type OwnerBudget = Omit<BudgetCheck, "run" | "turn">;
+
+const ownerBudget = object<OwnerBudget>({
+  fits: bool,
+  refusal: nullable(budgetRefusal),
+  provider_day: budgetTotals,
+  day: budgetTotals,
+  month: budgetTotals,
+  later_day: nullable(str),
+  later_month: nullable(str),
   limits: list(limitShown),
 });
 
@@ -209,6 +251,10 @@ export interface BudgetReserve {
   readonly provider_id: string;
   readonly tokens_high: number;
   readonly cost_usd_high?: number | null;
+  /** The turn of the run. All attempts of a turn count together against the limit of a turn. */
+  readonly turn?: number;
+  /** The model that is asked. The kernel sends a request only for a reservation that names its model. */
+  readonly model_id?: string;
 }
 
 const budgetReserve = object<BudgetReserve>({
@@ -218,6 +264,8 @@ const budgetReserve = object<BudgetReserve>({
   provider_id: str,
   tokens_high: int,
   cost_usd_high: optional(nullable(num)),
+  turn: optional(int),
+  model_id: optional(str),
 });
 
 export interface SwitchChange {
@@ -237,6 +285,9 @@ export interface BudgetSettle {
   readonly outcome: "used" | "not_made" | "unknown";
   readonly tokens?: number;
   readonly cost_usd?: number;
+  /** What the call can have used at most, for a number that nobody knows. It only lowers the estimate, and the charge stays uncertain. */
+  readonly at_most_tokens?: number;
+  readonly at_most_cost_usd?: number;
 }
 
 const budgetSettle = object<BudgetSettle>({
@@ -246,12 +297,15 @@ const budgetSettle = object<BudgetSettle>({
   outcome: oneOf("used", "not_made", "unknown"),
   tokens: optional(int),
   cost_usd: optional(num),
+  at_most_tokens: optional(int),
+  at_most_cost_usd: optional(num),
 });
 
 export interface GuardMethods {
   "guards.acquire_lock": { params: LockRequest; result: LockReply };
   "guards.check_budget": { params: BudgetWish; result: BudgetCheck };
   "guards.killswitch_status": { params: NoParams; result: Switches };
+  "guards.owner_budget": { params: OwnerBudgetWish; result: OwnerBudget };
   "guards.release_lock": { params: LockRelease; result: LockReleased };
   "guards.reserve": { params: BudgetReserve; result: BudgetEntry };
   "guards.set_killswitch": { params: SwitchChange; result: Switches };
@@ -282,6 +336,14 @@ export const guardSpecs: Specs<GuardMethods> = {
     types: { params: null, result: "Switches" },
     params: object<NoParams>({}),
     result: switches,
+  },
+  "guards.owner_budget": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "OwnerBudgetWish", result: "OwnerBudget" },
+    params: ownerBudgetWish,
+    result: ownerBudget,
   },
   "guards.release_lock": {
     principals: SYSTEM,

@@ -37,6 +37,7 @@ export class Outlook {
   #set(files: FileFacts): void {
     const before = this.facts?.kernel ?? null;
     const kernel = files.model === null ? null : (before ?? "asking");
+    this.#options.choices.usualPreference = files.preference;
     const { mode, scope, caps, isBackground } = this.#options.choices;
     this.facts = { ...files, mode, scope, caps, isBackground, kernel };
     this.#options.onChange();

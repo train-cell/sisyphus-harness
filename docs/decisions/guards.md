@@ -39,7 +39,27 @@ begin a trial without it.
 `config/limits.json` is read member by member. What it does not name keeps its default, and a provider that does not name a limit
 has the one of all providers. Only an explicit `null` lifts a limit. So `{"day": {"max_tokens": 1000000}}` still allows no money.
 
-Costs are what a provider bills. A model on this computer reserves 0 and settles 0.
+Costs are what a provider bills. A model on this computer reserves 0 and settles 0. A call of which nobody knows the price has no most, so it
+fits into no limit of money in this file, also not into one that is hardly used: fifty of them would leave it as it was. The owner writes the
+price into `config/models.json`, also when it is 0, or lifts the limit with `null`. The money in the contract of a run counts only for a
+model with a price, and there a limit of tokens or time has to stand in for it.
+
+## A day and a month when the clock changes
+
+Nobody can tell the kernel what the right time is, so it trusts the order of the entries more than the clock. The sum of a day or a month
+(UTC) begins at the first entry whose day is not before the beginning of it, and every entry after that counts, whatever day it has. An
+entry that was given back begins nothing. So a new budget comes only with a day, or a month, that is later than every one in which
+something was reserved, and in between a limit is given once, whatever the clock does. With a clock that only goes on, this is the plain sum
+of the day and of the month. Two tests with drawn orders say both.
+
+It cannot do more: whoever sets the clock on to a month that no entry has gets the budget of that month early, and the months after it
+bring nothing until the clock is really there.
+
+The other side: a clock that once stood far in the future would hold every limit until then. The refusal therefore names the day, and so do
+`later_day` and `later_month` in the answers of `guards.check_budget` and `guards.owner_budget`, and `sisyphus costs`. The owner says that
+it was wrong with `"wrong_days": ["2099-01-01"]` in `config/limits.json`. No sum begins at such a day while it is still to come. What was used
+in it counts in every sum that had begun before it. A wrong day that has come is a day like every other, so nobody can take today out
+of the count with it.
 
 ## Locks belong to an owner on a connection
 

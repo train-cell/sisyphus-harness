@@ -1,4 +1,5 @@
 /** What the commands of the message line do beside the ones of the command line. */
+import type { Preference } from "@harness/router";
 import { type Given, readArguments } from "../arguments.ts";
 import type { Command } from "../command.ts";
 import { fork } from "../commands/fork.ts";
@@ -48,7 +49,7 @@ export async function mode(desk: Desk, [word]: Words): Promise<void> {
 
 export async function model(desk: Desk, [name]: Words): Promise<void> {
   if (name === undefined) return page(desk, models, []);
-  const before = desk.choices.model;
+  const before = desk.choices.named;
   desk.choices.model = name;
   await desk.look();
   if (desk.facts?.model != null)
@@ -58,6 +59,20 @@ export async function model(desk: Desk, [name]: Words): Promise<void> {
   await desk.look();
   desk.say(why);
 }
+
+export async function prefer(desk: Desk, [word]: Words): Promise<void> {
+  if (word !== undefined) {
+    desk.choices.setPreference(word);
+    await desk.look();
+  }
+  desk.view.note(`the next tasks are done ${WAYS[desk.choices.preference]}`);
+}
+
+const WAYS: Readonly<Record<Preference, string>> = {
+  economy: "as cheaply as possible",
+  balanced: "as soon as possible",
+  thorough: "with more checks",
+};
 
 export async function budget(desk: Desk, words: Words): Promise<void> {
   if (words.length > 0) {

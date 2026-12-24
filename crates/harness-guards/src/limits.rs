@@ -7,6 +7,7 @@
 
 use crate::error::{Code, GuardError, Result};
 use crate::file::{Fault, Settings};
+use harness_ledger::clock::{day_text, utc_millis};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -43,17 +44,26 @@ impl Default for Trials {
 /// Every limit that is not in the contract of a run.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Limits {
+    /// All attempts of one turn of a run.
+    pub turn: Cap,
     /// All runs and providers of a day.
     pub day: Cap,
+    /// All runs and providers of a calendar month (UTC).
+    pub month: Cap,
     /// Each provider that is not in `providers`.
     pub provider_day: Cap,
     pub providers: BTreeMap<String, Cap>,
     pub trials: Trials,
+    /// Days (UTC) that the clock of this computer has said by mistake. No sum of a day or a month begins at one of them while it is
+    /// still to come.
+    pub wrong_days: Vec<String>,
 }
 
 impl Default for Limits {
     fn default() -> Self {
         Self {
+            turn: Cap::default(),
+            month: Cap::default(),
             // Open point O3 of the plan: until the owner decides, nothing may cost money.
             day: Cap {
                 max_tokens: None,
@@ -62,6 +72,7 @@ impl Default for Limits {
             provider_day: Cap::default(),
             providers: BTreeMap::new(),
             trials: Trials::default(),
+            wrong_days: Vec::new(),
         }
     }
 }
@@ -95,10 +106,13 @@ impl CapText {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct LimitsText {
+    turn: CapText,
     day: CapText,
+    month: CapText,
     provider_day: CapText,
     providers: BTreeMap<String, CapText>,
     trials: Trials,
+    wrong_days: Vec<String>,
 }
 
 impl From<LimitsText> for Limits {
@@ -106,7 +120,9 @@ impl From<LimitsText> for Limits {
         let base = Self::default();
         let provider_day = text.provider_day.over(base.provider_day);
         Self {
+            turn: text.turn.over(base.turn),
             day: text.day.over(base.day),
+            month: text.month.over(base.month),
             provider_day,
             providers: text
                 .providers
@@ -114,6 +130,7 @@ impl From<LimitsText> for Limits {
                 .map(|(id, cap)| (id, cap.over(provider_day)))
                 .collect(),
             trials: text.trials,
+            wrong_days: text.wrong_days,
         }
     }
 }
@@ -136,12 +153,24 @@ pub struct Shown {
     pub set_by: SetBy,
 }
 
-fn has_a_list(value: &Value) -> bool {
-    match value {
-        Value::Array(_) => true,
-        Value::Object(members) => members.values().any(has_a_list),
-        _ => false,
+/// `wrong_days` is the one list of the file.
+fn has_a_wrong_list(file: &Value) -> bool {
+    fn has_a_list(value: &Value) -> bool {
+        match value {
+            Value::Array(_) => true,
+            Value::Object(members) => members.values().any(has_a_list),
+            _ => false,
+        }
     }
+    file.as_object().is_none_or(|members| {
+        let others = members.iter().filter(|(name, _)| *name != "wrong_days");
+        others.map(|(_, value)| value).any(has_a_list)
+    })
+}
+
+/// A day as the ledger writes it, for example 2099-01-01.
+fn is_a_day(text: &str) -> bool {
+    utc_millis(&format!("{text}T00:00:00.000Z")).is_some_and(|at| day_text(at) == text)
 }
 
 fn is_sound(cap: &Cap) -> bool {
@@ -165,22 +194,29 @@ impl Limits {
             Err(fault) => return Err(unusable(fault.as_str())),
         };
         // `serde` fills a struct from a list too, and a list says nowhere which number is which.
-        if has_a_list(&value) {
+        if has_a_wrong_list(&value) {
             return Err(unusable(Fault::WrongShape.as_str()));
         }
         let text: LimitsText =
             LimitsText::deserialize(&value).map_err(|_| unusable(Fault::WrongShape.as_str()))?;
         let limits = Self::from(text);
-        let is_usable = [&limits.day, &limits.provider_day]
-            .into_iter()
-            .chain(limits.providers.values())
-            .all(is_sound);
-        if is_usable {
-            let shown = limits.shown(&value);
-            Ok((limits, shown))
-        } else {
-            Err(unusable("a limit below zero"))
+        let is_usable = [
+            &limits.turn,
+            &limits.day,
+            &limits.month,
+            &limits.provider_day,
+        ]
+        .into_iter()
+        .chain(limits.providers.values())
+        .all(is_sound);
+        if !is_usable {
+            return Err(unusable("a limit below zero"));
         }
+        if !limits.wrong_days.iter().all(|day| is_a_day(day)) {
+            return Err(unusable("a wrong day is not written like 2099-01-01"));
+        }
+        let shown = limits.shown(&value);
+        Ok((limits, shown))
     }
 
     /// Every limit beside the file that was read.
@@ -203,7 +239,12 @@ impl Limits {
                 one(format!("{place}/max_cost_usd"), json!(cap.max_cost_usd)),
             ]
         };
-        let mut shown: Vec<Shown> = caps("/day", &self.day).into();
+        let mut shown: Vec<Shown> = [
+            caps("/turn", &self.turn),
+            caps("/day", &self.day),
+            caps("/month", &self.month),
+        ]
+        .concat();
         let of_all = caps("/provider_day", &self.provider_day);
         for (id, cap) in &self.providers {
             let id = id.replace('~', "~0").replace('/', "~1");
@@ -228,6 +269,9 @@ impl Limits {
             ("max_per_day", trials.max_per_day),
         ] {
             shown.push(one(format!("/trials/{name}"), json!(value)));
+        }
+        if !self.wrong_days.is_empty() {
+            shown.push(one("/wrong_days".to_owned(), json!(self.wrong_days)));
         }
         shown
     }

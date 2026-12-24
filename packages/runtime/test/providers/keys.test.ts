@@ -176,10 +176,12 @@ describe("the transport", () => {
       "https://models.example.com/v10/chat",
       "https://models.example.com/v1/../admin",
     ]) {
-      await expect(send(elsewhere)).rejects.toMatchObject({ code: "ERR_ENDPOINT" });
+      await expect(send(elsewhere, undefined, null)).rejects.toMatchObject({
+        code: "ERR_ENDPOINT",
+      });
     }
     expect([sent, asked]).toEqual([[], []]);
-    await send("https://models.example.com/v1/chat");
+    await send("https://models.example.com/v1/chat", undefined, null);
     expect(sent).toEqual(["https://models.example.com/v1/chat"]);
   });
 });

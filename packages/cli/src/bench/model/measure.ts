@@ -10,7 +10,7 @@ import {
   isStillOpen,
   type ModelFacts,
   mayGoLarge,
-  mostCost,
+  mostReserved,
   otherFormats,
   resultOf,
   type Step,
@@ -227,7 +227,7 @@ class Purse {
 
   /** The limits of one of `together` runs that begin now. */
   limitsFor({ time_limit_s, token_limit }: Omit<Limits, "cost">, together = 1): Limits {
-    const cost = this.#price === null ? null : mostCost(token_limit, this.#price);
+    const cost = this.#price === null ? null : mostReserved(token_limit, this.#price);
     if (cost === null || this.#most === null) return { time_limit_s, token_limit, cost };
     if (this.#used.cost_usd === null)
       throw new BrokenOff(

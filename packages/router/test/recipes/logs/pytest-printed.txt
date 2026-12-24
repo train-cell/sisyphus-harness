@@ -1,0 +1,17 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_________________________________ test_prints __________________________________
+
+    def test_prints():
+        print("tests/other.py:3: DeprecationWarning")
+        print("E       something else")
+>       assert 1 == 2
+E       assert 1 == 2
+
+tests/test_print.py:4: AssertionError
+----------------------------- Captured stdout call -----------------------------
+tests/other.py:3: DeprecationWarning
+E       something else
+=========================== short test summary info ============================
+FAILED tests/test_print.py::test_prints - assert 1 == 2
+1 failed in 0.03s

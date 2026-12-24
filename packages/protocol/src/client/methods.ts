@@ -28,6 +28,8 @@ import type { ProviderMethods } from "./table/provider.ts";
 import { providerSpecs } from "./table/provider.ts";
 import type { RecordMethods } from "./table/records.ts";
 import { recordSpecs } from "./table/records.ts";
+import type { RouteMethods } from "./table/route.ts";
+import { routeSpecs } from "./table/route.ts";
 import type { RunMethods } from "./table/run.ts";
 import { runSpecs } from "./table/run.ts";
 import type { Spec } from "./table/shape.ts";
@@ -56,7 +58,8 @@ export interface MethodTable
     GuardMethods,
     CodeMethods,
     ProviderMethods,
-    AbilityMethods {}
+    AbilityMethods,
+    RouteMethods {}
 
 export type MethodName = keyof MethodTable;
 export type MethodParams = { readonly [M in MethodName]: MethodTable[M]["params"] };
@@ -85,6 +88,7 @@ const JOINED = {
   ...codeSpecs,
   ...providerSpecs,
   ...abilitySpecs,
+  ...routeSpecs,
 };
 
 /** Every write may carry its command ID (a `same_key` write takes one and ignores it): the envelope is checked here. */

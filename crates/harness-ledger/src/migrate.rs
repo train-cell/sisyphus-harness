@@ -74,6 +74,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "ability",
         sql: include_str!("../schema/0009_ability.sql"),
     },
+    Migration {
+        version: 10,
+        name: "routes",
+        sql: include_str!("../schema/0010_routes.sql"),
+    },
 ];
 
 /// The record of the applied migrations. The runner creates it before any migration, in the same transaction.
@@ -392,6 +397,68 @@ mod tests {
             .unwrap();
         assert_eq!(tables, 0, "the partial change was rolled back");
         assert_eq!(applied_rows(&connection).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_store_of_an_earlier_build_keeps_its_runs_and_their_charges() {
+        for before in [7, 8, 9] {
+            let state = tempfile::tempdir().unwrap();
+            let mut connection = Connection::open(state.path().join("ledger.sqlite")).unwrap();
+            connection
+                .pragma_update(None, "foreign_keys", true)
+                .unwrap();
+            let old = &MIGRATIONS[..before];
+            run(&mut connection, &request(state.path(), old, false)).unwrap();
+            connection
+                .execute_batch(
+                    "INSERT INTO sessions (session_id, surface, mode, model_profile, status, created_at, updated_at)
+                     VALUES ('s', 'tui', 'plan', 'm', 'active', 't', 't');
+                     INSERT INTO runs (run_id, session_id, contract_json, state, created_at, updated_at)
+                     VALUES ('r', 's', '{}', 'succeeded', 't', 't');
+                     INSERT INTO budget_entries (entry_id, run_id, attempt, provider_id, day_utc, kind, tokens, cost_usd, created_at)
+                     VALUES ('e1', 'r', 1, 'p', '2026-12-01', 'settled', 40, 0.5, 't'),
+                            ('e2', 'r', 2, 'p', '2026-12-01', 'uncertain', 2, NULL, 't');",
+                )
+                .unwrap();
+            let charges = |connection: &Connection| -> (i64, i64, i64, f64) {
+                connection
+                    .query_row(
+                        "SELECT count(*), sum(tokens), count(cost_usd), sum(cost_usd) FROM budget_entries b
+                         JOIN runs r ON r.run_id = b.run_id JOIN sessions s ON s.session_id = r.session_id",
+                        [],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    )
+                    .unwrap()
+            };
+            let kept = (2, 42, 1, 0.5);
+
+            // The newest step breaks off at its end, when it has already taken a table away and made it again.
+            let mut broken = MIGRATIONS.to_vec();
+            let text = format!("{} THIS IS NOT SQL;", broken[9].sql);
+            broken[9].sql = Box::leak(text.into_boxed_str());
+            assert!(run(&mut connection, &request(state.path(), &broken, true)).is_err());
+            assert_eq!(applied_rows(&connection).unwrap().len(), before);
+            assert!(
+                connection
+                    .prepare("SELECT turn FROM budget_entries")
+                    .is_err()
+            );
+            assert_eq!(charges(&connection), kept);
+
+            let list = &MIGRATIONS[..10];
+            let outcome = run(&mut connection, &request(state.path(), list, true)).unwrap();
+            assert_eq!(outcome.to, 10);
+            assert_eq!(charges(&connection), kept);
+            // Nobody has said to which turn an old attempt belongs, and it is not said to be the first one.
+            let without: i64 = connection
+                .query_row(
+                    "SELECT count(*) FROM budget_entries WHERE turn IS NULL",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(without, 2);
+        }
     }
 
     #[test]

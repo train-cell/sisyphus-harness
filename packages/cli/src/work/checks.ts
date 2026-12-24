@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import type { AcceptanceCheck, CheckResult, CheckRunner, TaskContract } from "@harness/runtime";
 import type { Approver, CommandEnd, KernelAccess } from "@harness/tools";
+import type { Triage } from "./triage.ts";
 
 type Mode = TaskContract["mode"];
 
@@ -47,13 +48,39 @@ const KNOWN: readonly {
 
 type Has = (name: string) => Promise<boolean>;
 
+/** The first file that is there says which language the project is written in. */
+const TYPES = [
+  ["tsconfig.json", "typescript"],
+  ["package.json", "javascript"],
+  ["Cargo.toml", "rust"],
+  ["go.mod", "go"],
+  ["pyproject.toml", "python"],
+  ["requirements.txt", "python"],
+  ["setup.py", "python"],
+  ["Package.swift", "swift"],
+  ["pom.xml", "java"],
+  ["build.gradle", "java"],
+  ["build.gradle.kts", "kotlin"],
+  ["Gemfile", "ruby"],
+  ["composer.json", "php"],
+  ["CMakeLists.txt", "cpp"],
+] as const;
+
+/** For the counts of finished tasks. `none` when no file says it. */
+export async function projectTypeOf(root: string): Promise<string> {
+  for (const [file, type] of TYPES) if (await isThere(join(root, file))) return type;
+  return "none";
+}
+
+const isThere = (place: string): Promise<boolean> =>
+  access(place).then(
+    () => true,
+    () => false,
+  );
+
 /** The command with which this project is tested, or null when no file says so. */
 export async function testCommandOf(root: string): Promise<string | null> {
-  const has: Has = (name) =>
-    access(join(root, name)).then(
-      () => true,
-      () => false,
-    );
+  const has: Has = (name) => isThere(join(root, name));
   for (const { file, command } of KNOWN) {
     if (!(await has(file))) continue;
     try {
@@ -74,6 +101,8 @@ export function checksFor(
   mode: Mode,
   named: readonly string[],
   tests: string | null,
+  /** The tests of the project have to pass too when the person has named a smaller check. */
+  isWide = false,
 ): AcceptanceCheck[] {
   const checks = named.map((command, index) => ({
     check_id: `named-${index + 1}`,
@@ -82,7 +111,12 @@ export function checksFor(
     target: command,
     required: true,
   }));
-  if (named.length === 0 && tests !== null && mode !== "plan") {
+  if (
+    (named.length === 0 || isWide) &&
+    tests !== null &&
+    !named.includes(tests) &&
+    mode !== "plan"
+  ) {
     checks.push({
       check_id: "tests",
       kind: "command",
@@ -109,6 +143,8 @@ export interface CommandChecksOptions {
   readonly approver: Approver;
   /** Whether the run has changed anything so far. */
   readonly hasChanged: () => Promise<boolean>;
+  /** Finds the first failure in what a check has written, or null when that is switched off. */
+  readonly triage: Pick<Triage, "of"> | null;
 }
 
 export class CommandChecks implements CheckRunner {
@@ -173,18 +209,20 @@ export class CommandChecks implements CheckRunner {
     return {
       check_id,
       outcome: end.end === "exited" && end.code === 0 ? "passed" : "failed",
-      detail: await this.#detail(end),
+      detail: await this.#detail(end, signal),
       ...(end.stdout.bytes + end.stderr.bytes === 0 ? {} : { evidence: `evidence://${evidence}` }),
     };
   }
 
-  async #detail(end: CommandEnd): Promise<string> {
+  async #detail(end: CommandEnd, signal: AbortSignal): Promise<string> {
     const how = end.end === "exited" ? `exit ${end.code}` : end.end.replaceAll("_", " ");
     const first = `${how} after ${(end.duration_ms / 1000).toFixed(1)} s`;
     if (end.end === "exited" && end.code === 0) return first;
     // The shell has found no program of this name.
     if (end.end === "exited" && end.code === 127)
       return `${first}: a program was not found. ${BRAND.command} doctor says which ones a command can use`;
+    const found = await this.#options.triage?.of(end, signal);
+    if (found !== undefined && found !== null) return `${first}: ${found}`;
     const stream = end.stderr.bytes > 0 ? end.stderr : end.stdout;
     if (stream.bytes === 0) return first;
     const from = Math.max(0, stream.bytes - TAIL_BYTES);

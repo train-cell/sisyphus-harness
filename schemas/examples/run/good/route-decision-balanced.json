@@ -4,6 +4,11 @@
     "run_id": "run-42",
     "step": 0,
     "task_class": "bug_fix",
+    "language": "mixed",
+    "project_type": "python",
+    "preference": "balanced",
+    "rule": "everything-else",
+    "policy": "3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b",
     "eligible": [
       {
         "route_id": "local-small",
@@ -30,6 +35,16 @@
           "output_tokens_high": 800,
           "cost_usd_high": 0.05
         }
+      }
+    ],
+    "refused": [
+      {
+        "route_id": "cloud-large",
+        "name": "anthropic/claude-opus-5-6",
+        "reasons": [
+          "it is not on this computer, and this work stays here",
+          "nobody has said what it costs, so no limit holds"
+        ]
       }
     ],
     "selected": "local-small",

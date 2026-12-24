@@ -6,11 +6,12 @@ import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-wor
 import { RuntimeError } from "../errors.ts";
 import type { JsonRecord, OpenedRun, RunEvent, RunStore } from "../kernel/run-store.ts";
 import type { ModelInfo } from "../providers/types.ts";
+import { estimateTokens } from "../providers/weight.ts";
 import { type Journal, STOPPED_BY_RULE } from "./journal.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
 import type { CountedAnswer, RefusedAnswers } from "./refused.ts";
 import type { Repeats } from "./repeats.ts";
-import { type AttemptUse, bytesOf, estimateTokens, Spend } from "./spend.ts";
+import { type AttemptUse, bytesOf, Spend } from "./spend.ts";
 
 export interface RecordedResult {
   readonly turn: number;
@@ -164,13 +165,14 @@ export function spentSoFar(
   model: ModelInfo,
   local: boolean,
   recorded: Recorded,
+  mostOutput: number,
 ): Spend {
   const spend = new Spend(contract.caps, model, local);
   for (let turn = 0; turn < recorded.turns; turn += 1) spend.beginTurn();
   for (const use of recorded.uses) spend.add(use);
   if (recorded.unfinishedRequest) {
     const bytes = recorded.messages.reduce((sum, message) => sum + bytesOf(message), 0);
-    spend.add(spend.measure(null, true, estimateTokens(bytes), 0));
+    spend.add(spend.measure(null, true, estimateTokens(bytes), mostOutput));
   }
   return spend;
 }

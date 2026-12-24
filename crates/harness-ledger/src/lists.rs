@@ -29,7 +29,7 @@ pub struct Page<T> {
 pub type FlagRow = crate::flags::FlagRecord;
 
 /// Checks a limit: one to `MAX_LIMIT` records.
-fn check_limit(limit: u32) -> Result<usize> {
+pub(crate) fn check_limit(limit: u32) -> Result<usize> {
     if limit == 0 || limit > MAX_LIMIT {
         return Err(LedgerError::ContractRule {
             path: "/limit".into(),

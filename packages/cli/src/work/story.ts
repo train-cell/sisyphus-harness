@@ -1,6 +1,7 @@
 /** What a run did, turn by turn, read back from its record. Nothing here is guessed: what the record does not say stays null. */
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
+import type { Added } from "./adds.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
 type Usage = ContractTypes["Usage"];
@@ -22,6 +23,8 @@ export interface Setup {
   readonly tools: readonly string[];
   /** Tools of which the model has only the names until it asks. */
   readonly on_the_shelf: readonly string[];
+  /** What each source adds to every request. Absent in the record of an older program. */
+  readonly adds?: readonly Added[];
 }
 
 export interface Call {
@@ -58,6 +61,16 @@ export interface Story {
   readonly questions: readonly string[];
   /** The entry of the session after which the run went on, and its turn. */
   readonly follows: { readonly entry: string; readonly turn: number } | null;
+  /** The limit that stopped the run before a request, in the words of the kernel. */
+  readonly limit: string | null;
+  /** The run from which this one took the task over, and why. */
+  readonly took_over: TookOver | null;
+}
+
+export interface TookOver {
+  readonly run_id: string;
+  readonly kind: string;
+  readonly notice: string;
 }
 
 const PAGE = 500;
@@ -84,6 +97,14 @@ export async function storyOf(kernel: Pick<KernelClient, "call">, run_id: string
   }
 }
 
+/** Tokens of a conversation: what its last answer was asked with, and the answer itself. */
+export function heldBy(story: Story | null): number {
+  const usage = story?.turns.findLast((turn) => turn.usage !== null)?.usage;
+  if (usage === undefined || usage === null) return 0;
+  const { input_uncached_tokens: fresh, input_cached_tokens: cached, output_tokens: out } = usage;
+  return (fresh ?? 0) + (cached ?? 0) + (out ?? 0);
+}
+
 type Open<T> = { -readonly [K in keyof T]: T[K] extends readonly (infer I)[] ? I[] : T[K] };
 
 function tell(events: readonly RunEvent[]): Story {
@@ -91,6 +112,8 @@ function tell(events: readonly RunEvent[]): Story {
   const begun = new Map<string, { at: number; call: Open<Call> }>();
   let setup: Setup | null = null;
   let follows: Story["follows"] = null;
+  let limit: string | null = null;
+  let took_over: TookOver | null = null;
   let takeovers = 0;
   let repairs = 0;
   let isShortened = false;
@@ -153,7 +176,14 @@ function tell(events: readonly RunEvent[]): Story {
       const turn = turnAt(number, ts_utc);
       turn.usage = (payload.use as unknown as { usage: Usage } | undefined)?.usage ?? null;
       turn.refused = wordOf(payload.refused) || null;
-    } else if (payload.phase === "resumed") takeovers += 1;
+    } else if (payload.phase === "no_budget") limit = wordOf(payload.limit) || null;
+    else if (payload.phase === "takeover")
+      took_over = {
+        run_id: wordOf(payload.run_id),
+        kind: wordOf(payload.kind),
+        notice: wordOf(payload.notice),
+      };
+    else if (payload.phase === "resumed") takeovers += 1;
     else if (payload.phase === "repair") repairs += 1;
   }
   return {
@@ -163,6 +193,8 @@ function tell(events: readonly RunEvent[]): Story {
     repairs,
     questions,
     follows,
+    limit,
+    took_over,
   };
 }
 

@@ -8,6 +8,7 @@ import {
   type KernelClient,
   type RunSummary,
 } from "@harness/protocol";
+import type { Preference } from "@harness/router";
 import { type Persona, readPersona } from "../art/persona.ts";
 import { messageOf } from "../cause.ts";
 import { COMMANDS } from "../commands.ts";
@@ -43,6 +44,8 @@ export interface Facts {
   readonly projectProblem: string | null;
   readonly model: ChosenModel | null;
   readonly modelProblem: string | null;
+  /** What the settings of the person say about cost and care. */
+  readonly preference: Preference;
   readonly mode: Mode;
   /** The places that the next task may change. */
   readonly scope: readonly string[];
@@ -77,6 +80,8 @@ export async function fileFacts(
     listHooks({ appHome, folders: [...hookFolders(appHome)] }),
     readPersona(appHome),
   ]);
+  // What is wrong with the file is said beside the model.
+  const settings = await orWhy(() => readModels(appHome));
   const setup = project.value === null ? null : await readProject(project.value.ref.root);
   const found = [own, ...(setup === null ? [] : [setup])];
   return {
@@ -84,6 +89,7 @@ export async function fileFacts(
     projectProblem: project.why,
     model: model.value,
     modelProblem: model.why,
+    preference: settings.value?.routing?.prefer ?? "balanced",
     skills: found.reduce((sum, { skills }) => sum + skills.length, 0),
     commands: found.reduce((sum, { commands }) => sum + commands.length, 0),
     hooks: { approved: hooks.filter(({ state }) => state === "ready").length, all: hooks.length },

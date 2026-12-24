@@ -360,6 +360,8 @@ fn the_charge_of_an_ended_run_whose_worker_is_lost_is_no_longer_reserved() {
         provider_id: "local".into(),
         tokens_high: 100,
         cost_usd_high: None,
+        turn: None,
+        model_id: None,
     };
     let entry = budget::reserve(&ledger, &ask).unwrap();
     let cancel = CancelRun {
@@ -395,6 +397,8 @@ fn the_charge_of_a_lost_worker_stays_counted() {
             provider_id: "local".into(),
             tokens_high: 700,
             cost_usd_high: None,
+            turn: None,
+            model_id: None,
         },
     )
     .unwrap();

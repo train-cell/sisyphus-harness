@@ -27,6 +27,7 @@ export { type EventSource, type FollowOptions, FollowResetError, type RunEvent }
 export { METHODS, type MethodName, type MethodParams, type MethodResults } from "./methods.ts";
 export type { AbilityRules, AtOnce, HardwareAnswer, ModelLevel } from "./table/ability.ts";
 export type { EntryNode, EntryRecord, OutboxRecord } from "./table/ledger.ts";
+export type { RouteCharged, RouteOutcome, RouteQuery, RouteRecord } from "./table/route.ts";
 export type { EffectRecord, RunSummary } from "./table/run.ts";
 export type { ParitySample, TokenizerReport } from "./table/tokens.ts";
 export type { ApprovalQuestion, OpenQuestions } from "./table/trust.ts";

@@ -5,6 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseStrict } from "@harness/protocol";
+import { PREFERENCES, type Preference } from "@harness/router";
 import { UsageError } from "../errors.ts";
 
 export type Dialect = "openai" | "anthropic";
@@ -35,10 +36,20 @@ export interface ProviderSettings {
   readonly models: readonly ModelSettings[];
 }
 
+/** Which models may take a task when nobody names one (plan §8.2). Without it every task goes to the default model. */
+export interface RoutingSettings {
+  /** `provider/model`, from the smallest to the strongest. The default model is one of them. */
+  readonly models: readonly string[];
+  /** Nothing of a task leaves this computer. It is so until the owner writes `false`. */
+  readonly local_only: boolean;
+  readonly prefer: Preference;
+}
+
 export interface ModelsFile {
   /** `provider/model`, or null when none is chosen. */
   readonly default: string | null;
   readonly providers: readonly ProviderSettings[];
+  readonly routing: RoutingSettings | null;
   /** Ports of this computer on which model servers usually answer. */
   readonly ask_ports: readonly number[];
 }
@@ -46,7 +57,12 @@ export interface ModelsFile {
 export const MODELS_FILE = "config/models.json";
 /** Ollama, LM Studio, llama.cpp, and vLLM or oMLX. */
 const USUAL_PORTS = [11434, 1234, 8080, 8000];
-export const NO_MODELS: ModelsFile = { default: null, providers: [], ask_ports: USUAL_PORTS };
+export const NO_MODELS: ModelsFile = {
+  default: null,
+  providers: [],
+  routing: null,
+  ask_ports: USUAL_PORTS,
+};
 
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const SECRET_NAME = /^[a-z0-9][a-z0-9._-]{0,127}$/;
@@ -75,7 +91,7 @@ export function modelsIn(text: string): ModelsFile {
   } catch {
     throw wrong("it is no JSON, or it has a name twice");
   }
-  const file = members(value, "the file", ["default", "providers", "ask_ports"]);
+  const file = members(value, "the file", ["default", "providers", "routing", "ask_ports"]);
   const providers = list(file.providers ?? [], "providers").map(providerIn);
   if (new Set(providers.map(({ id }) => id)).size !== providers.length)
     throw wrong("two providers have the same id");
@@ -90,7 +106,30 @@ export function modelsIn(text: string): ModelsFile {
     if (findModel(providers, chosen) === null)
       throw wrong(`default names "${chosen}", which is not in the file`);
   }
-  return { default: chosen, providers, ask_ports: ports };
+  const routing =
+    (file.routing ?? null) === null ? null : routingIn(file.routing, providers, chosen);
+  return { default: chosen, providers, routing, ask_ports: ports };
+}
+
+function routingIn(
+  value: unknown,
+  providers: readonly ProviderSettings[],
+  usual: string | null,
+): RoutingSettings {
+  const given = members(value, "routing", ["models", "local_only", "prefer"]);
+  const { local_only = true, prefer = "balanced" } = given;
+  const models = list(given.models ?? [], "routing: models").map((name) => {
+    if (typeof name === "string" && findModel(providers, name) !== null) return name;
+    throw wrong(`routing: models has "${String(name)}", which is not in the file`);
+  });
+  if (models.length === 0) throw wrong("routing: models has no model");
+  if (new Set(models).size !== models.length) throw wrong("routing: models has a model twice");
+  if (usual === null || !models.includes(usual))
+    throw wrong("routing: models has to have the default model too");
+  if (typeof local_only !== "boolean") throw wrong("routing: local_only is true or false");
+  const known: readonly unknown[] = PREFERENCES;
+  if (!known.includes(prefer)) throw wrong(`routing: prefer is ${PREFERENCES.join(", ")}`);
+  return { models, local_only, prefer: prefer as Preference };
 }
 
 /** Finds `provider/model`. The ID of a model may have a slash too. */

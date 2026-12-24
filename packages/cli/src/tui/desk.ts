@@ -9,7 +9,7 @@ import { readArguments } from "../arguments.ts";
 import { codeOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
 import { run } from "../commands/run.ts";
-import { Interrupted, UsageError } from "../errors.ts";
+import { Interrupted, PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
@@ -238,14 +238,15 @@ export class Desk {
     const sessionId = this.#sessionId;
     if (this.#isClosed || this.#task !== null || last === null || sessionId === null) return;
     if (this.view.waiting.length === 0) return;
-    const { mode, caps, model } = this.choices;
+    const { mode, caps, named, preference } = this.choices;
     const found = await startNext({
       system: await this.kernel.system(),
       sessionId,
-      choices: { mode, caps, model, last },
+      choices: { mode, caps, named, preference, last },
       env: this.#io.env,
       appHome: this.kernel.appHome,
       note: (text) => this.say(asTyped(text)),
+      tell: (text) => this.view.note(asTyped(text)),
     });
     if (found === null) return;
     const { messageId, text, runId, job } = found;
@@ -494,7 +495,7 @@ export class Desk {
     const { HOME } = this.#io.env;
     const why = withoutHome(whyOf(error), HOME);
     if (error instanceof Interrupted) this.view.note(`stopped: ${why}`);
-    else if (error instanceof UsageError) this.say(asTyped(why));
+    else if (error instanceof UsageError || error instanceof PersonNeeded) this.say(asTyped(why));
     else this.view.note(`${why} (${codeOf(error)})`, "bad");
   }
 }

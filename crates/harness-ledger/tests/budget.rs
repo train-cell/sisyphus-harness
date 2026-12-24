@@ -4,7 +4,7 @@
 mod common;
 
 use common::{contract, fresh_clocked};
-use harness_ledger::budget::{self, Reservation};
+use harness_ledger::budget::{self, AtMost, Reservation};
 use harness_ledger::runs::{self, CommandKey, SubmitRun};
 use harness_protocol::contracts_generated::run_generated::{BudgetEntryKind, TaskContract};
 
@@ -48,6 +48,8 @@ fn reservation(run: &str, attempt: i64, tokens: i64, cost: Option<f64>) -> Reser
         provider_id: "provider-one".into(),
         tokens_high: tokens,
         cost_usd_high: cost,
+        turn: None,
+        model_id: None,
     }
 }
 
@@ -110,7 +112,7 @@ fn an_uncertain_charge_stays_counted_until_it_is_settled() {
     common::seed_session_on(&ledger, SESSION);
     submit(&ledger, "run-one", capped("run-one", Some(200), None), None);
     let entry = budget::reserve(&ledger, &reservation("run-one", 1, 150, None)).unwrap();
-    budget::mark_uncertain(&ledger, &entry.entry_id, 0).unwrap();
+    budget::mark_uncertain(&ledger, &entry.entry_id, 0, AtMost::default()).unwrap();
     let held = budget::totals_for_tree(&ledger, "run-one").unwrap();
     assert_eq!(held.uncertain_tokens, 150);
     assert!(
@@ -120,6 +122,52 @@ fn an_uncertain_charge_stays_counted_until_it_is_settled() {
     budget::settle(&ledger, &entry.entry_id, 0, Some(40), None).unwrap();
     let after = budget::totals_for_tree(&ledger, "run-one").unwrap();
     assert_eq!((after.uncertain_tokens, after.settled_tokens), (0, 40));
+}
+
+#[test]
+fn what_a_call_can_have_used_at_most_only_lowers_what_is_counted() {
+    let (_home, ledger, _clock) = fresh_clocked();
+    common::seed_session_on(&ledger, SESSION);
+    submit(
+        &ledger,
+        "run-one",
+        capped("run-one", Some(1_000), None),
+        None,
+    );
+    let reserve = |attempt, cost| {
+        budget::reserve(&ledger, &reservation("run-one", attempt, 150, cost)).unwrap()
+    };
+    let at_most = |tokens, cost_usd| AtMost { tokens, cost_usd };
+    let counted = |entry: budget::BudgetEntry| (entry.kind, entry.tokens, entry.cost_usd);
+    let uncertain = BudgetEntryKind::Uncertain;
+
+    let whole = reserve(1, Some(0.5));
+    let left = budget::mark_uncertain(&ledger, &whole.entry_id, 0, at_most(Some(40), Some(0.1)));
+    assert_eq!(counted(left.unwrap()), (uncertain, 40, Some(0.1)));
+    // A higher number changes nothing, and a cost that nobody could estimate does not become one.
+    let more = reserve(2, None);
+    let left = budget::mark_uncertain(&ledger, &more.entry_id, 0, at_most(Some(900), Some(0.1)));
+    assert_eq!(counted(left.unwrap()), (uncertain, 150, None));
+    // The tokens are known and the cost is not: the charge waits for its cost, counted at the lower estimate.
+    let half = reserve(3, Some(0.5));
+    let settle = |tokens, cost, at_most| {
+        ledger.write(|tx| budget::settle_in(tx, &half.entry_id, 0, tokens, cost, at_most))
+    };
+    let left = settle(Some(60), None, at_most(Some(70), Some(0.2)));
+    assert_eq!(counted(left.unwrap()), (uncertain, 60, Some(0.2)));
+    // What was measured counts, whatever somebody had estimated.
+    let left = settle(Some(80), Some(0.3), at_most(Some(1), Some(0.0)));
+    assert_eq!(
+        counted(left.unwrap()),
+        (BudgetEntryKind::Settled, 80, Some(0.3))
+    );
+    let entry = reserve(4, Some(0.1));
+    for (tokens, cost) in [(Some(-1), None), (None, Some(-0.1)), (None, Some(f64::NAN))] {
+        let refused = budget::mark_uncertain(&ledger, &entry.entry_id, 0, at_most(tokens, cost));
+        assert_eq!(refused.unwrap_err().code(), "ERR_SCHEMA_RANGE");
+    }
+    let stays = budget::get(&ledger, &entry.entry_id).unwrap();
+    assert_eq!(counted(stays), (BudgetEntryKind::Reserved, 150, Some(0.1)));
 }
 
 #[test]
@@ -272,7 +320,7 @@ fn a_worker_that_lost_the_lease_cannot_settle_or_release_the_budget_of_its_run()
         "ERR_STALE_LEASE"
     );
     assert_eq!(
-        budget::mark_uncertain(&ledger, &entry.entry_id, 0)
+        budget::mark_uncertain(&ledger, &entry.entry_id, 0, AtMost::default())
             .unwrap_err()
             .code(),
         "ERR_STALE_LEASE"

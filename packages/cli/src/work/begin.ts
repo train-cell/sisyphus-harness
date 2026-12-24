@@ -1,10 +1,12 @@
 /** The beginning of a run: its session, its contract and the right to work on it. */
 import { randomUUID } from "node:crypto";
-import type { KernelClient, MethodResults } from "@harness/protocol";
+import type { ContractTypes, KernelClient, MethodResults } from "@harness/protocol";
+import type { Preference } from "@harness/router";
 import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
+import { limitsOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
-import type { KnownModel } from "./provider.ts";
+import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
 
 /** What a worker needs. It goes to another process as text, and its token is worth the run. */
@@ -18,12 +20,24 @@ export interface Job {
   /** How long a question waits for an answer from another surface when nobody sits at this one. */
   readonly patienceMs: number;
   readonly goalMessage?: string;
+  /** How much is spent on the task and how widely it is checked. */
+  readonly preference?: Preference;
+  /** What the choice of the model was made from, when another model may take the task over. */
+  readonly route?: Relayed;
+}
+
+export interface Relayed {
+  readonly routed: Routed;
+  /** The routes that this task has had, the first one with them. */
+  readonly tried: readonly string[];
+  /** The run before this one, and what the person was told when this one took over. */
+  readonly from?: { readonly run_id: string; readonly kind: string; readonly notice: string };
 }
 
 export const newRunId = (): string => `run-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
 
 export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
-  readonly model: KnownModel;
+  readonly chosen: Chosen;
   /** The conversation to go on with. */
   readonly tree?: SessionTree;
   /** The copy of the project in which the run works. */
@@ -31,27 +45,41 @@ export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
 }
 
 export async function begin(system: KernelClient, given: NewRun): Promise<RunGrant> {
-  const { project, model, mode, tree, copy } = given;
+  const { project, chosen, mode, tree, copy } = given;
   const sessionId =
     tree?.sessionId ??
     (
       await system.call("ledger.session_create", {
         surface: "tui",
         mode,
-        model_profile: model.name,
+        model_profile: chosen.model.name,
         project_id: project.ref.project_id,
         repo_root: copy?.original ?? project.ref.root,
         worktree_path: copy?.folder ?? null,
         git_branch: copy?.branch ?? project.branch,
       })
     ).session_id;
-  const contract = contractOf({ ...given, sessionId, privacy: model.privacy });
-  return system.call("run.submit", { contract, command_id: contract.run_id });
+  const contract = contractOf({ ...given, sessionId, privacy: chosen.privacy });
+  return submit(system, contract, recordOfChoice(chosen, contract.run_id, 0));
+}
+
+/** The run and the decision who does it. The decision stands in the record before anything is asked. */
+export async function submit(
+  system: Pick<KernelClient, "call">,
+  contract: TaskContract,
+  decision: ContractTypes["RouteDecision"],
+  parent_run_id?: string,
+): Promise<RunGrant> {
+  const { run_id } = contract;
+  const above = parent_run_id === undefined ? {} : { parent_run_id };
+  const grant = await system.call("run.submit", { contract, command_id: run_id, ...above });
+  await system.call("route.record", decision);
+  return grant;
 }
 
 export interface Earlier {
   readonly tree: SessionTree;
-  /** The contract of its last run. A follow-up keeps its limits. */
+  /** The contract of its last run, with the limits of the whole task. A follow-up keeps them. */
   readonly contract: TaskContract;
   /** What its runs may change, also when the last one was a plan. */
   readonly scope: readonly string[];
@@ -95,7 +123,8 @@ export async function earlier(
   const last = runs[0]?.run_id ?? (await runBefore(system, session));
   if (last === null)
     throw new UsageError("this conversation has no run, so there is nothing to go on with");
-  const { contract } = await system.call("run.get", { run_id: last });
+  const run = await system.call("run.get", { run_id: last });
+  const contract = { ...run.contract, caps: await limitsOf(system, run) };
   return {
     tree,
     contract,

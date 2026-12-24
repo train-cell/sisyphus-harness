@@ -24,6 +24,7 @@ export {
   KernelTools,
   type KernelToolsOptions,
   type RunStatus,
+  wholeBlob,
 } from "./kernel/access.ts";
 export { type BudgetReport, CORE_TOKENS, measure } from "./prompt/budget.ts";
 export { type Counter, estimate, type TokenCount } from "./prompt/estimate.ts";

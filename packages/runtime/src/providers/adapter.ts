@@ -24,6 +24,7 @@ import {
   NO_KEY,
 } from "./transport.ts";
 import type {
+  Admitted,
   Dialect,
   HttpAnswer,
   ModelAttempt,
@@ -32,6 +33,7 @@ import type {
   ProviderAdapter,
 } from "./types.ts";
 import type { UsageDialect } from "./usage.ts";
+import { type Body, weightOf, withAnswerOf } from "./weight.ts";
 import { AnthropicWire, OpenAiWire, type WireReader } from "./wire.ts";
 
 /** One response is far smaller. More than this is a broken or a hostile server. */
@@ -158,9 +160,23 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     let http: HttpAnswer | null = null;
     let refused: { code: string; message: string } | null = null;
     let tooLarge = false;
+    let admitted: Admitted | null = null;
+    /** The body is ready and nothing has left yet. Only now its size is known, and so what it can cost. */
+    const admit = async (written: unknown) => {
+      // Both vendor clients stream, and one of them says so only after this.
+      const body: Body = { ...(written as Body), stream: true };
+      admitted = await request.admit(weightOf(body));
+      if (admitted === null) throw new RuntimeError("ERR_NOT_RESERVED", "no budget is left");
+      return withAnswerOf(body, admitted.maxOutputTokens);
+    };
     const watched: FetchFunction = async (input, init) => {
       try {
-        const response = await send(input, init);
+        // One reservation is for one request, also when a vendor client would like to ask again.
+        const paid: Admitted | null = admitted;
+        admitted = null;
+        if (paid === null)
+          throw new RuntimeError("ERR_NOT_RESERVED", "no budget was taken for this request");
+        const response = await send(input, init, paid.chargeId);
         return bounded(response, maxBytes, () => {
           tooLarge = true;
         });
@@ -183,6 +199,7 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       maxRetries: 0,
       disableContinuation: true,
       identity: { attribution: null },
+      onPayload: admit,
       onResponse: (answer) => {
         http = { status: answer.status, retryAfterMs: retryAfterMs(answer.headers, now()) };
       },
@@ -196,8 +213,8 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     };
   }
 
-  async function listModels(signal: AbortSignal): Promise<readonly string[]> {
-    const response = await send(`${baseUrl}/${parts.modelsPath}`, { signal });
+  async function listModels(signal: AbortSignal, chargeId?: string): Promise<readonly string[]> {
+    const response = await send(`${baseUrl}/${parts.modelsPath}`, { signal }, chargeId ?? null);
     if (!response.ok) {
       throw new RuntimeError("ERR_PROVIDER_STATUS", `the model list answered ${response.status}`);
     }

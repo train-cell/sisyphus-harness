@@ -49,6 +49,8 @@ fn reserve(
             provider_id: "provider-one".into(),
             tokens_high: tokens,
             cost_usd_high: cost,
+            turn: None,
+            model_id: None,
         },
     )
 }

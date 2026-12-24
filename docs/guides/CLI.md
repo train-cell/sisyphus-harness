@@ -34,6 +34,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
 | `inspect RUN` | what a run did, turn by turn |
+| `costs` | what the tasks of this month have cost, by kind of task |
 | `fork RUN` | another way from an earlier turn. It gets no approval of the first way |
 | `history` | the runs of this computer |
 | `sessions` | the conversations of this computer |
@@ -59,7 +60,6 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
 | `doctor` | checks the setup and changes nothing |
 | `demo` | the offline demo |
-| `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 
 RUN is an ID, the beginning of one, or `last`.
 
@@ -94,7 +94,14 @@ a success.
 | balanced | 1,000,000 | 60 | 45 | 1.00 |
 | large | 5,000,000 | 200 | 240 | 5.00 |
 
-`--max-tokens`, `--max-turns`, `--max-minutes` and `--max-cost` set one limit by itself.
+`--max-tokens`, `--max-turns`, `--max-minutes` and `--max-cost` set one limit by itself. The last tenth of the time, at most two
+minutes, is kept for the checks: no request begins in it. The checks also run when another limit has ended the work, so the receipt
+says where it stands.
+
+**How much it may cost.** `--prefer economy` takes the cheapest model that is good enough, reads little and repeats little.
+`--prefer balanced` is the usual way: the fastest right result within the limits. `--prefer thorough` checks more widely, within a
+larger budget. None of them gives a run another right. `--kind bug_fix` says what kind of task it is when the program would see it
+otherwise, and `--local-only` keeps it on this computer.
 
 **Questions.** At a terminal the run asks you and waits. Without one it never says yes by itself: the action is not done, and the exit
 code is 3 when the task needed it. With `--wait-minutes N` it waits so long for an answer from another terminal. A detached run waits
@@ -133,7 +140,7 @@ questions and receipts as `run`.
 | PageUp, PageDown | read back and forth |
 | y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
 
-`/help` lists the commands, for example `/mode plan`, `/budget small`, `/project FOLDER`, `/review`, `/fork` and `/diff`. A command or a
+`/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/project FOLDER`, `/review`, `/fork` and `/diff`. A command or a
 skill of the project is sent by `/NAME` too. A task that works here ends when you leave. After `/background on` the next ones work on, and
 `/watch` comes back to them. The first line says `background` then.
 
@@ -177,6 +184,8 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | Place | What it holds |
 |---|---|
 | `config/models.json` | the model servers and the chosen model |
+| `config/limits.json` | what you allow in a turn, a day and a month |
+| `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
 | `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/mcp.json` | your own MCP servers |
@@ -228,7 +237,89 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
 - Without `price` the cost is unknown. It is then shown as unknown, never as zero. A model on another computer needs its price, because
   nobody could keep a limit without it. Some providers ask more for very long requests: then write the higher price.
-- The chosen model is never exchanged for another one. When it does not answer, the run stops and says so.
+- The chosen model is never exchanged for another one, unless you give the program a list to choose from (`routing`, below). When it does
+  not answer, the run stops and says so.
+
+### Which model does a task
+
+With one model there is no choice. With more of them, name in `config/models.json` the ones among which the program may choose:
+
+```json config/models.json routing
+{
+  "default": "local/small",
+  "providers": [
+    {
+      "id": "local",
+      "dialect": "openai",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "models": [{ "id": "small", "context_window": 65536 }, { "id": "large", "context_window": 131072 }]
+    }
+  ],
+  "routing": { "models": ["local/small", "local/large"], "local_only": true, "prefer": "balanced" }
+}
+```
+
+- `local_only` is `true` when you do not write it. Then nothing goes to another computer, whatever the list says. When a model of this
+  computer does not answer, no work is sent away because of it, also with `false`.
+- A model that you name with `--model` does the task, and no other one does.
+- First every model is left out that may not or cannot do it: privacy, abilities that the exam of `bench model` has not found, a window
+  that is too small, time, and money. Then a table of rules says how well a model has to do on such tasks: the lower end of the 95 % range
+  of its finished ones. Of the ones that reach it the fastest is taken, with `economy` the cheapest, and with `thorough` the surest. While
+  fewer than 20 tasks say anything, the default model does it.
+- The choice is made before a task and not in the middle of it. A conversation keeps its model.
+- When a model is overloaded or does not answer, it is asked again a few times. Then the next one of the list goes on with the same task,
+  and you read who and why. When a model fails three times in the same way, a stronger one takes over with a short handoff. Both stay
+  within the limits of the task. A run that you go on with by `resume` keeps its model, and no other one takes it over.
+- `explain` shows the choice, its reason, the others that were possible, and why the rest was not.
+
+Your own table lies in `config/router.json`. It is used as a whole or not at all. The one of the program is `defaults/router/rules.json`:
+
+```json config/router.json
+{
+  "format": "router_rules/1",
+  "version": "mine-1",
+  "min_tries": 20,
+  "rules": [
+    { "id": "risky", "when": { "risk": ["high"] }, "floor": 0.9, "why": "money and passwords are touched" },
+    { "id": "everything-else", "when": {}, "floor": 0.75, "why": "nothing special is known about this task" }
+  ],
+  "fallback": { "most": 1, "wait_ms": 2000, "after": ["rate_limit", "overloaded", "connection"] },
+  "escalation": { "most": 1 }
+}
+```
+
+The same table as `config/router-trial.json` is on trial. It decides nothing, and no request is made for it. The record keeps what it would
+have chosen, so that both can be compared later.
+
+### What a task costs
+
+`sisyphus costs` adds up the tasks of this month for each kind of task: how many were tried and finished, what was read and written, the
+money, and what one finished task has cost with all its failed tries. It also says how much came from the cache of the provider and what
+each server, each skill and the words of the project add to every request. What nobody knows is called unknown and is never zero.
+
+`config/limits.json` says what you allow. Without it nothing may cost money, and work on this computer has no limit of its own:
+
+```json config/limits.json
+{
+  "turn": { "max_tokens": 200000 },
+  "day": { "max_cost_usd": 5 },
+  "month": { "max_cost_usd": 60, "max_tokens": 100000000 }
+}
+```
+
+A model of which nobody knows the price is refused as long as one of these limits is about money. Write its price into
+`config/models.json`, also when it is 0.
+
+Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. Nobody can say before
+how many tokens a text is, so every letter counts as one there. That is several times the real cost, and a limit that is nearly used up
+stops a request a little early. Nothing is sent without this. When a request ends without an answer, nobody knows what it has used, so
+the most that it can have used stays counted against your limits. It is no cost: `costs` then calls the cost unknown, and `explain` says
+how much it can be at most. Helpers and repeated requests count with the task that they belong to. When a task is known to have used more
+than three times of what such tasks usually do, you are told, and it is written down to be looked into.
+
+Days and months are counted in UTC. A new one brings a new budget only when it is later than every one before, so a changed clock gives
+nothing twice. When the clock of the computer once stood far in the future, your limits would wait for that day. `costs` and the refused
+request then name the day, and `"wrong_days": ["2099-01-01"]` in `config/limits.json` says that it was wrong.
 
 ### What a model may change here
 
@@ -367,6 +458,7 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 | `context.read_cache` | gives the result of a read again while nothing has changed |
 | `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
 | `hooks.enabled` | runs the hooks that you have approved |
+| `router.recipes` | finds the first failure in the output of pytest, vitest, node, or cargo, instead of showing its last lines |
 | `runtime.check_repair` | how many times a failed check goes back to the model (0 to 10) |
 | `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |

@@ -1,5 +1,6 @@
 /** How much a run may use. A word for the usual sizes, and a number for each limit (plan §8.5, H12). */
 import type { ContractTypes } from "@harness/protocol";
+import { EFFORTS, PREFERENCES } from "@harness/router";
 import { type Given, numberOf, textOf } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
 
@@ -22,11 +23,12 @@ export const BUDGET_OPTIONS = {
   "max-cost": { type: "string" },
 } as const;
 
-export const BUDGET_HELP = `  --budget SIZE     small, balanced or large (balanced)
+export const BUDGET_HELP = `  --budget SIZE     small, balanced or large (what the preference says: ${sizesByPreference()})
   --max-tokens N, --max-turns N, --max-minutes N, --max-cost USD   one limit by itself`;
 
-export function capsOf(given: Given): Caps {
-  const size = textOf(given, "budget") ?? "balanced";
+/** `usual` is the size when the person has not said one. */
+export function capsOf(given: Given, usual: keyof typeof BUDGETS = "balanced"): Caps {
+  const size = textOf(given, "budget") ?? usual;
   if (!Object.hasOwn(BUDGETS, size))
     throw new UsageError(`--budget is ${Object.keys(BUDGETS).join(", ")}, not "${size}"`);
   const caps: { -readonly [K in keyof Caps]: Caps[K] } = {
@@ -41,6 +43,10 @@ export function capsOf(given: Given): Caps {
   const cost = dollarsIn(given);
   if (cost !== undefined) caps.max_cost_usd = cost;
   return caps;
+}
+
+function sizesByPreference(): string {
+  return PREFERENCES.map((name) => `${EFFORTS[name].budget} for ${name}`).join(", ");
 }
 
 /** What `--max-cost` allows. */

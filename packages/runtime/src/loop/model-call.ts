@@ -39,7 +39,7 @@ export interface Attempted {
 
 export interface ModelCall {
   readonly adapter: ProviderAdapter;
-  readonly request: Omit<ModelRequest, "context" | "signal">;
+  readonly request: Omit<ModelRequest, "context" | "signal" | "admit">;
   readonly tools: ReadonlyMap<string, ToolShape>;
   readonly turn: number;
   readonly rule: RetryRule;
@@ -47,12 +47,14 @@ export interface ModelCall {
   readonly patience: Patience;
   readonly clock: Clock;
   readonly random: () => number;
+  /** For every attempt, when its body is written: takes the budget for it. Null when a limit leaves none, and then the run is over. */
+  readonly admit: ModelRequest["admit"];
   /** Gives each attempt somebody who reads along. True: nobody wants the rest of the answer, and what came of it is taken back. */
   readonly reader?: () => ((piece: StreamPiece) => boolean) | null;
   /** After an answer that a reader has ended, when its use is counted. */
   readonly onStopped?: () => Promise<void>;
   /** After every attempt, good or bad: its use counts. */
-  readonly onAttempt: (done: Attempted) => void;
+  readonly onAttempt: (done: Attempted) => Promise<void>;
   /** Before the wait. What it writes must be written before the next attempt begins. */
   readonly onRetry: (failure: AttemptFailure, made: number, waitMs: number) => Promise<void>;
   readonly onAnswer: (message: AssistantMessage, checked: CheckedAnswer) => void;
@@ -73,11 +75,25 @@ export function streamAnswer(
   const work = async () => {
     let started = false;
     for (let made = 1; ; made += 1) {
+      if (signal.aborted) return end(out, last ?? emptyMessage(call), "aborted");
       const quiet = new AbortController();
+      let isRefused = false;
+      const broken: unknown[] = [];
       const attempt = call.adapter.stream({
         ...call.request,
         context: asked,
         signal: AbortSignal.any([signal, quiet.signal]),
+        admit: async (weight) => {
+          try {
+            const admitted = await call.admit(weight);
+            isRefused = admitted === null;
+            return admitted;
+          } catch (error) {
+            // The vendor client would make an ordinary failure of it, and a repeat would hide that the record is broken.
+            broken.push(error);
+            throw error;
+          }
+        },
       });
       let stoodStill = false;
       const giveUp = () => {
@@ -105,7 +121,9 @@ export function streamAnswer(
       }
       stopTimer();
       last = await attempt.events.result();
-      call.onAttempt({ attempt, outputBytes });
+      if (broken.length > 0) throw broken[0];
+      if (isRefused) return end(out, last, "aborted");
+      await call.onAttempt({ attempt, outputBytes });
       if (signal.aborted) return end(out, last, "aborted");
       if (isUnwanted) {
         await call.onStopped?.();

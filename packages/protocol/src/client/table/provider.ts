@@ -8,6 +8,11 @@ import { type Specs, WORKER } from "./shape.ts";
 
 export interface ProviderAsk {
   readonly run_id: string;
+  /**
+   * The reservation of `guards.reserve` that pays for this request and for no other one. It is of this run, of this provider and of the
+   * model in the body, and the request may cost and have at most what it reserved.
+   */
+  readonly entry_id: string;
   /** The ID of a provider in `config/models.json`. */
   readonly provider: string;
   /** Below the address of the provider, for example `chat/completions`. */
@@ -18,6 +23,7 @@ export interface ProviderAsk {
 
 const providerAsk = object<ProviderAsk>({
   run_id: contract("Id"),
+  entry_id: contract("Id"),
   provider: str,
   path: str,
   body: optional(anyJson),

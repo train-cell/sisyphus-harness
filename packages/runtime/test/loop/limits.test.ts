@@ -37,6 +37,13 @@ const priced: ModelInfo = {
 };
 
 /** The same replay as if it were a provider outside: https, with a key, and allowed by the contract. */
+const BY_PERSON = {
+  check_id: "person",
+  kind: "person" as const,
+  description: "You find it right",
+  target: "Is this right?",
+  required: false,
+};
 const REMOTE = "https://models.example.com";
 async function remote(turns: unknown[], model: ModelInfo) {
   const { server } = await replay("openai", turns);
@@ -63,7 +70,8 @@ describe("a limit ends the run with its own reason", () => {
       state_reason: "turn_limit",
     });
     expect(server.player.requests).toHaveLength(2);
-    expect(receipt.checks).toMatchObject([{ outcome: "missing" }]);
+    // The checks still say where the work stands, and a passed one does not make a run succeed that has not said that it is done.
+    expect(receipt.checks).toMatchObject([{ outcome: "passed" }]);
   });
 
   it("of zero turns: nothing is sent at all", async () => {
@@ -115,19 +123,34 @@ describe("a limit ends the run with its own reason", () => {
     });
   });
 
+  /** What the first request reserves. It counts its letters, as if they were written into a cache, so this is more than it costs. */
+  const firstNeeds = async (model: ModelInfo): Promise<number> => {
+    const { adapter } = await remote([done], model);
+    const [charge] = (await run(adapter, { contract: outside })).store.charges.values();
+    return charge?.wish.costUsdHigh ?? Number.NaN;
+  };
+
   it("of cost: no request that could go over it", async () => {
     const { adapter, server } = await remote([read("a", usage(1_000, 100)), read("b")], priced);
-    const contract = { ...outside, caps: { max_cost_usd: 0.0201 } };
-    const { receipt } = await run(adapter, { contract });
+    const answer = (testModel.maxOutputTokens * 100) / 1e6;
+    // Room for what goes in and for an answer of 50 tokens.
+    const max_cost_usd = (await firstNeeds(priced)) - answer + 0.005;
+    const { receipt, store } = await run(adapter, {
+      contract: { ...outside, caps: { max_cost_usd } },
+    });
     expect(receipt.state_reason).toBe("cost_limit");
     expect(server.player.requests).toHaveLength(1);
+    const [first] = store.charges.values();
+    expect(first?.wish.costUsdHigh).toBeCloseTo(max_cost_usd, 4);
+    expect(first?.wish.costUsdHigh).toBeLessThanOrEqual(max_cost_usd);
   });
 
   it("of cost: also with a price that counts only what goes in", async () => {
     const price = { inputPerMtok: 10, cachedInputPerMtok: 1, outputPerMtok: 0, asOf: "2026-03-01" };
     const turns = [read("a", usage(1_000, 100)), read("b", usage(1_000, 100)), done];
-    // The first request costs 0.01. At the limit, and just below it, there is no room for a second one.
-    for (const max_cost_usd of [0.01, 0.0101]) {
+    const first = await firstNeeds({ ...priced, price });
+    // It has cost 0.01 in the end. What is left is less than the next one can cost, although it is more than it would.
+    for (const max_cost_usd of [first, first + 0.0099]) {
       const { adapter, server } = await remote(turns, { ...priced, price });
       const { receipt } = await run(adapter, { contract: { ...outside, caps: { max_cost_usd } } });
       expect(receipt.state_reason).toBe("cost_limit");
@@ -167,7 +190,11 @@ describe("a limit ends the run with its own reason", () => {
           clock.pass(passed);
           return { ok: true, text: "" };
         });
-        const contract = { caps: { max_wall_ms }, deadline_utc };
+        // Only a person decides here, so no time is kept for a check.
+        const contract = {
+          ...{ caps: { max_wall_ms }, deadline_utc },
+          acceptance_checks: [BY_PERSON],
+        };
         const { receipt } = await run(adapter, { contract, clock, world });
         expect(receipt.state_reason).toBe(passed === at ? reason : undefined);
         // The token of the run ends at the deadline, so the receipt has to come before it.
@@ -175,6 +202,29 @@ describe("a limit ends the run with its own reason", () => {
       }
     },
   );
+
+  it.each([
+    ["the time of the run", { caps: { max_wall_ms: 100_000 } }, 90_000, "time_limit"],
+    ["a long run", { caps: { max_wall_ms: 3_600_000 } }, 3_480_000, "time_limit"],
+    ["a deadline", { deadline_utc: new Date(START + 112_000).toISOString() }, 90_000, "deadline"],
+  ])("the last part of %s belongs to the checks, and no request begins in it", async (...given) => {
+    const [, contract, from, reason] = given;
+    for (const passed of [from - 1, from]) {
+      const { adapter, server } = await replay("openai", [read("a"), done]);
+      const clock = new TestClock();
+      const world = new World();
+      world.acts.set("read", () => {
+        clock.pass(passed);
+        return { ok: true, text: "" };
+      });
+      const { receipt } = await run(adapter, { contract, clock, world });
+      const isLate = passed === from;
+      expect(receipt.terminal_state).toBe(isLate ? "budget_exhausted" : "succeeded");
+      expect(receipt.state_reason).toBe(isLate ? reason : undefined);
+      expect(server.player.requests).toHaveLength(isLate ? 1 : 2);
+      expect(receipt.checks).toMatchObject([{ outcome: "passed" }]);
+    }
+  });
 
   it("of time: the receipt comes before the deadline, also after a tool and a look that do not listen", async () => {
     const edit = calls(call("e", "edit"), args({ path: "note.md", text: "νέο" }));
