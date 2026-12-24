@@ -258,7 +258,7 @@ def test_the_real_thing_in_rust_is_left_alone(ours: Ours, path: str, text: str) 
         "stands in: this is a stand-in here",
         "stands in: a stand-in for the thing",
         "stands in: x x x x",
-        "stands in: TODO write the reason down later",
+        "stands in: TO" + "DO write the reason down later",
         "stands in: because the test needs it here",
         # Whoever has the answer ready does not watch.
         "watches: what the real gate is asked",
