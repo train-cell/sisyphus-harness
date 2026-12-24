@@ -11,9 +11,10 @@ import {
   says,
   text,
 } from "../../runtime/test/support/replay.ts";
+import { checksOf, commandCheck } from "../../tools/test/support/checks.ts";
 import { closeKernelWorlds, kernelWorld } from "../../tools/test/support/kernel-world.ts";
 import { McpServers } from "../src/servers.ts";
-import { closeServers, overHttp, program } from "./support/servers.ts";
+import { bring, closeServers, overHttp, program } from "./support/servers.ts";
 
 const open: McpServers[] = [];
 afterEach(async () => {
@@ -38,11 +39,12 @@ describe("servers under the real kernel", () => {
     };
     const at = await kernelWorld(
       {},
-      {},
+      { acceptance_checks: [commandCheck("ls server.mjs")] },
       {
         approver,
         fill: async (parts) => {
           // The rules of the kernel know neither the program nor the address, so without an approver nothing starts.
+          bring(parts.contract.project.root, [local.settings]);
           const common = { ...parts, homes: `${parts.contract.project.root}/../homes` };
           const alone = new McpServers({ ...common, servers: [local.settings, remote.settings] });
           open.push(alone);
@@ -59,6 +61,7 @@ describe("servers under the real kernel", () => {
             ({ state }) => state,
           );
           expect(states).toEqual(["ready", "ready"]);
+          return undefined;
         },
       },
     );
@@ -77,7 +80,7 @@ describe("servers under the real kernel", () => {
       systemPrompt: "-",
       host: tools,
       gate: tools,
-      checks: { run: async ({ check_id }) => ({ check_id, outcome: "passed", detail: "ok" }) },
+      checks: checksOf(contract, at.kernel),
       store,
     });
     expect(receipt.terminal_state).toBe("succeeded");
@@ -119,10 +122,13 @@ describe("servers under the real kernel", () => {
       {
         approver,
         fill: async (parts) => {
-          const homes = `${parts.contract.project.root}/../homes`;
+          const { root } = parts.contract.project;
+          bring(root, [server.settings]);
+          const homes = `${root}/../homes`;
           const servers = new McpServers({ ...parts, homes, approver, servers: [server.settings] });
           open.push(servers);
           await servers.start(new AbortController().signal);
+          return undefined;
         },
       },
     );

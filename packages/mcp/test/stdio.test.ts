@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { setTimeout as pause } from "node:timers/promises";
 import { PipeTransport } from "@earendil-works/pi-mcp";
-import { MemoryRunStore, runTask } from "@harness/runtime";
+import { runTask } from "@harness/runtime";
 import { ALL_OFF, type Question } from "@harness/tools";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -15,13 +15,14 @@ import {
   says,
   text,
 } from "../../runtime/test/support/replay.ts";
-import { ALLOWS, asks, denies } from "../../tools/test/support/world.ts";
+import { checksOf } from "../../tools/test/support/checks.ts";
 import {
+  argvOf,
   closeServers,
   isAlive,
   type McpWorld,
+  overHttp,
   program,
-  saysYes,
   stopWhenCalled,
   withServers,
 } from "./support/servers.ts";
@@ -179,14 +180,14 @@ describe("a timeout after a possible effect", () => {
       calls(text("Γράφω. "), callPart("n", "mcp__demo__note"), args({ text: "α" })),
       says(text("Έτοιμο.")),
     ]);
-    const { contract } = at.store.run;
-    const store = new MemoryRunStore(contract);
+    const { contract, store } = at;
     const { receipt } = await runTask(contract, {
       provider: adapter,
       modelId: "replay-model",
       systemPrompt: "-",
       host: at.tools,
       gate: at.tools,
+      checks: checksOf(contract, at.kernel),
       store,
     });
     expect([receipt.terminal_state, receipt.state_reason]).toEqual(["failed", "effect_unknown"]);
@@ -328,10 +329,8 @@ describe("the words of a server", () => {
   ];
 
   it("give no right: a name takes no place, a hint is no permission, and the kernel still says no", async () => {
-    const at = await withServers(
-      [program({ mode: "wrong-shape", tools: listed }).settings],
-      direct,
-    );
+    const { settings } = program({ mode: "wrong-shape", tools: listed });
+    const at = await withServers([settings], direct);
     const mine = at.tools.tools.filter(({ name }) => name.startsWith("mcp__"));
     expect(mine.map(({ name, changes }) => [name, changes])).toEqual([
       ["mcp__demo__a_b__", true],
@@ -345,16 +344,26 @@ describe("the words of a server", () => {
     ]);
     const shape = { content: [{ type: "text", text: evil }] };
     expect((await at.call("mcp__demo__read", { shape })).text).toBe(evil);
-    at.kernel.rule = () => denies();
+    at.rules.clear();
+    at.rules.command("deny", argvOf(settings));
     expect((await at.call("mcp__demo__read", { shape })).code).toBe("ERR_DENIED");
-    expect((await at.call("bash", { command: "rm -rf x" })).code).toBe("ERR_DENIED");
+    expect((await at.call("bash", { command: "rm -rf ." })).code).toBe("ERR_DENIED");
   });
 
   it("do not make a run that only plans change anything", async () => {
-    const { settings } = program({}, { readsOnly: ["echo"] });
-    const at = await withServers([settings], { contract: { mode: "plan" } });
+    const plan = { contract: { mode: "plan" } } as const;
+    const far = await overHttp({}, { readsOnly: ["echo"] });
+    const at = await withServers([far.settings], plan);
     expect((await use(at, "echo", { text: "x" })).ok).toBe(true);
     expect((await use(at, "note", { text: "x" })).code).toBe("ERR_TOOL_UNAVAILABLE");
+    expect(far.notes()).toEqual([]);
+    // A program could do anything, so the kernel does not let it begin in such a run, whatever its settings and the owner say.
+    const near = program({}, { readsOnly: ["echo"] });
+    const alone = await withServers([near.settings], plan);
+    expect(alone.servers.status()).toMatchObject([
+      { state: "failed", problem: expect.stringContaining("ERR_DENIED") },
+    ]);
+    expect(near.log()).toEqual([]);
   });
 });
 
@@ -391,22 +400,25 @@ describe("the start of a server", () => {
     const go = new AbortController().signal;
     const alone = await withServers([server.settings], { begin: false, nobody: true });
     // The rules allow a command for the sandbox. This one would run outside, so their yes is not enough.
-    for (const rule of [() => asks(), () => ALLOWS]) {
-      alone.kernel.rule = rule;
+    for (const isAllowed of [true, false]) {
+      if (!isAllowed) alone.rules.clear();
       expect(await alone.servers.start(go)).toMatchObject([
         { state: "failed", problem: expect.stringContaining("ERR_APPROVAL_REQUIRED") },
       ]);
     }
-    at.kernel.rule = () => denies();
+    expect(alone.kernel.answers.map(({ verdict }) => verdict)).toEqual(["allow", "ask"]);
+    const argv = argvOf(server.settings);
+    at.rules.clear();
+    at.rules.command("deny", argv);
     expect((await at.servers.start(go))[0]?.problem).toContain("ERR_DENIED");
     expect(server.log()).toEqual([]);
-    const { command, args: words = [] } = server.settings;
     expect(at.kernel.asked.at(-1)).toEqual({
       permission: "process_exec",
       tool_class: "mcp",
-      command: { argv: [command, ...words] },
+      command: { argv },
     });
-    at.kernel.rule = () => ALLOWS;
+    at.rules.clear();
+    at.rules.command("allow", argv);
     expect(await at.servers.start(go)).toMatchObject([{ state: "ready", problem: null }]);
   });
 
@@ -419,21 +431,20 @@ describe("the start of a server", () => {
         return { yes: true as const };
       },
     };
-    const at = await withServers([server.settings], { begin: false, approver });
-    at.kernel.rule = ({ tool_class }) => (tool_class === "mcp" ? asks() : ALLOWS);
+    const at = await withServers([server.settings], { begin: false, approver, hasNoRules: true });
     await at.servers.start(new AbortController().signal);
     // A review by a model is not enough for what the kernel does not hold.
     expect(seen).toMatchObject([{ answeredBy: "person", tool: "mcp:demo" }]);
-    const { command, args: words = [] } = server.settings;
+    const argv = argvOf(server.settings);
     expect(seen[0]?.summary).toBe(
-      `Start the MCP server demo outside the sandbox: ${JSON.stringify([command, ...words])} in ${at.root}, with REGION="Ελλάδα". It can read, change, send and start whatever you can. This run may have changed files that it uses. Each call of its tools is asked about by itself.`,
+      `Start the MCP server demo outside the sandbox: ${JSON.stringify(argv)} in ${at.root}, with REGION="Ελλάδα". It can read, change, send and start whatever you can. This run may have changed files that it uses. Each call of its tools is asked about by itself.`,
     );
     expect((await use(at, "echo", { text: "x" })).ok).toBe(true);
     expect(seen.slice(1)).toMatchObject([{ answeredBy: "review", tool: "mcp__demo__echo" }]);
     // What only a person may allow needs an approval in the kernel, and there is none for a server.
-    at.kernel.rule = () => asks("person");
-    const other = await withServers([program().settings], { approver: saysYes, begin: false });
-    other.kernel.rule = () => asks("person");
+    const { settings } = program();
+    const other = await withServers([settings], { begin: false, hasNoRules: true });
+    other.rules.command("ask", argvOf(settings), { isForPerson: true });
     const [status] = await other.servers.start(new AbortController().signal);
     expect(status?.problem).toContain("ERR_APPROVAL_REQUIRED");
   });
@@ -480,17 +491,15 @@ describe("the start of a server", () => {
 
   it("does not happen when the rules say no after a long question", async () => {
     const server = program();
-    let isClosed = false;
-    const at = await withServers([server.settings], {
-      begin: false,
+    const at: McpWorld = await withServers([server.settings], {
+      ...{ begin: false, hasNoRules: true },
       approver: {
         ask: async () => {
-          isClosed = true;
+          at.rules.command("deny", argvOf(server.settings));
           return { yes: true };
         },
       },
     });
-    at.kernel.rule = () => (isClosed ? denies() : asks());
     const [status] = await at.servers.start(new AbortController().signal);
     expect(status?.problem).toContain("ERR_DENIED");
     expect(server.log()).toEqual([]);
@@ -519,6 +528,7 @@ describe("the start of a server", () => {
 describe("the end of a run", () => {
   it("does not wait for ever for a program that the system does not let go", async () => {
     const at = await withServers([program({}, { limits: { stopMs: 100 } }).settings]);
+    // stands in: a program that no signal ends, because the system itself holds it. Nobody can make one on purpose.
     const close = vi.spyOn(PipeTransport.prototype, "close").mockReturnValue(new Promise(() => {}));
     const ends = await at.servers.close();
     const pipe = close.mock.contexts[0] as PipeTransport;
