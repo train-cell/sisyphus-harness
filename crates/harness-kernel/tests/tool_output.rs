@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::path::Path;
+use std::time::Duration;
 use tempfile::TempDir;
 
 /// The one fixed program that does what a file says (tests/counting.rs).
@@ -115,16 +117,65 @@ fn the_process_gives_what_the_same_code_gives_here() {
     assert_eq!(short, filter(&log, 2_000));
 }
 
+/// A process that does what these lines say (tests/common/acts.sh).
+fn acting(folder: &TempDir, lines: &str) -> CountProcess {
+    fs::write(folder.path().join("lines"), lines).expect("the lines");
+    let program = folder.path().join("program");
+    symlink(ACTS, &program).expect("a link");
+    CountProcess::new(program)
+}
+
+/// Counts everything as seven tokens, and does this with an output.
+fn counts_and(output: &str) -> String {
+    let counted = r#"{"counted":[{"tokens":7,"reformed":false}]}"#;
+    format!(
+        "while read -r line; do case \"$line\" in '{{\"filter\"'*) {output};; *) echo '{counted}';; esac; done"
+    )
+}
+
+#[test]
+fn an_output_that_takes_long_holds_nobody_who_counts() {
+    let folder = TempDir::new().expect("a folder");
+    let (begun, end) = (folder.path().join("begun"), folder.path().join("end"));
+    let wait = format!(
+        ": > '{}'; while [ ! -e '{}' ]; do sleep 0.05; done; exit 71",
+        begun.display(),
+        end.display()
+    );
+    let apart = acting(&folder, &counts_and(&wait));
+    std::thread::scope(|scope| {
+        let long = scope.spawn(|| apart.filter("a", "x", 2_000));
+        while !begun.exists() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let counts = apart.count(Path::new("/x"), "b", &["ένα"]);
+        // Nobody has let the output go on, so whoever got a count did not wait for it.
+        let is_over = long.is_finished();
+        fs::write(&end, "").expect("the end");
+        assert_eq!(counts.expect("a count")[0].tokens, 7);
+        assert!(!is_over);
+    });
+}
+
+#[test]
+fn an_output_that_is_a_tokenizer_file_itself_takes_nothing_from_its_counts() {
+    let folder = TempDir::new().expect("a folder");
+    let apart = acting(&folder, &counts_and("exit 71"));
+    // Somebody showed the file with `cat`, so the output has the digest of the tokenizer.
+    assert!(apart.filter("a", "x", 2_000).is_err());
+    let counts = apart.count(Path::new("/x"), "a", &["ένα"]);
+    assert_eq!(counts.expect("a count")[0].tokens, 7);
+}
+
 #[test]
 fn an_output_at_which_the_process_breaks_is_not_tried_again() {
     let folder = TempDir::new().expect("a folder");
     let tried = folder.path().join("tried");
     // It ends at once, as at the limit of time, and leaves a mark each time.
-    let lines = format!("echo x >> '{}'; exit 71", tried.display());
-    fs::write(folder.path().join("lines"), lines).expect("the lines");
-    let program = folder.path().join("program");
-    symlink(ACTS, &program).expect("a link");
-    let apart = CountProcess::new(program);
+    let apart = acting(
+        &folder,
+        &format!("echo x >> '{}'; exit 71", tried.display()),
+    );
     for _ in 0..2 {
         let refused = apart.filter("a", "x", 2_000);
         assert_eq!(
