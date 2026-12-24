@@ -80,8 +80,8 @@ fn an_ordinary_question_can_still_be_answered_by_the_review() {
     for text in [
         "npx eslint src",
         "uv run pytest tests",
-        "git add src/a.rs",
-        "git commit -m 'διόρθωση του αναλυτή'",
+        "touch 'src/διόρθωση του αναλυτή.rs'",
+        "git switch -c διόρθωση",
         "cp src/a.rs src/b.rs",
         "mkdir -p src/νέο",
         "cargo fmt",

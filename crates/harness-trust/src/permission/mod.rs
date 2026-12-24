@@ -6,6 +6,7 @@
 mod command;
 mod engine;
 mod harmless;
+mod nested;
 mod sandbox;
 mod saved;
 mod target;

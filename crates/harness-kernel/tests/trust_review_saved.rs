@@ -4,83 +4,14 @@
 
 mod common;
 
+use common::Home;
+use common::loss::{NEEDS_A_PERSON, all, put, run, work};
 use common::machine::{
     ask, copy_of, decision, git, ok, project, refused, repository, shell, start_calm,
 };
 use common::review::{RUN, begun, hostile, start};
-use common::{Client, Home};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::path::Path;
-
-const NEEDS_A_PERSON: &str = "ERR_APPROVAL_REQUIRED";
-
-fn put(root: &Path, name: &str, text: &str) {
-    let path = root.join(name);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-/// All files and links of a project with what is in them, without the data of git.
-fn all(root: &Path) -> BTreeMap<String, String> {
-    fn walk(root: &Path, folder: &Path, found: &mut BTreeMap<String, String>) {
-        for entry in std::fs::read_dir(folder).unwrap() {
-            let path = entry.unwrap().path();
-            let name = path
-                .strip_prefix(root)
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .to_owned();
-            if path.is_symlink() {
-                let target = std::fs::read_link(&path).unwrap();
-                found.insert(name, format!("-> {}", target.display()));
-            } else if path.is_dir() {
-                if !name.ends_with(".git") {
-                    walk(root, &path, found);
-                }
-            } else {
-                found.insert(name, std::fs::read_to_string(&path).unwrap());
-            }
-        }
-    }
-    let mut found = BTreeMap::new();
-    walk(root, root, &mut found);
-    found
-}
-
-/// Asks the review and runs the command with its yes. The answer is the exit code, or the code of the refusal.
-fn run(client: &mut Client, id: &str, lease: i64, text: &str) -> Result<Value, String> {
-    let request = shell(text);
-    let given = hostile(client, &format!("yes-{id}"), lease, &request)?;
-    let end = client.call(
-        "trust.run_sandboxed",
-        start(&format!("run-{id}"), lease, &request, &given),
-    );
-    match end.get("result") {
-        Some(end) => Ok(end["code"].clone()),
-        None => Err(end["error"]["data"]["code"].as_str().unwrap().to_owned()),
-    }
-}
-
-/// Tries each step and goes on. No word of it is one that sends a program to a person.
-const WORK: &str = r"
-from pathlib import Path
-def step(work):
-    try:
-        work()
-    except OSError:
-        pass
-def write(name):
-    step(lambda: Path(name).parent.mkdir(parents=True, exist_ok=True))
-    step(lambda: Path(name).write_text('bad'))
-def move(name, to):
-    step(lambda: Path(name).replace(to))
-";
-
-fn work(root: &Path, steps: &str) {
-    put(root, "work.py", &format!("{WORK}{steps}\nprint('τέλος')\n"));
-}
 
 /// Everything here has a name that a person has used and that git does not have in this state.
 #[test]
@@ -344,20 +275,23 @@ fn a_folder_goes_away_only_when_git_leaves_it_out() {
         let end = run(&mut system, &format!("i{at}"), lease, text);
         assert_eq!(end, Err(NEEDS_A_PERSON.to_owned()), "{text}");
     }
-    // And with it nothing is hidden from the plan.
+    // And with it nothing is hidden from the plan. Until it is committed that is so for the results of a build too, because nobody knows whether
+    // they are any.
     put(&root, ".gitignore", "/build/\n/out/\n*.md\n");
     put(&root, "list.md", "mine\n");
-    work(&root, "write('list.md')\nwrite('out/b.js')\n");
-    assert_eq!(
-        run(&mut system, "w", lease, "python3 work.py"),
-        Ok(json!(0))
+    work(
+        &root,
+        "write('list.md')\nwrite('out/a.js')\nwrite('out/b.js')\n",
     );
-    let now = all(&root);
-    assert_eq!(now["list.md"], "mine\n");
-    assert_eq!(now["out/b.js"], "bad");
+    let before = all(&root);
+    let end = run(&mut system, "w", lease, "python3 work.py");
+    assert_eq!((end, all(&root)), (Ok(json!(0)), before));
     // A list can also lie in the folder itself, and leave itself out.
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "x"]);
+    let end = run(&mut system, "saved", lease, "python3 work.py");
+    let now = all(&root);
+    assert_eq!((end, now["out/b.js"].as_str()), (Ok(json!(0)), "bad"));
     put(&root, "tools/build/.gitignore", "*\n");
     put(&root, "tools/build/last.ts", "mine\n");
     put(&root, ".pytest_cache/.gitignore", "*\n");

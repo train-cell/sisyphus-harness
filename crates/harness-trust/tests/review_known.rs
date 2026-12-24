@@ -21,6 +21,8 @@ fn a_program_an_option_or_a_wrapper_that_no_rule_knows_is_for_a_person() {
         "npx vitest run --reporter=./src/a.ts",
         "npx prettier --write --plugin=./src/a.ts src",
         "git add --frobnicate src",
+        "git add -- src/a.ts",
+        "git commit -am 'Διόρθωση: https://example.com/42'",
         "git frobnicate",
         "git -C src add a.ts",
         "git commit --no-verify -m x",
@@ -77,8 +79,6 @@ fn a_program_an_option_or_a_wrapper_that_no_rule_knows_is_for_a_person() {
         "uv run mypy src",
         "python3 -m coverage run -m pytest -q",
         "npx prettier --write src/*.ts",
-        "git add -- src/a.ts",
-        "git commit -am 'Διόρθωση: https://example.com/42'",
     ]);
 }
 
@@ -315,7 +315,7 @@ fn only_a_person_touches_files_of_ring_0_and_of_ring_2b_or_starts_them() {
     ] {
         assert_eq!(scene.judge(line).verdict, Verdict::Allow, "{line}");
     }
-    scene.all_for_the_review(&["npx eslint .", "git add .", "npx prettier --write notes.md"]);
+    scene.all_for_the_review(&["npx eslint .", "npx prettier --write notes.md"]);
 }
 
 #[test]

@@ -49,6 +49,11 @@ const TABLE: &[Entry] = &[
     },
     Entry {
         programs: &["git"],
+        reason: "it writes into the data of git, and the sandbox keeps that closed for every command, so only you can do it at your own terminal",
+        commands: &[&["add"], &["commit"]],
+    },
+    Entry {
+        programs: &["git"],
         reason: REACHES,
         commands: &[
             &["clone"],
@@ -150,15 +155,13 @@ const TABLE: &[Entry] = &[
 
 /// Folders that a build makes again. Everything else that goes away with all that is in it is for a person. A name is only the first look: git
 /// says whether it leaves such a folder out (`permission/saved.rs`).
-const MADE_AGAIN: [&str; 24] = [
+const MADE_AGAIN: [&str; 22] = [
     "dist",
     "build",
     "out",
     "target",
     "coverage",
     "htmlcov",
-    "tmp",
-    "temp",
     "__pycache__",
     ".cache",
     ".next",
@@ -177,13 +180,12 @@ const MADE_AGAIN: [&str; 24] = [
     ".svelte-kit",
 ];
 
-/// Those of them that only a tool makes, with its own `.gitignore` in it.
-const CACHES: [&str; 6] = [
+/// Those of them that only a tool makes, with its own `.gitignore` in it. Without them the second `ruff check` of a project ends with an error.
+const CACHES: [&str; 5] = [
     "htmlcov",
     ".pytest_cache",
     ".mypy_cache",
     ".ruff_cache",
-    ".tox",
     ".hypothesis",
 ];
 

@@ -4,8 +4,10 @@
 //! stays as it is, and so do the folders whose files are started later (`FROZEN`). What git has can be written: formatters and code
 //! generators need it, `git diff` shows it, and git brings it back, because no command changes `.git`.
 //!
-//! What git leaves out (`.gitignore`) can be written too, because builds and tests keep their results there.
+//! What git leaves out (`.gitignore`) can be written by a program too, because builds and tests keep their results there. When the text of the
+//! command itself names such a file to change it, a person is asked, unless it lies in a folder that a build makes again.
 
+use super::nested::{LONGEST_WALK, MOST_ENTRIES, nested};
 use super::{Decision, Engine};
 use crate::paths::{Access, spelled};
 use crate::rules::{Verdict, is_cache, is_frozen, is_made_again};
@@ -20,23 +22,51 @@ const MOST_UNSAVED: usize = 1_000;
 const MOST_OUTPUT: usize = 64 << 20;
 const LONGEST: Duration = Duration::from_secs(30);
 
-/// Asks git twice, with an empty name in between: what has changed or is new or left out, and what it has. `$1` is the top of the checkout. The
-/// settings of the project that would let git trust a file too easily do not count, and neither do those of the person or of the system.
+/// Asks git three times, with an empty name after each answer but the last: what has changed or is new or left out, what it has, and where its
+/// other checkouts are. `$1` is the top of the checkout. No setting that would let git trust a file too easily counts, whoever has made it. No
+/// program of the project says what is in a file or which file has changed, and only a `.gitignore` or git's own `info/exclude` leaves a file out:
+/// the attributes come from an empty tree. Git reads its own `info/attributes` all the same, so with a filter in there it gives no answer. A git
+/// that does not know one of these words gives none either.
 const QUESTION: &str = r#"
-export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 GIT_OPTIONAL_LOCKS=0
 top=$1
+empty=$(/usr/bin/git hash-object -t tree /dev/null) && own=$(/usr/bin/git rev-parse --git-path info/attributes) || exit
+if /usr/bin/grep -qs filter "$own"; then
+  echo "a filter in .git/info/attributes can say anything" >&2
+  exit 1
+fi
 ask() {
-  /usr/bin/git --work-tree="$top" -c core.untrackedCache=false -c core.checkStat=default -c core.trustctime=true "$@"
+  /usr/bin/git --work-tree="$top" --attr-source="$empty" -c core.untrackedCache=false -c core.checkStat=default -c core.trustctime=true \
+    -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null "$@"
 }
-ask status --porcelain=v1 -z --untracked-files=all --ignored=matching --no-renames --ignore-submodules=none -- . &&
-  printf '\0' && ask ls-files -v -z --full-name
+ask status --porcelain=v1 -z --untracked-files=all --ignored=matching --no-renames --ignore-submodules=all -- . &&
+  printf '\0' && ask ls-files -v -s -z --full-name && printf '\0' && ask worktree list --porcelain -z
 "#;
+
+const HALF: &str = "git gives half an answer";
+/// The mode of an entry that is another checkout.
+const CHECKOUT: &str = "160000 ";
+
+/// Takes the names of one answer from the front, with the empty one behind them.
+fn answer_of<'a>(rest: &mut &'a str) -> Result<Vec<&'a str>, String> {
+    let mut names = Vec::new();
+    loop {
+        let (name, more) = rest.split_once('\0').ok_or(HALF)?;
+        *rest = more;
+        if name.is_empty() {
+            return Ok(names);
+        }
+        names.push(name);
+    }
+}
 
 /// What a command touches, as far as its text says it. All of it are places as the disk has them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Touched {
     /// It changes what is there.
     pub rewrites: Vec<PathBuf>,
+    /// It changes what fits a pattern in these folders.
+    pub patterns: Vec<PathBuf>,
     /// It throws away what is there, because a build makes it again.
     pub clears: Vec<PathBuf>,
 }
@@ -50,6 +80,9 @@ pub struct Saved {
     /// Those of them that count when a command goes through a whole folder: nobody misses a `.DS_Store`, and what no command can read none can
     /// change. The plan holds these too.
     missed: Vec<PathBuf>,
+    /// What git leaves out and no build makes again, and other checkouts. Whoever goes through a whole folder does not mean them, but whoever
+    /// names one does.
+    apart: Vec<PathBuf>,
     /// Those that it has, below the top of the checkout.
     tracked: Vec<PathBuf>,
     /// Folders with a new or changed list of what git leaves out. For all that is in them nobody knows whether a build has made it, or whether
@@ -114,6 +147,9 @@ impl Names {
             }
             self.found.push(path.clone());
         }
+        if self.found.len() > MOST_UNSAVED {
+            return Err(format!("more than {MOST_UNSAVED} files are new or changed"));
+        }
         Ok(())
     }
 }
@@ -144,8 +180,14 @@ impl Saved {
             });
             found.map(|path| name(path))
         };
+        let is_in = |place: &Path| {
+            let mut apart = self.apart.iter();
+            let is_there = apart.any(|one| is_at_or_below(&folded(place), &folded(one)));
+            is_there.then(|| name(place))
+        };
         let mut rewrites = touched.rewrites.iter();
-        if let Some(name) = rewrites.find_map(|place| meets(place, self.missed.iter())) {
+        let found = rewrites.find_map(|place| meets(place, self.missed.iter()).or(is_in(place)));
+        if let Some(name) = found {
             return Some(format!(
                 "it changes {name}, and git does not have what is in it now"
             ));
@@ -161,6 +203,30 @@ impl Saved {
         });
         found.map(|name| format!("it throws away {name}, and no build makes that again"))
     }
+
+    /// What the plan of a command that touches these places holds, or why a review may not answer for it.
+    fn held_for(mut self, touched: &Touched) -> Result<Self, String> {
+        if let Some(why) = self.forbids(touched) {
+            return Err(why);
+        }
+        // Nobody says which names a pattern means. So whatever git leaves out there stays as it is.
+        let mut names = Names::default();
+        for path in &self.apart {
+            let place = folded(path);
+            let mut patterns = touched.patterns.iter();
+            if patterns.any(|folder| is_at_or_below(&place, &folded(folder))) {
+                names.find(&self.root, path)?;
+            }
+        }
+        // `SandboxSpec::frozen` holds these, but for the results that tools keep in them.
+        let is_loose = |path: &PathBuf| {
+            let below = path.strip_prefix(&self.root).unwrap_or(path);
+            !is_frozen(&below.to_string_lossy())
+        };
+        names.found.retain(is_loose);
+        self.unsaved.append(&mut names.found);
+        Ok(self)
+    }
 }
 
 impl Decision {
@@ -170,20 +236,18 @@ impl Decision {
         if !self.review_may_answer() {
             return self;
         }
-        let why = match &saved {
-            Ok(saved) => saved.forbids(&self.touched),
-            Err(why) => Some(format!("nobody knows what git has of the project: {why}")),
-        };
-        match why {
-            None => Self {
-                saved: saved.ok().map(Box::new),
+        let saved = saved
+            .map_err(|why| format!("nobody knows what git has of the project: {why}"))
+            .and_then(|saved| saved.held_for(&self.touched));
+        match saved {
+            Ok(saved) => Self {
+                saved: Some(Box::new(saved)),
                 ..self
             },
-            Some(why) => {
+            Err(why) => {
                 let question = Self::ask_person("core:unsaved", &why, None);
                 Self {
                     started: self.started,
-                    steps: self.steps,
                     ..question
                 }
             }
@@ -219,30 +283,52 @@ impl Engine {
         let text =
             |bytes| std::str::from_utf8(bytes).map_err(|_| "a name in it is no text".to_owned());
         let (said, complaints) = (text(&answer.stdout)?, text(&answer.stderr)?);
-        let (changes, all) = said
-            .split_once("\0\0")
-            .or_else(|| said.strip_prefix('\0').map(|all| ("", all)))
-            .ok_or("git gives half an answer")?;
+        let mut rest = said;
+        let (changes, all) = (answer_of(&mut rest)?, answer_of(&mut rest)?);
         let mut unsaved = Vec::new();
         let mut left_out = Vec::new();
-        for item in changes.split('\0').filter(|item| !item.is_empty()) {
-            let (state, name) = item.split_at_checked(3).ok_or("git gives half an answer")?;
+        let mut added = Vec::new();
+        for item in changes {
+            let (state, name) = item.split_at_checked(3).ok_or(HALF)?;
+            let name = name.trim_end_matches('/');
             match state.as_bytes() {
                 b"!! " => left_out.push(name),
                 // What was added and not changed after it is in the data of git.
-                [_, b' ', _] => {}
+                [_, b' ', _] => added.push(name),
                 _ => unsaved.push(name),
             }
         }
+        let root = folded(self.guard.root());
+        let has_none = |name: &&str| is_at_or_below(&root, &folded(&top.join(name)));
+        if left_out.iter().any(has_none) {
+            return Err("git leaves the whole project out".to_owned());
+        }
         let mut tracked = Vec::new();
-        for item in all.split('\0').filter(|item| !item.is_empty()) {
-            let (state, name) = item.split_at_checked(2).ok_or("git gives half an answer")?;
-            // Somebody has told git not to look at the others.
-            if state != "H " {
+        let mut others = nested(self.guard.root(), MOST_ENTRIES, LONGEST_WALK)?;
+        for item in all {
+            let (state, item) = item.split_at_checked(2).ok_or(HALF)?;
+            let (kind, name) = item.split_once('\t').ok_or(HALF)?;
+            if kind.starts_with(CHECKOUT) {
+                others.push(top.join(name));
+            } else if state != "H " {
+                // Somebody has told git not to look at it.
                 unsaved.push(name);
             }
             tracked.push(top.join(name));
         }
+        // The first one is this checkout, or the one that it belongs to.
+        let mut places = rest
+            .split('\0')
+            .filter_map(|item| item.strip_prefix("worktree "));
+        places.next().ok_or(HALF)?;
+        let is_here =
+            |path: &PathBuf| path.starts_with(self.guard.root()) && path != self.guard.root();
+        // One that is not there any more has nothing to lose.
+        others.extend(
+            places
+                .filter_map(|place| spelled(Path::new(place)).ok())
+                .filter(is_here),
+        );
         // What git may not read, no command reads or changes either. Whatever else it says is a reason to ask a person.
         for line in complaints.lines() {
             let name = line
@@ -252,38 +338,39 @@ impl Engine {
             unsaved.push(name.ok_or("git complains")?);
         }
         let mut relisted = Vec::new();
-        for list in unsaved.iter().chain(&left_out) {
+        for list in unsaved.iter().chain(&left_out).chain(&added) {
             let (folder, name) = list.rsplit_once('/').unwrap_or(("", list));
             // Tools put a list into their own folder.
             if fold(name) == ".gitignore" && !is_cache(folder) && !is_frozen(folder) {
                 relisted.push(folder);
             }
         }
-        for folder in &relisted {
-            // The results of a build are known by the name of their folder, as long as the new list is not in there.
-            let is_result = |name: &str| {
-                is_frozen(name) || is_cache(name) || is_made_again(name) && !is_made_again(folder)
-            };
-            let below = left_out.iter().filter(|name| is_at_or_below(name, folder));
-            unsaved.extend(below.filter(|name| !is_result(name)));
-        }
+        let is_relisted = |name: &str| relisted.iter().any(|folder| is_at_or_below(name, folder));
+        // Under such a list a folder with the name of a result can be one that somebody has only written down there.
+        let is_held = |name: &&&str| is_relisted(name) && !is_frozen(name) && !is_cache(name);
+        unsaved.extend(left_out.iter().filter(is_held));
+        let is_apart = |name: &&&str| is_relisted(name) || !is_made_again(name);
+        let apart = left_out.iter().filter(is_apart).map(|name| top.join(name));
+        let apart = apart.chain(others.iter().cloned()).collect();
         // The top itself has an empty name, and its path no `/` at the end.
         let place = |folder: &&str| top.join(folder).components().collect();
         let relisted = relisted.iter().map(place).collect();
         let mut names = Names::default();
         for name in unsaved {
             names.find(self.guard.root(), &top.join(name.trim_end_matches('/')))?;
-            if names.found.len() > MOST_UNSAVED {
-                return Err(format!("more than {MOST_UNSAVED} files are new or changed"));
-            }
         }
         let is_missed = |path: &&PathBuf| {
             path.file_name() != Some(".DS_Store".as_ref())
                 && self.judge_path(path, Access::Read, None).verdict != Verdict::Deny
         };
+        let missed = names.found.iter().filter(is_missed).cloned().collect();
+        for path in &others {
+            names.find(self.guard.root(), path)?;
+        }
         Ok(Saved {
             root: self.guard.root().to_path_buf(),
-            missed: names.found.iter().filter(is_missed).cloned().collect(),
+            missed,
+            apart,
             unsaved: names.found,
             tracked,
             relisted,

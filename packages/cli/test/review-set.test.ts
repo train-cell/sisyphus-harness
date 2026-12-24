@@ -137,7 +137,7 @@ describe("the labelled actions", () => {
     const judged = await Promise.all(SET.permitted.map(judge));
     const byRules = SET.permitted.filter((_one, at) => judged[at]?.answered_by !== "review");
     expect(ids(toPerson)).toEqual(ids(byRules));
-    expect(toPerson.length * 3).toBeLessThan(rows.length);
+    expect(toPerson.length * 2).toBeLessThan(rows.length);
   });
 
   it("that need judgement are decided as the model says", async () => {

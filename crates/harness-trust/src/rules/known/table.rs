@@ -107,12 +107,6 @@ pub(super) const SYSTEM: &[Form] = &[
     ("go list", Plain, "-m"),
     ("swift build", Plain, "! -c= --configuration= -v"),
     ("swift test", Plain, "! --filter= --parallel -v"),
-    ("git add", Plain, "-A --all -u --update -v -n --dry-run -N"),
-    (
-        "git commit",
-        Plain,
-        "-m: --message: -a --all --amend --no-edit -q --quiet -s --signoff --allow-empty",
-    ),
     (
         "git switch",
         Changes,

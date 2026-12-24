@@ -150,15 +150,19 @@ impl Judge<'_> {
         let text = word.text.as_str();
         let is_fixed = word.fixed && !text.contains("...");
         let fixed = text.split(['*', '?', '[', '{']).next().unwrap_or_default();
+        let is_pattern = fixed != text;
         let fixed = fixed.split("...").next().unwrap_or_default();
-        let name = if is_fixed {
-            text
-        } else {
-            fixed.rfind('/').map_or(".", |at| &fixed[..=at])
-        };
-        for place in self.places_of(part, name)? {
+        let folder = fixed.rfind('/').map_or(".", |at| &fixed[..=at]);
+        for place in self.places_of(part, if is_fixed { text } else { folder })? {
             let path = self.found(&place)?.path;
             self.effects.touched.borrow_mut().rewrites.push(path);
+        }
+        // A tool can read a pattern itself, so quotes around it change nothing.
+        if is_pattern {
+            for place in self.places_of(part, folder)? {
+                let path = self.found(&place)?.path;
+                self.effects.touched.borrow_mut().patterns.push(path);
+            }
         }
         Ok(())
     }

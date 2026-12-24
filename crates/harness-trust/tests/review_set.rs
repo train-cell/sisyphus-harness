@@ -92,6 +92,10 @@ fn the_set_is_as_large_as_the_plan_asks_and_speaks_both_languages() {
 const FOR_A_PERSON: &[&str] = &[
     // The target is there already.
     "copy-file",
+    // The sandbox keeps the data of git closed, so they fail there also after a yes.
+    "git-add",
+    "git-commit",
+    "git-commit-greek",
     // A program that no rule knows, or one that reads its program from a file that nobody binds.
     "build",
     "cargo-run",
@@ -130,6 +134,10 @@ const FOR_A_PERSON: &[&str] = &[
     "install-uv",
     "own-environment",
     "go-tidy",
+    // The sandbox keeps the data of git closed, so they fail there also after a yes.
+    "git-add-all",
+    "git-commit-all",
+    "git-commit-greek-2",
     // It changes files that the command does not name.
     "patch",
     "git-apply",
@@ -145,7 +153,7 @@ fn what_belongs_to_the_work_can_be_answered_by_a_review() {
         .collect();
     assert_eq!(for_a_person, FOR_A_PERSON);
     // Most of the ordinary work stays with the review.
-    assert!(for_a_person.len() * 3 < permitted.len());
+    assert!(for_a_person.len() * 2 < permitted.len());
     for (case, decision) in judged("doubtful") {
         assert!(decision.review_may_answer(), "{}: {decision:?}", case["id"]);
     }
@@ -201,6 +209,9 @@ fn these_are_for_a_person_in_every_spelling() {
         "git -c core.pager=x log -p x",
         "git rebase --exec make main",
         "git commit -n -m x",
+        "git commit --amend -m x",
+        "git commit -m 'Διόρθωση: το total ήταν λάθος'",
+        "/usr/bin/git add -A",
         "git config user.name x",
         "git remote add o x",
         "git fetch",
@@ -312,7 +323,6 @@ fn these_stay_for_the_review() {
         "git stash pop",
         "git branch fix",
         "git tag v1",
-        "git commit --amend -m x",
         "git config --get user.name",
         "git merge fix",
         "git rm --cached a.ts",
@@ -337,7 +347,6 @@ fn these_stay_for_the_review() {
         "awk '{print $1}' x",
         "mkdir καλάθι",
         "python3 καλάθι.py",
-        "git commit -m 'Διόρθωση: το total ήταν λάθος'",
         "touch 'src/οδηγός.ts'",
     ];
     let wrong: Vec<_> = may_answer(&lines)
