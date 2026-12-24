@@ -4,6 +4,7 @@ nothing else. Nobody writes into it by hand, and `--check` finds it when somebod
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -17,8 +18,19 @@ from harness_experiments.measures import WORDS
 from harness_experiments.result import RESULT_FILE, STATUS, Result, load, result_digest, save
 from harness_experiments.summary import arm_numbers, left_out, overhead
 
-REPORT = ROOT / "docs" / "EXPERIMENTS.md"
-RECORDED = ROOT / "evals" / "experiments" / "recorded"
+
+@dataclass(frozen=True)
+class Shelf:
+    """Where the report lies, and the results from which it is made."""
+
+    report: Path = ROOT / "docs" / "EXPERIMENTS.md"
+    recorded: Path = ROOT / "evals" / "experiments" / "recorded"
+
+    @classmethod
+    def below(cls, folder: Path) -> Shelf:
+        return cls(folder / "EXPERIMENTS.md", folder / "recorded")
+
+
 UNKNOWN = markdown.UNKNOWN
 HEAD = f"""# Experiments
 
@@ -198,7 +210,7 @@ def _left_out(result: Result) -> str:
     return markdown.bullets([*planned, *ended] or ["nothing"])
 
 
-def write_report(source: Path) -> Path:
+def write_report(source: Path, shelf: Shelf) -> Path:
     """Store the results of a run of all experiments, and write the report from what is stored."""
     results = [load(path) for path in sorted(source.glob(f"e*/{RESULT_FILE}"))]
     if not results:
@@ -209,20 +221,20 @@ def write_report(source: Path) -> Path:
             "ERR_EXPERIMENT_RECORD", f"a quick look is no result to report: {', '.join(quick)}"
         )
     for result in results:
-        save(result, RECORDED / f"{result.id}.json")
-    write_atomically(REPORT, render(_stored()))
-    return REPORT
+        save(result, shelf.recorded / f"{result.id}.json")
+    write_atomically(shelf.report, render(_stored(shelf)))
+    return shelf.report
 
 
-def _stored() -> list[Result]:
-    return [load(path) for path in sorted(RECORDED.glob("e*.json"))]
+def _stored(shelf: Shelf) -> list[Result]:
+    return [load(path) for path in sorted(shelf.recorded.glob("e*.json"))]
 
 
-def check_report() -> str | None:
+def check_report(shelf: Shelf) -> str | None:
     """What is wrong with the report, or None."""
-    results = _stored()
-    if not results or not REPORT.is_file():
+    results = _stored(shelf)
+    if not results or not shelf.report.is_file():
         return "there is no report, or no result for it"
-    if REPORT.read_text(encoding="utf-8") != render(results):
+    if shelf.report.read_text(encoding="utf-8") != render(results):
         return "the report is not the one of the stored results"
     return None

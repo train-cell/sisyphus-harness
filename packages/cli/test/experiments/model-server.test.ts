@@ -108,6 +108,39 @@ describe("the played provider", () => {
     expect(server.calls[1]?.usage).toBeNull();
   });
 
+  it("shows the recording which tools the request offers, and counts nothing for that", async () => {
+    const at = (contains: string, word: string) => ({ ...says(text(word)), when: { contains } });
+    const turns = [at("[offered] tool_search", "it searches"), at("[offered] read", "it reads")];
+    const { server } = await played(turns);
+    const ask = async (...names: string[]) => {
+      const answer = await fetch(`${server.url}/v1/chat/completions`, {
+        method: "POST",
+        body: JSON.stringify({
+          ...{ model: "played", stream: true, messages: [{ role: "user", content: "Τι;" }] },
+          tools: names.map((name) => ({ type: "function", function: { name, parameters: {} } })),
+        }),
+      });
+      return await answer.text();
+    };
+    expect(await ask("read")).toContain("it reads");
+    expect(await ask("read", "tool_search")).toContain("it searches");
+    expect(server.calls.map(({ offered }) => offered)).toEqual([["read"], ["read", "tool_search"]]);
+    // The frame of the message is 30 bytes and each tool about 60, so a line more would be seen here.
+    expect(server.calls[0]?.usage?.prompt_tokens).toBeLessThan(35);
+  });
+
+  it("plays a task from its beginning again, and still has the first time in its cache", async () => {
+    const { server, ask } = await played([says(text("μία φορά"))]);
+    const long = "α".repeat(4_000);
+    expect((await ask(long)).text).toContain("μία φορά");
+    expect((await ask(long)).status).toBe(400);
+    await server.again();
+    const warm = await ask(long);
+    expect(warm.text).toContain("μία φορά");
+    expect(usageIn(warm.text).prompt_tokens_details.cached_tokens).toBeGreaterThan(1_024);
+    expect(server.calls.map(({ is_recorded }) => is_recorded)).toEqual([true, false, true]);
+  });
+
   it("lets a request wait when all places are taken, and measures the wait", async () => {
     const pace = { answer_ms: 120, at_once: 1, slower: 0 };
     const { server, ask } = await played(

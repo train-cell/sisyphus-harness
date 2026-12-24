@@ -36,7 +36,7 @@ from harness_eval.stats import from_suites
 from harness_protocol.reader import parse_strict
 
 from harness_experiments import registration, result
-from harness_experiments.account import Kept, kept_of, money_of, tokens_of
+from harness_experiments.account import Kept, calls_of, kept_of, money_of, tokens_of
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT, registry, short_base
 from harness_experiments.measures import specials_of
@@ -239,7 +239,7 @@ class _Runner:
             repeated=int(account["repeated"]),
             repairs=int(account["repairs"]),
             helpers=int(account["helpers"]),
-            calls=len(account["tools"]),
+            calls=calls_of(account),
         )
 
     def _models(self) -> Mapping[str, Any]:

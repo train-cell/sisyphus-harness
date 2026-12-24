@@ -136,6 +136,37 @@ def test_what_an_experiment_counts_beside_the_usual_numbers(tmp_path: Path) -> N
     assert item.specials == {"false_blocks": 1.0, "needless_calls": 1.0}
 
 
+def test_a_tool_that_another_tool_runs_is_one_call_of_the_model(tmp_path: Path) -> None:
+    lab = Lab(tmp_path)
+    lab.settings["specials"] = ["wrong_choices", "missed_choices", "needless_calls"]
+    lab.settings["played"]["core_tools"] = ["read", "edit", "write", "bash"]
+    lab.settings["arms"]["checked"]["setup"] = {"flags": ["tools.deferral"]}
+    lab.settings["tasks"]["en-size"]["right_tools"] = ["code_search"]
+    lab.settings["quick_task"] = "en-size"
+    # The model that has the wrong tool at hand calls it. The other one looks for the right one.
+    lab.turns["en-size"] = [
+        {**says(f"It is 7.\n{answer(7)}"), "when": {"contains": "no symbol has this name"}},
+        {**calls("run_status"), "when": {"turn": 1, "contains": "[offered] run_status\n"}},
+        {**says(f"It is 7.\n{answer(7)}"), "when": {"turn": 2, "contains": '"state"'}},
+        {**calls("tool_search", load=["code_search"]), "when": {"turn": 1}},
+        {
+            **calls("tool_search", call="code_search", arguments={"text": "size"}),
+            "when": {"turn": 2},
+        },
+    ]
+    lab.write()
+    done, _ = _run(lab, tmp_path / "out" / "e1")
+    ((wrong,), (right,)) = done.of("baseline"), done.of("checked")
+    assert (wrong.calls, wrong.specials) == (
+        1,
+        {"wrong_choices": 1.0, "missed_choices": 1.0, "needless_calls": 0.0},
+    )
+    assert (right.calls, right.specials) == (
+        2,
+        {"wrong_choices": 0.0, "missed_choices": 0.0, "needless_calls": 1.0},
+    )
+
+
 CHANGES: list[tuple[str, Callable[[Lab], Any], str]] = [
     ("the rule of a win", lambda lab: lab.settings.update(win="Any gain at all."), "win"),
     ("the target", lambda lab: lab.settings["measure"].update(target=0.5), "measure"),

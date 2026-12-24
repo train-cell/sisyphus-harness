@@ -73,6 +73,11 @@ def tokens_of(account: Mapping[str, Any]) -> tuple[int, int, int]:
     return fresh, cached, output
 
 
+def calls_of(account: Mapping[str, Any]) -> int:
+    """Calls that the model has made. What one of them has called in its turn is a part of it."""
+    return sum(not call["is_inside"] for call in account["tools"])
+
+
 def money_of(account: Mapping[str, Any], models: Mapping[str, Any]) -> float:
     """In made-up dollars, by the prices of `models.json`."""
     total = 0.0

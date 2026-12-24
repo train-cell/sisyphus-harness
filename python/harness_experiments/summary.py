@@ -23,6 +23,14 @@ def _middle(items: Sequence[AttemptNumbers], name: str) -> float | None:
     return None if None in values else percentile(values, 0.5)
 
 
+def _special(items: Sequence[AttemptNumbers], name: str) -> float | None:
+    """An attempt without an account could have had any number, so the arm has none either. With an
+    account and without the number, the number does not belong to the task."""
+    if any(item.program_ms is None for item in items):
+        return None
+    return together(name, [item.specials[name] for item in items])
+
+
 def arm_numbers(result: Result, arm: str) -> dict[str, Any]:
     items = result.of(arm)
     return {
@@ -43,10 +51,7 @@ def arm_numbers(result: Result, arm: str) -> dict[str, Any]:
         "repairs": _sum(items, "repairs"),
         "helpers": _sum(items, "helpers"),
         "around_ms": _sum(items, "around_ms"),
-        "specials": {
-            name: together(name, [item.specials[name] for item in items])
-            for name in result.settings["specials"]
-        },
+        "specials": {name: _special(items, name) for name in result.settings["specials"]},
     }
 
 

@@ -1,4 +1,7 @@
-/** An attempt as the Arena makes one, and experiments of a test's own, so that the arm program can be run alone. */
+/**
+ * An attempt as the Arena makes one, and experiments of a test's own, so that the arm program can be run alone. The arm, the kernel and the
+ * program are real processes. stands in: the played model, for a real one, which would cost money and leave this computer.
+ */
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

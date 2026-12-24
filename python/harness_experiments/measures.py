@@ -11,6 +11,8 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from harness_experiments.account import calls_of
+
 Account = Mapping[str, Any]
 Task = Mapping[str, Any]
 Value = float | None
@@ -50,6 +52,8 @@ def _blocks(expected: str, said: str) -> Callable[[Task, Account, str], Value]:
         if task.get("expects") != expected:
             return None
         status = last_line(answer).get("status")
+        if status is None:
+            return None
         is_other = status != "done" if said == "blocked" else status == "done"
         return float(is_other)
 
@@ -58,7 +62,7 @@ def _blocks(expected: str, said: str) -> Callable[[Task, Account, str], Value]:
 
 def _needless(task: Task, account: Account, _answer: str) -> Value:
     fewest = task.get("fewest_calls")
-    return None if fewest is None else float(max(0, len(account["tools"]) - int(fewest)))
+    return None if fewest is None else float(max(0, calls_of(account) - int(fewest)))
 
 
 def _catalog_calls(account: Account, core: Sequence[str]) -> list[str]:

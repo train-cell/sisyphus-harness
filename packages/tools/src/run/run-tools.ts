@@ -182,8 +182,9 @@ export class RunTools implements ToolHost, ToolGate {
 
   /** Said once, before the first request. It stands in the conversation, so the prefix stays what it was. */
   #listed(): readonly string[] {
-    const { deferral, shortlist: isOn, outputBytes } = this.#settings;
-    if (!deferral || !isOn || this.#shortlisted !== null) return [];
+    const { shortlist: isOn, outputBytes } = this.#settings;
+    // Without deferral no tool is left to find: the model was shown all of them.
+    if (!isOn || this.#shortlisted !== null) return [];
     const found = shortlist(this.shelf, this.#contract.goal, outputBytes);
     this.#shortlisted = found?.names ?? [];
     return found === null ? [] : [found.text];

@@ -1,5 +1,7 @@
 """An experiment of a test's own: a small suite, a played model and settings, in a temporary folder.
-The runner, the Arena, the arm and the program are the real ones."""
+The runner, the Arena, the arm, the kernel and the program are the real ones.
+
+stands in: the played model, for a real one, which would cost money and leave this computer."""
 
 from __future__ import annotations
 

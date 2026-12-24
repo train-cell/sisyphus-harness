@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from harness_experiments import report
 from harness_experiments.errors import ExperimentError
+from harness_experiments.report import Shelf, check_report, render, write_report
 from harness_experiments.result import RESULT_FILE, Result, save
 from tests.harness_experiments.made import result
 
@@ -16,21 +18,13 @@ def _half(arm: str, _task: int, _turn: int) -> tuple[int, bool]:
     return (500 if arm == "other" else 1000), True
 
 
-@pytest.fixture
-def places(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The report and its results in a folder of the test."""
-    monkeypatch.setattr(report, "REPORT", tmp_path / "EXPERIMENTS.md")
-    monkeypatch.setattr(report, "RECORDED", tmp_path / "recorded")
-    return tmp_path
-
-
 def _store(folder: Path, made: Result) -> Path:
     save(made, folder / "runs" / "e1" / RESULT_FILE)
     return folder / "runs"
 
 
 def test_a_report_has_each_number_the_bounds_and_the_verdict() -> None:
-    text = report.render([result(_half, tasks=4, repetitions=3)])
+    text = render([result(_half, tasks=4, repetitions=3)])
     assert "Status: `tested-isolated`" in text
     assert "says nothing about any model" in " ".join(text.split())
     assert "| E1 | Made for a test | other | undecided |" in text
@@ -50,33 +44,50 @@ def test_a_report_has_each_number_the_bounds_and_the_verdict() -> None:
 
 def test_a_win_and_a_number_that_nobody_knows() -> None:
     made = result(_half)
-    won = report.render([made])
+    won = render([made])
     assert "**`other`: win.**" in won
     assert "A smaller difference is noise." in won
     first, *others = made.attempts
     broken = replace(first, fresh_tokens=None, outcome="crashed", why="ERR_PRODUCT: it stopped")
-    text = report.render([replace(made, attempts=(broken, *others))])
+    text = render([replace(made, attempts=(broken, *others))])
     assert "nothing to compare with" in " ".join(text.split())
     assert "ERR_PRODUCT: it stopped. It counts as a failure" in text
 
 
-def test_the_report_is_made_from_the_stored_results_and_a_change_by_hand_is_found(
-    places: Path,
-) -> None:
-    source = _store(places, result(_half, tasks=4, repetitions=3))
-    path = report.write_report(source)
-    assert report.check_report() is None
-    path.write_text(path.read_text(encoding="utf-8").replace("undecided", "win"), encoding="utf-8")
-    assert report.check_report() == "the report is not the one of the stored results"
-    path.unlink()
-    assert report.check_report() is not None
-
-
-def test_a_quick_look_and_an_empty_folder_are_not_reported(places: Path) -> None:
+def test_a_quick_look_and_an_empty_folder_are_not_reported(tmp_path: Path) -> None:
     made = result(_half, tasks=1, repetitions=1)
     quick = replace(made, protocol={**made.protocol, "is_quick": True})
+    shelf = Shelf.below(tmp_path)
     with pytest.raises(ExperimentError, match="quick look"):
-        report.write_report(_store(places, quick))
+        write_report(_store(tmp_path, quick), shelf)
     with pytest.raises(ExperimentError, match="no result"):
-        report.write_report(places / "nothing")
-    assert not (places / "EXPERIMENTS.md").exists()
+        write_report(tmp_path / "nothing", shelf)
+    assert not shelf.report.exists()
+    assert not shelf.recorded.exists()
+    assert check_report(shelf) is not None
+
+
+def _command(*words: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "harness_experiments", "report", *words],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+
+
+def test_the_command_makes_the_report_and_finds_a_change_by_hand(tmp_path: Path) -> None:
+    source, into = _store(tmp_path, result(_half, tasks=4, repetitions=3)), str(tmp_path / "docs")
+    assert _command("--from", str(source), "--into", into).returncode == 0
+    path = tmp_path / "docs" / "EXPERIMENTS.md"
+    assert "| E1 | Made for a test | other | undecided |" in path.read_text(encoding="utf-8")
+    assert _command("--check", "--into", into).returncode == 0
+    path.write_text(path.read_text(encoding="utf-8").replace("undecided", "win"), encoding="utf-8")
+    changed = _command("--check", "--into", into)
+    assert changed.returncode == 1
+    assert (
+        "ERR_EXPERIMENT_REPORT: the report is not the one of the stored results" in changed.stderr
+    )
+    nothing = _command("--into", into)
+    assert (nothing.returncode, "ERR_EXPERIMENT_USAGE" in nothing.stderr) == (2, True)

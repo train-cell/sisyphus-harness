@@ -1,5 +1,10 @@
 """Results with numbers that a test chooses, as if an experiment had been run with them. Each task
-is a family of its own, so that there can be enough of them for a verdict."""
+is a family of its own, so that there can be enough of them for a verdict.
+
+stands in: for the attempts of a real run. A verdict needs 125 pairs in 29 families, and that many
+real runs of the program take about half an hour. Only the numbers are made up: the result, the
+statistics of the Arena and the report that get them are the real ones. `test_run.py` shows with
+real runs that the numbers of an attempt arrive there."""
 
 from __future__ import annotations
 

@@ -35,7 +35,7 @@ from harness_protocol.client.errors import KernelError
 
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT
-from harness_experiments.report import check_report, write_report
+from harness_experiments.report import Shelf, check_report, write_report
 from harness_experiments.result import STATUS
 from harness_experiments.run import HERE, Bench, run_experiment
 from harness_experiments.settings import experiments_in, load_experiment
@@ -58,6 +58,7 @@ def _parser() -> argparse.ArgumentParser:
     report = commands.add_parser("report", help="the report of stored results")
     report.add_argument("--from", dest="source", type=Path, help="folder of a run of all")
     report.add_argument("--check", action="store_true", help="run nothing, compare only")
+    report.add_argument("--into", type=Path, help="another folder for the report and its results")
     return parser
 
 
@@ -129,14 +130,15 @@ def _command(name: str, args: argparse.Namespace, here: Path, out: Path) -> list
 
 
 def _report(args: argparse.Namespace) -> int:
+    shelf = Shelf() if args.into is None else Shelf.below(args.into.resolve())
     if args.check:
-        differs = check_report()
+        differs = check_report(shelf)
         if differs is not None:
             _tell(f"ERR_EXPERIMENT_REPORT: {differs}")
         return DONE if differs is None else DIFFERS
     if args.source is None:
         raise ExperimentError("ERR_EXPERIMENT_USAGE", "say --from FOLDER or --check")
-    _tell(f"written: {write_report(args.source.resolve()).relative_to(ROOT)}")
+    _tell(f"written: {write_report(args.source.resolve(), shelf)}")
     return DONE
 
 

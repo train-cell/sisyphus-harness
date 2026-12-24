@@ -38,7 +38,7 @@ xfail_strict = true
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = ["**/*_generated.py", "vendor", "evals/dev", "evals/frozen", ".worktrees", ".cache"]
+extend-exclude = ["**/*_generated.py", "vendor", "evals/dev", "evals/frozen", "evals/experiments/*/suite", ".worktrees", ".cache"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S110", "S112", "BLE", "RUF", "SIM", "PTH", "TRY002", "TRY004"]
