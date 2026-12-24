@@ -141,7 +141,7 @@ sisyphus flags set trust.auto_review on
 
 It reads the command, the scripts that the command starts, and your goal, and nothing that a file or a tool says to it. It says yes, no, or
 leaves the question to you, and you read each answer with its reason. `review` shows them later. The rules decide first, and most of what
-the model could answer is ordinary work: tests, linters, builds of `package.json`, a new file or folder, `git add` and `git commit`.
+the model could answer is ordinary work: tests, linters, formatters, builds of `package.json`, a new file or folder.
 
 These always come to you, whatever the model would say:
 
@@ -150,10 +150,15 @@ These always come to you, whatever the model would say:
 - `git push`, publishing, messages, `sudo`, secrets, more rights, deleting a file or a folder that no build makes again, its own switch
 - writing over a file that is there, and a command that changes a file and starts one
 - changing, moving or deleting a file whose content git does not have. Commit or `git add` your work, and a formatter runs without a question again
-- everything, when the project has no git. Name the results of your builds in `.gitignore`, or the second build cannot write over the first one
+- changing a file by its name that `.gitignore` leaves out, such as `config.local.json`. What lies in a folder that a build makes (`dist`, `build`,
+  `coverage`) is no such file: it can go away without a question, so keep nothing of your own there. `tmp` and `temp` are yours
+- `git add` and `git commit`. No command of a task can write in `.git`, also not after your yes, so do these two at your own terminal
+- everything, when the project has no git, when git is older than 2.41, or when `.git/info/attributes` names a filter. Name the results of your builds
+  in `.gitignore` and commit that file: until then the second build cannot write over the first one
 - a script that does one of these, however deep it is
 - whatever one of your own rules asks about: `decision = "ask"` means you
-- what you have said no to before in the same task
+- everything that no rule allows, after you have said no once in a task, and while a question of it waits for you. Your next message begins a new task,
+  and there the model answers again
 
 A yes is for this one command with these files, and it is void when one of them changes. When you are asked, only your answer counts, and an
 older yes of the model is void. When the model gives no clear answer, when a script is too long to be read with care, or after three
@@ -162,7 +167,8 @@ questions in a row without a yes, you are asked as before. Without the switch no
 not used for work that stays here. Its tokens and its cost count for the task.
 
 What it cannot do: it can be wrong about a command that looks harmless. The sandbox holds such a command to the project and keeps it off the
-network, and nothing that it starts can change what git does not have, `node_modules` or the hooks of git. Files that you have committed
+network, and nothing that it starts can change what git does not have, `node_modules`, the hooks of git, or another checkout or a virtual environment
+below your project. A script can still write over a file that `.gitignore` leaves out. Files that you have committed
 it can change, and git brings them back. What a tool loads by itself, like its settings, your tests and everything in `node_modules`, is not
 read and can change after the yes.
 

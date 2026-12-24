@@ -586,9 +586,11 @@ ordinary work of the run can come of it:
   the owner, and for every model (`*`): the harness cannot turn them on by itself. A yes belongs to the switch as it was then, so off and on again
   makes it void.
 - The review has read what will run (see below).
-- No person has said no to this command in this run. Their no is about what the command does: each program, its words and the places that they mean
-  (`permission/command/steps.rs`). So another folder, other quotes, a list of words instead of a line, another text in a file or another time change
-  nothing. When a row of the run was changed by somebody, that counts as a no.
+- **The person has not said no in this task, and no question of it waits for them.** After a no every command that no rule allows is theirs
+  (`ERR_APPROVAL_REQUIRED`), whatever it is, and so it is while they are asked (`ERR_COMMAND_CONFLICT`). A yes that a review has given before does not
+  start anything then either. Nobody compares commands: the same thing can be written in too many ways, and a script can do it. The task is every run
+  that hangs together: the lead, the helpers, and whoever has taken over. It ends with the next message of the person, which begins a run of its own.
+  When a row of one of these runs was changed by somebody, that counts as a no.
 - When the command starts, all of it is asked again: the rules, the switch, the seal, the base, the exact action. The yes of a review never counts
   for the yes of a person, also when the rules became stricter in between.
 
@@ -617,17 +619,32 @@ review has said yes, and no person and no rule, the command runs with a tighter 
 - No file is written, renamed or deleted whose content git does not have: changed or new, and not left out by `.gitignore`. The kernel asks git when
   it looks at the command, when the review says yes, and once more right before the start. Git runs in the sandbox too, reads only, and gets none of
   the settings that would let it trust a file too easily. What was added (`git add`) and not changed since then counts as saved.
+- The project does not say what git answers. No filter and no monitor of it is started (`--attr-source` with the empty tree, `core.fsmonitor=false`),
+  and no list but `.gitignore` and git's own `info/exclude` leaves a file out (`core.excludesFile=/dev/null`). Git reads its own `info/attributes`
+  whatever it is told, so with a filter in there a person is asked. The same with a git older than 2.41, which does not know `--attr-source`.
+- Another checkout below the project stays as it is, with all that is in it: every submodule of the index, every worktree of this repository, and every
+  folder with a `.git` of its own. So does every folder with a `pyvenv.cfg`, whatever its name. Git does not speak of them when they lie in a folder
+  that it leaves out, so the kernel looks for them on the disk (`permission/nested.rs`): at most 1,000,000 names and 10 seconds, about a third of a second for 200,000
+  files. A person is asked when that is not enough, and when the project is a virtual environment itself.
 - Nothing is written in the places whose files start later by themselves: `.git`, all of Ring 2B (`.husky`, `.github/workflows`, `.vscode` …), and the
   folders of packages (`FROZEN` in `rules/review.rs`: `node_modules`, `.venv`, `site-packages` …), at any depth, also when they are not there yet.
   Five folders for results in `node_modules` stay open (`.cache`, `.tmp`, `.vite`, `.vite-temp`, `.vitest-cache`). Tried with the real programs: without
   them `vite build`, `vitest run` and `tsc -b` end with an error. `biome`, `tsc --noEmit`, `npm run`, `pnpm run` and `uv run` need nothing there.
 - What git has can be written, renamed and deleted. Formatters, `sed -i`, code generators and `mv` need it, `git diff` shows it, and git has the content.
-  What git leaves out can be written too, because builds and tests keep their results there.
+  What git leaves out can be written by a program too, because builds and tests keep their results there. When the text of the command names such a
+  file or folder to change it (`sed -i … config.local.json`), a person is asked, unless it lies in a folder with a name of `MADE_AGAIN` in
+  `rules/review.rs` (`dist`, `build`, `coverage` …; `tmp` and `temp` are none, people keep their own files there). When it names a pattern
+  (`./*.json`), whatever git leaves out in that folder stays as it is, and the command fails there.
 - The plan holds a new `.DS_Store`, and a new file that no command can read (`.env`), like every other new file. They are no reason to ask a person when
   a formatter goes through the whole folder.
 - A person is asked when git gives no clear answer: no git, broken data, more than 1000 such files (a plan with a thousand names starts 0.4 s later), a
-  name that no plan can hold. They are asked too when the text of the command says already that it changes such a file, or that it throws away a folder
-  that git does not leave out: `src/build` can be written by hand. Under a new or changed `.gitignore` nobody knows which folders a build makes.
+  name that no plan can hold, a project that an outer repository leaves out as a whole. They are asked too when the text of the command says already that it changes such a file, or that it throws away a folder
+  that git does not leave out: `src/build` can be written by hand. Under a `.gitignore` that is new, changed or only staged nobody knows which folders a
+  build makes, so everything that it leaves out is held like a new file until somebody commits it. Five caches that bring a list of
+  their own (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.hypothesis`, `htmlcov`) are an exception, or the second `ruff check` would fail.
+
+`git add` and `git commit` go to a person at once: they write in `.git`, and the sandbox keeps that closed for every command, also after the yes of a
+person. The other commands that write there (`git switch`, `git stash`, `git merge` …) can still get the yes of a review, and then they fail.
 
 The price: after a formatter has changed a file, git does not have the new state, and the next command that changes the same file asks a person until
 somebody adds or commits it. The results of a build that `.gitignore` does not name are new files like others, so the second build cannot write over
@@ -637,7 +654,8 @@ them. A script that nobody can see through fails there with "Operation not permi
 `runs` says that the command starts it. The review gives the same list back. `ERR_APPROVAL_DRIFT` says that one of them is another one by now. When
 the kernel cannot read one of them, or only the shell knows its name, a person is asked.
 
-**A person has the last word.** `trust.approval_create` voids every unused yes of a review to this command, before anybody has answered. The unused
+**A person has the last word.** `trust.approval_create` voids every unused yes of a review to this command (the same words in the same folder), before
+anybody has answered. The yeses to other commands wait until the person has answered, and count again when that was a yes. The unused
 yes of a person to exactly this action is the answer, and the method gives it back with the status `approved`; a yes of a person to another state of
 the files stays a yes to that state alone. A rule that the owner has written with `decision = "ask"` is a question to the owner, and a review never
 answers it. A review never starts a server for tools (`tool_class` `mcp`), because that program runs outside the sandbox. Everything else about these
@@ -652,8 +670,12 @@ servers is as it was before there was a review.
   a configuration of a linter or of a package manager, everything in `node_modules`.
 - The search of a program for words finds what is written plainly. A program can hide what it does.
 - Between the answer of git and the start there is a moment too. What a person writes then, or while the command runs, is not in the plan.
-- A file that somebody has written by hand and that `.gitignore` leaves out (`config.local.json`) looks like a result of a build. A script that a review
-  has allowed can write over it. Where the text of the command says that it writes over it or deletes it, a person is asked.
+- A file that somebody has written by hand and that `.gitignore` or `.git/info/exclude` leaves out (`config.local.json`) looks like a result of a build.
+  A script that a review has allowed can write over it. Where the text of the command names it, a person is asked.
+- In a folder of results that git leaves out (`dist`, `build`, `coverage` …, also `src/build` when the list says so) every file counts as made again. It
+  can be written over and deleted without a person, also one that somebody has put there by hand, and also when the text of the command names it.
+- The no of a person to a change of a file lives in the program, because the kernel asks nobody about these. It counts for the whole task, but a
+  program that goes on after this one was killed does not know it. The no to a command is in the kernel and stays.
 - A result that git leaves out can be started later (`dist`, `__pycache__`, the folders for results in `node_modules`), and a command that a review has allowed can write there.
   A command that starts such a file is judged by what is in it then.
 - On Linux nothing can be bound over a name that is not there. So a new `node_modules` can be made there, and a link that git does not have is a
@@ -895,6 +917,8 @@ them in the transaction of the event. The body of an entry stays the text for pe
   forces a run from a living worker: a person cancels the run instead. One call at a time gives a run away (`workers::giving`), because the
   sign of life of a new lease begins only after its commit. What still runs in the sandbox for the old lease is ended, also by `run.resume`,
   `run.close` and `run.finish`: otherwise it would change the project under the eyes of the next worker. A repeat of the call ends nothing.
+- **What the lost worker has asked a person** is over when its run goes to another one, by `run.take_over` or by `run.resume`: nobody would hear the
+  answer. The question ends as `expired`, which is no answer of the person, and the next worker asks again. What a person has said before stays.
 - **`run.resume`** is the same for a run that waits or is paused: a worker that waits still holds its run, so the answer is
   `ERR_WORKER_ALIVE` while it lives. What it had prepared or dispatched becomes `unknown`, and the run then goes to `reconciling` with the
   reason `worker_lost`; without such an effect it goes to `queued`.
