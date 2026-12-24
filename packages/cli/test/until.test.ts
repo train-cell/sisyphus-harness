@@ -151,8 +151,9 @@ describe("an end condition", () => {
     const receipt = ran.out.slice(ran.out.indexOf("succeeded"));
     expect(receipt.replaceAll(/\s+/g, " ")).toContain(seen);
     const about = ran.screen.split("\n").filter((line) => /goal|οδηγ|σύνολο|check/.test(line));
-    for (const line of about.filter((one) => !one.startsWith("· ")))
-      expect(line.length, line).toBeLessThanOrEqual(80);
+    // The program says at the beginning what it has understood, and that is read to its end too.
+    expect(flat(ran)).toContain("· done when the tests pass, unchanged: ");
+    for (const line of about) expect(line.length, line).toBeLessThanOrEqual(80);
   });
 
   it("is not met when the model gives no opinion that can be read", async () => {

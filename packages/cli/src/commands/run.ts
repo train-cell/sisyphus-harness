@@ -21,6 +21,7 @@ import {
 } from "../review/until.ts";
 import { shortId } from "../runs.ts";
 import { beginText } from "../show/contract.ts";
+import { hung } from "../show/look.ts";
 import { castFor } from "../team/cast.ts";
 import { withOutside } from "../team/external-ready.ts";
 import { needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
@@ -223,13 +224,13 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     const { session_id } = before.contract;
     const { before: held, bent } = await heldTests(system, { session_id }, at);
     const text = bentText(bent, scope);
-    if (text !== null) output.note(look.warn(text));
+    if (text !== null) output.note(look.warn(hung(text, look.width)));
     return held;
   };
   const beginning = async () => {
     const { root } = project.ref;
     const checks = await checksIn(root);
-    if (until !== null) note(untilText(checks));
+    if (until !== null) output.note(look.quiet(hung(`· ${untilText(checks)}`, look.width)));
     const measures = { acceptance_checks: checks };
     const stood = looksAtTests(measures)
       ? { testsBefore: await testsIn({ root, base: project.base, ...measures }) }
