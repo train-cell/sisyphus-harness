@@ -13,6 +13,7 @@ from datetime import timedelta
 import pytest
 from harness_eval.arena.record import Attempt
 from harness_eval.gate.evidence import tokens_of
+from harness_eval.gate.trial import CANDIDATE
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.propose import Proposal
@@ -192,14 +193,31 @@ def test_an_open_task_may_be_larger_than_those_of_the_weakness(bench: Bench) -> 
 
 
 def test_what_the_old_version_needs_has_to_fit_into_the_money(bench: Bench) -> None:
-    """Each attempt has room for an ordinary task, and a little more here. When that ends one of
-    the old version, nothing that comes after it says anything."""
+    """Each attempt has room for an ordinary task, and a little more here. The first one goes over
+    that, so what is left is not enough for all the others."""
     bench.does(work_of_old=100.0)
     said = bench.prover().prove(bench.candidate_id)
-    assert (said["decision"], said["proposal"]["candidate"]["status"]) == (None, "rejected")
-    assert "too few for 3 of the tasks" in said["proposal"]["reason"]
-    assert len(attempts_in(bench.trial_folder())) == OPEN * 3
+    assert (said["decision"], said["proposal"]["candidate"]["status"]) == (None, "undecided")
+    assert "the rest is not enough for" in said["proposal"]["reason"]
+    assert len(attempts_in(bench.trial_folder())) == 1
     assert held_tokens(bench.desk) == (0, 0)
+
+
+def test_a_new_version_cannot_use_the_money_of_the_rest(bench: Bench) -> None:
+    """It works five thousand times as much as the old one. Nobody asks how good it is, because the
+    next attempts would use money that nobody has set aside."""
+    bench.does(work=5000.0)
+    said = bench.prover().prove(bench.candidate_id)
+    assert said["proposal"]["candidate"]["status"] == "undecided"
+    assert "tokens that were set aside" in said["proposal"]["reason"]
+    ended = [Attempt.from_json(line["result"]) for line in attempts_in(bench.trial_folder())]
+    large = [one for one in ended if (tokens_of(one) or 0) > allowed(bench)]
+    assert [one.arm for one in large] == [CANDIDATE]
+    # The usual runs of the old version come first, and then one round of all three at most.
+    assert len(ended) <= (OPEN + PRIVATE) * 3 + 3
+    assert held_tokens(bench.desk) == (0, 0)
+    # The new version has run, so there is no second trial, and the same call says the same.
+    assert bench.prover().prove(bench.candidate_id) == said
 
 
 def test_two_at_once_try_it_one_after_the_other(bench: Bench) -> None:

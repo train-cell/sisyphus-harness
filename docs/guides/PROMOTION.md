@@ -65,7 +65,7 @@ second one shows how much two runs of the same thing differ.
 | 6 | sealed tasks | a batch of its own: 10 families, three times | something breaks |
 
 What is cheap comes first, and the first no ends the trial. A stop between two attempts is always possible: the owner rejects the
-change, switches changes off, or the time of the trial is over. The same command goes on where it was, also after a kill.
+change, switches changes off, or the time or the money of the trial is over. The same command goes on where it was, also after a kill.
 
 **A change has one trial.** The kernel keeps which trial belongs to which change, and refuses to register a second one
 (`ERR_TRIAL_KNOWN`). A trial can end without a word about the change: nobody has tried it in its time, or the harness or the live version
@@ -198,6 +198,10 @@ A trial that goes to its end has 2,178 attempts, and 2,286 when it is about a re
 - **What is set aside** before the first attempt: every attempt at least 30,000 tokens, an ordinary task, also when the weakness was seen in
   small ones. The tasks of the open suites are larger than many tasks of a person, and an old version that runs into the limit would look
   bad for no reason. No attempt gets more than its part. What was not used goes back.
+
+Before each attempt the money that is gone is compared with what was set aside. A program says only at its end what it has used, so one attempt
+can go over its part. When the others have used less, the trial goes on. When the rest is not enough any more for all attempts that are
+left, the trial ends, and the change stays undecided with the numbers as its reason.
 
 A limit of the day has to hold what is set aside: about 65 million tokens. With a model that costs money, the dollars grow in the same
 ratio. When it does not fit, the change waits and nothing is begun.

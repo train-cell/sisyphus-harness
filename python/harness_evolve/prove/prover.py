@@ -66,7 +66,7 @@ from harness_evolve.propose.runs import (
     settle,
     works_of,
 )
-from harness_evolve.propose.used import OPEN, ROOM, folder_for
+from harness_evolve.propose.used import OPEN, ROOM, Spending, folder_for
 from harness_evolve.prove.arm import FILE as ARMS_FILE
 from harness_evolve.prove.arm import PLACES, Places, Tried
 from harness_evolve.prove.critic import Critic
@@ -144,6 +144,7 @@ class Prover:
         self._policy: Policy = load_policy()
         self._tasks = tasks or Tasks(app_home, self._policy)
         self._prices = prices
+        self._spending: Spending | None = None
 
     def prove(self, candidate_id: str) -> Json:
         """The last word of the gate with every check, and the candidate as it stands then. When it
@@ -163,6 +164,8 @@ class Prover:
                     self._give_up(candidate_id, str(problem))
                 elif problem.code == KNOWN:
                     make_room(self._system, candidate_id, str(problem)[:LONGEST_REASON])
+                elif self._spending is not None and (why := self._spending.is_too_much()):
+                    make_room(self._system, candidate_id, why)
                 elif problem.code in OVER:
                     self._stop_here(candidate_id, str(problem)[:LONGEST_REASON])
                 # Somebody else can have decided in the meantime. Then there is a last word.
@@ -254,13 +257,19 @@ class Prover:
         wish: Json = {"limit": PAGE, "artifact_id": candidate["artifact_id"]}
         for one in self._system.call("promotion.candidates", wish)["items"]:
             if one["candidate"]["candidate_id"] == candidate["candidate_id"]:
-                return "somebody has ended it" if one["candidate"]["status"] in GONE else None
+                if one["candidate"]["status"] in GONE:
+                    return "somebody has ended it"
+                return None if self._spending is None else self._spending.is_too_much()
         return "nobody knows this change any more"
 
     def _declared(self, one: Json, asks: str, works: Json) -> _Work:
         candidate = one["candidate"]
         name, artifact_id = candidate["candidate_id"], candidate["artifact_id"]
         base = candidate["baseline_sha256"]
+        is_repair = one["economics"].get("exempt_reason") in (SAFETY, CORRECTNESS)
+        benefit = FIX if is_repair else str(Metric.TOKENS)
+        attempts, caps = self._attempts(benefit), works["contract"]["caps"]
+        self._spending = Spending(self._home, name, caps, attempts)
         trials = self._home / "evals" / "trials"
         folder = folder_for(self._home, name) or trials / f"{OPEN}{name}"
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -273,8 +282,6 @@ class Prover:
         )
         places = Places.of(folder)
         places.open(old, new)
-        is_repair = one["economics"].get("exempt_reason") in (SAFETY, CORRECTNESS)
-        benefit = FIX if is_repair else str(Metric.TOKENS)
         if folder.name.startswith(OPEN):
             ground = self._ground(folder, places, candidate, benefit, asks)
             versions = {
@@ -290,7 +297,7 @@ class Prover:
                 benefit=benefit,
                 money_unknown=self._prices is None and not self._tried.is_paid,
             )
-            size = self._size(name, benefit, works)
+            size = self._size(name, benefit, caps["max_tokens"] // attempts)
             keep(folder / ROOM, {"tokens_each": size.tokens_each})
             trial = declare(ground, arms, size, subject, self._policy)
             # From here on the folder has the name of the experiment, and the gate finds it there.
@@ -305,17 +312,17 @@ class Prover:
         found: Json = self._system.call("store.get_manifest", wish)
         return found
 
-    def _size(self, candidate_id: str, benefit: str, works: Json) -> Size:
-        """The trial that the rules ask for. No attempt gets more than its part of the money, so all
-        of them together cannot use more than was set aside."""
+    def _attempts(self, benefit: str) -> int:
         suites = self._tasks.open_suites
-        open_tasks = tasks_in(suites)
-        attempts = attempts_of(self._policy, benefit, open_tasks, protected_in(suites))
-        each = works["contract"]["caps"]["max_tokens"] // attempts
+        return attempts_of(self._policy, benefit, tasks_in(suites), protected_in(suites))
+
+    def _size(self, candidate_id: str, benefit: str, each: int) -> Size:
+        """The trial that the rules ask for. No attempt may use more than its part of the money, and
+        when one does the others have to use less (`Spending`)."""
         if each < 1:
-            text = f"{attempts} attempts are needed, and there is not one token for each of them"
+            text = "there is not one token for each attempt that is needed"
             raise EvolveFailure("ERR_NO_MONEY", text)
-        seed = int(candidate_id[-7:], 16)
+        open_tasks, seed = tasks_in(self._tasks.open_suites), int(candidate_id[-7:], 16)
         return size_for(self._policy, benefit, open_tasks, seed=seed, tokens_each=each)
 
     def _ground(
