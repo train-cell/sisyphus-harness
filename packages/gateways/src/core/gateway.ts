@@ -25,6 +25,8 @@ export interface AnswerRequest {
   readonly project_id: string;
   readonly session_id: string;
   readonly text: string;
+  /** The text was forwarded: it is quoted data of another person, and the answer must not follow it as an order. */
+  readonly forwarded: boolean;
 }
 
 export interface GatewayEvent {
@@ -220,7 +222,9 @@ export class Gateway {
   async #answer(message: InboundMessage, key: string): Promise<string> {
     const { kernel, projects, bindings, session } = this.#options;
     if (message.kind === "voice") return say({ kind: "cannot_hear" }, message);
-    const route = routeOf(message, await projects(), bindings, this.#mention);
+    // A forwarded text names no project: its tags are another person's words, and the chat's own binding decides.
+    const addressed = message.forwarded === true ? { ...message, text: "" } : message;
+    const route = routeOf(addressed, await projects(), bindings, this.#mention);
     if (route.kind === "ask") {
       if (route.reason === "no_project" && route.names.length === 0)
         return say({ kind: "no_project" }, message);
@@ -235,6 +239,7 @@ export class Gateway {
       project_id,
       session_id,
       text: message.text ?? "",
+      forwarded: message.forwarded === true,
     });
     if (text.trim() === "") throw new GatewayError("ERR_ANSWER", "the answer is empty");
     return text;

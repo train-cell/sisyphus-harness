@@ -30,6 +30,11 @@ export interface InboundMessage {
   readonly kind: MessageKind;
   readonly text?: string;
   readonly media_ref?: string;
+  /**
+   * The text was forwarded from another message (a change of the core, M6.4): it is data of another person. The harness never reads it as an
+   * order: its tags do not pick a project, and an answer gets it as quoted text. A channel never reads it as a command or as an answer.
+   */
+  readonly forwarded?: boolean;
   readonly received_at: string;
 }
 
@@ -93,6 +98,7 @@ const INBOUND_FIELDS = new Set([
   "kind",
   "text",
   "media_ref",
+  "forwarded",
   "received_at",
 ]);
 const OUTBOUND_FIELDS = new Set(["channel", "chat_id", "reply_to", "parts", "idempotency_key"]);
@@ -130,6 +136,8 @@ export function parseInbound(value: unknown): InboundMessage {
     throw new GatewayError("ERR_INBOUND_SHAPE", "chat_kind is private or group");
   if (typeof object.kind !== "string" || !MESSAGE_KINDS.includes(object.kind))
     throw new GatewayError("ERR_INBOUND_SHAPE", "kind is text or voice");
+  if (object.forwarded !== undefined && typeof object.forwarded !== "boolean")
+    throw new GatewayError("ERR_INBOUND_SHAPE", "forwarded is true or false");
   const text = object.text;
   if (text !== undefined && (typeof text !== "string" || !isTextUpTo(text, MOST_TEXT)))
     throw new GatewayError(

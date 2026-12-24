@@ -258,6 +258,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     if (message.channel !== CHANNEL || message.account !== account) return false;
     if (message.chat_kind !== "private" || message.kind !== "text" || isOwnEcho(message))
       return false;
+    // A forwarded text is another person's words: it is never a command, and never an answer to a card.
+    if (message.forwarded === true) return false;
     if (!allow.decide(message).answer) return false;
     const text = (message.text ?? "").trim();
     const command = commandOf(text);

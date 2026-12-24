@@ -68,7 +68,7 @@ export type Mapped =
   | { readonly kind: "message"; readonly message: InboundMessage; readonly mentioned: boolean }
   | {
       readonly kind: "refused";
-      readonly reason: "forwarded" | "edited";
+      readonly reason: "edited";
       readonly chat_id: string;
       readonly sender_id: string;
     }
@@ -86,8 +86,9 @@ function textOf(content: RawContent | undefined): string | undefined {
 }
 
 /**
- * One raw message as the plugin sees it. `account` is the canonical ID of this account. A forwarded or an edited message is refused and not
- * passed on, so that it can never be an answer or a command. A message of a bot is not answered. An echo of the plugin's own part is `own`.
+ * One raw message as the plugin sees it. `account` is the canonical ID of this account. An edited message is refused and not passed on, so
+ * that the edit is never read as a new message. A forwarded one is passed on as free text, marked as forwarded. A message of a bot is not
+ * answered. An echo of the plugin's own part is `own`.
  */
 export function mapRaw(
   raw: RawMessage,
@@ -110,9 +111,9 @@ export function mapRaw(
     return { kind: "ignored", reason: "unreadable" };
   if (raw.message?.protocolMessage?.type === "MESSAGE_EDIT")
     return { kind: "refused", reason: "edited", chat_id, sender_id };
-  if (contextOf(raw.message)?.isForwarded === true)
-    return { kind: "refused", reason: "forwarded", chat_id, sender_id };
   const context = contextOf(raw.message);
+  // A forwarded text is passed on as free text, marked, and is never a command or an answer to a card (the channel decides that).
+  const forwarded = context?.isForwarded === true;
   const voice = raw.message?.audioMessage?.ptt === true;
   const text = voice ? undefined : textOf(raw.message);
   const message = parseInbound({
@@ -125,6 +126,7 @@ export function mapRaw(
     kind: voice ? "voice" : "text",
     text,
     media_ref: voice ? id : undefined,
+    forwarded: forwarded ? true : undefined,
     reply_to: context?.stanzaId,
     received_at: new Date(raw.messageTimestamp * 1000).toISOString(),
   });
@@ -140,7 +142,7 @@ function jidOf(chat: string): string {
 }
 
 export interface Refusal {
-  readonly reason: "forwarded" | "edited";
+  readonly reason: "edited";
   readonly chat_id: string;
   readonly sender_id: string;
 }
@@ -158,8 +160,9 @@ export interface SocketTransportOptions {
 const RETRY_MS = 1000;
 
 /**
- * The channel side of the socket: it sends parts with ids of its own, learns their echoes, refuses forwarded and edited messages before the core
- * sees them, and delivers each other message to the handlers in order. A handler that fails gets the message again after a short wait.
+ * The channel side of the socket: it sends parts with ids of its own, learns their echoes, refuses edited messages before the core sees them,
+ * passes forwarded ones on marked, and delivers each other message to the handlers in order. A handler that fails gets the message again after a
+ * short wait.
  */
 export class SocketTransport implements ChannelTransport {
   readonly traits: ChannelTraits;

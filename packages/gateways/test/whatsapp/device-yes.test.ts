@@ -229,6 +229,17 @@ describe("the owner's yes through the paired device", () => {
     expect(await waitingIds()).not.toContain(card.approval_id);
   });
 
+  it("a forwarded yes is another person's words: nothing is approved, and the question stays open", async () => {
+    await allowApprovals(home.owner, home.system, home.home);
+    const card = await makeCard(home);
+    await cardOut(card);
+    channel.push({ ...from(OWNER_ID, `approve SIS-1 ${card.short_code}`), forwarded: true });
+    // The core answers a text without a project with the names of the projects; that answer says the forwarded text was handled.
+    await waitForText("There is no project here yet");
+    expect(await waitingIds()).toContain(card.approval_id);
+    expect(sentTexts().some((text) => text.includes(say("approval_allowed", "en")))).toBe(false);
+  });
+
   it("a second allowed sender is told that the answer is for the owner, and the kernel is not asked", async () => {
     await allowApprovals(home.owner, home.system, home.home);
     const card = await makeCard(home);

@@ -74,15 +74,25 @@ describe("socket", () => {
     ).toBe("own");
   });
 
-  it("a forwarded message is refused as an answer: the core never sees it, and the refusal names the chat", async () => {
+  it("a forwarded message is free text, marked as forwarded: it is passed on, never refused, and never taken for a command here", async () => {
     const raw = fromOwner("F1", {
       extendedTextMessage: { text: "approve SIS-1 ABCD-EFGH", contextInfo: { isForwarded: true } },
     });
     expect(mapRaw(raw, ACCOUNT)).toEqual({
-      kind: "refused",
-      reason: "forwarded",
-      chat_id: ACCOUNT,
-      sender_id: ACCOUNT,
+      kind: "message",
+      mentioned: false,
+      message: {
+        channel: "whatsapp",
+        account: ACCOUNT,
+        message_id: "F1",
+        sender_id: ACCOUNT,
+        chat_id: ACCOUNT,
+        chat_kind: "private",
+        kind: "text",
+        text: "approve SIS-1 ABCD-EFGH",
+        forwarded: true,
+        received_at: RECEIVED,
+      } satisfies InboundMessage,
     });
     const socket = new FakeSocket();
     const transport = new SocketTransport({
@@ -99,9 +109,9 @@ describe("socket", () => {
     transport.onRefused((refusal) => refused.push(refusal));
     await transport.connect();
     socket.receive(raw);
-    await expect.poll(() => refused.length).toBe(1);
-    expect(refused[0]).toEqual({ reason: "forwarded", chat_id: ACCOUNT, sender_id: ACCOUNT });
-    expect(handed).toEqual([]);
+    await expect.poll(() => handed.length, { interval: 20, timeout: 30_000 }).toBe(1);
+    expect(handed[0]?.forwarded).toBe(true);
+    expect(refused).toEqual([]);
     await transport.close();
   });
 
