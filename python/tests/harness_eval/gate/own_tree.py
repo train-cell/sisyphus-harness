@@ -38,10 +38,10 @@ class Tree:
 
     def kernel(self) -> Path:
         """The same program under another path, and no new one: a kernel starts the gate of the
-        installation in which it lies. The probe of the store lies beside it."""
+        installation in which it lies. The two programs that tests use beside it lie there too."""
         built, place = kernel_binary(), self.root / ".cache/target/debug"
         if not place.exists():
             place.mkdir(parents=True)
-            for program in (built, built.with_name("store-probe")):
+            for program in (built, *map(built.with_name, ("store-probe", "exam-probe"))):
                 os.link(program, place / program.name)
         return place / built.name
