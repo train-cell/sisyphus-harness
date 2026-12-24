@@ -341,6 +341,7 @@ pub fn consume(
         // The approval gives no authority of its own: only the worker that holds the lease of the run may use it, and
         // a run that has ended gets no new effect.
         effects::check_open_run(tx, &run_id, lease_epoch)?;
+        effects::check_may_act(runs::load(tx, &run_id)?.state)?;
         let mut linked = effect.clone();
         linked.approval_id = Some(approval_id.to_owned());
         let effect_id = effects::insert_prepared(ledger, tx, &run_id, &linked, &now)?;

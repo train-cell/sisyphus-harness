@@ -4,6 +4,7 @@
  */
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { bash, Workshop, writes } from "../support/workshop.ts";
@@ -229,7 +230,7 @@ describe("a task in the terminal", () => {
     await at.seesNot("look closer");
     at.type(KEY.ctrlD);
     expect(await givenBack(at)).toBe(0);
-    expect(at.text).toMatch(/the run goes on without this screen: sisyphus watch/);
+    expect(at.text).toContain(`the run goes on without this screen: ${BRAND.command} watch`);
     const again = start();
     await again.sees(/✓ succeeded.*ago/, 60_000);
     again.save("first-screen-with-result");

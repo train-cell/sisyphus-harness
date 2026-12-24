@@ -169,6 +169,16 @@ fn a_person_finds_every_open_question_and_every_run_without_their_ids() {
     );
     let left = ok(&mut owner, "trust.approval_list", json!({}));
     assert_eq!(left["questions"].as_array().unwrap().len(), 1);
+    // Whoever speaks for one project hears nothing of another one.
+    let of = |project: &str| {
+        let caller =
+            json!({"principal": {"kind": "system", "id": "system"}, "project_id": project});
+        json!({"jsonrpc": "2.0", "id": project, "method": "trust.approval_list", "params": {}, "caller": caller})
+    };
+    let project_id = left["questions"][0]["approval"]["project_id"].as_str();
+    let mine = system.call_with(of(project_id.unwrap()));
+    assert_eq!(mine["result"], left);
+    assert_eq!(system.call_with(of("proj-beta"))["result"], nothing);
     // And neither does what a run has asked that is over.
     ok(
         &mut owner,

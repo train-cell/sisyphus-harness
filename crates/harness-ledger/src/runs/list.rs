@@ -1,8 +1,10 @@
 //! The runs of this computer in short, for a person who looks for one.
 
 use super::HOME_PROJECT;
+use crate::codec::text_of;
 use crate::error::Result;
 use crate::ledger::Ledger;
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use rusqlite::{Row, params};
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +25,9 @@ pub struct RunQuery {
     /// `true` for runs that have not ended, `false` for runs that have.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open: Option<bool>,
+    /// Only the ones that came from here, for example from a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_id: Option<OriginId>,
     /// How many at most. The kernel gives 50 when nobody says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
@@ -48,16 +53,26 @@ pub struct RunSummary {
 
 pub fn list(ledger: &Ledger, query: &RunQuery, usual: u32) -> Result<Vec<RunSummary>> {
     let limit = query.limit.unwrap_or(usual).min(MAX_RUNS);
+    let origin = query.origin_id.as_ref().map(text_of).transpose()?;
     ledger.read(|connection| {
+        // The first version of the ledger wrote down no origin, and only a person could begin a run then.
         let mut statement = connection.prepare_cached(
             "SELECT run_id, session_id, parent_run_id, coalesce(project_id, ?5), json_extract(contract_json, '$.goal'),
-                    json_extract(contract_json, '$.mode'), origin_id, state, state_reason, created_at, updated_at
-             FROM runs JOIN run_origins USING (run_id)
+                    json_extract(contract_json, '$.mode'), coalesce(origin_id, 'user'), state, state_reason, created_at, updated_at
+             FROM runs LEFT JOIN run_origins USING (run_id)
              WHERE (?1 IS NULL OR coalesce(project_id, ?5) = ?1) AND (?2 IS NULL OR session_id = ?2)
                AND (?3 IS NULL OR (state NOT IN ('succeeded', 'failed', 'cancelled', 'budget_exhausted')) = ?3)
+               AND (?6 IS NULL OR coalesce(origin_id, 'user') = ?6)
              ORDER BY created_at DESC, runs.rowid DESC LIMIT ?4",
         )?;
-        let given = params![query.project_id, query.session_id, query.open, limit, HOME_PROJECT];
+        let given = params![
+            query.project_id,
+            query.session_id,
+            query.open,
+            limit,
+            HOME_PROJECT,
+            origin
+        ];
         let found = statement.query_map(given, summary_of)?;
         Ok(found.collect::<rusqlite::Result<_>>()?)
     })

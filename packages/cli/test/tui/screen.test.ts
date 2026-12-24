@@ -1,4 +1,6 @@
 /** The interface on a terminal in memory: what a person sees at each width, and what their keys do (plan §14, H13, H15). */
+
+import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { receipt, told, usage } from "./support/events.ts";
 import {
@@ -434,7 +436,7 @@ describe("a task on the screen", () => {
 describe("the terminal", () => {
   it("is given back as it was", async () => {
     const terminal = new VirtualTerminal(80, 24);
-    terminal.write("$ sisyphus\r\n");
+    terminal.write(`$ ${BRAND.command}\r\n`);
     const at = await opened(80, 24, { hasArt: true });
     at.screen.stop();
     const { screen } = at.terminal;

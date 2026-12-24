@@ -165,7 +165,7 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         return Ok(answer);
     }
     fault::point("kernel.sandbox.after_intent");
-    let effect_id = match begin(context, &ask, &ready, &key, changes) {
+    let effect_id = match begin(context, &ask, &ready, &key, changes, &entry.stop) {
         Ok(effect_id) => effect_id,
         Err(error) => {
             leave(context, &key, false);
@@ -245,8 +245,15 @@ fn begin(
     ready: &Ready,
     key: &CommandKey,
     changes: bool,
+    stop: &Stop,
 ) -> Result<Option<String>, KernelError> {
     let app = context.app;
+    // To prepare the sandbox takes a moment. Whoever has stopped the command in it still has the yes.
+    if stop.is_set() {
+        return Err(KernelError::paused(
+            "the command was stopped before it began",
+        ));
+    }
     let (run_id, lease_epoch) = (&ask.command.run_id, ask.command.lease_epoch);
     if let Some((approval_id, action)) = &ready.approval {
         let effect = Effect {

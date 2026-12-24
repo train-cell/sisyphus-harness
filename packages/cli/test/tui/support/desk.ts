@@ -1,4 +1,5 @@
 /** A desk without a screen: a test reads its view and answers its questions. The kernel, the runs and the files are real. */
+import { onTestFailed } from "vitest";
 import { KernelDoor } from "../../../src/kernel.ts";
 import { Desk, type Front } from "../../../src/tui/desk.ts";
 import type { Shown } from "../../../src/tui/question.ts";
@@ -38,6 +39,22 @@ export class Opened {
       folder: given.folder,
       model: given.model,
     });
+    // A test that fails or hangs says what the person would have seen.
+    onTestFailed(({ task }) => {
+      const [error] = task.result?.errors ?? [];
+      if (error !== undefined) error.message += `\n${this.#state()}`;
+    });
+  }
+
+  #state(): string {
+    const { task, sessionId, place } = this.desk;
+    const { waiting } = this.view;
+    const now = {
+      ...{ task: task?.how ?? null, isStopping: task?.isStopping, run: task?.known?.runId },
+      ...{ sessionId, branch: place?.branch, waiting: waiting.map(({ text }) => text) },
+      isAsked: this.question !== null,
+    };
+    return [`the desk: ${JSON.stringify(now)}`, ...this.lines].join("\n  ");
   }
 
   #ask(shown: Shown, signal: AbortSignal): Promise<boolean | null> {

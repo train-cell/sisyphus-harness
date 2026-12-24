@@ -9,8 +9,9 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
 export async function findRun(kernel: KernelClient, typed: string): Promise<string> {
   if (typed === "last") {
-    const { runs } = await kernel.call("run.list", { limit: MOST });
-    const own = runs.find((run) => run.origin_id === "user");
+    // Work of the harness itself is not what a person means, however much of it came after.
+    const { runs } = await kernel.call("run.list", { origin_id: "user", limit: 1 });
+    const [own] = runs;
     if (own === undefined) throw new UsageError("there is no run yet");
     return own.run_id;
   }

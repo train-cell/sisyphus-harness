@@ -92,7 +92,13 @@ export interface RunMethods {
     result: { run: Run; effects: EffectRecord[]; approvals: WaitingApprovals };
   };
   "run.list": {
-    params: { project_id?: string; session_id?: string; open?: boolean; limit?: number };
+    params: {
+      project_id?: string;
+      session_id?: string;
+      open?: boolean;
+      origin_id?: OriginId;
+      limit?: number;
+    };
     result: { runs: RunSummary[] };
   };
   "run.receipt": {
@@ -198,6 +204,7 @@ export const runSpecs: Specs<RunMethods> = {
       project_id: optional(contract("Id")),
       session_id: optional(contract("Id")),
       open: optional(bool),
+      origin_id: optional(contract("OriginId")),
       limit: optional(int),
     }),
     result: object<RunMethods["run.list"]["result"]>({ runs: list(runSummary) }),
