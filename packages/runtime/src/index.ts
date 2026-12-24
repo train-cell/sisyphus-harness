@@ -32,7 +32,7 @@ export type {
   ResultReceipt,
   RunStore,
 } from "./kernel/run-store.ts";
-export { textFor } from "./learning/draft.ts";
+export { type Artifact, textFor } from "./learning/draft.ts";
 export {
   LEARNING_FLAGS,
   type LearningFlag,

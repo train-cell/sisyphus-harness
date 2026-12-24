@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { names } from "../../src/learning/judge.ts";
 import type { Expectation } from "../../src/learning/lesson.ts";
+import { type Artifact } from "../../src/learning/draft.ts";
+import { type KeptLesson, LESSONS_FILE, writeLessons } from "../../src/learning/kept.ts";
+import { claimOfText } from "../../src/learning/rule.ts";
+import { RULE_FILE } from "../../src/learning/shelf.ts";
 import { passes, replayIn, testOf, tryLesson } from "../../src/learning/trial.ts";
 import { closeReplays } from "../support/replay.ts";
 import { contractOf } from "../support/task.ts";
@@ -19,6 +23,26 @@ const EXPECTS: Expectation[] = [
 ];
 const npm = () => [bash("npm install"), answers("Έγινε.")];
 const pnpm = () => [bash("pnpm install"), answers("Έγινε.")];
+/** The rule that says `line`, with the files that the store keeps for it. */
+const ruleOf = (line: string): Artifact => {
+  const lesson: KeptLesson = {
+    project_id: contractOf().project.project_id,
+    line,
+    claim: claimOfText(line),
+    test: { test_id: "lesson-1", request: REQUEST, needs_work: true, expects: [] },
+    source: "session://session-1/0/entry-1",
+    why: "nothing_fits",
+  };
+  return {
+    artifact_id: "rule.learned-trial",
+    kind: "prompt_module",
+    files: new Map([
+      [RULE_FILE, Buffer.from(line, "utf8")],
+      [LESSONS_FILE, writeLessons([lesson])],
+    ]),
+  };
+};
+
 const habit: Habit = { knows: [RULE], taught: pnpm, otherwise: npm };
 const signal = new AbortController().signal;
 
@@ -96,17 +120,17 @@ describe("the test that a lesson becomes", () => {
 });
 
 describe("the replays before and after", () => {
-  const decide = async (given: Habit, before: string | null = null) => {
+  const decide = async (given: Habit, before: Artifact | null = null) => {
     const test = testOf(REQUEST, EXPECTS, await roundOfWork(REQUEST, npm()));
     const place = rooms(given);
-    const outcome = await tryLesson(test, { before, after: RULE }, replayIn(place), signal);
+    const outcome = await tryLesson(test, { before, after: ruleOf(RULE) }, replayIn(place), signal);
     return { outcome, place };
   };
 
   it("say that a lesson helps when only the run with it does the work as asked", async () => {
     const { outcome, place } = await decide(habit);
     expect(outcome).toBe("helps");
-    expect(place.prompts).toEqual([BASE_PROMPT, `${BASE_PROMPT}\n\n${RULE}`]);
+    expect(place.prompts).toEqual([BASE_PROMPT, `${BASE_PROMPT}\n\n- ${RULE}`]);
     expect(place.left()).toBe(0);
   });
 
@@ -120,16 +144,16 @@ describe("the replays before and after", () => {
     expect((await decide({ ...habit, taught: npm })).outcome).toBe("does_not_help");
   });
 
-  it("compare with the text that is there now, not with nothing", async () => {
-    const { place } = await decide(habit, "Use npm.");
-    expect(place.prompts[0]).toBe(`${BASE_PROMPT}\n\nUse npm.`);
+  it("compare with the rule that is there now, not with nothing", async () => {
+    const { place } = await decide(habit, ruleOf("Use npm."));
+    expect(place.prompts[0]).toBe(`${BASE_PROMPT}\n\n- Use npm.`);
   });
 
   it("never run in the project itself", async () => {
     const { root } = contractOf().project;
     for (const wrong of [root, `${root}/copy`, "/Users/example", `${root}/`]) {
       const place = rooms(habit, wrong);
-      const replaying = replayIn(place)({ request: REQUEST, guidance: null }, signal);
+      const replaying = replayIn(place)({ request: REQUEST, artifact: null }, signal);
       await expect(replaying).rejects.toMatchObject({ code: "ERR_LEARN_ROOM" });
       expect(place.left()).toBe(0);
     }
@@ -149,12 +173,12 @@ describe("the replays before and after", () => {
         join(base, "copy", "new", "room"),
       ]) {
         const place = { ...rooms(habit, wrong), root };
-        const replaying = replayIn(place)({ request: REQUEST, guidance: null }, signal);
+        const replaying = replayIn(place)({ request: REQUEST, artifact: null }, signal);
         await expect(replaying, wrong).rejects.toMatchObject({ code: "ERR_LEARN_ROOM" });
       }
       await mkdir(join(base, "project-2"));
       const place = { ...rooms(habit, join(base, "project-2")), root };
-      const beside = await replayIn(place)({ request: REQUEST, guidance: null }, signal);
+      const beside = await replayIn(place)({ request: REQUEST, artifact: null }, signal);
       expect(beside.acts).not.toEqual([]);
     } finally {
       await rm(base, { recursive: true, force: true });
@@ -172,7 +196,7 @@ describe("the replays before and after", () => {
         return room;
       },
     };
-    const replaying = replayIn(opened)({ request: REQUEST, guidance: null }, stop.signal);
+    const replaying = replayIn(opened)({ request: REQUEST, artifact: null }, stop.signal);
     await expect(replaying).rejects.toThrow("stopped");
     expect(place.left()).toBe(0);
   });

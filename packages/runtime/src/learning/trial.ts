@@ -9,6 +9,7 @@ import { RuntimeError } from "../errors.ts";
 import { MemoryRunStore } from "../kernel/memory-store.ts";
 import type { TaskContract } from "../loop/ports.ts";
 import { type RunDeps, runTask } from "../loop/run-task.ts";
+import { type Artifact, textFor } from "./draft.ts";
 import type { Round } from "./history.ts";
 import { counted, type Done, holds, workIn } from "./judge.ts";
 import type { Expectation } from "./lesson.ts";
@@ -42,9 +43,12 @@ export function passes(test: LessonTest, done: Done): boolean {
   return test.expects.every((item) => holds(item, done));
 }
 
-/** Runs a request once, in a place where nothing real can be touched. `guidance` is the text of the lesson, or null. */
+/**
+ * Runs a request once, in a place where nothing real can be touched. `artifact` is the rule or skill that the run reads in place of
+ * the store's copy, with its files. Null: the run reads what the store has.
+ */
 export type Replayer = (
-  order: { readonly request: string; readonly guidance: string | null },
+  order: { readonly request: string; readonly artifact: Artifact | null },
   signal: AbortSignal,
 ) => Promise<Done>;
 
@@ -64,7 +68,7 @@ export interface ReplayPlace {
 
 /** Replays with the real loop. The record stays in memory, so a replay is never taken for work of the person. */
 export function replayIn(place: ReplayPlace): Replayer {
-  return async ({ request, guidance }, signal) => {
+  return async ({ request, artifact }, signal) => {
     signal.throwIfAborted();
     const room = await place.open(signal);
     try {
@@ -82,9 +86,10 @@ export function replayIn(place: ReplayPlace): Replayer {
       const now = room.deps.clock;
       const store = new MemoryRunStore(contract, now === undefined ? undefined : () => now.now());
       const { systemPrompt } = room.deps;
+      const text = artifact === null ? null : textFor(artifact, contract.project.project_id);
       await runTask(contract, {
         ...room.deps,
-        systemPrompt: guidance === null ? systemPrompt : `${systemPrompt}\n\n${guidance}`,
+        systemPrompt: text === null ? systemPrompt : `${systemPrompt}\n\n${text}`,
         store,
         signal,
       });
@@ -123,13 +128,13 @@ export type Outcome =
 
 export async function tryLesson(
   test: LessonTest,
-  { before, after }: { readonly before: string | null; readonly after: string },
+  { before, after }: { readonly before: Artifact | null; readonly after: Artifact },
   replay: Replayer,
   signal: AbortSignal,
 ): Promise<Outcome> {
   const { request } = test;
-  if (passes(test, await replay({ request, guidance: before }, signal))) return "passes_without";
-  return passes(test, await replay({ request, guidance: after }, signal))
+  if (passes(test, await replay({ request, artifact: before }, signal))) return "passes_without";
+  return passes(test, await replay({ request, artifact: after }, signal))
     ? "helps"
     : "does_not_help";
 }

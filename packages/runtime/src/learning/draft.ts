@@ -29,7 +29,7 @@ export interface Draft {
   /** The version in use, which a rollback goes back to. */
   readonly live: { readonly version: string; readonly sha256: string } | null;
   /** What the harness reads now in this project, and what it would read. */
-  readonly guidance: { readonly before: string | null; readonly after: string };
+  readonly guidance: { readonly before: Artifact | null; readonly after: Artifact };
 }
 
 export interface DraftOrder {
@@ -65,8 +65,8 @@ export function draftOf({ lesson, decision, language, skill, taken }: DraftOrder
     files,
     live: live?.sha256 == null ? null : { version: live.version, sha256: live.sha256 },
     guidance: {
-      before: live === null ? null : textFor(isTakenBack ? base : live, lesson.project_id),
-      after: textFor({ ...base, files }, lesson.project_id) ?? "",
+      before: live === null ? null : artifactOf(isTakenBack ? base : live),
+      after: artifactOf({ artifact_id: base.artifact_id, kind: base.kind, files }),
     },
   };
 }
@@ -91,14 +91,13 @@ function newDraft(lesson: KeptLesson, skill: SkillText | null, taken: ReadonlySe
     [skill === null ? RULE_FILE : SKILL_FILE, Buffer.from(text, "utf8")],
     [LESSONS_FILE, writeLessons([lesson])],
   ]);
-  const after = textFor({ artifact_id, kind, files }, project_id) ?? "";
   return {
     artifact_id,
     kind,
     version: "1.0.0",
     files,
     live: null,
-    guidance: { before: null, after },
+    guidance: { before: null, after: artifactOf({ artifact_id, kind, files }) },
   };
 }
 
@@ -159,7 +158,31 @@ export function withSection(
 const inProject = ({ project_id, line }: KeptLesson, greek: boolean): string =>
   greek ? `Στο project \`${project_id}\`: ${line}` : `In the project \`${project_id}\`: ${line}`;
 
-type Text = Pick<Version, "artifact_id" | "kind" | "files">;
+/** An artifact with its files, as the store keeps it. A trial puts it in place of the store's copy. */
+export type Artifact = Pick<Version, "artifact_id" | "kind" | "files">;
+type Text = Artifact;
+
+const artifactOf = ({ artifact_id, kind, files }: Artifact): Artifact => ({
+  artifact_id,
+  kind,
+  files,
+});
+
+/**
+ * What a try was given, as the text that the project reads. A lesson of another project changes the files but not this text, so
+ * it does not make a try out of date.
+ */
+export function guidanceKey(
+  guidance: Draft["guidance"] | null | undefined,
+  project_id: string,
+): unknown {
+  if (guidance === null || guidance === undefined) return null;
+  const { before, after } = guidance;
+  return {
+    before: before === null ? null : textFor(before, project_id),
+    after: textFor(after, project_id),
+  };
+}
 
 const lessonsFor = ({ files }: Text, project_id: string): KeptLesson[] =>
   readLessons(files.get(LESSONS_FILE)).filter((lesson) => lesson.project_id === project_id);

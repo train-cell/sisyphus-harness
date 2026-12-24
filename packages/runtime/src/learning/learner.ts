@@ -6,7 +6,7 @@
 import { type ContractTypes, canonicalJson, type KernelClient } from "@harness/protocol";
 import { codeOf, RuntimeError } from "../errors.ts";
 import { mayWrite, stage, sweep } from "./candidate.ts";
-import { type Draft, draftOf, type SkillText } from "./draft.ts";
+import { type Draft, draftOf, guidanceKey, type SkillText } from "./draft.ts";
 import {
   claimOfExperience,
   type Experience,
@@ -309,7 +309,10 @@ export class Learner {
     // Learners of other projects may have changed the same skill during the replays, so it is read again, by one at a time.
     const stored = await locked(system, STORE_LOCK, signal, async () => {
       const now = await this.#plan(lead, example, test);
-      const isTried = canonicalJson(now.draft?.guidance ?? null) === canonicalJson(draft.guidance);
+      const { project_id } = this.#deps.project;
+      const isTried =
+        canonicalJson(guidanceKey(now.draft?.guidance, project_id)) ===
+        canonicalJson(guidanceKey(draft.guidance, project_id));
       if (now.draft === null || !isTried) {
         throw new RuntimeError("ERR_LEARN_CHANGED", "the text has changed since it was tried");
       }

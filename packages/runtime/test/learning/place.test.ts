@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftOf, textFor } from "../../src/learning/draft.ts";
+import { type Artifact, draftOf, textFor } from "../../src/learning/draft.ts";
 import {
   type KeptLesson,
   LESSONS_FILE,
@@ -26,6 +26,14 @@ const kept = (line: string, project_id = "demo"): KeptLesson => ({
   source: "session://session-1/0/entry-1",
   why: "nothing_fits",
 });
+
+/** What a model reads of an artifact in a project, as text. */
+const textOf = (artifact: Artifact | null, project_id: string): string | null =>
+  artifact === null ? null : textFor(artifact, project_id);
+const textsOf = (
+  { before, after }: { readonly before: Artifact | null; readonly after: Artifact },
+  project_id: string,
+) => ({ before: textOf(before, project_id), after: textOf(after, project_id) });
 
 const rule = (id: string, lessons: KeptLesson[], version = "1.0.0"): Version => ({
   artifact_id: `rule.learned-${id}`,
@@ -113,7 +121,7 @@ describe("where a lesson belongs", () => {
       lines.map((line) => kept(line)),
     );
     const draft = order(await place([live(old)]));
-    expect(draft.guidance.after).toBe(`- ${RULE}\n- Answer in Greek.`);
+    expect(textOf(draft.guidance.after, "demo")).toBe(`- ${RULE}\n- Answer in Greek.`);
   });
 
   it("goes on when it is in use and a newer text that waits says the opposite", async () => {
@@ -124,7 +132,7 @@ describe("where a lesson belongs", () => {
     const draft = order(decision);
     expect(draft.version).toBe("1.2.0");
     // The text in use says it already, so the comparison is with the one that would take its place.
-    expect(draft.guidance).toEqual({ before: "- Use `npm`, not `pnpm`.", after: `- ${RULE}` });
+    expect(textsOf(draft.guidance, "demo")).toEqual({ before: "- Use `npm`, not `pnpm`.", after: `- ${RULE}` });
   });
 
   it("never goes into a skill that another project was taught", async () => {
@@ -193,7 +201,7 @@ describe("the new version", () => {
     const draft = order(await place([]));
     expect(draft).toMatchObject({ kind: "prompt_module", version: "1.0.0", live: null });
     expect(draft.artifact_id).toMatch(/^rule\.learned-[0-9a-f]{16}$/);
-    expect(draft.guidance).toEqual({ before: null, after: `- ${RULE}` });
+    expect(textsOf(draft.guidance, "demo")).toEqual({ before: null, after: `- ${RULE}` });
     expect(readLessons(draft.files.get(LESSONS_FILE))).toEqual([kept(RULE)]);
     expect(order(await place([])).artifact_id).toBe(draft.artifact_id);
   });
@@ -206,7 +214,7 @@ describe("the new version", () => {
       version: "1.5.0",
       live: { version: "1.4.2", sha256: old.sha256 },
     });
-    expect(draft.guidance.after).toBe(`- Answer in Greek.\n- ${RULE}`);
+    expect(textOf(draft.guidance.after, "demo")).toBe(`- Answer in Greek.\n- ${RULE}`);
   });
 
   it("goes on from the one that waits, and is compared with the one in use", async () => {
@@ -214,7 +222,7 @@ describe("the new version", () => {
     const next = rule("1", [kept("Use `npm`, not `pnpm`.")], "1.1.0");
     const draft = order(await place([waiting(next, now)]));
     expect(draft).toMatchObject({ version: "1.2.0", live: { version: "1.0.0" } });
-    expect(draft.guidance.before).toContain("yarn");
+    expect(textOf(draft.guidance.before, "demo")).toContain("yarn");
   });
 
   it("of a skill adds one section, keeps every other file, and counts only in this project", async () => {
@@ -257,8 +265,8 @@ describe("what a project may read of a learned text", () => {
     });
     const text = second.files.get(SKILL_FILE)?.toString("utf8") ?? "";
     expect(text).toContain("`demo`");
-    expect(second.guidance.after).not.toContain("`demo`");
-    expect(second.guidance.after).toContain("- In the project `other`: Answer in Greek.");
+    expect(textOf(second.guidance.after, "other")).not.toContain("`demo`");
+    expect(textOf(second.guidance.after, "other")).toContain("- In the project `other`: Answer in Greek.");
     // In a project that has taught nothing the skill reads as it did before.
     const version = { ...(found.live as Version), files: second.files };
     expect(textFor(version, "third")).toBe("# Install\n\n1. Run `npm ci`.");
