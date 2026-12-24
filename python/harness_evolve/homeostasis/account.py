@@ -80,6 +80,8 @@ class Reading:
     running: bool
     # What could not be read, named as it is, so that nothing is dropped without a word.
     problems: list[str] = field(default_factory=list)
+    # The account that the kernel holds for each plugin, as it was read.
+    records: dict[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
 WINDOW: Final = timedelta(days=30)
@@ -122,7 +124,7 @@ def read(
     archived = set(pages(system, "store.list_organs"))
     sessions = system.call("ledger.session_list", {})["sessions"]
     running = any(session["status"] == "active" for session in sessions)
-    found = Reading([], complete, running)
+    found = Reading([], complete, running, records=dict(records))
     seen: set[str] = set()
     for entry in pages(system, "store.list_artifacts"):
         organ_id = str(entry["artifact_id"])

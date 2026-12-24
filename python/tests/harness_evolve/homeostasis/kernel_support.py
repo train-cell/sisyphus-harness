@@ -11,7 +11,7 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -70,8 +70,20 @@ def install(lab: Lab, template: str, organ_id: str) -> str:
     """Stores a template as a live plugin of the owner. Returns the digest of the version."""
     folder = TEMPLATES / template
     files = {path.name: path.read_bytes() for path in sorted(folder.iterdir()) if path.is_file()}
-    # The scripts of a template run, so they carry the executable bit, as the store keeps them.
+    # The scripts of a template run, so they are stored executable.
     executable = frozenset(name for name in files if name.endswith(".mjs"))
+    return install_files(lab, organ_id, KIND_OF_TEMPLATE[template], files, executable)
+
+
+def install_files(
+    lab: Lab,
+    organ_id: str,
+    kind: str,
+    files: dict[str, bytes],
+    executable: frozenset[str] = frozenset(),
+) -> str:
+    """Stores files as a live plugin of the owner, as the store takes them. The kernel computes the
+    ring from the files: the lowest ring that it accepts is the one the manifest states."""
     name = f"install-{organ_id}"
     staged = lab.home / "candidates" / name
     shutil.rmtree(staged, ignore_errors=True)
@@ -84,7 +96,7 @@ def install(lab: Lab, template: str, organ_id: str) -> str:
         digest = digest_of(files, executable)
         manifest: Json = {
             "artifact_id": organ_id,
-            "kind": KIND_OF_TEMPLATE[template],
+            "kind": kind,
             "version": "1.0.0",
             "sha256": digest,
             "origin": OWNER_WORDS,
@@ -146,6 +158,24 @@ def ran(
     }
     answer: str | None = lab.system.call("ledger.record_telemetry", told)
     return answer
+
+
+class TimeLine:
+    """The moment of the review and the moment of the kernel, moved together."""
+
+    def __init__(self, kernel: Clock) -> None:
+        self._kernel = kernel
+        self._now = datetime.now(UTC)
+
+    def now(self) -> datetime:
+        return self._now
+
+    def go_to(self, moment: datetime) -> None:
+        self._now = moment
+        self._kernel.move_to(moment)
+
+    def days(self, count: float) -> None:
+        self.go_to(self._now + timedelta(days=count))
 
 
 def live_folder(lab: Lab, organ_id: str) -> Path:

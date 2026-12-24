@@ -69,10 +69,10 @@ def decide(
         if account.state == "lazy":
             return said("activate", f"used {account.uses} times in 30 days: back in the prompt")
         return said("keep", f"used {account.uses} times in 30 days")
-    if not account.complete or account.observed == 0:
-        return said("keep", "unknown: no run reported it in 30 days")
     if account.state == "active" and now - account.state_since < REST:
         return said("keep", "new: it rests until day 30")
+    if not account.complete or account.observed == 0:
+        return said("keep", "unknown: no run reported it in 30 days")
     if account.offered < MIN_OFFERED:
         return said(
             "keep",
