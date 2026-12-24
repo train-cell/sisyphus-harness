@@ -1,9 +1,12 @@
 /** A chat request is a real run, in a program of its own, under the rules of the kernel (plan H9, §6.2, D42). */
-import { existsSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { shortId } from "../../../cli/src/runs.ts";
 import { down, many, Thinking, twoModels } from "../../../cli/test/support/two-models.ts";
 import { bash, writes } from "../../../cli/test/support/workshop.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
+import { makeToken } from "../../src/openai/tokens.ts";
 import { ApiLab, ask, eventsIn, readUntil, saidIn } from "../support/api.ts";
 
 let lab: ApiLab;
@@ -225,6 +228,66 @@ describe("the end of a chat request", () => {
     await lab.stop();
     await expect.poll(() => lab.workers(), { timeout: 30_000, interval: 200 }).toEqual([]);
     expect((await lab.states()).filter((state) => state !== "cancelled")).toEqual([]);
+  });
+
+  it("the same request again is refused while a client counts it as a repeat, and is a new wish without that", async () => {
+    lab = await ApiLab.open(slow(new Thinking()), { options: { atOnce: 1 } });
+    const again = { headers: { "x-stainless-retry-count": "1" } };
+    const leave = async (body: object, count: number): Promise<string> => {
+      const gone = new AbortController();
+      const asked = lab.chatRequest(body, { signal: gone.signal });
+      await expect
+        .poll(async () => (await lab.states()).filter((one) => one === "running").length)
+        .toBe(1);
+      const { run_id } = await lab.lastRun();
+      gone.abort();
+      await expect(asked).rejects.toThrow();
+      expect(await lab.runs()).toHaveLength(count);
+      return run_id;
+    };
+    const wish = ask("Γράψε μία αναφορά, a short one");
+    const first = await leave(wish, 1);
+    // The repeat comes at once, while the run is still being stopped, and hears how that has ended.
+    for (const _ of [1, 2]) {
+      const refused = await lab.chatRequest(wish, again);
+      expect([refused.status, refused.headers.get("x-should-retry")]).toEqual([409, "false"]);
+      const { error } = (await refused.json()) as { error: { code: string; message: string } };
+      expect(error.code).toBe("already_begun");
+      expect(error.message).toContain(`${first}: it was stopped`);
+      expect(error.message).toContain(`watch ${first}`);
+    }
+    expect(await lab.states()).toEqual(["cancelled"]);
+    // A person who asks the same once more wants it once more, and so does another program.
+    const second = await leave(wish, 2);
+    const { token } = await makeToken(lab.shop.at.owner, "άλλο");
+    const theirs = { ...again.headers, authorization: `Bearer ${token}` };
+    const gone = new AbortController();
+    const busy = lab.chatRequest(wish, { headers: theirs, signal: gone.signal });
+    const left = expect(busy).rejects.toThrow();
+    await expect.poll(() => lab.states()).toEqual(["cancelled", "cancelled", "running"]);
+    // This new wish of the first program finds no place. When its client tries again, that is the first time and no repeat.
+    expect((await lab.chat(wish)).status).toBe(429);
+    expect((await lab.chatRequest(wish, again)).status).toBe(429);
+    gone.abort();
+    await left;
+    expect(second).not.toBe(first);
+  });
+
+  it("a run whose log cannot be opened is not left behind, and no client asks for it again by itself", async () => {
+    lab = await ApiLab.open([hello(), hello()]);
+    const logs = join(lab.shop.at.home, "logs");
+    mkdirSync(logs, { recursive: true });
+    chmodSync(logs, 0o500);
+    try {
+      const { status, headers, json } = await lab.chat(ask("Γράψε μια αναφορά"));
+      expect([status, json.error.code]).toEqual([503, "service_unavailable"]);
+      expect(headers.get("x-should-retry")).toBe("false");
+      expect(json.error.message).toContain(shortId(await lab.lastRun()));
+      expect(await lab.states()).toEqual(["cancelled"]);
+    } finally {
+      chmodSync(logs, 0o700);
+    }
+    expect((await lab.chat(ask("Γράψε μια αναφορά"))).status).toBe(200);
   });
 
   it("the end of the server ends the runs whose callers wait", async () => {

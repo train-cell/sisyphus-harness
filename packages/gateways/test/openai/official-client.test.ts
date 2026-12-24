@@ -1,7 +1,9 @@
 /** The official client of the OpenAI API, unchanged, talks with our server (plan H9). It is what most programs have inside. */
+import { readFileSync } from "node:fs";
 import OpenAI from "openai";
 import { afterEach, describe, expect, it } from "vitest";
 import { down, many, Thinking, twoModels } from "../../../cli/test/support/two-models.ts";
+import { bash } from "../../../cli/test/support/workshop.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { ApiLab } from "../support/api.ts";
 
@@ -90,6 +92,26 @@ describe("the official client", () => {
     const stream = client.chat.completions.stream({ model: "auto", messages });
     await expect(stream.finalChatCompletion()).rejects.toMatchObject({ code: "model_failed" });
     expect(await lab.states()).toEqual(["failed", "failed"]);
+  });
+
+  it("does a task once when its answer takes longer than the client waits, and says which run it was", async () => {
+    const one = [bash("echo entry >> list.txt"), says(text("Το έγραψα. "), text("Τέλος.", 1))];
+    lab = await ApiLab.open(
+      (shop) => twoModels(shop, many(one, 4).flat(), [], { takesTime: new Thinking() }),
+      { mode: "accept-edits" },
+    );
+    const client = clientOf(lab).withOptions({ timeout: 6_000 });
+    const wish = {
+      model: "auto",
+      messages: [{ role: "user" as const, content: "Γράψε μία entry" }],
+    };
+    const error = await client.chat.completions.create(wish).catch((one: unknown) => one);
+    expect(error).toBeInstanceOf(OpenAI.ConflictError);
+    const run = await lab.lastRun();
+    expect(error).toMatchObject({ code: "already_begun", type: "invalid_request_error" });
+    expect((error as Error).message).toContain(`${run.run_id}: it was stopped`);
+    expect(readFileSync(lab.shop.inProject("list.txt"), "utf8")).toBe("entry\n");
+    expect((await lab.states()).filter((state) => state !== "cancelled")).toEqual([]);
   });
 
   it("ends the run when the program that uses it stops the stream", async () => {

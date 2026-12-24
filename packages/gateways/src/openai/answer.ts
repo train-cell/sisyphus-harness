@@ -41,8 +41,8 @@ export interface AnswerParts {
   /** Ends when the caller has gone, or the server stops. */
   readonly signal: AbortSignal;
   readonly note: (trouble: Trouble) => void;
-  /** A run works from now on, whatever becomes of this request. */
-  readonly begun: () => void;
+  /** This run works for the request from now on, whatever becomes of the request. */
+  readonly begun: (run_id: string) => void;
 }
 
 /** What a run says about a yes that nobody has given. */
@@ -53,7 +53,7 @@ export async function answer(parts: AnswerParts): Promise<Ending> {
   const { kernel, ports, wish, signal } = parts;
   const { goal, model, tools } = wish;
   const begun = await ports.begin({ goal, model, tools }, signal);
-  parts.begun();
+  parts.begun(begun.run_id);
   let run_id = begun.run_id;
   let isLeftAlone = false;
   try {
@@ -75,6 +75,7 @@ export async function answer(parts: AnswerParts): Promise<Ending> {
         return { reason: reasonOf(told, ports), tokens: tokensOf(receipts) };
       }
       run_id = next;
+      parts.begun(next);
     }
   } finally {
     if (!isLeftAlone) await stop(parts, run_id);

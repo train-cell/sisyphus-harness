@@ -22,6 +22,7 @@ import { answer } from "./answer.ts";
 import { AUTOMATIC, type ChatWish, readChat } from "./chat.ts";
 import { ApiError, asApiError, sendError, wrongArgument } from "./errors.ts";
 import { checkCaller } from "./guard.ts";
+import { alreadyBegun, LeftRequests, type Outcome } from "./left.ts";
 import type { ApiPorts } from "./ports.ts";
 import { isKnownToken } from "./tokens.ts";
 import { Stream, WholeAnswer, type Writer } from "./writers.ts";
@@ -49,13 +50,15 @@ interface Serving extends LocalApiOptions {
   /** Ends when the server stops. */
   readonly stops: AbortSignal;
   readonly working: Set<Promise<void>>;
+  readonly left: LeftRequests;
 }
 
 export async function startLocalApi(options: LocalApiOptions): Promise<Door> {
   if (!(await isOn(options.kernel, GATEWAY_FLAGS.api)))
     throw new GatewayError("ERR_API_OFF", "the local API is off; the owner has to turn it on");
   const stop = new AbortController();
-  const serving: Serving = { ...options, stops: stop.signal, working: new Set() };
+  const left = new LeftRequests(options.clock);
+  const serving: Serving = { ...options, stops: stop.signal, working: new Set(), left };
   const door = await openDoor({
     ports: portsFor(options.port),
     timeLimitMs: options.timeLimitMs ?? TIME_LIMIT_MS,
@@ -131,12 +134,16 @@ async function route(
   }
   if (target === "/v1/chat/completions") {
     allowOnly("POST", request);
-    await admit(request, serving);
+    const token = await admit(request, serving);
     checkJsonType(request);
     const maxBytes = serving.maxBytes ?? MOST_BYTES;
     checkDeclaredLength(request, maxBytes);
-    const wish = readChat(objectIn(await readBounded(request, maxBytes), maxBytes));
-    return chat(response, wish, serving);
+    const body = await readBounded(request, maxBytes);
+    const wish = readChat(objectIn(body, maxBytes));
+    const name = LeftRequests.nameOf(token, body);
+    if (REPEAT.test(headerOf(request, "x-stainless-retry-count") ?? ""))
+      await refuseWhatHasBegun(name, serving);
+    return chat(response, wish, name, serving);
   }
   throw new ApiError({
     ...{ status: 404, code: "unknown_url" },
@@ -152,8 +159,19 @@ function allowOnly(method: string, request: IncomingMessage): void {
     });
 }
 
-/** The switch and the token, both as the kernel has them now. */
-async function admit(request: IncomingMessage, { kernel }: Serving): Promise<void> {
+/** The official clients count here how often they have sent the same request by themselves. */
+const REPEAT = /^[1-9][0-9]*$/;
+
+/** A client that asks again waits until the run of the first request has been stopped, so it hears how that has ended. */
+async function refuseWhatHasBegun(name: string, { kernel, ports, left }: Serving): Promise<void> {
+  const outcome = await left.outcomeOf(name);
+  if (outcome === null) return;
+  if (outcome instanceof ApiError) throw outcome;
+  throw alreadyBegun(await kernel.call("run.get", { run_id: outcome }), ports.command);
+}
+
+/** The switch and the token, both as the kernel has them now. Gives back the token. */
+async function admit(request: IncomingMessage, { kernel }: Serving): Promise<string> {
   if (!(await isOn(kernel, GATEWAY_FLAGS.api)))
     throw new ApiError({
       ...{ status: 403, code: "api_off" },
@@ -166,6 +184,7 @@ async function admit(request: IncomingMessage, { kernel }: Serving): Promise<voi
       ...{ status: 401, code: "invalid_api_key" },
       message: "the token is missing or not valid. The owner makes one for each program",
     });
+  return token;
 }
 
 async function modelList({ ports }: Serving): Promise<object> {
@@ -197,17 +216,25 @@ async function checkNames({ model, tools }: ChatWish, { ports }: Serving): Promi
   });
 }
 
-async function chat(response: ServerResponse, wish: ChatWish, serving: Serving): Promise<void> {
+/** `name` is that of the request, see `LeftRequests`. */
+async function chat(
+  response: ServerResponse,
+  wish: ChatWish,
+  name: string,
+  serving: Serving,
+): Promise<void> {
   await checkNames(wish, serving);
-  const { kernel, ports, clock, note, stops, working, atOnce = MOST_AT_ONCE } = serving;
-  if (stops.aborted) return;
-  if (working.size >= atOnce)
+  const { kernel, ports, clock, note, stops, working, left, atOnce = MOST_AT_ONCE } = serving;
+  // Whoever has gone by now is not heard going any more, and nobody would stop their run.
+  if (stops.aborted || response.destroyed) return;
+  if (working.size >= atOnce) {
+    left.forget(name);
     throw new ApiError({
       ...{ status: 429, code: "rate_limit_exceeded" },
       message: `${atOnce} runs work for programs already. Try again when one of them has ended`,
     });
+  }
   const gone = new AbortController();
-  response.once("close", () => gone.abort());
   const headers = {
     ...(wish.unused.length === 0 ? {} : { "x-not-used": wish.unused.join(", ") }),
   };
@@ -216,9 +243,9 @@ async function chat(response: ServerResponse, wish: ChatWish, serving: Serving):
     ? new Stream(options, wish.withUsage)
     : new WholeAnswer(options);
   const signal = AbortSignal.any([gone.signal, stops]);
-  let hasBegun = false;
-  const begun = () => {
-    hasBegun = true;
+  const last: { run_id: string | null } = { run_id: null };
+  const begun = (run_id: string): void => {
+    last.run_id = run_id;
   };
   const parts = { kernel, ports, wish, listener: writer, signal, note, begun };
   const work = answer(parts).then((ending) => writer.end(ending));
@@ -227,11 +254,23 @@ async function chat(response: ServerResponse, wish: ChatWish, serving: Serving):
     () => undefined, // intentionally ignored: `work` reports it below
   );
   working.add(over);
+  const outcome = work.then(
+    (): Outcome => last.run_id,
+    (error: unknown): Outcome => {
+      const known = asApiError(error);
+      return last.run_id ?? (known?.hasBegun === true ? known : null);
+    },
+  );
+  response.once("close", () => {
+    gone.abort();
+    if (!response.writableFinished) left.add(name, outcome);
+  });
   try {
     await work;
   } catch (error) {
     if (signal.aborted) return;
-    const refusal = refusalOf(error, note, hasBegun);
+    if (last.run_id === null) left.forget(name);
+    const refusal = refusalOf(error, note, last.run_id !== null);
     if (!writer.fail(refusal)) throw refusal;
   } finally {
     working.delete(over);
