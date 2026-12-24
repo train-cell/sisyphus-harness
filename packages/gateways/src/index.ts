@@ -66,3 +66,4 @@ export {
   type WebhookOptions,
 } from "./webhooks/receiver.ts";
 export { type TakerOptions, takeWebhooks } from "./webhooks/taker.ts";
+export { allowApprovals, denyApprovals } from "./whatsapp/device.ts";

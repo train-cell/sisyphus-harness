@@ -1,0 +1,191 @@
+/**
+ * The owner's yes from WhatsApp (plan Appendix B, M6.4 brief, step 1). The owner's account is a paired device of the kernel that acts for the
+ * owner. The kernel decides a yes only from such a device, so the layer answers over the connection of that device, and only for that. Each
+ * case here runs against a real kernel: the device is paired through the kernel's own invitation, and the yes is the kernel's decision.
+ */
+import { chmodSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { SimClock } from "@harness/cron";
+import { BRAND } from "@harness/protocol";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.ts";
+import { allowApprovals, denyApprovals, deviceFileOf } from "../../src/whatsapp/device.ts";
+import { say } from "../../src/whatsapp/words.ts";
+import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
+import { openHome, type TestHome } from "../support/kernel.ts";
+import { type MadeCard, makeCard } from "./cards.ts";
+import { setWhatsApp } from "./support.ts";
+
+const ASSISTANT = "15555550199";
+const OWNER_ID = "15555550100@s.whatsapp.net";
+const SECOND_ID = "15555550101@s.whatsapp.net";
+const RULES = {
+  allowed_senders: ["+1 555 555 0100", "+1 555 555 0101"],
+  groups_enabled: false,
+  allowed_groups: [] as string[],
+  mention: "@assistant",
+  max_replies_per_minute: 500,
+};
+
+let home: TestHome;
+let channel: FakeChannel;
+let running: WhatsAppChannel | undefined;
+let seq = 0;
+
+beforeEach(async () => {
+  home = await openHome();
+  channel = await startFakeChannel();
+  seq = 0;
+  await setWhatsApp(home.owner, true);
+  running = await startWhatsapp({
+    kernel: home.system,
+    appHome: home.home,
+    env: { APP_GATEWAY_MODE: "mock" },
+    clock: new SimClock("2026-12-25T07:00:00Z"),
+    url: channel.url,
+    account: ASSISTANT,
+    ownerChat: OWNER_ID,
+    rules: RULES,
+    answer: async () => "unused",
+    note: () => undefined,
+    pauseMs: 20,
+  });
+});
+afterEach(async () => {
+  await running?.close();
+  running = undefined;
+  await channel.close();
+  await home.close();
+});
+
+function from(sender: string, text: string): Record<string, unknown> {
+  seq += 1;
+  return {
+    channel: "whatsapp",
+    account: ASSISTANT,
+    message_id: `WA-${seq}`,
+    sender_id: sender,
+    chat_id: sender,
+    chat_kind: "private",
+    kind: "text",
+    text,
+    received_at: "2026-12-25T07:00:00Z",
+  };
+}
+
+const sentTexts = (): string[] => channel.arrived().map((item) => item.text);
+const LOOK = "/models";
+
+async function waitForText(needle: string): Promise<void> {
+  await expect
+    .poll(() => sentTexts().some((text) => text.includes(needle)), {
+      interval: 20,
+      timeout: 30_000,
+    })
+    .toBe(true);
+}
+
+async function waitingIds(): Promise<string[]> {
+  const { questions } = await home.system.call("trust.approval_list", {});
+  return questions.map((question) => question.approval.approval_id);
+}
+
+/** The card of a question is out, and the answer of the owner is given. */
+async function cardOut(card: MadeCard): Promise<void> {
+  channel.push(from(OWNER_ID, LOOK));
+  await waitForText(card.short_code);
+}
+
+describe("the owner's yes through the paired device", () => {
+  it("a yes from the owner's chat, given by the paired device, is decided by the kernel, and the command that waited runs", async () => {
+    await allowApprovals(home.owner, home.system, home.home);
+    const card = await makeCard(home);
+    await cardOut(card);
+    channel.push(from(OWNER_ID, `approve SIS-1 ${card.short_code}`));
+    await waitForText(say("approval_allowed", "en"));
+    expect(await waitingIds()).not.toContain(card.approval_id);
+    // The waiting step of the run is the command with the approval: the kernel lets it run only after the yes.
+    await home.system.call("trust.run_sandboxed", {
+      command_id: `cmd-${card.approval_id}`,
+      run_id: card.run_id,
+      lease_epoch: card.lease_epoch,
+      request: {
+        permission: "process_exec",
+        tool_class: "shell",
+        command: { shell: card.command },
+      },
+      approval_id: card.approval_id,
+    });
+    expect(existsSync(join(card.root, "b"))).toBe(true);
+  });
+
+  it("without a paired device the yes is not sent to the kernel, and the owner is told to answer at the computer", async () => {
+    const card = await makeCard(home);
+    await cardOut(card);
+    channel.push(from(OWNER_ID, `approve SIS-1 ${card.short_code}`));
+    const command = `${BRAND.command} approve ${card.short_code}`;
+    await waitForText(say("answer_at_computer", "en", { command }));
+    expect(sentTexts().some((text) => text.includes("ERR_DENIED"))).toBe(false);
+    expect(await waitingIds()).toContain(card.approval_id);
+  });
+
+  it("a device that the owner took back gives the same answer as none", async () => {
+    await allowApprovals(home.owner, home.system, home.home);
+    await denyApprovals(home.owner, home.home);
+    const card = await makeCard(home);
+    await cardOut(card);
+    channel.push(from(OWNER_ID, `approve SIS-1 ${card.short_code}`));
+    await waitForText(
+      say("answer_at_computer", "en", { command: `${BRAND.command} approve ${card.short_code}` }),
+    );
+    expect(await waitingIds()).toContain(card.approval_id);
+  });
+
+  it("a token file that other people can read is not used: the owner is told to answer at the computer", async () => {
+    await allowApprovals(home.owner, home.system, home.home);
+    chmodSync(deviceFileOf(home.home), 0o644);
+    const card = await makeCard(home);
+    await cardOut(card);
+    channel.push(from(OWNER_ID, `approve SIS-1 ${card.short_code}`));
+    await waitForText(
+      say("answer_at_computer", "en", { command: `${BRAND.command} approve ${card.short_code}` }),
+    );
+    expect(await waitingIds()).toContain(card.approval_id);
+  });
+
+  it("an answer that is given twice is taken once: the second is refused as closed", async () => {
+    await allowApprovals(home.owner, home.system, home.home);
+    const card = await makeCard(home);
+    await cardOut(card);
+    channel.push(from(OWNER_ID, `approve SIS-1 ${card.short_code}`));
+    await waitForText(say("approval_allowed", "en"));
+    channel.push(from(OWNER_ID, `approve SIS-1 ${card.short_code}`));
+    await waitForText(say("refused_closed", "en"));
+    expect(sentTexts().filter((text) => text.includes(say("approval_allowed", "en")))).toHaveLength(
+      1,
+    );
+  });
+
+  it("two answers at once: the kernel takes one, and the other is refused as closed", async () => {
+    await allowApprovals(home.owner, home.system, home.home);
+    const card = await makeCard(home);
+    await cardOut(card);
+    channel.push(from(OWNER_ID, `approve SIS-1 ${card.short_code}`));
+    channel.push(from(OWNER_ID, `approve SIS-1 ${card.short_code}`));
+    await waitForText(say("refused_closed", "en"));
+    expect(sentTexts().filter((text) => text.includes(say("approval_allowed", "en")))).toHaveLength(
+      1,
+    );
+    expect(await waitingIds()).not.toContain(card.approval_id);
+  });
+
+  it("a second allowed sender is told that the answer is for the owner, and the kernel is not asked", async () => {
+    await allowApprovals(home.owner, home.system, home.home);
+    const card = await makeCard(home);
+    await cardOut(card);
+    channel.push(from(SECOND_ID, `approve SIS-1 ${card.short_code}`));
+    await waitForText(say("refused_owner_only", "en"));
+    expect(sentTexts().some((text) => text.includes("ERR_DENIED"))).toBe(false);
+    expect(await waitingIds()).toContain(card.approval_id);
+  });
+});

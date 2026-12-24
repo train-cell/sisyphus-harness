@@ -1,8 +1,8 @@
 /** `setup` says what will happen and stops before pairing: it never pairs a phone (plan §13, H15, M6.4 brief). */
 import { existsSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { say } from "../../src/whatsapp/words.ts";
 import { setupPlan } from "../../src/whatsapp/setup.ts";
+import { say } from "../../src/whatsapp/words.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
 import { pluginFolder, setWhatsApp } from "./support.ts";
 

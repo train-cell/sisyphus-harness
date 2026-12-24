@@ -7,15 +7,15 @@
 import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
 import { Allowlist, checkRules } from "../core/allow.ts";
-import { startChannel, type RunningChannel } from "../core/channel.ts";
+import { type RunningChannel, startChannel } from "../core/channel.ts";
 import { isOwnEcho, REPLY_PREFIX } from "../core/echo.ts";
 import { GatewayError } from "../core/errors.ts";
 import { type AnswerRequest, Gateway, type GatewayEvent } from "../core/gateway.ts";
 import { messageKey } from "../core/inbound.ts";
 import { Lease } from "../core/lease.ts";
 import { ReplyLimit } from "../core/limits.ts";
-import { gatewayModeOf } from "../core/mode.ts";
 import { MockTransport } from "../core/mock-transport.ts";
+import { gatewayModeOf } from "../core/mode.ts";
 import { enqueueReply, replyKey } from "../core/outbox.ts";
 import type { Binding, ProjectEntry } from "../core/router.ts";
 import { lengthOf, opensCode, splitAnswer } from "../core/split.ts";
@@ -30,9 +30,10 @@ import {
   parseInbound,
 } from "../core/types.ts";
 import { OutboxWorker } from "../core/worker.ts";
-import { answerCard, CardBook, sendNewCards } from "./approvals.ts";
 import { answerCommand } from "./answer.ts";
+import { answerCard, CardBook, sendNewCards } from "./approvals.ts";
 import { type Command, commandOf } from "./commands.ts";
+import { canAnswerHere, resolveWithDevice } from "./device.ts";
 import { canonicalId } from "./identity.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
 import { ensurePluginFolder } from "./paths.ts";
@@ -67,6 +68,16 @@ export interface WhatsAppOptions {
   /** The pause between two looks at what waits. A test makes it short. */
   readonly pauseMs?: number;
 }
+
+/** The commands that only the owner may give, from the owner's own chat (the cards: from the owner's account). */
+const OWNER_ONLY: ReadonlySet<Command["kind"]> = new Set([
+  "diff",
+  "approve",
+  "reject",
+  "rollback",
+  "away",
+  "screenshot",
+]);
 
 /** A bare short code, as on a card: the owner typed the code and nothing else. It is never an answer on its own. */
 const CODE_ALONE = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/;
@@ -162,7 +173,8 @@ class CommandTransport implements ChannelTransport {
 
 const codeOf = (error: unknown): string =>
   error instanceof KernelError || error instanceof GatewayError ? error.code : "ERR_UNKNOWN";
-const detailOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const detailOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 /** Starts the channel. Throws when it is off, when the mode is not the mock mode, or when the channel is not on this computer. */
 export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppChannel> {
@@ -178,7 +190,12 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   const allow = new Allowlist({ [CHANNEL]: rules });
   const limit = new ReplyLimit(rules.max_replies_per_minute, clock);
   const book = CardBook.open(appHome);
-  const transport = new MockTransport({ url: options.url, timeoutMs: 5_000, pollMs: 200, traits: TRAITS });
+  const transport = new MockTransport({
+    url: options.url,
+    timeoutMs: 5_000,
+    pollMs: 200,
+    traits: TRAITS,
+  });
   const lease = (): Lease => new Lease({ kernel, channel: CHANNEL, owner: "whatsapp-channel" });
   const gateway = new Gateway({
     kernel,
@@ -202,7 +219,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   const sweep = (): Promise<void> => {
     sweeping = sweeping.then(async () => {
       try {
-        await sendNewCards(kernel, book, ownerChat, CHANNEL, clock);
+        await sendNewCards(kernel, book, ownerChat, CHANNEL, clock, canAnswerHere(appHome));
       } catch (error) {
         note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
       }
@@ -210,14 +227,23 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     return sweeping;
   };
 
+  /** The owner's commands: a card is answered only from the owner's own account; a setting only from the owner's own chat. */
   const answerFor = (
     message: InboundMessage,
     command: Command,
     language: ReturnType<typeof languageOf>,
-  ): Promise<string> =>
-    command.kind === "diff" || command.kind === "approve" || command.kind === "reject"
-      ? answerCard(kernel, book, message, command, language, clock)
-      : answerCommand(kernel, language, command);
+  ): Promise<string> => {
+    const isOwnersChat = message.chat_id === ownerChat && message.sender_id === ownerChat;
+    const isCard =
+      command.kind === "diff" || command.kind === "approve" || command.kind === "reject";
+    if (OWNER_ONLY.has(command.kind) && (isCard ? message.sender_id !== ownerChat : !isOwnersChat))
+      return Promise.resolve(say("refused_owner_only", language));
+    if (isCard)
+      return answerCard(kernel, book, message, command, language, clock, (params) =>
+        resolveWithDevice(appHome, params),
+      );
+    return answerCommand(kernel, language, command);
+  };
 
   /** Answers one command of the owner. False when the message is not one for this function, and the core takes it. */
   const answerCommandOf = async (spelled: unknown): Promise<boolean> => {
@@ -230,7 +256,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       throw error;
     }
     if (message.channel !== CHANNEL || message.account !== account) return false;
-    if (message.chat_kind !== "private" || message.kind !== "text" || isOwnEcho(message)) return false;
+    if (message.chat_kind !== "private" || message.kind !== "text" || isOwnEcho(message))
+      return false;
     if (!allow.decide(message).answer) return false;
     const text = (message.text ?? "").trim();
     const command = commandOf(text);
@@ -271,7 +298,11 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     return true;
   };
 
-  const wrapped = new CommandTransport(transport, (raw) => spelledAs(raw, aliases), answerCommandOf);
+  const wrapped = new CommandTransport(
+    transport,
+    (raw) => spelledAs(raw, aliases),
+    answerCommandOf,
+  );
   await sweep();
   const running = await startChannel({
     transport: wrapped,

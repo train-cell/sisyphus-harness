@@ -4,7 +4,7 @@
  */
 import type { KernelClient } from "@harness/protocol";
 import type { Command } from "./commands.ts";
-import { say, type Language } from "./words.ts";
+import { type Language, say } from "./words.ts";
 
 interface ResourceStatus {
   readonly clients: number;

@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { answerCommand, modelsText, statusText } from "../../src/whatsapp/answer.ts";
-import { say, type Language } from "../../src/whatsapp/words.ts";
+import { type Language, say } from "../../src/whatsapp/words.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
 import { makeCard } from "./cards.ts";
 
@@ -64,9 +64,15 @@ describe("answers", () => {
   });
 
   it("the commands that are not connected say so, in the language of the message, and do nothing", async () => {
-    expect(await answerCommand(home.system, "en", { kind: "screenshot" })).toBe(say("screenshot_off", "en"));
-    expect(await answerCommand(home.system, "en", { kind: "away", on: true })).toBe(say("away_later", "en"));
-    expect(await answerCommand(home.system, "en", { kind: "unknown_slash" })).toBe(say("unknown_command", "en"));
+    expect(await answerCommand(home.system, "en", { kind: "screenshot" })).toBe(
+      say("screenshot_off", "en"),
+    );
+    expect(await answerCommand(home.system, "en", { kind: "away", on: true })).toBe(
+      say("away_later", "en"),
+    );
+    expect(await answerCommand(home.system, "en", { kind: "unknown_slash" })).toBe(
+      say("unknown_command", "en"),
+    );
     expect(await answerCommand(home.system, "el", { kind: "rollback", artifact: "a1" })).toBe(
       say("not_built", "el"),
     );

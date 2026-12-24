@@ -5,7 +5,7 @@
 import { BRAND, type KernelClient } from "@harness/protocol";
 import { isOn } from "../core/switch.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
-import { say, type Language } from "./words.ts";
+import { type Language, say } from "./words.ts";
 
 export type StepState = "done" | "owner" | "pending-live" | "stopped";
 

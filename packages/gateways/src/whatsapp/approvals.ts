@@ -8,14 +8,14 @@
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Clock } from "@harness/cron";
-import { type KernelClient, KernelError } from "@harness/protocol";
+import { BRAND, type KernelClient, KernelError } from "@harness/protocol";
 import { REPLY_PREFIX } from "../core/echo.ts";
 import { GatewayError } from "../core/errors.ts";
 import { enqueueReply, replyKey } from "../core/outbox.ts";
 import type { InboundMessage } from "../core/types.ts";
 import { type Command, cardNumber } from "./commands.ts";
 import { inside } from "./paths.ts";
-import { say, type Language } from "./words.ts";
+import { type Language, say } from "./words.ts";
 
 export interface CardEntry {
   /** The number that the owner reads: `SIS-n`. */
@@ -85,8 +85,11 @@ export async function openQuestions(kernel: KernelClient): Promise<OpenQuestion[
     tampered?: boolean;
     fault?: unknown;
   };
-  if (reply.tampered === true || reply.fault !== undefined && reply.fault !== null)
-    throw new GatewayError("ERR_APPROVALS_UNREADABLE", "the kernel reports its questions as tampered or faulty");
+  if (reply.tampered === true || (reply.fault !== undefined && reply.fault !== null))
+    throw new GatewayError(
+      "ERR_APPROVALS_UNREADABLE",
+      "the kernel reports its questions as tampered or faulty",
+    );
   return reply.questions;
 }
 
@@ -100,17 +103,25 @@ export async function sendNewCards(
   ownerChat: string,
   channel: string,
   clock: Clock,
+  viaDevice: boolean,
 ): Promise<number> {
   let made = 0;
   for (const question of await openQuestions(kernel)) {
     const { approval_id } = question.approval;
     if (book.byApproval(approval_id) !== undefined) continue;
     const n = book.next();
-    const text = say("card", "both", {
+    // A card says how to answer it: from WhatsApp when the device is paired, else at the computer with the command.
+    const fields = {
       id: `SIS-${n}`,
       summary: question.approval.summary,
       code: question.short_code,
-    });
+    };
+    const text = viaDevice
+      ? say("card", "both", fields)
+      : say("card_at_computer", "both", {
+          ...fields,
+          command: `${BRAND.command} approve ${question.short_code}`,
+        });
     const { text: clean } = await kernel.call("trust.redact", { text });
     await enqueueReply(
       kernel,
@@ -141,6 +152,7 @@ export async function answerCard(
   command: Extract<Command, { kind: "diff" | "approve" | "reject" }>,
   language: Language,
   clock: Clock,
+  resolve: (params: Record<string, unknown>) => Promise<unknown>,
 ): Promise<string> {
   const number = cardNumber(command.id);
   const entry = number === undefined ? undefined : book.byNumber(Number(number));
@@ -162,20 +174,25 @@ export async function answerCard(
   if (timeOf(message.received_at) < entry.sent_ms) return say("refused_before_card", language);
   if (command.kind === "approve" && command.code !== question.short_code)
     return say("refused_code", language);
-  const decision = command.kind === "approve" ? "approved" : "denied";
+  const approve = command.kind === "approve";
   try {
-    await kernel.call("trust.approval_resolve", {
+    // The kernel decides. The caller names the device that answers; the kernel refuses any device that the owner did not let act.
+    await resolve({
       approval_id: entry.approval_id,
-      decision,
-      decided_by: { kind: "channel", id: "whatsapp" },
+      decision: approve ? "approved" : "denied",
       decided_by_surface: "whatsapp",
       decision_revision: question.approval.decision_revision,
       decided_utc: clock.now().toISOString(),
-      ...(command.kind === "approve" ? { short_code: command.code } : {}),
+      ...(approve ? { short_code: command.code } : {}),
     });
-    return say("approval_done", language);
+    return say(approve ? "approval_allowed" : "approval_rejected", language);
   } catch (error) {
-    if (error instanceof KernelError) return say("approval_kernel_refused", language, { reason: error.code });
+    if (error instanceof GatewayError && error.code === "ERR_DEVICE_UNAVAILABLE")
+      return say("answer_at_computer", language, {
+        command: `${BRAND.command} approve ${question.short_code}`,
+      });
+    if (error instanceof KernelError)
+      return say("approval_kernel_refused", language, { reason: error.code });
     throw error;
   }
 }

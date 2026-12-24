@@ -5,14 +5,14 @@
  */
 import { existsSync } from "node:fs";
 import { SimClock } from "@harness/cron";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../src/core/echo.ts";
+import type { GatewayEvent } from "../../src/core/gateway.ts";
 import { waitingRows } from "../../src/core/outbox.ts";
 import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.ts";
-import type { GatewayEvent } from "../../src/core/gateway.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
 import { pluginFolder, setWhatsApp } from "./support.ts";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const OWNER = "+1 555 555 0100";
 const OWNER_ID = "15555550100@s.whatsapp.net";
@@ -47,7 +47,12 @@ afterEach(async () => {
 
 /** The channel as the program starts it, in the mock mode and with the owner's rules. */
 async function start(
-  over: Partial<{ rules: Record<string, unknown>; env: Record<string, string>; url: string; note: (event: GatewayEvent) => void }> = {},
+  over: Partial<{
+    rules: Record<string, unknown>;
+    env: Record<string, string>;
+    url: string;
+    note: (event: GatewayEvent) => void;
+  }> = {},
 ) {
   running = await startWhatsapp({
     kernel: home.system,
@@ -114,7 +119,9 @@ describe("channel", () => {
     await arrivals(1);
     expect(arrivedTexts()[0]?.startsWith(REPLY_PREFIX)).toBe(true);
     expect(arrivedKeys()[0]?.startsWith("hx-")).toBe(true);
-    await expect.poll(async () => (await pending()).length, { interval: 20, timeout: 30_000 }).toBe(0);
+    await expect
+      .poll(async () => (await pending()).length, { interval: 20, timeout: 30_000 })
+      .toBe(0);
   });
 
   it("an unknown sender gets no answer", async () => {
@@ -151,7 +158,9 @@ describe("channel", () => {
   it("a message in a group is not answered unless the group is opted in", async () => {
     await setWhatsApp(home.owner, true);
     await start();
-    channel.push(owner("@assistant /status", { chat_kind: "group", chat_id: "120363000000000000@g.us" }));
+    channel.push(
+      owner("@assistant /status", { chat_kind: "group", chat_id: "120363000000000000@g.us" }),
+    );
     channel.push(owner(MARKER));
     await arrivals(1);
     expect(channel.arrived()).toHaveLength(1);
@@ -160,11 +169,17 @@ describe("channel", () => {
   it("replies per minute are limited: the message waits, nothing is lost, and it is answered in the next minute", async () => {
     await setWhatsApp(home.owner, true);
     const events: GatewayEvent[] = [];
-    await start({ rules: { ...RULES, max_replies_per_minute: 1 }, note: (event) => events.push(event) });
+    await start({
+      rules: { ...RULES, max_replies_per_minute: 1 },
+      note: (event) => events.push(event),
+    });
     channel.push(owner(MARKER));
     channel.push(owner("/status"));
     await expect
-      .poll(() => events.some((event) => event.what === "limit_reached"), { interval: 20, timeout: 30_000 })
+      .poll(() => events.some((event) => event.what === "limit_reached"), {
+        interval: 20,
+        timeout: 30_000,
+      })
       .toBe(true);
     await arrivals(1);
     expect(channel.arrived()).toHaveLength(1);

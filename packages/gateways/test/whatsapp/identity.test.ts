@@ -31,7 +31,16 @@ describe("identity", () => {
   });
 
   it("text that is no identifier is refused, Greek and English alike", () => {
-    for (const text of ["", "   ", "Γιάννης", "Giannis", "me", "owner@example.com", "+", "1".repeat(40)])
+    for (const text of [
+      "",
+      "   ",
+      "Γιάννης",
+      "Giannis",
+      "me",
+      "owner@example.com",
+      "+",
+      "1".repeat(40),
+    ])
       expect(canonicalId(text)).toBeUndefined();
   });
 

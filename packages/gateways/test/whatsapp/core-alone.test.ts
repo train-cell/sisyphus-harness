@@ -8,10 +8,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { startChannel } from "../../src/core/channel.ts";
 import { REPLY_PREFIX } from "../../src/core/echo.ts";
+import { pluginFolder } from "../../src/whatsapp/paths.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { gatewayOn, inbound, transportTo, workerOn } from "../support/fixtures.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
-import { pluginFolder } from "../../src/whatsapp/paths.ts";
 
 let home: TestHome;
 let channel: FakeChannel;
@@ -50,10 +50,11 @@ it("a message on a channel of its own is answered by the core, and no folder of 
         timeout: 30_000,
       })
       .toBe(true);
-    expect(channel.arrived().find((item) => item.text.startsWith(REPLY_PREFIX))?.text).toContain("core: ");
+    expect(channel.arrived().find((item) => item.text.startsWith(REPLY_PREFIX))?.text).toContain(
+      "core: ",
+    );
     expect(existsSync(pluginFolder(home.home))).toBe(false);
   } finally {
     await running.close();
   }
 });
-

@@ -3,15 +3,17 @@
  * the kernel asks about one shell command of a run. The layer passes the full answer on and never says yes by itself: the kernel is the one
  * that decides, and it refuses a channel, so these tests see every answer refused and every question still open.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
 import { SimClock } from "@harness/cron";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.ts";
+import { allowApprovals } from "../../src/whatsapp/device.ts";
+import { say } from "../../src/whatsapp/words.ts";
 import type { FakeChannel } from "../support/fake-channel.ts";
 import { startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
-import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.ts";
-import { say } from "../../src/whatsapp/words.ts";
+import { type MadeCard, makeCard } from "./cards.ts";
 import { setWhatsApp } from "./support.ts";
-import { makeCard, type MadeCard } from "./cards.ts";
 
 const ASSISTANT = "15555550199";
 const OWNER_ID = "15555550100@s.whatsapp.net";
@@ -37,6 +39,7 @@ beforeEach(async () => {
   clock = new SimClock("2026-12-25T07:00:00Z");
   seq = 0;
   await setWhatsApp(home.owner, true);
+  await allowApprovals(home.owner, home.system, home.home);
   running = await startWhatsapp({
     kernel: home.system,
     appHome: home.home,
@@ -88,7 +91,10 @@ async function waitingIds(): Promise<string[]> {
 async function cardOut(card: MadeCard): Promise<string> {
   channel.push(owner(LOOK));
   await expect
-    .poll(() => sentTexts().some((text) => text.includes(card.short_code)), { interval: 20, timeout: 30_000 })
+    .poll(() => sentTexts().some((text) => text.includes(card.short_code)), {
+      interval: 20,
+      timeout: 30_000,
+    })
     .toBe(true);
   const text = sentTexts().find((line) => line.includes(card.short_code)) ?? "";
   return text;
@@ -105,14 +111,17 @@ describe("approvals", () => {
     expect(sentTexts().filter((line) => line.includes(card.short_code))).toHaveLength(1);
   });
 
-  it("the kernel gets the full answer and refuses it, so nothing is approved and the question stays open", async () => {
+  it("a yes from the owner's account is decided by the kernel, and the question is closed", async () => {
     const card = await makeCard(home);
     await cardOut(card);
     channel.push(owner(`approve SIS-1 ${card.short_code}`));
     await expect
-      .poll(() => sentTexts().some((text) => text.includes("ERR_DENIED")), { interval: 20, timeout: 30_000 })
+      .poll(() => sentTexts().some((text) => text.includes(say("approval_allowed", "en"))), {
+        interval: 20,
+        timeout: 30_000,
+      })
       .toBe(true);
-    expect(await waitingIds()).toContain(card.approval_id);
+    expect(await waitingIds()).not.toContain(card.approval_id);
   });
 
   it("a wrong short code is refused, and the question stays open", async () => {
@@ -120,7 +129,10 @@ describe("approvals", () => {
     await cardOut(card);
     channel.push(owner("approve SIS-1 ZZZZ-ZZZZ"));
     await expect
-      .poll(() => sentTexts().some((text) => text.includes(say("refused_code", "en"))), { interval: 20, timeout: 30_000 })
+      .poll(() => sentTexts().some((text) => text.includes(say("refused_code", "en"))), {
+        interval: 20,
+        timeout: 30_000,
+      })
       .toBe(true);
     expect(await waitingIds()).toContain(card.approval_id);
   });
@@ -130,7 +142,10 @@ describe("approvals", () => {
     await cardOut(card);
     channel.push(owner(card.short_code));
     await expect
-      .poll(() => sentTexts().some((text) => text.includes(say("refused_short_only", "en"))), { interval: 20, timeout: 30_000 })
+      .poll(() => sentTexts().some((text) => text.includes(say("refused_short_only", "en"))), {
+        interval: 20,
+        timeout: 30_000,
+      })
       .toBe(true);
     expect(await waitingIds()).toContain(card.approval_id);
   });
@@ -138,9 +153,14 @@ describe("approvals", () => {
   it("an answer that arrives before its card was sent is refused", async () => {
     const card = await makeCard(home);
     await cardOut(card);
-    channel.push(owner(`approve SIS-1 ${card.short_code}`, { received_at: "2026-12-25T06:00:00Z" }));
+    channel.push(
+      owner(`approve SIS-1 ${card.short_code}`, { received_at: "2026-12-25T06:00:00Z" }),
+    );
     await expect
-      .poll(() => sentTexts().some((text) => text.includes(say("refused_before_card", "en"))), { interval: 20, timeout: 30_000 })
+      .poll(() => sentTexts().some((text) => text.includes(say("refused_before_card", "en"))), {
+        interval: 20,
+        timeout: 30_000,
+      })
       .toBe(true);
     expect(await waitingIds()).toContain(card.approval_id);
   });
@@ -150,7 +170,10 @@ describe("approvals", () => {
     await cardOut(card);
     channel.push(owner(`approve SIS-1 ${card.short_code}`, { reply_to: "WA-0" }));
     await expect
-      .poll(() => sentTexts().some((text) => text.includes(say("refused_quote", "en"))), { interval: 20, timeout: 30_000 })
+      .poll(() => sentTexts().some((text) => text.includes(say("refused_quote", "en"))), {
+        interval: 20,
+        timeout: 30_000,
+      })
       .toBe(true);
     expect(await waitingIds()).toContain(card.approval_id);
   });
@@ -170,7 +193,10 @@ describe("approvals", () => {
     const card = await makeCard(home, "cp a b", 1_500);
     await cardOut(card);
     await expect
-      .poll(async () => (await waitingIds()).includes(card.approval_id), { interval: 100, timeout: 30_000 })
+      .poll(async () => (await waitingIds()).includes(card.approval_id), {
+        interval: 100,
+        timeout: 30_000,
+      })
       .toBe(false);
     channel.push(owner(`approve SIS-1 ${card.short_code}`));
     await expect
@@ -181,16 +207,18 @@ describe("approvals", () => {
       .toBe(true);
   });
 
-  it("the layer writes no approval itself: the answers it passes on are the kernel's to decide", async () => {
+  it("a refused answer leaves the kernel's record as it was: the layer writes no decision of its own", async () => {
     const card = await makeCard(home);
     await cardOut(card);
     const before = await home.system.call("trust.approval_list", {});
-    channel.push(owner(`approve SIS-1 ${card.short_code}`));
+    channel.push(owner("approve SIS-1 ZZZZ-ZZZZ"));
     await expect
-      .poll(() => sentTexts().some((text) => text.includes("ERR_DENIED")), { interval: 20, timeout: 30_000 })
+      .poll(() => sentTexts().some((text) => text.includes(say("refused_code", "en"))), {
+        interval: 20,
+        timeout: 30_000,
+      })
       .toBe(true);
     const after = await home.system.call("trust.approval_list", {});
     expect(after).toEqual(before);
   });
 });
-

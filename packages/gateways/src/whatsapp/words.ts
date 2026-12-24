@@ -28,10 +28,8 @@ export const WORDS = {
       "A message cannot change rights, senders, rules or a policy. Change them on the computer.",
     destination_refused:
       "A new destination, a screenshot, publishing or a changed permission needs your decision on the computer.",
-    card:
-      "[{id}] {summary}. Reply `approve {id} {code}`, `diff {id}` or `reject {id} <reason>`.",
+    card: "[{id}] {summary}. Reply `approve {id} {code}`, `diff {id}` or `reject {id} <reason>`.",
     diff_line: "[{id}] {summary}. Expires {expires}.",
-    approval_done: "Answer received. The kernel decides what it means.",
     approval_kernel_refused:
       "The kernel did not take this answer ({reason}). Nothing was approved. Look at it on the computer.",
     refused_group: "An answer in a group is not taken. Answer in your own chat.",
@@ -47,18 +45,22 @@ export const WORDS = {
     refused_foreign: "This question is for another person or project.",
     refused_changed: "The content of this question has changed since the card. Look at it again.",
     unknown_project: "There is no project named {name} here.",
-    paused_job:
-      "The job {name} paused after five failures in a row. To start it again: {command}",
+    paused_job: "The job {name} paused after five failures in a row. To start it again: {command}",
     digest_title: "Held back by quiet hours",
-    status_line:
-      "Connections {clients} of {max}, free disk {disk}, approvals waiting {approvals}.",
+    status_line: "Connections {clients} of {max}, free disk {disk}, approvals waiting {approvals}.",
     disk_unknown: "not measured",
     models_line: "Models set up: {models}.",
     no_models: "No model is set up yet.",
-    answer_failed: "Something went wrong on the computer. Nothing was changed. Send the command again.",
+    card_at_computer: "[{id}] {summary}. Answer this at your computer: `{command}`.",
+    answer_at_computer: "This answer is not taken here. Answer it at your computer: `{command}`.",
+    approval_allowed: "Allowed once. The run that asked for it can go on.",
+    approval_rejected: "Refused. The run that asked for it stops.",
+    refused_owner_only:
+      "This is for the owner. Only the owner's own chat can answer a card or change a setting.",
+    answer_failed:
+      "Something went wrong on the computer. Nothing was changed. Send the command again.",
     not_built: "This command is not connected in this build yet.",
-    help:
-      "Commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Anything else is a task.",
+    help: "Commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Anything else is a task.",
   },
   el: {
     notice:
@@ -82,10 +84,8 @@ export const WORDS = {
       "Ένα μήνυμα δεν μπορεί να αλλάξει δικαιώματα, αποστολείς, κανόνες ή πολιτική. Άλλαξέ τα στον υπολογιστή.",
     destination_refused:
       "Νέος προορισμός, στιγμιότυπο οθόνης, δημοσίευση ή αλλαγμένο δικαίωμα θέλει την απόφασή σου στον υπολογιστή.",
-    card:
-      "[{id}] {summary}. Απάντησε `approve {id} {code}`, `diff {id}` ή `reject {id} <αιτία>`.",
+    card: "[{id}] {summary}. Απάντησε `approve {id} {code}`, `diff {id}` ή `reject {id} <αιτία>`.",
     diff_line: "[{id}] {summary}. Λήγει {expires}.",
-    approval_done: "Η απάντηση ελήφθη. Ο πυρήνας αποφασίζει τι σημαίνει.",
     approval_kernel_refused:
       "Ο πυρήνας δεν δέχτηκε αυτή την απάντηση ({reason}). Δεν εγκρίθηκε τίποτα. Κοίταξέ το στον υπολογιστή.",
     refused_group: "Μια απάντηση σε ομάδα δεν γίνεται δεκτή. Απάντησε στη δική σου συζήτηση.",
@@ -93,11 +93,13 @@ export const WORDS = {
       "Μια απάντηση που παραθέτει άλλο μήνυμα δεν γίνεται δεκτή. Στείλε ξανά την εντολή.",
     refused_forwarded:
       "Ένα προωθημένο μήνυμα δεν γίνεται δεκτό ως απάντηση. Γράψε την εντολή μόνος σου.",
-    refused_edited: "Ένα επεξεργασμένο μήνυμα δεν γίνεται δεκτό ως απάντηση. Στείλε ξανά την εντολή.",
+    refused_edited:
+      "Ένα επεξεργασμένο μήνυμα δεν γίνεται δεκτό ως απάντηση. Στείλε ξανά την εντολή.",
     refused_before_card:
       "Αυτή η απάντηση ήρθε πριν από την ερώτησή της. Περίμενε την κάρτα και απάντησε.",
     refused_code: "Αυτός ο κωδικός δεν είναι της ερώτησης. Κοίταξε την κάρτα και ξαναδοκίμασε.",
-    refused_short_only: "Ένας κωδικός μόνος του δεν είναι απάντηση. Στείλε όλη την εντολή της κάρτας.",
+    refused_short_only:
+      "Ένας κωδικός μόνος του δεν είναι απάντηση. Στείλε όλη την εντολή της κάρτας.",
     refused_unknown: "Δεν υπάρχει ανοιχτή ερώτηση με αυτόν τον αριθμό.",
     refused_closed: "Η ερώτηση αυτή είναι κλειστή: απαντήθηκε, ή έληξε. Ρώτα ξανά στον υπολογιστή.",
     refused_used: "Αυτή η απάντηση έχει ήδη χρησιμοποιηθεί, και ισχύει μία φορά.",
@@ -112,10 +114,16 @@ export const WORDS = {
     disk_unknown: "δεν μετράται",
     models_line: "Μοντέλα που έχεις ρυθμίσει: {models}.",
     no_models: "Δεν έχει ρυθμιστεί ακόμη μοντέλο.",
+    card_at_computer: "[{id}] {summary}. Απάντησε σε αυτό στον υπολογιστή σου: `{command}`.",
+    answer_at_computer:
+      "Αυτή η απάντηση δεν γίνεται δεκτή εδώ. Απάντησε στον υπολογιστή σου: `{command}`.",
+    approval_allowed: "Επιτράπηκε μία φορά. Η εκτέλεση που το ζήτησε μπορεί να συνεχίσει.",
+    approval_rejected: "Απορρίφθηκε. Η εκτέλεση που το ζήτησε σταματά.",
+    refused_owner_only:
+      "Αυτό είναι για τον ιδιοκτήτη. Μόνο η δική του συζήτηση μπορεί να απαντήσει σε κάρτα ή να αλλάξει ρύθμιση.",
     answer_failed: "Κάτι πήγε στραβά στον υπολογιστή. Τίποτα δεν άλλαξε. Στείλε ξανά την εντολή.",
     not_built: "Αυτή η εντολή δεν είναι συνδεδεμένη σε αυτή την έκδοση ακόμη.",
-    help:
-      "Εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Ό,τι άλλο είναι εργασία.",
+    help: "Εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Ό,τι άλλο είναι εργασία.",
   },
 } as const;
 

@@ -25,7 +25,16 @@ export function inside(appHome: string, name: string): string {
   const folder = pluginFolder(appHome);
   const path = resolve(folder, name);
   const rest = relative(folder, path);
-  if (isAbsolute(name) || rest === "" || rest === ".." || rest.startsWith(`..${sep}`) || isAbsolute(rest))
-    throw new GatewayError("ERR_PLUGIN_PATH", `${name} is not a path inside the folder of the plugin`);
+  if (
+    isAbsolute(name) ||
+    rest === "" ||
+    rest === ".." ||
+    rest.startsWith(`..${sep}`) ||
+    isAbsolute(rest)
+  )
+    throw new GatewayError(
+      "ERR_PLUGIN_PATH",
+      `${name} is not a path inside the folder of the plugin`,
+    );
   return path;
 }

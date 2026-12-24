@@ -5,7 +5,8 @@ import { languageOf, say, WORDS } from "../../src/whatsapp/words.ts";
 const GREEK_LETTER = /\p{Script=Greek}/u;
 const LATIN_LETTER = /\p{Script=Latin}/u;
 const PLACEHOLDER = /\{(\w+)\}/g;
-const placeholdersOf = (text: string): string[] => [...text.matchAll(PLACEHOLDER)].map((m) => m[1] ?? "");
+const placeholdersOf = (text: string): string[] =>
+  [...text.matchAll(PLACEHOLDER)].map((m) => m[1] ?? "");
 
 describe("words", () => {
   it("both tables have the same sentences", () => {

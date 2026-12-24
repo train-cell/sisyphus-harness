@@ -14,7 +14,9 @@ describe("loader", () => {
   });
 
   it("with the switch off nothing is loaded", async () => {
-    await expect(loadSocketLibrary(home.system)).rejects.toMatchObject({ code: "ERR_WHATSAPP_OFF" });
+    await expect(loadSocketLibrary(home.system)).rejects.toMatchObject({
+      code: "ERR_WHATSAPP_OFF",
+    });
   });
 
   it("with the switch on and no library installed, the owner is told what to install", async () => {
@@ -31,6 +33,8 @@ describe("loader", () => {
   it("the switch is a flag of the kernel with its own name, off in a fresh home", async () => {
     expect(WHATSAPP_FLAG).toEqual({ flag_id: "gateway.whatsapp" });
     await setWhatsApp(home.owner, false);
-    await expect(loadSocketLibrary(home.system)).rejects.toMatchObject({ code: "ERR_WHATSAPP_OFF" });
+    await expect(loadSocketLibrary(home.system)).rejects.toMatchObject({
+      code: "ERR_WHATSAPP_OFF",
+    });
   });
 });

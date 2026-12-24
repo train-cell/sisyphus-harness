@@ -7,15 +7,16 @@ Status: built in part. This build has the channel on a mock transport only. No r
 - **Off by default.** The channel starts only when the owner turns on the flag `gateway.whatsapp`. Without the flag the start is refused, nothing is loaded, and no folder is made.
 - **Mock mode only.** `APP_GATEWAY_MODE=mock` is the only mode. Any other value is refused. A transport that is not on this computer (not a loopback address) is refused.
 - **Owner's commands.** `/status` (connections, disk, waiting questions) and `/models` (model profiles) are answered from the kernel's own figures.
-- **Approval cards.** When the kernel has an open question, the owner gets a card with a number (`SIS-n`) and the question's short code. Replies: `diff SIS-n`, `approve SIS-n CODE`, `reject SIS-n <reason>`. Answers in Greek (`δες`, `ενέκρινε`, `απέρριψε`) work the same way.
+- **Approval cards.** When the kernel has an open question, the owner gets a card with a number (`SIS-n`) and the question's short code. Replies: `diff SIS-n`, `approve SIS-n CODE`, `reject SIS-n <reason>`. Until the owner has paired the account (`gateway whatsapp allow-approvals`), the card says to answer at the computer, with the command, and an answer from WhatsApp is not sent on. Answers in Greek (`δες`, `ενέκρινε`, `απέρριψε`) work the same way.
 - **Refusals.** A reply is refused when it quotes another message, comes from another chat, comes before its card, has a wrong code, or stands alone as a bare code. A closed question is refused as closed. Unknown senders and group messages get no answer.
+- **Owner only.** `approve`, `reject`, `diff` (cards, from the owner's account) and `rollback`, `/away`, `/screenshot` (settings, from the owner's own chat) are for the owner. Another allowed sender hears that this is for the owner.
 - **Honest "not yet".** `/screenshot` is refused in this build. `/away`, `/recall`, `/remember`, `/voice`, `rollback` say that they are not connected yet.
 
 ## What the kernel decides
 
 Approvals are decided only by the kernel. This layer passes the full answer on (approval id, decision, revision, short code, surface `whatsapp`) and never says yes by itself. A short code alone is never an answer.
 
-Today the kernel refuses the channel's decision: `trust.approval_resolve` accepts only the owner or a paired device. So an approval sent from WhatsApp comes back as refused, and the question stays open. Approving from WhatsApp needs a kernel change, which this chunk does not make.
+The owner's yes from WhatsApp goes to the kernel over the connection of a **paired device** (decision D49). The WhatsApp account of the owner is a device that acts for the owner. The owner pairs it at this computer with `gateway whatsapp allow-approvals` and takes it back with `gateway whatsapp deny-approvals`. Without the pairing, a card says to answer at the computer, with the command, and nothing is approved from WhatsApp. The channel keeps the device's token in its own folder (`device.json`, mode 0600), and a file with other rights is not used. It opens a connection of that device only to pass an answer on, and never uses the connection of the owner. Taking the device back ends its token at once, also when its file has open rights.
 
 ## Where its files are
 
@@ -32,5 +33,6 @@ Before the first real use the owner must read the notice: WhatsApp may restrict 
 - **Voice notes.** Transcription needs the local speech model of M6.3, which the owner installs.
 - **Alerts, memory, subscriptions, review and rollback, logs, and a day on the simulated clock with a real kill.** Planned in the trace (`docs/trace/M6.4.md`), not built here.
 - **Forwarded and edited messages** are not recognised, because the core's message shape has no field for them.
+- **A changed file between card and yes** is not yet refused by the kernel check (trace R68, open).
 
 Tests: `packages/gateways/test/whatsapp/`. Run them with `APP_GATEWAY_MODE=mock` and a kernel binary built from this worktree.

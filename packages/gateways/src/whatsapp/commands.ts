@@ -30,7 +30,11 @@ export function cardNumber(word: string): string | undefined {
 
 /** The command of a text, or undefined when the text is free text. */
 /** The Greek words of the commands that answer a card. The English words are the same commands. */
-const VERBS: Readonly<Record<string, string>> = { ενέκρινε: "approve", απέρριψε: "reject", δες: "diff" };
+const VERBS: Readonly<Record<string, string>> = {
+  ενέκρινε: "approve",
+  απέρριψε: "reject",
+  δες: "diff",
+};
 
 export function commandOf(text: string): Command | undefined {
   const value = text.normalize("NFC").trim();
@@ -44,8 +48,10 @@ export function commandOf(text: string): Command | undefined {
   // An approve or a reject that names a card is always a command, even a wrong one: it is refused, and never runs as a task.
   // Any other message is free text. Free text cannot approve anything: only the kernel decides.
   const names = cardNumber(rest[0] ?? "") !== undefined;
-  if (verb === "approve" && names) return { kind: "approve", id: rest[0] ?? "", code: (rest[1] ?? "").toUpperCase() };
-  if (verb === "reject" && names) return { kind: "reject", id: rest[0] ?? "", reason: rest.slice(1).join(" ") };
+  if (verb === "approve" && names)
+    return { kind: "approve", id: rest[0] ?? "", code: (rest[1] ?? "").toUpperCase() };
+  if (verb === "reject" && names)
+    return { kind: "reject", id: rest[0] ?? "", reason: rest.slice(1).join(" ") };
   if (word === "rollback" && rest.length === 1 && ARTIFACT.test(rest[0] ?? ""))
     return { kind: "rollback", artifact: rest[0] ?? "" };
   return undefined;

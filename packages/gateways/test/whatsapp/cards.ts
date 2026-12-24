@@ -12,6 +12,10 @@ export interface MadeCard {
   readonly short_code: string;
   readonly run_id: string;
   readonly command: string;
+  /** The lease of the run, as the kernel gave it: a command of the run is run with it. */
+  readonly lease_epoch: number;
+  /** The folder of the project: the command of the question works in it. */
+  readonly root: string;
 }
 
 let made = 0;
@@ -44,5 +48,7 @@ export async function makeCard(
     short_code: created.short_code,
     run_id,
     command,
+    lease_epoch: grant.run.lease_epoch,
+    root,
   };
 }

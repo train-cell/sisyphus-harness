@@ -1,6 +1,7 @@
 /** Helpers of the WhatsApp tests: the switch as the owner turns it, and the folder of the plugin. A real kernel is used everywhere. */
-import type { KernelClient } from "@harness/protocol";
+
 import { join } from "node:path";
+import type { KernelClient } from "@harness/protocol";
 import { WHATSAPP_FLAG } from "../../src/whatsapp/loader.ts";
 
 /** Turns the WhatsApp channel on or off over a connection of the owner, as the owner does it. */

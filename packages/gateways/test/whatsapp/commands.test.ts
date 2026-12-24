@@ -6,7 +6,11 @@ describe("commands", () => {
   it("each command of H15 is read in Greek and in English", () => {
     // The syntax of a command is English as H15 writes it; the words around it may be Greek.
     expect(commandOf("diff SIS-42")).toEqual({ kind: "diff", id: "SIS-42" });
-    expect(commandOf("approve SIS-42 A9F3-C21B")).toEqual({ kind: "approve", id: "SIS-42", code: "A9F3-C21B" });
+    expect(commandOf("approve SIS-42 A9F3-C21B")).toEqual({
+      kind: "approve",
+      id: "SIS-42",
+      code: "A9F3-C21B",
+    });
     expect(commandOf("reject SIS-42 δεν μου αρέσει")).toEqual({
       kind: "reject",
       id: "SIS-42",
@@ -28,7 +32,11 @@ describe("commands", () => {
   });
 
   it("the verbs and the card number are read in any letter size, and the code too", () => {
-    expect(commandOf("Approve sis-42 a9f3-c21b")).toEqual({ kind: "approve", id: "sis-42", code: "A9F3-C21B" });
+    expect(commandOf("Approve sis-42 a9f3-c21b")).toEqual({
+      kind: "approve",
+      id: "sis-42",
+      code: "A9F3-C21B",
+    });
     expect(commandOf("  /STATUS  ")).toEqual({ kind: "status" });
   });
 
@@ -47,10 +55,22 @@ describe("commands", () => {
   });
 
   it("an approve or a reject that names a card is a command, even a wrong one: it is refused, never run as a task", () => {
-    expect(commandOf("approve SIS-42 WRONG")).toEqual({ kind: "approve", id: "SIS-42", code: "WRONG" });
+    expect(commandOf("approve SIS-42 WRONG")).toEqual({
+      kind: "approve",
+      id: "SIS-42",
+      code: "WRONG",
+    });
     expect(commandOf("approve SIS-42")).toEqual({ kind: "approve", id: "SIS-42", code: "" });
-    expect(commandOf("reject SIS-42 later")).toEqual({ kind: "reject", id: "SIS-42", reason: "later" });
+    expect(commandOf("reject SIS-42 later")).toEqual({
+      kind: "reject",
+      id: "SIS-42",
+      reason: "later",
+    });
     expect(commandOf("approve ABCD-1234")).toBeUndefined();
-    expect(commandOf("ενέκρινε SIS-42 ABCD-1234")).toEqual({ kind: "approve", id: "SIS-42", code: "ABCD-1234" });
+    expect(commandOf("ενέκρινε SIS-42 ABCD-1234")).toEqual({
+      kind: "approve",
+      id: "SIS-42",
+      code: "ABCD-1234",
+    });
   });
 });
