@@ -2,5 +2,6 @@
 
 pub(super) mod cargo;
 pub(super) mod go;
+pub(super) mod node;
 pub(super) mod pytest;
 pub(super) mod vitest;

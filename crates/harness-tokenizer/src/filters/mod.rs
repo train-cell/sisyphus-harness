@@ -112,7 +112,7 @@ pub fn filter(text: &str, room: usize) -> Filtered {
             Format::Vitest => tests_of::vitest::mark(&mut sheet),
             Format::Cargo => tests_of::cargo::mark(&mut sheet),
             Format::Go => tests_of::go::mark(&mut sheet),
-            _ => {}
+            _ => tests_of::node::mark(&mut sheet),
         }
         sheet.keep_edges();
     }
