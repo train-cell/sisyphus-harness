@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { KernelClient, Proposal, RolloutStory } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
+import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import type { FileChange } from "../tui/changes.ts";
 import {
@@ -46,19 +47,38 @@ export async function readable(
 }
 
 /** A version that came after the person had read this one gets no yes: the digest goes along. */
-export function sayYes(owner: Owner, change: Proposal): Promise<RolloutStory> {
+export function sayYes(owner: Owner, change: Proposal, words: Words): Promise<RolloutStory> {
   const { candidate_id, artifact_id, candidate_sha256: sha256 } = change.candidate;
   const command_id = randomUUID();
-  if (isLesson(change))
-    return owner.call("store.approve_and_promote", { command_id, artifact_id, sha256 });
   const wish = { command_id, candidate_id, candidate_sha256: sha256 };
-  return owner.call("promotion.approve", wish);
+  return unlessDecided(owner, change, words, () =>
+    isLesson(change)
+      ? owner.call("store.approve_and_promote", { command_id, artifact_id, sha256 })
+      : owner.call("promotion.approve", wish),
+  );
 }
 
-export function sayNo(owner: Owner, change: AnyChange, why: string | undefined) {
+export function sayNo(owner: Owner, change: AnyChange, why: string | undefined, words: Words) {
   const candidate_id = idOf(change);
   const reason = why === undefined ? OWNER_NO : oneLine(why, 400);
-  return owner.call("promotion.reject", { command_id: randomUUID(), candidate_id, reason });
+  const wish = { command_id: randomUUID(), candidate_id, reason };
+  return unlessDecided(owner, change, words, () => owner.call("promotion.reject", wish));
+}
+
+/** While the question stood here, another window may have answered it. Then the person hears how the change stands now. */
+async function unlessDecided<Said>(
+  owner: Owner,
+  change: AnyChange,
+  words: Words,
+  say: () => Promise<Said>,
+): Promise<Said> {
+  try {
+    return await say();
+  } catch (error) {
+    if (codeOf(error) !== "ERR_INVALID_TRANSITION") throw error;
+    const { status } = await owner.call("promotion.rollout", { candidate_id: idOf(change) });
+    throw new UsageError(words.waitsForNobody(words.states[status]));
+  }
 }
 
 /** What comes after a yes. */

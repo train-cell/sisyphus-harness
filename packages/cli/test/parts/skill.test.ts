@@ -1,5 +1,6 @@
 /** The skill that fits a task goes to the model with the goal: found by the real memory program, read from the real store (plan §7.2, H9). */
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   args,
@@ -139,5 +140,19 @@ describe("a skill of the store", () => {
     expect(edited.requests[0]).toContain("Κράτα μόνο το λεπτό");
     expect(edited.requests[0]).not.toContain("Κράτα την ώρα");
     expect(edited.requests[0]).not.toContain("Κράτα τα μέτρα");
+  });
+
+  it("that is damaged stops no task, and the others are found", async () => {
+    const sha256 = await changes.tried("cand-4", "skill.moons", {
+      "SKILL.md": `---\nname: moons\ndescription: Reads the moon.\nmetadata:\n  triggers-el: "φεγγάρι"\n---\nΚοίτα ψηλά.\n`,
+    });
+    const manifests = join(shop.at.home, "store/artifacts/skill.moons/manifests");
+    rmSync(join(manifests, `${sha256}.json`));
+    const other = await run("Ένα τεστ αποτυγχάνει, φτιάξε το");
+    expect(times(other.requests[0], FIX)).toBe(1);
+    expect(other.err).toContain("skill.moons cannot be read (ERR_NOT_FOUND)");
+    const own = await run("Πότε έχει φεγγάρι;");
+    expect(own.requests[0]).not.toContain("Κοίτα ψηλά.");
+    expect(own.parts).toEqual([]);
   });
 });

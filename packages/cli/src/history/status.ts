@@ -1,7 +1,7 @@
 /** Whether the harness changes itself now, who was stopped, and what waits for the person. */
 import { randomUUID } from "node:crypto";
 import type { KernelClient, MethodResults } from "@harness/protocol";
-import { type Look, table } from "../show/look.ts";
+import { facts, type Look, wrapped } from "../show/look.ts";
 import {
   EVERY_MODEL,
   EVOLVE_FLAGS,
@@ -81,8 +81,9 @@ export function statusText(
       .map((one) => words.brakeHolds(`${one.provider_id}/${one.model_id}`, one.row.failed)),
   ];
   const waits = open.filter((one) => standingOf(one) === "awaiting_approval").length;
+  const title = waits === 0 ? words.changes : `${words.changes} · ${words.waiting(waits)}`;
   return [
-    table(
+    facts(
       [
         [words.looks, said(features.observe)],
         [words.engine, isBroken ? words.broken : said(features.propose && evolution_enabled)],
@@ -93,13 +94,13 @@ export function statusText(
     ),
     held.length === 0
       ? words.brakeFree
-      : [...held.map((line) => look.warn(`! ${line}`)), look.quiet(words.release)].join("\n"),
+      : [
+          ...held.map((line) => look.warn(wrapped(`! ${line}`, look.width))),
+          look.quiet(wrapped(words.release, look.width)),
+        ].join("\n"),
     open.length === 0
       ? words.noneOpen
-      : [
-          look.strong(waits === 0 ? words.changes : `${words.changes} · ${words.waiting(waits)}`),
-          changesText(open, language, look),
-        ].join("\n"),
+      : [look.strong(wrapped(title, look.width)), changesText(open, language, look)].join("\n"),
   ].join("\n\n");
 }
 

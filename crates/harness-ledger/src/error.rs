@@ -23,7 +23,7 @@ pub enum LedgerError {
     #[error("the worker of this run is alive")]
     WorkerAlive,
     /// The state table does not allow this change.
-    #[error("a run cannot move from {from} to {to}")]
+    #[error("nothing goes from {from} to {to}")]
     InvalidTransition { from: String, to: String },
     /// The base revision of an approval changed after it was given.
     #[error("the base of the approval changed; a new review is needed")]

@@ -52,7 +52,7 @@ Changes that came later and stand on it go with it, and you see them first. A fi
     const wish = await undoOf(owner, change, words);
     const question = wish.later.length > 0 ? words.askUndoAll : words.askUndo;
     await mustAgree(invocation, undoText(wish, words, look), question, words);
-    const { story, isEdited } = await takeBack(owner, wish, textOf(given, "reason"));
+    const { story, isEdited } = await takeBack(owner, wish, textOf(given, "reason"), words);
     if (isEdited) {
       output.result({ ...story, is_edited: true }, () => look.bad(`✗ ${words.edited}`));
       return EXIT.reconcile;
@@ -146,7 +146,7 @@ when they go worse.`,
     const change = await readable(owner, kernel.appHome, given.places[0] ?? "", words);
     const seen = await changeText(change, languageOf(io.env), look);
     await mustAgree(invocation, seen, words.askYes, words);
-    const story = await sayYes(owner, change.proposal);
+    const story = await sayYes(owner, change.proposal, words);
     output.result(story, () =>
       [
         look.good(fit(words.accepted(whatOf(change.proposal, words)), look.width)),
@@ -173,7 +173,7 @@ ${YES_HELP}`,
     const about = aboutOf(change, words).map(([name, text]) => `${name}: ${text}`);
     const lines = [shortChange(idOf(change)), ...about].map((line) => fit(line, look.width));
     await mustAgree(invocation, lines.join("\n"), words.askNo, words);
-    const done = await sayNo(owner, change, textOf(given, "reason"));
+    const done = await sayNo(owner, change, textOf(given, "reason"), words);
     output.result(done, () => look.good(fit(words.refusedNow(whatOf(change, words)), look.width)));
     return EXIT.success;
   },

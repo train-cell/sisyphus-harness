@@ -10,7 +10,7 @@ import type {
 import { oneLine } from "@harness/tools/text";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
-import { fit, type Look, localTime, table, wrapped } from "../show/look.ts";
+import { cells, facts, fit, hung, type Look, localTime, table, wrapped } from "../show/look.ts";
 import type { FileChange } from "../tui/changes.ts";
 import type { Language } from "./language.ts";
 import { fileLines, filesOfChange } from "./lines.ts";
@@ -152,13 +152,24 @@ export const whatOf = (one: AnyChange, words: Words): string =>
 
 export function changesText(changes: readonly AnyChange[], language: Language, look: Look): string {
   const words = wordsIn(language);
-  const rows = changes.map((one) => [
-    shortChange(idOf(one)),
-    isDamaged(one) ? "" : localTime(one.candidate.created_at),
-    stateText(standingOf(one), words),
-    whatOf(one, words),
-  ]);
-  return table(rows, look.width);
+  const rows = changes.map(
+    (one) =>
+      [
+        shortChange(idOf(one)),
+        isDamaged(one) ? "" : localTime(one.candidate.created_at),
+        stateText(standingOf(one), words),
+        whatOf(one, words),
+      ] as const,
+  );
+  const widest = [0, 1, 2].map((at) => Math.max(0, ...rows.map((row) => cells(row[at] ?? ""))) + 2);
+  if (widest.reduce((sum, one) => sum + one) <= look.width) return table(rows, look.width);
+  // How a change stands is what the person looks for, so on a small terminal the time gives it its place.
+  return rows
+    .map(([id, time, state, what]) => {
+      const more = fit(time === "" ? what : `${time}  ${what}`, look.width - 4);
+      return `${hung(`${id}  ${state}`, look.width)}\n    ${more}`;
+    })
+    .join("\n");
 }
 
 function partName(one: AnyChange, words: Words): string {
@@ -214,7 +225,7 @@ export async function changeText(
   ];
   const isWhole = !story.is_damaged && files !== null;
   return [
-    fact(rows, look),
+    facts(rows, look.width, look.quiet),
     ...(isWhole ? [] : [wrapped(look.warn(`! ${words.damaged}`), look.width)]),
     ...(files === null ? [] : [(await fileLines(files, words, look)).join("\n")]),
     // Without its record nobody knows whether it was tested.
@@ -236,20 +247,6 @@ export const CAN_GO: readonly Status[] = [
   "promoted",
 ];
 
-/** A name and what is said about it, in lines that end before the edge. */
-function fact(rows: readonly (readonly [string, string])[], look: Look): string {
-  const widest = Math.max(...rows.map(([name]) => name.length)) + 2;
-  return rows
-    .map(([name, text]) => {
-      const [first = "", ...more] = wrapped(text, look.width - widest).split("\n");
-      return [
-        look.quiet(name.padEnd(widest)) + first,
-        ...more.map((line) => " ".repeat(widest) + line),
-      ].join("\n");
-    })
-    .join("\n");
-}
-
 /** How it was tested, one line for each check. */
 export function checkLines(
   proposal: AnyChange,
@@ -268,7 +265,7 @@ export function checkLines(
       if (state === "passed") return `${look.good("✓")} ${words.checks[check] ?? check}`;
       const why = language === "en" ? text : (codeText(code, language) ?? text);
       const sign = state === "failed" ? look.bad("✗") : look.warn("?");
-      return `${sign} ${fit(oneLine(why, 400), look.width - 2)}`;
+      return `${sign} ${hung(why, look.width)}`;
     });
   return [look.strong(words.checked), ...lines];
 }

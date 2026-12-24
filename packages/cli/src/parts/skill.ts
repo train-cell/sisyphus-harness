@@ -56,7 +56,7 @@ export interface SkillQuestion {
 export async function fittingSkill(question: SkillQuestion): Promise<FittingSkill | null> {
   const { desk, shelf, goal, projectId, projectRoot, note } = question;
   try {
-    const versions = await otherVersions(shelf);
+    const versions = await otherVersions(shelf, note);
     const id = await desk.choose(goal, projectRoot, versions);
     if (id === null) return null;
     const opened = await desk.open(id, projectRoot, versions);
@@ -83,12 +83,19 @@ const usedOf = ({ id, sha256, arm, is_edited }: FoundPart): UsedPart => ({
 const builtIn = async (folder: string): Promise<Files> =>
   new Map([[SKILL_FILE, await readFile(join(folder, SKILL_FILE))]]);
 
-/** The skills of which this session has another version than the live one. */
-export async function otherVersions(shelf: PartShelf): Promise<SkillVersions> {
+/** The skills of which this session has another version than the live one. A damaged one stops neither the task nor the other skills. */
+export async function otherVersions(
+  shelf: PartShelf,
+  note?: (text: string) => void,
+): Promise<SkillVersions> {
   const found: Record<string, string> = {};
   for (const id of shelf.ids.filter((name) => name.startsWith("skill."))) {
-    const part = await shelf.read(id);
-    if (part !== null && part.arm !== "live") found[id] = part.sha256 ?? "";
+    try {
+      const part = await shelf.read(id);
+      if (part !== null && part.arm !== "live") found[id] = part.sha256 ?? "";
+    } catch (error) {
+      note?.(`${id} cannot be read (${codeOf(error)}), so this task goes without it`);
+    }
   }
   return found;
 }

@@ -30,7 +30,7 @@ export async function undo(desk: Desk, [typed]: Typed): Promise<void> {
   const title = later.length === 0 ? words.askUndo : words.askUndoAll;
   const text = later.length === 0 ? null : laterLines(later, words).join("\n");
   if (!(await agrees(desk, change, title, text))) return;
-  const { isEdited } = await takeBack(owner, wish, undefined);
+  const { isEdited } = await takeBack(owner, wish, undefined, words);
   if (isEdited) desk.view.note(words.edited, "bad");
   else desk.view.note(`${words.undone(whatOf(change, words))}. ${words.undoneNow}`, "good");
 }
@@ -48,7 +48,7 @@ export async function approve(desk: Desk, [typed]: Typed): Promise<void> {
     ...checkLines(change, decision, languageOf(desk.env), look),
   ];
   if (!(await agrees(desk, change, words.askYes, lines.join("\n")))) return;
-  const story = await sayYes(owner, change);
+  const story = await sayYes(owner, change, words);
   desk.view.note(`${words.accepted(whatOf(change, words))}. ${afterYes(story, words)}`, "good");
 }
 
@@ -58,7 +58,7 @@ export async function reject(desk: Desk, [typed]: Typed): Promise<void> {
   const owner = await desk.kernel.owner();
   const change = await waiting(owner, typed, words);
   if (!(await agrees(desk, change, words.askNo, null))) return;
-  await sayNo(owner, change, undefined);
+  await sayNo(owner, change, undefined, words);
   desk.view.note(words.refusedNow(whatOf(change, words)), "good");
 }
 

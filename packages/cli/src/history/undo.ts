@@ -67,8 +67,12 @@ export async function takeBack(
   owner: Owner,
   { change, later, story }: Undo,
   reason: string | undefined,
+  words: Words,
 ): Promise<Undone> {
   const candidate_id = idOf(change);
+  // The person has agreed to what was shown. What has come into use since the question was not in it.
+  const now = await owner.call("promotion.rollout", { candidate_id });
+  if (now.later.some((id) => !story.later.includes(id))) throw new UsageError(words.moreLater);
   try {
     const wish = {
       ...{ command_id: randomUUID(), candidate_id },
