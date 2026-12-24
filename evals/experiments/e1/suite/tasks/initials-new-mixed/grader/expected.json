@@ -1,0 +1,13 @@
+{
+  "two words": {"value": "AL"},
+  "Greek with accents": {"value": "ΕΆΠ"},
+  "both languages": {"value": "ΝS"},
+  "spaces of any kind": {"value": "AKL"},
+  "one word": {"value": "P"},
+  "no word": {"value": ""},
+  "only spaces": {"value": ""},
+  "already large": {"value": "AMT"},
+  "a word with a hyphen is one word": {"value": "JP"},
+  "through the package": {"value": "AL"},
+  "what was there stays": {"value": [2, ["count_words", "initials"]]}
+}

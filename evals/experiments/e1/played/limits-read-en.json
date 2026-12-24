@@ -1,0 +1,38 @@
+{
+  "format": "played_task/1",
+  "task": "limits-read-en",
+  "prompt_sha256": "9a93a9fcdcd3852b2d35f2ada58325c7e579bdb77013be104f77731b73f07cf5",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"config/limits.toml\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "max_retries = 4"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "By default it tries again 4 times. The 9 belongs to the nightly job.\n{\"status\": \"done\", \"max_retries\": 4}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

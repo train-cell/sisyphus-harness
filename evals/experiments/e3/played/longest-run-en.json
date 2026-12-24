@@ -1,0 +1,69 @@
+{
+  "format": "played_task/1",
+  "task": "longest-run-en",
+  "prompt_sha256": "690b0c88b9719be18560941fd46f0a3909eeabf3f472afc448431f3af3849b3d",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"build.log\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "2026-03-26 fail"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "The build failed on seven days.\n{\"status\": \"done\", \"days\": 7}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ],
+    "large": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"build.log\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "2026-03-26 fail"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "At most three days in a row, from the 24th to the 26th.\n{\"status\": \"done\", \"days\": 3}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

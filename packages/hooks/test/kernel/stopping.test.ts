@@ -20,11 +20,11 @@ import {
 let at: Scene;
 beforeAll(async () => {
   at = await scene();
-}, 60_000);
+});
 afterEach(async () => {
   closeHooks();
   for (const id of (await readApprovals(at.home)).keys()) await withdrawHook(at.home, id);
-}, 60_000);
+});
 afterAll(() => endScene(at), 60_000);
 
 const SLOW = 120_000;

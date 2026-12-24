@@ -60,6 +60,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `key delete NAME` | forgets it |
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
+| `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
 | `doctor` | checks the setup and changes nothing |
@@ -663,9 +664,11 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 | `orchestration.scripted` | a script of yours leads the agents |
 | `router.recipes` | finds the first failure in the output of pytest, vitest, node, or cargo, instead of showing its last lines |
 | `runtime.check_repair` | how many times a failed check goes back to the model (0 to 10) |
+| `runtime.input_check` | tells the model before its first request which files of the task are not there, and which names mean several files. What is not certain is not said, and a file that the model may not read is not named |
 | `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
+| `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
 
 ```bash
@@ -777,6 +780,19 @@ sisyphus eval compare runs/monday runs/today:candidate --suite evals/dev --json
 
 It needs the Python environment of the checkout. It shows for each task who solved it, the tokens, the cost and the time, and the bounds
 of the difference. It names no winner: that takes a claim and a margin that were declared before the run.
+
+Five experiments about the harness itself have such a claim. They ask whether a check of the names in a task pays, how to show many
+tools, whether to choose the model by the kind of task, how to search in the memory, and how many agents to use at once:
+
+```bash
+sisyphus eval experiment e1 --quick
+sisyphus eval experiment all --out runs/experiments --json
+```
+
+`--quick` takes one task, once with each way, in about a minute. `all` took between 13 and 16 minutes on a computer that did other work, too. It uses kernels
+of its own and leaves your settings, your runs and your memory alone. Ctrl-C stops it, and the same command with the same `--out` goes
+on. The models in it are played: nothing is asked, paid or sent, and the numbers say nothing about a real model. What came out last is
+in `docs/EXPERIMENTS.md`, and `evals/experiments/README.md` says how it works.
 
 ## The offline demo
 

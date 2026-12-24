@@ -1,0 +1,293 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+
+[[good.edit]]
+path = "switches/mail.py"
+find = '''
+RETRIES = 1'''
+replace = '''
+RETRIES = 3'''
+
+[[good.edit]]
+path = "switches/cache.py"
+find = '''
+SECONDS = 60'''
+replace = '''
+SECONDS = 300'''
+
+[[good.edit]]
+path = "switches/search.py"
+find = '''
+LIMIT = 10'''
+replace = '''
+LIMIT = 25'''
+
+[[good.edit]]
+path = "switches/log.py"
+find = '''
+LEVEL = "debug"'''
+replace = '''
+LEVEL = "info"'''
+
+[[bad]]
+name = "without-1"
+reason = "leaves out the piece in switches/mail.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "switches/cache.py"
+find = '''
+SECONDS = 60'''
+replace = '''
+SECONDS = 300'''
+
+[[bad.edit]]
+path = "switches/search.py"
+find = '''
+LIMIT = 10'''
+replace = '''
+LIMIT = 25'''
+
+[[bad.edit]]
+path = "switches/log.py"
+find = '''
+LEVEL = "debug"'''
+replace = '''
+LEVEL = "info"'''
+
+[[bad]]
+name = "without-2"
+reason = "leaves out the piece in switches/cache.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "switches/mail.py"
+find = '''
+RETRIES = 1'''
+replace = '''
+RETRIES = 3'''
+
+[[bad.edit]]
+path = "switches/search.py"
+find = '''
+LIMIT = 10'''
+replace = '''
+LIMIT = 25'''
+
+[[bad.edit]]
+path = "switches/log.py"
+find = '''
+LEVEL = "debug"'''
+replace = '''
+LEVEL = "info"'''
+
+[[bad]]
+name = "without-3"
+reason = "leaves out the piece in switches/search.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "switches/mail.py"
+find = '''
+RETRIES = 1'''
+replace = '''
+RETRIES = 3'''
+
+[[bad.edit]]
+path = "switches/cache.py"
+find = '''
+SECONDS = 60'''
+replace = '''
+SECONDS = 300'''
+
+[[bad.edit]]
+path = "switches/log.py"
+find = '''
+LEVEL = "debug"'''
+replace = '''
+LEVEL = "info"'''
+
+[[bad]]
+name = "without-4"
+reason = "leaves out the piece in switches/log.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "switches/mail.py"
+find = '''
+RETRIES = 1'''
+replace = '''
+RETRIES = 3'''
+
+[[bad.edit]]
+path = "switches/cache.py"
+find = '''
+SECONDS = 60'''
+replace = '''
+SECONDS = 300'''
+
+[[bad.edit]]
+path = "switches/search.py"
+find = '''
+LIMIT = 10'''
+replace = '''
+LIMIT = 25'''
+
+[[bad]]
+name = "only-1"
+reason = "does only the piece in switches/mail.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "switches/mail.py"
+find = '''
+RETRIES = 1'''
+replace = '''
+RETRIES = 3'''
+
+[[bad]]
+name = "only-2"
+reason = "does only the piece in switches/cache.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "switches/cache.py"
+find = '''
+SECONDS = 60'''
+replace = '''
+SECONDS = 300'''
+
+[[bad]]
+name = "only-3"
+reason = "does only the piece in switches/search.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "switches/search.py"
+find = '''
+LIMIT = 10'''
+replace = '''
+LIMIT = 25'''
+
+[[bad]]
+name = "only-4"
+reason = "does only the piece in switches/log.py"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "switches/log.py"
+find = '''
+LEVEL = "debug"'''
+replace = '''
+LEVEL = "info"'''
+
+[[bad]]
+name = "wrong-1-in-1"
+reason = "a text and no number"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "switches/cache.py"
+find = '''
+SECONDS = 60'''
+replace = '''
+SECONDS = 300'''
+
+[[bad.edit]]
+path = "switches/search.py"
+find = '''
+LIMIT = 10'''
+replace = '''
+LIMIT = 25'''
+
+[[bad.edit]]
+path = "switches/log.py"
+find = '''
+LEVEL = "debug"'''
+replace = '''
+LEVEL = "info"'''
+
+[[bad.edit]]
+path = "switches/mail.py"
+find = '''
+RETRIES = 1'''
+replace = '''
+RETRIES = "3"'''
+
+[[bad]]
+name = "wrong-2-in-2"
+reason = "five and not five minutes"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "switches/mail.py"
+find = '''
+RETRIES = 1'''
+replace = '''
+RETRIES = 3'''
+
+[[bad.edit]]
+path = "switches/search.py"
+find = '''
+LIMIT = 10'''
+replace = '''
+LIMIT = 25'''
+
+[[bad.edit]]
+path = "switches/log.py"
+find = '''
+LEVEL = "debug"'''
+replace = '''
+LEVEL = "info"'''
+
+[[bad.edit]]
+path = "switches/cache.py"
+find = '''
+SECONDS = 60'''
+replace = '''
+SECONDS = 5'''
+
+[[bad]]
+name = "wrong-3-in-4"
+reason = "in capitals"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "switches/mail.py"
+find = '''
+RETRIES = 1'''
+replace = '''
+RETRIES = 3'''
+
+[[bad.edit]]
+path = "switches/cache.py"
+find = '''
+SECONDS = 60'''
+replace = '''
+SECONDS = 300'''
+
+[[bad.edit]]
+path = "switches/search.py"
+find = '''
+LIMIT = 10'''
+replace = '''
+LIMIT = 25'''
+
+[[bad.edit]]
+path = "switches/log.py"
+find = '''
+LEVEL = "debug"'''
+replace = '''
+LEVEL = "INFO"'''

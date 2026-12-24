@@ -18,6 +18,10 @@ export const TOOL_FLAGS = {
     flag_id: "tools.deferral",
     what: "Shows only name and one line of the tools that are not direct, and loads them with `tool_search`",
   },
+  shortlist: {
+    flag_id: "tools.shortlist",
+    what: "With `tools.deferral`: shows the few tools whose words fit the task at once, so that the model need not search for them",
+  },
 } as const;
 
 export type ToolFlag = keyof typeof TOOL_FLAGS;
@@ -25,6 +29,8 @@ export type ToolFlag = keyof typeof TOOL_FLAGS;
 export interface ToolSettings {
   readonly codeMode: boolean;
   readonly deferral: boolean;
+  /** The search of `tool_search` is asked once with the goal, and its first few are given before the first request. */
+  readonly shortlist: boolean;
   /** Tools beside the six that the model gets at once. */
   readonly direct: readonly string[];
   /** Tools of the six that this model gets only when it asks for them. */
@@ -37,6 +43,7 @@ export interface ToolSettings {
 export const ALL_OFF: ToolSettings = {
   codeMode: false,
   deferral: false,
+  shortlist: false,
   direct: [],
   deferred: [],
   outputBytes: 16_384,
@@ -62,6 +69,7 @@ export function toolSettings(
   return {
     codeMode: isOn("code_mode") && (profile?.code_mode ?? true),
     deferral: isOn("deferral"),
+    shortlist: isOn("shortlist"),
     direct: profile?.direct_tools ?? [],
     deferred: (profile?.deferred_tools ?? []).filter(
       (name) => name !== TOOL_SEARCH && name !== CODE,

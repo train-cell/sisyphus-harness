@@ -52,6 +52,7 @@ import {
   type Schema,
   type SkillLine,
   systemPrompt,
+  TOOL_FLAGS,
   type Tool,
   ToolRegistry,
   toolSettings,
@@ -66,6 +67,7 @@ import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
 import { storedFlags } from "./flags.ts";
+import { inputCheck } from "./input-check.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
@@ -334,7 +336,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     steering: withNotices(
       notices,
       async () => ({ date: today(), git: await look.read() }),
-      tools.steering(),
+      tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal })),
     ),
     inbox: messages.inboxOf(run.run_id),
     context: context.door,
@@ -377,7 +379,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
               ).yes,
           },
         });
-  const flagsFired = { ...result.flagsFired, ...contextFlags.uses(), ...triage?.uses() };
+  const flagsFired = {
+    ...result.flagsFired,
+    ...contextFlags.uses(),
+    ...triage?.uses(),
+    ...(tools.shortlisted.length === 0 ? {} : { [TOOL_FLAGS.shortlist.flag_id]: 1 }),
+  };
   return { ...result, flagsFired, unanswered: person.unanswered };
 }
 

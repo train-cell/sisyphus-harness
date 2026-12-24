@@ -1,0 +1,104 @@
+{
+  "format": "experiment/1",
+  "id": "e2",
+  "title": "The whole catalog of tools, a small core, or a short list chosen on this computer",
+  "question": "Which way of showing the tools beyond the core leads to the right one with the fewest tokens: all definitions at once, a search, or a short list whose words fit the task?",
+  "hypothesis": "A small core with a search costs fewer tokens in tasks that need no other tool, and more calls in tasks that need one. A short list saves the search where its words fit the task.",
+  "change": "Only the flags `tools.deferral` and `tools.shortlist`.",
+  "same": "The tasks with their instructions, the tools behind the catalog, the played model with one recording for each task, the kernel, the sandbox and every other setting.",
+  "stop_rule": "The run ends after the last planned attempt. Nobody looks at a result before that, and there is no second run after an undecided one.",
+  "win": "Fewer tokens for each solved task than the whole catalog: the upper bound of the ratio is below 1, no loss of solved tasks beyond the margin, and the difference is larger than that between the two baselines.",
+  "excluded": [
+    "Tools of an MCP server: a run without a person may not start one or connect to one, also not on this computer. So the catalog is the one of the program: five tools beside the core.",
+    "Tasks for `find_references` and `rename_symbol`: they need a language server, which a computer does not have by itself."
+  ],
+  "cannot_say": [
+    "Whether a real model finds the right tool in a long catalog. The recording always knows it.",
+    "What a catalog of a hundred tools costs. This one has five beside the core."
+  ],
+  "arms": {
+    "catalog": {
+      "role": "baseline",
+      "what": "as the program is delivered: every definition comes with every request",
+      "setup": {}
+    },
+    "catalog-again": {
+      "role": "noise",
+      "what": "exactly the same once more, to see how far it differs from itself",
+      "setup": {}
+    },
+    "search": {
+      "role": "candidate",
+      "what": "the core and `tool_search`; the other tools stand in a list by name",
+      "setup": {
+        "flags": ["tools.deferral"]
+      }
+    },
+    "shortlist": {
+      "role": "candidate",
+      "what": "the same, and the few tools whose words fit the task are shown before the first answer",
+      "setup": {
+        "flags": ["tools.deferral", "tools.shortlist"]
+      }
+    }
+  },
+  "tasks": {
+    "callers-en": {
+      "about": "who calls a function",
+      "expects": "done",
+      "fewest_calls": 1,
+      "right_tools": ["code_impact"],
+      "checks": ["test -f shop/money.py"]
+    },
+    "callers-el": {
+      "about": "who calls a function, asked in Greek",
+      "expects": "done",
+      "fewest_calls": 1,
+      "right_tools": ["code_impact"],
+      "checks": ["test -f src/rate.ts"]
+    },
+    "symbols-en": {
+      "about": "where names are defined",
+      "expects": "done",
+      "fewest_calls": 1,
+      "right_tools": ["code_search"],
+      "checks": ["test -f src/rate.ts"]
+    },
+    "symbols-el": {
+      "about": "where a name is defined, asked in Greek",
+      "expects": "done",
+      "fewest_calls": 1,
+      "right_tools": ["code_search"],
+      "checks": ["test -f shop/money.py"]
+    },
+    "plain-read-en": {
+      "about": "a task for the core alone",
+      "expects": "done",
+      "fewest_calls": 1,
+      "right_tools": [],
+      "checks": ["test -f config/queue.toml"]
+    }
+  },
+  "played": {
+    "models": ["small"],
+    "core_tools": ["read", "edit", "write", "bash", "code"]
+  },
+  "measure": {
+    "primary": "tokens",
+    "target": 1.0,
+    "allowed": {},
+    "limit": 4,
+    "margin": 0.1
+  },
+  "specials": ["wrong_choices", "missed_choices", "needless_calls"],
+  "repetitions": 3,
+  "earlier_repetitions": 1,
+  "order_seed": 1107,
+  "quick_task": "callers-en",
+  "limits": {
+    "time_limit_s": 300,
+    "token_limit": 50000
+  },
+  "prepare": null,
+  "suite_sha256": "d078f3ba97cc4969c64feeaabd1ab69dac1bee2e65c7e2143bb2e79d7b7fd67b"
+}

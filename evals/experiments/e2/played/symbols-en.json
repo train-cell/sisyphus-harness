@@ -1,0 +1,74 @@
+{
+  "format": "played_task/1",
+  "task": "symbols-en",
+  "prompt_sha256": "d94a97a7be820f4fbe98747452e052d03ff2b83ad5b7b998942c4c58aac6f304",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "src/table.ts:11 function readTable"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "There are two: the class `RateTable` and the function `readTable`, both in `src/table.ts`.\n{\"status\": \"done\", \"places\": {\"readTable\": \"src/table.ts:11\", \"RateTable\": \"src/table.ts:3\"}}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "\"name\":\"code_search\""
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "tool_search"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"call\": \"code_search\", \"arguments\": {\"text\": \"table\"}}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[offered] code_search\n",
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "code_search"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"text\": \"table\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[offered] tool_search\n",
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "tool_search"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"load\": [\"code_search\"]}"
+          }
+        ],
+        "finish": "tool_use"
+      }
+    ]
+  }
+}
