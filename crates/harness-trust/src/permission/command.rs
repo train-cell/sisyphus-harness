@@ -2,19 +2,21 @@
 
 use super::engine::{by_hit, refused, strictest};
 use super::harmless::DEVICES;
-use super::{CommandLine, Decision, Engine, Ring};
+use super::{CommandLine, Decision, Engine, Request, Ring};
 use crate::error::Code;
 use crate::paths::Access;
 use crate::rules::command::{Folders, Part, Script, Word, program, read_argv, read_shell};
 use crate::rules::{
-    DELETERS, Verdict, hidden_ring3, only_a_person, ring3_reason, strictest as strictest_rule,
+    DELETERS, Hit, LOST, Verdict, hidden_ring3, ring3_reason, strictest as strictest_rule,
+    unreadable,
 };
-use harness_protocol::contracts_generated::run_generated::RunMode;
+use harness_protocol::contracts_generated::run_generated::{RunMode, ToolClass};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+mod looks;
 mod names;
 
 /// So many places on the disk are looked at for one command, with so many names on the way to them, and for so long. A project
@@ -28,9 +30,10 @@ const TALKERS: [&str; 6] = ["echo", "printf", "true", "false", "sleep", "cd"];
 pub(super) fn judge(
     engine: &Engine,
     line: &CommandLine,
-    folder: Option<&str>,
+    request: &Request,
     granted: Option<&[String]>,
 ) -> Decision {
+    let folder = request.folder.as_deref();
     let start = match engine
         .guard
         .check(Path::new(folder.unwrap_or(".")), Access::Read)
@@ -42,31 +45,27 @@ pub(super) fn judge(
         CommandLine::Argv(argv) => read_argv(argv),
         CommandLine::Shell(text) => read_shell(text),
     };
+    let effects = looks::Effects::default();
     let judge = Judge {
         engine,
         start,
         granted,
+        reviewed: request.tool_class != ToolClass::Mcp,
+        effects: &effects,
+        depth: 0,
         known: RefCell::default(),
         looked: Cell::new(0),
         steps: Cell::new(0),
         began: Instant::now(),
     };
-    let parts = script.parts.iter().map(|part| judge.part(part));
-    let decision = strictest(parts.chain(judge.doubts(&script)))
-        .unwrap_or_else(|| Decision::ask("core:unclear", "there is no command in it"));
-    if !decision.review_may_answer() {
-        return decision;
-    }
-    if let Some(why) = hidden_ring3(&script.parts) {
-        return Decision::ask_person("core:ring-3", why, Some(Ring::Ring3));
-    }
     let text = match line {
         CommandLine::Argv(argv) => argv.join(" "),
         CommandLine::Shell(text) => text.clone(),
     };
-    match only_a_person(&text, &script) {
-        Some(why) => Decision::ask_person("core:person", why, None),
-        None => decision,
+    let decision = judge.whole(&text, &script);
+    Decision {
+        started: effects.started(),
+        ..decision
     }
 }
 
@@ -75,6 +74,11 @@ struct Judge<'a> {
     /// The folder that the command starts in.
     start: PathBuf,
     granted: Option<&'a [String]>,
+    /// Whether a review can ever answer. The program of an MCP server runs outside of the sandbox, and a person is asked about each start of it.
+    reviewed: bool,
+    effects: &'a looks::Effects,
+    /// How many scripts have started this one.
+    depth: usize,
     /// What was found out about a name already. The parts of a nested command repeat its words up to 25 times.
     known: RefCell<HashMap<(Use, Folders, String), Option<Decision>>>,
     /// How many places on the disk were looked at.
@@ -88,8 +92,7 @@ struct Judge<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Use {
     Folder,
-    /// With `true` it is also asked whether only a person may change it.
-    Name(bool),
+    Name(Touch),
     Write,
     /// The places of `find` are searched, those of `rm` go away themselves. The name can be the clear beginning of a pattern.
     Delete {
@@ -98,7 +101,42 @@ enum Use {
     },
 }
 
+/// What a command can do to a file that it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Touch {
+    Reads,
+    /// A rule allows the command. The sandbox keeps the files of Ring 0 closed for it, as for every one.
+    Runs,
+    /// Nobody knows, so it is asked whether only a person may change the file.
+    Changes,
+}
+
 impl Judge<'_> {
+    /// The decision about a whole command, or about a script that it starts.
+    fn whole(&self, text: &str, script: &Script) -> Decision {
+        let parts = script.parts.iter().map(|part| self.part(part));
+        let decision = strictest(parts.chain(self.doubts(script)))
+            .unwrap_or_else(|| Decision::ask("core:unclear", "there is no command in it"));
+        if !decision.review_may_answer() {
+            return decision;
+        }
+        if let Some(why) = hidden_ring3(&script.parts) {
+            return Decision::ask_person("core:ring-3", why, Some(Ring::Ring3));
+        }
+        if !self.reviewed {
+            return decision;
+        }
+        if decision.by_owner {
+            return Decision::ask_person(&decision.rule_id, &decision.reason, None);
+        }
+        if self.depth == 0
+            && let Some(why) = unreadable(text)
+        {
+            return self.person(why);
+        }
+        self.for_a_person(script).unwrap_or(decision)
+    }
+
     /// Looks at a name once. A command that names more places than the limit is refused, because what was not looked at could be
     /// a protected place.
     fn once(
@@ -152,10 +190,18 @@ impl Judge<'_> {
 
     /// A place that is not of the project. The sandbox closes most of them, and which of them a run may see is not for a model to say.
     fn outside(&self, reason: &str) -> Decision {
+        if self.plans() || !self.reviewed {
+            return self.question("core:outside", reason);
+        }
+        Decision::ask_person("core:outside", reason, None)
+    }
+
+    /// What no review answers, although it is of no ring.
+    fn person(&self, reason: &str) -> Decision {
         if self.plans() {
             return Engine::plan_refusal();
         }
-        Decision::ask_person("core:outside", reason, None)
+        Decision::ask_person("core:person", reason, None)
     }
 
     /// What could not be read may be anything, also Ring 3. So it is for a person, and the reason says how it can be read.
@@ -193,11 +239,18 @@ impl Judge<'_> {
             .unwrap_or_else(|| self.question("core:unclear", "there is no command in it"))
     }
 
-    /// True when a rule allows this command and says that it changes nothing.
-    fn only_reads(&self, part: &Part) -> bool {
+    /// The strictest rule about this command.
+    fn hit(&self, part: &Part) -> Option<Hit> {
         let sets = self.engine.rules.iter();
         strictest_rule(sets.filter_map(|set| set.judge_command(part)))
-            .is_some_and(|hit| hit.verdict == Verdict::Allow && hit.reads_only)
+    }
+
+    fn touch(&self, part: &Part) -> Touch {
+        match self.hit(part) {
+            Some(hit) if hit.verdict == Verdict::Allow && hit.reads_only => Touch::Reads,
+            Some(hit) if hit.verdict == Verdict::Allow => Touch::Runs,
+            _ => Touch::Changes,
+        }
     }
 
     /// The program and its rule.
@@ -211,8 +264,7 @@ impl Judge<'_> {
                 "the manifest of the organ does not name this program",
             );
         }
-        let sets = self.engine.rules.iter();
-        let hit = strictest_rule(sets.filter_map(|set| set.judge_command(part)));
+        let hit = self.hit(part);
         let reads_only = hit.as_ref().is_some_and(|hit| hit.reads_only);
         let decision = hit.map(by_hit);
         if let Some(decision) = decision
@@ -291,7 +343,7 @@ impl Judge<'_> {
         }
         if access == Access::Read {
             let decision = if word.fixed && !word.home {
-                self.named(part, &word.text, false)
+                self.named(part, &word.text, Touch::Reads)
             } else {
                 Some(self.unknown_place())
             };
@@ -340,6 +392,9 @@ impl Judge<'_> {
             }
         }
         let mut all = Vec::new();
+        if is_find {
+            all.push(self.person(LOST));
+        }
         if part.more_words {
             all.push(self.loss());
         }

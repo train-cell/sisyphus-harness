@@ -49,6 +49,19 @@ pub struct Decision {
     pub ring: Option<Ring>,
     /// Who can answer. Only a question has it.
     pub answered_by: Option<Answerer>,
+    /// The owner has written the rule that asks (`Hit::by_owner`).
+    #[serde(skip)]
+    pub(crate) by_owner: bool,
+    /// The files of the project that the command starts, as they were judged. A yes is a yes to this content.
+    #[serde(skip)]
+    pub started: Vec<Started>,
+}
+
+/// A file of the project that runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Started {
+    pub name: String,
+    pub sha256: String,
 }
 
 impl Decision {
@@ -59,6 +72,8 @@ impl Decision {
             rule_id: rule_id.to_owned(),
             ring: None,
             answered_by: None,
+            by_owner: false,
+            started: Vec::new(),
         }
     }
 
@@ -88,7 +103,16 @@ impl Decision {
 
     /// The stricter of two decisions. This one stays when they are equal.
     pub(crate) fn stricter(self, other: Self) -> Self {
-        let weight = |decision: &Self| (decision.verdict, decision.answered_by, decision.ring);
+        let weight = |decision: &Self| {
+            let Self {
+                verdict,
+                answered_by,
+                ring,
+                by_owner,
+                ..
+            } = *decision;
+            (verdict, answered_by, ring, by_owner)
+        };
         if weight(&other) > weight(&self) {
             other
         } else {

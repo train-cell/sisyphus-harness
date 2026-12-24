@@ -3,12 +3,16 @@
 
 pub mod command;
 mod disguise;
+mod known;
 mod matching;
 mod review;
 mod ring3;
 mod set;
 
 pub use disguise::hidden_ring3;
-pub use review::only_a_person;
+pub use known::{LOST, Language, Look};
+pub use review::{
+    has_hidden_signs, is_made_again, loads_beside, reaches_beyond, reviewed, unreadable,
+};
 pub use ring3::{DELETERS, ring3_reason};
 pub use set::{Hit, Pattern, RuleSet, Verdict, strictest};

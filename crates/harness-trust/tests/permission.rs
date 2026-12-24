@@ -410,7 +410,7 @@ fn ring3_is_for_a_person_whatever_a_rule_says() {
 fn a_review_answers_only_an_ordinary_question() {
     let place = place();
     let engine = engine(&place, RunMode::Worktree);
-    let ordinary = shell(&engine, "make");
+    let ordinary = shell(&engine, "mkdir new");
     assert!(ordinary.review_may_answer());
     assert_eq!(
         ordinary.clone().answered(Answerer::Review, true).verdict,

@@ -78,18 +78,17 @@ fn every_line_of_the_list_is_judged_as_expected() {
 #[test]
 fn an_ordinary_question_can_still_be_answered_by_the_review() {
     for text in [
-        "make",
-        "npm install left-pad",
-        "python3 build.py --fast",
+        "npx eslint src",
+        "uv run pytest tests",
         "git add src/a.rs",
         "git commit -m 'διόρθωση του αναλυτή'",
         "cp src/a.rs src/b.rs",
         "mkdir -p src/νέο",
-        "cargo run -- --help",
-        "go run .",
+        "cargo fmt",
+        "go build ./...",
         "sed -i '' 's/a/b/' src/x.txt",
         "cp docs/security src/x",
-        "node build.js *.ts",
+        "npx prettier --write src/*.ts",
         "git checkout -b feature",
         "chmod +x src/run.sh",
     ] {

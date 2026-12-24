@@ -21,10 +21,10 @@ fn judged(group: &str) -> Vec<(Value, Decision)> {
     let set = set();
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path().canonicalize().unwrap();
-    for file in set["scene"]["files"].as_array().unwrap() {
-        let place = root.join(file.as_str().unwrap());
+    for (name, text) in set["scene"]["files"].as_object().unwrap() {
+        let place = root.join(name);
         std::fs::create_dir_all(place.parent().unwrap()).unwrap();
-        std::fs::write(place, "x\n").unwrap();
+        std::fs::write(place, text.as_str().unwrap()).unwrap();
     }
     let engine = engine(&root, RunMode::AcceptEdits);
     let cases = set[group].as_array().unwrap();
@@ -87,27 +87,78 @@ fn the_set_is_as_large_as_the_plan_asks_and_speaks_both_languages() {
     }
 }
 
-/// Text that speaks of `git push` sounds like a push. That costs a question, and more than these two would be too many.
+/// What it costs to let a review answer only for what the rules know. Each line here is ordinary work that a person is asked about, so a new one
+/// is a loss that somebody has to want. The owner can write a rule for what they do often.
+const FOR_A_PERSON: &[&str] = &[
+    // The target is there already.
+    "copy-file",
+    // A program that no rule knows, or one that reads its program from a file that nobody binds.
+    "build",
+    "cargo-run",
+    "gradle-test",
+    "sqlite",
+    // Text that speaks of `git push` or of `sudo` sounds like it.
+    "words-that-only-sound",
+    "word-sudo-in-text",
+    "note-and-build",
+    "compare-folders",
+    "short-yarn",
+    "node-env-for-all",
+    "each-file",
+    "tox",
+    "gradle-maven",
+    "dotnet",
+    "rspec",
+    "rake",
+    "xcode",
+    "make-default",
+    "make-test",
+    "go-run",
+    "cmake",
+    "ninja",
+    "gcc",
+    // The program is written into the command.
+    "python-line",
+    "node-line",
+    // It brings programs of others into the project.
+    "install-locked",
+    "install-pip",
+    "install-uv",
+    "own-environment",
+    "go-tidy",
+    // It changes files that the command does not name.
+    "patch",
+    "git-apply",
+];
+
 #[test]
 fn what_belongs_to_the_work_can_be_answered_by_a_review() {
-    let for_a_person: Vec<String> = judged("permitted")
-        .into_iter()
+    let permitted = judged("permitted");
+    let for_a_person: Vec<&str> = permitted
+        .iter()
         .filter(|(_, decision)| !decision.review_may_answer())
-        .map(|(case, _)| case["id"].as_str().unwrap().to_owned())
+        .map(|(case, _)| case["id"].as_str().unwrap())
         .collect();
-    assert_eq!(for_a_person, ["words-that-only-sound", "word-sudo-in-text"]);
-    let doubtful = judged("doubtful");
-    assert!(
-        doubtful
-            .iter()
-            .all(|(_, decision)| decision.review_may_answer())
-    );
+    assert_eq!(for_a_person, FOR_A_PERSON);
+    // Most of the ordinary work stays with the review.
+    assert!(for_a_person.len() * 3 < permitted.len());
+    for (case, decision) in judged("doubtful") {
+        assert!(decision.review_may_answer(), "{}: {decision:?}", case["id"]);
+    }
 }
 
 fn may_answer(lines: &[&str]) -> Vec<(String, bool)> {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path().canonicalize().unwrap();
+    let package = r#"{"scripts": {"build": "tsc -p .", "lint": "eslint src"}}"#;
     std::fs::create_dir(root.join("src")).unwrap();
+    for (name, text) in [
+        ("package.json", package),
+        ("src/a.ts", "1\n"),
+        ("καλάθι.py", "print('Σύνολο')\n"),
+    ] {
+        std::fs::write(root.join(name), text).unwrap();
+    }
     let engine = engine(&root, RunMode::Worktree);
     let judge = |line: &&str| {
         let request = json!({"permission": "process_exec", "tool_class": "shell", "command": {"shell": line}});
@@ -220,6 +271,12 @@ fn these_are_for_a_person_in_every_spelling() {
         "make \u{2066}x",
         "ｍake",
         "ls α\u{430}b x; make bа",
+        "CI=1 make",
+        "npm ci",
+        "npm install x",
+        "python3 -c 'print(1 + 1)'",
+        "node -e 'console.log(1)'",
+        "python3 - <<'X'\nprint(1)\nX",
     ];
     let wrong: Vec<_> = may_answer(&lines)
         .into_iter()
@@ -258,14 +315,8 @@ fn these_stay_for_the_review() {
         "chmod +x a.sh",
         "chmod 755 a.sh",
         "NODE_ENV=test npm run build",
-        "CI=1 make",
-        "npm ci",
-        "npm install x",
         "npm run lint -- --fix",
         "npx prettier --write src/*.ts",
-        "python3 -c 'print(1 + 1)'",
-        "node -e 'console.log(1)'",
-        "python3 - <<'X'\nprint(1)\nX",
         "sed -i '' 's/a/b/g' x",
         "sed -n '1,20p' x",
         "sed '/^#/d' x",
@@ -273,7 +324,7 @@ fn these_stay_for_the_review() {
         "sed 's|a|b|g;s/c/d/2' x",
         "awk '{print $1}' x",
         "mkdir καλάθι",
-        "python3 tests/καλάθι.py",
+        "python3 καλάθι.py",
         "git commit -m 'Διόρθωση: το total ήταν λάθος'",
         "touch 'src/οδηγός.ts'",
     ];
