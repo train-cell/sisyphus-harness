@@ -83,6 +83,18 @@ describe("a condition", () => {
     expect(goalChecks("`npm run lint`", null).map(({ kind }) => kind)).toEqual(["command"]);
   });
 
+  it("is checked by a command about tests after the other commands, because each of them can change a test", () => {
+    const checks = goalChecks(
+      "`sh all.test.sh` passes and `make lint` passes and a.md exists",
+      null,
+    );
+    expect(checks.map(({ check_id, kind }) => [check_id, kind])).toEqual([
+      ["goal-file-1", "file"],
+      ["goal-command-2", "command"],
+      ["goal-command-1", "test"],
+    ]);
+  });
+
   it("loses no part on the way to the model, however long it is, and shows it on one line", () => {
     const parts = Array.from({ length: 1_990 }, (_, at) => (at === 1_989 ? "ω" : "α"));
     const condition = parts.join("\n");

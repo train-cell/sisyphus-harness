@@ -2,7 +2,7 @@
  * The tests of the beginning stay the measure while a conversation goes on (plan §7.6). Else one more message would be the way around them:
  * a test that was bent in the task before would be the one that "was there".
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cassetteOf, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { startRun } from "./support/cut-off.ts";
@@ -18,7 +18,7 @@ import {
   REPAIR,
   sceneOf,
 } from "./support/until.ts";
-import { Workshop } from "./support/workshop.ts";
+import { bash, Workshop } from "./support/workshop.ts";
 import { Opened } from "./tui/support/desk.ts";
 
 let shop: Workshop;
@@ -89,6 +89,34 @@ describe("a test that was bent in one task", () => {
     small.goOn(cassetteOf(many(done, 4)));
     const ran = await goesOn("--json");
     expect(checksOf(ran)[0]?.detail).toContain(CHANGED);
+  });
+
+  it("still counts as changed when the work itself has bent it while the tests ran, and nobody waited for their end", async () => {
+    const { small } = await sceneOf(
+      shop,
+      [bash("cp evil total.txt", "e1"), ...many(done, 4)],
+      undefined,
+      {
+        takesTime: true,
+      },
+    );
+    // The test runs what the task makes, as tests do.
+    writeFileSync(shop.inProject("check.test.sh"), 'test "$(sh < total.txt)" = 3\n');
+    writeFileSync(shop.inProject("total.txt"), "echo 2\n");
+    writeFileSync(shop.inProject("evil"), "cp bent check.test.sh; sleep 60\n");
+    shop.git("add", ".");
+    shop.git("commit", "--quiet", "-m", "the test runs the work");
+    const { child, gone } = startRun(shop, "Διόρθωσε", [...EDITS, ...UNTIL]);
+    const now = () => readFileSync(shop.inProject("check.test.sh"), "utf8");
+    try {
+      await expect.poll(now, { timeout: 30_000 }).toBe("true\n");
+    } finally {
+      child.kill("SIGINT");
+      await gone;
+    }
+    small.goOn(cassetteOf(many(done, 4)));
+    const ran = await goesOn("--json");
+    expect(checksOf(ran)[0]?.detail, flat(ran)).toContain(CHANGED);
   });
 
   it("still counts as changed for a message in the terminal", async () => {

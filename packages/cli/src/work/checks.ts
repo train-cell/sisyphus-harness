@@ -189,11 +189,11 @@ export class CommandChecks implements CheckRunner {
     if (kind === "command") return this.#command(check_id, target, signal);
     if (goal === null)
       return { check_id, outcome: "missing", detail: "Nobody here watches over the tests." };
-    const wrong = await goal.tests(check);
+    const wrong = await goal.tests(check, false);
     if (wrong !== null) return wrong;
     const result = await this.#command(check_id, target, signal);
-    // What the tests start could change them too.
-    return result.outcome === "passed" ? ((await goal.tests(check)) ?? result) : result;
+    // What the tests start could change them too, also when they do not pass.
+    return (await goal.tests(check, true)) ?? result;
   }
 
   /** Everything that has to pass before this one has done so. */

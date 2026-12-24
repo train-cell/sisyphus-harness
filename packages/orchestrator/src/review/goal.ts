@@ -105,6 +105,9 @@ export function goalChecks(condition: string, tests: string | null): AcceptanceC
       kind: tests === null && OF_TESTS.test(command) ? ("test" as const) : ("command" as const),
       description: "The command that you have named passes",
     }));
+  // Whatever runs after the tests could change them unseen.
+  const isOfTests = ({ kind }: { kind: string }) => kind === "test";
+  const inOrder = [...named.filter((one) => !isOfTests(one)), ...named.filter(isOfTests)];
   const own =
     tests === null
       ? []
@@ -126,5 +129,5 @@ export function goalChecks(condition: string, tests: string | null): AcceptanceC
             description: "A model that has not done the work finds the rest of your condition met",
           },
         ];
-  return [...fixed, ...named, ...own, ...left].map((check) => ({ ...check, required: true }));
+  return [...fixed, ...inOrder, ...own, ...left].map((check) => ({ ...check, required: true }));
 }

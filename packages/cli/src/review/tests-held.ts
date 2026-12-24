@@ -18,7 +18,7 @@ import { UsageError } from "../errors.ts";
 
 /** The state at the beginning of a run. */
 export const PHASE = "tests_before";
-/** The tests that a look at the end has found changed, each with the digest of what is there now. */
+/** The tests that the last look has found changed, each with the digest of what was there then. Nothing in it: all were as before. */
 export const LEFT = "tests_left";
 const PAGE = 500;
 
@@ -64,7 +64,7 @@ export async function* eventsIn(system: System, run_id: string): AsyncGenerator<
 interface EarlierLook {
   readonly before: TestsBefore;
   readonly scope: readonly string[];
-  /** What was changed when the run ended, or null when it has worked on after the last look, so nobody knows whose changes there are. */
+  /** What was changed when the run ended, or null when no look came to its end after the last work, so nobody knows whose changes there are. */
   readonly left: Stand | null;
 }
 
@@ -123,26 +123,19 @@ async function lastLook(
 }
 
 async function lookOf(system: System, contract: TaskContract): Promise<EarlierLook | null> {
-  const { run_id, project, editable_scope, acceptance_checks } = contract;
+  const { run_id, project, editable_scope } = contract;
   const evidence = new KernelEvidence(system);
-  const own = new Set(
-    acceptance_checks.filter(({ kind }) => kind === "test").map(({ check_id }) => check_id),
-  );
   let before: readonly string[] | null = null;
-  let found: readonly string[] | null = null;
-  let left: readonly string[] | "nothing" | null = null;
+  let left: readonly string[] | null = null;
   for await (const { event_type, payload } of eventsIn(system, run_id)) {
-    const { phase, message, check_id } = payload as {
+    const { phase, message } = payload as {
       readonly phase?: unknown;
       readonly message?: readonly string[];
-      readonly check_id?: string;
     };
     if (phase === PHASE && message !== undefined) before ??= message;
-    else if (phase === LEFT && message !== undefined) found = message;
-    else if (phase === "check" && check_id !== undefined && own.has(check_id)) {
-      left = found ?? "nothing";
-      found = null;
-    } else if (event_type === "tool_start" || phase === "repair") left = null;
+    else if (phase === LEFT && message !== undefined) left = message;
+    // Whatever works after a look can change them again.
+    else if (event_type === "tool_start" || phase === "repair") left = null;
   }
   if (before === null) return null;
   const read = async (handles: readonly string[]) =>
@@ -150,6 +143,6 @@ async function lookOf(system: System, contract: TaskContract): Promise<EarlierLo
   return {
     before: (await read(before)) as TestsBefore,
     scope: editable_scope,
-    left: left === null || left === "nothing" ? left && {} : ((await read(left)) as Stand),
+    left: left === null ? null : ((await read(left)) as Stand),
   };
 }

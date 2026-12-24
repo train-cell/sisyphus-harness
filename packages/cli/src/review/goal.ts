@@ -88,14 +88,17 @@ export class GoalChecks {
     this.#parts = parts;
   }
 
-  /** What is wrong with the tests themselves, or null when they are the ones of the beginning. */
-  async tests({ check_id }: AcceptanceCheck): Promise<CheckResult | null> {
+  /**
+   * What is wrong with the tests themselves, or null when they are the ones of the beginning. Only the last look, when nothing runs any more,
+   * may write down that nothing is changed: what the tests start can change them, and a look that was cut off has seen nothing.
+   */
+  async tests({ check_id }: AcceptanceCheck, isLast: boolean): Promise<CheckResult | null> {
     const { contract, before, store } = this.#parts;
     if (before === null)
       return { check_id, outcome: "missing", detail: "Nobody knows how the tests stood before." };
     const { project, editable_scope } = contract;
     const changed = await testsChanged(project.root, before, namedIn(editable_scope));
-    if (changed.length === 0) return null;
+    if (changed.length === 0 && !isLast) return null;
     // When the conversation goes on, this says whether somebody has touched them since.
     const stand = await standOf(
       project.root,
@@ -106,6 +109,7 @@ export class GoalChecks {
       payload: { phase: LEFT },
       message: { content: JSON.stringify(stand) },
     });
+    if (changed.length === 0) return null;
     const more = changed.length - MOST_NAMED;
     const named = changed.slice(0, MOST_NAMED).map((one) => oneLine(changeText(one), 80));
     return {
