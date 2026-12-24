@@ -170,7 +170,9 @@ class Looks:
 
     def a_damaged_switch_is_off(self) -> Json:
         place = self._person.home / "config" / "killswitch.json"
-        write_atomically(place, '{"evolution": true, ')
+        # Everything is on, and the end of the file is missing.
+        whole = place.read_text(encoding="utf-8").rstrip()
+        write_atomically(place, whole.removesuffix("}"))
         state = self._system.call("guards.killswitch_status", {})
         case = self._person.engine("cases")["cases"][0]["case_id"]
         made = self._person.engine("propose", "--case", case, "--arm", str(self._arm))

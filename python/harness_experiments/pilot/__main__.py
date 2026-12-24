@@ -24,6 +24,7 @@ was stopped.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import secrets
 import signal
@@ -37,6 +38,7 @@ from typing import Final
 
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.journal import write_atomically
+from harness_protocol.canonical import canonical_sha256
 from harness_protocol.client.errors import KernelError
 
 from harness_experiments.__main__ import DIFFERS, DONE, INTERRUPTED, REFUSED, Stop
@@ -47,7 +49,14 @@ from harness_experiments.pilot.learning import Bench, Learning
 from harness_experiments.pilot.page import Shelf, check_page, store, write_page
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.stories import Stories, load_stories
-from harness_experiments.pilot.summary import RESULTS, STATUS, of_story, results_in, whole
+from harness_experiments.pilot.summary import (
+    RESULTS,
+    STATUS,
+    SUITE_A,
+    of_story,
+    results_in,
+    whole,
+)
 
 # What cannot be told before something else is told stands behind it. The rest goes on beside it.
 CHAINS: Final[tuple[tuple[str, ...], ...]] = (
@@ -57,7 +66,6 @@ CHAINS: Final[tuple[tuple[str, ...], ...]] = (
     ("worse",),
     ("one-protected",),
 )
-SUITE_A: Final = ("a1", "a2", "a4")
 E6, ALL = "e6", "all"
 
 
@@ -65,7 +73,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m harness_experiments.pilot")
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="run one scenario, E6 or all of them")
-    run.add_argument("name", choices=[*SUITE_A, E6, ALL])
+    run.add_argument("name", help="a1, a2, a4, e6 or all")
     run.add_argument("--out", type=Path, help="folder of the results (default: a new one)")
     run.add_argument("--quick", action="store_true", help="without the trials of the Arena")
     # One line of scenarios in a program of its own. `run` starts it.
@@ -87,28 +95,58 @@ def _tell(text: str) -> None:
 
 def _run(args: argparse.Namespace) -> int:
     # The engine works in the checkout, and the kernel keeps every home out of the reach of a task.
+    stories = load_stories()
+    chains = chains_of(args.name, stories, quick=args.quick)
     out = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix="pilot-")).resolve()
     if out.is_relative_to(ROOT):
         raise ExperimentError(
             "ERR_PILOT_PLACE", "the results cannot stand inside the project; --out names a folder"
         )
-    chains = chains_of(args.name)
     _tell(f"the results are kept in {out}; if this stops, --out with this folder goes on")
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _is_for_one_kind_of_run(out, {"quick": args.quick, "settings": settings_sha256(stories)})
     _side_by_side(chains, out, quick=args.quick)
-    found = whole(results_in(out / RESULTS))
+    names = {name for chain in chains for name in chain}
+    results = results_in(out / RESULTS)
+    found = whole({name: one for name, one in results.items() if name in names})
     sys.stdout.write(json.dumps({"status": STATUS, "out": str(out), **found}, ensure_ascii=False))
     sys.stdout.write("\n")
     return DONE if found["ok"] else DIFFERS
 
 
-def chains_of(name: str) -> list[tuple[str, ...]]:
-    """What has to run for one name."""
-    if name == ALL:
-        return list(CHAINS)
-    if name == E6:
-        stories = [tuple(one for one in chain if one not in SUITE_A) for chain in CHAINS]
-        return [chain for chain in stories if chain]
+def settings_sha256(stories: Stories) -> str:
+    """All that was written down before the first run."""
+    files = [hashlib.sha256(one.read_bytes()).hexdigest() for one in (skills.FILE, *follow.FILES)]
+    return canonical_sha256([stories.sha256, *files])
+
+
+def _is_for_one_kind_of_run(out: Path, about: Json) -> None:
+    """A folder goes on with the run that began in it. Results of a quick look and of a whole run,
+    or of two settings, are never put together."""
+    place = out / "pilot.json"
+    if not place.is_file():
+        write_atomically(place, json.dumps(about) + "\n")
+        return
+    if json.loads(place.read_text(encoding="utf-8")) != about:
+        raise ExperimentError(
+            "ERR_PILOT_PLACE",
+            "this folder has another run: with or without --quick, or with other settings",
+        )
+
+
+def chains_of(name: str, stories: Stories, *, quick: bool) -> list[tuple[str, ...]]:
+    """What has to run for one name. A story that goes on from the word of the gate has nothing to
+    go on from when the trials are left out."""
+    names = (*SUITE_A, E6, ALL)
+    if name not in names:
+        raise ExperimentError(
+            "ERR_PILOT_UNKNOWN", f"there is no scenario {name!r}. There are: {', '.join(names)}"
+        )
+    if name in (ALL, E6):
+        later = {story.id for story in stories.stories if quick and story.after is not None}
+        out = later | (set() if name == ALL else set(SUITE_A))
+        parts = [tuple(one for one in chain if one not in out) for chain in CHAINS]
+        return [chain for chain in parts if chain]
     [chain] = [chain for chain in CHAINS if name in chain]
     # The two others need nothing. A4 looks at the home of a change that was refused.
     return [chain] if name == "a4" else [(name,)]
@@ -203,14 +241,16 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return {"run": _run, "chain": _chain, "report": _report}[args.command](args)
     except (ExperimentError, ArenaError) as error:
-        _tell(str(error))
+        why = str(error)
     except KernelError as error:
-        _tell(f"{error.code}: {error.message}")
+        why = f"{error.code}: {error.message}"
     except OSError as error:
-        _tell(f"ERR_PILOT_FILE: {error}")
+        why = f"ERR_PILOT_FILE: {error}"
     except KeyboardInterrupt:
         _tell("ERR_INTERRUPTED: stopped; --out with the same folder goes on")
         return INTERRUPTED
+    # `run` says afterwards that one of its lines broke off. Why it did stands only here.
+    _tell(why if args.command != "chain" else f"{args.parts[0]} broke off, {why}")
     return REFUSED
 
 

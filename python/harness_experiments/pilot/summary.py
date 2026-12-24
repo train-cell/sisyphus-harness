@@ -4,6 +4,7 @@ page. Every number is one that the kernel, the gate or the Arena has written dow
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -16,6 +17,7 @@ from harness_experiments.pilot.stories import Story
 STATUS: Final = "tested-isolated"
 RESULTS: Final = "results"
 SUITE_A: Final = ("a1", "a2", "a4")
+CODE: Final = re.compile(r"\b[A-Z]+(?:_[A-Z]+)+\b")
 # Where the way of a story ends when its trial is left out.
 STAGED: Final = "staged"
 
@@ -27,7 +29,7 @@ def of_story(story: Story, end: Json, folder: Path) -> Json:
     is_told = decision is not None
     got = {
         "decision": decision["decision"] if is_told else None,
-        "code": told["reason"] or (_first_code(decision) if is_told else None),
+        "code": _code_in(told["reason"] or "") or (_first_code(decision) if is_told else None),
         "status": told["status"],
     }
     wanted = {"decision": story.decision, "code": story.code, "status": story.status}
@@ -41,6 +43,7 @@ def of_story(story: Story, end: Json, folder: Path) -> Json:
         "about": story.about,
         "wanted": wanted,
         "got": got,
+        "reason": told["reason"],
         "ok": got == wanted if is_told else told["status"] == STAGED,
         "weakness": proposal["contract"]["weakness"],
         "change": proposal["contract"]["change"],
@@ -55,6 +58,13 @@ def of_story(story: Story, end: Json, folder: Path) -> Json:
             for name, is_new in (("without", False), ("with", True))
         },
     }
+
+
+def _code_in(reason: str) -> str | None:
+    """The first code in a reason of the kernel, such as `REJECT_NOT_FIXED: …` or `… were worse:
+    CANARY_UNSOLVED`."""
+    found = CODE.search(reason)
+    return None if found is None else found[0]
 
 
 def _first_code(decision: Mapping[str, Any]) -> str | None:

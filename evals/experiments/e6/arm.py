@@ -15,7 +15,6 @@ import os
 import shutil
 import subprocess
 import sys
-from glob import glob
 from pathlib import Path
 
 from harness_eval.graders.model import Answer
@@ -44,7 +43,9 @@ def files_of(answer: Answer, work: Path) -> list[dict[str, str]]:
 def main(parts: Path, told: Path) -> int:
     given = json.loads(told.read_text(encoding="utf-8"))
     prompt, work = sys.stdin.read(), Path.cwd()
-    folders = (Path(one) for pattern in given["tasks"] for one in sorted(glob(pattern)))
+    # The patterns begin at the root of the disk.
+    patterns = [str(Path(one).relative_to("/")) for one in given["tasks"]]
+    folders = (one for pattern in patterns for one in sorted(Path("/").glob(pattern)))
     found = [one for one in folders if (one / "prompt.md").read_text(encoding="utf-8") == prompt]
     if not found:
         print("no task has this prompt", file=sys.stderr)

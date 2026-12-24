@@ -30,7 +30,13 @@ await toItsEnd("session", async (opened, signal) => {
   opened.push(async () => guard.uninstall());
   const { exit, result, notes } = await runProduct(
     ["run", "-", "--json", "--no-servers", ...options],
-    { goal, env: { ...egressChildEnv(reach), APP_HOME: home }, cwd: project, signal },
+    {
+      goal,
+      // The person has their own environment, with their own home, and only the way out is watched.
+      env: { ...process.env, ...egressChildEnv(reach), APP_HOME: home },
+      cwd: project,
+      signal,
+    },
   );
   const { calls } = server;
   const requests = calls.length;

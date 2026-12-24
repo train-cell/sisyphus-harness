@@ -26,8 +26,9 @@ from harness_experiments.kernel import ROOT, kernel_binary, serving
 from harness_experiments.pilot.learning import Bench
 from harness_experiments.pilot.person import Json, Person
 
-SUITE_A: Final = ROOT / "evals" / "contracts" / "suite_a"
-FILE: Final = "follow.toml"
+CONTRACTS: Final = ROOT / "evals" / "contracts"
+OWN, GREEK, PROJECTS = "suite_a/follow.toml", "greek-follow-ups.json", "projects.json"
+FILES: Final = tuple(CONTRACTS / name for name in (OWN, GREEK, PROJECTS))
 MODEL: Final = "small-reader"
 RULES: Final = "context.follow_up_rules"
 SHORTENS: Final = "context.compaction"
@@ -88,16 +89,16 @@ class Long:
     then: tuple[str, ...]
 
 
-def load_cases(suite: Path = SUITE_A) -> tuple[tuple[Case, ...], tuple[Long, ...]]:
-    own = tomllib.loads((suite / FILE).read_text(encoding="utf-8"))
+def load_cases(folder: Path = CONTRACTS) -> tuple[tuple[Case, ...], tuple[Long, ...]]:
+    own = tomllib.loads((folder / OWN).read_text(encoding="utf-8"))
     cases = []
-    for one in load_greek_follow_ups(suite.parent / "greek-follow-ups.json").cases:
+    for one in load_greek_follow_ups(folder / GREEK).cases:
         cases.append(_short(one.id, "el", one.previous_turn, one.follow_up, one.expect.scope))
     for other in own["english"]:
         cases.append(
             _short(other["id"], "en", other["previous_turn"], other["follow_up"], other["scope"])
         )
-    for project in load_projects(suite.parent / "projects.json").cases:
+    for project in load_projects(folder / PROJECTS).cases:
         known = tuple((found.name, found.path) for found in project.candidates)
         goes = project.expect.project if project.expect.action == "switch" else "ask"
         cases.append(
