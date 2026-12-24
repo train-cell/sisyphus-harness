@@ -8,7 +8,7 @@
  * each of its parts is known to be at the channel, or when the owner has said so.
  */
 import type { Clock } from "@harness/cron";
-import type { KernelClient } from "@harness/protocol";
+import { type KernelClient, KernelError } from "@harness/protocol";
 import { Attempts } from "./attempts.ts";
 import { GatewayError } from "./errors.ts";
 import type { Lease } from "./lease.ts";
@@ -65,6 +65,8 @@ export class OutboxWorker {
   readonly #metAt = new Map<string, number>();
   #counts = { acked: 0, dropped: 0, sent: 0, asked: 0, waiting: 0 };
   #turn = 0;
+  /** The first mistake of the channel in this pass. The other chats go on, and then it is told. */
+  #trouble: unknown;
   #answers: GivenAnswer[] = [];
   #questions: OpenQuestion[] = [];
 
@@ -95,6 +97,7 @@ export class OutboxWorker {
     const turn = await lease.take();
     if (turn === null) return { ...this.#counts, stopped: "lease_lost" };
     this.#turn = turn;
+    this.#trouble = undefined;
     const rows = await waitingRows(kernel, targetOf(channel));
     await this.#attempts.read(new Set(rows.map((row) => row.idempotency_key)));
     this.#answers = await givenAnswers(kernel, channel);
@@ -111,6 +114,7 @@ export class OutboxWorker {
       if (!(error instanceof Stopped)) throw error;
       return { ...this.#counts, waiting: rows.length - done, stopped: error.why };
     }
+    if (this.#trouble !== undefined) throw this.#trouble;
     return { ...this.#counts, waiting: rows.length - done, stopped: null };
   }
 
@@ -126,7 +130,12 @@ export class OutboxWorker {
     if (stuck.has(reply.chat_id)) return false;
     this.#at("gateway.send.before-lookup");
     for (let index = 0; index < reply.parts.length; index += 1) {
-      if ((await this.#part(reply, index)) === "delivered") continue;
+      const state = await this.#part(reply, index).catch((error: unknown) => {
+        if (error instanceof Stopped || error instanceof KernelError) throw error;
+        this.#trouble ??= error;
+        return "wait" as const;
+      });
+      if (state === "delivered") continue;
       stuck.add(reply.chat_id);
       return false;
     }

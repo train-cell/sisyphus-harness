@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Attempts } from "../../src/core/attempts.ts";
 import { replyKey, waitingRows } from "../../src/core/outbox.ts";
 import { answerQuestion, type OwnerAnswer, openQuestions } from "../../src/core/questions.ts";
+import { type DeliveryResult, MockTransport, type OutboundMessage } from "../../src/core/types.ts";
+import { OutboxWorker } from "../../src/core/worker.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
-import { enqueue, leaseOf, reply, workerOn } from "../support/fixtures.ts";
+import { enqueue, leaseOf, reply, TRAITS, workerOn } from "../support/fixtures.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
 
 const NOTHING = { acked: 0, dropped: 0, sent: 0, asked: 0, waiting: 0, stopped: null };
@@ -273,6 +275,33 @@ describe("OutboxWorker", () => {
     expect(await worker.drain()).toEqual({ ...NOTHING, waiting: 1, stopped: "channel_down" });
     channel = await startFakeChannel();
     expect((await workerOn(home.system, channel).drain()).acked).toBe(1);
+  });
+
+  it("a channel that breaks at one chat holds up no other one, and its error is not hidden", async () => {
+    await enqueue(home.system, reply("one", "chat-1", ["πρώτο"]));
+    await enqueue(home.system, reply("two", "chat-2", ["second"]));
+    // stands in: a plugin of somebody else that has a mistake in it.
+    class Broken extends MockTransport {
+      override async send(message: OutboundMessage, index: number): Promise<DeliveryResult> {
+        if (message.chat_id === "chat-1") throw new TypeError("no such chat");
+        return super.send(message, index);
+      }
+    }
+    const transport = new Broken({
+      url: channel.url,
+      timeoutMs: 2_000,
+      pollMs: 20,
+      traits: TRAITS,
+    });
+    const worker = new OutboxWorker({
+      ...{ kernel: home.system, transport, channel: "mock" },
+      ...{ lease: leaseOf(home.system), clock: new SystemClock() },
+    });
+    await expect(worker.drain()).rejects.toThrow("no such chat");
+    expect(channel.arrived().map(({ chat_id }) => chat_id)).toEqual(["chat-2"]);
+    // Nobody knows how far it got, so the channel is asked before the next attempt, as after any lost answer.
+    await expect.poll(async () => (await workerOn(home.system, channel).drain()).waiting).toBe(0);
+    expect(channel.arrived().map(({ text }) => text)).toEqual(["second", "πρώτο"]);
   });
 
   it("a clock that jumps back, or sleeps, sends nothing twice", async () => {

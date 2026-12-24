@@ -51,7 +51,10 @@ export interface ChannelTransport {
   readonly traits: ChannelTraits;
   connect(): Promise<void>;
   close(): Promise<void>;
-  /** Sends part `index` of the message. The part is named by `partKey(message, index)`. */
+  /**
+   * Sends part `index` of the message. The part is named by `partKey(message, index)`. An error counts as `uncertain`: this chat waits until
+   * the channel has said whether the part is there, and the error is told.
+   */
   send(message: OutboundMessage, index: number): Promise<DeliveryResult>;
   /** Asks the channel whether a part with this key has arrived. */
   lookup(key: string): Promise<LookupResult>;

@@ -28,7 +28,7 @@ export interface AnswerRequest {
 }
 
 export interface GatewayEvent {
-  readonly what: "answer_failed" | "message_given_up" | "loop_failed";
+  readonly what: "answer_failed" | "message_given_up" | "message_unreadable" | "loop_failed";
   readonly code: string;
   readonly detail: string;
 }
@@ -71,7 +71,9 @@ export class Gateway {
   readonly #options: GatewayOptions;
   readonly #limit: ReplyLimit;
   readonly #refusals: RefusalCount;
+  /** The messages that have begun to be answered and are not done, with the number of tries that failed. */
   readonly #failures = new Map<string, number>();
+  readonly #unreadable = new Set<string>();
   readonly #busy = new Map<string, Promise<void>>();
 
   constructor(options: GatewayOptions) {
@@ -110,7 +112,12 @@ export class Gateway {
     const { kernel, channel, lease } = this.#options;
     if ((await lease.take()) === null) return;
     const chats = new Map<string, WaitingMessage[]>();
-    for (const waiting of await waitingMessages(kernel, channel)) {
+    const unreadable = (row: string, { code, message }: GatewayError): void => {
+      if (this.#unreadable.has(row)) return;
+      this.#unreadable.add(row);
+      this.#options.note({ what: "message_unreadable", code, detail: `${row}: ${message}` });
+    };
+    for (const waiting of await waitingMessages(kernel, channel, unreadable)) {
       const chat = waiting.message.chat_id;
       chats.set(chat, [...(chats.get(chat) ?? []), waiting]);
     }
@@ -163,8 +170,9 @@ export class Gateway {
       await this.#refuse(decision.reason, key);
       return closeRow(kernel, outbox_id);
     }
-    // The limit is taken before the answer is made, so a loop of two programs stops before it costs anything.
-    if (!this.#limit.take(message.channel)) {
+    // The limit is taken before the answer is made, so a loop of two programs stops before it costs anything. It is taken once for a
+    // message: one whose answer has failed gets one reply at the end, like any other.
+    if (!this.#failures.has(key) && !this.#limit.take(message.channel)) {
       await this.#refuse("reply_limit", key);
       return closeRow(kernel, outbox_id);
     }

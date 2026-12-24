@@ -6,6 +6,7 @@
 import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
 import { digestOf } from "./digest.ts";
+import { GatewayError } from "./errors.ts";
 import { waitingRows } from "./outbox.ts";
 import { type InboundMessage, parseInbound } from "./types.ts";
 
@@ -41,11 +42,22 @@ export interface WaitingMessage {
   readonly message: InboundMessage;
 }
 
-/** The messages of a channel that have no answer yet, oldest first. They were checked when they were written down. */
+/**
+ * The messages of a channel that have no answer yet, oldest first. They were checked when they were written down, but another version of this
+ * program may have done that. A row that cannot be read is told to `unreadable` and left where it is: it must not hold up the others.
+ */
 export async function waitingMessages(
   kernel: KernelClient,
   channel: string,
+  unreadable: (outboxId: string, error: GatewayError) => void,
 ): Promise<WaitingMessage[]> {
-  const rows = await waitingRows(kernel, inboundOf(channel));
-  return rows.map((row) => ({ outbox_id: row.outbox_id, message: parseInbound(row.payload) }));
+  return (await waitingRows(kernel, inboundOf(channel))).flatMap(({ outbox_id, payload }) => {
+    try {
+      return [{ outbox_id, message: parseInbound(payload) }];
+    } catch (error) {
+      if (!(error instanceof GatewayError)) throw error;
+      unreadable(outbox_id, error);
+      return [];
+    }
+  });
 }

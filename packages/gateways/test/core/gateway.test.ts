@@ -225,6 +225,43 @@ describe("Gateway", () => {
     expect([made, (await replies()).length, (await unanswered()).length]).toEqual([2, 2, 0]);
   });
 
+  it("a message has one place in the limit, however often its answer has to be tried", async () => {
+    let tries = 0;
+    const gateway = gatewayOn(home.system, {
+      rules: { max_replies_per_minute: 1 },
+      clock: new SimClock("2026-12-24T07:00:00Z"),
+      answer: async () => {
+        tries += 1;
+        if (tries < 3) throw new Error("the model is away");
+        return "εδώ είμαι";
+      },
+    });
+    await gateway.receive(inbound());
+    for (let round = 0; round < 3; round += 1) await answerAll(gateway);
+    expect((await replies()).map((reply) => reply.parts)).toEqual([[`${REPLY_PREFIX}εδώ είμαι`]]);
+    // The place is taken, so the next message gets no answer in this minute.
+    await gateway.receive(inbound({ message_id: "in-2" }));
+    await answerAll(gateway);
+    expect([tries, (await replies()).length, (await unanswered()).length]).toEqual([3, 1, 0]);
+  });
+
+  it("a row that cannot be read is told once and does not hold up the messages behind it", async () => {
+    await home.system.call("ledger.outbox_enqueue", {
+      ...{ target: "inbound/mock", key: "in:older", payload: { from: "an older program" } },
+      next_retry_utc: "2026-12-24T07:00:00Z",
+    });
+    const gateway = gatewayOn(home.system);
+    await gateway.receive(inbound());
+    await answerAll(gateway);
+    await answerAll(gateway);
+    expect(await replies()).toHaveLength(1);
+    expect(gateway.events.map(({ what, code }) => [what, code])).toEqual([
+      ["message_unreadable", "ERR_INBOUND_SHAPE"],
+    ]);
+    // It is not thrown away: a person can still look at it.
+    expect(await unanswered()).toHaveLength(1);
+  });
+
   it("a long answer goes in parts that fit the channel, and each part carries the marker, so that no part is answered", async () => {
     const long = `${"Η δοκιμή πέρασε. The build passed 🎉. ".repeat(12)}\n\`\`\`ts\n${"const α = 1;\n".repeat(30)}\`\`\`\n`;
     const traits = { ...TRAITS, counts: "utf16", most: 120 } as const;
