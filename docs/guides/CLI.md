@@ -716,7 +716,9 @@ When you correct a run ("no, use pnpm, not npm"), the harness can keep the corre
 
 A lesson is tried in a copy of the project that is thrown away (D47). The first try is a real run in that copy, in a conversation of its own, which asks nobody: a command that needs your yes is refused, and the refusal counts as the model's choice. Your conversations and `--continue` do not see that run. A project without a git commit has no copy, and `learn` says so in one sentence (`no_room`).
 
-What is not here yet: the text of a lesson does not go into the trial run yet. So the second try stops with `lesson_not_tried`, and nothing is proposed. Until that is built there is nothing for `learn yes` to say yes to. Also not yet: a trial that is stopped with Ctrl-C is not tested, and skills are not made from your words (no memory program is connected).
+The second try is the same run with the lesson in its parts, so the model reads the rule as a run of the store would. When that try does not help, nothing is proposed and `learn` says why. Otherwise the engine makes the proposal (it does so only while `evolve.propose` is on, as `sisyphus flags set evolve.propose on` sets it). `learn yes ARTIFACT DIGEST` shows the change and the digest and waits for your yes; the lesson counts from the next conversation, and `undo` takes it back. A wrong digest is refused.
+
+Not here yet: a trial that is stopped with Ctrl-C is not tested, and skills are not made from your words (no memory program is connected). `learn on` does not turn `evolve.propose` on by itself.
 
 ## What the harness changes in itself
 

@@ -19,6 +19,15 @@ import {
 } from "../../../runtime/test/support/replay.ts";
 import { type Around, cli, type Said } from "./terminal.ts";
 
+/** The files that the kernel reads for the sensors of a machine, for one that has room and is not busy. */
+export function idleMachine(folder: string): string {
+  mkdirSync(join(folder, "proc"), { recursive: true });
+  writeFileSync(join(folder, "proc/meminfo"), "MemTotal: 16777216 kB\nMemAvailable: 12582912 kB\n");
+  writeFileSync(join(folder, "proc/loadavg"), "0.10 0.05 0.01 1/500 12345\n");
+  mkdirSync(join(folder, "sys/class/power_supply"), { recursive: true });
+  return folder;
+}
+
 export class Workshop {
   readonly at: KernelHome;
   readonly env: Readonly<Record<string, string>>;
@@ -33,6 +42,8 @@ export class Workshop {
       APP_HOME: at.home,
       HARNESS_KERNEL_BIN: kernelBinary(),
       HOME: join(at.home, ".."),
+      // The load of the machine that runs the tests decides nothing in them, so the kernel sees an idle one.
+      HARNESS_SENSORS: idleMachine(join(at.home, "sensors")),
     };
     mkdirSync(join(at.home, "config"), { recursive: true, mode: 0o700 });
   }

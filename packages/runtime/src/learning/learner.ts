@@ -390,7 +390,6 @@ const languageOf = (text: string): Language => (isGreek(text) ? "el" : "en");
 /** The codes of a failed trial that have a sentence of their own. Any other failure is `learning_failed`. */
 const FAILED_AS: Readonly<Record<string, LearnedCode>> = {
   ERR_LEARN_ROOM: "no_room",
-  ERR_LEARN_LESSON: "lesson_not_tried",
   ERR_PAUSED: "computer_busy",
   ERR_BUDGET_EXHAUSTED: "budget_is_out",
 };

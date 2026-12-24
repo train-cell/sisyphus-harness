@@ -121,7 +121,6 @@ const QUIET: ReadonlySet<LearnedCode> = new Set([
 export const NOT_TRIED: ReadonlySet<LearnedCode> = new Set<LearnedCode>([
   "learning_failed",
   "no_room",
-  "lesson_not_tried",
   "computer_busy",
   "budget_is_out",
 ]);

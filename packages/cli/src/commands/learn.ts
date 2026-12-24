@@ -4,13 +4,20 @@
  * command.
  */
 import { randomUUID } from "node:crypto";
-import { BRAND, type KernelClient } from "@harness/protocol";
+import { BRAND, type KernelClient, type Proposal } from "@harness/protocol";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { afterYes, sayYes, waiting } from "../history/approval.ts";
+import { mustAgree } from "../history/ask.ts";
+import { allChanges, changeOf, changeText, whatOf } from "../history/changes.ts";
+import { languageOf } from "../history/language.ts";
 import { setFlagsAll } from "../history/status.ts";
+import { type Words, wordsIn } from "../history/words.ts";
 import { readModels } from "../models/settings.ts";
 import { findRun } from "../runs.ts";
+import { fit, wrapped } from "../show/look.ts";
+import { askPython, refusalIn } from "../trials/python.ts";
 import { EVERY_MODEL, isOn, LEARNING_FLAGS, storedFlags } from "../work/flags.ts";
 import { type LearnPlace, learnedLines, learnerFor, NOT_TRIED, runsOf } from "../work/learn.ts";
 import { chooseModel } from "../work/provider.ts";
@@ -61,7 +68,7 @@ export const learnYes: Command = {
   options: {},
   summary: "say yes to a lesson that waits, so that it counts from the next run on",
   help: `ARTIFACT and DIGEST are the two words that the proposal of the lesson prints.
-Nothing counts before this yes, and it is refused when the store has no promotion in this build.`,
+The person sees the line and the digest, and says yes. Nothing counts before that yes.`,
   run: yesCommand,
 };
 
@@ -126,30 +133,70 @@ async function learnCommand({ given, output, kernel, io, look }: Invocation): Pr
   return NOT_TRIED.has(learned.code) ? EXIT.failedCheck : EXIT.success;
 }
 
-async function yesCommand({ given, output, kernel, look }: Invocation): Promise<ExitCode> {
-  const [artifact_id = "", sha256 = ""] = given.places;
+async function yesCommand(invocation: Invocation): Promise<ExitCode> {
+  const { given, io, output, kernel, look } = invocation;
+  const [artifact_id = "", digest = ""] = given.places;
+  const language = languageOf(io.env);
+  const words = wordsIn(language);
   const owner = await kernel.owner();
-  // The store refuses every promotion until the gate of M4.4 is in this build. Nothing here makes a lesson live on its own.
-  await owner.call("store.approve_and_promote", { artifact_id, sha256 });
-  if (!(await isLive(owner, artifact_id, sha256))) {
-    throw new UsageError(`${artifact_id} is not at ${sha256}. Nothing counts yet`);
-  }
-  output.result({ artifact_id, sha256, live: true }, () =>
-    look.good(`✓ ${artifact_id} counts from the next run on`),
+  const change = await waiting(
+    owner,
+    (await proposalOf(invocation, artifact_id, digest, words)).candidate.candidate_id,
+    words,
+  );
+  // The person sees the exact line and the digest before the yes counts (plan §10.1).
+  const seen = await changeText(await changeOf(owner, kernel.appHome, change), language, look);
+  await mustAgree(invocation, seen, words.askYes, words);
+  const story = await sayYes(owner, change);
+  output.result(story, () =>
+    [
+      look.good(fit(words.accepted(whatOf(change)), look.width)),
+      wrapped(afterYes(story, words), look.width),
+    ].join("\n"),
   );
   return EXIT.success;
 }
 
-/** Whether the live pointer of the artifact is this version. Reads every page of the artifacts. */
-async function isLive(owner: KernelClient, artifact_id: string, sha256: string): Promise<boolean> {
-  let cursor: string | undefined;
-  do {
-    const page = await owner.call("store.list_artifacts", cursor === undefined ? {} : { cursor });
-    const found = page.items.find((item) => item.artifact_id === artifact_id);
-    if (found !== undefined) return found.current_sha256 === sha256;
-    cursor = page.next_cursor ?? undefined;
-  } while (cursor !== undefined);
-  return false;
+/**
+ * The proposal of this artifact at this digest. A lesson that the store has staged but nobody has proposed yet is proposed by the
+ * engine, as `python -m harness_evolve learned` does. A wrong digest finds nothing, and is refused.
+ */
+async function proposalOf(
+  { io, kernel }: Invocation,
+  artifact_id: string,
+  digest: string,
+  words: Words,
+): Promise<Proposal> {
+  const owner = await kernel.owner();
+  const found = await proposalIn(owner, artifact_id, digest);
+  if (found !== null) return found;
+  const made = await askPython({
+    args: ["-m", "harness_evolve", "learned", "--app-home", kernel.appHome],
+    io,
+  });
+  if (made.code !== 0) {
+    throw new UsageError(
+      refusalIn("evolve", made.err)?.words ?? words.noChange(`${artifact_id} ${digest}`),
+    );
+  }
+  const after = await proposalIn(owner, artifact_id, digest);
+  if (after === null) throw new UsageError(words.noChange(`${artifact_id} ${digest}`));
+  return after;
+}
+
+async function proposalIn(
+  owner: KernelClient,
+  artifact_id: string,
+  digest: string,
+): Promise<Proposal | null> {
+  for await (const change of allChanges(owner)) {
+    if (
+      change.candidate.artifact_id === artifact_id &&
+      change.candidate.candidate_sha256 === digest
+    )
+      return change;
+  }
+  return null;
 }
 
 /** The project of the run and the model that the command line has chosen. */

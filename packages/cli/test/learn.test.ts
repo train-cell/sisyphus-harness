@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { LEARNING_FLAGS } from "../src/work/flags.ts";
 import { allow } from "./support/stand-ins.ts";
-import type { Said } from "./support/terminal.ts";
+import type { Around, Said } from "./support/terminal.ts";
 import { bash, Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -36,7 +36,7 @@ async function flagValue(flag_id: string): Promise<unknown> {
 
 /** Every test starts with learning off, as a fresh profile does. */
 async function resetSwitches(): Promise<void> {
-  for (const flag_id of ["learning.corrections", "learning.experience"]) {
+  for (const flag_id of ["learning.corrections", "learning.experience", "evolve.propose"]) {
     expect((await shop.cli(["flags", "set", flag_id, "off"])).exit).toBe(0);
   }
   expect((await shop.cli(["learn", "off"])).exit).toBe(0);
@@ -85,7 +85,6 @@ const LEARNER_CODES = [
   "does_not_help",
   "learning_failed",
   "no_room",
-  "lesson_not_tried",
   "computer_busy",
   "budget_is_out",
   "proposed",
@@ -200,6 +199,9 @@ describe("learn and learn yes", () => {
 /** As `correctedConversation`, and the first try of the lesson has its own turns: it asks for pnpm too, and nobody can allow it. */
 async function trialConversation(
   beforeCorrection: () => void = () => undefined,
+  correction = GREEK_CORRECTION,
+  lesson = LESSON_IN_PROMPT,
+  secondTry: unknown = { ...bash(`${lesson} install`), when: { contains: lesson } },
 ): Promise<{ model: ReplayServer; second: Said }> {
   expect((await shop.cli(["flags", "set", "learning.corrections", "on"])).exit).toBe(0);
   expect((await shop.cli(["learn", "on"])).exit).toBe(0);
@@ -212,13 +214,18 @@ async function trialConversation(
     says(text("Εντάξει.")),
     bash("npm install"),
     says(text("Έγινε.")),
-    { ...bash("pnpm install"), when: { contains: LESSON_IN_PROMPT } },
+    secondTry,
     says(text("Έγινε.")),
+    says(text("Εντάξει.")),
+    says(text("Εντάξει.")),
+    says(text("Εντάξει.")),
   ]);
-  const second = await runWithYes(["run", "Όχι, βάλε pnpm αντί για npm.", "--continue"]);
-  expect(second.exit).toBe(0);
-  return { model, second };
+  const corrected = await runWithYes(["run", correction, "--continue"]);
+  expect(corrected.exit).toBe(0);
+  return { model, second: corrected };
 }
+
+const GREEK_CORRECTION = "Όχι, βάλε pnpm αντί για npm.";
 
 /** Only the second try has it: a rule that the run reads is written in the system prompt. */
 const LESSON_IN_PROMPT = "pnpm";
@@ -291,4 +298,120 @@ describe("a try of a lesson is a run of its own", () => {
     expect(second.err).toMatch(/no commit in git to copy|δεν έχει commit στο git/);
     expect(second.err).toContain("error: ERR_LEARN_ROOM");
   });
+});
+
+/** The correction, the words that ask for a yes and for an undo, and the language of the person. */
+const LANGUAGES = [
+  {
+    name: "in Greek",
+    correction: GREEK_CORRECTION,
+    lesson: LESSON_IN_PROMPT,
+    ask: "Να μπει σε χρήση;",
+    undo: "Να αναιρεθεί;",
+    env: { LANG: "el_GR.UTF-8" },
+    didNotHelp: "Ο κανόνας δεν βοήθησε σε δεύτερη δοκιμή",
+  },
+  {
+    name: "in English",
+    correction: "No, use yarn instead of npm.",
+    lesson: "yarn",
+    ask: "Use this from now on?",
+    undo: "Take this back?",
+    env: { LANG: "en_US.UTF-8" },
+    didNotHelp: "The rule did not help in a second try",
+  },
+] as const;
+
+/** The person at a terminal who says yes to the question that is asked there. */
+const answering = (env: Record<string, string>, question: string): Around => ({
+  env: { ...shop.env, ...env },
+  isTerminal: true,
+  columns: 200,
+  replies: [[question, "ναι"]],
+});
+
+/** Whether a conversation begun now has the lesson in the system prompt of its last request. */
+async function hasLessonNow(model: ReplayServer, goal: string, lesson: string): Promise<boolean> {
+  const ran = await runWithYes(["run", goal, "--json"]);
+  expect(ran.exit).toBe(0);
+  const last = model.player.requests.at(-1);
+  return systemTextOf(last?.request.messages ?? []).includes(lesson);
+}
+
+describe("a lesson counts from its yes on", () => {
+  // Each test has a kernel of its own: a lesson of one test is not in the next one's store.
+  let original = shop;
+  beforeEach(async () => {
+    original = shop;
+    shop = await Workshop.open();
+  });
+  afterEach(async () => {
+    await shop.close();
+    shop = original;
+  });
+  for (const { name, correction, lesson, ask, undo, env } of LANGUAGES) {
+    it(`${name}: the proposal waits, a wrong digest counts for nothing, and the yes puts it in use for the next conversation`, async () => {
+      const { model, second } = await trialConversation(undefined, correction, lesson);
+      const told = `${second.out}${second.err}`;
+      const [, artifact_id = "", digest = ""] = /learn yes (\S+) ([0-9a-f]{64})/.exec(told) ?? [];
+      expect(artifact_id).not.toBe("");
+      expect(await learningNotes()).toEqual(["proposed"]);
+      // The engine makes the proposal of a lesson only while the switch of proposals is on, which the person sets.
+      expect((await shop.cli(["flags", "set", "evolve.propose", "on"])).exit).toBe(0);
+      // A wrong digest is refused, and the lesson is not in the next conversation.
+      const wrong = await shop.cli(
+        ["learn", "yes", artifact_id, "0".repeat(64)],
+        answering(env, ask),
+      );
+      expect(wrong.exit).not.toBe(0);
+      expect(await hasLessonNow(model, "Εγκατάστησε τις εξαρτήσεις ξανά.", lesson)).toBe(false);
+      // The yes: the person sees the line and the digest, and from then on the lesson is in the prompt.
+      const yes = await shop.cli(["learn", "yes", artifact_id, digest], answering(env, ask));
+      expect(yes.exit).toBe(0);
+      expect(`${yes.out}${yes.err}`).toContain(lesson);
+      expect(await hasLessonNow(model, "Εγκατάστησε τις εξαρτήσεις ξανά.", lesson)).toBe(true);
+      // Undo takes the lesson back, and the conversation after it is without it.
+      const { items } = await shop.at.owner.call("promotion.candidates", {
+        limit: 200,
+        cursor: null,
+      });
+      const change = items.find(({ candidate }) => candidate.artifact_id === artifact_id);
+      const took = await shop.cli(
+        ["undo", change?.candidate.candidate_id ?? ""],
+        answering(env, undo),
+      );
+      expect(took.exit).toBe(0);
+      expect(await hasLessonNow(model, "Εγκατάστησε τις εξαρτήσεις άλλη μία φορά.", lesson)).toBe(
+        false,
+      );
+    });
+  }
+});
+
+describe("a lesson whose second try does not help is not proposed", () => {
+  // Each test has a kernel of its own: a lesson of one test is not in the next one's store.
+  let original = shop;
+  beforeEach(async () => {
+    original = shop;
+    shop = await Workshop.open();
+  });
+  afterEach(async () => {
+    await shop.close();
+    shop = original;
+  });
+  for (const { name, correction, lesson, didNotHelp } of LANGUAGES) {
+    it(`${name}: nothing waits, and the sentence says why`, async () => {
+      // The second try runs npm again, so the lesson did not change what the model does.
+      const { second } = await trialConversation(
+        undefined,
+        correction,
+        lesson,
+        bash("npm install"),
+      );
+      const told = `${second.out}${second.err}`;
+      expect(told).toContain(didNotHelp);
+      expect(told).not.toMatch(/learn yes/);
+      expect(await learningNotes()).toEqual(["does_not_help"]);
+    });
+  }
 });
