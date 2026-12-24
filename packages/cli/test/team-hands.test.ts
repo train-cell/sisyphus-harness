@@ -5,21 +5,26 @@ import type { ContractTypes } from "@harness/protocol";
 import { type TaskContract, TaskOver } from "@harness/runtime";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { HelperGuard } from "../src/team/guard.ts";
 import { KernelHands } from "../src/team/hands.ts";
+import { RunApprover } from "../src/work/approver.ts";
 import { newRunId } from "../src/work/begin.ts";
 import { checksFor } from "../src/work/checks.ts";
 import { contractOf } from "../src/work/contract.ts";
+import { hookFolders } from "../src/work/hook-places.ts";
 import { projectAt } from "../src/work/project.ts";
 import { ends, linesIn, receiptOf, writesOn } from "./support/taken.ts";
 import { plainLook } from "./support/terminal.ts";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
+const guards: HelperGuard[] = [];
 beforeAll(async () => {
   shop = await Workshop.open();
   await shop.scene([says(text("Ναι."))]);
 });
 afterAll(async () => {
+  for (const guard of guards.splice(0)) guard.close();
   await closeReplays();
   await shop.close();
 });
@@ -47,20 +52,29 @@ async function leadIn(mode: TaskContract["mode"]): Promise<ContractTypes["Run"]>
 class Enough extends Error {}
 
 const nothing = async () => undefined;
+// stands in: the crew, which only writes down who has begun. `team-ways.test.ts` has the real one.
 const listening = { began: nothing, answered: () => undefined };
 const never = new AbortController().signal;
 
-async function handsOf(lead: ContractTypes["Run"]): Promise<KernelHands> {
+async function handsOf(run: ContractTypes["Run"]): Promise<KernelHands> {
   const { at, env } = shop;
-  const look = plainLook();
+  const { system, home: appHome } = at;
+  const asking = {
+    ...{ owner: async () => at.owner, sitting: null, look: plainLook(), patienceMs: 0 },
+  };
+  const note = () => undefined;
+  const approver = new RunApprover({ ...asking, system, run, note, tell: nothing });
+  const guard = await HelperGuard.open({
+    ...{ appHome, run, approver, flags: [], folders: [...hookFolders(appHome)], onProblem: note },
+    ...{ modelId: "replay-model", providerId: "replay" },
+  });
+  guards.push(guard);
   return new KernelHands({
     around: {
-      ...{ appHome: at.home, own: await readProject(at.home), hookFolders: [], note: () => {} },
-      asking: { owner: async () => at.owner, sitting: null, look, patienceMs: 0 },
+      ...{ appHome, own: await readProject(appHome), hookFolders: [], note, asking },
     },
-    ...{ env, system: at.system, lead, until: null, talk: null, tell: nothing },
+    ...{ env, system, lead: run, guard, until: null, talk: null, tell: nothing },
     ...{ worker: "replay/replay-model", planner: "replay/replay-model" },
-    guard: { start: async (errand) => errand, stop: nothing },
     // stands in: the place of the agent at its model. Its run has begun then, and what a model does with it is shown by the tests of whole tasks.
     rooms: { at: () => Promise.reject(new Enough()) },
   });
