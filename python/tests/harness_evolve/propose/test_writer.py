@@ -160,6 +160,19 @@ def test_a_program_that_fails_leaves_nothing_open(desk: Desk, program: str) -> N
     assert unknown + used_tokens(desk) == 20_000
 
 
+def test_a_program_that_cannot_start_costs_nothing(desk: Desk, tmp_path: Path) -> None:
+    case = a_case(CONTEXT_LOSS)
+    left_to_a_model(desk, RULE, case)
+    model = Model("local", "able", "rev-1", "Q4")
+    measured(desk, model, "able", ABLE)
+    writer = CommandWriter([str(tmp_path / "no-program")], model, most_usd=0.0, seconds=60)
+    answer = desk.propose(case, artifact_id=RULE, writer=writer)
+    assert isinstance(answer, NoProposal)
+    assert answer.code == "unfit"
+    # Nobody was asked, so nothing is charged.
+    assert (held_tokens(desk), used_tokens(desk)) == ((0, 0), 0)
+
+
 def test_a_model_that_uses_more_than_it_may_is_charged_for_all_of_it(
     desk: Desk, tmp_path: Path
 ) -> None:

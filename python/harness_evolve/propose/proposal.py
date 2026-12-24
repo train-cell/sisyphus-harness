@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.task import load_suite
+from harness_memory.distill.author import NOT_STARTED
 from harness_memory.errors import MemoryFailure
 from harness_protocol.client import KernelClient, KernelError
 
@@ -363,7 +364,9 @@ class Proposer:
             purse.settle(name, None, None)
             raise EvolveFailure(UNFIT, say(LOST, case.language)) from None
         except MemoryFailure as problem:
-            purse.settle(name, None, None)
+            # Nobody was asked when the program did not even start.
+            used = (0, 0.0) if problem.code == NOT_STARTED else (None, None)
+            purse.settle(name, *used)
             raise EvolveFailure(UNFIT, problem.message) from None
         purse.settle(name, written.tokens, written.cost_usd)
         trial.wrote(Amount(written.cost_usd, written.tokens))
