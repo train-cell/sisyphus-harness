@@ -177,7 +177,7 @@ fn ends_what_is_damaged(is_untried: bool, status: &str) {
         let page = call(&mut desk.system, "promotion.candidates", over);
         assert_eq!(page["unreadable"][0]["candidate_id"], json!("cand-a"));
         // Its place is free, and it is ended only once.
-        let end = json!({"command_id": "no-2", "candidate_id": "cand-a", "reason": "χάλασε"});
+        let end = json!({"command_id": "no-2", "candidate_id": "cand-a", "reason": "χάλασε", "is_untried": is_untried});
         let refused = code(&mut desk.system, "promotion.reject", end);
         assert_eq!(refused, "ERR_INVALID_TRANSITION", "{damage}");
         let next = desk.grown("cand-c", "rule.a", (kind, ring, &[("RULE.md", "new")]));

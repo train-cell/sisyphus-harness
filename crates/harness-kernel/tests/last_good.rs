@@ -128,6 +128,66 @@ fn a_file_that_a_person_has_edited_stays_and_is_named() {
     assert_eq!(last_good(&mut lab)["due"], Value::Null);
 }
 
+/// The part was changed and put away since then. It has to come out again with the version of the good state, and not with the bad one.
+#[test]
+fn a_part_that_was_put_away_comes_back_as_it_was_in_the_good_state() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", "rule.one", "Κράτα το έργο.");
+    lab.in_use("cand-2", "rule.two", "Μίλα ελληνικά.");
+    let good = lab.live_files();
+    let state = keep(&mut lab);
+    lab.in_use("cand-3", "rule.one", "Ξέχνα το έργο.");
+    for part in ["rule.one", "rule.two"] {
+        let ask = json!({"artifact_id": part});
+        ok(&mut lab.owner, "store.archive_organ", ask);
+    }
+    assert!(lab.live_files().is_empty());
+    let shown = last_good(&mut lab)["back"].clone();
+    // It says from which version each of them goes back.
+    let from = |part: &str, id: &str| json!({"artifact_id": part, "from_sha256": lab.wished(id), "to_sha256": state["items"][part]});
+    assert_eq!(
+        shown["parts"],
+        json!([from("rule.one", "cand-3"), from("rule.two", "cand-2")])
+    );
+    let done = restore(&mut lab, &state);
+    assert_eq!(
+        (&done["parts"], &done["left"]),
+        (&shown["parts"], &json!([]))
+    );
+    assert_eq!(lab.live_files(), good);
+    assert_eq!(lab.status("cand-3"), "rolled_back");
+    assert_eq!(lab.open_rows(), 0);
+}
+
+/// The gate can need minutes to read the runs. Nobody waits for it who wants to take something back.
+#[test]
+fn an_undo_does_not_wait_for_a_comparison() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", "rule.one", "Κράτα το έργο.");
+    lab.in_use("cand-2", "rule.one", "Κράτα και τον κλάδο.");
+    let now = last_good(&mut lab);
+    let ask = json!({
+        "command_id": "compare", "experiment_id": "drift-nobody", "state_id": now["state"]["state_id"],
+        "live_sha256": now["live_sha256"],
+    });
+    let point = "kernel.settle_drift.before_compare";
+    let mut held = lab.held_at(point, "promotion.settle_drift", &ask);
+    let done = lab.undo("cand-2", json!({}));
+    assert_eq!(done["result"]["status"], "rolled_back", "{done}");
+    assert!(held.waits(), "the undo has waited for it");
+    // Nobody has made these runs, so the comparison itself has no answer.
+    let answer = held.go_on();
+    assert!(answer.get("error").is_some(), "{answer}");
+    // A kernel that is killed there has written nothing down.
+    let now = last_good(&mut lab);
+    let ask = json!({
+        "command_id": "again", "experiment_id": "drift-nobody", "state_id": now["state"]["state_id"],
+        "live_sha256": now["live_sha256"],
+    });
+    lab.killed_at(point, "promotion.settle_drift", &ask);
+    assert_eq!(lab.count("SELECT count(*) FROM drift_checks"), 0);
+}
+
 #[test]
 fn the_owner_says_yes_only_to_what_they_have_seen() {
     let mut lab = Lab::new();

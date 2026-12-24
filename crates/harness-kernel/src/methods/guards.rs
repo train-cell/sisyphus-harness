@@ -14,7 +14,7 @@ use harness_guards::locks::{Kind, LockName};
 use harness_guards::loops::{self, Ask};
 use harness_guards::pressure::Battery;
 use harness_ledger::budget::AtMost;
-use harness_ledger::evolution::brake::is_lesson;
+use harness_ledger::evolution::brake::can_be_lesson;
 use harness_ledger::{LedgerError, Space, Transaction};
 use harness_protocol::contracts_generated::rpc_generated::PrincipalKind;
 use harness_protocol::error::{Code, ContractError};
@@ -127,7 +127,8 @@ fn begin_trial(
         run_id: trial.run_id.clone(),
     };
     let begun = app.ledger.command_with(Space::Normal, &key, params, |tx| {
-        if !is_lesson(&trial.cluster_id) {
+        // There is no version yet, only its names. `promotion.propose` asks again when the files are there.
+        if !can_be_lesson(&trial.cluster_id, &trial.artifact_id) {
             check_brake(tx)?;
         }
         let begun = loops::begin_in(&app.ledger, tx, &app.guards.kill_switch, &limits, &ask)?;

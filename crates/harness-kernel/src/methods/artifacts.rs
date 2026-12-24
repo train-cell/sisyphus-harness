@@ -8,7 +8,7 @@ use super::{Context, act, decode};
 use crate::errors::KernelError;
 use harness_guards::killswitch::Part;
 use harness_ledger::evolution::organs;
-use harness_ledger::journal;
+use harness_ledger::{Space, journal};
 use harness_protocol::contracts_generated::artifact_generated::{ArtifactManifest, OriginKind};
 use harness_protocol::validate;
 use harness_store::names::{is_id, safe_relative_path};
@@ -155,12 +155,19 @@ pub fn stage_candidate(context: &Context<'_>, params: &Value) -> Result<Value, K
             "answer": {"artifact_id": manifest.artifact_id.0, "sha256": manifest.sha256.0},
         }))
     };
-    act(context, "store.stage_candidate", params, plan, || {
-        check_switch(context, &manifest)?;
-        check_candidate(context, &name)?;
-        let digest = context.app.store.artifacts.stage(&folder, &manifest)?;
-        Ok(json!({"artifact_id": manifest.artifact_id.0, "sha256": digest}))
-    })
+    act(
+        Space::Normal,
+        context,
+        "store.stage_candidate",
+        params,
+        plan,
+        || {
+            check_switch(context, &manifest)?;
+            check_candidate(context, &name)?;
+            let digest = context.app.store.artifacts.stage(&folder, &manifest)?;
+            Ok(json!({"artifact_id": manifest.artifact_id.0, "sha256": digest}))
+        },
+    )
 }
 
 /// `store.rollback`: moves the live pointer back to an earlier version. The store reads no policy flag for it.
@@ -187,16 +194,23 @@ pub fn rollback(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
             "answer": serde_json::to_value(&receipt).map_err(|_| KernelError::internal())?,
         }))
     };
-    act(context, "store.rollback", params, plan, || {
-        // A call without a command has no plan.
-        check_goes_back(context, id, &digest)?;
-        let receipt = context
-            .app
-            .store
-            .artifacts
-            .rollback_planned(id, &digest, &planned)?;
-        serde_json::to_value(&receipt).map_err(|_| KernelError::internal())
-    })
+    act(
+        Space::Reserve,
+        context,
+        "store.rollback",
+        params,
+        plan,
+        || {
+            // A call without a command has no plan.
+            check_goes_back(context, id, &digest)?;
+            let receipt = context
+                .app
+                .store
+                .artifacts
+                .rollback_planned(id, &digest, &planned)?;
+            serde_json::to_value(&receipt).map_err(|_| KernelError::internal())
+        },
+    )
 }
 
 /// Going back needs no gate, so it leads only to a version that came before the live one.
@@ -246,11 +260,18 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             "answer": {"artifact_id": id, "archived_sha256": digest},
         }))
     };
-    act(context, "store.archive_organ", params, plan, || {
-        organs::check_free(&context.app.ledger, id)?;
-        let digest = context.app.store.artifacts.archive(id)?;
-        Ok(json!({"artifact_id": id, "archived_sha256": digest}))
-    })
+    act(
+        Space::Normal,
+        context,
+        "store.archive_organ",
+        params,
+        plan,
+        || {
+            organs::check_free(&context.app.ledger, id)?;
+            let digest = context.app.store.artifacts.archive(id)?;
+            Ok(json!({"artifact_id": id, "archived_sha256": digest}))
+        },
+    )
 }
 
 /// `store.restore_organ`: restores an archived organ to its live folder (system only).
@@ -266,8 +287,15 @@ pub fn restore_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             "answer": {"artifact_id": id, "restored": true},
         }))
     };
-    act(context, "store.restore_organ", params, plan, || {
-        context.app.store.artifacts.restore(id)?;
-        Ok(json!({"artifact_id": id, "restored": true}))
-    })
+    act(
+        Space::Normal,
+        context,
+        "store.restore_organ",
+        params,
+        plan,
+        || {
+            context.app.store.artifacts.restore(id)?;
+            Ok(json!({"artifact_id": id, "restored": true}))
+        },
+    )
 }

@@ -5,9 +5,9 @@
 //! A failure is a change that the gate, the canary or a person has refused or taken back. A trial that ended without a word about the
 //! change is none, and neither is a lesson of a person.
 
-use crate::codec::to_json;
+use crate::codec::{text_of, to_json};
 use crate::error::{Result, is_unreadable};
-use crate::evolution::candidates::Columns;
+use crate::evolution::candidates::{Columns, TrustRing};
 use crate::evolution::prediction;
 use crate::ledger::Ledger;
 use rusqlite::{Connection, Transaction, params};
@@ -18,10 +18,22 @@ const LESSON: &str = "lesson-";
 /// The rows are few, so one that is much older than any run of failures is not looked at.
 const FAR_BACK: i64 = 1000;
 
-/// Whether a change is what a person has taught. The gate never sees one: the person reads its lines and says yes or no.
+/// The kind and the ring of the only thing that can be a lesson: lines in words, which a person can read and judge.
+const TAUGHT: (&str, TrustRing) = ("prompt_module", TrustRing::Ring2a);
+/// The names of such parts begin like this.
+const RULE: &str = "rule.";
+
+/// Whether a change is what a person has taught. The gate never sees one: the person reads its lines and says yes or no. Whoever proposes
+/// names the case, so the name alone opens no door. A skill, a hook or a setting goes through the gate, whatever its case is called.
 #[must_use]
-pub fn is_lesson(cluster_id: &str) -> bool {
-    cluster_id.starts_with(LESSON)
+pub fn is_lesson(cluster_id: &str, artifact_type: &str, ring: Option<TrustRing>) -> bool {
+    cluster_id.starts_with(LESSON) && (artifact_type, ring) == (TAUGHT.0, Some(TAUGHT.1))
+}
+
+/// The same before there is a version, when only the names are known. What comes of it is looked at again (`is_lesson`).
+#[must_use]
+pub fn can_be_lesson(cluster_id: &str, artifact_id: &str) -> bool {
+    cluster_id.starts_with(LESSON) && artifact_id.starts_with(RULE)
 }
 
 /// How a change has ended. One that was taken back later has two ends, and the last one counts.
@@ -172,10 +184,24 @@ pub fn release_in(
     Ok(before)
 }
 
-/// How many changes that models of this level wrote have become the default since a moment. A clock that was set back makes none of them forgotten.
-pub fn promoted_since(connection: &Connection, level: i64, since_utc: &str) -> Result<i64> {
-    let sql = "SELECT count(*) FROM rollouts r JOIN evolution_candidates c USING (candidate_id)
-               WHERE r.promoted_at >= ?1 AND r.level = ?2 AND c.cluster_id NOT GLOB ?3 AND coalesce(c.authors_json, '[]') != '[]'";
-    let given = params![since_utc, level, format!("{LESSON}*")];
-    Ok(connection.query_row(sql, given, |row| row.get(0))?)
+/// How many changes have come into use since a moment. A clock that was set back makes none of them forgotten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Promoted {
+    /// Whoever wrote them, also when no model did. A lesson is no change of the harness.
+    pub all: i64,
+    /// So many of them by models that may do only small ones.
+    pub of_level_1: i64,
+}
+
+pub fn promoted_since(connection: &Connection, since_utc: &str) -> Result<Promoted> {
+    let sql = "SELECT count(*), coalesce(sum(r.level <= 1), 0) FROM rollouts r JOIN evolution_candidates c USING (candidate_id)
+               WHERE r.promoted_at >= ?1 AND NOT (c.cluster_id GLOB ?2 AND c.artifact_type = ?3 AND c.trust_ring = ?4)";
+    let (kind, ring) = (TAUGHT.0, text_of(&TAUGHT.1)?);
+    let given = params![since_utc, format!("{LESSON}*"), kind, ring];
+    Ok(connection.query_row(sql, given, |row| {
+        Ok(Promoted {
+            all: row.get(0)?,
+            of_level_1: row.get(1)?,
+        })
+    })?)
 }

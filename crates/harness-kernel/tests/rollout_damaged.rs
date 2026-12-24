@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::evolving::{Lab, PILOT, Task, text};
+use common::evolving::{Lab, PILOT, Task, code_of, text};
 use common::machine::ok;
 use serde_json::{Value, json};
 
@@ -207,4 +207,47 @@ fn the_reason_of_an_undo_that_never_was_is_not_told_later() {
     assert_eq!(story["reason"], "an older version of the part was put back");
     assert_eq!(failed(&mut lab), 1, "it went for itself");
     assert_eq!(lab.status("cand-2"), "promoted");
+}
+
+/// A link in the place of a part leads to files of somebody else, and the kernel has no business there.
+#[test]
+fn a_link_in_the_place_of_a_part_is_not_followed() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", PART, OLD);
+    lab.in_canary("cand-2", PART, BAD);
+    lab.sessions("cand-2", 20, |_| Task::Good);
+    let live = lab.live_file(PART);
+    let part = live.ancestors().nth(2).unwrap();
+    let outside = lab.home.marker("mine");
+    std::fs::rename(part, &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, part).unwrap();
+    let before = names_in(&outside);
+    let refused = lab.try_step("promotion.promote", "cand-2");
+    assert_eq!(code_of(&refused), "ERR_ARTIFACT_PATH", "{refused}");
+    let undo = lab.undo("cand-1", json!({}));
+    assert_eq!(code_of(&undo), "ERR_ARTIFACT_PATH", "{undo}");
+    lab.again(&[]);
+    assert_eq!(names_in(&outside), before);
+    // With the folder in its place again everything goes on.
+    std::fs::remove_file(part).unwrap();
+    std::fs::rename(&outside, part).unwrap();
+    assert_eq!(
+        lab.undo("cand-1", json!({}))["result"]["status"],
+        "rolled_back"
+    );
+}
+
+/// Every file below a folder with its text.
+fn names_in(folder: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    for one in std::fs::read_dir(folder).unwrap() {
+        let path = one.unwrap().path();
+        if path.is_dir() {
+            found.extend(names_in(&path));
+        } else {
+            found.push((path.clone(), std::fs::read(&path).unwrap()));
+        }
+    }
+    found.sort();
+    found
 }

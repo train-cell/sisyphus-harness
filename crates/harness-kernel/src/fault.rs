@@ -26,6 +26,7 @@ pub const POINTS: &[&str] = &[
     "kernel.roll_back.before_switch",
     "kernel.restore.after_plan",
     "kernel.restore.after_part",
+    "kernel.settle_drift.before_compare",
 ];
 
 /// Every fault point of this crate, in the order of the code.

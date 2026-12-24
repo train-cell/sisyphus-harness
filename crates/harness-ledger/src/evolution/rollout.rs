@@ -10,7 +10,7 @@
 use crate::clock::{contract_millis, utc_text};
 use crate::codec::{canonical, digest, from_stored, to_json};
 use crate::error::{LedgerError, Result, is_unreadable};
-use crate::evolution::brake::{self, Outcome, is_lesson};
+use crate::evolution::brake::{self, Outcome};
 use crate::evolution::canary::Verdict;
 use crate::evolution::candidates::{self, CandidateRecord, CandidateStatus as Status, Evidence};
 use crate::evolution::gate;
@@ -58,7 +58,7 @@ pub struct Rollout {
     pub decided_by: DecidedBy,
     /// The word of the gate that it goes on. `None` for a lesson.
     pub decision_sha256: Option<String>,
-    /// The lowest level of its authors when it began.
+    /// The lowest level of its authors: when it began, and then when it came into use.
     pub level: i64,
     pub pilot_project_id: Option<String>,
     pub approved_at: Option<String>,
@@ -100,7 +100,7 @@ pub fn accepted_on(connection: &Connection, candidate: &CandidateRecord) -> Resu
 }
 
 /// What the gate has said about who decides. A change that the gate has not accepted has nobody.
-fn who_decides(connection: &Connection, candidate: &CandidateRecord) -> Result<DecidedBy> {
+pub fn who_decides(connection: &Connection, candidate: &CandidateRecord) -> Result<DecidedBy> {
     let said = gate::latest_on(connection, &candidate.candidate_id)?;
     let is_automatic = said.is_some_and(|said| said["decides"] == "automatic");
     Ok(if is_automatic {
@@ -112,7 +112,7 @@ fn who_decides(connection: &Connection, candidate: &CandidateRecord) -> Result<D
 
 /// The accept of the gate that this change goes on, unless it is a lesson. An older one does not count.
 fn accept_for(connection: &Connection, candidate: &CandidateRecord) -> Result<Option<String>> {
-    if is_lesson(&candidate.cluster_id) {
+    if candidate.is_lesson() {
         return Ok(None);
     }
     accepted_on(connection, candidate)?
@@ -161,21 +161,28 @@ pub fn approve_in(
     step(ledger, tx, candidate_id, Status::Approved)
 }
 
-/// The yes of the owner as it was written down, with its mark. The kernel checks the mark before each step.
-pub fn yes_on(connection: &Connection, candidate_id: &str) -> Result<Option<(String, String)>> {
-    let found: Option<(Option<String>, Option<String>)> = connection
-        .query_row(
-            "SELECT approved_at, approval_mark FROM rollouts WHERE candidate_id = ?1",
-            [candidate_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    Ok(found.and_then(|(at, mark)| at.zip(mark)))
+/// The yes of the owner as it was written down.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Yes {
+    /// Nobody has said it.
+    None,
+    /// The moment, and the mark that the kernel checks before each step.
+    Marked(String, String),
+    /// A moment without a mark, or a mark without a moment. The kernel writes both at once, so somebody else wrote this.
+    Halved,
 }
 
-/// `yes_on`, for whoever holds no connection.
-pub fn yes(ledger: &Ledger, candidate_id: &str) -> Result<Option<(String, String)>> {
-    ledger.read(|connection| yes_on(connection, candidate_id))
+pub fn yes(ledger: &Ledger, candidate_id: &str) -> Result<Yes> {
+    let sql = "SELECT approved_at, approval_mark FROM rollouts WHERE candidate_id = ?1";
+    let found: Option<(Option<String>, Option<String>)> = ledger.read(|connection| {
+        let read = |row: &Row<'_>| Ok((row.get(0)?, row.get(1)?));
+        Ok(connection.query_row(sql, [candidate_id], read).optional()?)
+    })?;
+    Ok(match found {
+        None | Some((None, None)) => Yes::None,
+        Some((Some(at), Some(mark))) => Yes::Marked(at, mark),
+        Some(_) => Yes::Halved,
+    })
 }
 
 /// From here on one project shows what the new version would choose. A change on which nobody has to decide begins its way here.
@@ -187,7 +194,7 @@ pub fn shadow_in(
     level: i64,
 ) -> Result<()> {
     let candidate = candidates::load(tx, candidate_id)?;
-    if is_lesson(&candidate.cluster_id) {
+    if candidate.is_lesson() {
         return Err(rule(
             "/candidate_id",
             "a lesson goes into use as soon as its person says yes",
@@ -227,6 +234,15 @@ fn write_row(
     tx.execute(
         "INSERT OR REPLACE INTO rollouts (candidate_id, decided_by, decision_sha256, level) VALUES (?1, ?2, ?3, ?4)",
         params![candidate_id, decided_by.word(), decision_sha256, level],
+    )?;
+    Ok(())
+}
+
+/// The level that the models have now. A change can wait for weeks, and by then they may do less, or more.
+pub fn keep_level_in(tx: &Transaction<'_>, candidate_id: &str, level: i64) -> Result<()> {
+    tx.execute(
+        "UPDATE rollouts SET level = ?2 WHERE candidate_id = ?1",
+        params![candidate_id, level],
     )?;
     Ok(())
 }
@@ -447,12 +463,52 @@ pub struct Served {
     pub arm: String,
 }
 
-/// What a run gets.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Versions {
-    pub served: Vec<Served>,
+/// The changes that are watched or tried where a run works.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Open {
+    changes: Vec<(Tried, Proposal)>,
     /// Changes that ended here, because a part of their record does not read.
     pub unreadable: Vec<String>,
+}
+
+impl Open {
+    pub fn in_canary(&self) -> impl Iterator<Item = &str> {
+        let all = self.changes.iter().map(|(_, one)| &one.candidate);
+        all.filter(|one| one.status == Status::Canary)
+            .map(|one| one.candidate_id.as_str())
+    }
+}
+
+/// The open changes that a run could get. One whose record does not read ends: nobody can say any more what it is, so nobody gets it, and no
+/// session waits for it.
+pub fn open_for_in(ledger: &Ledger, tx: &Transaction<'_>, run_id: &str) -> Result<Open> {
+    place_of(tx, run_id)?.map_or_else(|| Ok(Open::default()), |place| open_in(ledger, tx, &place))
+}
+
+fn open_in(ledger: &Ledger, tx: &Transaction<'_>, place: &Place) -> Result<Open> {
+    let mut found = Open::default();
+    let mut statement = tx.prepare_cached(
+        "SELECT candidate_id FROM evolution_candidates WHERE status IN ('shadow', 'canary') ORDER BY candidate_id",
+    )?;
+    let open = statement.query_map([], |row| row.get(0))?;
+    let open: Vec<String> = open.collect::<rusqlite::Result<_>>()?;
+    for candidate_id in open {
+        let read = unless_damaged(tried_on(tx, &candidate_id).and_then(|tried| {
+            let is_here = place.is_in(tried.pilot.as_deref());
+            let proposal = is_here.then(|| proposals::load(tx, &candidate_id));
+            Ok(proposal.transpose()?.map(|proposal| (tried, proposal)))
+        }))?;
+        match read {
+            Some(here) => found.changes.extend(here),
+            // While its files are switched it cannot end. The next session comes by again.
+            None if journal::open_for(tx, &candidate_id)?.is_some() => {}
+            None => {
+                give_up_in(ledger, tx, &candidate_id, DOES_NOT_READ)?;
+                found.unreadable.push(candidate_id);
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// Which versions a run has to use. What is not named here has its live version. A session keeps what it got first, also when a change comes
@@ -464,33 +520,12 @@ pub fn versions_in(
     tx: &Transaction<'_>,
     run_id: &str,
     may_serve: impl Fn(&Proposal) -> bool,
-) -> Result<Versions> {
-    let mut found = Versions::default();
+) -> Result<Vec<Served>> {
+    let mut served = Vec::new();
     let Some(place) = place_of(tx, run_id)? else {
-        return Ok(found);
+        return Ok(served);
     };
-    let mut statement = tx.prepare_cached(
-        "SELECT candidate_id FROM evolution_candidates WHERE status IN ('shadow', 'canary') ORDER BY candidate_id",
-    )?;
-    let open = statement.query_map([], |row| row.get(0))?;
-    let open: Vec<String> = open.collect::<rusqlite::Result<_>>()?;
-    for candidate_id in open {
-        let read = unless_damaged(tried_on(tx, &candidate_id).and_then(|tried| {
-            let is_here = place.is_in(tried.pilot.as_deref());
-            let proposal = is_here.then(|| proposals::load(tx, &candidate_id));
-            Ok((tried, proposal.transpose()?))
-        }))?;
-        let Some((tried, proposal)) = read else {
-            // Nobody can say any more what it is, so nobody gets it, and no session waits for it.
-            if journal::open_for(tx, &candidate_id)?.is_none() {
-                give_up_in(ledger, tx, &candidate_id, DOES_NOT_READ)?;
-                found.unreadable.push(candidate_id);
-            }
-            continue;
-        };
-        let Some(proposal) = proposal else {
-            continue;
-        };
+    for (tried, proposal) in open_in(ledger, tx, &place)?.changes {
         let arm = if proposal.candidate.status == Status::Shadow {
             if !may_serve(&proposal) {
                 continue;
@@ -510,22 +545,23 @@ pub fn versions_in(
             )?
         };
         let candidate = proposal.candidate;
-        found.served.push(Served {
+        served.push(Served {
             sha256: if arm == "old" {
                 candidate.baseline_sha256
             } else {
                 Some(candidate.candidate_sha256)
             },
             artifact_id: candidate.artifact_id,
-            candidate_id,
+            candidate_id: candidate.candidate_id,
             arm,
         });
     }
-    found.served.extend(kept_in(tx, &place)?);
-    Ok(found)
+    served.extend(kept_in(tx, &place)?);
+    Ok(served)
 }
 
 /// Where a change is tried, and by how many.
+#[derive(Debug, Clone, PartialEq)]
 struct Tried {
     pilot: Option<String>,
     sessions_before: i64,
@@ -622,6 +658,33 @@ pub fn look_on(connection: &Connection, candidate_id: &str, rules: &Rules) -> Re
     Ok(look::compare(&old, &new, rules))
 }
 
+/// Whether another look would show something else than the last one. To read all sessions of a canary takes long, and every new session asks.
+pub fn has_news_in(tx: &Transaction<'_>, candidate_id: &str) -> Result<bool> {
+    let sql = "SELECT looked_through FROM rollouts WHERE candidate_id = ?1";
+    let through: Option<i64> = tx.query_row(sql, [candidate_id], |row| row.get(0))?;
+    let (Some(through), Some(_)) = (through, load_on(tx, candidate_id)?.look) else {
+        return Ok(true);
+    };
+    let newest = look::newest_event(tx)?;
+    if newest == through {
+        return Ok(false);
+    }
+    // An older backup of the file can be here again, and then its numbers begin anew.
+    if newest < through || look::has_news(tx, candidate_id, through)? {
+        return Ok(true);
+    }
+    looked_through_in(tx, candidate_id, newest)?;
+    Ok(false)
+}
+
+fn looked_through_in(tx: &Transaction<'_>, candidate_id: &str, newest: i64) -> Result<()> {
+    tx.execute(
+        "UPDATE rollouts SET looked_through = ?2 WHERE candidate_id = ?1",
+        params![candidate_id, newest],
+    )?;
+    Ok(())
+}
+
 /// Keeps what the last look has shown, and the end of the canary when there is one.
 pub fn keep_look_in(tx: &Transaction<'_>, candidate_id: &str, look: &Look) -> Result<()> {
     let text = canonical(&to_json(look)?);
@@ -629,6 +692,7 @@ pub fn keep_look_in(tx: &Transaction<'_>, candidate_id: &str, look: &Look) -> Re
         "UPDATE rollouts SET look_json = ?2 WHERE candidate_id = ?1",
         params![candidate_id, text],
     )?;
+    looked_through_in(tx, candidate_id, look::newest_event(tx)?)?;
     let verdict = match look.verdict {
         Verdict::Keep => Some("keep"),
         Verdict::RollBack => Some("roll_back"),

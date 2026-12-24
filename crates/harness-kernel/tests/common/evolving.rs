@@ -215,7 +215,7 @@ impl Lab {
         self.wish_for(&cluster, id, artifact, (kind, ring), words)
     }
 
-    fn wish_for(
+    pub fn wish_for(
         &mut self,
         cluster: &str,
         id: &str,
@@ -378,13 +378,8 @@ impl Lab {
 
     // ---------- sessions ----------
 
-    /// A new session of a project with one task. `task` says how it goes with the versions that it has.
-    pub fn session(
-        &mut self,
-        name: &str,
-        project: &str,
-        task: impl FnOnce(&BTreeMap<String, String>) -> Task,
-    ) -> Went {
+    /// A new session of a project with one task that is still running.
+    pub fn begun(&mut self, name: &str, project: &str) -> Begun {
         let (session, run) = (format!("sess-{name}"), format!("run-{name}"));
         ok(
             &mut self.system,
@@ -402,19 +397,20 @@ impl Lab {
         let token = token_of(&json!({"result": submitted}));
         let arms = self.arms(&run);
         let mut worker = worker(&self.home, &token);
-        for state in ["running", "verifying"] {
-            ok(&mut worker, "run.append_event", moves(&run, state));
-        }
-        let end = match task(&arms) {
-            Task::Good => receipt(&run, "succeeded", None, "passed"),
-            Task::Bad => receipt(&run, "failed", Some("checks_failed"), "failed"),
-        };
-        ok(
-            &mut worker,
-            "run.finish",
-            json!({"command_id": format!("end-{run}"), "run_id": run, "receipt": end}),
-        );
-        Went { run, arms }
+        ok(&mut worker, "run.append_event", moves(&run, "running"));
+        Begun { run, arms, worker }
+    }
+
+    /// A new session of a project with one task. `task` says how it goes with the versions that it has.
+    pub fn session(
+        &mut self,
+        name: &str,
+        project: &str,
+        task: impl FnOnce(&BTreeMap<String, String>) -> Task,
+    ) -> Went {
+        let begun = self.begun(name, project);
+        let how = task(&begun.arms);
+        begun.ends(how)
     }
 
     /// Which version a run has of each part that is watched or tried now, by the change.
@@ -435,6 +431,48 @@ impl Lab {
 
     pub fn owner_refused(&mut self, method: &str, ask: Value) -> String {
         refused(&mut self.owner, method, ask)
+    }
+}
+
+/// A task that is still running.
+pub struct Begun {
+    pub run: String,
+    pub arms: BTreeMap<String, String>,
+    worker: Client,
+}
+
+impl Begun {
+    pub fn has_new(&self, id: &str) -> bool {
+        self.arms.get(id).is_some_and(|arm| arm == "new")
+    }
+
+    /// A step of it ends with this code.
+    pub fn reaches(&mut self, code: &str) {
+        let payload = json!({"tool": "write", "turn": 0, "call": 0, "ok": false, "code": code, "failure_key": "a".repeat(64)});
+        let event = json!({"run_id": self.run, "event_type": "tool_result", "payload": payload});
+        ok(&mut self.worker, "run.append_event", event);
+    }
+
+    pub fn ends(mut self, task: Task) -> Went {
+        let run = self.run;
+        ok(
+            &mut self.worker,
+            "run.append_event",
+            moves(&run, "verifying"),
+        );
+        let end = match task {
+            Task::Good => receipt(&run, "succeeded", None, "passed"),
+            Task::Bad => receipt(&run, "failed", Some("checks_failed"), "failed"),
+        };
+        ok(
+            &mut self.worker,
+            "run.finish",
+            json!({"command_id": format!("end-{run}"), "run_id": run, "receipt": end}),
+        );
+        Went {
+            run,
+            arms: self.arms,
+        }
     }
 }
 
@@ -486,6 +524,13 @@ impl Lab {
         self.ledger()
             .write(|tx| Ok(tx.execute_batch(sql)?))
             .unwrap();
+    }
+
+    /// One text from the ledger.
+    pub fn word(&self, sql: &str) -> String {
+        let read =
+            |tx: &harness_ledger::Transaction<'_>| Ok(tx.query_row(sql, [], |row| row.get(0))?);
+        self.ledger().write(read).unwrap()
     }
 
     pub fn count(&self, sql: &str) -> i64 {
@@ -545,7 +590,7 @@ impl Lab {
         ]);
         let call = json!({"jsonrpc": "2.0", "id": "armed", "method": method, "params": ask});
         // What goes by itself is asked by the system, and going back by the owner.
-        let caller = if method == "promotion.promote" {
+        let caller = if matches!(method, "promotion.promote" | "promotion.settle_drift") {
             &mut self.system
         } else {
             &mut self.owner
@@ -585,7 +630,7 @@ impl Lab {
         let file = self.home.marker(&format!("hold-{number}"));
         let hold = format!("{point}:{}", file.to_str().unwrap());
         self.again(&[("HARNESS_HOLD", &hold)]);
-        let mut caller = if method == "promotion.promote" {
+        let mut caller = if matches!(method, "promotion.promote" | "promotion.settle_drift") {
             self.home.system()
         } else {
             self.home.owner()
@@ -609,6 +654,11 @@ pub struct Held {
 }
 
 impl Held {
+    /// Whether it still stands there, without an answer.
+    pub fn waits(&mut self) -> bool {
+        !self.caller.has_message()
+    }
+
     /// Lets it go on, and gives its answer.
     pub fn go_on(mut self) -> Value {
         std::fs::write(&self.file, "").unwrap();

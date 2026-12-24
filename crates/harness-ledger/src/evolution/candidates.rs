@@ -131,7 +131,7 @@ impl CandidateRecord {
     /// Whether it is what a person has taught (`brake::is_lesson`).
     #[must_use]
     pub fn is_lesson(&self) -> bool {
-        brake::is_lesson(&self.cluster_id)
+        brake::is_lesson(&self.cluster_id, &self.artifact_type, Some(self.trust_ring))
     }
 }
 
@@ -143,6 +143,8 @@ pub struct Columns {
     pub artifact_id: String,
     pub cluster_id: String,
     pub artifact_type: String,
+    /// `None` when the ring does not read. Then it is no lesson, and its end counts.
+    pub trust_ring: Option<TrustRing>,
     pub status: CandidateStatus,
     pub reason: Option<String>,
 }
@@ -151,7 +153,7 @@ impl Columns {
     /// Whether it is what a person has taught (`brake::is_lesson`).
     #[must_use]
     pub fn is_lesson(&self) -> bool {
-        brake::is_lesson(&self.cluster_id)
+        brake::is_lesson(&self.cluster_id, &self.artifact_type, self.trust_ring)
     }
 }
 
@@ -159,15 +161,15 @@ impl Columns {
 pub fn columns_on(connection: &Connection, id: &str) -> Result<Option<Columns>> {
     let found = connection
         .query_row(
-            "SELECT artifact_id, cluster_id, artifact_type, status, reason FROM evolution_candidates WHERE candidate_id = ?1",
+            "SELECT artifact_id, cluster_id, artifact_type, status, reason, trust_ring FROM evolution_candidates WHERE candidate_id = ?1",
             [id],
             |row| {
-                let status: String = row.get(3)?;
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, status, row.get(4)?))
+                let (status, ring): (String, String) = (row.get(3)?, row.get(5)?);
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, status, row.get(4)?, ring))
             },
         )
         .optional()?;
-    let Some((artifact_id, cluster_id, artifact_type, status, reason)) = found else {
+    let Some((artifact_id, cluster_id, artifact_type, status, reason, ring)) = found else {
         return Ok(None);
     };
     Ok(Some(Columns {
@@ -175,6 +177,7 @@ pub fn columns_on(connection: &Connection, id: &str) -> Result<Option<Columns>> 
         artifact_id,
         cluster_id,
         artifact_type,
+        trust_ring: enum_of(&ring).ok(),
         status: enum_of(&status)?,
         reason,
     }))
@@ -415,8 +418,11 @@ fn check_gates(
             });
         }
     }
-    let is_past_the_owner = to != AwaitingApproval;
-    if way.decided_by == DecidedBy::Owner && is_past_the_owner && way.approved_at.is_none() {
+    // Who decides stands in the word of the gate. A row that says less than that word does not count.
+    let is_automatic = way.decided_by == DecidedBy::Automatic
+        && !is_lesson
+        && rollout::who_decides(connection, current)? == DecidedBy::Automatic;
+    if to != AwaitingApproval && !is_automatic && way.approved_at.is_none() {
         return Err(LedgerError::ApprovalRequired(
             "a change needs the approval of the owner".into(),
         ));

@@ -7,7 +7,7 @@ use crate::error::{LedgerError, Result, is_unreadable};
 use crate::evolution::rollout;
 use crate::ledger::{Ledger, Space};
 use crate::migrate::sha256_hex;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 /// The states of a switch.
@@ -281,28 +281,38 @@ pub struct Mended {
 /// Puts the open rows in order that do not read, before anybody goes on with them. A row that stayed as it is would close its part for ever,
 /// also for the way back.
 pub fn mend_open(ledger: &Ledger) -> Result<Vec<Mended>> {
+    // Almost every start finds nothing here, and then it writes nothing.
+    if ledger.read(damaged_on)?.is_empty() {
+        return Ok(Vec::new());
+    }
     let now = ledger.now();
     ledger.write_with(Space::Reserve, |tx| {
-        let mut statement = tx.prepare(
-            "SELECT rowid, journal_id FROM promotion_journal WHERE state NOT IN ('finalized', 'reverted') ORDER BY rowid",
-        )?;
-        let rows: Vec<(i64, Option<String>)> = statement
-            .query_map([], |row| Ok((row.get(0)?, row.get(1).ok())))?
-            .collect::<rusqlite::Result<_>>()?;
-        let mut mended = Vec::new();
-        for (number, id) in rows {
-            let is_well = match id.map(|id| load_on(tx, &id)) {
-                Some(Ok(row)) => is_whole(&row),
-                Some(Err(error)) if !is_unreadable(&error) => return Err(error),
-                _ => false,
-            };
-            if !is_well {
-                let id = ledger.new_id("journal");
-                mended.push(mend_in(tx, number, &id, &now)?);
-            }
-        }
-        Ok(mended)
+        let rows = damaged_on(tx)?.into_iter();
+        rows.map(|number| mend_in(tx, number, &ledger.new_id("journal"), &now))
+            .collect()
     })
+}
+
+/// The open rows that do not read, by their place in the table.
+fn damaged_on(connection: &Connection) -> Result<Vec<i64>> {
+    let mut statement = connection.prepare(
+        "SELECT rowid, journal_id FROM promotion_journal WHERE state NOT IN ('finalized', 'reverted') ORDER BY rowid",
+    )?;
+    let rows: Vec<(i64, Option<String>)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1).ok())))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut damaged = Vec::new();
+    for (number, id) in rows {
+        let is_well = match id.map(|id| load_on(connection, &id)) {
+            Some(Ok(row)) => is_whole(&row),
+            Some(Err(error)) if !is_unreadable(&error) => return Err(error),
+            _ => false,
+        };
+        if !is_well {
+            damaged.push(number);
+        }
+    }
+    Ok(damaged)
 }
 
 fn mend_in(tx: &rusqlite::Transaction<'_>, number: i64, id: &str, now: &str) -> Result<Mended> {

@@ -7,7 +7,7 @@ CREATE TABLE rollouts (
   decided_by TEXT NOT NULL CHECK (decided_by IN ('automatic', 'owner')),
   -- The word of the gate that it goes on. NULL for a lesson of a person, which the gate never sees.
   decision_sha256 TEXT CHECK (decision_sha256 IS NULL OR length(decision_sha256) = 64),
-  -- The lowest level of all models that wrote a part of it, when it began. 2 when no model did.
+  -- The lowest level of all models that wrote a part of it: when it began, and then when it came into use. 2 when no model did.
   level INTEGER NOT NULL CHECK (level IN (0, 1, 2)),
   pilot_project_id TEXT,
   approved_at TEXT,
@@ -20,8 +20,9 @@ CREATE TABLE rollouts (
   promoted_at TEXT,
   -- The sessions that were there when it came into use. They go on with the version that they have (plan §4 rule 1).
   sessions_there INTEGER,
-  -- What the last look at the sessions has shown, as numbers.
-  look_json TEXT
+  -- What the last look at the sessions has shown, as numbers, and the newest event of all that it knew.
+  look_json TEXT,
+  looked_through INTEGER
 );
 
 -- Why somebody takes a change back, written before another version is put in its place. It belongs to that one switch: when the program is

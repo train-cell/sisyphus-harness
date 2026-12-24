@@ -269,7 +269,7 @@ fn an_intent_that_a_failed_write_left_open_is_decided_by_the_next_store_command(
         decision["kind"] = json!("stage");
         decision["answer"] = answer.clone();
         ledger
-            .command_begin(&key, &params, &decision)
+            .command_begin(harness_ledger::Space::Normal, &key, &params, &decision)
             .expect("the intent is written");
     };
     let mut call = |command: &str| {

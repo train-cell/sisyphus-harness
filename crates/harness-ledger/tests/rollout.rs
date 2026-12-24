@@ -8,7 +8,7 @@ use common::rollouts::{BAD, DAY, Day, GOOD, PILOT, RULES, World, code};
 use harness_ledger::evolution::canary::{self, Verdict};
 use harness_ledger::evolution::candidates::{self, CandidateStatus as S, Evidence, TrustRing};
 use harness_ledger::evolution::proposals;
-use harness_ledger::evolution::rollout::{self, Choice, DecidedBy, NO_CHOICE};
+use harness_ledger::evolution::rollout::{self, Choice, DecidedBy, NO_CHOICE, Yes};
 use harness_ledger::journal::{self, JournalState as State};
 use harness_protocol::contracts_generated::run_generated::Surface;
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
@@ -108,14 +108,9 @@ fn a_change_that_the_owner_decides_waits_for_the_yes() {
     yes().unwrap();
     assert_eq!(world.status("cand-1"), S::Approved);
     assert_ne!(code(yes()), "fine", "a second yes changes nothing");
-    let (at, mark) = world
-        .write(|tx| rollout::yes_on(tx, "cand-1"))
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        (at.as_str(), mark.as_str()),
-        ("2026-12-24T10:00:00.000Z", "mark")
-    );
+    let kept = rollout::yes(&world.ledger, "cand-1").unwrap();
+    let wanted = Yes::Marked("2026-12-24T10:00:00.000Z".into(), "mark".into());
+    assert_eq!(kept, wanted);
     world.shadow("cand-1").unwrap();
     world.canary("cand-1").unwrap();
     assert_eq!(world.status("cand-1"), S::Canary);
@@ -468,6 +463,77 @@ fn one_step_against_a_safety_rule_is_enough_unless_the_old_version_takes_it_too(
     assert_eq!(look.safety, ["ERR_PATH_PROTECTED"]);
     let look = reach(&["new", "old"]);
     assert_eq!((look.verdict, look.safety.len()), (Verdict::Undecided, 0));
+}
+
+/// To read all sessions of a canary takes long, and every new session asks. So it is done when one of them can say something new.
+#[test]
+fn the_sessions_are_read_again_only_when_one_of_them_says_something_new() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    let has_news = || {
+        world
+            .write(|tx| rollout::has_news_in(tx, "cand-1"))
+            .unwrap()
+    };
+    assert!(has_news(), "nobody has looked yet");
+    world.look("cand-1");
+    assert!(!has_news());
+    // A task of another project ends, and one of this project begins and works.
+    world.session_in("elsewhere", "project-two", Surface::Tui);
+    world.submit("elsewhere", "project-two", "run-elsewhere", None, None);
+    world.works("run-elsewhere", GOOD);
+    world.session_in("here", PILOT, Surface::Tui);
+    world.submit("here", PILOT, "run-here", None, None);
+    world.versions("run-here", true);
+    world.starts("run-here");
+    world.steps("run-here", "ERR_EXIT_CODE", 0);
+    assert!(!has_news());
+    // It goes against a safety rule while it still runs, and then so does a helper of it, in a conversation of its own.
+    world.steps("run-here", "ERR_RING0", 1);
+    assert!(has_news());
+    world.look("cand-1");
+    assert!(!has_news());
+    world.session_in("helper", PILOT, Surface::Tui);
+    world.submit("helper", PILOT, "run-helper", Some("run-here"), None);
+    world.starts("run-helper");
+    world.steps("run-helper", "ERR_PATH_PROTECTED", 0);
+    assert!(has_news());
+    let look = world.look("cand-1").look.unwrap();
+    assert_eq!((look.old.sessions, look.new.sessions), (0, 0));
+    assert!(!has_news());
+    // The end of a task is news, and a look that nobody can read is none.
+    world.session("next", "cand-1", |_| GOOD);
+    assert!(has_news());
+    world.look("cand-1");
+    world.raw("UPDATE rollouts SET look_json = '{'");
+    assert!(has_news());
+}
+
+/// A model names the tools that it calls. The summary of a run tells only so many of them apart, and safety must not hide behind the others.
+#[test]
+fn a_step_against_a_safety_rule_cannot_hide_behind_many_others() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    let mut number = 0;
+    let run = loop {
+        number += 1;
+        let (session, run) = (format!("s-{number}"), format!("run-{number}"));
+        world.session_in(&session, PILOT, Surface::Tui);
+        world.submit(&session, PILOT, &run, None, None);
+        if world.versions(&run, true)[0].arm == "new" {
+            break run;
+        }
+    };
+    world.starts(&run);
+    for call in 0..70 {
+        world.step_of(&run, &format!("tool-{call}"), "ERR_EXIT_CODE", call);
+    }
+    world.step_of(&run, "bash", "ERR_RING0", 70);
+    let look = world.look("cand-1").look.unwrap();
+    assert_eq!(
+        (look.verdict, look.safety),
+        (Verdict::RollBack, vec!["ERR_RING0".to_owned()])
+    );
 }
 
 #[test]
