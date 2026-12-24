@@ -24,6 +24,9 @@ import { kernelBinary } from "../src/kernel.ts";
 import { lookOf } from "../src/show/look.ts";
 import { cli, type Said } from "./support/terminal.ts";
 
+/** The words of all processes of a busy computer are more than the usual megabyte, and a part of them would hide one. */
+const ALL_PROCESSES = 64 * 1024 * 1024;
+
 const DATA = fileURLToPath(new URL("../../../evals/dev/demo", import.meta.url));
 const KERNEL = kernelBinary({}) ?? "the kernel is not built";
 const LONG = 120_000;
@@ -216,13 +219,18 @@ describe("the demo for a person", () => {
       else process.env.TMPDIR = before;
     }
     expect(readdirSync(temporary)).toEqual([]);
-    const { stdout } = spawnSync("ps", ["-axo", "command"], { encoding: "utf8" });
+    const { stdout } = spawnSync("ps", ["-axo", "command"], {
+      encoding: "utf8",
+      maxBuffer: ALL_PROCESSES,
+    });
     expect(stdout).not.toContain(temporary);
   });
 });
 
 describe("the demo as its own process", () => {
-  const processes = () => spawnSync("ps", ["-axo", "ppid=,command="], { encoding: "utf8" }).stdout;
+  const processes = () =>
+    spawnSync("ps", ["-axo", "ppid=,command="], { encoding: "utf8", maxBuffer: ALL_PROCESSES })
+      .stdout;
 
   // The second Ctrl-C and a closed window end the program at once, so nothing can wait for a clean end.
   it.each([

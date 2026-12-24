@@ -5975,6 +5975,13 @@
               "t": "bool"
             }
           },
+          "origin_id": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "OriginId"
+            }
+          },
           "limit": {
             "t": "optional",
             "of": {

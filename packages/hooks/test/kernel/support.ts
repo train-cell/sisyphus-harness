@@ -21,6 +21,9 @@ import { AT, newFolder, removeFolders, writeHook } from "../support/folder.ts";
 import { inputOf } from "../support/world.ts";
 import { PERL } from "./stand-in.ts";
 
+/** The words of all processes of a busy computer are more than the usual megabyte, and a part of them would hide one. */
+const ALL_PROCESSES = 64 * 1024 * 1024;
+
 export interface Scene extends KernelHome {
   readonly project: string;
   /** Where the hooks of this scene lie. */
@@ -160,7 +163,10 @@ export async function approveStandIn(
 
 /** The processes with a mark in their arguments. */
 export function processesOf(mark: string): string[] {
-  const { stdout } = spawnSync("/bin/ps", ["-Axo", "pid=,args="], { encoding: "utf8" });
+  const { stdout } = spawnSync("/bin/ps", ["-Axo", "pid=,args="], {
+    encoding: "utf8",
+    maxBuffer: ALL_PROCESSES,
+  });
   return stdout.split("\n").filter((line) => line.includes(mark));
 }
 

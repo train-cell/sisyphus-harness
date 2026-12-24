@@ -2149,6 +2149,7 @@ pub const SHAPES: &[Shape] = &[
             ("project_id", "?string"),
             ("session_id", "?string"),
             ("open", "?boolean"),
+            ("origin_id", "?string"),
             ("limit", "?integer"),
         ],
     },

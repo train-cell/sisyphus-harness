@@ -1,8 +1,10 @@
 /** What the screen says is what the kernel has, and a task that begins from the line for words gets no more than on the command line. */
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
+import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { readArguments } from "../../src/arguments.ts";
@@ -123,7 +125,7 @@ describe("the screen", () => {
     const task = at.desk.submit("Φτιάξε το x");
     await at.asks();
     await until(() => at.desk.place?.branch !== "main", 2_000);
-    expect(at.desk.place?.branch).toMatch(/^sisyphus\//);
+    expect(at.desk.place?.branch?.startsWith(`${BRAND.command}/`)).toBe(true);
     at.answers(true);
     await task;
   });
@@ -290,18 +292,20 @@ describe("whoever leaves", () => {
     const [run] = (await shop.at.system.call("run.list", { limit: 1 })).runs;
     expect(run?.goal).toBe("Φτιάξε το x");
     expect(err.text).toContain(
-      `goes on without this screen: sisyphus watch ${shortId({ run_id: run?.run_id ?? "" })}`,
+      `goes on without this screen: ${BRAND.command} watch ${shortId({ run_id: run?.run_id ?? "" })}`,
     );
     await ends(run?.run_id);
   });
 
   it("before a task has ended leaves no copy of a changed file behind", async () => {
     await shop.scene([bash("touch x"), says(text("Έγινε."))]);
-    writeFileSync(shop.inProject("a.txt"), "του ανθρώπου\n");
+    // The folder for temporary files belongs to everybody, so the words belong to this test alone.
+    const words = `του ανθρώπου ${randomUUID()}\n`;
+    writeFileSync(shop.inProject("a.txt"), words);
     const copies = () =>
       readdirSync(tmpdir()).filter((name) => {
         const place = join(tmpdir(), name, "0");
-        return existsSync(place) && readFileSync(place, "utf8") === "του ανθρώπου\n";
+        return existsSync(place) && readFileSync(place, "utf8") === words;
       });
     const at = await again();
     void at.desk.submit("Φτιάξε το x");

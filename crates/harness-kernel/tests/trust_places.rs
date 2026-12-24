@@ -6,9 +6,11 @@ mod common;
 
 use common::ability::measured;
 use common::machine::{
-    contract, decision, ok, project, refused, run_in, session, start_calm, submit,
+    contract, decision, ok, project, refused, run_in, session, start_calm, start_on_machine,
+    submit, submitted_in,
 };
 use common::sandbox::{RUN, approved, wait_for, wish};
+use common::work::{moves, worker};
 use common::{Client, Home, Kernel, kernel_binary, spawn_by, wait_for_socket};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -100,6 +102,88 @@ fn a_command_waits_until_another_one_has_ended_and_one_that_is_stopped_there_has
         assert_eq!(other.join().unwrap()["code"], json!(0));
     });
     assert!(root.join("after").exists());
+}
+
+/// What became of a yes: whether it was used, and the effects of its run.
+fn used(system: &mut Client, run: &str, approval: &Value) -> (bool, Value) {
+    let review = ok(system, "run.review", json!({"run_id": run}));
+    let answers = review["approvals"]["answers"].as_array().unwrap();
+    let one = answers.iter().find(|one| one["approval_id"] == *approval);
+    let used_at = &one.expect("the yes")["used_at"];
+    (!used_at.is_null(), review["effects"].clone())
+}
+
+/// A run that waits for a person, or is paused, changes nothing. That holds also when it began to wait after its command did, and the yes
+/// of the person is still there when the run goes on.
+#[test]
+fn a_yes_is_not_lost_when_its_run_may_not_act_after_the_wait() {
+    for next in ["waiting_input", "paused"] {
+        let (home, _kernel, root, first) = one_place();
+        let mut system = home.system();
+        let made = submitted_in(&mut system, "run-other", &root, "ask");
+        let mut own = worker(&home, made["run_token"].as_str().unwrap());
+        ok(&mut own, "run.append_event", moves("run-other", "running"));
+        let mut request = wish("cmd-q2", 0, "touch late");
+        request["run_id"] = json!("run-other");
+        let question = ok(&mut system, "trust.approval_create", request.clone());
+        let approval = question["approval"]["approval_id"].clone();
+        let yes = decision(&approval, true, 0);
+        ok(&mut home.owner(), "trust.approval_resolve", yes);
+        request["approval_id"] = approval.clone();
+        std::thread::scope(|scope| {
+            let running = scope.spawn(|| ok(&mut long(&home), "trust.run_sandboxed", first));
+            wait_for(&root.join("began"));
+            let mut second = request.clone();
+            second["command_id"] = json!("cmd-2");
+            let waits = scope.spawn(|| refused(&mut long(&home), "trust.run_sandboxed", second));
+            wait_until("it waits", || have_waited(&home, "run-other") == 1);
+            ok(&mut own, "run.append_event", moves("run-other", next));
+            std::fs::write(root.join("go"), "").unwrap();
+            running.join().unwrap();
+            assert_eq!(waits.join().unwrap(), "ERR_INVALID_TRANSITION", "{next}");
+        });
+        assert!(!root.join("late").exists());
+        let nothing = (false, json!([]));
+        assert_eq!(used(&mut system, "run-other", &approval), nothing, "{next}");
+        ok(&mut own, "run.append_event", moves("run-other", "running"));
+        request["command_id"] = json!("cmd-3");
+        ok(&mut long(&home), "trust.run_sandboxed", request);
+        assert!(root.join("late").exists());
+    }
+}
+
+/// Between the look at the rules and the start lies the sandbox, which takes a moment to prepare. Whoever stops the command then finds it
+/// not begun, and the yes is as good as before.
+#[test]
+fn a_command_that_is_stopped_before_it_begins_has_used_no_yes() {
+    let home = Home::new();
+    home.calm();
+    let go = home.marker("go");
+    let hold = format!("kernel.sandbox.after_intent:{}", go.display());
+    let _kernel = start_on_machine(&home, &[("HARNESS_HOLD", &hold)]);
+    let mut system = home.system();
+    let root = project(&home);
+    let lease = run_in(&mut system, RUN, &root, "ask");
+    let mut request = wish("cmd-1", lease, "touch late");
+    let approval = approved(&home, "cmd-q", lease, "touch late");
+    request["approval_id"] = approval.clone();
+    std::thread::scope(|scope| {
+        let stopped = request.clone();
+        let running = scope.spawn(|| refused(&mut long(&home), "trust.run_sandboxed", stopped));
+        wait_for(&home.marker("go.here"));
+        ok(
+            &mut home.owner(),
+            "trust.kill_sandbox",
+            json!({"run_id": RUN}),
+        );
+        std::fs::write(&go, "").unwrap();
+        assert_eq!(running.join().unwrap(), "ERR_PAUSED");
+    });
+    let nothing = (false, json!([]));
+    assert_eq!(used(&mut system, RUN, &approval), nothing);
+    // The same command may come again, as the answer has said.
+    ok(&mut long(&home), "trust.run_sandboxed", request);
+    assert!(root.join("late").exists());
 }
 
 /// The owner turned the switch off while the command waited. So what was allowed before the wait is asked again after it.

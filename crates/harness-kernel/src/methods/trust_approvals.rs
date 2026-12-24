@@ -240,7 +240,7 @@ pub(super) fn questions(context: &Context<'_>, run_id: &str) -> Result<Value, Ke
 }
 
 /// `trust.approval_list`: every question that waits for a person now, of all runs. A person who has only the ID or the short code of a question
-/// finds it here, with what it would allow.
+/// finds it here, with what it would allow. A caller that speaks for one project gets the questions of that project.
 pub fn approval_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &[])?;
     let app = context.app;
@@ -258,7 +258,10 @@ pub fn approval_list(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     let questions: Vec<Value> = waiting
         .questions
         .iter()
-        .filter(|open| still_waits(&app.ledger, &open.record))
+        .filter(|open| {
+            let project = &open.record.record.project_id.0;
+            context.check_project_claim(project).is_ok() && still_waits(&app.ledger, &open.record)
+        })
         .map(question)
         .collect::<Result<_, _>>()?;
     Ok(json!({"questions": questions, "tampered": waiting.tampered, "fault": null}))

@@ -175,6 +175,9 @@ A fault point is a named place in a program. Nothing happens unless the environm
 3. Send SIGKILL to yourself. It cannot be caught, so the program dies there.
 4. Otherwise continue. With the variable unset, the points cost nothing.
 
+The kernel can also wait at a point: `HARNESS_HOLD=<name>:<file>` writes `<file>.here` and goes on when `<file>` is there, a
+minute later at most. A test of what happens between two steps needs no luck with the time then. Only debug builds do it.
+
 Tests: `packages/testkit/test/faults.test.ts` runs a Python program and a Rust program that follow
 this protocol.
 

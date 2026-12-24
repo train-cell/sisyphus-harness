@@ -30,6 +30,22 @@ export type {
   ResultReceipt,
   RunStore,
 } from "./kernel/run-store.ts";
+export { textFor } from "./learning/draft.ts";
+export {
+  LEARNING_FLAGS,
+  type LearningFlag,
+  learningFlagRows,
+  learningIsOn,
+} from "./learning/flags.ts";
+export type { Redact } from "./learning/guard.ts";
+export type { Act, Round } from "./learning/history.ts";
+export type { Learned, LearnedCode, Proposal } from "./learning/learned.ts";
+export { type Conversation, Learner, type LearnerDeps } from "./learning/learner.ts";
+export type { OriginOf } from "./learning/origin.ts";
+export type { OwnFile } from "./learning/place.ts";
+export type { IsOfPerson } from "./learning/record.ts";
+export { type MemoryCommand, MemoryProgram, type SkillDesk } from "./learning/skill-desk.ts";
+export { type Replayer, type ReplayPlace, type Room, replayIn } from "./learning/trial.ts";
 export { Cancelled } from "./loop/control.ts";
 export type { Observer } from "./loop/journal.ts";
 export type {

@@ -242,6 +242,12 @@ impl Places {
         loop {
             // Not under the lock: it reads the machine.
             let most = most()?;
+            // The last place is kept for a person, who would wait for a long command of the background otherwise.
+            let most = if is_background {
+                most.min(most.saturating_sub(1).max(1))
+            } else {
+                most
+            };
             if stop.is_set() {
                 return Err(KernelError::paused(
                     "it was stopped before the command began",
@@ -325,6 +331,23 @@ mod tests {
             order.iter().collect::<Vec<_>>(),
             ["person", "late", "trial"]
         );
+    }
+
+    #[test]
+    fn the_background_leaves_the_last_place_to_a_person_unless_there_is_only_one() {
+        let places = Places::default();
+        let stop = Stop::default();
+        let short = Duration::from_millis(1);
+        let take =
+            |most: u32, is_background| places.take(&move || Ok(most), is_background, &stop, short);
+        let one = take(3, true).unwrap();
+        let two = take(3, true).unwrap();
+        assert!(take(3, true).is_err());
+        let person = take(3, false).unwrap();
+        assert!(take(3, false).is_err());
+        drop((person, one, two));
+        let _only = take(1, true).unwrap();
+        assert!(take(1, false).is_err());
     }
 
     #[test]
