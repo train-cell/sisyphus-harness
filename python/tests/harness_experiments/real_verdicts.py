@@ -1,11 +1,13 @@
-"""Verdicts from real attempts alone: 672 of them, so it takes about 40 minutes and is no test of
+"""Verdicts from real attempts alone: 540 of them, so it takes about half an hour and is no test of
 every day. `test_result.py` shows the same with made-up numbers in a second.
 
     python -m tests.harness_experiments.real_verdicts FOLDER
 
-First an experiment about time, in which the candidate changes nothing: what it gains is noise. Then
-32 tasks in 32 families, 4 times with each arm: one candidate is told what is missing and needs
-fewer answers, one changes nothing, and one is cheap and wrong.
+Three experiments with one candidate each. The first asks for the time, and its candidate changes
+nothing: what it gains is noise. The second has a candidate that is cheap and wrong. In the third
+the candidate is told what is missing and needs half of the tokens. That can only win with enough
+tasks: 42 of them, 3 times, are 126 pairs, and the claim needs 125. With 32 tasks, 4 times, and
+three candidates in one experiment it stayed undecided: the judge corrects for each candidate.
 
 stands in: the played model, for a real one, which would cost money and leave this computer."""
 
@@ -21,7 +23,6 @@ from harness_experiments.run import Bench, run_experiment
 from harness_experiments.settings import load_experiment
 from tests.harness_experiments.lab import Lab, answer, calls, says, write_number_task
 
-FAMILIES, TIMES = 32, 4
 # What only the arm that is told about names sees, and what only the one without the catalog sees.
 TOLD, SEARCHES = "Input check of the names", "[offered] tool_search\n"
 
@@ -62,28 +63,29 @@ class Wide(Lab):
             "quick_task": "size-01",
         }
 
-    def candidates(self, **flags: list[str]) -> None:
+    def candidate(self, name: str, flag: str) -> None:
         arms = self.settings["arms"]
         del arms["aided"]
-        for name, setup in flags.items():
-            arms[name] = {"role": "candidate", "what": name, "setup": {"flags": setup}}
+        arms[name] = {"role": "candidate", "what": name, "setup": {"flags": [flag]}}
         self.write()
 
 
-def by_tokens(folder: Path) -> Result:
-    lab = Wide(folder, FAMILIES, TIMES)
-    lab.candidates(
-        aided=["runtime.input_check"],
-        unchanged=["router.recipes"],
-        wrong=["tools.deferral"],
-    )
+def unchanged(folder: Path) -> Result:
+    lab = Wide(folder, 6, 3)
+    lab.settings["measure"]["primary"] = "time"
+    lab.candidate("unchanged", "router.recipes")
     return _run(lab, folder)
 
 
-def by_time(folder: Path) -> Result:
+def wrong(folder: Path) -> Result:
     lab = Wide(folder, 6, 3)
-    lab.settings["measure"]["primary"] = "time"
-    lab.candidates(unchanged=["router.recipes"])
+    lab.candidate("wrong", "tools.deferral")
+    return _run(lab, folder)
+
+
+def aided(folder: Path) -> Result:
+    lab = Wide(folder, 42, 3)
+    lab.candidate("aided", "runtime.input_check")
     return _run(lab, folder)
 
 
@@ -96,20 +98,14 @@ def _run(lab: Lab, folder: Path) -> Result:
 
 def main(folder: Path) -> None:
     found: dict[str, Any] = {}
-    for name, make in (("time", by_time), ("tokens", by_tokens)):
-        done = make(folder / name)
-        for candidate in done.role("candidate"):
-            solved = sum(item.outcome == "solved" for item in done.of(candidate))
-            word, reasons = done.verdict(candidate)
-            found[f"{name}, {candidate}"] = word
-            print(f"{name}, {candidate}: {word}. Solved {solved} of {len(done.of(candidate))}")
-            print("".join(f"  - {reason}\n" for reason in reasons), flush=True)
-    assert found == {
-        "time, unchanged": "undecided",
-        "tokens, aided": "win",
-        "tokens, unchanged": "undecided",
-        "tokens, wrong": "no win",
-    }, found
+    for make in (unchanged, wrong, aided):
+        done = make(folder / make.__name__)
+        (candidate,) = done.role("candidate")
+        solved = sum(item.outcome == "solved" for item in done.of(candidate))
+        found[candidate], reasons = done.verdict(candidate)
+        print(f"{candidate}: {found[candidate]}. Solved {solved} of {len(done.of(candidate))}")
+        print("".join(f"  - {reason}\n" for reason in reasons), flush=True)
+    assert found == {"unchanged": "undecided", "wrong": "no win", "aided": "win"}, found
 
 
 if __name__ == "__main__":
