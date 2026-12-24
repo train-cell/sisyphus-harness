@@ -244,7 +244,7 @@ fn outcomes_count_finished_work_of_a_person_and_nothing_else() {
     ] {
         world.run(run, None, &open());
         world.record(&decision(run, "small"));
-        world.charge(run, 1, 10, Some(0.5));
+        world.paid(run, 1, 10, Some(0.5));
         world.end(run, state, outcome);
     }
     // Still going on, stopped by a person, and with two routes: no proof for anybody.
@@ -301,7 +301,7 @@ fn outcomes_count_finished_work_of_a_person_and_nothing_else() {
     world.end_with("refused", "failed", "failed", no_use());
     world.run("paid", None, &open());
     world.record(&with(decision("paid", "large"), "language", json!("el")));
-    world.charge("paid", 1, 100, Some(0.5));
+    world.paid("paid", 1, 100, Some(0.5));
     world.end("paid", "succeeded", "passed");
     let counted = routes::outcomes(&world.ledger).unwrap();
     let both = counted.iter().find(|one| one.tries == 2).unwrap();

@@ -4,7 +4,7 @@
 mod common;
 
 use common::routes::{World, decision, no_use, open, with};
-use harness_ledger::budget;
+use harness_ledger::budget::{self, AtMost};
 use harness_ledger::routes::{self, Asked};
 use serde_json::{Value, json};
 
@@ -28,11 +28,11 @@ fn a_decision_carries_what_its_run_and_its_helpers_were_charged() {
     );
     // This helper chose its own model, so it has its own record.
     world.record(&decision("other", "large"));
-    world.charge("root", 1, 10, Some(0.25));
-    world.charge("root", 2, 10, Some(0.25));
-    world.charge("below", 1, 5, Some(0.5));
-    world.charge("other", 1, 1_000, Some(8.0));
-    world.charge("last", 1, 1_000, Some(8.0));
+    world.paid("root", 1, 10, Some(0.25));
+    world.paid("root", 2, 10, Some(0.25));
+    world.paid("below", 1, 5, Some(0.5));
+    world.paid("other", 1, 1_000, Some(8.0));
+    world.paid("last", 1, 1_000, Some(8.0));
     let charged = |run: &str| {
         let asked = Asked {
             run_id: Some(run),
@@ -48,7 +48,7 @@ fn a_decision_carries_what_its_run_and_its_helpers_were_charged() {
     );
     assert_eq!(charged("other").cost_usd, Some(8.0));
     // One price that nobody knows makes the sum unknown. It is not zero.
-    world.charge("helper", 1, 1, None);
+    world.paid("helper", 1, 1, None);
     assert_eq!(
         (charged("root").attempts, charged("root").cost_usd),
         (4, None)
@@ -96,7 +96,7 @@ fn a_cost_is_nothing_only_when_no_run_of_the_tree_shows_any_use() {
                 // The run above it is known to the last cent, and that does not help.
                 world.run("middle", Some("root"), &open());
                 world.run("helper", Some("middle"), &open());
-                world.charge("root", 1, 10, Some(0.0));
+                world.paid("root", 1, 10, Some(0.0));
             }
             let outcome = if state == "succeeded" {
                 "passed"
@@ -142,5 +142,79 @@ fn an_attempt_of_no_tokens_does_not_cover_a_use() {
         budget::settle(&world.ledger, &entry, 0, Some(0), Some(0.0)).unwrap();
         world.end_with(run, "failed", "failed", usage);
         assert_eq!(world.all().remove(0).charged.cost_usd, cost, "{run}");
+    }
+}
+
+/// What was reserved is the most that a request can cost. It is no cost, and only the attempts that have told theirs have one.
+#[test]
+fn the_most_that_an_attempt_can_have_cost_is_not_told_as_its_cost() {
+    let world = World::new();
+    world.run("root", None, &open());
+    world.run("helper", Some("root"), &open());
+    world.record(&decision("root", "small"));
+    let now = || world.all().remove(0).charged;
+    let entry = world.charge("root", 1, 100, Some(3.0));
+    let open_one = now();
+    assert_eq!((open_one.attempts, open_one.uncertain), (1, 1));
+    assert_eq!(
+        (open_one.cost_usd, open_one.cost_usd_at_most),
+        (None, Some(3.0))
+    );
+    let most = AtMost {
+        tokens: Some(80),
+        cost_usd: Some(2.0),
+    };
+    budget::mark_uncertain(&world.ledger, &entry, 0, most).unwrap();
+    world.paid("helper", 1, 20, Some(0.5));
+    let left = now();
+    assert_eq!((left.attempts, left.uncertain), (2, 1));
+    assert_eq!((left.tokens, left.uncertain_tokens), (100, 80));
+    assert_eq!((left.cost_usd, left.cost_usd_at_most), (None, Some(2.5)));
+    // Once it is known, both are the same.
+    budget::settle(&world.ledger, &entry, 0, Some(40), Some(1.0)).unwrap();
+    let known = now();
+    assert_eq!((known.uncertain, known.uncertain_tokens), (0, 0));
+    assert_eq!(
+        (known.cost_usd, known.cost_usd_at_most),
+        (Some(1.5), Some(1.5))
+    );
+}
+
+/// A model of this computer bills nothing, however its request ended. A price that nobody knows has no upper bound.
+#[test]
+fn what_can_cost_nothing_at_most_has_cost_nothing_and_an_unknown_price_has_no_bound() {
+    let world = World::new();
+    for (run, cost, told) in [("near", Some(0.0), Some(0.0)), ("far", None, None)] {
+        world.run(run, None, &open());
+        world.record(&decision(run, "small"));
+        let entry = world.charge(run, 1, 100, cost);
+        budget::mark_uncertain(&world.ledger, &entry, 0, AtMost::default()).unwrap();
+        world.end(run, "failed", "failed");
+        let charged = world.all().remove(0).charged;
+        assert_eq!((charged.cost_usd, charged.cost_usd_at_most), (told, told));
+        assert_eq!((charged.uncertain, charged.uncertain_tokens), (1, 100));
+    }
+    // A use without an attempt has no bound either.
+    world.run("hidden", None, &open());
+    world.record(&decision("hidden", "small"));
+    world.end("hidden", "succeeded", "passed");
+    assert_eq!(world.all().remove(0).charged.cost_usd_at_most, None);
+}
+
+#[test]
+fn the_cost_of_an_outcome_is_unknown_when_one_try_has_not_told_its_own() {
+    let world = World::new();
+    for run in ["one", "two"] {
+        world.run(run, None, &open());
+        world.record(&decision(run, "small"));
+        let entry = world.charge(run, 1, 100, Some(3.0));
+        if run == "one" {
+            budget::settle(&world.ledger, &entry, 0, Some(10), Some(0.1)).unwrap();
+        } else {
+            budget::mark_uncertain(&world.ledger, &entry, 0, AtMost::default()).unwrap();
+        }
+        world.end(run, "succeeded", "passed");
+        let cost = (run == "one").then_some(0.1);
+        assert_eq!(routes::outcomes(&world.ledger).unwrap()[0].cost_usd, cost);
     }
 }

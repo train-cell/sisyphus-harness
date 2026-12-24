@@ -23,10 +23,10 @@ afterAll(() => shop.close());
 const two = (first: unknown[], second: unknown[], choices?: Choices) =>
   twoModels(shop, first, second, choices);
 const run = (...words: string[]) => shop.cli(["run", ...words]);
-/** The second model costs money from now on. */
-function costs(): void {
+/** The second model, or the one at this place, costs money from now on. */
+function costs(place = 1): void {
   const file = JSON.parse(readFileSync(`${shop.at.home}/config/models.json`, "utf8"));
-  file.providers[1].models[0].price = PRICE;
+  file.providers[place].models[0].price = PRICE;
   shop.models(file);
 }
 /** With a person who says yes to the check. */
@@ -176,6 +176,28 @@ describe("a provider that is down", () => {
     const { run_id } = await told("last");
     const { contract } = await shop.at.system.call("run.get", { run_id });
     expect(contract.caps.max_cost_usd).toBe(0.25);
+  });
+
+  it("leaves the next model what is surely left, when nobody knows what a broken answer has cost", async () => {
+    const broken = { chunks: [text("Ένα")], finish: "cut" };
+    const { large } = await two([broken, ...many(down(), 12)], [says(text("Ναι."))]);
+    costs(0);
+    shop.limits({ day: { max_cost_usd: 5 } });
+    const done = await run("Τι κάνει;", "--prefer", "economy");
+    expect([done.exit, asked(large)]).toEqual([0, 1]);
+    const { run_id } = await told("last");
+    const first = (await parentOf(run_id)) ?? "";
+    const { items } = await shop.at.system.call("route.list", { run_id: first, limit: 1 });
+    const charged = items[0]?.charged;
+    const most = charged?.cost_usd_at_most ?? 0;
+    expect(charged).toMatchObject({ attempts: 1, uncertain: 1, cost_usd: null });
+    expect(most).toBeGreaterThan(0);
+    const { contract } = await shop.at.system.call("run.get", { run_id });
+    expect(contract.caps.max_cost_usd).toBeCloseTo(0.25 - most, 9);
+    const why = (await shop.cli(["explain", first])).out.replaceAll(/\s+/g, " ");
+    expect(why).toContain(
+      `cost unknown, at most $${most.toFixed(4)}: 1 request did not say what was used`,
+    );
   });
 
   it("asks nobody else when the limit is too small for one more request", async () => {

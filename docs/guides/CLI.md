@@ -309,10 +309,10 @@ each server, each skill and the words of the project add to every request. What 
 
 Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. Nobody can say before how
 many tokens a text is, so every letter counts as one there. That is several times the real cost, and a limit that is nearly used up
-stops a request a little early. Nothing is sent without this. When a request ends without
-an answer, nobody knows what it has used, so the most that it can have used stays counted. Helpers and repeated requests count with the
-task that they belong to. When a task uses more than three times of what such tasks usually do, you are told, and it is written down to be
-looked into.
+stops a request a little early. Nothing is sent without this. When a request ends without an answer, nobody knows what it has used, so
+the most that it can have used stays counted against your limits. It is no cost: `costs` then calls the cost unknown, and `explain` says
+how much it can be at most. Helpers and repeated requests count with the task that they belong to. When a task is known to have used more
+than three times of what such tasks usually do, you are told, and it is written down to be looked into.
 
 ### What a model may change here
 

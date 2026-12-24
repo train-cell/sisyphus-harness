@@ -9,10 +9,17 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Charged {
     pub attempts: i64,
+    /// Attempts of these that go on, or of which nobody has said what they used.
+    pub uncertain: i64,
+    /// The uncertain ones count with the most that they can have used.
     pub tokens: i64,
+    /// The part of `tokens` that belongs to the uncertain ones.
+    pub uncertain_tokens: i64,
     /// `None`: nobody knows the cost of at least one attempt, or one of these runs has succeeded or has used something and no attempt of
     /// it is there. It is zero without an attempt only when no run shows any use: none was made, or the provider refused every one.
     pub cost_usd: Option<f64>,
+    /// With the most that the uncertain ones can have cost. `None` when that has no bound either.
+    pub cost_usd_at_most: Option<f64>,
 }
 
 /// The run and every run below it that has no decision of its own.
@@ -31,7 +38,10 @@ const WITHOUT_AN_ATTEMPT: &str = "SELECT count(*) FROM tree t JOIN runs r ON r.r
 
 pub(super) fn charged(connection: &Connection, run_id: &str) -> Result<Charged> {
     let sql = format!(
-        "{TREE} SELECT count(*), COALESCE(sum(b.tokens), 0), COALESCE(sum(b.cost_usd), 0.0), count(b.cost_usd), ({WITHOUT_AN_ATTEMPT})
+        "{TREE} SELECT count(*), COALESCE(sum(b.tokens), 0), COALESCE(sum(b.cost_usd), 0.0), count(b.cost_usd), ({WITHOUT_AN_ATTEMPT}),
+           count(*) FILTER (WHERE b.kind != 'settled'),
+           COALESCE(sum(b.tokens) FILTER (WHERE b.kind != 'settled'), 0),
+           count(*) FILTER (WHERE b.kind != 'settled' AND b.cost_usd > 0)
          FROM budget_entries b JOIN tree t ON b.run_id = t.run_id WHERE b.kind != 'refunded'"
     );
     Ok(connection
@@ -39,11 +49,17 @@ pub(super) fn charged(connection: &Connection, run_id: &str) -> Result<Charged> 
         .query_row([run_id], |row| {
             let (attempts, with_a_cost, uncovered): (i64, i64, i64) =
                 (row.get(0)?, row.get(3)?, row.get(4)?);
-            let is_known = with_a_cost == attempts && uncovered == 0;
+            let has_a_bound = with_a_cost == attempts && uncovered == 0;
+            // What can cost nothing at most has cost nothing.
+            let is_known = has_a_bound && row.get::<_, i64>(7)? == 0;
+            let cost: f64 = row.get(2)?;
             Ok(Charged {
                 attempts,
+                uncertain: row.get(5)?,
                 tokens: row.get(1)?,
-                cost_usd: is_known.then_some(row.get(2)?),
+                uncertain_tokens: row.get(6)?,
+                cost_usd: is_known.then_some(cost),
+                cost_usd_at_most: has_a_bound.then_some(cost),
             })
         })?)
 }

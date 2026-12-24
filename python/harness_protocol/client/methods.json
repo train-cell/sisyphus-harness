@@ -6229,10 +6229,22 @@
                     "attempts": {
                       "t": "int"
                     },
+                    "uncertain": {
+                      "t": "int"
+                    },
                     "tokens": {
                       "t": "int"
                     },
+                    "uncertain_tokens": {
+                      "t": "int"
+                    },
                     "cost_usd": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "num"
+                      }
+                    },
+                    "cost_usd_at_most": {
                       "t": "nullable",
                       "of": {
                         "t": "num"
@@ -6376,10 +6388,22 @@
               "attempts": {
                 "t": "int"
               },
+              "uncertain": {
+                "t": "int"
+              },
               "tokens": {
                 "t": "int"
               },
+              "uncertain_tokens": {
+                "t": "int"
+              },
               "cost_usd": {
+                "t": "nullable",
+                "of": {
+                  "t": "num"
+                }
+              },
+              "cost_usd_at_most": {
                 "t": "nullable",
                 "of": {
                   "t": "num"

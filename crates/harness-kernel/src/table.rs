@@ -2320,8 +2320,11 @@ pub const SHAPES: &[Shape] = &[
         name: "RouteCharged",
         fields: &[
             ("attempts", "integer"),
+            ("uncertain", "integer"),
             ("tokens", "integer"),
+            ("uncertain_tokens", "integer"),
             ("cost_usd", "number|null"),
+            ("cost_usd_at_most", "number|null"),
         ],
     },
     Shape {

@@ -69,7 +69,8 @@ function isLike(one: RouteRecord, mine: RouteRecord): boolean {
   );
 }
 
+/** Only what is known. The most that a request without an answer can have used would tell of a rise that nobody saw. */
 const spentIn = ({ charged }: RouteRecord): Spent => ({
-  tokens: charged.tokens,
+  tokens: charged.tokens - charged.uncertain_tokens,
   usd: charged.cost_usd,
 });

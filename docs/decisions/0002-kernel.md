@@ -639,6 +639,11 @@ run with two routes is a proof for neither of them, one that a person has stoppe
 A run without a request that counts has cost nothing only when neither it nor a run below it has succeeded or used anything by its receipt:
 then none was made, or the provider refused every one. With a use and no attempt that counts tokens, the cost is not known.
 
+What was charged says apart how many attempts are `uncertain`: they go on, or nobody has said what they used. `tokens` and `cost_usd_at_most` count
+them with the most that they can have used, as the limits do, and `uncertain_tokens` says how much of the tokens that is. `cost_usd` is then
+null, here and in the outcomes, because the most is no cost. Whoever hands a task over subtracts the most from what the next model may
+use, and whoever tells a person or compares models takes only the known cost. A model that bills nothing has cost nothing in every case.
+
 **Limits of a turn and a month.** A reservation can say to which turn of its run it belongs. `limits.json` has `turn` and `month` beside `day`
 (§8.5), with no number unless the owner writes one. All attempts of a turn count together, so a call that is made again uses what is left of its turn. A
 reservation that names no turn has to fit into the limit of a turn alone. The helpers of a run count against the limits of the run above them,

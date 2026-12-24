@@ -79,6 +79,12 @@ impl World {
         budget::reserve(&self.ledger, &wish).unwrap().entry_id
     }
 
+    /// An attempt that has told in full what it used.
+    pub fn paid(&self, run: &str, attempt: i64, tokens: i64, cost: Option<f64>) {
+        let entry = self.charge(run, attempt, tokens, cost);
+        budget::settle(&self.ledger, &entry, 0, Some(tokens), cost).unwrap();
+    }
+
     pub fn end(&self, run: &str, state: &str, outcome: &str) {
         let used = json!({"input_uncached_tokens": 900, "input_cached_tokens": 100, "output_tokens": 50, "cost_usd": 0.02});
         self.end_with(run, state, outcome, used);

@@ -2,6 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, replay, says, text } from "../../runtime/test/support/replay.ts";
+import { sharedOf } from "../src/commands/costs.ts";
 import { addedBy } from "../src/work/adds.ts";
 import { Workshop, writes } from "./support/workshop.ts";
 
@@ -94,6 +95,34 @@ describe("costs", () => {
     expect(out.replaceAll(/\s+/g, " ")).toContain(
       `${at_most_tokens.toLocaleString("en-US")} tokens of this month are of requests that did not say what they have used, and count with the most that it can be.`,
     );
+  });
+});
+
+describe("the work that belongs to no single task", () => {
+  const month = {
+    ...{ reserved_tokens: 0, settled_tokens: 900, uncertain_tokens: 100, refunded_entries: 0 },
+    ...{ cost_known_usd: 3, unknown_cost_entries: 0 },
+  };
+  const task = {
+    ...{ attempts: 2, uncertain: 1, tokens: 600, uncertain_tokens: 100 },
+    ...{ cost_usd: null, cost_usd_at_most: 2.5 },
+  };
+
+  it("has a cost when every uncertain request belongs to a task", () => {
+    expect(sharedOf(month, [task])).toEqual({ tokens: 400, usd: 0.5 });
+  });
+
+  it("has an unknown cost when one of its own requests did not say what was used", () => {
+    expect(sharedOf({ ...month, uncertain_tokens: 101 }, [task]).usd).toBeNull();
+    expect(sharedOf({ ...month, reserved_tokens: 1 }, [task]).usd).toBeNull();
+    // Nothing is left, so nothing can have been paid.
+    const all = { ...task, cost_usd_at_most: 3 };
+    expect(sharedOf({ ...month, uncertain_tokens: 101 }, [all]).usd).toBe(0);
+  });
+
+  it("has an unknown cost when a price is missing, here or in a task", () => {
+    expect(sharedOf({ ...month, unknown_cost_entries: 1 }, [task]).usd).toBeNull();
+    expect(sharedOf(month, [task, { ...task, cost_usd_at_most: null }]).usd).toBeNull();
   });
 });
 

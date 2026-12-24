@@ -83,9 +83,17 @@ function routeLines({ decision, charged }: RouteRecord): string[] {
     ...(charged.attempts === 0
       ? []
       : [
-          `${count(charged.attempts, "request")} counted against your limits: ${count(charged.tokens, "token")}${charged.cost_usd === null ? ", cost unknown" : moneyText(charged.cost_usd)}`,
+          `${count(charged.attempts, "request")} counted against your limits: ${count(charged.tokens, "token")}${chargeText(charged)}`,
         ]),
   ];
+}
+
+/** The most that requests can have cost is told as that, and never as their cost. */
+function chargeText({ uncertain, cost_usd, cost_usd_at_most }: RouteRecord["charged"]): string {
+  if (cost_usd !== null) return moneyText(cost_usd);
+  if (cost_usd_at_most === null) return ", cost unknown";
+  const most = `$${cost_usd_at_most.toFixed(4)}`;
+  return `, cost unknown, at most ${most}: ${count(uncertain, "request")} did not say what was used`;
 }
 
 const LANGUAGES = { el: "in Greek", en: "in English", mixed: "in Greek and English" } as const;
