@@ -7,7 +7,7 @@ import type { Language, Recording } from "./events.ts";
 import { fieldIn, PHRASES, type Phrases } from "./phrases.ts";
 import { fieldName } from "./protect.ts";
 import { type Action, type Did, oneRound, type Rounds, whatWasDone } from "./steps.ts";
-import { label, plain } from "./words.ts";
+import { label, plain, replaced } from "./words.ts";
 
 export interface Step {
   readonly id: string;
@@ -331,9 +331,8 @@ function inputsOf({ header, events }: Recording) {
   }
   // The longest one first, so that a value inside of another one takes nothing away from it.
   values.sort((one, two) => two.value.length - one.value.length);
-  const patterns = values.map(({ value, name }) => ({ pattern: wholeWords(value), name }));
   const named = (text: string) =>
-    patterns.reduce((now, { pattern, name }) => now.replace(pattern, () => `{${name}}`), text);
+    values.reduce((now, { value, name }) => replaced(now, value, `{${name}}`), text);
   return { inputs, named };
 }
 
@@ -343,13 +342,6 @@ function freeName(field: string, taken: readonly { readonly name: string }[]): s
   for (let next = 2; taken.some((one) => one.name === name); next++) name = `${base}_${next}`;
   return name;
 }
-
-/** The text where it stands by itself and in no name of an input. */
-export const wholeWords = (text: string): RegExp =>
-  new RegExp(
-    `(?<![\\p{L}\\p{N}]|\\{[^{}]*)${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}]|[^{}]*\\})`,
-    "gu",
-  );
 
 function withInputs(action: Action, named: (text: string) => string): Action {
   const { did } = action;

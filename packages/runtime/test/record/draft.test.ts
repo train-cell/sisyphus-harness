@@ -269,13 +269,13 @@ describe("what is unclear", () => {
       click(""),
       click("Τέλος"),
     );
-    expect(stepsOf(draft)[1]).toBe("Πάτα ένα κουμπί που δεν έχει όνομα.");
+    expect(stepsOf(draft)[1]).toBe("Πάτα ένα κουμπί που το όνομά του δεν καταγράφηκε.");
     expect(draft.questions).toMatchObject([{ about: "unnamed", step: "s2" }, { about: "result" }]);
   });
 
   it("a kind of target that nobody here knows has no name, because it may be what somebody wrote", () => {
     const draft = shown({}, ...inApp("Shop", "List"), click("Blue", "AXColorWell"));
-    expect(stepsOf(draft)[1]).toBe("Click something that has no name.");
+    expect(stepsOf(draft)[1]).toBe("Click something whose name was not recorded.");
     expect(draft.questions.map((question) => question.about)).toContain("unnamed");
   });
 
@@ -388,6 +388,29 @@ describe("two workflows in one recording", () => {
       ),
     );
     expect(studiedText(csv).parts).toHaveLength(1);
+  });
+});
+
+describe("a value that was typed", () => {
+  it("is found with other capitals, accents and forms of a letter, and is in no step", () => {
+    const loose = "Δοκιμής".normalize("NFD");
+    const draft = shown(
+      { inputs: ["Πελάτης"], language: "el" },
+      ...inApp("Τιμολόγια", "Νέο"),
+      typed("ΠΕΛΑΤΗΣ", `${loose} ΑΕ`),
+      { type: "window", title: "ΤΙΜΟΛΟΓΙΟ - ΔΟΚΙΜΗΣ ΑΕ", private: null },
+      click("Εξαγωγή δοκιμης αε"),
+      { type: "file", action: "save", path: "~/Τιμολόγια/Δοκιμής ΑΕ.pdf" },
+      click("Δοκιμής ΑΕΒΕ"),
+    );
+    expect(stepsOf(draft)).toEqual([
+      "Πήγαινε στην εφαρμογή «Τιμολόγια», στο παράθυρο «Νέο».",
+      "Γράψε {πελατης} στο πεδίο «ΠΕΛΑΤΗΣ».",
+      "Συνέχισε στο παράθυρο «ΤΙΜΟΛΟΓΙΟ - {πελατης}».",
+      "Πάτα το κουμπί «Εξαγωγή {πελατης}».",
+      "Αποθήκευσε το αρχείο `~/Τιμολόγια/{πελατης}.pdf`.",
+      "Πάτα το κουμπί «Δοκιμής ΑΕΒΕ».",
+    ]);
   });
 });
 

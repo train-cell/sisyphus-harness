@@ -7,11 +7,10 @@ import {
   type Question,
   type Step,
   titled,
-  wholeWords,
   withUsedInputs,
 } from "./draft.ts";
 import { fieldIn, PHRASES } from "./phrases.ts";
-import { plain } from "./words.ts";
+import { plain, replaced } from "./words.ts";
 
 export type Edit =
   | { readonly edit: "reword"; readonly step: string; readonly text: string }
@@ -103,7 +102,7 @@ function changed(draft: Draft, edit: Edit): Draft {
       const value = edit.text.normalize("NFC").trim();
       const name = freshName(edit.name, draft);
       if (value === "") throw wrong("the value has no letters");
-      const next = everywhere(draft, wholeWords(value), `{${name}}`);
+      const next = everywhere(draft, (text) => replaced(text, value, `{${name}}`));
       if (next === null) throw wrong("the value stands in no step by itself");
       const input: Input = { name, about: t.valueInput };
       return { ...next, inputs: [...draft.inputs, input], questions: stillAsked(next) };
@@ -113,7 +112,7 @@ function changed(draft: Draft, edit: Edit): Draft {
       if (input === undefined) throw wrong("there is no such input");
       const others = { ...draft, inputs: draft.inputs.filter((one) => one !== input) };
       const name = freshName(edit.name, others);
-      const next = everywhere(draft, new RegExp(`\\{${input.name}\\}`, "gu"), `{${name}}`);
+      const next = everywhere(draft, (text) => text.replaceAll(`{${input.name}}`, `{${name}}`));
       const inputs = draft.inputs.map((one) => (one === input ? { ...input, name } : one));
       return { ...(next ?? draft), inputs };
     }
@@ -173,18 +172,18 @@ function withStep(draft: Draft, id: string, act: (step: Step) => Step): Draft {
 const without = (questions: readonly Question[], step: string): Question[] =>
   questions.filter((question) => question.step !== step);
 
-/** The draft with another text in the place of each match, or null when nothing matched. */
-function everywhere(draft: Draft, pattern: RegExp, text: string): Draft | null {
-  let count = 0;
-  const put = (from: string): string =>
-    from.replace(pattern, () => {
-      count++;
-      return text;
-    });
-  const steps = draft.steps.map((step) => ({ ...step, text: put(step.text) }));
-  const result = draft.result === null ? null : put(draft.result);
-  const check = draft.check === null ? null : put(draft.check);
-  return count === 0 ? null : { ...draft, steps, result, check };
+/** The draft with `put` done to every sentence, or null when that changed nothing. */
+function everywhere(draft: Draft, put: (text: string) => string): Draft | null {
+  let hasChanged = false;
+  const act = (from: string): string => {
+    const text = put(from);
+    hasChanged ||= text !== from;
+    return text;
+  };
+  const steps = draft.steps.map((step) => ({ ...step, text: act(step.text) }));
+  const result = draft.result === null ? null : act(draft.result);
+  const check = draft.check === null ? null : act(draft.check);
+  return hasChanged ? { ...draft, steps, result, check } : null;
 }
 
 /** The questions about numbers name only the numbers that are still there. */

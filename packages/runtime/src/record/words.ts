@@ -15,6 +15,45 @@ export function plain(text: string): string {
 export const words = (...alternatives: string[]): RegExp =>
   new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives.join("|")})(?![\\p{L}\\p{N}])`, "u");
 
+/**
+ * Puts `to` in the place of a value, wherever it stands by itself. Capitals, accents and the two small sigmas make no
+ * difference, because a title often writes a name in another way. What is in braces is the name of an input and stays.
+ */
+export function replaced(text: string, value: string, to: string): string {
+  const wanted = folded(value.normalize("NFC").trim()).join("");
+  if (wanted === "") return text;
+  const letters = [...text.normalize("NFC")];
+  const forms = folded(letters.join(""));
+  // The place of each letter in the folded text, where a letter can have two units.
+  const places = new Map<number, number>();
+  let length = 0;
+  for (const [index, form] of forms.entries()) {
+    places.set(length, index);
+    length += form.length;
+  }
+  places.set(length, letters.length);
+  const pattern = new RegExp(
+    `(?<![\\p{L}\\p{N}]|\\{[^{}]*)${wanted.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}]|[^{}]*\\})`,
+    "gu",
+  );
+  let from = 0;
+  let made = "";
+  for (const found of forms.join("").matchAll(pattern)) {
+    const [begin, end] = [found.index, found.index + wanted.length].map((at) => places.get(at));
+    if (begin === undefined || end === undefined) continue;
+    made += letters.slice(from, begin).join("") + to;
+    from = end;
+  }
+  return made + letters.slice(from).join("");
+}
+
+/** Each letter in its plain form. One that has no form of one letter stays, so that every letter keeps its place. */
+const folded = (text: string): string[] =>
+  [...text].map((letter) => {
+    const form = plain(letter);
+    return [...form].length === 1 ? form : letter;
+  });
+
 const LONGEST = 160;
 /** Letters that nobody sees: signs for the direction of a text, places that are not in use, and forms of a letter before. */
 const UNSEEN = /\p{C}|[\u{E0100}-\u{E01EF}]/gu;

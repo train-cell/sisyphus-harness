@@ -41,7 +41,7 @@ export function skillText(draft: Draft): string {
   // JSON is YAML too, so no sign in a name can end the line or begin another member.
   const header = [
     `name: ${JSON.stringify(name)}`,
-    `description: ${JSON.stringify(t.shown(title, draft.apps.join(", ")))}`,
+    `description: ${JSON.stringify(t.shown(title, draft.apps.map(t.quote).join(", ")))}`,
     "metadata:",
     `  triggers-${language}: ${JSON.stringify(draft.triggers.join("; "))}`,
   ];
