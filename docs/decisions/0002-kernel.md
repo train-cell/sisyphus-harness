@@ -844,8 +844,9 @@ them in the transaction of the event. The body of an entry stays the text for pe
   at work stays `dispatched` until the command has ended, and the places of its run are taken until then, also when somebody cancels the run
   in between. The kernel then marks it `unknown`, whoever has the lease by that time, so the next worker looks at it before it goes on.
 - **A command that the kernel runs** is settled by the kernel. `run.settle_effect` for its effect is refused with `ERR_PAUSED` while it runs:
-  a worker that says "confirmed" would free a place in which its command still writes. When the kernel could not write the outcome down, the
-  worker can say it afterwards.
+  a worker that says "confirmed" would free a place in which its command still writes. When the kernel could not write the outcome down,
+  because another program held the ledger, the worker can say it afterwards. The kernel tries again every five seconds and marks it `unknown` when
+  nobody has said anything until then.
 - **A run that has ended** has no worker to give it to, but its effects can be open: a cancel does not undo what was dispatched, and the
   worker may still say what came of it. Once it is lost, the kernel marks what is still prepared or dispatched as `unknown` by itself and
   ends the lease, so that `run.reconcile` works without a new start. The run keeps its end, its receipt and its last event. A command of the

@@ -323,7 +323,9 @@ fn act(
                 written => written.map(|_| ()),
             };
             if let Err(unwritten) = written {
-                let text = format!("an effect stays open: {}", unwritten.code());
+                app.guards.keep_end(effect_id);
+                let code = unwritten.code();
+                let text = format!("an effect stays open, and the kernel tries again: {code}");
                 crate::logs::line(&app.home, &text);
             }
             return Err(error);

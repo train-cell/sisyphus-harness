@@ -7,7 +7,8 @@ mod common;
 
 use common::below::{LEAD, STUBBORN, begin, cancel, command, lines, refusal, wait_for_lines, wish};
 use common::machine::{
-    contract, copy_of, ok, project, refused, repository, session, start_calm, submitted_in,
+    contract, copy_of, ok, project, refused, repository, session, start_calm, start_on_machine,
+    submitted_in,
 };
 use common::{Client, Home, work};
 use serde_json::{Value, json};
@@ -254,6 +255,47 @@ fn a_worker_does_not_settle_a_command_that_still_runs() {
         written,
         "run-a wrote on in the place of run-b"
     );
+}
+
+/// Another program holds the ledger just when a command has ended, so nobody can write down how. The place does not stay taken for ever.
+#[test]
+fn an_end_that_could_not_be_written_down_is_written_later() {
+    let home = Home::new();
+    home.calm();
+    let go = home.marker("go");
+    let hold = format!("kernel.sandbox.after_run:{}", go.display());
+    let _kernel = start_on_machine(&home, &[("HARNESS_HOLD", &hold)]);
+    let root = project(&home);
+    let lead = submitted_in(&mut home.system(), LEAD, &root, "accept_edits");
+    let run = command(&home, LEAD, "for i in 1 2 3; do echo a >> src/log; done");
+    std::thread::scope(|scope| {
+        let running = scope.spawn(run);
+        let has_ended = home.marker("go.here");
+        while !has_ended.exists() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let ledger = home.path().join("state/ledger.sqlite");
+        let other = rusqlite::Connection::open(ledger).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        std::fs::write(&go, "").unwrap();
+        assert_eq!(work::code_of(&running.join().unwrap()), "ERR_LOCKED");
+        other.execute_batch("ROLLBACK").unwrap();
+    });
+    // No worker says what became of it, and nobody ends the run.
+    let review = || ok(&mut home.system(), "run.review", json!({"run_id": LEAD}));
+    let begun = Instant::now();
+    while review()["effects"][0]["state"] == json!("dispatched") {
+        assert!(begun.elapsed() < Duration::from_secs(60), "{}", review());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let effect = review()["effects"][0].clone();
+    assert_eq!(effect["state"], json!("unknown"), "{effect}");
+    // Then the owner can look at it, the run goes on, and a helper gets the place.
+    let look = json!({"command_id": "cmd-look", "run_id": LEAD, "effect_id": effect["effect_id"]});
+    ok(&mut home.owner(), "run.reconcile", look);
+    let mut worker = work::worker(&home, lead["run_token"].as_str().unwrap());
+    work::ok(worker.call("run.append_event", work::moves(LEAD, "running")));
+    when_free(&home, "run-a", &root, LEAD);
 }
 
 /// A run has failed, another one took over and works. The end of the first one is asked for once more: its caller had heard no answer.
