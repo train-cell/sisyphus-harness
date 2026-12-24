@@ -6,6 +6,7 @@
 mod common;
 
 use common::{Client, Home, start};
+use harness_kernel::table::{METHODS, State};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -381,11 +382,12 @@ fn an_unknown_or_unregistered_method_is_method_not_found_and_changes_nothing() {
     let home = Home::new();
     let _kernel = start(&home);
     let mut client = setup(&home);
-    for method in [
-        "run.nonsense",
-        "tokenizer.calibrate_drift",
-        "cron.trigger_now",
-    ] {
+    // Every method that the table names and that no part has brought yet, and one that nobody has heard of.
+    let missing = METHODS.iter().filter_map(|spec| match spec.state {
+        State::Missing(_) => Some(spec.name),
+        State::Registered => None,
+    });
+    for method in missing.chain(["run.nonsense"]) {
         let answer = client.call(method, json!({}));
         assert_eq!(answer["error"]["code"], json!(-32601), "{method}: {answer}");
     }

@@ -195,6 +195,19 @@ importers:
         specifier: workspace:*
         version: link:../testkit
 
+  packages/cron:
+    dependencies:
+      '@harness/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@harness/testkit':
+        specifier: workspace:*
+        version: link:../testkit
+
   packages/hooks:
     dependencies:
       '@harness/protocol':
