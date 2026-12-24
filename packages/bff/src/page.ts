@@ -5,12 +5,16 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { extname, join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
 };
+
+/** Where the build puts the page, in a checkout and in an installation. */
+export const PAGE_FOLDER = fileURLToPath(new URL("../../../apps/web/dist", import.meta.url));
 
 export interface PageFile {
   readonly bytes: Buffer;

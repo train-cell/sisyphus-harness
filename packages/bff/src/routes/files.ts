@@ -1,4 +1,5 @@
 /** What a run has changed, and content that the record keeps by its digest. */
+import { isAbsolute } from "node:path";
 import { canonicalSha256, type JsonValue } from "@harness/protocol";
 import { badRequest, notFound } from "../errors.ts";
 import { read, runFor } from "../kernel.ts";
@@ -23,7 +24,8 @@ export function fileRoutes(app: App, server: Server): void {
         );
         return effects
           .filter(({ kind, state }) => kind === "file_write" && state !== "prepared")
-          .map(({ target }) => target);
+          .map(({ target }) => target)
+          .filter(isInside);
       }).finally(() => looks.delete(key));
     looks.set(key, look);
     return answer(c, await look);
@@ -72,6 +74,10 @@ export function fileRoutes(app: App, server: Server): void {
     return answer(c, blob);
   });
 }
+
+/** Only files of the project are looked at, whatever a record says. */
+const isInside = (path: string): boolean =>
+  !isAbsolute(path) && !path.split(/[\\/]/).includes("..");
 
 /** The words behind the question mark, each at most once and none that nobody knows. */
 function only(c: Request, names: readonly string[]): ReadonlyMap<string, string> {

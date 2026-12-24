@@ -5,7 +5,8 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { KernelClient, type MethodParams, Token } from "@harness/protocol";
 import { killKernel, startKernel } from "../../../protocol/test/client/support/real-kernel.ts";
-import { type KernelHome, kernelHome, submit } from "../../../runtime/test/support/kernel-run.ts";
+import { type KernelHome, kernelHome } from "../../../runtime/test/support/kernel-run.ts";
+import { contractOf } from "../../../runtime/test/support/task.ts";
 import type { Ports } from "../../src/ports.ts";
 import type { WebOptions, WebServer } from "../../src/server.ts";
 import type { Question, Run, RunEvent, StreamMessage } from "../../src/wire.ts";
@@ -40,11 +41,20 @@ export class Lab {
   async run(runId: string, projectId = "demo"): Promise<Worker> {
     const folder = join(this.at.home, "..", projectId);
     mkdirSync(folder, { recursive: true });
-    const { grant } = await submit(this.at.system, runId, {
+    const session = await this.at.system.call("ledger.session_create", {
+      surface: "studio",
+      mode: "ask",
+      model_profile: "replay",
+      project_id: projectId,
+    });
+    const contract = contractOf({
+      run_id: runId,
+      session_id: session.session_id,
       project: { project_id: projectId, root: realpathSync(folder), display_name: projectId },
       mode: "ask",
       tool_classes: ["read", "shell"],
     });
+    const grant = await this.at.system.call("run.submit", { contract });
     const client = await KernelClient.connectWith({
       socketPath: join(this.at.home, "run", "kernel.sock"),
       token: new Token(grant.run_token),
@@ -113,6 +123,11 @@ export class Worker {
   async event(event: NewEvent): Promise<number> {
     const { run_id } = this.#run;
     return (await this.#client.call("run.append_event", { run_id, ...event })).run_seq;
+  }
+
+  /** Says that a prepared effect is on its way into the world. */
+  async dispatch(effect_id: string): Promise<void> {
+    await this.#client.call("run.dispatch_effect", { run_id: this.#run.run_id, effect_id });
   }
 
   /** So many pieces of text of the model, one event each. */
