@@ -132,6 +132,29 @@ describe("an end condition", () => {
     for (const look of looks) expect(look.parent_run_id).toBe(first?.run_id);
   });
 
+  it("shows a person at 80 columns to the end what is missing and what an opinion says", async () => {
+    const missing =
+      "ο οδηγός δεν λέει τίποτα για το σύνολο, και στο docs/guide.md λείπουν το παράδειγμα και η εξήγηση του";
+    const seen = "το docs/guide.md εξηγεί το σύνολο με ένα παράδειγμα που συμφωνεί με το total.txt";
+    await scene(
+      [BEND, done, BACK, REPAIR, done, writes("guide.md", "Το σύνολο.\n"), done],
+      [finds(false, missing), finds(true, seen)],
+    );
+    const ran = await shop.cli(["run", "Διόρθωσε", ...EDITS, "--until", "ο οδηγός το εξηγεί"]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    for (const words of [
+      `check.test.sh: it was changed. Only the person can open such a file, with --scope and its name.`,
+      `✗ goal-opinion: An opinion of large/replay-model, and no measurement: ${missing}`,
+      `✓ goal-opinion: An opinion of large/replay-model, and no measurement: ${seen}`,
+    ])
+      expect(flat(ran)).toContain(words);
+    const receipt = ran.out.slice(ran.out.indexOf("succeeded"));
+    expect(receipt.replaceAll(/\s+/g, " ")).toContain(seen);
+    const about = ran.screen.split("\n").filter((line) => /goal|οδηγ|σύνολο|check/.test(line));
+    for (const line of about.filter((one) => !one.startsWith("· ")))
+      expect(line.length, line).toBeLessThanOrEqual(80);
+  });
+
   it("is not met when the model gives no opinion that can be read", async () => {
     await scene([REPAIR, done], [says(text("Μου αρέσει πολύ."))]);
     const ran = await shop.cli(["run", "Διόρθωσε", ...EDITS, "--until", "it is nice", "--json"]);
