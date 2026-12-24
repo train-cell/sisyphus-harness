@@ -220,6 +220,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.session_update" => Some(ledger::session_update),
         "ledger.record_telemetry" => Some(ledger::record_telemetry),
         "ledger.query_telemetry" => Some(ledger::query_telemetry),
+        "ledger.observe" => Some(ledger::observe),
+        "ledger.keep_findings" => Some(ledger::keep_findings),
         "ledger.query_gaps" => Some(ledger::query_gaps),
         "ledger.write_span" => Some(ledger::write_span),
         "ledger.query_trace" => Some(ledger::query_trace),

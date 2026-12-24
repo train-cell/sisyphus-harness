@@ -14,14 +14,11 @@ import argparse
 import json
 import os
 import shlex
-import signal
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from types import FrameType
-from typing import Final, NoReturn
 
 from harness_protocol.client import KernelClient, KernelError
 
@@ -34,11 +31,8 @@ from harness_memory.distill.loop import Distilled, Limits, distill
 from harness_memory.distill.purse import LimitPurse
 from harness_memory.distill.trial import Student
 from harness_memory.errors import MemoryFailure
+from harness_memory.long_command import begin
 from harness_memory.vault.index import Json
-
-FROM_PIPE: Final = "--arguments-from-pipe"
-# Less than any pipe holds, so the write below cannot block.
-MAX_HIDDEN: Final = 8000
 
 
 def _options(arguments: list[str] | None) -> argparse.Namespace:
@@ -139,33 +133,5 @@ def _write(place: Path, lesson: Json) -> None:
         file.write(json.dumps(lesson, ensure_ascii=False, indent=1).encode())
 
 
-def _stop(number: int, frame: FrameType | None) -> NoReturn:
-    raise KeyboardInterrupt
-
-
-def _arguments() -> list[str]:
-    """The arguments of this program, taken out of the list of processes.
-
-    A student can read that list, and the arguments say where the examples with their answers are.
-    So the program starts itself again and gets them through a pipe, like the arena does it.
-    """
-    given = sys.argv[1:]
-    if given[:1] == [FROM_PIPE]:
-        with os.fdopen(int(given[1]), "r", encoding="utf-8") as pipe:
-            hidden: list[str] = json.load(pipe)
-        return hidden
-    raw = json.dumps(given).encode()
-    if "run" not in given or len(raw) > MAX_HIDDEN:
-        return given
-    reader, writer = os.pipe()
-    os.write(writer, raw)
-    os.close(writer)
-    os.set_inheritable(reader, True)
-    command = [sys.executable, "-m", "harness_memory.distill", FROM_PIPE, str(reader)]
-    os.execv(sys.executable, command)
-
-
 if __name__ == "__main__":
-    for number in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(number, _stop)
-    raise SystemExit(main(_arguments()))
+    begin("harness_memory.distill", "run", main)

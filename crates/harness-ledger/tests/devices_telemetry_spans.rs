@@ -145,6 +145,16 @@ fn telemetry_is_recorded_with_a_hashed_session_and_queried_by_kind() {
     .unwrap();
     assert_eq!(done.len(), 1);
     assert_eq!(done[0].event_id, id);
+    // Whoever reads them has to know whose work it was: a trial says nothing about the work of a person.
+    assert_eq!(
+        (done[0].origin_id.as_str(), done[0].project_id.as_deref()),
+        ("user", Some("project-one"))
+    );
+    assert_eq!(done[0].session_hash, sha256_hex("session-one"));
+    assert_eq!(
+        (done[0].provider_id.as_str(), &done[0].metadata),
+        ("provider-one", &json!({ "lang": "el" }))
+    );
     assert_eq!(
         telemetry::query(&ledger, None, "2026-12-23T00:00:00.000Z", 10)
             .unwrap()

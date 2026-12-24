@@ -39,6 +39,8 @@ const ADDED: &[(&str, &str)] = &[
     ("ledger.outbox_pending", "M1.8"),
     ("ledger.session_entries", "M1.8"),
     ("ledger.get_entry", "M3.2"),
+    ("ledger.keep_findings", "M4.1"),
+    ("ledger.observe", "M4.1"),
     ("ledger.record_organ", "M3.4"),
     ("ledger.organ_accounts", "M3.4"),
     ("ledger.pin_organ", "M3.4"),
