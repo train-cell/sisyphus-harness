@@ -2,6 +2,7 @@
 //! stumble: checks that print the words of a test program, long recursions, and hundreds of lines that say nothing.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
+use harness_tokenizer::count::guess;
 use harness_tokenizer::filters::{Format, filter};
 use std::fmt::Write as _;
 
@@ -336,4 +337,55 @@ fn errors_of_a_log_that_differ_only_in_their_numbers_are_shown_while_there_is_ro
             "src/f1600.ts:1600",
         ],
     );
+}
+
+/// What the first and the last bytes of a text cost, when nobody filters it.
+fn plain_cost(text: &str, room: usize) -> u64 {
+    let near = |mut at: usize| {
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        at
+    };
+    let (head, tail) = (near(room * 2 / 5), near(text.len() - room * 3 / 5));
+    guess(&text[..head]).tokens + guess(&text[tail..]).tokens
+}
+
+#[test]
+fn a_filtered_output_costs_no_more_than_its_two_ends() {
+    // The ends are sentences. The names and places that a filter looks for are signs and numbers.
+    let prose = (0..400).fold(String::new(), |mut text, _| {
+        text.push_str(
+            "+understanding everything somebody has written before without looking elsewhere\n",
+        );
+        text
+    });
+    let places = (0..3_000).fold(String::new(), |mut text, at| {
+        let _ = write!(
+            text,
+            "diff --git a/x{at}.c b/x{at}.c\n--- a/x{at}.c\n+++ b/x{at}.c\n@@ -{at},2 +{at},2 @@ f{at}(){{\n-a[{at}]=({at}<<2)^0x{at:x};\n+a[{at}]=({at}<<3)^0x{at:x};\n }}\n"
+        );
+        text
+    });
+    let ends = "diff --git a/λ.md b/λ.md\n--- a/λ.md\n+++ b/λ.md\n@@ -0,0 +1,400 @@\n";
+    let diff = format!("{ends}{prose}{places}{ends}{prose}");
+    let words =
+        "\"understanding everything somebody has written before without looking elsewhere\","
+            .repeat(300);
+    let numbers = (0..20_000).fold(String::new(), |mut text, at| {
+        let _ = write!(text, "{{\"a\":[{at},-{at}.5],\"b\":{{\"c\":{at}}}}},");
+        text
+    });
+    let tree = format!("[{words}{numbers}{words}0]");
+    for (text, format) in [(diff, Format::Diff), (tree, Format::Json)] {
+        for room in [2_000, 8_000, 30_000] {
+            let filtered = filter(&text, room);
+            assert_eq!(filtered.format, format);
+            let (cost, most) = (guess(&filtered.text).tokens, plain_cost(&text, room));
+            assert!(
+                cost <= most,
+                "{format:?} within {room}: {cost} and not {most}"
+            );
+        }
+    }
 }

@@ -39,7 +39,14 @@ struct Item<'a> {
     is_trouble: bool,
 }
 
-pub(super) fn filter(text: &str, room: usize) -> Option<Filtered> {
+/// A text that is JSON, read once for every room.
+pub(super) struct Tree<'a> {
+    text: &'a str,
+    root: Item<'a>,
+    all: u64,
+}
+
+pub(super) fn tree(text: &str) -> Option<Tree<'_>> {
     let text = text.trim();
     if text.len() > MOST_BYTES || !text.starts_with(['{', '[']) {
         return None;
@@ -53,32 +60,40 @@ pub(super) fn filter(text: &str, room: usize) -> Option<Filtered> {
     };
     let root = reader.item(0)?;
     let all = reader.all;
-    STEPS.iter().find_map(|(list, object, letters)| {
-        let mut page = Page {
-            out: String::new(),
-            room,
-            list: *list,
-            object: *object,
-            letters: *letters,
-            shown: 0,
-            is_whole: true,
-        };
-        page.item(&root, 0).then(|| Filtered {
-            format: Format::Json,
-            is_whole: page.is_whole,
-            lines: all,
-            shown: page.shown,
-            left_out: if page.shown == all {
-                Vec::new()
-            } else {
-                vec![LeftOut {
-                    what: "elements".to_owned(),
-                    count: all - page.shown,
-                }]
-            },
-            text: page.out,
+    Some(Tree { text, root, all })
+}
+
+impl Tree<'_> {
+    /// Nothing, when not even the least of it fits.
+    pub(super) fn packed(&self, room: usize) -> Option<Filtered> {
+        let all = self.all;
+        STEPS.iter().find_map(|(list, object, letters)| {
+            let mut page = Page {
+                out: String::new(),
+                room,
+                list: *list,
+                object: *object,
+                letters: *letters,
+                shown: 0,
+            };
+            page.item(&self.root, 0).then(|| Filtered {
+                format: Format::Json,
+                // With other spaces it is not the text that somebody looks for in a file.
+                is_whole: page.out == self.text,
+                lines: all,
+                shown: page.shown,
+                left_out: if page.shown == all {
+                    Vec::new()
+                } else {
+                    vec![LeftOut {
+                        what: "elements".to_owned(),
+                        count: all - page.shown,
+                    }]
+                },
+                text: page.out,
+            })
         })
-    })
+    }
 }
 
 /// Reads a text that is known to be JSON.
@@ -227,7 +242,6 @@ struct Page {
     object: usize,
     letters: usize,
     shown: u64,
-    is_whole: bool,
 }
 
 impl Page {
@@ -261,10 +275,7 @@ impl Page {
 
     fn leaf(&mut self, leaf: &str) {
         match shortened(leaf, self.letters) {
-            Some(short) => {
-                self.is_whole = false;
-                self.out.push_str(&short);
-            }
+            Some(short) => self.out.push_str(&short),
             None => self.out.push_str(leaf),
         }
     }
@@ -285,7 +296,6 @@ impl Page {
         let ends = chosen.iter().copied().chain(std::iter::once(all));
         for (nth, at) in ends.enumerate() {
             if at > next {
-                self.is_whole = false;
                 breaks.push(self.out.len());
                 let _ = write!(self.out, "[{} more]", at - next);
                 if at < all {
