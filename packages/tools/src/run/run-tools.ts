@@ -21,7 +21,7 @@ import { editTool, readTool, writeTool } from "../core/file-tools.ts";
 import { CORE, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
 import type { ScriptLimits } from "../core/sandbox.ts";
-import { toolSearchTool } from "../core/tool-search.ts";
+import { shortlist, toolSearchTool } from "../core/tool-search.ts";
 import { ToolError } from "../errors.ts";
 import { type EditFormat, lineNumbers } from "../files/edit-format.ts";
 import type { EditWatch } from "../files/edit-watch.ts";
@@ -66,6 +66,9 @@ export class RunTools implements ToolHost, ToolGate {
   /** By the arguments of the call, which the runtime passes on as the same object. */
   readonly #waiting = new WeakMap<object, Prepared>();
   readonly #undone = new Set<string>();
+  readonly #settings: ToolSettings;
+  /** Null until the first request. */
+  #shortlisted: readonly string[] | null = null;
 
   constructor(options: RunToolsOptions) {
     const { contract, kernel, registry } = options;
@@ -90,6 +93,7 @@ export class RunTools implements ToolHost, ToolGate {
     this.#callers = new Map(callers.map((tool) => [tool.name, tool]));
     this.tools = [...this.shelf.direct, ...callers].map(specOf);
     this.#contract = contract;
+    this.#settings = settings;
     this.#registry = registry;
     this.#pipeline = new Pipeline(options);
     this.#record = options.record;
@@ -166,9 +170,23 @@ export class RunTools implements ToolHost, ToolGate {
     return "unknown";
   }
 
-  /** The words of the user, and before them what changed on the shelf. */
+  /** The words of the user, and before them what changed on the shelf and which tools fit the task. */
   steering(user?: Steering): Steering {
-    return async () => [...this.shelf.notices(), ...((await user?.()) ?? [])];
+    return async () => [...this.shelf.notices(), ...this.#listed(), ...((await user?.()) ?? [])];
+  }
+
+  /** The tools that the model was given because their words fit the task. */
+  get shortlisted(): readonly string[] {
+    return this.#shortlisted ?? [];
+  }
+
+  /** Said once, before the first request. It stands in the conversation, so the prefix stays what it was. */
+  #listed(): readonly string[] {
+    const { deferral, shortlist: isOn, outputBytes } = this.#settings;
+    if (!deferral || !isOn || this.#shortlisted !== null) return [];
+    const found = shortlist(this.shelf, this.#contract.goal, outputBytes);
+    this.#shortlisted = found?.names ?? [];
+    return found === null ? [] : [found.text];
   }
 
   close(): void {

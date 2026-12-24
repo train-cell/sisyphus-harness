@@ -2,13 +2,11 @@
  * What stands beside a plan before it begins (plan H12): what it and the work after it may use, and what is missing. Both come from the
  * record and from the files. What nobody knows is not guessed, and what only the model can miss is left to the plan itself.
  */
-import { access } from "node:fs/promises";
-import { basename, isAbsolute, join } from "node:path";
-import { gitIn } from "@harness/context";
 import type { KernelClient } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
 import type { Receipt } from "../show/receipt.ts";
 import { testCommandOf } from "./checks.ts";
+import { namesIn } from "./names.ts";
 
 export interface Range {
   readonly least: number;
@@ -76,7 +74,7 @@ function rangeOf(values: readonly number[]): Range {
 }
 
 async function missingIn(contract: TaskContract, root: string): Promise<string[]> {
-  const names = await namesWithoutFile(contract.goal, root);
+  const { missing: names } = await namesIn(contract.goal, root);
   const more = names.length > MOST_NAMES ? ` and ${names.length - MOST_NAMES} more` : "";
   const isTested =
     contract.acceptance_checks.some(({ kind }) => kind === "command") ||
@@ -94,38 +92,4 @@ async function missingIn(contract: TaskContract, root: string): Promise<string[]
       ? ["a commit: without one nobody can compare or bring back what is changed"]
       : []),
   ];
-}
-
-const ADDRESS = /\b[a-z][a-z0-9+.-]*:\/\/\S+/giu;
-/** A path with a folder in it, or the name of a file with a usual ending. */
-const PLACE = /[\p{L}\p{N}_.@-]+(?:\/[\p{L}\p{N}_.@-]+)*\/?/gu;
-const ENDING =
-  /\.(?:[cm]?[jt]sx?|py|rs|go|md|json|toml|ya?ml|txt|sh|sql|css|html|[ch](?:pp)?|java|kt|swift|rb|php|csv|xml)$/;
-/** Node.js, Vue.js and others are names of programs. */
-const PROGRAM = /^[A-Z][a-z]+\.js$/;
-
-/** Files and folders that the goal names and that are not there. A place outside of the project is not looked at. */
-async function namesWithoutFile(goal: string, root: string): Promise<string[]> {
-  const found = goal.replace(ADDRESS, " ").match(PLACE) ?? [];
-  const names = [...new Set(found.map((name) => name.replace(/\.+$/, "")))].filter(
-    (name) =>
-      !isAbsolute(name) &&
-      !name.split("/").includes("..") &&
-      !PROGRAM.test(name) &&
-      (ENDING.test(name) || (name.length > 2 && name.endsWith("/"))),
-  );
-  if (names.length === 0) return [];
-  // intentionally ignored: without git only the place itself is looked at
-  const listed = await gitIn(root)(["ls-files", "-co", "--exclude-standard", "-z"]).catch(() => "");
-  const known = new Set(listed.split("\0").map((path) => basename(path)));
-  const isThere = async (name: string) => {
-    // A name without a folder can be a file in any of them.
-    if (!name.includes("/") && known.has(name)) return true;
-    return access(join(root, name)).then(
-      () => true,
-      () => false,
-    );
-  };
-  const there = await Promise.all(names.map(isThere));
-  return names.filter((_name, at) => !there[at]);
 }

@@ -134,6 +134,68 @@ describe("tool_search", () => {
   });
 });
 
+describe("the shortlist", () => {
+  const settings = { ...ALL_OFF, deferral: true, shortlist: true };
+  const goal = "Πες μου τον καιρό στην Αθήνα (weather).";
+
+  it("gives the tools that fit the goal at once, before the words of the user, and only once", async () => {
+    const more = [weather, toolOf("other", { description: "Counts stamps." })];
+    const { call, tools } = await world({ more, settings, contract: { goal } });
+    const [first = "", ...rest] = await tools.steering(async () => ["και κάτι ακόμα"])();
+    expect(first).toContain(`"name":"weather"`);
+    expect(first).toContain("(only reads, by mcp:test, at most 120 s)");
+    expect(first).not.toContain("stamps");
+    expect(rest).toEqual(["και κάτι ακόμα"]);
+    expect(await tools.steering()()).toEqual([]);
+    // The model has seen the definition, so it needs neither the search nor the load.
+    const done = await call("tool_search", { call: "weather", arguments: { place: "Αθήνα" } });
+    expect(done.ok).toBe(true);
+    expect(tools.shortlisted).toEqual(["weather"]);
+  });
+
+  it("is the search as it is: a common word of the goal also finds a tool that does not help", async () => {
+    const asked = { goal: "What is the weather in Athens?" };
+    const { tools } = await world({ more: [weather], settings, contract: asked });
+    await tools.steering()();
+    expect(tools.shortlisted).toEqual(["weather", "run_status"]);
+  });
+
+  it("changes nothing of what the model gets with every request", async () => {
+    const plain = await world({ more: [weather], settings: { ...ALL_OFF, deferral: true } });
+    const listed = await world({ more: [weather], settings, contract: { goal } });
+    expect(JSON.stringify(listed.tools.tools)).toBe(JSON.stringify(plain.tools.tools));
+  });
+
+  it.each([
+    ["nothing fits", { more: [toolOf("other", { description: "Counts stamps." })], settings }],
+    [
+      "the tools are shown in full anyway",
+      { more: [weather], settings: { ...ALL_OFF, shortlist: true } },
+    ],
+    ["it is off", { more: [weather], settings: { ...ALL_OFF, deferral: true } }],
+  ])("says nothing when %s", async (_why, options) => {
+    const { tools } = await world({ ...options, contract: { goal } });
+    expect(await tools.steering()()).toEqual([]);
+    expect(tools.shortlisted).toEqual([]);
+  });
+
+  it("is a few tools at most, and leaves out one that is too long to show", async () => {
+    const about = (name: string, letters = 0) =>
+      toolOf(name, { description: `Weather. ${"x".repeat(letters)}` });
+    const more = [about("a", 5_000), ...["b", "c", "d", "e", "f"].map((name) => about(name))];
+    const { tools } = await world({
+      more,
+      settings: { ...settings, outputBytes: 4_000 },
+      contract: { goal },
+    });
+    const [said = ""] = await tools.steering()();
+    expect(tools.shortlisted.length).toBeGreaterThan(0);
+    expect(tools.shortlisted.length).toBeLessThanOrEqual(3);
+    expect(tools.shortlisted).not.toContain("a");
+    expect(Buffer.byteLength(said)).toBeLessThanOrEqual(4_000);
+  });
+});
+
 describe("a tool that its source changes between the plan and the call", () => {
   it("is not called, and the model reads the new definition", async () => {
     const { registry, tools } = await world({ more: [weather] });
