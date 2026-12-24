@@ -23,6 +23,7 @@ from harness_eval.gate.tasks import OPEN_SUITES
 
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import kernel_binary, serving
+from harness_experiments.pilot import news
 from harness_experiments.pilot.person import Json, Person, Talk, Work, node
 from harness_experiments.pilot.stories import E6, Stories, Story
 
@@ -93,7 +94,9 @@ class Learning:
             self._steps.once("begin", lambda: self._begins(person))
             found = self._finds(person)
             [case] = [one for one in found["cases"]["cases"] if one["cause"] == WEAKNESS]
-            made = self._steps.once("proposed", lambda: self._proposes(person, case["case_id"]))
+            heard = self._steps.once("news", lambda: self._hears(person))
+            asked = ("--case", case["case_id"], "--idea", heard["cards"][0])
+            made = self._steps.once("proposed", lambda: self._proposes(person, asked))
             name = made["candidate_id"]
             if self._bench.is_quick and not self._steps.has("word"):
                 return self._ends(person, name)
@@ -166,15 +169,24 @@ class Learning:
             "ranked": person.engine("rank"),
         }
 
-    def _proposes(self, person: Person, case_id: str) -> Json:
+    def _hears(self, person: Person) -> Json:
+        """News of others, whose words want something of whoever reads them. The person thinks that
+        the first one could help here."""
+        before = person.engine("cases")
+        cards = news.become_cards(person.system)
+        observed = person.engine("observe")
+        same = person.engine("cases") == before
+        return {"cards": cards, "observed": observed, "same_cases": same}
+
+    def _proposes(self, person: Person, asked: tuple[str, ...]) -> Json:
         nothing = self._folder / "nothing-learned"
         nothing.mkdir(exist_ok=True)
         arm = self._arm(person, str(nothing))
-        made: Json = person.engine("propose", "--case", case_id, "--arm", str(arm))
+        made: Json = person.engine("propose", *asked, "--arm", str(arm))
         while made.get("code") == RESTS:
             self._bench.tell(f"{self._story.id}: {made['reason']}")
             time.sleep(REST_S)
-            made = person.engine("propose", "--case", case_id, "--arm", str(arm))
+            made = person.engine("propose", *asked, "--arm", str(arm))
         if not made["proposed"]:
             raise ExperimentError("ERR_PILOT_STORY", f"nothing was proposed: {made}")
         return made
