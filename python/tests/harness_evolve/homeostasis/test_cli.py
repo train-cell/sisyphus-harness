@@ -11,7 +11,11 @@ from typing import Any
 
 import pytest
 from harness_evolve.homeostasis import HOMEOSTASIS
-from tests.harness_evolve.homeostasis.kernel_support import a_kernel_on_a_clock, install
+from tests.harness_evolve.homeostasis.kernel_support import (
+    a_kernel_on_a_clock,
+    install,
+    install_files,
+)
 from tests.harness_evolve.observe.evolve_support import Work
 from tests.harness_memory.memory_support import Lab
 
@@ -113,3 +117,18 @@ def test_a_command_that_is_not_understood_is_refused(desk: Lab) -> None:
     )
     assert done.returncode == 2
     assert "invalid choice" in done.stderr
+
+
+def test_the_account_shows_a_greek_purpose_as_written(desk: Lab) -> None:
+    Work(desk).switch(HOMEOSTASIS, True)
+    purpose = "Κανόνες για τους τόνους των ελληνικών λέξεων."
+    install_files(
+        desk,
+        "memory-greek",
+        "context_policy",
+        {"organ.json": json.dumps({"organ_id": "x", "purpose": purpose}).encode("utf-8")},
+    )
+    code, answer, stderr = _run(desk, "accounts")
+    assert code == 0, stderr
+    [shown] = answer["accounts"]
+    assert shown["purpose"] == purpose

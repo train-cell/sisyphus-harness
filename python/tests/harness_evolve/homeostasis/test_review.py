@@ -22,6 +22,7 @@ from tests.harness_memory.memory_support import Lab
 ORGAN = "tokenizer-greek"
 DECLARED = "memory-policy"
 PURPOSE = "Κανόνες για τους τόνους των ελληνικών λέξεων."
+OTHER_PURPOSE = "Ένα εντελώς άλλο θέμα: το ημερολόγιο των συναντήσεων της ομάδας."
 
 
 @pytest.fixture
@@ -235,3 +236,58 @@ def _records(lab: Lab) -> list[dict[str, object]]:
 def _current(lab: Lab, organ: str) -> str:
     rows = lab.system.call("store.list_artifacts", {"limit": 200})["items"]
     return str(next(row["current_sha256"] for row in rows if row["artifact_id"] == organ))
+
+
+def test_the_owners_protected_list_keeps_a_plugin(desk: tuple[Lab, TimeLine]) -> None:
+    lab, time = desk
+    install_files(lab, DECLARED, "context_policy", _declared_files(PURPOSE))
+    install_files(lab, "memory-other", "context_policy", _declared_files(OTHER_PURPOSE))
+    _review(lab, time).review()
+    (lab.home / "config").mkdir(mode=0o700, exist_ok=True)
+    (lab.home / "config" / "homeostasis.json").write_text(json.dumps({"protected": [DECLARED]}))
+    time.days(35)
+    for organ in (DECLARED, "memory-other"):
+        for _ in range(10):
+            ran(lab, organs={"offered": [organ]})
+    done = _review(lab, time).review()
+    assert [step.organ_id for step in done.steps] == ["memory-other"]
+    kept = next(row for row in done.accounts if row["organ_id"] == DECLARED)
+    assert kept["action"] == "keep" and "the owner keeps it" in str(kept["reason"])
+
+
+def test_a_damaged_protected_list_decides_nothing(desk: tuple[Lab, TimeLine]) -> None:
+    lab, time = desk
+    install_files(lab, DECLARED, "context_policy", _declared_files(PURPOSE))
+    (lab.home / "config").mkdir(mode=0o700, exist_ok=True)
+    (lab.home / "config" / "homeostasis.json").write_text("{not json")
+    done = _review(lab, time).review()
+    assert done.accounts == [] and done.steps == [] and done.proposals == []
+    assert any("cannot be read" in problem for problem in done.problems)
+
+
+def test_a_clock_that_jumps_forward_archives_nothing_in_one_go(
+    desk: tuple[Lab, TimeLine],
+) -> None:
+    lab, time = desk
+    install_files(lab, DECLARED, "context_policy", _declared_files(PURPOSE))
+    _review(lab, time).review()
+    time.days(400)
+    for _ in range(10):
+        ran(lab, organs={"offered": [DECLARED]})
+    first = _review(lab, time).review()
+    assert [(step.before, step.after) for step in first.steps] == [("active", "lazy")]
+    assert first.proposals == []
+    again = _review(lab, time).review()
+    assert again.steps == [] and again.proposals == []
+    assert lab.system.call("store.list_organs", {"limit": 200})["items"] == []
+
+
+def test_a_review_writes_no_run_of_its_own(desk: tuple[Lab, TimeLine]) -> None:
+    """The observer reads runs only. A review writes none, so it cannot count as use of a plugin."""
+    lab, time = desk
+    install(lab, "tokenizer_template", ORGAN)
+    since = {"since_utc": "2000-01-01T00:00:00.000Z", "limit": 1000}
+    before = lab.system.call("ledger.query_telemetry", since)
+    _review(lab, time).review()
+    after = lab.system.call("ledger.query_telemetry", since)
+    assert len(after) == len(before)
