@@ -7,7 +7,7 @@ import { bodyOf, commandIn, numberIn, textIn } from "../body.ts";
 import { ApiError } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
 import { allows, type Grant, type Session } from "../sessions.ts";
-import type { Decided, OpenApprovals, Question } from "../wire.ts";
+import type { Decided, OpenApprovals, Question, Run } from "../wire.ts";
 import { idIn } from "./runs.ts";
 import { type App, answer, type Request, route, type Server } from "./web.ts";
 
@@ -40,9 +40,15 @@ export function approvalRoutes(app: App, server: Server): void {
       { act: decision, approval_id, ...seen },
       "asks",
       async (): Promise<Decided> => {
-        const { approval } = await openQuestion(session, approval_id);
+        const { approval, short_code, run } = await openQuestion(session, approval_id);
         if (approval.decision_revision !== seen.revision || approval.payload_sha256 !== seen.digest)
           throw new ApiError(409, "ERR_STALE_BASE", "the question has changed. Look at it again");
+        if (isYes && run !== null && server.ports.needsTerminal(run))
+          throw new ApiError(
+            403,
+            "ERR_NEEDS_TERMINAL",
+            `only you can say yes to a program of somebody else, at a terminal: ${server.ports.command} approve ${short_code}`,
+          );
         const { status, decision_revision } = await change(session.kernel, (kernel) =>
           kernel.call("trust.approval_resolve", {
             command_id,
@@ -62,7 +68,10 @@ export function approvalRoutes(app: App, server: Server): void {
 }
 
 /** For a question that is not open, and for one of a project that the session may not see, the answer is the same. */
-async function openQuestion(session: Session, id: string): Promise<ApprovalQuestion> {
+async function openQuestion(
+  session: Session,
+  id: string,
+): Promise<ApprovalQuestion & { readonly run: Run | null }> {
   const { questions } = await read(session.kernel, (kernel) =>
     kernel.call("trust.approval_list", {}),
   );
@@ -74,10 +83,11 @@ async function openQuestion(session: Session, id: string): Promise<ApprovalQuest
       "no such question waits. It was answered, it has expired, or its run has ended",
     );
   const { run_id, project_id } = found.approval;
+  const run = run_id === undefined ? null : await runFor(session, run_id);
   // The question and its run have to belong to the same project.
-  if (run_id !== undefined && (await runFor(session, run_id)).project_id !== project_id)
+  if (run !== null && run.project_id !== project_id)
     throw new ApiError(409, "ERR_APPROVAL_TAMPERED", "the question does not belong to its run");
-  return found;
+  return { ...found, run };
 }
 
 export function openQuestions(listed: Listed, grant: Grant, now: number): OpenApprovals {

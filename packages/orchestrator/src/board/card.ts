@@ -1,6 +1,7 @@
 /** One part of a task, as the board has it (plan §8.3: owner, scope and definition of done). */
 import { OrchestratorError } from "../errors.ts";
-import { sizeOf } from "../text.ts";
+import type { ExternalName } from "../external/workers.ts";
+import { bytesOf } from "../text.ts";
 import { sharedPlace } from "./scope.ts";
 
 export interface Card {
@@ -16,6 +17,8 @@ export interface Card {
   readonly after: readonly string[];
   /** Parts that may change the same places. This one begins when they have ended, however they did. */
   readonly behind: readonly string[];
+  /** The program of somebody else that does it. Only a person can name one, and without a name one of our own agents does the part. */
+  readonly by?: ExternalName;
 }
 
 export type NewCard = Omit<Card, "behind">;
@@ -44,7 +47,7 @@ export function inOrder(given: readonly NewCard[]): readonly Card[] {
     throw refused(
       `${JSON.stringify(odd.id)} is no name of a part. It has up to 40 Latin letters, digits, - and _, and begins with a letter or a digit`,
     );
-  const long = given.find((card) => sizeOf(JSON.stringify(card)) > MOST_BYTES);
+  const long = given.find((card) => bytesOf(card) > MOST_BYTES);
   if (long !== undefined)
     throw refused(
       `the words of the part ${long.id} are too long for the record. Put them into a file of the project and name that`,

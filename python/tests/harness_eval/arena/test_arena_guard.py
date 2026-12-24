@@ -221,7 +221,7 @@ def test_the_code_of_an_arm_cannot_write_its_verdict_into_the_journal_of_a_secon
 
 
 JUDGE = """
-import harness_eval.arena.__main__, harness_eval.graders.__main__
+import harness_eval.arena.__main__, harness_eval.arena.judge, harness_eval.graders.__main__
 import json, os, pathlib, subprocess, sys, unittest
 maps = pathlib.Path("/proc/self/maps")
 if maps.exists():

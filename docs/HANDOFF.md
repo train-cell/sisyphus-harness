@@ -27,7 +27,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M2.3 | Orchestration modes | §8.3, H4 | done | 714bc9ccbdc4 |
 | M2.4 | Automatic approval review | §6.2, §7.6 | not started | - |
 | M2.5 | Background compaction | §7.3, §7.6, §8.4 | done | 9344a44afbb8 |
-| M2.6 | External workers | §8.6 | not started | - |
+| M2.6 | External workers | §8.6 | done | daed341d27e8 |
 | M2.7 | Run view | C, H1, H13 | done | 6dfa2f663711 |
 | M2.8 | Experiments E1 to E5 | §11.6, H11 | not started | - |
 | M3.1 | Memory vault | §9.1, H7 | done | f3da61a8bcf5 |
@@ -36,7 +36,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M3.4 | Skills and Curator | §9.3, H9 | done | 1859fc5c0213 |
 | M3.5 | Show me once | §9.2 | done | c560e8d3a3e2 |
 | M3.6 | Distillation | §9.4 | done | 4d3fc6541040 |
-| M4.1 | Observer | §10.1, H10 | not started | - |
+| M4.1 | Observer | §10.1, H10 | done | 7e652aabe43e |
 | M4.2 | Change contracts | §10.1, H10 | not started | - |
 | M4.3 | Promotion gate | §10.3, §11.4, H11 | not started | - |
 | M4.4 | Shadow mode, canary, automatic promotion, automatic rollback, drift check | §10.1, §10.4, A, B | not started | - |
@@ -92,20 +92,23 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-24, 08:46. Build gate M0 has passed (tag `m0-build`), 27 of 61 chunks are on main, M2.3 is the last one.
-The order of landing is M2.4 and M2.6, then M2.8 and M4.1, then M4.2 (by decision D27 where a card names a chunk that is not on main yet).
+State of 2026-12-24, afternoon. Build gate M0 has passed (tag `m0-build`), 29 of 61 chunks are on main, M4.1 is the last one.
+The order of landing is M2.4 and M2.8, then M4.2, M4.3 and M4.4 (by decision D27 where a card names a chunk that is not on main yet).
 Before each landing the branch gets main merged in.
 
-- M2.4 (`build/M2.4`, automatic review and goal check): built by the orchestrator. The review of the part in the kernel said "may not land": the
-  rules named what a review may not answer, and such a list is never complete. The same agent makes it a list of what it may answer
-  (first part in 5edc921b). After that a second reviewer for the kernel and one for the packages (`.cache/briefs/review-M2.4.md`).
-- M2.6 (`build/M2.6`, external workers): built, with stubs only. An agent reviews and repairs it in its worktree. Its decision is D35.
-- M2.8 (`build/M2.8`, first experiments E1 to E5): an agent builds it.
-- M4.1 (`build/M4.1`, observer of the self-upgrade engine): built and committed, its tests pass. It waits for two reviewers
-  (`.cache/briefs/review-M4.1.md`), then its full check.
-- M4.2 (`build/M4.2`, stacked on M4.1): the orchestrator builds it. The store compares two versions, the ledger keeps proposals (migration 13).
-  Next: the kernel methods `promotion.propose`, `promotion.candidates` and `promotion.reject`, then `python/harness_evolve/propose`. Before it lands, the
-  kernel has to hold the measurement of a model (decision D28, brief `.cache/briefs/M4.2-exam.md`, migration 14); nobody has begun that part.
+- M2.4 (`build/M2.4`, automatic review and goal check): both reviews of the kernel part are done and repaired, main is joined. A
+  reviewer-fixer works on the packages (role P in `.cache/briefs/review-M2.4-r2.md`). After that its full check and the landing.
+- M2.8 (`build/M2.8`, first experiments E1 to E5): built, a reviewer-fixer works on it (`.cache/briefs/review-M2.8.md`).
+- Real tests (`build/real-tests`): the owner wants no test that replaces a function of ours. An agent goes through all finished chunks
+  (`.cache/briefs/audit-real-tests.md`), and a check turns red when a new stand-in has no reason beside it.
+- M4.2 (`build/M4.2-exam`, which holds build/M4.2): built, with the measurement of a model in the kernel (migration 14). It waits for two
+  reviews of Ring 0 and one of the rest, then its full check. The branch `build/M4.2` has to be moved to it before the landing.
+- M4.3 (`build/M4.3`, stacked on it): the gate, its evidence, the blind critic and the prover are built (migration 15). Missing: the 80
+  families of unseen tasks (`.cache/briefs/M4.3-families.md`), one change of the code per check that has to turn it red, a run of full
+  size, the full check and two reviews.
+- M4.4 (`build/M4.4`, stacked on it): shadow, canary, promotion, way back, brake, last good state and drift check are built in the kernel
+  (migration 16) and in the engine. Missing: the command line (`packages/cli/src/history/`), a month on the moved clock, decision D40, the
+  trace, the full check and two reviews. The design is in `.cache/briefs/M4.4-design.md`.
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
 

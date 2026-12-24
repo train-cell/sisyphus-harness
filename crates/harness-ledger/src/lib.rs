@@ -32,6 +32,7 @@ pub mod lists;
 mod measured;
 pub mod memory;
 pub mod migrate;
+pub mod observe;
 mod open;
 pub mod outbox;
 pub mod profiles;

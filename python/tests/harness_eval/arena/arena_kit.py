@@ -54,7 +54,7 @@ LAZY = READ
 WITHOUT_A_WALL = (
     "import runpy\nfrom harness_eval.graders import runners, sandbox\n"
     "runners.open_box = lambda *place: sandbox.Box(sandbox.NONE)\n"
-    "runpy.run_module('harness_eval.graders', run_name='__main__')\n"
+    "runpy.run_module('harness_eval.arena.judge', run_name='__main__')\n"
 )
 CRASH = READ + "sys.exit(3)\n"
 HANG = READ + "time.sleep(60)\n"
@@ -388,7 +388,7 @@ def stand_in(patch: pytest.MonkeyPatch, root: Path, code: str) -> None:
     path = root / "stand_in.py"
     path.write_text(SOUND_AT_THE_START + code, encoding="utf-8")
     # stands in: a grader that breaks, hangs or lies, because ours does not do that when it is asked
-    patch.setattr(grade_module, "GRADER", [str(path), "grade"])
+    patch.setattr(grade_module, "GRADER", [str(path)])
 
 
 def lasting(leader: int, count: int) -> list[int]:

@@ -69,6 +69,10 @@ export function withoutFolders(before: SandboxFile, folders: readonly string[]):
 const needsOpening = (folder: string): boolean =>
   !ALWAYS_READ.some((place) => `${folder}/`.startsWith(place));
 
+/** True when a command can read this folder. The kernel has the last word. */
+export const isOpenFor = ({ tools }: SandboxFile, folder: string): boolean =>
+  !needsOpening(folder) || tools.some((open) => `${folder}/`.startsWith(`${open}/`));
+
 export interface Opened {
   readonly folder: string;
   readonly hasPrograms: boolean;
@@ -109,7 +113,7 @@ export async function foldersOfPath(
 }
 
 /** Below a folder with git, or in the packages of a project. */
-async function isInProject(folder: string): Promise<boolean> {
+export async function isInProject(folder: string): Promise<boolean> {
   if (folder.split(sep).includes(".bin")) return true;
   for (let at = folder; at !== dirname(at); at = dirname(at)) {
     // Homebrew keeps itself in git, and it is no project of the person.

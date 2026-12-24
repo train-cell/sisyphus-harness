@@ -168,6 +168,8 @@ export class Leader {
       ...{ board, stage, hands, width, signal, note: this.#note },
       goal: this.desk.grant.run.contract.goal,
       judge: stageJudge(stage, whole, command),
+      // Asked only about a part of a program that is not ours, and `packages/cli/test/external-*.test.ts` has those.
+      look: async (now) => `nobody reads ${now.card.id} here`,
     });
   }
 

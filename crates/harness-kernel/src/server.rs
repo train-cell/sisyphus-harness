@@ -37,6 +37,8 @@ pub const KEEPALIVE_EVERY: Duration = Duration::from_secs(30);
 pub const WRITE_DEADLINE: Duration = Duration::from_secs(10);
 /// How often loops look at the stop flag.
 const TICK: Duration = Duration::from_millis(100);
+/// How often the kernel looks for approvals whose time is over.
+const EXPIRE_EVERY: Duration = Duration::from_secs(5);
 
 /// How often the kernel looks whether the socket file is still its own.
 const SOCKET_CHECK: Duration = Duration::from_secs(1);
@@ -77,6 +79,8 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
     let own_socket = file_at(&socket);
     let is_ours = |socket: &Path| own_socket.is_some() && file_at(socket) == own_socket;
     let mut socket_checked = Instant::now();
+    let own_app = Arc::clone(app);
+    let writer = std::thread::Builder::new().spawn(move || write_beside(&own_app))?;
     logs::line(&app.home, "listening");
     let mut last_activity = Instant::now();
     let mut cleanup = crate::maintenance::Schedule::new(Instant::now());
@@ -101,11 +105,17 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
             last_activity = now;
         }
         if app.guards.look(&app.ledger) {
-            expire_approvals(app);
             app.servers.look();
             app.flights.look(&app.ledger);
         }
-        crate::workers::abandon_ended(app);
+        // Only a mistake of ours ends it before the kernel stops. The next kernel writes down what this one can no longer.
+        if writer.is_finished() && !app.stopping() {
+            logs::line(
+                &app.home,
+                "nothing is written beside the callers any more; stopping",
+            );
+            app.request_stop();
+        }
         // A kernel whose socket file is gone or replaced cannot be reached, and it would keep the lock from the next one.
         if socket_checked.elapsed() >= SOCKET_CHECK {
             socket_checked = now;
@@ -126,11 +136,34 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
         logs::line(&app.home, "a command in the sandbox did not end in time");
     }
     drain(app);
+    if writer.join().is_err() {
+        logs::line(&app.home, "the writing beside the callers has failed");
+    }
     if is_ours(&socket) {
         std::fs::remove_file(&socket)?;
     }
     logs::line(&app.home, "stopped");
     Ok(())
+}
+
+/// What has to be written down again and again although nobody asks for it. Each of these waits up to five seconds for a busy ledger, and in
+/// that time a new caller has to get in. So they have a thread of their own, one after the other, and it ends with the kernel.
+fn write_beside(app: &App) {
+    let mut expired = Instant::now();
+    while !app.stopping() {
+        if expired.elapsed() >= EXPIRE_EVERY {
+            expire_approvals(app);
+            expired = Instant::now();
+        }
+        // A kernel that was asked to stop waits for one of them at most.
+        if !app.stopping() {
+            crate::workers::abandon_ended(app);
+        }
+        if !app.stopping() {
+            app.guards.write_ends(&app.ledger);
+        }
+        std::thread::sleep(TICK);
+    }
 }
 
 /// Ends the approvals whose time is over, so that the lists of what is open tell the truth also when nobody asks for one.

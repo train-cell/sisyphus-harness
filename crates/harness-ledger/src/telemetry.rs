@@ -81,6 +81,12 @@ pub struct TelemetryRecord {
     pub event_id: String,
     /// When it happened.
     pub ts_utc: String,
+    /// Where it came from. What a trial or a test has caused says nothing about the work of a person.
+    pub origin_id: String,
+    /// The session, hashed.
+    pub session_hash: String,
+    /// The project, if any.
+    pub project_id: Option<String>,
     /// The model.
     pub model_id: String,
     /// The kind.
@@ -93,6 +99,10 @@ pub struct TelemetryRecord {
     pub completion_tokens: Option<i64>,
     /// Wall time, if it is known.
     pub wall_ms: Option<i64>,
+    /// The provider.
+    pub provider_id: String,
+    /// What else was recorded with it.
+    pub metadata: Value,
 }
 
 /// How often a capability gap was seen.
@@ -188,7 +198,8 @@ pub fn query(
     let kind_text = kind.map(|k| text_of(&k)).transpose()?;
     ledger.read(|connection| {
         let mut statement = connection.prepare(
-            "SELECT event_id, ts_utc, model_id, event_kind, failure_class, gap_signature, completion_tokens, wall_ms
+            "SELECT event_id, ts_utc, model_id, event_kind, failure_class, gap_signature, completion_tokens, wall_ms,
+                    origin_id, session_hash, project_id, provider_id, metadata_json
              FROM telemetry_events WHERE ts_utc >= ?1 AND (?2 IS NULL OR event_kind = ?2)
              ORDER BY ts_utc DESC, event_id LIMIT ?3",
         )?;
@@ -202,6 +213,11 @@ pub fn query(
                 row.get::<_, Option<String>>(5)?,
                 row.get::<_, Option<i64>>(6)?,
                 row.get::<_, Option<i64>>(7)?,
+                row.get::<_, String>(8)?,
+                row.get::<_, String>(9)?,
+                row.get::<_, Option<String>>(10)?,
+                row.get::<_, String>(11)?,
+                row.get::<_, String>(12)?,
             ))
         })?;
         let mut found = Vec::new();
@@ -210,12 +226,17 @@ pub fn query(
             found.push(TelemetryRecord {
                 event_id: row.0,
                 ts_utc: row.1,
+                origin_id: row.8,
+                session_hash: row.9,
+                project_id: row.10,
                 model_id: row.2,
                 kind: enum_of(&row.3)?,
                 failure_class: row.4,
                 gap_signature: row.5,
                 completion_tokens: row.6,
                 wall_ms: row.7,
+                provider_id: row.11,
+                metadata: parse_stored(&row.12)?,
             });
         }
         Ok(found)

@@ -183,6 +183,24 @@ fn every_record_method_answers_a_valid_call_with_its_type() {
         "ledger.query_telemetry",
         json!({"kind": null, "since_utc": "2020-01-01T00:00:00.000Z", "limit": 10}),
     );
+    // A run that has ended, for the observer.
+    ok(
+        &mut owner,
+        "run.submit",
+        json!({"command_id": "cmd-seen", "contract": contract("run-seen")}),
+    );
+    ok(
+        &mut owner,
+        "run.cancel",
+        json!({"command_id": "cmd-seen-end", "run_id": "run-seen"}),
+    );
+    let page = ok(&mut system, "ledger.observe", json!({"limit": 10}));
+    assert_eq!(page["runs"][0]["run_id"], json!("run-seen"));
+    ok(
+        &mut system,
+        "ledger.keep_findings",
+        json!({"after": page["after"], "through": page["through"], "events": []}),
+    );
     ok(
         &mut system,
         "ledger.query_gaps",

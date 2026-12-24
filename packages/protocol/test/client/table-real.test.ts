@@ -133,6 +133,21 @@ describe("the typed table against the real kernel", () => {
       metadata: {},
     });
     await step("ledger.query_telemetry", { kind: null, since_utc: UTC, limit: 10 });
+    // A run that has ended, for the observer.
+    const { contract } = valid("run.submit") as { contract: Record<string, unknown> };
+    const project = { ...(contract.project as object), project_id: "proj-alpha" };
+    await step("run.submit", {
+      contract: { ...contract, run_id: "run-seen", session_id: "sess-s", project },
+    });
+    await step("run.cancel", { command_id: "cmd-seen", run_id: "run-seen" });
+    const page = (await step("ledger.observe", { limit: 10 })) as {
+      runs: unknown[];
+      after: number;
+      through: number;
+    };
+    expect(page.runs).toHaveLength(1);
+    const { after, through } = page;
+    await step("ledger.keep_findings", { after, through, events: [] });
     await step("ledger.query_gaps", { since_utc: UTC });
     await step("ledger.write_span", {
       trace_id: "t1",
