@@ -30,7 +30,7 @@ type Payload = { readonly [name: string]: unknown };
 /** A round while it is read. */
 type Open = { -readonly [name in keyof Round]: Round[name] } & { acts: Act[] };
 
-/** `earlierGoal` is the goal of the run that this one goes on from: a follow-up has it in front of its own words. */
+/** `earlierGoal` is the goal of the task before this one: a follow-up may have it in front of its own words. */
 export async function roundsOf(
   { run, events, read }: RecordedRun,
   earlierGoal: string | null = null,

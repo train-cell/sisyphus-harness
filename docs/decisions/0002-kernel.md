@@ -672,6 +672,10 @@ A run can name the run above it (`parent_run_id`). It is a helper of that task, 
 such runs three rules. The ledger holds them in the transaction that makes or ends a run, so no caller can forget them, and two helpers that
 begin in the same moment cannot both pass.
 
+A follow-up of the person is no such run: it begins a task of its own, and only the conversation joins it to the one before. Whoever reads a
+conversation, like the learning from corrections (§9.2), finds what was asked before by its session. The goal of a run below another one was
+written by the harness when it is not the goal of its task, so nobody learns from it what a person said.
+
 1. **It may do nothing that the run above it may not.** It asks at least as often (`plan` least of all, then `ask`, `worktree`,
    `accept_edits`), changes no other places, has no other kinds of tools, sends its words to nobody else, and has no more turns, no more time
    and no later deadline when the run above it has a limit for them. Below a `sandbox_eval` begins only another one: nobody is asked there, so a
