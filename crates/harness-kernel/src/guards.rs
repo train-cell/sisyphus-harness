@@ -41,6 +41,8 @@ struct Running {
     stop: Stop,
     /// What the owner has opened for it beside its project, by the real places.
     opened: Vec<PathBuf>,
+    /// The effect that it is for its run, once that is written down.
+    effect_id: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -124,6 +126,13 @@ impl Entry<'_> {
     pub fn opens(&self, folders: Vec<PathBuf>) {
         if let Some(running) = locked(&self.guards.commands).running.get_mut(&self.number) {
             running.opened = folders;
+        }
+    }
+
+    /// Says which effect the command is. See [`Guards::effects_running`].
+    pub fn is_effect(&self, effect_id: &str) {
+        if let Some(running) = locked(&self.guards.commands).running.get_mut(&self.number) {
+            running.effect_id = Some(effect_id.to_owned());
         }
     }
 }
@@ -341,6 +350,7 @@ impl Guards {
             call: call.to_owned(),
             stop: stop.clone(),
             opened: Vec::new(),
+            effect_id: None,
         };
         commands.running.insert(number, running);
         Ok(Entry {
@@ -354,6 +364,13 @@ impl Guards {
     pub fn has_command(&self, run_id: &str) -> bool {
         let commands = locked(&self.commands);
         commands.running.values().any(|one| one.run_id == run_id)
+    }
+
+    /// The effects of the commands of a run that run, or have not yet written down how they ended.
+    pub fn effects_running(&self, run_id: &str) -> Vec<String> {
+        let commands = locked(&self.commands);
+        let of_run = commands.running.values().filter(|one| one.run_id == run_id);
+        of_run.filter_map(|one| one.effect_id.clone()).collect()
     }
 
     /// True when this folder lies in one that the owner has opened for a command that runs now, or holds one.

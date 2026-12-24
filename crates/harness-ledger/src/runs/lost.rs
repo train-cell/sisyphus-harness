@@ -5,7 +5,7 @@
 
 use super::finish::{end_by_kernel, open_effects};
 use super::{Answer, CommandKey, RunRecord, commands, events, is_terminal, load};
-use crate::codec::text_of;
+use crate::codec::{canonical, text_of, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::{Ledger, Space};
 use harness_protocol::contracts_generated::run_generated::RunState;
@@ -17,6 +17,37 @@ pub const WORKER_LOST: &str = "worker_lost";
 pub const CRASHED: &str = "crashed";
 /// The state reason of a run that somebody closed after its effects were reconciled.
 pub const CLOSED_BY_RECONCILE: &str = "closed_by_reconcile";
+
+/// What the caller knows about the worker of a lease.
+#[derive(Debug)]
+pub enum Worker {
+    Alive,
+    /// It is lost, but the commands of these effects still run. They write until they have ended, so nobody can say yet what became of
+    /// them: they stay open, and with them the places of the run are taken. Whoever runs them settles them then, or gives them up
+    /// ([`crate::effects::give_up`]).
+    Lost(Vec<String>),
+}
+
+impl From<bool> for Worker {
+    /// True: it is lost, and nothing of it runs.
+    fn from(is_lost: bool) -> Self {
+        if is_lost {
+            Self::Lost(Vec::new())
+        } else {
+            Self::Alive
+        }
+    }
+}
+
+impl Worker {
+    /// The effects of commands that still run, or the refusal of a run whose worker lives.
+    pub(super) fn running(self) -> Result<Vec<String>> {
+        match self {
+            Self::Alive => Err(LedgerError::WorkerAlive),
+            Self::Lost(running) => Ok(running),
+        }
+    }
+}
 
 /// True for the states in which a worker holds the run. A run that waits or is paused goes on with `resume`. A run that
 /// reconciles has a worker that looks at its effects, and that one can be lost as well.
@@ -34,11 +65,11 @@ const fn has_worker(state: RunState) -> bool {
 /// Gives the run of a lost worker to another worker: a new lease epoch, so the old worker can write nothing more. What
 /// the lost worker had prepared or dispatched may have happened, so it becomes `unknown`, and the run then waits for
 /// reconciliation. Without such an effect the run stays in its state. A repeat of the command gives the first answer.
-pub fn take_over(
+pub fn take_over<W: Into<Worker>>(
     ledger: &Ledger,
     key: &CommandKey,
     run_id: &str,
-    lost: impl FnOnce(&RunRecord) -> bool,
+    worker: impl FnOnce(&RunRecord) -> W,
 ) -> Result<Answer<RunRecord>> {
     let digest = super::request_digest(&serde_json::json!({"kind": "take_over", "run_id": run_id}));
     ledger.write(|tx| {
@@ -52,11 +83,9 @@ pub fn take_over(
                 to: "taken over".into(),
             });
         }
-        if !lost(&record) {
-            return Err(LedgerError::WorkerAlive);
-        }
+        let running = worker(&record).into().running()?;
         let now = ledger.now();
-        abandon_effects(tx, run_id, &now)?;
+        abandon_effects(tx, run_id, &running, &now)?;
         let state = if open_effects(tx, run_id)? > 0 {
             RunState::Reconciling
         } else {
@@ -78,11 +107,11 @@ pub fn take_over(
 /// Ends a run that nobody works on, as `failed`. A run whose worker is lost ends as `crashed`, and what that worker had
 /// prepared or dispatched is `unknown` and stands in the receipt. A run that reconciles ends as `closed_by_reconcile`
 /// once none of its effects is open. The receipt says that nothing was checked and that the use is unknown.
-pub fn close(
+pub fn close<W: Into<Worker>>(
     ledger: &Ledger,
     key: &CommandKey,
     run_id: &str,
-    lost: impl FnOnce(&RunRecord) -> bool,
+    worker: impl FnOnce(&RunRecord) -> W,
 ) -> Result<Answer<RunRecord>> {
     let digest = super::request_digest(&serde_json::json!({"kind": "close", "run_id": run_id}));
     // The reserve is kept for this: a run that has begun can always end with its receipt.
@@ -102,9 +131,7 @@ pub fn close(
                 },
             });
         }
-        if !lost(&record) {
-            return Err(LedgerError::WorkerAlive);
-        }
+        let running = worker(&record).into().running()?;
         let reason = if record.state == RunState::Reconciling {
             if open_effects(tx, run_id)? > 0 {
                 return Err(LedgerError::ReconcileRequired(format!(
@@ -113,7 +140,7 @@ pub fn close(
             }
             CLOSED_BY_RECONCILE
         } else {
-            abandon_effects(tx, run_id, &now)?;
+            abandon_effects(tx, run_id, &running, &now)?;
             CRASHED
         };
         // A new epoch as well: a worker that comes back after all learns that it has lost the run.
@@ -149,7 +176,7 @@ pub fn abandon_ended(
         if !(is_terminal(record.state) && is_open && lost(&record)) {
             return Ok(false);
         }
-        abandon_effects(tx, run_id, &ledger.now())?;
+        abandon_effects(tx, run_id, &[], &ledger.now())?;
         tx.execute(
             "UPDATE runs SET lease_epoch = lease_epoch + 1 WHERE run_id = ?1",
             [run_id],
@@ -159,12 +186,18 @@ pub fn abandon_ended(
     })
 }
 
-/// Marks what a lost worker had prepared or dispatched as `unknown`, as the start after a crash does.
-pub(super) fn abandon_effects(tx: &Transaction<'_>, run_id: &str, now: &str) -> Result<()> {
+/// Marks what a lost worker had prepared or dispatched as `unknown`, as the start after a crash does. What still runs is left as it is.
+pub(super) fn abandon_effects(
+    tx: &Transaction<'_>,
+    run_id: &str,
+    running: &[String],
+    now: &str,
+) -> Result<()> {
     tx.execute(
         "UPDATE effects SET state = 'unknown', updated_at = ?2
-         WHERE run_id = ?1 AND state IN ('prepared', 'dispatched')",
-        params![run_id, now],
+         WHERE run_id = ?1 AND state IN ('prepared', 'dispatched')
+           AND effect_id NOT IN (SELECT value FROM json_each(?3))",
+        params![run_id, now, canonical(&to_json(&running)?)],
     )?;
     Ok(())
 }

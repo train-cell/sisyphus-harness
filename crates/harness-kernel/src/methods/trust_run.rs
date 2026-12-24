@@ -15,7 +15,7 @@ use crate::room::{self, Place, WAIT_FOR_PLACE};
 use crate::trust::call;
 use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::effects::{self, NewEffect};
-use harness_ledger::{blobs, runs, sealed_approvals};
+use harness_ledger::{LedgerError, blobs, runs, sealed_approvals};
 use harness_protocol::contracts_generated::rpc_generated::Id;
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::error::Code;
@@ -166,7 +166,13 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     }
     fault::point("kernel.sandbox.after_intent");
     let effect_id = match begin(context, &ask, &ready, &key, changes, &entry.stop) {
-        Ok(effect_id) => effect_id,
+        Ok(effect_id) => {
+            // Before it is dispatched, so nobody can settle it while the command runs.
+            if let Some(effect_id) = &effect_id {
+                entry.is_effect(effect_id);
+            }
+            effect_id
+        }
         Err(error) => {
             leave(context, &key, false);
             return Err(error);
@@ -311,8 +317,12 @@ fn act(
         (Ok(outcome), _) => outcome,
         (Err(error), None) => return Err(error),
         (Err(error), Some(effect_id)) => {
-            // Nobody knows how far it came, so the run waits until somebody has looked.
-            if let Err(unwritten) = effects::mark_unknown(&app.ledger, effect_id, lease_epoch) {
+            // Nobody knows how far it came, so the run waits until somebody has looked. The run can have changed hands meanwhile.
+            let written = match effects::mark_unknown(&app.ledger, effect_id, lease_epoch) {
+                Err(LedgerError::StaleLease) => effects::give_up(&app.ledger, effect_id),
+                written => written.map(|_| ()),
+            };
+            if let Err(unwritten) = written {
                 let text = format!("an effect stays open: {}", unwritten.code());
                 crate::logs::line(&app.home, &text);
             }
