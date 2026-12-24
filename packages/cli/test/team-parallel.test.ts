@@ -236,8 +236,10 @@ describe("a model that is away", () => {
     stop.abort();
     const ran = await going;
     expect(ran.exit, flat(ran)).toBe(130);
-    const mine = (await runsIn(shop)).slice(-4).map(({ state }) => state);
-    expect(mine).toEqual(["cancelled", "failed", "succeeded", "cancelled"]);
+    const [lead, first, second, next] = (await runsIn(shop)).slice(-4).map(({ state }) => state);
+    expect([lead, first, next]).toEqual(["cancelled", "failed", "cancelled"]);
+    // How far the other agent has come when the person stops the task is chance.
+    expect(["succeeded", "cancelled"]).toContain(second);
     const [branch] = branches().filter(
       (name) => name.endsWith("-part-1-1") && !before.includes(name),
     );
