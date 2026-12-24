@@ -1,0 +1,12 @@
+{"record":1,"recording_id":"rec-report-en","started_at":"2026-03-02T11:00:00.000Z","title":"Export the weekly report","language":"en","inputs":["Week"]}
+{"type":"app","at":"2026-03-02T11:00:01.000Z","id":"com.google.Chrome","name":"Google Chrome"}
+{"type":"window","at":"2026-03-02T11:00:01.100Z","title":"Reports - Google Chrome","private":false}
+{"type":"text","at":"2026-03-02T11:00:03.000Z","field":"User name","kind":"text","value":"somebody"}
+{"type":"text","at":"2026-03-02T11:00:05.000Z","field":"Password","kind":"password","value":"never-keep-this"}
+{"type":"click","at":"2026-03-02T11:00:06.000Z","role":"button","name":"Sign in"}
+{"type":"text","at":"2026-03-02T11:00:10.000Z","field":"Week","kind":"number","value":"W09"}
+{"type":"text","at":"2026-03-02T11:00:12.000Z","field":"Note","kind":"text","value":"wrong"}
+{"type":"undo","at":"2026-03-02T11:00:13.000Z"}
+{"type":"click","at":"2026-03-02T11:00:15.000Z","role":"button","name":"Export"}
+{"type":"file","at":"2026-03-02T11:00:18.000Z","action":"create","path":"/Users/example/Downloads/report-W09.csv"}
+{"type":"end","at":"2026-03-02T11:00:20.000Z"}
