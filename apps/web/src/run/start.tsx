@@ -7,7 +7,8 @@ import { useOpenApprovals, useOver, useSigned } from "./data.ts";
 import { useFormat } from "./format.ts";
 import { NAME } from "./name.ts";
 import { Button, CommandLine, Notice, State, Wrong } from "./parts.tsx";
-import { plain } from "./text.ts";
+import { folderOf } from "./record.ts";
+import { exposedName, plain } from "./text.ts";
 import { useWords } from "./words/index.ts";
 
 export function Start() {
@@ -167,7 +168,7 @@ function Waiting() {
       )}
       <ul className="space-y-3">
         {data?.questions.map(
-          ({ approval_id, run_id, summary, target, short_code, expires_at_utc }) => (
+          ({ approval_id, run_id, summary, payload, target, short_code, expires_at_utc }) => (
             <li
               key={approval_id}
               className="space-y-2 rounded-md border border-warn bg-surface p-4"
@@ -178,7 +179,7 @@ function Waiting() {
                 </State>
               </p>
               <p className="text-sm text-secondary">
-                {plain(target)}
+                {exposedName(folderOf({ payload, target }))}
                 <br />
                 {words.question.expires} {format.time(expires_at_utc)}
               </p>

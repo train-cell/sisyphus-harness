@@ -1,8 +1,8 @@
 /** One real run from both sides: the page and the terminal decide about the same question and see the same result (plan H14, P1). */
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
 import { bash } from "../../../packages/cli/test/support/workshop.ts";
-import { says, text } from "../../../packages/runtime/test/support/replay.ts";
+import { args, call, calls, says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
@@ -177,6 +177,31 @@ test.describe("one run, from both sides", () => {
     await isAccessible(page);
     await picture(page, "odd-files", true);
     for (const name of Object.keys(files)) rmSync(stage.shop.inProject(name));
+  });
+
+  test("names the folder in which the command really runs, before anything is opened", async ({
+    page,
+  }) => {
+    mkdirSync(stage.shop.inProject("src"));
+    writeFileSync(stage.shop.inProject("src/keep.txt"), "x\n");
+    const command = { command: "rm -f *.txt", folder: "src" };
+    await stage.shop.modelSays([calls(call("c1", "bash"), args(command)), says(text("Έτοιμο."))]);
+    const run = await stage.begins("Καθάρισε", "--check", "true");
+    await stage.shop.questionCode();
+    const folder = realpathSync(stage.shop.inProject("src"));
+    await signIn(page, origin(), await web.anotherCode());
+    await expect(page.getByRole("listitem").filter({ hasText: "rm -f" })).toContainText(folder);
+    await page.getByRole("link", { name: "Look at it" }).click();
+    await expect(card(page).getByRole("definition").filter({ hasText: folder })).toBeVisible();
+    // The terminal says the same about the same question.
+    const said = await stage.shop.cli(["review", run]);
+    expect(said.screen.replace(/\s+/g, "")).toContain(folder.replace(/\s+/g, ""));
+    await allow(page).click();
+    await expect(state(page, DONE)).toBeVisible();
+    // And there it ran.
+    expect(existsSync(stage.shop.inProject("src/keep.txt"))).toBe(false);
+    expect(existsSync(stage.shop.inProject("a.txt"))).toBe(true);
+    rmSync(stage.shop.inProject("src"), { recursive: true });
   });
 
   test("takes one answer when two browsers answer at once", async ({ page, browser }) => {

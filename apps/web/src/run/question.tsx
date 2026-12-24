@@ -6,9 +6,10 @@ import type { Card, Deciding, Step } from "./decide.ts";
 import { useFormat } from "./format.ts";
 import { Icon, type Sign } from "./icons.tsx";
 import { Box, Button, Fact, Facts, Notice, State, type Tone, Wrong } from "./parts.tsx";
+import { commandOf, exactOf, folderOf, openedOf, scopeOf } from "./record.ts";
 import { exposed, exposedName, plain } from "./text.ts";
 import type { Checked } from "./timeline.ts";
-import { useWords, type Words } from "./words/index.ts";
+import { useWords } from "./words/index.ts";
 
 interface QuestionsProps {
   readonly run: Run;
@@ -94,7 +95,7 @@ function Asked({ run, question, step, deciding, checks, files, offset, onSeeChan
       )}
       <Facts>
         <Fact name={words.question.where}>
-          <span className="font-mono text-sm">{exposedName(question.target)}</span>
+          <span className="font-mono text-sm">{exposedName(folderOf(question))}</span>
         </Fact>
         <Fact name={words.question.may}>
           {question.scopes.map((one) => words.scopes[one] ?? plain(one)).join(", ")}
@@ -106,7 +107,11 @@ function Asked({ run, question, step, deciding, checks, files, offset, onSeeChan
             </span>
           </Fact>
         )}
-        <Fact name={words.question.changes}>{scopeText(question, words)}</Fact>
+        <Fact name={words.question.changes}>
+          {scopeOf(question)
+            .map((one) => (one === "." ? words.question.wholeProject : exposedName(one)))
+            .join(", ") || words.question.nothing}
+        </Fact>
         {typeof question.payload.wall_ms === "number" && (
           <Fact name={words.question.longest}>{format.duration(question.payload.wall_ms)}</Fact>
         )}
@@ -274,48 +279,3 @@ function Settled({ card: { question, step, isMine } }: { card: Card }) {
     </div>
   );
 }
-
-type Values = Readonly<Record<string, unknown>>;
-
-/** The whole command, not only the beginning that the summary has. */
-function commandOf({ payload }: Question): string | null {
-  const command = ((payload.request ?? {}) as Values).command as
-    | { argv?: readonly string[]; shell?: string }
-    | undefined;
-  if (command === undefined) return null;
-  if (command.shell !== undefined) return command.shell;
-  // With quotes, so that a space inside of a word is not read as the end of it.
-  return (command.argv ?? [])
-    .map((word) => (/^[\p{L}\p{N}_./:=@%+,-]+$/u.test(word) ? word : JSON.stringify(word)))
-    .join(" ");
-}
-
-/** What the person has opened for commands. The yes is for a command with exactly this. */
-function openedOf({ payload }: Question): string[] {
-  const { tools, path } = (payload.sandbox ?? {}) as Values;
-  return [
-    ...new Set([tools, path].flatMap((list) => (Array.isArray(list) ? list.map(String) : []))),
-  ];
-}
-
-function scopeText({ payload }: Question, words: Words): string {
-  const scope = payload.editable_scope;
-  if (!Array.isArray(scope) || scope.length === 0) return words.question.nothing;
-  return scope
-    .map((one) => (one === "." ? words.question.wholeProject : exposedName(String(one))))
-    .join(", ");
-}
-
-const exactOf = ({
-  approval_id,
-  payload_sha256,
-  policy_version,
-  base_revision,
-  payload,
-}: Question) => ({
-  approval_id,
-  payload_sha256,
-  policy_version,
-  base_revision,
-  payload,
-});

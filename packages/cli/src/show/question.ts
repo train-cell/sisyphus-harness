@@ -13,7 +13,7 @@ export function questionText({ approval, short_code }: ApprovalQuestion, look: L
     ["what", approval.summary],
     // The whole command, not only the beginning that the summary has.
     ...(command === undefined ? [] : [["command", commandText(command)] as const]),
-    ["where", approval.target],
+    ["where", folderOf(approval.target, request)],
     ["may use", approval.scopes.map(textOfScope).join(", ")],
     ...openedOf(payload.sandbox as Values | undefined),
     ...(typeof payload.wall_ms === "number"
@@ -42,6 +42,12 @@ export function commandText({ argv, shell }: { argv?: string[]; shell?: string }
   return (argv ?? [])
     .map((word) => (/^[\p{L}\p{N}_./:=@%+,-]+$/u.test(word) ? word : JSON.stringify(word)))
     .join(" ");
+}
+
+/** Where it happens. The target is only the project, and a command can ask for another folder, whose name counts from there. */
+function folderOf(target: string, { folder }: Values): string {
+  if (typeof folder !== "string" || folder === ".") return target;
+  return folder.startsWith("/") ? folder : `${target}/${folder}`;
 }
 
 /** What the person has opened for commands. The yes is for a command with exactly this. */
