@@ -1,0 +1,24 @@
+/**
+ * What the server gets from the command line (plan Appendix C: the shared command layer). The server knows neither how a kernel is
+ * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
+ */
+import type { KernelClient } from "@harness/protocol";
+import type { Begun, FileChange, NewRun, Run } from "./wire.ts";
+
+export interface Project {
+  readonly id: string;
+  readonly name: string;
+  readonly branch: string | null;
+}
+
+export interface Ports {
+  /** A new connection that speaks for the person. It finds the kernel of this computer, or starts it. */
+  readonly openKernel: () => Promise<KernelClient>;
+  /** Begins a run in the project of this server, and lets it work on its own. Null when the server stands in no project. */
+  readonly begin: ((wish: Omit<NewRun, "command_id">) => Promise<Begun>) | null;
+  readonly project: Project | null;
+  /** What is different in the files of the project since the commit of the run. `written`: files that the record of the run names. */
+  readonly changes: (run: Run, written: readonly string[]) => Promise<readonly FileChange[]>;
+  /** How the program is called in a terminal, for the lines that the page offers to copy. */
+  readonly command: string;
+}
