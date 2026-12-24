@@ -1,12 +1,15 @@
 /** `run --until CONDITION` (plan §7.6): the words of the person about the end, and the checks that come of them. */
-import { goalChecks, UnknownTests } from "@harness/orchestrator";
+import { type Change, changeText, goalChecks, namedIn, UnknownTests } from "@harness/orchestrator";
 import type { AcceptanceCheck } from "@harness/runtime";
+import { oneLine } from "@harness/tools/text";
 import { type Given, textOf } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
 import { checksFor } from "../work/checks.ts";
 import type { Mode } from "../work/contract.ts";
 
 const MOST_LETTERS = 4_000;
+/** The rest of them git shows. */
+const MOST_NAMED = 4;
 
 export const UNTIL_HELP = `  --until CONDITION   when it is done, in your own words: "the tests pass and docs/guide.md exists". Commands, files and tests are
                       measured, and a test that was there may not be changed. What is left is judged by a model that has not
@@ -60,4 +63,15 @@ export function untilText(checks: readonly AcceptanceCheck[]): string {
     return kind === "test" ? `the tests pass, unchanged: ${target}` : `this passes: ${target}`;
   });
   return `done when ${lines.join("; and ")}`;
+}
+
+/** Tests that a task before this one has left bent, for the person, who alone can say that they are right. Null when there is none. */
+export function bentText(bent: readonly Change[], scope: readonly string[]): string | null {
+  const isFree = namedIn(scope);
+  const left = bent.filter(({ path }) => !isFree(path));
+  const [first] = left;
+  if (first === undefined) return null;
+  const more = left.length > MOST_NAMED ? `; and ${left.length - MOST_NAMED} more` : "";
+  const named = left.slice(0, MOST_NAMED).map((one) => oneLine(changeText(one), 200));
+  return `the tests are not as they were when this work began, and that counts as failed until they are back: ${named.join("; ")}${more}. If it is right this way, open the file: --scope ${first.path} --scope .`;
 }

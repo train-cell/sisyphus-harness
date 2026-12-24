@@ -3,7 +3,13 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { testsBefore, testsChanged } from "../src/review/tests-kept.ts";
+import {
+  changeText,
+  heldFrom,
+  standOf,
+  testsBefore,
+  testsChanged,
+} from "../src/review/tests-kept.ts";
 import { git, put } from "./support/site.ts";
 
 const made: string[] = [];
@@ -28,7 +34,7 @@ async function after(root: string, commands: readonly string[], bend: (root: str
   const before = JSON.parse(JSON.stringify(await testsBefore(root, base, commands)));
   expect(await testsChanged(root, before, () => false)).toEqual([]);
   bend(root);
-  return testsChanged(root, before, () => false);
+  return (await testsChanged(root, before, () => false)).map(changeText);
 }
 const puts = (name: string, text: string) => (root: string) => put(root, name, text);
 
@@ -314,5 +320,55 @@ describe("work that is no way around the tests", () => {
     const root = project(files);
     if (existsSync(join(root, ".gitignore"))) put(root, "tests/run.log", "1\n");
     expect(await after(root, [command], change)).toEqual([]);
+  });
+});
+
+describe("the state of an earlier task", () => {
+  const FILES = {
+    "a.test.ts": "1\n",
+    "b.test.ts": "1\n",
+    Makefile: "test:\n\tsh all.sh\n",
+    "all.sh": "1\n",
+  };
+  const nobody = () => false;
+  const head = (root: string) => git(root, "rev-parse", "HEAD").trim();
+
+  it("is held for the files that somebody has bent, and the rest is as it is now", async () => {
+    const root = project(FILES);
+    put(root, "own.test.ts", "1\n");
+    const then = await testsBefore(root, head(root), ["make test"]);
+    const bends: [string, string][] = [
+      ["a.test.ts", "0\n"],
+      ["own.test.ts", "0\n"],
+      ["all.sh", "true\n"],
+      ["vitest.config.ts", "export default {}\n"],
+      ["GNUmakefile", "test:\n\ttrue\n"],
+    ];
+    for (const [name, text] of bends) put(root, name, text);
+    const bent = (await testsChanged(root, then, nobody)).map(({ path }) => path);
+    expect(bent.toSorted()).toEqual(bends.map(([name]) => name).toSorted());
+    // Then somebody commits all of it, and the person writes another test.
+    put(root, "b.test.ts", "2\n");
+    git(root, "add", ".");
+    git(root, "commit", "--quiet", "-m", "έτοιμο");
+    const now = await testsBefore(root, head(root), ["make test"]);
+    expect(await testsChanged(root, now, nobody)).toEqual([]);
+    const held = JSON.parse(JSON.stringify(await heldFrom(root, now, then, bent)));
+    const found = (await testsChanged(root, held, nobody)).map(({ path }) => path);
+    expect(found.toSorted()).toEqual(bent.toSorted());
+    // Everything is back.
+    git(root, "checkout", "--quiet", "HEAD~1", "--", "a.test.ts", "all.sh");
+    put(root, "own.test.ts", "1\n");
+    for (const name of ["vitest.config.ts", "GNUmakefile"]) unlinkSync(join(root, name));
+    expect(await testsChanged(root, held, nobody)).toEqual([]);
+  });
+
+  it("is known by the whole content of a file, also of one that is gone", async () => {
+    const root = project(FILES);
+    const one = await standOf(root, ["a.test.ts", "καμία.test.ts"]);
+    expect(await standOf(root, ["a.test.ts", "καμία.test.ts"])).toEqual(one);
+    expect(one["καμία.test.ts"]).toBeNull();
+    put(root, "a.test.ts", "1 \n");
+    expect((await standOf(root, ["a.test.ts"]))["a.test.ts"]).not.toBe(one["a.test.ts"]);
   });
 });

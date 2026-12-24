@@ -5,21 +5,22 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import {
+  changeText,
   namedIn,
   opinionIn,
   opinionResult,
   opinionStep,
   type Said,
   type Step,
+  standOf,
   type TestsBefore,
-  testsBefore,
   testsChanged,
 } from "@harness/orchestrator";
 import type { KernelClient } from "@harness/protocol";
 import type { AcceptanceCheck, CheckResult, RunStore, TaskContract } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
-import { UsageError } from "../errors.ts";
 import { changedIn } from "../work/changed.ts";
+import { eventsIn, heldTests, LEFT, looksAtTests, PHASE } from "./tests-held.ts";
 
 /** What the end condition needs from the program around the run. */
 export interface GoalAround {
@@ -31,41 +32,16 @@ export interface GoalAround {
 
 /** So often what is missing goes back to the model. After as many failures a run looks for another way in general (plan H4). */
 export const ROUNDS = 3;
-const PHASE = "tests_before";
-const PAGE = 500;
 /** So many files are named to the model. The rest of them it finds with git. */
 const MOST_NAMED = 4;
 
 type Checks = Pick<TaskContract, "acceptance_checks">;
 
-export const looksAtTests = ({ acceptance_checks }: Checks): boolean =>
-  acceptance_checks.some(({ kind }) => kind === "test");
 /** The person has said when the task is done. */
 export const isGoal = ({ acceptance_checks }: Checks): boolean =>
   acceptance_checks.some(({ check_id }) => check_id.startsWith("goal-"));
 export const asksForOpinion = ({ acceptance_checks }: Checks): boolean =>
   acceptance_checks.some(({ kind }) => kind === "model");
-
-/** How the tests stand now, before the run is there. A project in which nobody could say it later begins no such run. */
-export async function lookAtTests(
-  root: string,
-  base: string | null,
-  { acceptance_checks }: Checks,
-): Promise<TestsBefore> {
-  const measures = acceptance_checks.filter(({ kind }) => kind === "test" || kind === "command");
-  try {
-    return await testsBefore(
-      root,
-      base,
-      measures.map(({ target }) => target),
-    );
-  } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-    throw new UsageError(
-      `an end condition is measured by the tests, and here nobody can watch over them: ${error.message}`,
-    );
-  }
-}
 
 /**
  * The state of the tests at the beginning, for this run and for whoever goes on with it. It stands in the record, because after a crash the
@@ -78,18 +54,14 @@ export async function keptTests(
   given: TestsBefore | undefined,
 ): Promise<TestsBefore | null> {
   if (!looksAtTests(contract)) return null;
-  const { run_id, project, base_revision } = contract;
-  for (let after_seq = 0; ; ) {
-    const page = await system.call("run.events", { run_id, after_seq, limit: PAGE });
-    for (const { payload } of page.events) {
-      const { phase, message } = payload as { phase?: unknown; message?: readonly string[] };
-      if (phase === PHASE && message !== undefined)
-        return JSON.parse(await store.read(message)) as TestsBefore;
-    }
-    after_seq = page.last_seq;
-    if (page.events.length === 0 || after_seq >= page.head_seq) break;
+  const { run_id, session_id, project, base_revision, acceptance_checks } = contract;
+  for await (const { payload } of eventsIn(system, run_id)) {
+    const { phase, message } = payload as { phase?: unknown; message?: readonly string[] };
+    if (phase === PHASE && message !== undefined)
+      return JSON.parse(await store.read(message)) as TestsBefore;
   }
-  const before = given ?? (await lookAtTests(project.root, base_revision ?? null, contract));
+  const at = { root: project.root, base: base_revision ?? null, acceptance_checks };
+  const before = given ?? (await heldTests(system, { session_id, except: run_id }, at)).before;
   await store.append({
     type: "status",
     payload: { phase: PHASE },
@@ -103,6 +75,7 @@ export interface GoalParts {
   /** Null when the record does not say how the tests stood. */
   readonly before: TestsBefore | null;
   readonly ask: GoalAround["ask"];
+  readonly store: Pick<RunStore, "append">;
 }
 
 export class GoalChecks {
@@ -114,14 +87,24 @@ export class GoalChecks {
 
   /** What is wrong with the tests themselves, or null when they are the ones of the beginning. */
   async tests({ check_id }: AcceptanceCheck): Promise<CheckResult | null> {
-    const { contract, before } = this.#parts;
+    const { contract, before, store } = this.#parts;
     if (before === null)
       return { check_id, outcome: "missing", detail: "Nobody knows how the tests stood before." };
     const { project, editable_scope } = contract;
     const changed = await testsChanged(project.root, before, namedIn(editable_scope));
     if (changed.length === 0) return null;
+    // When the conversation goes on, this says whether somebody has touched them since.
+    const stand = await standOf(
+      project.root,
+      changed.map(({ path }) => path),
+    );
+    await store.append({
+      type: "status",
+      payload: { phase: LEFT },
+      message: { content: JSON.stringify(stand) },
+    });
     const more = changed.length - MOST_NAMED;
-    const named = changed.slice(0, MOST_NAMED).map((one) => oneLine(one, 80));
+    const named = changed.slice(0, MOST_NAMED).map((one) => oneLine(changeText(one), 80));
     return {
       ...{ check_id, outcome: "failed" },
       detail: `The tests are not the ones that were there. Put them back, and write new ones into new files: ${named.join("; ")}${more > 0 ? `; and ${more} more` : ""}. Only the person can open such a file, with --scope and its name.`,
@@ -146,7 +129,7 @@ export async function goalFor(
 ): Promise<GoalChecks | null> {
   if (around === undefined || !(looksAtTests(contract) || asksForOpinion(contract))) return null;
   const before = await keptTests(store, system, contract, around.before);
-  return new GoalChecks({ contract, before, ask: around.ask });
+  return new GoalChecks({ contract, before, ask: around.ask, store });
 }
 
 /** A file or, with a stroke at the end, a folder of the project. */

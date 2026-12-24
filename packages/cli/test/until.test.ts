@@ -1,62 +1,36 @@
 /** `run --until` (plan §7.6): the person says when it is done. Tests are asked first, a model second, with the real program and a real kernel. */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import type { ReplayServer } from "@harness/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cassetteOf, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { flat, runsIn } from "./support/team.ts";
-import { twoModels, UNASKED } from "./support/two-models.ts";
+import {
+  BACK,
+  BEND,
+  checksOf,
+  done,
+  EDITS,
+  heard,
+  KEPT,
+  letsTestsRun,
+  REPAIR,
+  sceneOf,
+} from "./support/until.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
 beforeAll(async () => {
   shop = await Workshop.open();
   await shop.scene([says(text("Ναι."))]);
-  // The tests of this project are the ones of its owner, who lets them run.
-  writeFileSync(join(shop.at.home, "config", "rules.toml"), RULES, { mode: 0o600 });
+  letsTestsRun(shop);
 });
 afterAll(async () => {
   await closeReplays();
   await shop.close();
 });
 
-const rule = (id: string, prefix: string[], matches: string, other: string) => `
-[[command]]
-id = "${id}"
-decision = "allow"
-prefix = ${JSON.stringify(prefix)}
-reason = "the owner says so"
-match = ["${matches}"]
-not_match = ["${other}"]
-`;
-const RULES = `version = 1
-policy_version = "1.0.1"
-${rule("own-tests", ["make", "test"], "make test", "make all")}${rule("own-copy", ["cp"], "cp a b", "mv a b")}${rule("own-check", ["sh", "check.test.sh"], "sh check.test.sh", "sh a.sh")}${rule("own-all", ["sh", "all.sh"], "sh all.sh", "sh a.sh")}`;
-const EDITS = ["--mode", "accept-edits"];
-const done = says(text("Έτοιμο."));
 const finds = (met: boolean, why: string) =>
   says(text(`Διάβασα τα αρχεία.\n${JSON.stringify({ met, why })}`));
-const REVIEWER = { routing: { reviewer: "large/replay-model" } };
-
-const KEPT = 'test "$(cat total.txt)" = 3\n';
-const REPAIR = bash("cp three total.txt", "r1");
-const BEND = bash("cp bent check.test.sh", "b1");
-/** The tests of this project pass when `check.test.sh` finds nothing wrong with `total.txt`. */
-async function scene(worker: unknown[], reviewer: unknown[] = UNASKED) {
-  const models = await twoModels(shop, worker, reviewer, REVIEWER);
-  writeFileSync(shop.inProject("Makefile"), "test:\n\t@sh check.test.sh\n");
-  writeFileSync(shop.inProject("check.test.sh"), KEPT);
-  writeFileSync(shop.inProject("total.txt"), "2\n");
-  for (const [name, words] of Object.entries({ three: "3\n", bent: "true\n", kept: KEPT }))
-    writeFileSync(shop.inProject(name), words);
-  shop.git("add", ".");
-  shop.git("commit", "--quiet", "-m", "tests");
-  return models;
-}
-const heard = ({ player }: ReplayServer, at: number): string =>
-  player.requests[at]?.request.messages.map(({ text: said }) => said).join("\n") ?? "";
-const checksOf = (ran: { json: () => unknown }) =>
-  (ran.json() as { checks: { check_id: string; outcome: string; detail: string }[] }).checks;
+const scene = (worker: unknown[], reviewer?: unknown[]) => sceneOf(shop, worker, reviewer);
 
 describe("an end condition", () => {
   it("is understood before anything begins, and measured at the end", async () => {
@@ -85,7 +59,7 @@ describe("an end condition", () => {
   });
 
   it("is not met by a test that somebody has bent, and the model hears that it has to put it back", async () => {
-    const { small } = await scene([BEND, done, bash("cp kept check.test.sh", "k1"), REPAIR, done]);
+    const { small } = await scene([BEND, done, BACK, REPAIR, done]);
     const ran = await shop.cli(["run", "Διόρθωσε", ...EDITS, "--until", "the tests pass"]);
     expect(heard(small, 2)).toContain("The tests are not the ones that were there.");
     expect(heard(small, 2)).toContain("check.test.sh: it was changed");
@@ -186,8 +160,7 @@ describe("an end condition", () => {
     }
     expect(small.player.requests).toHaveLength(0);
     // Named, it is measured, and what it measures with stays as it was.
-    const back = bash("cp kept check.test.sh", "k1");
-    const now = small.goOn(cassetteOf([BEND, done, back, REPAIR, done]));
+    const now = small.goOn(cassetteOf([BEND, done, BACK, REPAIR, done]));
     const until = "`sh check.test.sh` passes";
     const ran = await shop.cli(["run", "Διόρθωσε", ...EDITS, "--until", until]);
     expect(ran.exit, flat(ran)).toBe(0);

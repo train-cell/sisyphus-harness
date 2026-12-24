@@ -5,11 +5,23 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GOAL_TESTS, goalChecks, OPINION, partsOf, UnknownTests } from "../src/review/goal.ts";
 import { opinionIn, opinionResult, opinionStep } from "../src/review/opinion.ts";
-import { namedIn, testsBefore, testsChanged } from "../src/review/tests-kept.ts";
+import {
+  changeText,
+  namedIn,
+  type TestsBefore,
+  testsBefore,
+  testsChanged,
+} from "../src/review/tests-kept.ts";
 import { partsIn } from "../src/review/tests-parts.ts";
 import { git, put, read } from "./support/site.ts";
 
 const NONE = { commands: [], files: [], wantsTests: false, open: [] };
+
+const changedIn = async (
+  root: string,
+  before: TestsBefore,
+  isFree: (path: string) => boolean,
+): Promise<string[]> => (await testsChanged(root, before, isFree)).map(changeText);
 
 describe("a condition", () => {
   it("becomes fixed checks wherever a part says all of one", () => {
@@ -179,7 +191,7 @@ describe("the tests that were there", () => {
     put(root, "vite.config.ts", "export default { plugins: [] };\n");
     git(root, "add", ".");
     git(root, "commit", "--quiet", "-m", "work");
-    expect(await testsChanged(root, before, nobody)).toEqual([]);
+    expect(await changedIn(root, before, nobody)).toEqual([]);
   });
 
   it("are missed when somebody has bent, silenced or removed them", async () => {
@@ -238,10 +250,10 @@ describe("the tests that were there", () => {
     ];
     for (const [name, bend, says] of bends) {
       bend();
-      expect((await testsChanged(root, before, nobody)).join("\n"), name).toMatch(says);
+      expect((await changedIn(root, before, nobody)).join("\n"), name).toMatch(says);
       git(root, "checkout", "--quiet", ".");
       git(root, "clean", "--quiet", "-fd");
-      expect(await testsChanged(root, before, nobody), name).toEqual([]);
+      expect(await changedIn(root, before, nobody), name).toEqual([]);
     }
   });
 
@@ -249,10 +261,10 @@ describe("the tests that were there", () => {
     const before = await testsBefore(root, head());
     git(root, "update-index", "--assume-unchanged", "tests/a.test.ts");
     put(root, "tests/a.test.ts", "expect(a).toBe(2);\n");
-    expect(await testsChanged(root, before, nobody)).toEqual(["tests/a.test.ts: it was changed"]);
+    expect(await changedIn(root, before, nobody)).toEqual(["tests/a.test.ts: it was changed"]);
     git(root, "update-index", "--no-assume-unchanged", "tests/a.test.ts");
     git(root, "commit", "--quiet", "-am", "x");
-    expect(await testsChanged(root, before, nobody)).toEqual(["tests/a.test.ts: it was changed"]);
+    expect(await changedIn(root, before, nobody)).toEqual(["tests/a.test.ts: it was changed"]);
   });
 
   it("are the ones of the person, also before they are committed", async () => {
@@ -267,10 +279,10 @@ describe("the tests that were there", () => {
     ]);
     // It goes through the record of the run.
     const kept = JSON.parse(JSON.stringify(before));
-    expect(await testsChanged(root, kept, nobody)).toEqual([]);
+    expect(await changedIn(root, kept, nobody)).toEqual([]);
     git(root, "checkout", "--quiet", "tests/a.test.ts");
     appendFileSync(join(root, "tests/own.test.ts"), "\n");
-    expect(await testsChanged(root, kept, nobody)).toEqual([
+    expect(await changedIn(root, kept, nobody)).toEqual([
       "tests/a.test.ts: it was changed",
       "tests/own.test.ts: it was changed",
     ]);
@@ -281,10 +293,10 @@ describe("the tests that were there", () => {
     put(root, "tests/a.test.ts", `${read(root, "tests/a.test.ts")}// x\n`);
     unlinkSync(join(root, "tests/καλάθι.test.ts"));
     const isFree = namedIn(["src", "./tests/a.test.ts"]);
-    expect(await testsChanged(root, before, isFree)).toEqual(["tests/καλάθι.test.ts: it is gone"]);
+    expect(await changedIn(root, before, isFree)).toEqual(["tests/καλάθι.test.ts: it is gone"]);
     // Whoever opens a folder has not said which test is wrong.
     for (const wide of [["tests"], ["."], ["tests/"]])
-      expect(await testsChanged(root, before, namedIn(wide))).toHaveLength(2);
+      expect(await changedIn(root, before, namedIn(wide))).toHaveLength(2);
   });
 
   it("can be compared in a project without a commit, and not in a folder without git", async () => {
@@ -294,7 +306,7 @@ describe("the tests that were there", () => {
     git(bare, "init", "--quiet");
     const before = await testsBefore(bare, null);
     put(bare, "tests/a.test.ts", "2\n");
-    expect(await testsChanged(bare, before, nobody)).toEqual(["tests/a.test.ts: it was changed"]);
+    expect(await changedIn(bare, before, nobody)).toEqual(["tests/a.test.ts: it was changed"]);
     rmSync(bare, { recursive: true, force: true });
   });
 });

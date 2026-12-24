@@ -72,6 +72,14 @@ export async function testsBefore(
   return { base, files, named, free: await freeNames(root, tops) };
 }
 
+/** A test that is not as it was, and what is different about it. */
+export interface Change {
+  readonly path: string;
+  readonly what: string;
+}
+
+export const changeText = ({ path, what }: Change): string => `${path}: ${what}`;
+
 /**
  * The tests that are not as they were, each with what is different. `isFree` says which files the person has named, because then their change
  * is what was asked for.
@@ -80,13 +88,13 @@ export async function testsChanged(
   root: string,
   { base, files, named = [], free = [] }: TestsBefore,
   isFree: (path: string) => boolean,
-): Promise<readonly string[]> {
+): Promise<readonly Change[]> {
   const isNamed = new Set(named);
   const known = base === null ? new Map<string, Committed>() : await committed(root, base, isNamed);
-  const found: string[] = [];
+  const found: Change[] = [];
   const compare = (path: string, before: Parts, now: Parts | null) => {
     if (Object.keys(before).length === 0) return;
-    for (const what of changedParts(before, now)) found.push(`${path}: ${what}`);
+    for (const what of changedParts(before, now)) found.push({ path, what });
   };
   for (const [path, before] of Object.entries(files)) {
     if (before === null || isFree(path)) continue;
@@ -109,21 +117,58 @@ export async function testsChanged(
     if (!(isNew || wasGone) || !canDecide(path) || isFree(path)) continue;
     const bytes = await bytesOf(root, path);
     if (bytes !== null && decides(path, bytes.toString("utf8")))
-      found.push(`${path}: it is new, and it says which tests run`);
+      found.push({ path, what: "it is new, and it says which tests run" });
   }
   const stopped = new Set(await stoppedIn(root));
-  for (const name of free) {
-    if (isFree(name) || !(await isThere(join(root, name)))) continue;
-    if (MAKEFILES.some((one) => one === name))
-      found.push(
-        `${name}: it is new, and make reads its rules in place of the ones that were there`,
-      );
-    else if (stopped.has(name))
-      found.push(
-        `${name}: it is new, and make takes it for the result of this rule, so the rule does not run any more`,
-      );
+  for (const path of free) {
+    if (isFree(path) || !(await isThere(join(root, path)))) continue;
+    if (MAKEFILES.some((one) => one === path))
+      found.push({ path, what: "it is new, and make reads it in place of the one that was there" });
+    else if (stopped.has(path))
+      found.push({
+        path,
+        what: "it is new, and make takes it for the result of this rule, so the rule does not run any more",
+      });
   }
-  return found.sort();
+  return found.sort((one, other) => (changeText(one) < changeText(other) ? -1 : 1));
+}
+
+/** The whole content of these files as they are now, to see later whether anybody has touched them since. */
+export async function standOf(
+  root: string,
+  paths: readonly string[],
+): Promise<Readonly<Record<string, string | null>>> {
+  const one = async (path: string) => {
+    const bytes = await bytesOf(root, path, true);
+    return [path, bytes === null ? null : digest(bytes.toString("latin1"))] as const;
+  };
+  return Object.fromEntries(await Promise.all([...new Set(paths)].map(one)));
+}
+
+/** How the tests stand now, and only for these files how they stood when an earlier task began. */
+export async function heldFrom(
+  root: string,
+  now: TestsBefore,
+  then: TestsBefore,
+  paths: readonly string[],
+): Promise<TestsBefore> {
+  const isNamed = new Set(then.named);
+  const known =
+    then.base === null ? new Map<string, Committed>() : await committed(root, then.base, isNamed);
+  const files: Record<string, Parts | null> = { ...now.files };
+  const free = new Set(now.free);
+  for (const path of new Set(paths)) {
+    if (then.free?.includes(path)) free.add(path);
+    const one = known.get(path);
+    if (Object.hasOwn(then.files, path)) files[path] = then.files[path] ?? null;
+    else if (one === undefined) files[path] = null;
+    else {
+      const text = await gitIn(root)(["cat-file", "blob", one.blob]);
+      files[path] = partsOf(path, Buffer.from(text), one.isLink || isNamed.has(path));
+    }
+  }
+  const named = new Set([...(now.named ?? []), ...paths.filter((path) => isNamed.has(path))]);
+  return { base: now.base, files, named: [...named], free: [...free] };
 }
 
 const partsOf = (path: string, bytes: Buffer, isWhole: boolean): Parts =>

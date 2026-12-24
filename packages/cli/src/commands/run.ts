@@ -9,9 +9,16 @@ import { Interrupted, UsageError } from "../errors.ts";
 import type { ExitCode } from "../exit.ts";
 import { hasPerson, readAll } from "../io.ts";
 import { readModels } from "../models/settings.ts";
-import { lookAtTests, looksAtTests } from "../review/goal.ts";
 import { needsJudge, withReviewer } from "../review/reviewer.ts";
-import { goalUntil, UNTIL_HELP, untilChecks, untilIn, untilText } from "../review/until.ts";
+import { type Held, heldTests, lookAtTests, looksAtTests } from "../review/tests-held.ts";
+import {
+  bentText,
+  goalUntil,
+  UNTIL_HELP,
+  untilChecks,
+  untilIn,
+  untilText,
+} from "../review/until.ts";
 import { shortId } from "../runs.ts";
 import { beginText } from "../show/contract.ts";
 import { castFor } from "../team/cast.ts";
@@ -211,13 +218,21 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
   const hasServers = given.options["no-servers"] !== true;
+  const testsIn = async (at: Parameters<typeof heldTests>[2]): Promise<Held["before"]> => {
+    if (before === null) return lookAtTests(at.root, at.base, at);
+    const { session_id } = before.contract;
+    const { before: held, bent } = await heldTests(system, { session_id }, at);
+    const text = bentText(bent, scope);
+    if (text !== null) output.note(look.warn(text));
+    return held;
+  };
   const beginning = async () => {
     const { root } = project.ref;
     const checks = await checksIn(root);
     if (until !== null) note(untilText(checks));
     const measures = { acceptance_checks: checks };
     const stood = looksAtTests(measures)
-      ? { testsBefore: await lookAtTests(root, project.base, measures) }
+      ? { testsBefore: await testsIn({ root, base: project.base, ...measures }) }
       : {};
     const grant = await begin(system, {
       runId: run_id,
