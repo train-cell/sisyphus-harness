@@ -16,18 +16,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod charged;
+
+pub use charged::Charged;
+use charged::charged;
+
 /// How many of the newest decisions the counts of outcomes look at.
 pub const LOOKED_AT: u32 = 5_000;
-
-/// What the attempts of a run and of the runs below it were charged. A run below it that chose its own model has its own record.
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-pub struct Charged {
-    pub attempts: i64,
-    pub tokens: i64,
-    /// `None`: the cost of at least one attempt is not known, or the run has an answer for which nobody has reserved a request. Without a
-    /// request that counts it is zero: none was made, or the provider refused every one.
-    pub cost_usd: Option<f64>,
-}
 
 /// A decision and what became of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -302,34 +297,7 @@ fn load(connection: &Connection, run_id: &str, step: i64) -> Result<RouteRecord>
         state_reason: run.state_reason,
         is_verified,
         wall_ms,
-        charged: charged(connection, run_id, run.state == RunState::Succeeded)?,
-    })
-}
-
-fn charged(connection: &Connection, run_id: &str, has_answer: bool) -> Result<Charged> {
-    let row = connection.query_row(
-        "WITH RECURSIVE tree(run_id) AS (
-           SELECT ?1 UNION ALL
-           SELECT r.run_id FROM runs r JOIN tree t ON r.parent_run_id = t.run_id
-           WHERE NOT EXISTS (SELECT 1 FROM route_decisions d WHERE d.run_id = r.run_id))
-         SELECT count(*), COALESCE(sum(b.tokens), 0), sum(b.cost_usd), count(b.cost_usd)
-         FROM budget_entries b JOIN tree t ON b.run_id = t.run_id WHERE b.kind != 'refunded'",
-        [run_id],
-        |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, Option<f64>>(2)?,
-                row.get::<_, i64>(3)?,
-            ))
-        },
-    )?;
-    let (attempts, tokens, cost_usd, with_a_cost) = row;
-    let is_known = with_a_cost == attempts && (attempts > 0 || !has_answer);
-    Ok(Charged {
-        attempts,
-        tokens,
-        cost_usd: is_known.then(|| cost_usd.unwrap_or(0.0)),
+        charged: charged(connection, run_id)?,
     })
 }
 

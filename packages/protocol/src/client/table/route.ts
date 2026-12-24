@@ -8,7 +8,7 @@ type RouteDecision = ContractTypes["RouteDecision"];
 
 /**
  * What the attempts of a run and of its helpers were charged. A cost that nobody knows is null, and never zero. It is zero
- * when no request counts, because the provider refused every one.
+ * when no request counts and nothing shows a use, because the provider refused every one.
  */
 export interface RouteCharged {
   readonly attempts: number;
