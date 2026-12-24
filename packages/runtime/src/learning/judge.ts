@@ -76,6 +76,8 @@ export function workIn(command: string): string {
 /** True when the text has the name as a whole word: `npm` is not in `pnpm`. */
 export function names(text: string, term: string, but: string | null = null): boolean {
   const wanted = plain(term);
+  // Nothing is in no text as a word, and the search for it would never end.
+  if (wanted === "") return false;
   let folded = plain(text);
   if (but !== null && plain(but).includes(wanted)) folded = folded.replaceAll(plain(but), " ");
   for (let at = folded.indexOf(wanted); at >= 0; at = folded.indexOf(wanted, at + 1)) {

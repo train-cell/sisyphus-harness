@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { names } from "../../src/learning/judge.ts";
 import type { Expectation } from "../../src/learning/lesson.ts";
 import { passes, replayIn, testOf, tryLesson } from "../../src/learning/trial.ts";
 import { closeReplays } from "../support/replay.ts";
@@ -78,6 +79,11 @@ describe("the test that a lesson becomes", () => {
     // What is printed into a file, and what stands beside other work, is work.
     const real = await roundOfWork(REQUEST, [bash("echo start && pnpm install"), answers("ok")]);
     expect(passes(test, real)).toBe(true);
+  });
+
+  it("comes to an end for a name of which no letter is left", () => {
+    expect(names("npm install", "\u0301")).toBe(false);
+    expect(names("npm install", "npm", "\u0301")).toBe(true);
   });
 
   it("has one name for one content", async () => {
