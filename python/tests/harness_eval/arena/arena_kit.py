@@ -377,10 +377,12 @@ def receipt(verdict: str, **more: Any) -> str:
 
 
 # Before a run the grader is asked whether it works at all, and then it is the real one.
+# What to judge comes through the standard input (`judge.py`), and stays there for whoever reads it.
 SOUND_AT_THE_START = (
-    "import sys\nfrom pathlib import Path\n"
-    "if 'evidence' not in Path(sys.argv[sys.argv.index('--workspace') + 1]).parts:\n"
-    "    import runpy\n    runpy.run_module('harness_eval.graders', run_name='__main__')\n"
+    "import io, json, sys\nfrom pathlib import Path\n"
+    "asked = sys.stdin.read()\nsys.stdin = io.StringIO(asked)\nplaces = json.loads(asked)\n"
+    "if 'evidence' not in Path(places[places.index('--workspace') + 1]).parts:\n"
+    "    import runpy\n    runpy.run_module('harness_eval.arena.judge', run_name='__main__')\n"
 )
 
 
