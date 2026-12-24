@@ -3,6 +3,7 @@ import type { ApprovalQuestion } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
 import { lookOf } from "../src/show/look.ts";
 import { questionText } from "../src/show/question.ts";
+import { RunApprover, type RunApproverOptions } from "../src/work/approver.ts";
 
 const ROOT = "/Users/example/έργο";
 
@@ -46,5 +47,35 @@ describe("the text of a question", () => {
   ])("names the folder in which the command runs: %s", (folder, where) => {
     const command = { shell: "rm -f *.txt" };
     expect(line(folder === undefined ? { command } : { command, folder }, "where")).toBe(where);
+  });
+
+  it("writes out what nobody would see, in the command and in the folder", () => {
+    const request = {
+      command: { shell: "git push ma\u200din\u3164\u00a0--force" },
+      folder: "s\u200brc",
+    };
+    expect(line(request, "command")).toBe("git push ma‹U+200D›in‹U+3164›‹U+00A0›--force");
+    expect(line(request, "where")).toBe(`${ROOT}/s‹U+200B›rc`);
+  });
+
+  it("does the same for a question that lives only in the program that works", async () => {
+    const texts: string[] = [];
+    const sitting: RunApproverOptions["sitting"] = {
+      ask: async (text) => {
+        texts.push(text);
+        return false;
+      },
+    };
+    const options = { sitting, look, note: () => undefined, tell: async () => undefined };
+    const approver = new RunApprover({ ...options, patienceMs: 0 } as never);
+    const request = { paths: [`${ROOT}/a\u3164.txt`] };
+    const asked = { tool: "write", summary: "write a\u3164.txt", reason: "", request };
+    const answer = await approver.ask(
+      { ...asked, inKernel: false } as never,
+      new AbortController().signal,
+    );
+    expect(answer.yes).toBe(false);
+    expect(texts.join()).toContain("write a‹U+3164›.txt");
+    expect(texts.join()).toContain(`${ROOT}/a‹U+3164›.txt`);
   });
 });

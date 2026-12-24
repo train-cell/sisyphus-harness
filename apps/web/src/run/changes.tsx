@@ -5,7 +5,7 @@ import { isSignedOut } from "./api.ts";
 import type { useDiff } from "./data.ts";
 import { Icon } from "./icons.tsx";
 import { Box, Button, State, Wrong } from "./parts.tsx";
-import { exposed, exposedName, plain } from "./text.ts";
+import { exposedInText, exposedName, plain } from "./text.ts";
 import { useWords } from "./words/index.ts";
 
 /** More files begin closed, so that the list of them can still be seen at once. */
@@ -141,7 +141,7 @@ function Row({ line: { sign, old, now, text } }: { line: DiffLine }) {
           </span>
         )}
         {/* What nobody would see could still be read by a compiler, so it is written out. */}
-        {exposed(text)}
+        {exposedInText(text)}
       </td>
     </tr>
   );

@@ -51,7 +51,9 @@ Then comes the session with its token, then the project of the run, and at the e
   listens on `127.0.0.1` and that you open there. For that reason every request also needs a token. It is given once, when you sign in, and
   is kept only for this port. The cookie alone can read nothing, change nothing and approve nothing.
 - Everything that tools, models and files say is shown as text. Signs that a terminal obeys and signs that nobody sees are taken out, or
-  written out (`⟨U+202E⟩`) where you decide by them. A web address becomes a link only when it leads to a public name.
+  written out (`⟨U+202E⟩`) where you decide by them. There that also means joiners, fillers, variants of a letter and every space but the
+  usual one, because a command runs with them; the list is `UNSEEN` in `packages/tools/src/text.ts`, and the questions of the terminal use
+  it too. In the lines of a changed file pictures and languages keep the joiners that they need. A web address becomes a link only when it leads to a public name.
 - Whoever can start programs under your name on this computer can also ask the kernel directly. The page does not protect against them.
 
 ## Work on it

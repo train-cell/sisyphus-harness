@@ -226,7 +226,8 @@ export const en = {
     soon: "This is new. The yes works in a moment, so that you can read it first.",
     tooEarly: "That press came too early and did not count. Read the question and press again.",
     onlyThis: "The yes is for exactly this, once. It does not allow a merge or anything after it.",
-    hidden: "This command has signs that one cannot see. They are written out here as ⟨U+…⟩.",
+    hidden:
+      "This command has signs that one cannot see, or that only look like a space. They are written out here as ⟨U+…⟩.",
     allowed: "Allowed once.",
     denied: "Not allowed. The run is told so.",
     expired:

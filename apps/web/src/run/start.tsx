@@ -8,7 +8,7 @@ import { useFormat } from "./format.ts";
 import { NAME } from "./name.ts";
 import { Button, CommandLine, Notice, State, Wrong } from "./parts.tsx";
 import { folderOf } from "./record.ts";
-import { exposedName, plain } from "./text.ts";
+import { exposed, exposedName, plain } from "./text.ts";
 import { useWords } from "./words/index.ts";
 
 export function Start() {
@@ -181,7 +181,7 @@ function Waiting() {
             >
               <p className="font-medium">
                 <State sign="ask" tone="warn">
-                  <span className="line-clamp-3 text-primary">{plain(summary)}</span>
+                  <span className="line-clamp-3 text-primary">{exposed(summary)}</span>
                 </State>
               </p>
               <p className="text-sm text-secondary">

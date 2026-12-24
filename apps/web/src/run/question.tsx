@@ -8,7 +8,7 @@ import { useFormat } from "./format.ts";
 import { Icon, type Sign } from "./icons.tsx";
 import { Box, Button, Fact, Facts, Notice, State, type Tone, Wrong } from "./parts.tsx";
 import { commandOf, exactOf, folderOf, openedOf, scopeOf } from "./record.ts";
-import { exposed, exposedName, plain } from "./text.ts";
+import { exposed, exposedName } from "./text.ts";
 import type { Checked } from "./timeline.ts";
 import { useWords } from "./words/index.ts";
 
@@ -109,7 +109,7 @@ function Asked(props: AskedProps) {
           <span className="font-mono text-sm">{exposedName(folderOf(question))}</span>
         </Fact>
         <Fact name={words.question.may}>
-          {question.scopes.map((one) => words.scopes[one] ?? plain(one)).join(", ")}
+          {question.scopes.map((one) => words.scopes[one] ?? exposedName(one)).join(", ")}
         </Fact>
         {openedOf(question).length > 0 && (
           <Fact name={words.question.with}>

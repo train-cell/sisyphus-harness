@@ -1,13 +1,13 @@
 /** `hooks`, `hooks approve` and `hooks withdraw`: small programs that look at each step of a run, and which of them may (plan §12, §6.1). */
 import { approveHook, type ListedHook, listHooks, withdrawHook } from "@harness/hooks";
 import { BRAND, type KernelClient } from "@harness/protocol";
-import { visible } from "@harness/tools/text";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
 import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { type Look, table, wrapped } from "../show/look.ts";
+import { everySign, everySignInLines } from "../show/signs.ts";
 import { EVERY_MODEL, HOOKS, storedFlags, storeFlag } from "../work/flags.ts";
 import { hookFolders } from "../work/hook-places.ts";
 
@@ -150,7 +150,7 @@ function wholeText({ hook_id, source, problem }: ListedHook, look: Look): string
   ];
   return [
     look.strong(hook_id),
-    ...facts.map((fact) => wrapped(visible(fact), look.width)),
-    ...(script === null ? [] : ["", visible(script)]),
+    ...facts.map((fact) => wrapped(everySign(fact), look.width)),
+    ...(script === null ? [] : ["", everySignInLines(script)]),
   ].join("\n");
 }

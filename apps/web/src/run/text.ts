@@ -2,7 +2,7 @@
  * Text of models, tools and files on its way to the screen (plan H13 "Trust in previews"). It is always shown as text. What a terminal
  * would obey and what nobody would see is taken out, and only an address that is safe to follow becomes a link.
  */
-import { oneLine as inOneLine, visible } from "@harness/tools/text";
+import { oneLine as inOneLine, visible, written, writtenInText } from "@harness/tools/text";
 
 /** Orders to a terminal: colors, the place of the cursor, the title of the window, links with another address below them. */
 const ORDERS =
@@ -14,20 +14,18 @@ export const plain = (text: string): string =>
 
 export const oneLine = (text: string, most: number): string => inOneLine(plain(text), most);
 
-/** The same signs, but named. In a command that somebody is asked about nothing may be left out, because it would run with them. */
-export function exposed(text: string): string {
-  let shown = "";
-  for (const sign of text.toWellFormed())
-    shown +=
-      visible(sign) === sign
-        ? sign
-        : `⟨U+${(sign.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
-  return shown;
-}
+const named = (sign: string): string =>
+  `⟨U+${(sign.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
+const inLines = (sign: string): string => (sign === "\n" || sign === "\t" ? sign : named(sign));
+
+/** Every sign that nobody sees, by its number. In a command that somebody is asked about nothing may be left out: it would run with them. */
+export const exposed = (text: string): string => written(text, inLines);
+
+/** For a line of a file. Pictures and some languages need such signs, and there they stay as they are. */
+export const exposedInText = (text: string): string => writtenInText(text, inLines);
 
 /** For a name of a file or a folder. A line break or a tabulator in it would look like a space, and so like the name of another file. */
-export const exposedName = (name: string): string =>
-  exposed(name).replaceAll("\n", "⟨U+000A⟩").replaceAll("\t", "⟨U+0009⟩");
+export const exposedName = (name: string): string => written(name, named);
 
 interface Link {
   /** The words as they stand in the text. */

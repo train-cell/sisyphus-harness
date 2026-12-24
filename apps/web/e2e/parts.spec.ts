@@ -1,7 +1,14 @@
 /** The parts of the page that need no browser: the reducer of the events, the text of others, the stream and the words. */
 import type { RunEvent, StreamMessage } from "@harness/bff/wire";
 import { expect, test } from "@playwright/test";
-import { exposed, exposedName, firstLines, partsOf, plain } from "../src/run/text.ts";
+import {
+  exposed,
+  exposedInText,
+  exposedName,
+  firstLines,
+  partsOf,
+  plain,
+} from "../src/run/text.ts";
 import { NOTHING, reduce, type Timeline } from "../src/run/timeline.ts";
 import { el } from "../src/run/words/el.ts";
 import { en } from "../src/run/words/en.ts";
@@ -192,6 +199,12 @@ test.describe("text of others", () => {
       "rm⟨U+200B⟩ -rf ⟨U+202E⟩τέλος⟨U+001B⟩[2K",
     );
     expect(exposed("echo 'γεια'\n\tls")).toBe("echo 'γεια'\n\tls");
+    // Signs that no program takes for a space or for nothing, and that look like it.
+    expect(exposed("./check\u200d.sh ma\u200din\u3164 \u2800\u00a0--force")).toBe(
+      "./check⟨U+200D⟩.sh ma⟨U+200D⟩in⟨U+3164⟩ ⟨U+2800⟩⟨U+00A0⟩--force",
+    );
+    // In a file they can belong to the text.
+    expect(exposedInText("👨‍👩‍👧 می‌خواهم ❤️ ma\u200din")).toBe("👨‍👩‍👧 می‌خواهم ❤️ ma⟨U+200D⟩in");
     // In a name a line break would look like a space, and so like another file.
     expect(exposedName("a\nb\tc.txt")).toBe("a⟨U+000A⟩b⟨U+0009⟩c.txt");
   });

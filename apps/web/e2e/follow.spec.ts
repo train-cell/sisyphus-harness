@@ -199,6 +199,23 @@ test.describe("a long command in a question", () => {
   });
 });
 
+test.describe("a command with signs that nobody sees", () => {
+  test("is shown with every one of them, and with a warning", async ({ page }) => {
+    const worker = await lab.run("run-unseen");
+    await lab.question(
+      "run-unseen",
+      "./check\u200d.sh && git push origin ma\u200din\u3164 \u2800--force",
+    );
+    await opens(page, "run-unseen");
+    const card = page.getByRole("article");
+    await expect(card.getByRole("region", { name: "Command" })).toHaveText(
+      "./check⟨U+200D⟩.sh && git push origin ma⟨U+200D⟩in⟨U+3164⟩ ⟨U+2800⟩--force",
+    );
+    await expect(card).toContainText("This command has signs that one cannot see");
+    await worker.ends();
+  });
+});
+
 test.describe("a small or enlarged page", () => {
   for (const language of ["el", "en"])
     test(`needs no scrolling to the side with 320 pixels, ${language}`, async ({

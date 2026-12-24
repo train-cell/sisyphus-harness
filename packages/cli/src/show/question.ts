@@ -1,7 +1,7 @@
 /** A question of the kernel to a person: exactly what would happen after a yes (plan H12). */
 import type { ApprovalQuestion } from "@harness/protocol";
-import { visible } from "@harness/tools/text";
 import { duration, type Look, localTime, wrapped } from "./look.ts";
+import { everySign } from "./signs.ts";
 
 type Values = { readonly [name: string]: unknown };
 
@@ -27,7 +27,7 @@ export function questionText({ approval, short_code }: ApprovalQuestion, look: L
   ];
   if (approval.base_revision !== null) lines.push(["commit", approval.base_revision.slice(0, 12)]);
   const body = lines.map(([name, text]) => {
-    const [first = "", ...rest] = wrapped(visible(text), look.width - 11).split("\n");
+    const [first = "", ...rest] = wrapped(everySign(text), look.width - 11).split("\n");
     return [
       `${look.quiet(name.padEnd(9))}${first}`,
       ...rest.map((line) => `         ${line}`),
