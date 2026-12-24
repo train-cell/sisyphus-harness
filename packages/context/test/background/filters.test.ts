@@ -93,6 +93,17 @@ describe("a shorter output", () => {
     expect(await filters.shorten({ sha256: SHA, bytes }, bytes - 1)).toContain("pytest");
   });
 
+  it("names its handle also when it fits, if a terminal hides a part of it", async () => {
+    // Whoever cuts an output without a filter drops what was written over, and says nothing.
+    const text = "10:01:01 INFO όλα καλά\n".repeat(100);
+    const left_out = [{ what: "texts that a terminal does not show", count: 1 }];
+    const { filters } = filtersWith({ ...SHORT, format: "log", text, left_out });
+    const bytes = Buffer.byteLength(text) + 60;
+    const shown = await filters.shorten({ sha256: SHA, bytes }, 8_000);
+    expect(shown).toContain("Left out: 1 texts that a terminal does not show. All of it: read evi");
+    expect(shown).toContain(text);
+  });
+
   it("is not asked for where a filter could not do anything", async () => {
     const { filters, asked } = filtersWith(SHORT);
     expect(await filters.shorten({ sha256: SHA, bytes: 1_500 }, 8_000)).toBeNull();

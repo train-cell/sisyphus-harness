@@ -74,6 +74,8 @@ fn hostile_texts() {
         repeated("\u{1b}["),
         repeated("\u{1b}]"),
         repeated("\r"),
+        repeated("a\r"),
+        repeated("\u{1b}]a\u{1b}"),
         repeated("E   "),
         repeated("--- "),
         repeated("error error "),

@@ -72,14 +72,18 @@ pub struct LeftOut {
 pub struct Filtered {
     pub format: Format,
     pub text: String,
-    /// Nothing is missing but colors and lines that were written over.
+    /// Nothing is missing but colors and other orders to a terminal.
     pub is_whole: bool,
-    /// Lines that are not empty. In JSON: the elements of all lists and the members of all objects.
+    /// Lines that are not empty. In JSON: the elements of all lists and the members of all objects. Texts that a terminal does not
+    /// show count too.
     pub lines: u64,
     pub shown: u64,
     /// `lines` without `shown`, by what they were.
     pub left_out: Vec<LeftOut>,
 }
+
+/// What `left_out` calls the texts that were written over, or that stand in an order without an end. A client looks for it.
+pub const HIDDEN: &str = "texts that a terminal does not show";
 
 /// So often a filter tries again with less room, before the plain cut takes its place.
 const TRIES: usize = 4;
@@ -87,19 +91,35 @@ const TRIES: usize = 4;
 /// The output within `room` bytes, or within `LEAST_ROOM` when that is more. The same text gives the same answer.
 #[must_use]
 pub fn filter(text: &str, room: usize) -> Filtered {
-    let room = room.max(LEAST_ROOM);
     let clean = lines::clean(text);
-    let lines = Lines::of(&clean);
-    if clean.len() > room
-        && let Some(tree) = json::tree(&clean)
-        && let Some(filtered) = no_dearer(&lines, room, |room| tree.packed(room))
+    let lines = Lines::of(&clean.text);
+    let is_same = clean.text.len() == text.len();
+    let mut filtered = if lines.len() == 0 && !(is_same && text.len() <= room) {
+        cut::without_letters(text.len())
+    } else {
+        shorter(&lines, room.max(LEAST_ROOM))
+    };
+    filtered.is_whole &= clean.hidden == 0 && !clean.has_lost_signs;
+    if clean.hidden > 0 {
+        filtered.lines += clean.hidden;
+        let what = HIDDEN.to_owned();
+        let count = clean.hidden;
+        filtered.left_out.insert(0, LeftOut { what, count });
+    }
+    filtered
+}
+
+fn shorter(lines: &Lines<'_>, room: usize) -> Filtered {
+    if lines.text.len() > room
+        && let Some(tree) = json::tree(lines.text)
+        && let Some(filtered) = no_dearer(lines, room, |room| tree.packed(room))
     {
         return filtered;
     }
-    let format = detect::format_of(&lines);
-    let mut sheet = Sheet::new(&lines);
+    let format = detect::format_of(lines);
+    let mut sheet = Sheet::new(lines);
     match format {
-        Format::Text | Format::Json => return cut::both_ends(&lines, room, cut::UNKNOWN),
+        Format::Text | Format::Json => return cut::both_ends(lines, room, cut::UNKNOWN),
         Format::Diff => diff::mark(&mut sheet),
         Format::Log => log::mark(&mut sheet),
         _ => general::mark(&mut sheet),
@@ -116,8 +136,8 @@ pub fn filter(text: &str, room: usize) -> Filtered {
         }
         sheet.keep_edges();
     }
-    no_dearer(&lines, room, |room| Some(sheet.packed(format, room)))
-        .unwrap_or_else(|| cut::both_ends(&lines, room, cut::UNKNOWN))
+    no_dearer(lines, room, |room| Some(sheet.packed(format, room)))
+        .unwrap_or_else(|| cut::both_ends(lines, room, cut::UNKNOWN))
 }
 
 /// What a filter gives, with no more tokens than the two ends of the output would cost. The names, places and numbers that it looks

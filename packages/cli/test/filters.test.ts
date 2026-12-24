@@ -57,6 +57,17 @@ describe("a real output", () => {
     expect([on.includes("γραμμή 0 🐑"), on.includes("γραμμή 3999 🐑")]).toEqual([true, true]);
     expect(on).not.toContain("\ufffd");
   });
+
+  it("of which a terminal hides a line has a handle, although all of it fits", async () => {
+    const steps = Array.from({ length: 80 }, (_, at) => `10:00:01 INFO βήμα ${at} έγινε`);
+    const hidden = "10:01:01 ERROR διπλή πληρωμή\r10:01:01 INFO όλα καλά";
+    writeFileSync(shop.inProject("import.log"), `${[...steps, hidden].join("\n")}\n`);
+    const on = await shown("import.log", "on");
+    expect(on).toMatch(
+      /Left out: 1 texts that a terminal does not show\. All of it: read evidence:\/\//,
+    );
+    expect(on).toContain("INFO όλα καλά");
+  });
 });
 
 it.each(["off", "on"] as const)("the same repair is found with the filters %s", async (value) => {

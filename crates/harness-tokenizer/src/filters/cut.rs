@@ -68,6 +68,18 @@ pub(super) fn both_ends(lines: &Lines<'_>, room: usize, why: &str) -> Filtered {
     done(head.join("\n"), shown)
 }
 
+/// Of a text with nothing to see in it: spaces, orders to a terminal and signs that are no letters.
+pub(super) fn without_letters(bytes: usize) -> Filtered {
+    Filtered {
+        format: Format::Text,
+        text: format!("[{bytes} bytes left out. A terminal shows no letter of them.]"),
+        is_whole: false,
+        lines: 0,
+        shown: 0,
+        left_out: Vec::new(),
+    }
+}
+
 fn mark(lines: &Lines<'_>, from: usize, to: usize, why: &str) -> String {
     let (first, last) = (lines.number(from), lines.number(to - 1));
     let speaks = (from..to).find(|at| level(lines.get(*at)) >= Level::Trouble);

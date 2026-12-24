@@ -60,6 +60,8 @@ const MOST_KINDS = 4;
 /** After so many failures in a row the filters are off for this run. Each one costs time. */
 const MOST_FAILURES = 3;
 const UNKNOWN_METHOD = "ERR_UNKNOWN_METHOD";
+/** What the kernel calls texts that were written over, or that stand in an order without an end (`filters::HIDDEN`). */
+const HIDDEN = "texts that a terminal does not show";
 
 interface Shown {
   readonly filter: string;
@@ -96,8 +98,9 @@ export class OutputFilters {
     }
     this.#failures = 0;
     if (short.is_whole) return short.text;
-    // The model can read all of it for the same price.
-    if (bytes <= room && Buffer.byteLength(short.text) + LEAD > bytes) return null;
+    // The model can read all of it for the same price, but for what is hidden: whoever cuts it drops that and says nothing.
+    const hides = short.left_out.some(({ what }) => what === HIDDEN);
+    if (!hides && bytes <= room && Buffer.byteLength(short.text) + LEAD > bytes) return null;
     flags.fired("output_filters");
     const { format: filter, lines, shown } = short;
     const handle = `evidence://${sha256}`;

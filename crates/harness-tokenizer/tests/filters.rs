@@ -2,7 +2,7 @@
 //! to find the fault must be there: the failing check, its file and line, the code of the error and the first difference.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
-use harness_tokenizer::filters::{Filtered, Format, filter};
+use harness_tokenizer::filters::{Filtered, Format, HIDDEN, filter};
 use proptest::prelude::*;
 
 /// What the model reads of one result today.
@@ -31,8 +31,12 @@ fn holds(filtered: &Filtered, given: &str, room: usize) {
     if filtered.is_whole {
         assert_eq!(out, 0);
     } else if !given.trim().is_empty() {
+        // Signs that a terminal does not show leave no mark in the text. The answer says that it is not whole.
+        let has_signs = given.contains(|sign: char| sign.is_control() && !"\n\t".contains(sign));
+        let hidden = left_out(filtered, HIDDEN);
+        let is_shown = has_signs && filtered.shown + hidden == filtered.lines;
         assert!(
-            filtered.text.contains("left out") || filtered.text.contains("more"),
+            is_shown || filtered.text.contains("left out") || filtered.text.contains("more"),
             "nothing says that something is missing: {}",
             filtered.text
         );
@@ -308,7 +312,9 @@ fn of_a_line_that_was_written_over_only_the_last_state_counts() {
     let text = format!("{steps}\nΈτοιμο\n");
     let filtered = filter(&text, ROOM);
     assert_eq!(filtered.text, "899 of 900 files\nΈτοιμο\n");
-    assert!(filtered.is_whole);
+    // The others are counted, because the terminal does not show them any more.
+    assert_eq!(left_out(&filtered, HIDDEN), 899);
+    assert!(!filtered.is_whole);
 }
 
 /// A text of an unknown program: no totals, no codes, no levels.
