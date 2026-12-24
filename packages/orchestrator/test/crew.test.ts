@@ -1,6 +1,7 @@
 /** Several workers on one task: parts at the same time, work that is refused, crashes at every step, and ends (plan §8.3, H4). */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { TaskOver } from "@harness/runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bash } from "../../cli/test/support/workshop.ts";
@@ -242,10 +243,14 @@ it("a part with more files than one line of the record can name comes into the w
   const names = Array.from({ length: 1_500 }, (_, at) => `a/ένα αρχείο με μακρύ όνομα ${at}.txt`);
   // A program that the agent has started would make them. It is no matter for this test who writes them.
   site.hold = async () => {
-    for (const name of names) put(site.placeFor("a", 1).folder, name, "x");
+    for (const [at, name] of names.entries()) {
+      put(site.placeFor("a", 1).folder, name, "x");
+      // This process also gives the sign of life of the run, so it may not be busy for seconds.
+      if (at % 50 === 0) await setImmediate();
+    }
   };
   await (await site.crew({ a: [[held(answers())]] })).work();
-  expect(site.states()).toEqual({ a: "accepted" });
+  expect(site.state("a")).toMatchObject({ state: "accepted", why: null });
   const there = git(site.project, "ls-tree", "-r", "-z", "--name-only", STAGE, "--", "a");
   expect(there.split("\0").filter((name) => name !== "")).toHaveLength(names.length);
 });

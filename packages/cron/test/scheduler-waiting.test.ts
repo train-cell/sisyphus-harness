@@ -116,7 +116,8 @@ describe("several jobs", () => {
     expect(scheduler.running[0]).toBe(early.job_id);
     for (let ended = 0; ended < 4; ended += 1) {
       await lab.finish(lab.started[ended]?.contract.run_id ?? "", "succeeded");
-      await vi.waitFor(() => expect(scheduler.running.length).toBeLessThan(2), 5000);
+      // One goes on beside it, and nobody beside the last one.
+      await vi.waitFor(() => expect(scheduler.running).toHaveLength(ended < 3 ? 1 : 0), 5000);
       lab.clock.advance(5 * MINUTE);
       await scheduler.tick();
       const begun = Math.min(ended + 3, 4);
