@@ -1,5 +1,6 @@
 /** `learn`, `learn on` and `learn off`, `learn yes` and the look after each run, in a real kernel, with a played model (plan §9.2, H12). */
-import { existsSync, rmSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { learningFlagRows } from "@harness/runtime";
@@ -448,4 +449,81 @@ describe("a learn that cannot try says why, and proposes nothing", () => {
       expect(await learningNotes()).toContain("budget_is_out");
     }, 120_000);
   }
+});
+
+describe("a Ctrl-C in the middle of a try leaves nothing behind", () => {
+  // Each test has a kernel of its own, as the other describes here have.
+  let original = shop;
+  beforeEach(async () => {
+    original = shop;
+    shop = await Workshop.open();
+  });
+  afterEach(async () => {
+    await shop.close();
+    shop = original;
+  });
+
+  /** The copies and the folders of their parts, which the try keeps beside the project. */
+  function leftOvers(): string[] {
+    const folder = `${shop.root}-${BRAND.command}`;
+    return existsSync(folder)
+      ? readdirSync(folder).filter((name) => name.startsWith("replay-"))
+      : [];
+  }
+
+  function branchesOfTries(): string {
+    return execFileSync("git", ["branch", "--list", `${BRAND.command}/replay-*`], {
+      cwd: shop.root,
+      encoding: "utf8",
+    }).trim();
+  }
+
+  function statusOf(): string {
+    return execFileSync("git", ["status", "--porcelain"], { cwd: shop.root, encoding: "utf8" });
+  }
+
+  it("the copy, its branch and its parts folder go, the try ends, and the project is as it was", async () => {
+    expect((await shop.cli(["flags", "set", "learning.corrections", "on"])).exit).toBe(0);
+    expect((await shop.cli(["learn", "on"])).exit).toBe(0);
+    await shop.scene([bash("npm install"), says(text("Έγινε."))]);
+    expect((await runWithYes(["run", "Εγκατάστησε τις εξαρτήσεις.", "--json"])).exit).toBe(0);
+    await shop.modelSays([
+      says(text("Εντάξει.")),
+      bash("npm install"),
+      says(text("Έγινε.")),
+      { ...bash("pnpm install"), when: { contains: "pnpm" } },
+      says(text("Έγινε.")),
+      says(text("Εντάξει.")),
+      says(text("Εντάξει.")),
+      says(text("Εντάξει.")),
+    ]);
+    const before = statusOf();
+    // The correction starts the learner, and the learner makes its copy while the program runs.
+    const child = spawn(
+      process.execPath,
+      [join(import.meta.dirname, "../src/bin.ts"), "run", GREEK_CORRECTION, "--continue"],
+      {
+        env: { PATH: process.env.PATH ?? "", TMPDIR: process.env.TMPDIR ?? "", ...shop.env },
+        cwd: shop.root,
+        stdio: "ignore",
+      },
+    );
+    const ended = new Promise<number | null>((done) => child.once("close", (code) => done(code)));
+    const until = Date.now() + 60_000;
+    // The parts folder is made inside the try, so the program is in the try when it has one.
+    const partsMade = () => leftOvers().some((name) => name.endsWith(".parts"));
+    while (!partsMade() && child.exitCode === null && Date.now() < until) {
+      await new Promise((done) => setTimeout(done, 2));
+    }
+    expect(partsMade()).toBe(true);
+    const wasRunning = child.exitCode === null;
+    child.kill("SIGINT");
+    await ended;
+    expect(wasRunning).toBe(true);
+    expect(leftOvers()).toEqual([]);
+    expect(branchesOfTries()).toBe("");
+    expect(statusOf()).toBe(before);
+    const { runs } = await shop.at.owner.call("run.list", { origin_id: "replay", limit: 500 });
+    expect(runs.filter(({ state }: { state: string }) => state === "running")).toEqual([]);
+  }, 120_000);
 });
