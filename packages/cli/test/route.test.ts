@@ -92,6 +92,24 @@ describe("the choice before a task", () => {
   });
 });
 
+describe("finished work", () => {
+  it("counts for the model that has done it, by the requests that were paid for", async () => {
+    const counted = async (provider: string) => {
+      const { outcomes } = await shop.at.system.call("route.outcomes", {});
+      const mine = outcomes.filter(({ provider_id }) => provider_id === provider);
+      const sum = (name: "tries" | "verified") => mine.reduce((all, one) => all + one[name], 0);
+      return [sum("tries"), sum("verified")];
+    };
+    const before = [await counted("small"), await counted("large")];
+    await two([writes("c.txt", "τρία\n"), says(text("Έγινε."))], []);
+    const words = ["Γράψε το c.txt", "-m", "accept-edits", "--check", "test -s c.txt"];
+    expect((await runWithYes(...words)).exit).toBe(0);
+    const [[tries = 0, verified = 0] = []] = before;
+    expect(await counted("small")).toEqual([tries + 1, verified + 1]);
+    expect(await counted("large")).toEqual(before[1]);
+  });
+});
+
 describe("a provider that is down", () => {
   it("is left for the next model, which goes on where the first one stopped", async () => {
     const { small, large } = await two(

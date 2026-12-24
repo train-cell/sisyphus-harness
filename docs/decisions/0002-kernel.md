@@ -631,11 +631,13 @@ Appendix A has a table for the choice of a model, and Appendix B no method for i
 | `guards.owner_budget` | What all runs have used today and in this month, the limits of the owner, and whether they would let a call of this size through now. It belongs to no run and reserves nothing: whoever chooses a model asks it before there is a run |
 | `route.record` | The runtime keeps a decision (`RouteDecision`), once for each step of a run and before the work. The same decision again gives the stored one, and another one for the same step is a conflict. It is refused when one of its eligible routes leaves the contract of the run (a model far away for a run that stays here, a provider that the contract does not name), when it calls a model one of this computer whose provider `config/models.json` has on another one, when it chooses or shadows a route that was not eligible, when it says itself what was used, and when the run has ended |
 | `route.list` | Decisions with what became of them, the newest first, or those of one run: the state of the run, whether a check of it passed, its time, and what its attempts and those of its helpers were charged. A caller that works for one project gets the decisions of that project |
-| `route.outcomes` | From the newest 5000 decisions, for each model and kind of task: how many ended, how many of them with a passed check, what they cost and how long they took |
+| `route.outcomes` | From the newest 2,000 decisions, for each model and kind of task: how many ended, how many of them with a passed check, what they cost and how long they took |
 
 **The numbers are the kernel's.** Which rule chose a model is said by the runtime. How the run ended, what it used and what it cost comes from its
 receipt and its budget. An outcome counts only work of a person: a measurement, a trial and a job of the calendar say nothing about real tasks. A
 run with two routes is a proof for neither of them, one that a person has stopped is no failure, and a cost that is not known makes the sum unknown.
+The same holds for a time: a run whose clock was set back has none. A decision can be written until the run ends, so also after the work. A
+run is therefore a proof only for a model that its own requests have asked, and for none when they have asked another provider too.
 A run without a request that counts has cost nothing only when neither it nor a run below it has succeeded or used anything by its receipt:
 then none was made, or the provider refused every one. With a use and no attempt that counts tokens, the cost is not known.
 

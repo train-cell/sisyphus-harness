@@ -171,7 +171,7 @@ fn outcomes_come_from_the_receipts_of_ended_runs() {
     decided["eligible"].as_array_mut().unwrap().truncate(1);
     ok(&mut system, "route.record", decided);
     let counted = ok(&mut home.owner(), "route.outcomes", json!({}));
-    assert_eq!(counted, json!({"outcomes": [], "looked_at_most": 5000}));
+    assert_eq!(counted, json!({"outcomes": [], "looked_at_most": 2000}));
     // It has asked the chosen model, and nobody knows what that has cost.
     let wish = json!({"run_id": "run-worker", "lease_epoch": 0, "attempt": 1, "provider_id": "local", "model_id": "model-small",
                       "tokens_high": 100, "cost_usd_high": null});

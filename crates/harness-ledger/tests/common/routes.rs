@@ -67,14 +67,24 @@ impl World {
     }
 
     pub fn charge(&self, run: &str, attempt: i64, tokens: i64, cost: Option<f64>) -> String {
+        self.charge_at((run, attempt), ("local", None), tokens, cost)
+    }
+
+    pub fn charge_at(
+        &self,
+        (run, attempt): (&str, i64),
+        (provider, model): (&str, Option<&str>),
+        tokens: i64,
+        cost: Option<f64>,
+    ) -> String {
         let wish = Reservation {
             run_id: run.into(),
             attempt,
-            provider_id: "local".into(),
+            provider_id: provider.into(),
             tokens_high: tokens,
             cost_usd_high: cost,
             turn: None,
-            model_id: None,
+            model_id: model.map(str::to_owned),
         };
         budget::reserve(&self.ledger, &wish).unwrap().entry_id
     }
@@ -85,12 +95,8 @@ impl World {
         budget::settle(&self.ledger, &entry, 0, Some(tokens), cost).unwrap();
     }
 
-    pub fn end(&self, run: &str, state: &str, outcome: &str) {
-        let used = json!({"input_uncached_tokens": 900, "input_cached_tokens": 100, "output_tokens": 50, "cost_usd": 0.02});
-        self.end_with(run, state, outcome, used);
-    }
-
-    pub fn end_with(&self, run: &str, state: &str, outcome: &str, usage: Value) {
+    /// The run has worked, and its checks run.
+    pub fn work(&self, run: &str) {
         for to in [RunState::Queued, RunState::Running, RunState::Verifying] {
             let step = TransitionRun {
                 run_id: run.into(),
@@ -100,13 +106,27 @@ impl World {
             };
             runs::transition(&self.ledger, &step).unwrap();
         }
+    }
+
+    pub fn end(&self, run: &str, state: &str, outcome: &str) {
+        let used = json!({"input_uncached_tokens": 900, "input_cached_tokens": 100, "output_tokens": 50, "cost_usd": 0.02});
+        self.end_with(run, state, outcome, used);
+    }
+
+    pub fn end_with(&self, run: &str, state: &str, outcome: &str, usage: Value) {
+        self.work(run);
         let reason = (state != "succeeded").then_some("tests_failed");
         let mut value = receipt(run, state, reason, &[("tests", outcome)]);
         value["usage"] = usage;
+        self.finish(run, &value);
+    }
+
+    /// Ends a run that is verified now with this receipt.
+    pub fn finish(&self, run: &str, value: &Value) {
         let request = FinishRun {
             key: key(&format!("end-{run}")),
             lease_epoch: 0,
-            receipt: decode(&value).unwrap(),
+            receipt: decode(value).unwrap(),
         };
         runs::finish(&self.ledger, &request).unwrap();
     }

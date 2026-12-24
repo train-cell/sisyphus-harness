@@ -36,16 +36,21 @@ const WITHOUT_AN_ATTEMPT: &str = "SELECT count(*) FROM tree t JOIN runs r ON r.r
      AND NOT EXISTS (
        SELECT 1 FROM budget_entries b WHERE b.run_id = r.run_id AND b.kind != 'refunded' AND b.tokens > 0)";
 
-pub(super) fn charged(connection: &Connection, run_id: &str) -> Result<Charged> {
-    let sql = format!(
+/// CROSS JOIN keeps the order: first the runs, then their entries by the index. Left to itself, SQLite reads every entry of the
+/// ledger for each run.
+pub(super) fn sums() -> String {
+    format!(
         "{TREE} SELECT count(*), COALESCE(sum(b.tokens), 0), COALESCE(sum(b.cost_usd), 0.0), count(b.cost_usd), ({WITHOUT_AN_ATTEMPT}),
            count(*) FILTER (WHERE b.kind != 'settled'),
            COALESCE(sum(b.tokens) FILTER (WHERE b.kind != 'settled'), 0),
            count(*) FILTER (WHERE b.kind != 'settled' AND b.cost_usd > 0)
-         FROM budget_entries b JOIN tree t ON b.run_id = t.run_id WHERE b.kind != 'refunded'"
-    );
+         FROM tree t CROSS JOIN budget_entries b ON b.run_id = t.run_id WHERE b.kind != 'refunded'"
+    )
+}
+
+pub(super) fn charged(connection: &Connection, run_id: &str) -> Result<Charged> {
     Ok(connection
-        .prepare_cached(&sql)?
+        .prepare_cached(&sums())?
         .query_row([run_id], |row| {
             let (attempts, with_a_cost, uncovered): (i64, i64, i64) =
                 (row.get(0)?, row.get(3)?, row.get(4)?);

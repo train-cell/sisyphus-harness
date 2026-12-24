@@ -4,7 +4,9 @@
 
 mod common;
 
+use common::receipt;
 use common::routes::{World, decision, no_use, open, route, with};
+use harness_ledger::budget;
 use harness_ledger::routes::{self, Asked};
 use harness_ledger::sessions::{self, NewSession};
 use harness_protocol::contracts_generated::run_generated::{RunMode, RunState, Surface};
@@ -283,13 +285,18 @@ fn outcomes_count_finished_work_of_a_person_and_nothing_else() {
         ("large", "selected", json!("large")),
     ] {
         world.run(run, None, &open());
-        world.record(&with(decision(run, "small"), member, value));
+        let chosen = with(decision(run, "small"), member, value);
+        world.record(&chosen);
+        // Nobody knows the price of this one.
+        let provider = if run == "large" { "cloud" } else { "local" };
+        let entry = world.charge_at((run, 1), (provider, None), 10, None);
+        budget::settle(&world.ledger, &entry, 0, Some(10), None).unwrap();
         world.end(run, "succeeded", "passed");
     }
     let counted = routes::outcomes(&world.ledger).unwrap();
     let tries: i64 = counted.iter().map(|one| one.tries).sum();
     assert_eq!((counted.len(), tries), (5, 8));
-    // They have an answer, and nobody has reserved a request for it: their cost is not known, and not zero.
+    // A cost that is not known is not zero.
     assert_eq!(
         counted.iter().filter(|one| one.cost_usd.is_none()).count(),
         4
@@ -301,9 +308,92 @@ fn outcomes_count_finished_work_of_a_person_and_nothing_else() {
     world.end_with("refused", "failed", "failed", no_use());
     world.run("paid", None, &open());
     world.record(&with(decision("paid", "large"), "language", json!("el")));
-    world.paid("paid", 1, 100, Some(0.5));
+    let entry = world.charge_at(("paid", 1), ("cloud", Some("model-large")), 100, Some(0.5));
+    budget::settle(&world.ledger, &entry, 0, Some(100), Some(0.5)).unwrap();
     world.end("paid", "succeeded", "passed");
     let counted = routes::outcomes(&world.ledger).unwrap();
     let both = counted.iter().find(|one| one.tries == 2).unwrap();
     assert_eq!(both.cost_usd, Some(0.5));
+}
+
+/// A decision can be written until the run ends, so also after the work. Who did the work is said by the requests that were paid for.
+#[test]
+fn a_model_that_was_not_asked_gets_no_proof_from_the_work_of_another_one() {
+    let world = World::new();
+    for (run, asked, tries, verified) in [
+        ("asked", vec![("local", Some("model-small"))], 1, 1),
+        ("unnamed", vec![("local", None)], 1, 1),
+        // A summary may be written by a smaller model of the same provider.
+        (
+            "helped",
+            vec![("local", Some("model-small")), ("local", Some("tiny"))],
+            1,
+            1,
+        ),
+        ("other", vec![("cloud", Some("model-large"))], 0, 0),
+        (
+            "both",
+            vec![
+                ("local", Some("model-small")),
+                ("cloud", Some("model-large")),
+            ],
+            0,
+            0,
+        ),
+        ("namesake", vec![("cloud", Some("model-small"))], 0, 0),
+        ("sister", vec![("local", Some("model-large"))], 0, 0),
+        ("nobody", vec![], 0, 0),
+    ] {
+        let world_of_one = World::new();
+        for world in [&world, &world_of_one] {
+            world.run(run, None, &open());
+            for (attempt, whom) in (1..).zip(&asked) {
+                let entry = world.charge_at((run, attempt), *whom, 10, Some(0.0));
+                budget::settle(&world.ledger, &entry, 0, Some(10), Some(0.0)).unwrap();
+            }
+            world.record(&decision(run, "small"));
+            world.end(run, "succeeded", "passed");
+        }
+        let counted = routes::outcomes(&world_of_one.ledger).unwrap();
+        let sums = counted
+            .first()
+            .map_or((0, 0), |one| (one.tries, one.verified));
+        assert_eq!(sums, (tries, verified), "{run}");
+    }
+    let counted = routes::outcomes(&world.ledger).unwrap();
+    assert_eq!((counted.len(), counted[0].tries), (1, 3));
+}
+
+/// Asking for a list of models is no work, and a failure without any request is still a try that did not come to its end.
+#[test]
+fn a_failed_try_counts_without_a_request_and_a_list_of_models_is_none() {
+    let world = World::new();
+    world.run("listed", None, &open());
+    let entry = world.charge_at(("listed", 1), ("cloud", None), 0, Some(0.0));
+    budget::settle(&world.ledger, &entry, 0, Some(0), Some(0.0)).unwrap();
+    world.record(&decision("listed", "small"));
+    world.end_with("listed", "failed", "failed", no_use());
+    let counted = routes::outcomes(&world.ledger).unwrap();
+    assert_eq!((counted[0].tries, counted[0].verified), (1, 0));
+    assert_eq!(counted[0].cost_usd, Some(0.0));
+}
+
+/// A run that ended before it began has a time that nobody knows. It was not done in no time.
+#[test]
+fn a_clock_that_goes_back_in_a_run_gives_it_no_time_of_zero() {
+    let world = World::new();
+    for (run, finished, wall) in [
+        ("back", "2026-12-23T17:59:59.999Z", None),
+        ("still", "2026-12-23T18:00:00.000Z", Some(0)),
+    ] {
+        world.run(run, None, &open());
+        world.record(&decision(run, "small"));
+        world.paid(run, 1, 10, Some(0.0));
+        world.work(run);
+        let mut value = receipt(run, "succeeded", None, &[("tests", "passed")]);
+        value["finished_utc"] = json!(finished);
+        world.finish(run, &value);
+        assert_eq!(world.all().remove(0).wall_ms, wall, "{run}");
+        assert_eq!(routes::outcomes(&world.ledger).unwrap()[0].wall_ms, None);
+    }
 }
