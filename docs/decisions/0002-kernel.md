@@ -602,8 +602,10 @@ be named literally and is read: at most 32 KiB, 64 KiB and 16 files for one comm
 same rules, and what it starts too, four steps deep. A program in Python or JavaScript is searched for words that reach beyond it, and it loads no
 other file of the project. Of `npm run X` (`pnpm`, `yarn`, `bun`) the text of X is judged, with what runs before and after it. What is there is not
 written over: a target of `cp`, `mv`, `tee` or `>` that exists is for a person, unless a build makes it again, and nothing is moved into a folder that
-goes away without a question. A command that changes files and starts one is for a person, because nobody has read what will run, and so is one that
-starts a program out of `dist` or a folder like it after another command that can build it again. Files of Ring 0 and Ring 2B are for a person as
+goes away without a question. The same holds for `rm`: a file or a folder is deleted by the yes of a person only, unless a build makes it again.
+Nobody else can say whether somebody still needs it, and git has nothing of a file that was never committed. A command that changes files and
+starts one is for a person, because nobody has read what will run, and so is one that starts a program out of `dist` or a folder like it after
+another command that can build it again. Files of Ring 0 and Ring 2B are for a person as
 targets and as programs, by the ring map that the file tools use.
 
 **What a yes is bound to.** `trust.check_permission` with `files` gives every file that the command names or starts, with the SHA-256 of its content;
@@ -626,8 +628,6 @@ servers is as it was before there was a review.
 - The search of a program for words finds what is written plainly. A program can hide what it does.
 - An edit in the place of a file (`sed -i`, a formatter) is an edit, and a model may allow it like the edit tool does. Git has the state before it only when
   somebody has committed it.
-- One file that is named may be deleted (`rm a.ts`) with the yes of a model, also when nobody has committed it. A whole folder is for a person,
-  unless a build makes it again.
 - A pattern (`*.md`) or a folder that a program walks through by itself can reach a file of Ring 0 or Ring 2B. The sandbox keeps these closed for
   every command.
 

@@ -197,7 +197,7 @@ describe("an answer without a person", () => {
       ...[call("c3", "bash"), args({ command: "cp a.txt b.txt" })],
       ...[call("c4", "bash"), args({ command: "mkdir y" })],
     );
-    const worker = [bash("cp a.txt b.txt", "c1"), bash("rm b.txt", "c2"), two, done];
+    const worker = [bash("cp a.txt b.txt", "c1"), bash("mv b.txt c.txt", "c2"), two, done];
     const { large } = await scene(worker, [allows, allows, ...UNASKED]);
     writeFileSync(shop.inProject("b.txt"), "δύο\n");
     const ran = await run("n", "n");

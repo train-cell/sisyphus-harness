@@ -146,7 +146,7 @@ These always come to you, whatever the model would say:
 
 - a program, an option or a wrapper that the rules do not know, and a program that is written into the command (`python3 -c`, `node -e`)
 - `make` and its relatives, and installing packages. When you do one of them often, allow it in `config/rules.toml`
-- `git push`, publishing, messages, `sudo`, secrets, more rights, deleting a folder that no build makes again, its own switch
+- `git push`, publishing, messages, `sudo`, secrets, more rights, deleting a file or a folder that no build makes again, its own switch
 - writing over a file that is there, and a command that changes a file and starts one
 - a script that does one of these, however deep it is
 - whatever one of your own rules asks about: `decision = "ask"` means you

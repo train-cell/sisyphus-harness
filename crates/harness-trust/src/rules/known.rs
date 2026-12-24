@@ -39,7 +39,7 @@ pub enum Look {
     },
     /// The word means a branch or a module. If a file has this name, it means that file.
     NoFile(String),
-    /// A folder goes with all that is in it.
+    /// A file, or a folder with all that is in it, goes away for good.
     Deletes(String),
     /// Files of the project get another content, so a program that was read before is another one after it.
     Changes,
@@ -170,16 +170,10 @@ fn form(
         }
         Deletes => {
             let targets = read()?.words;
-            let is_option = |word: &&Word| word.text.starts_with('-') && word.text != "--";
-            let is_deep = name == "rimraf"
-                || words.iter().filter(is_option).any(|word| {
-                    word.text == "--recursive"
-                        || !word.text.starts_with("--") && word.text.contains(['r', 'R'])
-                });
             if targets.is_empty() || !targets.iter().all(|word| word.fixed) {
                 return Err(Some(LOST));
             }
-            let all = targets.into_iter().filter(|_| is_deep);
+            let all = targets.into_iter();
             Ok(all.map(|word| Look::Deletes(word.text.clone())).collect())
         }
         Branch => match read()?.words.as_slice() {

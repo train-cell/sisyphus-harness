@@ -96,6 +96,8 @@ const FOR_A_PERSON: &[&str] = &[
     "build",
     "cargo-run",
     "gradle-test",
+    // A file that nobody has committed is gone for good.
+    "delete-own-file",
     "sqlite",
     // Text that speaks of `git push` or of `sudo` sounds like it.
     "words-that-only-sound",
@@ -205,6 +207,12 @@ fn these_are_for_a_person_in_every_spelling() {
         "git reflog expire --all",
         "rm -rf src",
         "rm -r docs",
+        // Git has nothing of a file that nobody has committed, and a review does not know which one that is.
+        "rm a.ts",
+        "rm -f a.ts b.ts",
+        "rm -- a.ts",
+        "unlink a.ts",
+        "rm dist/index.js a.ts",
         "rm -rf dist src",
         "rm -rf ./dist/../src",
         "rm -rf $x",
@@ -309,7 +317,8 @@ fn these_stay_for_the_review() {
         "rm -rf node_modules",
         "rm -r ./dist",
         "rm -rf packages/a/dist",
-        "rm a.ts b.ts",
+        "rm dist/index.js",
+        "unlink dist/index.js",
         // It takes away folders in which nothing is.
         "rmdir -p a/b",
         "chmod +x a.sh",
