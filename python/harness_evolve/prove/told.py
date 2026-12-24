@@ -35,43 +35,45 @@ class Told:
 
     def register(self, folder: Path, trial: Trial, hypothesis: str, margin: float) -> None:
         """Before the first run in which the versions take turns."""
-        kept = folder / REGISTERED
-        name = trial.experiment_id
         attempts = sum(
             len(one.tasks) * one.repetitions * len(arms_of(stage))
             for stage, one in trial.stages.items()
         )
+        declared: Json = {
+            "experiment_id": trial.experiment_id,
+            "hypothesis": hypothesis,
+            "primary_outcome": trial.benefit,
+            "margin": margin,
+            "max_attempts": attempts,
+            "stopping_rule": "every stage as declared, and none after one that did not pass",
+            "scorer_sha256": trial.judge_sha256,
+        }
+        if trial.benefit != STEADY:
+            declared["candidate_id"] = trial.candidate_id
+        self.registered(folder / REGISTERED, declared)
+
+    def registered(self, kept: Path, declared: Json) -> None:
+        """`kept` holds what was said the first time. Said again, it is the same with its time."""
         if not kept.is_file():
-            wish: Json = {
-                "experiment_id": name,
-                "hypothesis": hypothesis,
-                "primary_outcome": trial.benefit,
-                "margin": margin,
-                "max_attempts": attempts,
-                "stopping_rule": "every stage as declared, and none after one that did not pass",
-                "scorer_sha256": trial.judge_sha256,
-                "registered_utc": utc_text(self.clock.now()),
-                "verdict": None,
-            }
-            if trial.benefit != STEADY:
-                wish["candidate_id"] = trial.candidate_id
-            keep(kept, wish)
+            registered_utc = utc_text(self.clock.now())
+            keep(kept, {**declared, "registered_utc": registered_utc, "verdict": None})
         wish = read_json(kept)
-        self.system.call("arena.register_experiment", {"command_id": f"{name}.register", **wish})
+        command = f"{wish['experiment_id']}.register"
+        self.system.call("arena.register_experiment", {"command_id": command, **wish})
 
     def run(self, ground: Ground, trial: Trial, arms: Sequence[Arm], stage: str) -> None:
-        run_stage(ground, trial, arms, stage, began=self._began)
+        run_stage(ground, trial, arms, stage, began=self.began)
         for index, suite in enumerate(to_do(ground.folder, trial, stage).suites):
             out = ground.folder / folder_of(stage, index)
-            self._ended(out, [task.task for task in suite.tasks])
+            self.ended(out, [task.task for task in suite.tasks])
 
-    def _began(self, header: Mapping[str, Any]) -> None:
+    def began(self, header: Mapping[str, Any]) -> None:
         """The kernel knows of a run before its first attempt, so nobody can keep one back."""
         for run in arena_runs(header, [], {}, None):
             wish: Json = {"command_id": f"{run['arena_run_id']}.begin", **run}
             self.system.call("arena.record_run", wish)
 
-    def _ended(self, out: Path, tasks: list[str]) -> None:
+    def ended(self, out: Path, tasks: list[str]) -> None:
         found = read_finished(out, tasks)
         groups = read_json(out / "report.json")["groups"]
         for name, run_id in found.run["arena_run_ids"].items():

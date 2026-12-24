@@ -1,5 +1,6 @@
 //! `guards.*`: locks, the admission of trials, budget and the kill switch (plan §10.6, H8, H9).
 
+use super::accounts::{check_month, judge_month};
 use super::guarded::{at_once, once};
 use super::{Context, command_key, decode, only_keys, write_with};
 use crate::errors::KernelError;
@@ -126,10 +127,16 @@ fn begin_trial(
         part: trial.part,
         run_id: trial.run_id.clone(),
     };
+    // What a person teaches is held by neither the brake nor the month. There is no version yet, only its names, and `promotion.propose` asks
+    // again when the files are there.
+    let goes_by_itself = !can_be_lesson(&trial.cluster_id, &trial.artifact_id);
+    if goes_by_itself {
+        judge_month(&app.ledger)?;
+    }
     let begun = app.ledger.command_with(Space::Normal, &key, params, |tx| {
-        // There is no version yet, only its names. `promotion.propose` asks again when the files are there.
-        if !can_be_lesson(&trial.cluster_id, &trial.artifact_id) {
+        if goes_by_itself {
             check_brake(tx)?;
+            check_month(tx, &trial.cluster_id)?;
         }
         let begun = loops::begin_in(&app.ledger, tx, &app.guards.kill_switch, &limits, &ask)?;
         to_value(&begun)

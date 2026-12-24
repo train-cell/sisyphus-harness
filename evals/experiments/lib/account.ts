@@ -3,7 +3,11 @@
  * record of the program. The time that the experiment itself needs is a number of its own, so nobody takes it for the time of the program.
  */
 import { storyOf } from "../../../packages/cli/src/work/story.ts";
-import type { ContractTypes, KernelClient } from "../../../packages/protocol/src/index.ts";
+import type {
+  ContractTypes,
+  KernelClient,
+  UsedInRun,
+} from "../../../packages/protocol/src/index.ts";
 import type { PlayedCall } from "./model-server.ts";
 import type { Said } from "./product.ts";
 
@@ -56,10 +60,15 @@ export interface Account {
   readonly checks: { readonly passed: number; readonly failed: number; readonly missing: number };
   readonly route: { readonly selected: string; readonly basis: string } | null;
   readonly way: string | null;
+  /** The flags that have changed something, with the model of the first run. Null when that run did not say it. */
+  readonly used: UsedFlags | null;
   /** Requests for which the recording had nothing. With one of them the attempt says nothing about the program. */
   readonly unrecorded: number;
   readonly more: Readonly<Record<string, number | string | null>>;
 }
+
+/** What the program itself has recorded at the end of its runs. A helper with another model is not in it. */
+export type UsedFlags = Pick<UsedInRun, "model_id" | "flags">;
 
 type Run = ContractTypes["ResultReceipt"];
 
@@ -88,7 +97,7 @@ export async function accountOf(
   const [first, ...later] = runs.toReversed();
   const stories = await Promise.all(runs.map((run) => storyOf(system, run)));
   const turns = stories.flatMap((story) => story.turns);
-  const inside = (await Promise.all(runs.map((run) => insideOf(system, run)))).flat();
+  const events = await Promise.all(runs.map((run) => eventsOf(system, run)));
   const receipt: Run | null =
     first === undefined ? null : (await system.call("run.receipt", { run_id: first })).receipt;
   const routes =
@@ -117,11 +126,12 @@ export async function accountOf(
       ...turns
         .flatMap((turn) => turn.calls)
         .map(({ tool, ok, code }) => ({ tool, is_inside: false, ok, code })),
-      ...inside,
+      ...events.flatMap(({ inside }) => inside),
     ],
     checks: { passed, failed, missing: outcomes.length - passed - failed },
     route: route === undefined ? null : { selected: route.selected, basis: basisOf(route) },
     way: main?.way?.way ?? null,
+    used: together(events.map(({ used }) => used).toReversed()),
     unrecorded: calls.filter(({ is_recorded }) => !is_recorded).length,
     more: {},
   };
@@ -153,18 +163,34 @@ const sum = (values: readonly number[]): number => values.reduce((all, one) => a
 
 const PAGE = 500;
 
-/** Calls that a tool has made. The story of a run does not tell them one by one. */
-async function insideOf(
-  system: Pick<KernelClient, "call">,
-  run_id: string,
-): Promise<ToolAccount[]> {
-  const found: ToolAccount[] = [];
+/** The first run says for which model this is. */
+function together([first = null, ...others]: readonly (UsedInRun | null)[]): UsedFlags | null {
+  if (first === null) return null;
+  const times = new Map<string, number>();
+  for (const one of [first, ...others])
+    if (one?.model_id === first.model_id)
+      for (const flag of one.flags)
+        times.set(flag.flag_id, (times.get(flag.flag_id) ?? 0) + flag.times);
+  const flags = [...times].map(([flag_id, times]) => ({ flag_id, times }));
+  return { model_id: first.model_id, flags };
+}
+
+interface Told {
+  readonly inside: readonly ToolAccount[];
+  readonly used: UsedInRun | null;
+}
+
+/** What the story of a run does not tell: the calls that a tool has made, one by one, and what the run used. */
+async function eventsOf(system: Pick<KernelClient, "call">, run_id: string): Promise<Told> {
+  const inside: ToolAccount[] = [];
+  let used: UsedInRun | null = null;
   for (let after_seq = 0; ; ) {
     const page = await system.call("run.events", { run_id, after_seq, limit: PAGE });
     for (const { payload } of page.events) {
       const { phase, tool, ok, code } = payload as { readonly [name: string]: unknown };
+      if (phase === "used") used = (payload as { readonly used: UsedInRun }).used;
       if (phase === "inside_result")
-        found.push({
+        inside.push({
           tool: String(tool),
           is_inside: true,
           ok: ok === true,
@@ -172,6 +198,6 @@ async function insideOf(
         });
     }
     after_seq = page.last_seq;
-    if (page.events.length === 0 || after_seq >= page.head_seq) return found;
+    if (page.events.length === 0 || after_seq >= page.head_seq) return { inside, used };
   }
 }

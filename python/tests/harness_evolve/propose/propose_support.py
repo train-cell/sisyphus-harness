@@ -18,6 +18,9 @@ from harness_evolve.observe.cases import CHANGE, FAILURE, Case, Occasion
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.observe.reproduce import Reproduction, Tries
 from harness_evolve.propose import NoProposal, Proposal, Proposer
+from harness_evolve.propose.operators import Draft
+from harness_evolve.propose.part import FILE_OF, RULE, Part
+from harness_evolve.propose.stage import stage
 from harness_evolve.propose.writer import CommandWriter, Model
 from harness_protocol.client import KernelClient, Token
 from tests.harness_evolve.observe.evolve_support import (
@@ -123,6 +126,26 @@ class Desk:
         self.owner.call("guards.set_killswitch", wish)
 
 
+def goes_live(desk: Desk, artifact_id: str, sha256: str) -> None:
+    """As the way into use will do it later, with the real switch of the store. No kernel runs
+    meanwhile."""
+    probe = kernel_binary().with_name("store-probe")
+    with desk.work.lab.stopped():
+        done = subprocess.run(
+            [probe, desk.home / "store", "promote", artifact_id, sha256],
+            capture_output=True, text=True, check=False, timeout=PATIENCE_S,
+        )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+
+
+def taught(desk: Desk, name: str, lines: list[str]) -> None:
+    """Rules that corrections of the person have taught, in use."""
+    text = "---\nname: μάθημα\n---\n" + "".join(f"- {line}\n" for line in lines)
+    part = Part(f"rule.learned-{name}", RULE, "1.0.0", None, {})
+    draft = Draft(part, {FILE_OF[RULE]: text.encode()}, "μάθημα")
+    goes_live(desk, part.artifact_id, stage(desk.system, desk.home, draft, "case-taught"))
+
+
 @pytest.fixture
 def desk() -> Iterator[Desk]:
     """A home in which the owner has switched the engine on. Nothing is live in its store."""
@@ -132,20 +155,6 @@ def desk() -> Iterator[Desk]:
         made = Desk(work)
         made.switches(True, True)
         yield made
-
-
-def goes_live(desk: Desk, artifact_id: str, sha256: str) -> None:
-    """With the real switch of the store, as the gate will do it later. No kernel runs meanwhile."""
-    probe = kernel_binary().with_name("store-probe")
-    with desk.work.lab.stopped():
-        done = subprocess.run(
-            [probe, desk.home / "store", "promote", artifact_id, sha256],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=PATIENCE_S,
-        )
-    assert done.returncode == 0, done.stderr
 
 
 def runs_of(desk: Desk) -> dict[str, str]:

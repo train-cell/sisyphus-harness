@@ -54,7 +54,7 @@ def begun(bench: Bench, count: int) -> Path:
 
 
 def test_the_command_tries_a_change_on_the_real_open_suites(bench: Bench) -> None:
-    bench.does(cured_from=900)
+    bench.does(cured_from=0.99)
     first = started(bench)
     folder = begun(bench, 5)
     first.send_signal(signal.SIGINT)

@@ -18,7 +18,7 @@ import type {
 import { bashTool, type ShortenOutput } from "../core/bash-tool.ts";
 import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS } from "../core/code-tool.ts";
 import { editTool, readTool, writeTool } from "../core/file-tools.ts";
-import { CORE, TOOL_SEARCH } from "../core/names.ts";
+import { CODE, CORE, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
 import type { ScriptLimits } from "../core/sandbox.ts";
 import { shortlist, toolSearchTool } from "../core/tool-search.ts";
@@ -26,7 +26,7 @@ import { ToolError } from "../errors.ts";
 import { type EditFormat, lineNumbers } from "../files/edit-format.ts";
 import type { EditWatch } from "../files/edit-watch.ts";
 import type { ToolRegistry } from "../registry.ts";
-import { ALL_OFF, type ToolSettings } from "../settings.ts";
+import { ALL_OFF, TOOL_FLAGS, type ToolSettings } from "../settings.ts";
 import { oneLine } from "../text.ts";
 import type { Seen, Tool } from "../tool.ts";
 import { InsideCalls, type InsideLimits, type RunRecord, tooManyCalls } from "./inside.ts";
@@ -67,6 +67,7 @@ export class RunTools implements ToolHost, ToolGate {
   readonly #waiting = new WeakMap<object, Prepared>();
   readonly #undone = new Set<string>();
   readonly #settings: ToolSettings;
+  #scripts = 0;
   /** Null until the first request. */
   #shortlisted: readonly string[] | null = null;
 
@@ -126,6 +127,7 @@ export class RunTools implements ToolHost, ToolGate {
       throw new ToolError("ERR_TOOL_HOST", "this call was not planned", "none");
     }
     this.#waiting.delete(call.values);
+    if (prepared.tool.name === CODE) this.#scripts += 1;
     const inside = new InsideCalls({
       pipeline: this.#pipeline,
       record: this.#record,
@@ -178,6 +180,18 @@ export class RunTools implements ToolHost, ToolGate {
   /** The tools that the model was given because their words fit the task. */
   get shortlisted(): readonly string[] {
     return this.#shortlisted ?? [];
+  }
+
+  /** How often each flag of the tools has changed the run. */
+  uses(): Readonly<Record<string, number>> {
+    const { code_mode, deferral, shortlist } = TOOL_FLAGS;
+    const times = [
+      [code_mode.flag_id, this.#scripts],
+      // The list of the prompt was made once. It is another one only when something is left out of it.
+      [deferral.flag_id, this.#settings.deferral && this.shelf.deferred().length > 0 ? 1 : 0],
+      [shortlist.flag_id, this.shortlisted.length > 0 ? 1 : 0],
+    ] as const;
+    return Object.fromEntries(times.filter(([, count]) => count > 0));
   }
 
   /** Said once, before the first request. It stands in the conversation, so the prefix stays what it was. */

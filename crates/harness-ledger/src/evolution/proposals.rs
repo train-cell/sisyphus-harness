@@ -5,6 +5,7 @@
 use crate::budget;
 use crate::codec::{check_id, check_word, from_stored, text_of, to_json};
 use crate::error::{LedgerError, Result, is_unreadable};
+use crate::evolution::accounts;
 use crate::evolution::brake::{self, Outcome};
 use crate::evolution::candidates::{
     self, CandidateRecord, CandidateStatus, Columns, Evidence, Mode, NewCandidate,
@@ -111,7 +112,7 @@ fn check_fixes(new: &NewProposal) -> Result<()> {
 }
 
 /// What a change has saved is worked out by the kernel when it was in use (plan §10.5, M4.7), so nobody states it here. What its trial costs is at
-/// least what was set aside and used for it. The expected saving and the reason for which a change need not pay stay claims of the engine.
+/// least what was used for it already; what is set aside is only the most that it can cost. The expected saving and the reason for which a change need not pay stay claims of the engine.
 fn check_costs(tx: &Transaction<'_>, new: &NewProposal, run_id: &str) -> Result<()> {
     let told = &new.economics;
     if told.candidate_id != new.contract.candidate_id {
@@ -129,22 +130,22 @@ fn check_costs(tx: &Transaction<'_>, new: &NewProposal, run_id: &str) -> Result<
             "nobody has measured a saving before the change was in use",
         ));
     }
-    let used = budget::totals_for_tree_on(tx, run_id)?;
-    let tokens = used.tokens();
+    let used = accounts::used_in(tx, run_id)?;
+    let tokens = used.tokens;
     if told.trial_cost_tokens.is_some_and(|told| told < tokens) {
         return Err(rule(
             "/economics/trial_cost_tokens",
-            format!("{tokens} tokens are set aside or used for this trial"),
+            format!("{tokens} tokens were used for this trial already"),
         ));
     }
-    let dollars = used.cost_known_usd;
+    let dollars = used.cost_usd;
     if told
         .trial_cost_usd
         .is_some_and(|told| budget::cost_is_over(told, dollars))
     {
         return Err(rule(
             "/economics/trial_cost_usd",
-            format!("{dollars} dollars are set aside or used for this trial"),
+            format!("{dollars} dollars were used for this trial already"),
         ));
     }
     Ok(())

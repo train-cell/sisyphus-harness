@@ -7,7 +7,7 @@ from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.part import of_model
 from tests.harness_evolve.observe.evolve_support import Json
-from tests.harness_evolve.propose.propose_support import Desk, a_case, goes_live
+from tests.harness_evolve.propose.propose_support import Desk, a_case, goes_live, taught
 
 RULE = f"rule.for-{of_model('small')}"
 SETTING = f"context.for-{of_model('small')}"
@@ -16,6 +16,8 @@ SETTING = f"context.for-{of_model('small')}"
 def test_the_next_change_starts_from_what_is_in_use_and_goes_back_to_it(desk: Desk) -> None:
     desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
     case = a_case(CONTEXT_LOSS)
+    # So much was taught that not all of it has room.
+    taught(desk, "long", ["Γράψε πρώτα το τεστ. " * 10] * 8)
     first = desk.propose(case, artifact_id=SETTING)
     assert isinstance(first, Proposal), first
     goes_live(desk, first.artifact_id, first.sha256)

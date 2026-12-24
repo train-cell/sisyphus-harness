@@ -11,6 +11,7 @@ use crate::errors::KernelError;
 use crate::gate::{self, Rules};
 use harness_guards::away::Work;
 use harness_guards::killswitch::Part;
+use harness_ledger::evolution::accounts;
 use harness_ledger::evolution::brake;
 use harness_ledger::evolution::canary::Verdict;
 use harness_ledger::evolution::candidates::{
@@ -48,7 +49,7 @@ enum Checked {
     TooLate(&'static str),
 }
 
-fn refused(rpc: i32, code: &'static str, message: impl Into<String>) -> LedgerError {
+pub fn refused(rpc: i32, code: &'static str, message: impl Into<String>) -> LedgerError {
     LedgerError::Refused {
         code,
         rpc,
@@ -338,6 +339,8 @@ impl<'a> Way<'a> {
             if !self.is_lesson() {
                 self.check_day(tx, level)?;
             }
+            // Its canary has shown what it saves.
+            accounts::record_in(ledger, tx)?;
             // Before the first change of all: whatever comes, there is a way back to here.
             if goods::newest_on(tx)?.is_none() {
                 goods::keep_in(ledger, tx, goods::Why::First, &items, None)?;

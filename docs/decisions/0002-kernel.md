@@ -170,7 +170,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN`, `ERR_ABILITY_BUSY`, `ERR_LOOK_TOO_EARLY`, `ERR_PROFILE_UNPROVEN`, `ERR_LATER_CHANGES`, `ERR_DRIFT_CHECK_DUE` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE`, `ERR_CHANGE_TOO_LARGE`, `ERR_DAILY_LIMIT`, `ERR_SWITCH_UNDER_WAY` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_OWNER_MERGES` |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_MONTH_NEGATIVE`, `ERR_OWNER_MERGES` |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 73 reads, 80 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 74 reads, 81 writes with a
 `command_id`, one same-key write and ten `not_safe` methods.
 
-- `command_id` (80 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (81 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -435,10 +435,13 @@ Rules:
 - **A pin is kept by the kernel.** `store.archive_organ` and an account with the state `archived` or `disabled` are refused for a pinned
   organ, whoever asks. Without a pin the kernel archives for the owner and for the system. The system has to follow the gate of the ring:
   a curator puts away by itself only what is declarative, and only while automatic promotion is on (`docs/guides/SKILLS.md`).
-- **What counts as use.** The last event of a run (`task_done` or `task_fail`) says in `metadata.organs.used` which organs it used and how
-  many tokens each added to the prompt. A correction of the person (`user_correction`) names in `wrong` what should not have been used and
-  in `missed` what should have been. Only the origins `user` and `cron_run` count. A trial, a replay or a test would keep alive what nobody
-  needs. A report in another form counts for nothing.
+- **What counts as use.** The worker says it with the receipt (`run.finish`, below), and the observer writes it into the event of the task
+  (`task_done` or `task_fail`): `metadata.organs` is `{"used": [{"part_id", "tokens"}], "offered": [], "wrong": [], "missed": []}`. `tokens`
+  is what the part added to the prompt, null when nobody counted it. `offered` are the parts that the task could have worked with and did
+  not. A correction of the person (`user_correction`) names in `wrong` what should not have been used and in `missed` what should have been.
+  Only the origins `user` and `cron_run` count. A trial, a replay or a test would keep alive what nobody needs. A report in another form
+  counts for nothing. The IDs stand in lists and never as names of members, because the ledger keeps no member that is named like a
+  credential, and a skill may be called `skill.api-key-rotation`.
 - **An organ that was never used** is old only from the moment on that its state began (`state_since_utc`, migration 5).
 
 `tokenizer.tokenize_search` (system, Appendix B) gives the words of up to 1000 texts as the search reads them: without accents and capitals,
@@ -899,7 +902,7 @@ the words out.
 
 | Method | What it does |
 |---|---|
-| `ledger.observe` | The oldest runs that have ended and that the observer has not looked at (at most 50, and fewer when they were very long), in codes and numbers: the state and its reason, times, tokens, cost, the kind of task, the model and the digest of the settings behind its choice, how the checks ended, which tools ended with which code and how long they took, repeats, refused answers, shortenings, and what the run came from |
+| `ledger.observe` | The oldest runs that have ended and that the observer has not looked at (at most 50, and fewer when they were very long), in codes and numbers: the state and its reason, times, tokens, cost, the kind of task, the model and the digest of the settings behind its choice, how the checks ended, which tools ended with which code and how long they took, repeats, refused answers, shortenings, what the run came from, and which flags and parts it used |
 | `ledger.keep_findings` | Writes the telemetry events of such a page and the place where it ended, in one transaction. A page that begins anywhere but at the place where the last one ended is `ERR_STALE_BASE`, so of two observers one keeps its findings, a stop loses nothing, and nothing is counted twice |
 
 **A name has to look like one.** A model can ask for a tool that does not exist, so the name of a tool can be any text. A name, code or reason that
@@ -913,6 +916,15 @@ it has called have to look like names too: the worker writes all of them.
 
 **A call that never ran is no step.** When a task is stopped, or when one call of an answer is no use, the runtime writes a result for the other calls too, without a
 `failure_key`. That says nothing about their tools, so it is left out.
+
+**What a run used** (`used`, D48) comes from its worker, with the receipt: `run.finish {…, "used": {"model_id", "flags": [{"flag_id", "times"}],
+"parts": [{"part_id", "tokens"}], "offered": []}}`. `times` says how often a flag changed what the run did; one that changed nothing is not
+named. `offered` names the parts that it could have worked with and did not. Only IDs fit into it, each once and at most 256 of a kind. The
+kernel writes it as an event (`status`, `phase: "used"`) in the transaction that ends the run, right before the end, and counts the flags of
+real work (origins `user` and `cron_run`) for their model and for all models (migration 18). `flags.list` tells the sum of the last 30 days as
+`times_fired_30d`. For the run with which a task ends, the observer hears what the whole task used, with its helpers and the runs before it;
+another run is told with its own. `null` says that nobody told it: the run was cancelled, its worker is gone, or it is older than this. It
+never means that nothing was used. When one run of a task did not tell it, `offered` is empty, because nobody can say that a part was idle.
 
 **A bad value costs only itself.** The same page comes again until it was kept, so nothing in it may make it fail. A value in the store that has
 another type than it should is `null` (a tool, a mode or a state is `other`, and a time of the end that nobody can read is the last change of the
@@ -1002,7 +1014,7 @@ the rules of the program. The budget knows the model and not its version. So the
 of all versions of the model whose measurement began in the last 30 days with the same exercises, the lowest one counts. An older one does not, or a version that nobody uses any more would hold the model back for ever.
 
 **What stays a claim of the engine:** the expected saving, the reason for which a change need not pay (`exempt_reason`, only `safety` or `correctness`), and the words of the contract. The kernel
-checks what it can look up. The cost of the trial is at least what is set aside or used in its run and below it, a saving that somebody has measured is refused (the kernel works that out later, M4.7), and the costs are those of this candidate.
+checks what it can look up. The cost of the trial is at least what was used in its run and below it, a saving that somebody has measured is refused (the kernel works that out later, M4.7), and the costs are those of this candidate.
 
 **A row that cannot be read** is trouble of its own artifact. `promotion.candidates` names it in `unreadable`, with its state and what is wrong, and goes on with the others. `promotion.reject` can end it, or its
 artifact would be closed for good; so its answer is short: the candidate, its state and the reason. A page ends after 2 MiB, also before its limit, because an answer has at most 4 MiB.
@@ -1062,6 +1074,8 @@ Steps 10 and 11 of the cycle (plan §10.1, §10.4, Appendix J3 and J4). Appendix
 | `promotion.drift_check`, `promotion.settle_drift` | Whether all live versions have to be compared with the last good state now, and what follows from the runs that do it |
 | `store.last_good`, `store.restore_good`, `store.keep_good` | The last good state with what a way back would move, the way back in one step, and the word of the owner that what is live is good |
 | `ability.brake`, `ability.release_brake` | How many changes have failed one after the other, by whom, and the word of the owner that lets them go on |
+| `promotion.accounts` | What each trial has cost and what its change has saved, two months together, and the pause after a month that has cost more than it saved |
+| `promotion.go_on` | The word of the owner after such a month, for everything or for one trial of one case |
 | `guards.set_autopromote` | The switch for what goes by itself. Only the owner turns it on, and only while Ring 0 is sealed. The system may turn it off |
 
 **Each step looks at everything again.** The kill switch, the rules of the gate, the live version from which the change starts, the new version in the store, the yes of
@@ -1104,6 +1118,12 @@ that was made of a lesson changes what the harness does in every project, so it 
 **The yes of the owner** counts only with its mark. A state or a time that somebody has written into the ledger without one is `ERR_APPROVAL_TAMPERED`, and a row that says that nobody had to decide counts only when the word of
 the gate says the same.
 
+**The month (M4.7).** `promotion.accounts` works everything out when it is asked, from the entries of the budget and from real sessions, so there is
+no second bookkeeping that could differ. A cost is what the runs of a trial and all runs below them have settled, with an entry of unknown end as its
+full reservation. A trial that brought no change costs, too. Before each trial the kernel looks at the month in a transaction of its own and writes a
+pause (`economy_pauses`) with the numbers it stands on; the refusal is `ERR_MONTH_NEGATIVE`. Lessons of the owner are free of it, and with a
+`cluster_id` `promotion.go_on` lets one trial of one case through and leaves the pause. Costs from before the owner's word do not count again.
+
 **The brake.** Three changes of one model that fail one after the other stop that model, five of everybody stop everything that goes by itself, and only the owner lets them go on (`ability.release_brake` answers whether anybody was held, and to let everybody go on does not let a model go on that is held for itself; a
 new measurement also counts for its own model). A change that came into use and stayed ends the row. Undone together with another one it counts for nobody. What was live before does not come back
 as a new change (`ERR_CHANGE_KNOWN`), so nothing runs in a circle. In 24 hours at most five changes come into use, whoever wrote them, and three of models of level 1. The level is the one of the moment in which the change comes
@@ -1130,7 +1150,7 @@ its token: a request names no epoch, and an effect or a receipt of another run i
 | `run.append_event` | One event of the run, with the state that the run moves to, the effects that it prepares and the message that it names, in one transaction. The answer has the event's `run_seq`, the state, the IDs of the effects, the handle of the message and the ID of its entry |
 | `run.dispatch_effect` | `prepared` → `dispatched`. The worker acts only after it has the answer |
 | `run.settle_effect` | `confirmed`, or `unknown`: the run then reconciles. Allowed also after the run has ended, and on low disk |
-| `run.finish` | Ends the run with the receipt of its worker |
+| `run.finish` | Ends the run with the receipt of its worker, and with what the run used when the worker says it (D48) |
 | `run.take_over`, `run.close` | For the owner and the system, see "A lost worker" |
 
 - **Only the ledger says how a run stands.** An event of a worker cannot have the type `done`, nor the members `state`, `state_reason`,

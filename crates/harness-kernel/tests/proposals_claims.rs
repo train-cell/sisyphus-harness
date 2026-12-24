@@ -44,7 +44,16 @@ fn nobody_states_a_result_or_a_cost_below_what_was_spent() {
         turn: None,
         model_id: None,
     };
-    budget::reserve(&desk.world.app.ledger, &spent).unwrap();
+    // What was used counts. What is only set aside is the most that the trial can cost.
+    let ledger = &desk.world.app.ledger;
+    let entry = budget::reserve(ledger, &spent).unwrap();
+    budget::settle(ledger, &entry.entry_id, 0, Some(500), Some(0.01)).unwrap();
+    let more = Reservation {
+        attempt: 2,
+        tokens_high: 9_000,
+        ..spent
+    };
+    budget::reserve(ledger, &more).unwrap();
     for (name, value) in [
         ("measured_saving_30d_tokens", json!(1_000_000_000)),
         ("measured_saving_30d_usd", json!(5.0)),

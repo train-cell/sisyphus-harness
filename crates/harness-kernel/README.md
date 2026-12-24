@@ -171,12 +171,12 @@ The `run.event` example:
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
 `[T]` for a list. `params` is `null` only for the fifteen methods that take nothing. `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 73
-methods are reads, 80 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 74
+methods are reads, 81 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
 `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
 
-Registered now, by namespace (164 methods):
+Registered now, by namespace (166 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), and the measurement of a model (system only):
   `exam_plan`, `begin_exam`, `next_exercise`, `judge`, `end_exam`; `brake`, `release_brake` (owner only).
@@ -203,7 +203,7 @@ Registered now, by namespace (164 methods):
 - `cron.*`: `register`, `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
 - `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`, `verify` (system only). `ideas.*`: `add`, `resolve`, `list`.
 - `promotion.*`: `propose`, `evaluate`, `ask_critic` (these three for the system only), `candidates`, `decision`, `reject`,
-  `rollout`, `roll_back`, `approve` (owner only); for the system only `start_shadow`, `start_canary`, `promote`, `versions`, `note_shadow`, `drift_check`,
+  `rollout`, `roll_back`, `accounts`, `approve` and `go_on` (owner only); for the system only `start_shadow`, `start_canary`, `promote`, `versions`, `note_shadow`, `drift_check`,
   `settle_drift`.
 - `memory.*`: `get_note`, `fts_search`, `index_sync` (system only), `list_probation`, `approve_probation`, `reject_probation`.
 - `arena.*`: `register_experiment`, `record_run`, `record_result`, `finish_run`, `look`, `report`.

@@ -36,6 +36,12 @@ export type {
   HardwareAnswer,
   ModelLevel,
 } from "./table/ability.ts";
+export type {
+  EconomyPause,
+  EvolutionAccounts,
+  MonthResult,
+  Spent,
+} from "./table/accounts.ts";
 export type { EntryNode, EntryRecord, OutboxRecord } from "./table/ledger.ts";
 export type {
   Evaluated,
@@ -66,6 +72,8 @@ export type {
   EventReceipt,
   MessageEntry,
   MessageIntent,
+  UsedInRun,
+  UsedParts,
   WorkerEvent,
 } from "./table/work.ts";
 export { readToken, Token, type TokenName } from "./token.ts";

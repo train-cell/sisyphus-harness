@@ -262,19 +262,20 @@ fn a_new_part_is_not_tried_under_two_names_at_once() {
 
 /// Everything in the run of the trial and below it counts, whether it was only set aside, used, or nobody knows.
 #[test]
-fn a_cost_is_at_least_what_stands_in_the_budget() {
+fn a_cost_is_at_least_what_was_used() {
     let world = world();
     let first = world.ask_a_model(1, None);
     let epoch = runs::get(&world.ledger, RUN).unwrap().lease_epoch;
     budget::settle(&world.ledger, &first, epoch, Some(700), Some(0.02)).unwrap();
+    // What is only set aside, and what was never used, is no cost.
     world.ask_a_model(2, None);
     let unused = world.ask_a_model(3, None);
     budget::refund(&world.ledger, &unused, epoch).unwrap();
     let trial = world.trial("rule.greek", "evolution");
     let mut new = proposal("cand-1", &trial, "v2");
     for (tokens, dollars, wanted) in [
-        (Some(709), None, "/economics/trial_cost_tokens"),
-        (Some(710), Some(0.019), "/economics/trial_cost_usd"),
+        (Some(699), None, "/economics/trial_cost_tokens"),
+        (Some(700), Some(0.019), "/economics/trial_cost_usd"),
         (None, Some(0.0), "/economics/trial_cost_usd"),
     ] {
         new.economics.trial_cost_tokens = tokens;
@@ -283,7 +284,7 @@ fn a_cost_is_at_least_what_stands_in_the_budget() {
         assert_eq!(refusal.code(), "ERR_CONTRACT_RULE");
         assert!(refusal.to_string().contains(wanted), "{refusal}");
     }
-    new.economics.trial_cost_tokens = Some(710);
+    new.economics.trial_cost_tokens = Some(700);
     new.economics.trial_cost_usd = Some(0.02);
     world.propose(&new).unwrap();
 }

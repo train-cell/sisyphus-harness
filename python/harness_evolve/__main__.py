@@ -7,6 +7,7 @@ reproduce  tries the examples of one case with an arm of the arena
 propose    shows the case again and proposes one change for it. Nothing in use changes
 prove      tries a proposed change as the gate asks for it, and says what the gate has decided
 learned    makes proposals of the lessons that a person has taught and that wait
+flags      tries which switches of the program help a model, and proposes them together
 rollout    asks for the next step of every accepted change: shadow, canary, in use, or back
 drift      compares all live parts together with the last good state, when the kernel says it is due
 
@@ -31,7 +32,9 @@ from harness_memory.long_command import begin
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import SystemClock
+from harness_evolve.economics.amounts import Measure
 from harness_evolve.errors import EvolveFailure
+from harness_evolve.flaglab import Budget, Lab
 from harness_evolve.observe import Case, Observer, Reproduction, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
 from harness_evolve.propose import (
@@ -46,9 +49,10 @@ from harness_evolve.propose import (
 )
 from harness_evolve.prove import CommandCritic, Prover, Tried
 from harness_evolve.rollout import Drift, Way
+from harness_evolve.suites import OPEN_SUITE
 
 # These let others work in the arena.
-TRIES: Final = ("reproduce", "propose", "prove", "drift")
+TRIES: Final = ("reproduce", "propose", "prove", "drift", "flags")
 OF_A_CASE: Final = ("reproduce", "propose")
 
 
@@ -73,11 +77,13 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
                 "--arm",
                 type=Path,
                 required=True,
-                help="one arm, as JSON. For `prove` and `drift` {part} in its command is a folder "
-                "that has the files of each part below the name of the part",
+                help="one arm, as JSON. For `prove`, `drift` and `flags` {part} in its command is "
+                "a folder that has the files of each part below the name of the part",
             )
             command.add_argument("--allow-live", action="store_true", help="it is a real model")
             command.add_argument("--prices", type=Path)
+        if name == "flags":
+            _of_the_lab(command)
         if name == "propose":
             command.add_argument("--artifact", help="it has to be a change of this part")
             command.add_argument(
@@ -88,6 +94,18 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
                 "when the fixed rules have nothing left",
             )
     return options.parse_args(arguments)
+
+
+def _of_the_lab(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--suite", type=Path, default=OPEN_SUITE, help="the tasks to try it on")
+    command.add_argument("--tokens", type=int, default=10_000_000, help="the most for the search")
+    command.add_argument("--minutes", type=float, default=480.0, help="the most for the search")
+    command.add_argument("--dollars", type=float, help="the most, for a model that costs money")
+    command.add_argument("--only", default="", help="these switches, with commas between them")
+    command.add_argument("--seed", type=int, default=0, help="another order of the switches")
+    command.add_argument("--report-only", action="store_true", help="propose nothing")
+    command.add_argument("--language", choices=("en", "el"), default="en")
+    command.add_argument("--text", action="store_true", help="for a person, and not as JSON")
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -104,8 +122,13 @@ def main(arguments: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("evolve: stopped; the same command goes on where it was", file=sys.stderr)
         return 130
-    print(json.dumps(found, ensure_ascii=False, default=str))
+    is_text = isinstance(found, str)
+    print(found if is_text else json.dumps(found, ensure_ascii=False, default=_plain))
     return 0
+
+
+def _plain(value: object) -> object:
+    return value.number if isinstance(value, Measure) else str(value)
 
 
 def _found(system: KernelClient, given: argparse.Namespace) -> object:
@@ -122,6 +145,8 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
     if given.command == "drift":
         tried, prices = _tried(given)
         return Drift(system, given.app_home, clock, tried, prices=prices).check()
+    if given.command == "flags":
+        return _flags(system, given)
     overview = open_cases(system, clock)
     if given.command == "cases":
         return asdict(overview)
@@ -153,6 +178,24 @@ def _proved(system: KernelClient, given: argparse.Namespace) -> object:
     tried, prices = _tried(given)
     prover = Prover(system, given.app_home, SystemClock(), tried, critic, prices=prices)
     return prover.prove(given.candidate)
+
+
+def _flags(system: KernelClient, given: argparse.Namespace) -> object:
+    tried, prices = _tried(given)
+    report = Lab(
+        system,
+        given.app_home,
+        SystemClock(),
+        tried,
+        Budget(given.tokens, given.minutes, given.dollars),
+        prices=prices,
+        suite=given.suite,
+        seed=given.seed,
+        only=tuple(filter(None, given.only.split(","))),
+        language=given.language,
+        is_only_told=given.report_only,
+    ).search()
+    return report.text(given.language) if given.text else report.as_json()
 
 
 def _tried(given: argparse.Namespace) -> tuple[Tried, PriceTable | None]:

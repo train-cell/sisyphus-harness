@@ -15,7 +15,7 @@ from harness_eval.arena.adapters import load_arms
 from harness_eval.arena.runner import run_suite
 from harness_eval.arena.task import load_suite
 from harness_eval.usage.prices import Price, PriceTable
-from harness_evolve.propose.used import ROOM, Spending, Used, used_by
+from harness_evolve.economics.used import ROOM, Spending, Used, used_by
 from tests.harness_eval.arena.arena_kit import SETTINGS, Bench, arm, arms_file
 
 CANDIDATE = "cand-1"
@@ -68,7 +68,7 @@ def _each(folder: Path, tokens: int) -> None:
 def test_one_dear_attempt_is_paid_by_the_others_or_ends_the_trial(tmp_path: Path) -> None:
     folder = a_trial(tmp_path, is_local=True)
     home = tmp_path / "home"
-    assert used_by(home, CANDIDATE) == Used(26_000, 0.0)
+    assert used_by(home, CANDIDATE) == Used(26_000, 0.0, 4)
 
     def says(tokens: int, attempts: int = 10) -> str | None:
         caps = {"max_tokens": tokens, "max_cost_usd": 0.0}

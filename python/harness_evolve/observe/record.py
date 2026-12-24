@@ -39,6 +39,22 @@ class Step:
 
 
 @dataclass(frozen=True, slots=True)
+class UsedPart:
+    """A part of the harness that the task worked with."""
+
+    part_id: str
+    # What it added to the prompt. None: nobody counted it.
+    tokens: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class Used:
+    parts: tuple[UsedPart, ...]
+    # Parts that the task could have worked with, and did not.
+    offered: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Run:
     seq: int
     run_id: str
@@ -71,6 +87,8 @@ class Run:
     retries: tuple[Counted, ...]
     refused_answers: tuple[Counted, ...]
     steps: tuple[Step, ...]
+    # None: nobody has said it. That is not the same as nothing.
+    used: Used | None
     same_request_as: str | None
     same_work_as: str | None
 
@@ -96,5 +114,11 @@ def run_of(told: Json) -> Run:
         "retries": tuple(Counted(**retry) for retry in told["retries"]),
         "refused_answers": tuple(Counted(**answer) for answer in told["refused_answers"]),
         "steps": tuple(Step(**step) for step in told["steps"]),
+        "used": None if told["used"] is None else _used(told["used"]),
     }
     return Run(**members)
+
+
+def _used(told: Json) -> Used:
+    parts = tuple(UsedPart(**part) for part in told["parts"])
+    return Used(parts, tuple(told["offered"]))

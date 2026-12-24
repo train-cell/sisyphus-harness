@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
@@ -27,6 +27,10 @@ RULE: Final = "prompt_module"
 SKILL: Final = "skill"
 FILE_OF: Final = {POLICY: "compaction.json", RULE: "RULE.md", SKILL: "SKILL.md"}
 EDITED: Final = "ERR_EDITED_BY_HAND"
+# What a measurement has found for one model (`harness_evolve.flaglab`). Nothing of it comes with
+# the program.
+SWITCHES: Final = "flags.for-"
+PAGE: Final = 200
 
 # What a model without a measured profile gets (`packages/router/src/profiles/careful.ts`). The
 # kernel shows the same file to the critic.
@@ -103,6 +107,18 @@ def part_of(system: KernelClient, app_home: Path, artifact_id: str, kind: str) -
     return Part(artifact_id, kind, manifest["version"], promoted, files, executable=executable)
 
 
+def listed(system: KernelClient) -> Iterator[tuple[str, str | None]]:
+    """Every part of the store, with the version in use."""
+    cursor = None
+    while True:
+        page = system.call("store.list_artifacts", {"limit": PAGE, "cursor": cursor})
+        for one in page["items"]:
+            yield one["artifact_id"], one["current_sha256"]
+        cursor = page["next_cursor"]
+        if cursor is None:
+            return
+
+
 def version_files(app_home: Path, manifest: Json) -> dict[str, bytes]:
     """The files of one version in the store, as its manifest lists them."""
     root = app_home / "store" / "artifacts"
@@ -122,7 +138,7 @@ def version_files(app_home: Path, manifest: Json) -> dict[str, bytes]:
 def built_in(artifact_id: str, kind: str) -> Part:
     """What comes with the program, or a part without files when it has none of this name."""
     files: dict[str, bytes] = {}
-    if kind == POLICY:
+    if kind == POLICY and not artifact_id.startswith(SWITCHES):
         files = {FILE_OF[POLICY]: _CAREFUL_FILE.read_bytes()}
     elif kind == SKILL:
         folder = DEFAULTS / artifact_id.removeprefix("skill.")

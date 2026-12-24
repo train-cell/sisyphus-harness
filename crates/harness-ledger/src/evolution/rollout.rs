@@ -18,8 +18,7 @@ use crate::evolution::look::{self, Look, Rules};
 use crate::evolution::proposals::{self, Proposal};
 use crate::journal::{self, JournalRow};
 use crate::ledger::Ledger;
-use crate::runs::origins_in;
-use harness_protocol::contracts_generated::telemetry_generated::OriginId;
+use crate::runs::{is_real_work, origins_in};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -247,8 +246,9 @@ pub fn keep_level_in(tx: &Transaction<'_>, candidate_id: &str, level: i64) -> Re
     Ok(())
 }
 
-/// Nobody has to decide about it, so it has to be worth its trial (plan §10.5). An owner who says yes sees the costs.
+/// Nobody has to decide about it, so it has to be worth what its trial has really cost (plan §10.5). An owner who says yes sees the costs.
 fn check_worth(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
+    crate::evolution::accounts::record_cost_in(tx, candidate_id)?;
     let is_worth_it = crate::evolution::economics::get_on(tx, candidate_id)?
         .is_some_and(|economics| economics.exempt_reason.is_some() || economics.expects_to_pay());
     if is_worth_it {
@@ -429,9 +429,7 @@ impl Place {
 /// `None` for a run that is not the work of a person or of the calendar, or that stands below one that is not. Trials, checks and jobs of the
 /// harness always have the live version, and they never count.
 fn place_of(connection: &Connection, run_id: &str) -> Result<Option<Place>> {
-    let origins = origins_in(connection, run_id)?;
-    let is_real = |origin: &OriginId| matches!(origin, OriginId::User | OriginId::CronRun);
-    if !origins.iter().all(is_real) {
+    if !is_real_work(&origins_in(connection, run_id)?) {
         return Ok(None);
     }
     let sql = "WITH RECURSIVE above(run_id, step) AS (

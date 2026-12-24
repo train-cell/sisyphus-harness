@@ -53,6 +53,11 @@ class Draft:
     def sha256(self) -> str:
         return digest_of(self.files, self.part.executable)
 
+    def is_only_about(self, setting: str) -> bool:
+        """Whether only this one of the settings changes."""
+        old, new = (json.loads(files[FILE_OF[POLICY]]) for files in (self.part.files, self.files))
+        return [name for name in new if old.get(name) != new[name]] == [setting]
+
 
 def with_text(part: Part, text: str, what: str, tokens_each: int = 0) -> Draft:
     """The part with another main file. All other files stay as they are."""
@@ -81,11 +86,11 @@ def drafts_for(case: Case, part: Part) -> Iterator[Draft]:
 
 # ---------- a setting: when a conversation is shortened, and what stays then ----------
 
-_ALLOWANCE: Final = "procedural_allowance_tokens"
+ALLOWANCE: Final = "procedural_allowance_tokens"
 _TRIGGER: Final = "trigger_ratio"
 SETTINGS: Final = {
     # More room for the rules first. Then a later shortening, so that there are fewer of them.
-    CONTEXT_LOSS: (_ALLOWANCE, _TRIGGER),
+    CONTEXT_LOSS: (ALLOWANCE, _TRIGGER),
     # What was cut away is looked for in vain.
     RETRIEVAL_FAILURE: (_TRIGGER,),
 }
@@ -94,7 +99,7 @@ ALLOWANCES: Final = (300, 500, 600, 700)
 # A shortening needs some room itself, so it never waits until the window is full.
 TRIGGERS: Final = (0.6, 0.7, 0.8, 0.9)
 _SETTING: Final[Mapping[str, Say]] = {
-    _ALLOWANCE: (
+    ALLOWANCE: (
         "Leave room for {new} instead of {old} tokens of learned rules and how-to lines.",
         "Άφησε χώρο για {new} αντί για {old} tokens από κανόνες που έχουν μαθευτεί και οδηγίες.",
     ),
@@ -108,11 +113,11 @@ _SETTING: Final[Mapping[str, Say]] = {
 def _settings(case: Case, part: Part) -> Iterator[Draft]:
     now = json.loads(part.text)
     for name in SETTINGS.get(case.cause, ()):
-        steps = ALLOWANCES if name == _ALLOWANCE else TRIGGERS
+        steps = ALLOWANCES if name == ALLOWANCE else TRIGGERS
         higher = next((step for step in steps if step > now[name]), None)
         if higher is not None:
             what = say(_SETTING[name], case.language).format(old=now[name], new=higher)
-            more = int(higher - now[name]) if name == _ALLOWANCE else 0
+            more = int(higher - now[name]) if name == ALLOWANCE else 0
             yield with_text(part, f"{canonical_json({**now, name: higher})}\n", what, more)
 
 
@@ -238,9 +243,12 @@ def with_line(case: Case, part: Part, line: str) -> Draft:
     """The rule with one more line at its end."""
     before = part.text
     text = f"{before}{'' if before.endswith('\n') or not before else '\n'}- {line}\n"
-    # A careful guess: Greek needs about a token for two letters, and English fewer.
-    tokens = len(line) // 2 + 2
-    return with_text(part, text, say(_LINE, case.language).format(line=line), tokens)
+    return with_text(part, text, say(_LINE, case.language).format(line=line), tokens_in(line))
+
+
+def tokens_in(line: str) -> int:
+    """A careful guess: Greek needs about a token for two letters, and English fewer."""
+    return len(line) // 2 + 2
 
 
 def _lines(case: Case, part: Part) -> Iterator[Draft]:
