@@ -67,6 +67,8 @@ describe("the names of a goal", () => {
       'Write “the new notes.md” and "docs/some new notes.md"',
     ])
       expect(await read(goal), goal).toMatchObject(quiet);
+    // Letters of some languages have signs of their own above and below them, and belong to one name.
+    expect((await read("Read नमस्ते.py and หน้าที่.md")).missing).toEqual(["नमस्ते.py", "หน้าที่.md"]);
     expect(await read('It doesn\'t read "new.md", and "app.py" isn\'t clear')).toMatchObject({
       missing: ["new.md"],
     });

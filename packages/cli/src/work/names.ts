@@ -30,7 +30,7 @@ export interface Reader {
 }
 
 /** The signs of a name that stands in a sentence without anything around it. */
-const SIGN = String.raw`\p{L}\p{N}_.@\-`;
+const SIGN = String.raw`\p{L}\p{M}\p{N}_.@\-`;
 const ADDRESS = /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/\S+/giu;
 /** From the root or from home, up to the last folder in the line: a name there may have spaces too. */
 const ELSEWHERE = new RegExp(String.raw`(?<![${SIGN}/])~?/[^\n]*/\S*`, "gu");
