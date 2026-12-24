@@ -9,6 +9,7 @@ import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
 import { doctor } from "./commands/doctor.ts";
 import { evalExperiment } from "./commands/experiment.ts";
+import { external, externalOff, externalOn } from "./commands/external.ts";
 import { flags, flagsSet } from "./commands/flags.ts";
 import { fork } from "./commands/fork.ts";
 import { history, sessions } from "./commands/history.ts";
@@ -23,12 +24,14 @@ import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { watch } from "./commands/watch.ts";
+import { web } from "./commands/web.ts";
 import { tui } from "./tui/command.ts";
 
 export const COMMANDS: readonly Command[] = [
   run,
   tui,
   watch,
+  web,
   review,
   approve,
   deny,
@@ -45,6 +48,9 @@ export const COMMANDS: readonly Command[] = [
   hooks,
   hooksApprove,
   hooksWithdraw,
+  external,
+  externalOn,
+  externalOff,
   flags,
   flagsSet,
   sandbox,

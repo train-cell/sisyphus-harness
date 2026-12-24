@@ -89,8 +89,9 @@ fn the_place_of_a_lost_helper_is_free_when_its_command_has_ended() {
         || ok(&mut home.system(), "run.review", json!({"run_id": "run-a"}))["effects"][0].clone();
     assert_eq!(effect()["state"], json!("unknown"));
     let settle =
-        json!({"command_id": "cmd-look", "effect_id": effect()["effect_id"], "note": "I looked"});
-    println!("{}", home.owner().call("run.reconcile", settle));
+        json!({"command_id": "cmd-look", "run_id": "run-a", "effect_id": effect()["effect_id"]});
+    ok(&mut home.owner(), "run.reconcile", settle);
+    assert_eq!(effect()["state"], json!("reconciled"));
 }
 
 /// The next worker gets the run, and before the old command has ended somebody cancels it.

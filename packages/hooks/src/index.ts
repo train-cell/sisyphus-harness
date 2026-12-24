@@ -20,6 +20,7 @@ export {
   KernelHookLog,
   MemoryHookLog,
 } from "./log.ts";
+export { systemNode } from "./program.ts";
 export {
   type ActionRequest,
   type HookInput,

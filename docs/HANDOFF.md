@@ -24,11 +24,11 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M1.9 | Entry points | §7.7, H12 | done | c28846286520 |
 | M2.1 | Model profiles | §8.1 | done | f05785a22bf9 |
 | M2.2 | Router | §8.2, §8.5, H8 | done | d13cf2618b1a |
-| M2.3 | Orchestration modes | §8.3, H4 | not started | - |
+| M2.3 | Orchestration modes | §8.3, H4 | done | 714bc9ccbdc4 |
 | M2.4 | Automatic approval review | §6.2, §7.6 | not started | - |
 | M2.5 | Background compaction | §7.3, §7.6, §8.4 | done | 9344a44afbb8 |
-| M2.6 | External workers | §8.6 | not started | - |
-| M2.7 | Run view | C, H1, H13 | not started | - |
+| M2.6 | External workers | §8.6 | done | daed341d27e8 |
+| M2.7 | Run view | C, H1, H13 | done | 6dfa2f663711 |
 | M2.8 | Experiments E1 to E5 | §11.6, H11 | not started | - |
 | M3.1 | Memory vault | §9.1, H7 | done | f3da61a8bcf5 |
 | M3.2 | Session search | §9.1 | done | 9e24d8d31bc0 |
@@ -92,18 +92,24 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-24, 07:35. Build gate M0 has passed (tag `m0-build`), 25 of 61 chunks are on main, M2.2 is the last one.
-The order of landing is M2.7, M2.3, then M2.4 and M2.6, then M2.8 and M4.1 (by decision D27 where a card names a chunk that is not on main yet).
+State of 2026-12-24, 10:40. Build gate M0 has passed (tag `m0-build`), 28 of 61 chunks are on main, M2.6 is the last one.
+The order of landing is M2.4, then M2.8 and M4.1, then M4.2 and M4.3 (by decision D27 where a card names a chunk that is not on main yet).
+Before each landing the branch gets main merged in.
 
-- M2.7 (`build/M2.7`, run view in the browser): reviewed twice. The second review said "may not land" (the question names the wrong folder, a
-  second press answers the next question, six windows block the page); its findings are being repaired. Then main joined, full check.
-- M2.3 (`build/M2.3`, orchestration modes): built by the orchestrator. The first review of the part in the kernel (a run below a run, D32)
-  said "may not land", and its findings are repaired. The second, independent review of that part goes on. After it a review of the packages.
-- M2.4 (`build/M2.4`, automatic review and goal check, stacked on M2.3): built by the orchestrator. Two independent reviews are missing.
-- M2.6 (`build/M2.6`, external workers, stacked on M2.3): an agent builds it, with stubs only.
-- M2.8 (`build/M2.8`, first experiments, stacked on M2.3): the folder and the design are ready, nobody has begun.
-- M4.1 (`build/M4.1`, observer of the self-upgrade engine, stacked on M2.3): the orchestrator builds it. The part in the kernel
-  (`ledger.observe`, `ledger.keep_findings`) is written with its tests.
+- M2.4 (`build/M2.4`, automatic review and goal check): the second reviewer of the kernel part found ways past the review (a file
+  with the name of an option, a no that another spelling gets around, work that git does not have). The first reviewer repairs them;
+  the findings are in `.cache/briefs/M2.4-k2-findings.md`. After that: a look at the repairs only, and a reviewer for the packages
+  (role P in `.cache/briefs/review-M2.4-r2.md`).
+- M2.8 (`build/M2.8`, first experiments E1 to E5): an agent builds it.
+- Real tests (`build/real-tests`): the owner wants no test that replaces a function of ours. An agent goes through all finished chunks
+  (`.cache/briefs/audit-real-tests.md`), and a check turns red when a new stand-in has no reason beside it.
+- M4.1 (`build/M4.1`, observer of the self-upgrade engine): built and committed, its tests pass. It waits for two reviewers
+  (`.cache/briefs/review-M4.1.md`), then its full check.
+- M4.2 (`build/M4.2-exam`, which holds build/M4.2, stacked on M4.1): built, with the measurement of a model in the kernel (migration 14).
+  Its tests run; then a full check and the reviews. The branch `build/M4.2` has to be moved to it before the landing.
+- M4.3 (`build/M4.3`, stacked on it): the orchestrator builds the gate. The rules, the decision and their tests are there; next come the
+  reader of real runs, the kernel methods `promotion.evaluate`, `arena.look` and `arena.finish_run` (migration 15), and the critic. An
+  agent will write the 80 families of unseen tasks (`.cache/briefs/M4.3-families.md`).
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
 

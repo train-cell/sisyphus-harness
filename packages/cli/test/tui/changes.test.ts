@@ -1,6 +1,14 @@
 /** What a run has changed in the files, line by line, against what was there before it began (plan §14, H12). */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -78,6 +86,32 @@ describe("the changes of a run", () => {
       [".env", 0, "it may hold keys, so it is not shown"],
       ["picture.bin", 0, "it is no text"],
     ]);
+  });
+
+  it("name a pipe that a command has made, and never open it, because nobody writes into it", async () => {
+    const before = await Before.look(root, kept);
+    unlinkSync(join(root, "a.txt"));
+    for (const name of ["a.txt", "pipe.txt"]) execFileSync("mkfifo", [join(root, name)]);
+    symlinkSync("pipe.txt", join(root, "to the pipe"));
+    symlinkSync("old.txt", join(root, "to a file"));
+    const changes = await before.changes(["pipe.txt"]);
+    const why = "it is no plain file";
+    expect(changes.map((one) => [one.path, one.why ?? signs(one)])).toEqual([
+      ["a.txt", why],
+      ["pipe.txt", why],
+      // What a link leads to is not shown, only where it leads.
+      ["to a file", ["+old.txt"]],
+      ["to the pipe", why],
+    ]);
+  }, 10_000);
+
+  it("are not looked at any more when nobody waits for them", async () => {
+    const end = new AbortController();
+    const base = git("rev-parse", "HEAD").toString().trim();
+    const before = Before.clean(root, base, end.signal);
+    put("a.txt", "ένα\n");
+    end.abort();
+    await expect(before.changes([])).rejects.toThrow(/abort/i);
   });
 
   it("are only names where there is no git, because nobody knows what was there", async () => {

@@ -1,5 +1,5 @@
 /** Hooks: nothing runs before the owner has seen exactly its text, and then it does its work (plan §12, §6.1). */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -97,4 +97,24 @@ it("refuses what is not there and what is broken", async () => {
   writeFileSync(join(folder, "hook.json"), "{");
   const done = await shop.cli(["hooks", "approve", "broken", "--yes"]);
   expect([done.exit, done.err]).toEqual([2, expect.stringContaining("cannot be approved")]);
+});
+
+it("shows every sign of a hook that nobody would see, before it may run", async () => {
+  const folder = join(shop.at.home, "hooks", "strange");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "a.mjs"), "const isSafe\u3164 = true;\n\tif (isSafe) {}\n");
+  const manifest = {
+    hook_id: "strange",
+    event: "PreToolUse",
+    priority: 10,
+    security: false,
+    timeout_ms: 2000,
+    command: ["node", "a.mjs", "x\u00a0y"],
+  };
+  writeFileSync(join(folder, "hook.json"), JSON.stringify(manifest));
+  const { exit, err } = await shop.cli(["hooks", "approve", "strange"]);
+  expect(exit).toBe(3);
+  expect(err).toContain("const isSafe‹U+3164› = true;\n\tif (isSafe) {}");
+  expect(err).toContain("node a.mjs x‹U+00A0›y");
+  rmSync(folder, { recursive: true });
 });

@@ -63,8 +63,8 @@ const fn has_worker(state: RunState) -> bool {
 }
 
 /// Gives the run of a lost worker to another worker: a new lease epoch, so the old worker can write nothing more. What
-/// the lost worker had prepared or dispatched may have happened, so it becomes `unknown`, and the run then waits for
-/// reconciliation. Without such an effect the run stays in its state. A repeat of the command gives the first answer.
+/// the lost worker had prepared or dispatched may have happened, so it becomes `unknown` once nothing of it runs any more, and the run then
+/// waits for reconciliation. Without such an effect the run stays in its state. A repeat of the command gives the first answer.
 pub fn take_over<W: Into<Worker>>(
     ledger: &Ledger,
     key: &CommandKey,
@@ -105,7 +105,7 @@ pub fn take_over<W: Into<Worker>>(
 }
 
 /// Ends a run that nobody works on, as `failed`. A run whose worker is lost ends as `crashed`, and what that worker had
-/// prepared or dispatched is `unknown` and stands in the receipt. A run that reconciles ends as `closed_by_reconcile`
+/// prepared or dispatched stands in the receipt, as `unknown` or, while it still runs, as it was. A run that reconciles ends as `closed_by_reconcile`
 /// once none of its effects is open. The receipt says that nothing was checked and that the use is unknown.
 pub fn close<W: Into<Worker>>(
     ledger: &Ledger,

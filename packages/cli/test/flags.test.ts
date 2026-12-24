@@ -30,6 +30,7 @@ it("lists every flag of the program, all off", async () => {
     "context.triggered_rules",
     "hooks.enabled",
     "orchestration.critic",
+    "orchestration.external",
     "orchestration.parallel",
     "orchestration.planned",
     "orchestration.scripted",
