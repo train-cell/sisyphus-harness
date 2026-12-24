@@ -1,0 +1,37 @@
+{
+  "organ_id": "tokenizer-template",
+  "owner": "owner",
+  "purpose": "Πρότυπο μετρητή λέξεων για το κόστος του κειμένου (template: a sandboxed tokenizer script)",
+  "kind": "tokenizer",
+  "ring": "ring_2b",
+  "version": "0.1.0",
+  "permissions": [
+    {
+      "permission": "process_exec",
+      "scopes": ["entry.mjs"]
+    }
+  ],
+  "prompt_cost_tokens": 273,
+  "flags": [],
+  "compatibility": {
+    "protocol_min": {
+      "major": 1,
+      "minor": 0
+    },
+    "protocol_max": {
+      "major": 1,
+      "minor": 3
+    }
+  },
+  "inputs": [],
+  "outputs": [],
+  "tests": [
+    {
+      "test_id": "text-1",
+      "description": "Ελέγχει ότι το README λέει ότι είναι πρότυπο",
+      "command": ["organ-sdk", "text-test", "text-test.json"]
+    }
+  ],
+  "uninstall": ["Διαγραφή του φακέλου του μετρητή", "Επαναφορά του προεπιλεγμένου μετρητή"],
+  "files": []
+}

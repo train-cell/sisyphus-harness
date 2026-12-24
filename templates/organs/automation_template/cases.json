@@ -1,0 +1,108 @@
+{
+  "negative": [
+    {
+      "case_id": "n-1",
+      "input": {
+        "job": "Daily Note",
+        "every_minutes": 60
+      },
+      "refuse": "ERR_JOB"
+    },
+    {
+      "case_id": "n-2",
+      "input": {
+        "job": "",
+        "every_minutes": 60
+      },
+      "refuse": "ERR_JOB"
+    },
+    {
+      "case_id": "n-3",
+      "input": {
+        "job": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "every_minutes": 60
+      },
+      "refuse": "ERR_JOB"
+    },
+    {
+      "case_id": "n-4",
+      "input": {
+        "job": "1-job",
+        "every_minutes": 60
+      },
+      "refuse": "ERR_JOB"
+    },
+    {
+      "case_id": "n-5",
+      "input": {
+        "job": "note",
+        "every_minutes": 4
+      },
+      "refuse": "ERR_TOO_OFTEN"
+    },
+    {
+      "case_id": "n-6",
+      "input": {
+        "job": "note",
+        "every_minutes": 0
+      },
+      "refuse": "ERR_TOO_OFTEN"
+    },
+    {
+      "case_id": "n-7",
+      "input": {
+        "job": "note",
+        "every_minutes": 1441
+      },
+      "refuse": "ERR_TOO_RARE"
+    },
+    {
+      "case_id": "n-8",
+      "input": {
+        "job": "note",
+        "every_minutes": "60"
+      },
+      "refuse": "ERR_SHAPE"
+    },
+    {
+      "case_id": "n-9",
+      "input": {
+        "job": "note",
+        "every_minutes": 7.5
+      },
+      "refuse": "ERR_SHAPE"
+    },
+    {
+      "case_id": "n-10",
+      "input": {
+        "job": "note",
+        "every_minutes": 60,
+        "retry": true
+      },
+      "refuse": "ERR_FIELD"
+    },
+    {
+      "case_id": "n-11",
+      "input": {
+        "every_minutes": 60
+      },
+      "refuse": "ERR_JOB"
+    }
+  ],
+  "positive": [
+    {
+      "case_id": "p-1",
+      "input": {
+        "job": "daily-note",
+        "every_minutes": 60
+      }
+    },
+    {
+      "case_id": "p-2",
+      "input": {
+        "job": "night-sweep",
+        "every_minutes": 1440
+      }
+    }
+  ]
+}
