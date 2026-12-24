@@ -1,9 +1,10 @@
 /**
- * What is never recorded (plan §9.2): password and payment fields, the secure input of the system, and windows on the block
- * list. Every event goes through here before it is written anywhere, and once more when a file is read, because a file is not
- * believed either. When something cannot be told, it is left out.
+ * What is never recorded (plan §9.2): password and payment fields, the secure input of the system, windows on the block list,
+ * and the words of other people. Every event goes through here before it is written anywhere, and once more when a file is
+ * read, because a file is not believed either. When something cannot be told, it is left out.
  */
 import type { RecordedEvent } from "./events.ts";
+import { isMessageApp, isMessagePage, isOwnButton, isOwnField, ownTitle } from "./messages.ts";
 import { label, plain, words } from "./words.ts";
 
 /** What the person adds to the list. The entries that are there already cannot be taken away. */
@@ -22,7 +23,7 @@ const BANK_APPS = /bank|τράπεζα|revolut|paypal|transferwise|com\.wise\b|\
 /** Browsers whose every window is private. */
 const PRIVATE_APPS = /torbrowser/i;
 const BROWSERS =
-  /safari|chrome|chromium|firefox|edgemac|brave|opera|vivaldi|thebrowser|duckduckgo|orion|browser/i;
+  /safari|chrome|chromium|firefox|edgemac|microsoft edge|\bbrave|\bopera|vivaldi|thebrowser|duckduckgo|\borion\b|kagi|waterfox|librewolf|palemoon|seamonkey|browser/i;
 
 const PROTECTED_TITLES = words(
   // Password managers.
@@ -34,8 +35,9 @@ const PROTECTED_TITLES = words(
 );
 
 const PASSWORD_FIELD = words(
-  "passwords?|passwd|passphrase|passcode|pin|pin code|puk|otp|cvv2?|cvc2?|secret|token|api[ _-]?key",
-  "(?:one[ -]time|security|verification|authentication|access) code|συνθηματικ\\p{L}*",
+  "passwords?|passwd|pwd|passphrase|passcode|pin|pin code|puk|otp|cvv2?|cvc2?|secret|token|(?:api|private|secret|recovery)[ _-]?key",
+  "(?:one[ -]time|security|verification|authentication|access|recovery|2fa|sms) code|(?:recovery|seed) phrase|συνθηματικ\\p{L}*",
+  "κωδ\\.? ?προσβασησ",
   // A code of a product or of a customer is no password. Every other one may be.
   "κωδικ(?:οσ|ου|ο|οι|ων|ουσ)(?! (?:του |τησ )?(?:προιον|πελατ|ειδουσ|παραγγελι|εργου|κρατησ|αποστολ|τιμολογι))",
 );
@@ -45,9 +47,20 @@ const PAYMENT_FIELD = words(
 );
 /** Clicks on these only put the cursor somewhere. */
 export const TEXT_ROLES: ReadonlySet<string> = new Set(["text_field", "text_area", "combo_box"]);
+/**
+ * What a program offers to click has a name that its maker gave it. The name of everything else, such as a row, a picture or a
+ * text, is what somebody has written there.
+ */
+const NAMED_ROLES: ReadonlySet<string> = new Set([
+  ...TEXT_ROLES,
+  ...["button", "menu", "menu_item", "link", "check_box", "radio_button", "tab"],
+]);
+/** A longer one is a whole message on a button. */
+const LONGEST_NAME = 80;
 
-/** The form of a card and of a key. Such a text is no input of a workflow, also when its field was marked. */
+/** The form of a card, of a bank account and of a key. No name has it, and no input of a workflow, also when its field was marked. */
 const CARD = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/;
+const ACCOUNT = /\b[A-Z]{2}\d{2}(?: ?[A-Z\d]){11,30}\b/;
 const KEY =
   /-----BEGIN |\b(?:sk|pk|rk|ghp|gho|glpat|xox[a-z]|npm|hf|AKIA|AIza)[-_A-Za-z0-9]{16,}|\beyJ[\w-]{10,}\./;
 
@@ -65,7 +78,11 @@ export class Sieve {
   readonly #inputs: ReadonlySet<string>;
   readonly #blockedApps: ReadonlySet<string>;
   readonly #blockedTitles: readonly string[];
-  #app = { isBrowser: false, isBlocked: false };
+  #app = { isBrowser: false, isBlocked: false, isMessages: false };
+  /** A page with messages in a browser. */
+  #isMessagePage = false;
+  /** Where the person is, as long as nobody has been told because of a gap. */
+  #place: RecordedEvent[] = [];
   /** A browser is blocked until it has said what its window is. */
   #isWindowBlocked = false;
   #isSecure = false;
@@ -83,21 +100,39 @@ export class Sieve {
     switch (event.type) {
       case "app": {
         const { id, name } = event;
-        const isBrowser = BROWSERS.test(id);
-        this.#app = { isBrowser, isBlocked: this.#blocksApp(id, name) };
+        const isBrowser = BROWSERS.test(id) || BROWSERS.test(name);
+        const isMessages = isMessageApp(id, name);
+        this.#app = { isBrowser, isBlocked: this.#blocksApp(id, name), isMessages };
         this.#isWindowBlocked = isBrowser;
-        if (this.#app.isBlocked || this.#isSecure) return this.#gap(at);
-        return this.#keep({ type: "app", at, id: label(id), name: label(name) });
+        this.#isMessagePage = false;
+        this.#place = [];
+        if (this.#app.isBlocked) return this.#gap(at);
+        const kept: RecordedEvent = { type: "app", at, id: nameOf(id), name: nameOf(name) };
+        // A browser that has not said yet what its window is has a gap after it, and not before.
+        return this.#isSecure ? this.#later(kept) : this.#keep(kept);
       }
       case "window": {
-        this.#isWindowBlocked = this.#blocksWindow(event.title, event.private);
-        if (this.#isBlocked()) return this.#gap(at);
-        const title = label(event.title ?? "");
-        return this.#keep({ type: "window", at, title, private: event.private });
+        const { title, private: isPrivate } = event;
+        this.#isWindowBlocked = this.#blocksWindow(title, isPrivate);
+        this.#isMessagePage = this.#app.isBrowser && isMessagePage(title ?? "");
+        this.#place = this.#place.filter((one) => one.type === "app");
+        if (this.#app.isBlocked || this.#isWindowBlocked) return this.#gap(at);
+        const own = this.#isMessages() ? ownTitle(title ?? "") : (title ?? "");
+        const kept: RecordedEvent = {
+          type: "window",
+          at,
+          title: nameOf(own),
+          private: isPrivate,
+        };
+        return this.#isSecure ? this.#later(kept) : this.#keep(kept);
       }
-      case "secure_input":
+      case "secure_input": {
         this.#isSecure = event.on;
-        return event.on ? this.#gap(at) : [];
+        if (event.on) return this.#gap(at);
+        const place = this.#place.splice(0).map((one) => ({ ...one, at }));
+        if (place.length > 0) this.#isGap = false;
+        return place;
+      }
       case "withheld":
         return this.#gap(at);
       case "end":
@@ -111,12 +146,8 @@ export class Sieve {
     const { at } = event;
     if (event.type === "click") {
       if (TEXT_ROLES.has(event.role) && isProtectedField(event.name)) return [];
-      return this.#keep({
-        type: "click",
-        at,
-        role: label(event.role),
-        name: label(event.name),
-      });
+      const { role, name } = event;
+      return this.#keep({ type: "click", at, role: label(role), name: this.#clicked(role, name) });
     }
     if (event.type === "text") {
       const { field, kind } = event;
@@ -124,14 +155,29 @@ export class Sieve {
       if (isProtectedField(field)) return this.#gap(at);
       const isInput = event.value !== null && this.#inputs.has(fieldName(field));
       const value = isInput && !isSecret(event.value) ? label(event.value) : null;
-      return this.#keep({ type: "text", at, field: label(field), kind, value });
+      const isKnown =
+        !this.#isMessages() || this.#inputs.has(fieldName(field)) || isOwnField(field);
+      return this.#keep({ type: "text", at, field: isKnown ? nameOf(field) : "", kind, value });
     }
     if (event.type === "file") {
       const { action, path, to } = event;
+      if (isSecret(path) || (to !== undefined && isSecret(to))) return this.#gap(at);
       const target = to === undefined ? {} : { to: withoutHome(to) };
       return this.#keep({ type: "file", at, action, path: withoutHome(path), ...target });
     }
     return this.#keep({ type: event.type, at });
+  }
+
+  /** The name of what was clicked, or nothing when somebody else may have written it. */
+  #clicked(role: string, name: string): string {
+    if (!NAMED_ROLES.has(role) || [...name].length > LONGEST_NAME) return "";
+    if (!this.#isMessages()) return nameOf(name);
+    const isOwn = TEXT_ROLES.has(role) ? isOwnField(name) : isOwnButton(role, name);
+    return isOwn ? nameOf(name) : "";
+  }
+
+  #isMessages(): boolean {
+    return this.#app.isMessages || this.#isMessagePage;
   }
 
   #isBlocked(): boolean {
@@ -152,6 +198,11 @@ export class Sieve {
     return PROTECTED_TITLES.test(text) || this.#blockedTitles.some((part) => text.includes(part));
   }
 
+  #later(event: RecordedEvent): RecordedEvent[] {
+    this.#place.push(event);
+    return [];
+  }
+
   #keep(event: RecordedEvent): RecordedEvent[] {
     this.#isGap = false;
     return [event];
@@ -169,7 +220,9 @@ const isProtectedField = (name: string): boolean => {
   return PASSWORD_FIELD.test(text) || PAYMENT_FIELD.test(text);
 };
 
-const isSecret = (value: string): boolean => CARD.test(value) || KEY.test(value);
+const isSecret = (value: string): boolean =>
+  CARD.test(value) || ACCOUNT.test(value) || KEY.test(value);
+const nameOf = (text: string): string => (isSecret(text) ? "" : label(text));
 
 /** `Πελάτης:` and `ΠΕΛΑΤΗΣ *` are the same field. */
 export const fieldName = (name: string): string =>
@@ -179,4 +232,6 @@ export const fieldName = (name: string): string =>
 
 /** The home folder has the name of a person in it. */
 const withoutHome = (path: string): string =>
-  label(path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/u, "~"));
+  label(path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/u, "~"), LONGEST_PATH);
+/** A path that is cut off leads nowhere. macOS knows no longer one. */
+const LONGEST_PATH = 1_024;

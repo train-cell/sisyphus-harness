@@ -18,13 +18,24 @@ import { KEPT_MS, Recordings } from "../../src/record/recordings.ts";
 import { TestClock } from "../support/task.ts";
 import { click, END, events, HEADER, inApp } from "./support.ts";
 
+/** Its timers stand still while the computer sleeps, as the ones of Node do. The time of day goes on. */
+class SleepyClock extends TestClock {
+  #slept = 0;
+  override now(): number {
+    return super.now() + this.#slept;
+  }
+  sleeps(ms: number): void {
+    this.#slept += ms;
+  }
+}
+
 let home: string;
-let clock: TestClock;
+let clock: SleepyClock;
 const open: Recordings[] = [];
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "recordings-"));
-  clock = new TestClock();
+  clock = new SleepyClock();
 });
 afterEach(() => {
   for (const one of open.splice(0)) one.close();
@@ -73,6 +84,21 @@ describe("the events of a recording", () => {
     await all.settled();
     expect(files()).toEqual(["rec-two.jsonl"]);
     await expect(all.read("rec-one")).rejects.toMatchObject({ code: "ERR_RECORD_GONE" });
+  });
+
+  it("are gone by the clock of the wall, also when the computer slept and the timers with it", async () => {
+    const all = await recordings();
+    await recorded(all, "rec-one");
+    // The time goes on and no timer does: a computer that sleeps.
+    clock.sleeps(KEPT_MS);
+    await expect(all.read("rec-one")).rejects.toMatchObject({ code: "ERR_RECORD_GONE" });
+    expect(files()).toEqual([]);
+    await recorded(all, "rec-two");
+    clock.sleeps(KEPT_MS);
+    // Awake again. The rest of a timer that has slept too would be another day.
+    clock.pass(10 * 60_000);
+    await all.settled();
+    expect(files()).toEqual([]);
   });
 
   it("are gone at the next start when no program ran at that time, and one that is younger still ends in time", async () => {

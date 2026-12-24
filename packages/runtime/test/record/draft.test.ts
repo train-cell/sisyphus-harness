@@ -273,9 +273,10 @@ describe("what is unclear", () => {
     expect(draft.questions).toMatchObject([{ about: "unnamed", step: "s2" }, { about: "result" }]);
   });
 
-  it("a kind of target that nobody here knows is only called by its name", () => {
+  it("a kind of target that nobody here knows has no name, because it may be what somebody wrote", () => {
     const draft = shown({}, ...inApp("Shop", "List"), click("Blue", "AXColorWell"));
-    expect(stepsOf(draft)[1]).toBe("Click “Blue”.");
+    expect(stepsOf(draft)[1]).toBe("Click something that has no name.");
+    expect(draft.questions.map((question) => question.about)).toContain("unnamed");
   });
 
   it("a number or a date in a name may be another one each time", () => {
@@ -342,7 +343,7 @@ describe("two workflows in one recording", () => {
       { type: "file", action: "save", path: "~/out/Alpha.pdf" },
       ...inApp("Music", "Songs"),
       click("Louder"),
-      ...inApp("Mail", "To: Alpha"),
+      ...inApp("Letters", "To: Alpha"),
       click("Send"),
       END,
     ),
@@ -350,7 +351,7 @@ describe("two workflows in one recording", () => {
 
   it("are told apart by what connects them, also when they are interleaved", () => {
     const { parts } = studiedText(mixed);
-    expect(parts.map((part) => part.apps)).toEqual([["Invoices", "Mail"], ["Music"]]);
+    expect(parts.map((part) => part.apps)).toEqual([["Invoices", "Letters"], ["Music"]]);
     expect(parts.map((part) => part.actions)).toEqual([4, 2]);
   });
 

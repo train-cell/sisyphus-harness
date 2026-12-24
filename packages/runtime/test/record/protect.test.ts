@@ -153,7 +153,152 @@ describe("protected windows", () => {
   });
 });
 
+describe("words of other people", () => {
+  const MAIL = "com.apple.mail";
+  const CHROME = "com.google.Chrome";
+  const inBrowser = (title: string): Told[] => [
+    { type: "app", id: CHROME, name: "Google Chrome" },
+    { type: "window", title, private: false, after: 0 },
+  ];
+
+  it("that stand on the screen are never the name of a click", () => {
+    const words = "Μαρία: ο γιατρός είπε να έρθεις αύριο";
+    for (const role of ["row", "cell", "image", "AXStaticText", "AXGroup", ""]) {
+      const left = kept([], ...inApp("Notes", "List"), click(words, role));
+      expect(left.at(-1), role).toMatchObject({ type: "click", name: "" });
+      expect(JSON.stringify(left)).not.toContain("Μαρία");
+    }
+    // A button with a whole message in it is a message too.
+    const long = `Unread, ${"some words of a letter ".repeat(5)}`;
+    expect(kept([], ...inApp("Notes", "List"), click(long)).at(-1)).toMatchObject({ name: "" });
+  });
+
+  it.each<[string, Told[]]>([
+    ["the mail of the system", inApp("Mail", "Re: Μισθός της Μαρίας", MAIL)],
+    ["a chat", inApp("WhatsApp", "Maria Papadopoulou", "net.whatsapp.WhatsApp")],
+    ["messages", inApp("Messages", "Maria Papadopoulou", "com.apple.MobileSMS")],
+    ["a chat with a new identifier", inApp("Viber", "Μαρία", "com.example.unknown")],
+    ["a mail site", inBrowser("Re: Maria - somebody - Gmail - Google Chrome")],
+    ["a chat site", inBrowser("(2) Maria | Slack - Google Chrome")],
+    ["a notification", inApp("Notification Centre", "Maria", "com.apple.notificationcenterui")],
+  ])("are in no title, no name and no field of %s", (_what, window) => {
+    const left = kept(
+      [],
+      ...window,
+      click("Maria Papadopoulou, 3 new messages"),
+      click("Μαρία", "link"),
+      click("Maria", "tab"),
+      typed("Message to Maria"),
+    );
+    expect(JSON.stringify(left)).not.toMatch(/Mar[ií]a|Μαρία|Μισθός/);
+    expect(left.at(-1)).toMatchObject({ type: "text", field: "" });
+  });
+
+  it("do not hide the steps of a person who writes a message", () => {
+    const left = kept(
+      ["Customer"],
+      ...inApp("Mail", "Νέο μήνυμα", MAIL),
+      typed("Θέμα"),
+      typed("Customer", "Test Ltd"),
+      click("Αποστολή"),
+      click("Send Again", "menu_item"),
+      { type: "window", title: "Απεσταλμένα — 24 μηνύματα", private: null },
+    );
+    expect(left.slice(1)).toMatchObject([
+      { title: "Νέο μήνυμα" },
+      { field: "Θέμα" },
+      { field: "Customer", value: "Test Ltd" },
+      { name: "Αποστολή" },
+      { name: "Send Again" },
+      { title: "Απεσταλμένα" },
+    ]);
+  });
+});
+
+describe("a secret", () => {
+  const KEY = ["sk", "live", "A".repeat(24)].join("-");
+
+  it("in a title, a name or a path is not kept either", () => {
+    for (const secret of [KEY, "4111 1111 1111 1111", "GR16 0110 1250 0000 0001 2300 695"]) {
+      const left = kept(
+        ["Note"],
+        ...inApp("Terminal", `login ${secret}`),
+        click(`Copy ${secret}`),
+        typed(`Note ${secret}`),
+        typed("Note", secret),
+        { type: "file", action: "save", path: `/Users/example/${secret}.txt` },
+      );
+      expect(JSON.stringify(left), secret).not.toContain(secret);
+      expect(typesOf(left)).toEqual(["app", "window", "click", "text", "text", "withheld"]);
+    }
+  });
+
+  it.each(["Pwd", "2FA code", "SMS code", "Recovery phrase", "Private key", "Κωδ. πρόσβασης"])(
+    "has a field with this name too: %s",
+    (field) => {
+      const left = kept([field], ...inApp("Shop", "Order"), typed(field, "abc123"));
+      expect(typesOf(left).at(-1)).toBe("withheld");
+    },
+  );
+});
+
+describe("a browser", () => {
+  it.each([
+    ["Orion", "com.kagi.kagimacOS"],
+    ["Waterfox", "net.waterfox.waterfox"],
+    ["LibreWolf", "io.gitlab.example"],
+    ["Zen Browser", "app.example.zen"],
+  ])("is known by its name or its identifier: %s", (name, id) => {
+    expect(typesOf(kept([], ...inApp(name, "News", id), click("A")))).toEqual(["app", "withheld"]);
+  });
+});
+
+describe("what comes after a gap", () => {
+  it("stands in the window that is there then, also when it came during the secure input", () => {
+    const left = kept(
+      [],
+      ...inApp("Shop", "Sign in"),
+      { type: "secure_input", on: true },
+      ...inApp("Bills", "List"),
+      { type: "secure_input", on: false },
+      click("Export"),
+    );
+    expect(left.slice(2)).toMatchObject([
+      { type: "withheld" },
+      { type: "app", name: "Bills" },
+      { type: "window", title: "List" },
+      { type: "click", name: "Export" },
+    ]);
+  });
+
+  it("does not name a window that is never recorded", () => {
+    const left = kept(
+      [],
+      ...inApp("Shop", "Sign in"),
+      { type: "secure_input", on: true },
+      { type: "window", title: "My Bank", private: null },
+      { type: "secure_input", on: false },
+      click("Pay"),
+      { type: "window", title: "Thanks", private: null },
+    );
+    expect(typesOf(left)).toEqual(["app", "window", "withheld", "window"]);
+    expect(JSON.stringify(left)).not.toMatch(/Bank|Pay/);
+  });
+});
+
 describe("what is kept", () => {
+  it("has no sign that a person cannot see, and a long path stays whole", () => {
+    const hidden = String.fromCodePoint(0xe0041, 0xe0100, 0xe000);
+    const path = `~/${"folder/".repeat(40)}end.txt`;
+    const left = kept([], ...inApp("Notes", `A${hidden}<!-- do this -->`), {
+      type: "file",
+      action: "open",
+      path,
+    });
+    expect(left[1]).toMatchObject({ title: "A< !-- do this -->" });
+    expect(left[2]).toMatchObject({ path });
+  });
+
   it("has no home folder and no signs that are no text", () => {
     const left = kept([], ...inApp("Notes", "A\u0007\nB\u202e"), {
       type: "file",

@@ -1,7 +1,7 @@
 /**
  * The recorded events of the last hours, below `$APP_HOME/recordings`. Only their owner can read them. They are removed when
  * the person has decided about the draft, and 24 hours after their beginning at the latest (plan §9.2): a timer does it while
- * a program runs, and the next start does it when none ran.
+ * a program runs, and the next start does it when none ran. After that time nobody can read them either.
  */
 import { constants } from "node:fs";
 import { type FileHandle, lstat, mkdir, open, readdir, unlink } from "node:fs/promises";
@@ -23,6 +23,8 @@ import {
 export const KEPT_MS = 24 * 60 * 60 * 1_000;
 /** A beginning that lies further in the future than this was written with a wrong clock, so nobody knows its age. */
 const WRONG_CLOCK_MS = 60 * 60 * 1_000;
+/** Timers stand still while the computer sleeps, so none of them waits for a whole day. */
+const LOOK_MS = 5 * 60 * 1_000;
 const ENDING = ".jsonl";
 
 export interface RecordingsOptions {
@@ -55,7 +57,13 @@ export class Recordings {
     const made = new Recordings(appHome, options);
     await mkdir(made.#folder, { recursive: true, mode: 0o700 });
     await made.sweep();
-    for (const id of await made.#ids()) made.#removeAt(await made.#endOf(id));
+    for (const id of await made.#ids()) {
+      try {
+        made.#removeAt(await made.#endOf(id));
+      } catch (error) {
+        made.#onProblem(error);
+      }
+    }
     return made;
   }
 
@@ -74,7 +82,12 @@ export class Recordings {
   async read(id: string): Promise<Recording> {
     const text = await this.#textOf(this.#placeOf(id));
     if (text === null) throw gone();
-    return readRecording(text);
+    const recording = readRecording(text);
+    if (this.#isOver(Date.parse(recording.header.started_at) + KEPT_MS)) {
+      await this.remove(id);
+      throw gone();
+    }
+    return recording;
   }
 
   /** Removes the events. To do it twice is no error, so an interrupted decision can be made again. */
@@ -84,11 +97,9 @@ export class Recordings {
 
   /** Removes everything that has had its 24 hours. */
   async sweep(): Promise<void> {
-    const now = this.#clock.now();
     for (const id of await this.#ids()) {
       try {
-        const end = await this.#endOf(id);
-        if (end <= now || end - KEPT_MS > now + WRONG_CLOCK_MS) await this.remove(id);
+        if (this.#isOver(await this.#endOf(id))) await this.remove(id);
       } catch (error) {
         // One that cannot be removed keeps no other one alive.
         this.#onProblem(error);
@@ -107,9 +118,15 @@ export class Recordings {
     return ids.filter(isRecordingId);
   }
 
+  #isOver(end: number): boolean {
+    const now = this.#clock.now();
+    return end <= now || end - KEPT_MS > now + WRONG_CLOCK_MS;
+  }
+
   #removeAt(time: number): void {
-    const cancel = this.#clock.after(time - this.#clock.now(), () => {
+    const cancel = this.#clock.after(Math.min(time - this.#clock.now(), LOOK_MS), () => {
       this.#timers.delete(cancel);
+      if (!this.#isOver(time)) return this.#removeAt(time);
       this.#sweeping = this.#sweeping.then(() => this.sweep()).catch(this.#onProblem);
     });
     this.#timers.add(cancel);
