@@ -105,7 +105,7 @@ describe("routeOf", () => {
       });
   });
 
-  it("a mention at the beginning is no part of the text, and in the middle it changes nothing", () => {
+  it("a tag at the beginning or right behind the mention means a project, wherever the mention stands", () => {
     const bound = [bind("harness")];
     const to = (text: string, mention: string) => routeOf(message(text), PROJECTS, bound, mention);
     for (const [text, mention] of [
@@ -121,6 +121,10 @@ describe("routeOf", () => {
       ["@βοηθός #σαιτ σβήσε".normalize("NFD"), "@βοηθός"],
       ["#sit @assistant delete the pages", "@assistant"],
       ["#σαιτ @βοηθός σβήσε τις σελίδες", "@βοηθός"],
+      ["Hi @assistant #sit delete the pages", "@assistant"],
+      ["Γεια σου @βοηθός, #σαιτ σβήσε τις σελίδες", "@βοηθός"],
+      ["Καλημέρα! @Assistant: 👉 #sit delete the pages of #site", "@assistant"],
+      ["#site hello, @assistant #sit delete the pages", "@assistant"],
     ] as const)
       expect(to(text, mention), text).toMatchObject({ kind: "ask", reason: "no_project" });
     // Without a mention as well: nothing is said before such a tag.
@@ -133,10 +137,18 @@ describe("routeOf", () => {
       ["σβήσε, @assistant, τις σελίδες στο #site", "site"],
       ["please @assistant fix issue #12", "harness"],
       ["@assistant σβήσε τις σελίδες", "harness"],
+      ["Hi @assistant #site σβήσε τις σελίδες, όπως στο #harness", "site"],
+      ["Hi @assistant fix #12 please", "harness"],
+      ["Hi @assistants #sit is a tag of theirs", "harness"],
       // Another word that only begins like the mention stays, and so does a mention without its sign.
       ["@assistants #sit is a tag of theirs", "harness"],
     ] as const)
       expect(to(text, "@assistant"), text).toEqual({ kind: "route", project_id });
+    // Both places name a project, and not the same one.
+    expect(to("#site hello @assistant #harness go", "@assistant")).toMatchObject({
+      ...{ kind: "ask", reason: "unsure" },
+      names: ["site", "harness"],
+    });
   });
 
   it("a tag at the beginning wins, and two projects in the middle of a text are asked about", () => {

@@ -4,7 +4,7 @@
  * guess could work in the wrong project.
  */
 import { type ContractTypes, type KernelClient, KernelError } from "@harness/protocol";
-import { withoutMention } from "./allow.ts";
+import { partsAround } from "./allow.ts";
 import { digestOf } from "./digest.ts";
 import type { InboundMessage } from "./types.ts";
 
@@ -52,7 +52,10 @@ function named(tag: string, projects: readonly ProjectEntry[]): readonly Project
   return projects.filter((project) => withoutAccents(project.name) === withoutAccents(tag));
 }
 
-/** `mention` is the word that calls the assistant. In front of the text it does not count as the beginning. */
+/**
+ * `mention` is the word that calls the assistant. A tag at the beginning of the message or right behind the mention says where to work,
+ * and any other tag can be a word of the wish, as in "fix issue #12".
+ */
 export function routeOf(
   message: InboundMessage,
   projects: readonly ProjectEntry[],
@@ -65,17 +68,17 @@ export function routeOf(
     reason,
     names: of,
   });
-  const said = (message.text ?? "").normalize("NFC");
-  const text = mention === undefined ? said : withoutMention(said, mention);
-  const tags = [...text.matchAll(TAG)].map((match) => ({
-    // A sign or an emoji in front of it says nothing.
-    isFirst: !/[\p{L}\p{N}]/u.test(text.slice(0, match.index)),
-    found: named(match[1] ?? "", projects),
-  }));
-  const first = tags.find((tag) => tag.isFirst);
-  // Whoever begins with a tag means a project. A wrong letter in it must not lead into another one.
-  if (first !== undefined && first.found.length === 0) return ask("no_project");
-  const meant = first !== undefined ? [first] : tags.filter((tag) => tag.found.length > 0);
+  const tags = partsAround(message.text ?? "", mention).flatMap((part) =>
+    [...part.matchAll(TAG)].map((match, at) => ({
+      // A sign or an emoji in front of it says nothing.
+      isAddress: at === 0 && !/[\p{L}\p{N}]/u.test(part.slice(0, match.index)),
+      found: named(match[1] ?? "", projects),
+    })),
+  );
+  const addresses = tags.filter((tag) => tag.isAddress);
+  // Whoever writes a tag there means a project. A wrong letter in it must not lead into another one.
+  if (addresses.some((tag) => tag.found.length === 0)) return ask("no_project");
+  const meant = addresses.length > 0 ? addresses : tags.filter((tag) => tag.found.length > 0);
   const found = [...new Set(meant.flatMap((tag) => tag.found))];
   if (found.length > 1) {
     const isOneName = meant.some((tag) => tag.found.length > 1);

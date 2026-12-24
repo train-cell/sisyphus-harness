@@ -86,10 +86,11 @@ const mentions = (text: string, mention: string): boolean =>
 /** Around a mention stand spaces, signs, emoji and marks that nobody sees. What is said begins with a letter, a digit, a tag or a name. */
 const BETWEEN = "[^\\p{L}\\p{N}#@]*";
 
-/** The text without the mention that it begins with, however often it stands there. It calls the assistant and is no part of the wish. */
-export function withoutMention(text: string, mention: string): string {
-  const first = new RegExp(`^(?:${BETWEEN}${alone(mention)}${BETWEEN})+`, "iu");
-  return text.normalize("NFC").replace(first, "");
+/** The text in parts: how it begins, and what follows each mention. The mention calls the assistant and is no part of the wish. */
+export function partsAround(text: string, mention: string | undefined): string[] {
+  const whole = text.normalize("NFC");
+  const parts = mention === undefined ? [whole] : whole.split(new RegExp(alone(mention), "iu"));
+  return parts.map((part) => part.replace(new RegExp(`^${BETWEEN}`, "u"), ""));
 }
 
 export class Allowlist {

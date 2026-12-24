@@ -65,6 +65,8 @@ export type Received =
   | { readonly kind: "refused"; readonly reason: Refusal };
 
 const MOST_CHATS = 4;
+/** So many chats keep their turn. Of more, one without a message is forgotten, and counts as new when it writes again. */
+const MOST_TURNS = 1_000;
 const MOST_FAILURES = 3;
 /** Each part of an answer carries the marker, so that no part that comes back is taken for a question. */
 function partsOf(text: string, traits: ChannelTraits): string[] {
@@ -121,7 +123,8 @@ export class Gateway {
   /**
    * Begins to answer the oldest message of each chat, as far as there is room. It does not wait for the answers: `answered` hears when one
    * is done, and then the next message of that chat can have its turn. The chat whose last turn is the longest ago comes first, so whoever
-   * writes a hundred messages waits for a hundred turns, and nobody else does.
+   * writes a hundred messages waits for a hundred turns, and nobody else does. A chat keeps its turn while nothing of it waits: a program
+   * that writes again after each answer would otherwise be new each time, and always first.
    */
   async start(answered: () => void = () => undefined): Promise<void> {
     const { kernel, channel, lease } = this.#options;
@@ -134,7 +137,10 @@ export class Gateway {
     };
     for (const waiting of await waitingMessages(kernel, channel, unreadable))
       if (!chats.has(waiting.message.chat_id)) chats.set(waiting.message.chat_id, waiting);
-    for (const chat of this.#turns) if (!chats.has(chat)) this.#turns.delete(chat);
+    for (const chat of this.#turns) {
+      if (this.#turns.size <= MOST_TURNS) break;
+      if (!chats.has(chat)) this.#turns.delete(chat);
+    }
     const neverYet = [...chats.keys()].filter((chat) => !this.#turns.has(chat));
     for (const chat of [...neverYet, ...this.#turns]) {
       if (this.#busy.size >= MOST_CHATS) return;

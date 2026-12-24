@@ -6,7 +6,7 @@ import type { AnswerRequest } from "../../src/core/gateway.ts";
 import { waitingRows } from "../../src/core/outbox.ts";
 import { startFakeChannel } from "../support/fake-channel.ts";
 import { answerAll, gatewayOn, inbound, TRAITS, workerOn } from "../support/fixtures.ts";
-import { openHome, outboxRows, type TestHome } from "../support/kernel.ts";
+import { contentFiles, openHome, outboxRows, type TestHome } from "../support/kernel.ts";
 
 describe("Gateway", () => {
   let home: TestHome;
@@ -264,6 +264,59 @@ describe("Gateway", () => {
     }
     const order = (await replies()).map(({ chat_id }) => chat_id);
     expect(order).toEqual(["flood", "α", "b", "γ", "d", "ε", "flood"]);
+  });
+
+  it("a program that writes again after each answer takes no turn of another chat", async () => {
+    const clock = new SimClock("2026-12-24T07:00:00Z");
+    const gateway = gatewayOn(home.system, {
+      ...{ rules: { max_replies_per_minute: 2 }, clock },
+      answer: async () => "ok",
+    });
+    let written = 0;
+    const program = () => {
+      written += 1;
+      return gateway.receive(inbound({ chat_id: "program", message_id: `p-${written}` }));
+    };
+    const order = async () => (await replies()).map(({ chat_id }) => chat_id);
+    // It is alone at first, and then never has more than this one message.
+    const minuteOver = async () => {
+      await answerAll(gateway);
+      if ((await order()).filter((chat) => chat === "program").length === written) await program();
+      clock.advance(30_000);
+    };
+    await program();
+    await minuteOver();
+    await minuteOver();
+    for (const number of [1, 2, 3])
+      await gateway.receive(inbound({ chat_id: "κάτοχος", message_id: `o-${number}` }));
+    for (let half = 0; half < 6; half += 1) await minuteOver();
+    expect((await order()).slice(2)).toEqual([1, 2, 3].flatMap(() => ["κάτοχος", "program"]));
+  });
+
+  it("many of the longest messages stop nobody, and reading them leaves nothing behind in the store", async () => {
+    const clock = new SimClock("2026-12-24T07:00:00Z");
+    const answered: string[] = [];
+    const gateway = gatewayOn(home.system, {
+      ...{ rules: { max_replies_per_minute: 2 }, clock },
+      answer: async ({ text }) => {
+        answered.push(text.slice(0, 12));
+        return "ok";
+      },
+    });
+    // Together more than a line of the kernel can hold.
+    for (let number = 0; number < 120; number += 1)
+      await gateway.receive(
+        inbound({
+          chat_id: "long",
+          message_id: `l-${number}`,
+          text: `#site ${number} ${"ά".repeat(19_000)}`,
+        }),
+      );
+    await gateway.receive(inbound({ chat_id: "other", message_id: "other", text: "#site other" }));
+    await answerAll(gateway);
+    expect(answered).toEqual([expect.stringMatching(/^#site 0 /), "#site other"]);
+    expect(await unanswered()).toHaveLength(119);
+    expect(contentFiles(home.home)).toEqual([]);
   });
 
   it("four chats that never stop writing do not keep a fifth one waiting", async () => {
