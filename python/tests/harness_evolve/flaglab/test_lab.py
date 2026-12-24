@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from harness_eval.graders.authoring import write_task
-from harness_evolve.flaglab.catalogue import FILE, TRIED, measured_in, switches_id
+from harness_evolve.propose.standing import FILE, TRIED, measured_in, switches_id
 from harness_evolve.prove import PLACE
 from harness_evolve.switches import OBSERVE, PROPOSE
 from tests.harness_eval.arena.arena_kit import question_draft

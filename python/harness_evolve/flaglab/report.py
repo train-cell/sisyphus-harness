@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Final
 
 from harness_evolve.flaglab.bench import ArenaBench, Spent
-from harness_evolve.flaglab.catalogue import Standing
 from harness_evolve.flaglab.search import HARMS, HELPS, SAME, SOLVES_MORE, UNKNOWN, Found, Seen
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.operators import Say, say
+from harness_evolve.propose.standing import Standing
 
 DEAD: Final = "never_fired"
 NOT_TRIED: Final = "not_tried"
@@ -123,6 +123,9 @@ class Report:
         def told(english: str, greek: str) -> str:
             return say((english, greek), language)
 
+        if self.spent is None:
+            # It did not begin, so there is nothing to say about any switch.
+            return self.why_none
         flags = sorted({*self.asked, *self.standing.own})
         width = max(map(len, flags))
         lines = [told(f"Switches of {self.model_id}", f"Διακόπτες του {self.model_id}")]

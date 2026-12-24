@@ -17,7 +17,7 @@ import pytest
 from harness_eval.gate.trial import BASELINE
 from harness_eval.stats import AttemptRow, Metric, typical_values
 from harness_evolve.flaglab.bench import AGAIN, REPEAT
-from harness_evolve.flaglab.catalogue import TRIED, with_needs, without
+from harness_evolve.flaglab.catalogue import with_needs, without
 from harness_evolve.flaglab.compared import compared
 from harness_evolve.flaglab.search import (
     HARMS,
@@ -31,6 +31,7 @@ from harness_evolve.flaglab.search import (
     search,
     seeded,
 )
+from harness_evolve.propose.standing import TRIED
 
 FILTERS, CACHE, EVIDENCE = "context.output_filters", "context.read_cache", "context.evidence_lines"
 CHECK, RULES, RECIPES = "runtime.input_check", "context.triggered_rules", "router.recipes"

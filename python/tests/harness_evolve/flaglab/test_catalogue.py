@@ -9,16 +9,9 @@ from pathlib import Path
 
 import pytest
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.flaglab.catalogue import (
-    FILE,
-    TRIED,
-    file_of,
-    measured_in,
-    standing_of,
-    switches_id,
-    why_left_out,
-)
+from harness_evolve.flaglab.catalogue import file_of, why_left_out
 from harness_evolve.propose.part import POLICY, built_in, of_model
+from harness_evolve.propose.standing import FILE, TRIED, measured_in, standing_of, switches_id
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_memory.memory_support import PATIENCE_S
 

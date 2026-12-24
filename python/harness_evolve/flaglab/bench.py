@@ -45,10 +45,11 @@ from harness_protocol.canonical import canonical_sha256
 from harness_evolve.economics.amounts import Amount
 from harness_evolve.economics.used import ROOM, Used, used_in
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.flaglab.catalogue import FILE, file_of, switches_id
+from harness_evolve.flaglab.catalogue import file_of
 from harness_evolve.flaglab.compared import LEAST_GAIN, compared
 from harness_evolve.flaglab.search import NoRoom, Seen
 from harness_evolve.observe.record import Json
+from harness_evolve.propose.standing import FILE, switches_id
 from harness_evolve.prove.arm import PLACE, Tried, check_laid, lay
 from harness_evolve.prove.told import Told
 

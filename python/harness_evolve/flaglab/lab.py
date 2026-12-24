@@ -27,16 +27,7 @@ from harness_evolve.clock import Clock
 from harness_evolve.economics.amounts import NOTHING, Amount
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.flaglab.bench import ArenaBench, Budget, suite_of
-from harness_evolve.flaglab.catalogue import (
-    FILE,
-    TRIED,
-    Standing,
-    file_of,
-    rows_of,
-    standing_of,
-    switches_id,
-    why_left_out,
-)
+from harness_evolve.flaglab.catalogue import file_of, why_left_out
 from harness_evolve.flaglab.report import Report, change_text, why_none
 from harness_evolve.flaglab.search import HELPS, Found, NoRoom, search
 from harness_evolve.observe.cases import CHANGE, Case, tasks_of
@@ -46,6 +37,14 @@ from harness_evolve.propose.part import POLICY, Part, part_of
 from harness_evolve.propose.proposal import Proposal, Proposer, Searched
 from harness_evolve.propose.rank import saving_of
 from harness_evolve.propose.runs import LAST_STATES, is_late, run_of, search_folder
+from harness_evolve.propose.standing import (
+    FILE,
+    TRIED,
+    Standing,
+    rows_of,
+    standing_of,
+    switches_id,
+)
 from harness_evolve.propose.words import UNMEASURED
 from harness_evolve.prove.arm import Tried
 from harness_evolve.prove.told import Told, read_json
