@@ -4,7 +4,9 @@
 mod common;
 
 use common::Home;
-use common::machine::{ok, person_with_run, refused, start_calm, start_on_machine};
+use common::machine::{
+    contract, ok, person_with_run, refused, start_calm, start_on_machine, submit,
+};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
@@ -378,5 +380,76 @@ fn a_turn_and_a_month_have_their_own_limits_and_their_own_sums() {
     assert_eq!(
         refused(&mut system, "guards.reserve", in_turn(3, 2, 1, 0.01)),
         "ERR_BUDGET_EXHAUSTED"
+    );
+}
+
+/// Two helpers work at the same time. Each has room below its own limit, and both together have less than they want.
+#[test]
+fn two_helpers_at_once_cannot_go_past_the_limit_of_the_task_above_them() {
+    let (home, _kernel) = world(json!({"max_tokens": 1000}));
+    let helpers = ["run-left", "run-right"];
+    let mut system = home.system();
+    for helper in helpers {
+        let caps = json!({"max_tokens": 1000});
+        let below = contract(helper, "sess-person", "/Users/example/project", caps);
+        submit(&mut system, below, json!({"parent_run_id": RUN}));
+    }
+    let gate = Arc::new(Barrier::new(helpers.len()));
+    let reserved = std::thread::scope(|scope| {
+        let work = |helper: &'static str| {
+            let mut client = home.system();
+            let gate = Arc::clone(&gate);
+            scope.spawn(move || {
+                gate.wait();
+                let mut won = 0;
+                for attempt in 1..=10 {
+                    let mut wish = wish(attempt, 90, Some(0.0));
+                    wish["run_id"] = json!(helper);
+                    let answer = client.call("guards.reserve", wish);
+                    if answer.get("result").is_some() {
+                        won += 90;
+                    } else {
+                        let code = &answer["error"]["data"]["code"];
+                        assert_eq!(code, "ERR_BUDGET_EXHAUSTED", "{answer}");
+                    }
+                }
+                won
+            })
+        };
+        let both = helpers.map(work);
+        both.into_iter().map(|one| one.join().unwrap()).sum::<i64>()
+    });
+    // Eleven times 90 fits into 1,000, and a twelfth time does not.
+    assert_eq!(reserved, 990);
+    let check = ok(&mut system, "guards.check_budget", wish(99, 11, Some(0.0)));
+    assert_eq!(check["fits"], json!(false), "{check}");
+}
+
+/// The kernel dies while a model answers. Nobody knows what the call has used, so what was held for it stays counted, also for whoever
+/// asks after the new start, until somebody says what it was.
+#[test]
+fn a_kernel_that_dies_between_reserve_and_settle_keeps_the_reservation() {
+    let home = Home::new();
+    let first = start_calm(&home);
+    person_with_run(&home, RUN, json!({"max_tokens": 1000}));
+    let mut system = home.system();
+    let held = ok(&mut system, "guards.reserve", wish(1, 700, Some(0.0)));
+    // A SIGKILL, as `Kernel` gives it when it is dropped.
+    drop(first);
+    let _second = start_calm(&home);
+    let mut system = home.system();
+    assert_eq!(
+        refused(&mut system, "guards.reserve", wish(2, 400, Some(0.0))),
+        "ERR_BUDGET_EXHAUSTED"
+    );
+    let entry = &held["entry_id"];
+    let settle = json!({"run_id": RUN, "lease_epoch": 0, "entry_id": entry, "outcome": "used",
+                        "tokens": 200, "cost_usd": 0.0});
+    ok(&mut system, "guards.settle", settle);
+    ok(&mut system, "guards.reserve", wish(2, 400, Some(0.0)));
+    let check = ok(&mut system, "guards.check_budget", wish(3, 400, Some(0.0)));
+    assert_eq!(
+        (&check["fits"], &check["run"]["settled_tokens"]),
+        (&json!(true), &json!(200))
     );
 }
