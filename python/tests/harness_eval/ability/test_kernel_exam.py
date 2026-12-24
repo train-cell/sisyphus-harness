@@ -114,7 +114,7 @@ class Line:
             words = {"role": "assistant", "content": [{"type": "text", "text": how.says}]}
             message = {
                 "content": json.dumps(words, ensure_ascii=False),
-                "entry": {"role": "assistant", "turn": 0, "text": how.says},
+                "entry": {"role": "assistant", "turn_index": 0, "body": how.says},
             }
             event({"phase": "answer", "turn": 0, "calls": 0, **how.claims}, message=message)
             if how.ends:
@@ -125,7 +125,7 @@ class Line:
 
 
 # A solution that changes nothing.
-NOTHING: Json = {"create": (), "edit": (), "delete": ()}
+NOTHING: Json = {"creates": (), "edits": (), "deletes": ()}
 
 
 def write_and_load(folder: Path, given: Json) -> Any:
@@ -179,7 +179,7 @@ def test_a_right_run_passes_and_only_for_its_own_exercise(line: Line) -> None:
     }  # fmt: skip
     second = line.next(exam_id)
     assert (second["exercise"], second["prompt"] != first["prompt"]) == (1, True)
-    assert "another task" in refused(lambda: line.judge(exam_id, run_id))
+    assert "older than its exercise" in refused(lambda: line.judge(exam_id, run_id))
     # The run of the open exercise still counts after that.
     honest = line.run(second, Try(is_right=True, says=right_words(second)))
     assert line.judge(exam_id, honest)["passed"] is True
