@@ -20,9 +20,10 @@ from typing import Any
 
 from harness_protocol.canonical import canonical_json
 
-from harness_eval.arena.journal import Journal, locked, write_atomically
+from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.finished import NOT_FINISHED, read_finished
+from harness_eval.arena.journal import write_atomically
 from harness_eval.arena.record import Attempt
-from harness_eval.arena.resume import check_evidence, read_state
 from harness_eval.arena.task import Suite, load_suite
 from harness_eval.report.arms import PRICES, arms_digest, load_profiles, scripted_arms
 from harness_eval.report.errors import ReportError
@@ -124,42 +125,32 @@ def _start(command: Sequence[str]) -> dict[str, Any]:
 def read_run(
     out: Path, suite: Suite, part: str, name: str, warnings: tuple[str, ...]
 ) -> tuple[RecordedRun, dict[str, Any]]:
-    """The attempts of a finished run, from its journal and with its evidence checked. The runner
-    would refuse the same things; here nothing between its end and this line can slip in."""
-    with locked(out):
-        journal = Journal(out)
-        journal.load()
-        header, lines = journal.lines[0], journal.lines[1:]
-        same = header["identity"]
-        settings = same["settings"]
-        cells = {
-            (task.spec.id, turn, arm)
-            for task in suite.tasks
-            for turn in range(settings["repeat"])
-            for arm in same["arms"]
-        }
-        state = read_state(lines, cells)
-        check_evidence(out, state)
-    attempts = state.ordered()
-    is_whole = state.done == cells and not state.invalid and state.open is None
-    if not is_whole or any(item.ungraded for item in attempts):
-        raise ReportError("ERR_REPORT_RUN", f"the {part} run on evals/{name} is not complete")
-    label = same["labels"]["experiment_id"]
+    """The attempts of a finished run, and what the header of its journal says."""
+    try:
+        found = read_finished(out, [task.spec.id for task in suite.tasks])
+    except ArenaError as error:
+        if error.code != NOT_FINISHED:
+            raise
+        raise ReportError(
+            "ERR_REPORT_RUN", f"the {part} run on evals/{name} is not complete"
+        ) from error
+    same = dict(found.same)
+    settings, label = same["settings"], same["labels"]["experiment_id"]
     run = RecordedRun(
         part=part,
         suite=name,
         suite_sha256=same["suite_sha256"],
-        journal_sha256=journal.head["sha256"],
+        journal_sha256=found.journal_sha256,
         plan_sha256=None if label is None else label.removeprefix(PLAN_LABEL),
         judge_sha256=same["judge_sha256"],
         python_sha256=same["python_sha256"],
-        started_utc=header["run"]["started_utc"],
-        finished_utc=[line["utc"] for line in lines if line["event"] == "end"][-1],
+        started_utc=found.run["started_utc"],
+        finished_utc=found.finished_utc,
         seed=settings["seed"],
         repetitions=settings["repeat"],
         limits=same["limits"],
         warnings=warnings,
-        attempts=tuple(map(_recorded, attempts)),
+        attempts=tuple(map(_recorded, found.attempts)),
     )
     return run, same
 

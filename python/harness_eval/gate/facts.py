@@ -1,0 +1,166 @@
+"""What only the kernel knows about a candidate, as it hands it to the gate: the two versions in the
+store, who wrote the change and how able they are, what was registered, which runs and which looks
+there were, and what the critic has said. Nothing here comes from the one who asks for a decision.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, fields
+from typing import Any, Final, get_type_hints
+
+from harness_eval.gate.errors import GateError
+from harness_eval.gate.policy import RINGS
+
+WRONG: Final = "ERR_GATE_REQUEST"
+PRIVATE_LOOK, SEALED_LOOK = "private_validation", "sealed_confirmation"
+
+
+@dataclass(frozen=True, slots=True)
+class Author:
+    model_id: str
+    level: int
+
+
+@dataclass(frozen=True, slots=True)
+class Conformance:
+    """The receipt of the checks of a part (plan §12). It names the version that was checked."""
+
+    candidate_sha256: str
+    checks_total: int
+    checks_passed: int
+    negative_total: int
+    negative_refused: int
+
+
+@dataclass(frozen=True, slots=True)
+class Registration:
+    experiment_id: str
+    primary_outcome: str
+    margin: float
+    max_attempts: int
+    scorer_sha256: str
+    registered_utc: str
+
+
+@dataclass(frozen=True, slots=True)
+class KnownRun:
+    """One arm of a run of the arena, as it was written down when it began and when it ended."""
+
+    arena_run_id: str
+    started_utc: str
+    finished_utc: str | None
+    journal_sha256: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Look:
+    experiment_id: str
+    split: str
+    suite_sha256: str
+    candidate_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class Said:
+    """The answer of the critic, from the record of its run. `new_is` is the letter under which it
+    saw the candidate, and `was_asked` says that its question was the one of the gate."""
+
+    model_id: str
+    level: int
+    is_correlated: bool
+    has_ended: bool
+    was_asked: bool
+    new_is: str
+    answer: str
+
+
+@dataclass(frozen=True, slots=True)
+class Facts:
+    candidate_id: str
+    artifact_id: str
+    trust_ring: str
+    is_new: bool
+    candidate_sha256: str
+    baseline_sha256: str | None
+    # Files of the change that only a person changes.
+    ring0: tuple[str, ...]
+    base_is_live: bool
+    # Both versions are in the store as they were staged, and the old one can be put back.
+    is_whole: bool
+    way_back: bool
+    # What the new version may do and the old one may not.
+    asks_for: tuple[str, ...]
+    # The examples that the contract of the change wants to put right.
+    expected_fixes: tuple[str, ...]
+    authors: tuple[Author, ...]
+    is_sealed: bool
+    is_switched_on: bool
+    conformance: Conformance | None
+    registration: Registration | None
+    runs: tuple[KnownRun, ...]
+    looks: tuple[Look, ...]
+    critic: Said | None
+
+    def to_json(self) -> dict[str, Any]:
+        """The very form that `parse` reads."""
+        found = asdict(self)
+        return {name: list(one) if isinstance(one, tuple) else one for name, one in found.items()}
+
+
+_ONE: Final[Mapping[str, type]] = {
+    "conformance": Conformance,
+    "registration": Registration,
+    "critic": Said,
+}
+_MANY: Final[Mapping[str, type]] = {"authors": Author, "runs": KnownRun, "looks": Look}
+_TEXTS: Final = frozenset({"ring0", "asks_for", "expected_fixes"})
+
+
+def parse(data: object) -> Facts:
+    """Exactly these names with exactly these types. A fact that is missing is no good news."""
+    given = _names("the facts", data, Facts)
+    found: dict[str, Any] = {}
+    for name, value in given.items():
+        if name in _ONE:
+            found[name] = None if value is None else _record(name, _ONE[name], value)
+        elif name in _MANY:
+            found[name] = tuple(_record(name, _MANY[name], one) for one in _list(name, value))
+        elif name in _TEXTS:
+            if not all(isinstance(one, str) for one in _list(name, value)):
+                raise GateError(WRONG, f"{name} is a list of texts")
+            found[name] = tuple(value)
+        else:
+            found[name] = _value(name, get_type_hints(Facts)[name], value)
+    if found["trust_ring"] not in RINGS:
+        raise GateError(WRONG, "nobody knows this ring")
+    return Facts(**found)
+
+
+def _names(what: str, data: object, kind: type) -> Mapping[str, Any]:
+    wanted = {field.name for field in fields(kind)}
+    if not isinstance(data, dict) or set(data) != wanted:
+        there = set(data) if isinstance(data, dict) else set()
+        raise GateError(WRONG, f"{what}: missing or unknown is {', '.join(sorted(there ^ wanted))}")
+    return data
+
+
+def _list(name: str, value: object) -> list[Any]:
+    if not isinstance(value, list):
+        raise GateError(WRONG, f"{name} is a list")
+    return value
+
+
+def _record(name: str, kind: type, data: object) -> Any:
+    hints = get_type_hints(kind)
+    given = _names(name, data, kind)
+    return kind(**{key: _value(f"{name}.{key}", hints[key], one) for key, one in given.items()})
+
+
+def _value(name: str, kind: Any, value: object) -> object:
+    """true is no number, and a whole number is a fraction too."""
+    if kind is float and type(value) is int:
+        return float(value)
+    if type(value) is kind or (kind == str | None and (value is None or type(value) is str)):
+        return value
+    raise GateError(WRONG, f"{name} has the wrong type")
