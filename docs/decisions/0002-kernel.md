@@ -448,10 +448,13 @@ logs, compilers, stack traces, diffs, JSON and logs by what they are, and any ot
 
 - **It only reads.** The whole output stays in the store. The answer says what the output is, how many lines are shown, and what is missing by
   its kind. Whoever asks shows the digest beside it.
+- **What a terminal does not show is counted too:** a line that was written over, and a text in an order without an end. Such an output is
+  not called whole, and one without any letter says so. In a file with no other line end, `\r` is one.
 - **The run decides what may be read.** The output has to belong to the project of the run, as for `store.get_blob`.
 - **The kernel does not look into the output itself.** It belongs to somebody else. The program that counts tokens does it, with the same limits
   of time and memory, in a process of its own for each output. So nobody who counts waits for a long output, and one at which the
-  process ended is not tried again. An output above 64 MiB is `ERR_BLOB_TOO_LARGE`.
+  process ended is not tried again. They are shortened one after the other, and the question for the process is written only when its turn
+  comes: it can have six times the size of the output. An output above 64 MiB is `ERR_BLOB_TOO_LARGE`.
 
 ## Not in this build
 
