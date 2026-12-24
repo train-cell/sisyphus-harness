@@ -124,6 +124,9 @@ The sealed batch is tried once and never again. Its ten families say no when mor
 than luck explains, or when one is lost at once. Two equal versions fail it in 2 of 100 cases when they solve 95% (it was 9 with five families),
 and in 6 of 100 when they solve 90%. A version that falls from 95% to 70% fails it in 93 of 100.
 
+These chances are exact for tasks that are all equally sure. When some are less sure than others, two equal versions lose one more often: in
+10 of 100 played trials at 95% on average, and in 16 at 90% (before: 44 and 60).
+
 ## Unseen tasks
 
 Each home makes its own with `evals/generator`, in folders that only the owner can open. The kernel counts a look before it happens, over
@@ -182,6 +185,25 @@ The attempts come one after the other, because two at once would slow each other
 A trial has 14 days. The computer does not have to be on all the time, because the same command goes on where it was. You can change that in
 `config/limits.json` with `{"trials": {"max_days": 21}}`, from 1 to 60 days, and it holds for trials that begin afterwards. With 14 days an
 attempt may take nine minutes, and with 60 days 37 minutes. After that the change makes room for the next one.
+
+## How sure a decision is
+
+We have played whole trials with made-up versions, 400 for each number, and asked the real gate. How often a task is solved differs from task
+to task, and the head of a column is the average of the old version. A number says how many of 100 trials ended with an accept.
+
+| The change | 100% | 98% | 95% | 90% | 80% |
+|---|---|---|---|---|---|
+| saves 40% of the tokens | 99 | 54 | 43 | 31 | 18 |
+| saves 20% of the tokens | 52 | 32 | 21 | 18 | 7 |
+| cures the weakness | 89 | 53 | 33 | 31 | 19 |
+| changes nothing | 0 | 0 | 0 | 0 | 0 |
+| loses 12 of 100 tasks | 0 | | 0 | 0 | 0 |
+
+- **A wrong accept** did not happen in 6,400 trials of versions that change nothing, lose 12 points or cure nothing.
+- **A good change** that does not pass mostly stays undecided, because 30 open families cannot exclude a loss of ten points when luck takes a few
+  attempts. The less sure the harness is of its open tasks, the fewer good changes it can prove.
+- **One attempt in a hundred that runs in a circle** no longer takes the proof away: a saving of 40% passes in 61 of 100 trials (before: 2).
+- **A saving of 40% that takes 30% more time** was a no in each of 400 trials.
 
 ## The rules
 
