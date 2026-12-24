@@ -195,6 +195,19 @@ describe("a part that goes to it", () => {
     expect(await privacyOf(next?.run_id)).toMatchObject({ local_only: true });
   });
 
+  it("works in the usual mode too, in which every change is asked about", async () => {
+    await shop.scene([...OURS, verdict()]);
+    willDo(shop, "mkdir -p one; echo καλό > one/x.txt");
+    const words = GIVEN.filter((word) => word !== "-m" && word !== "accept-edits");
+    const ran = await shop.cli(["run", "Δύο φάκελοι", ...words, ...CHECK], atTerminal());
+    expect(ran.exit, ran.screen).toBe(0);
+    expect([onBranch(shop, "one/x.txt"), onBranch(shop, "two/x.txt")]).toEqual([
+      "καλό\n",
+      "good\n",
+    ]);
+    expect(flat(ran)).toContain("claude has ended with exit code 0");
+  });
+
   it("is the same with the other program, which is talked to while it works", async () => {
     await agreeTo(shop, programs, "codex");
     await shop.scene([...OURS, verdict()]);

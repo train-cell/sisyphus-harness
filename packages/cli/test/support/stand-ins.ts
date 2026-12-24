@@ -99,11 +99,17 @@ export const OURS = [
   partOf("part-2", writes("two/x.txt", "good\n")),
   partOf("part-2", says(text("The second part is done."))),
 ];
-/** Our own review of what came from outside. It is the only request without a mark, so it stands last. */
+/**
+ * Our own review of what came from outside. It reads in a copy that has no branch, and nobody else does. After a crash an agent can ask once
+ * more than the scene has planned, and without this mark it would get the verdict.
+ */
 export const verdict = (...findings: readonly string[]) =>
-  says(
-    text(
-      `Το διάβασα.\n${JSON.stringify({ verdict: findings.length === 0 ? "good" : "repair", findings })}`,
+  at(
+    "Git: no branch, at",
+    says(
+      text(
+        `Το διάβασα.\n${JSON.stringify({ verdict: findings.length === 0 ? "good" : "repair", findings })}`,
+      ),
     ),
   );
 /** One agent of ours does what the parts have left. */

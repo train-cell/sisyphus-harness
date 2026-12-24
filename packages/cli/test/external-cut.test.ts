@@ -51,8 +51,8 @@ describe("a task that ends while the program works", () => {
       ["run", "Δύο φάκελοι", ...GIVEN, ...CHECK],
       atTerminal({ interrupted: stop.signal }),
     );
-    await until(isMade("one/x.txt"));
-    expect(sleepers("81.26", "82.26")).toHaveLength(2);
+    // The file is there a moment before the last one of them begins to sleep.
+    await until(() => sleepers("81.26", "82.26").length === 2);
     // All of it is one group of its own, so nothing of ours can be hit when it is ended.
     const groups = new Set(groupsOf("81.26", "82.26"));
     expect(groups.size).toBe(1);
