@@ -129,6 +129,30 @@ describe("run", () => {
   });
 });
 
+describe("the tools of a run", () => {
+  it("are only those that --tools names, and it opens nothing that the mode keeps closed", async () => {
+    const given = async (...words: string[]) => {
+      const server = await shop.scene([says(text("Ναι."))]);
+      const { exit, err } = await run(["Κοίτα το", ...words]);
+      expect([exit, err]).toEqual([0, expect.any(String)]);
+      return server.player.requests[0]?.request.tools.map(({ name }) => name).sort();
+    };
+    const all = await given("--mode", "accept-edits");
+    expect(all).toEqual(expect.arrayContaining(["bash", "edit", "read", "write"]));
+    expect(await given("--mode", "accept-edits", "--tools", "read,bash")).toEqual(["bash", "read"]);
+    expect(await given("--mode", "plan", "--tools", "read,write")).toEqual(["read"]);
+    const [{ run_id } = { run_id: "" }] = (await shop.at.system.call("run.list", {})).runs;
+    const { contract } = (await shop.at.system.call("run.review", { run_id })).run;
+    expect(contract.tool_classes).toEqual(["read"]);
+    expect(await given("--tools", "none")).toEqual([]);
+    const wrong = await run(["Κοίτα το", "--tools", "read,sudo"]);
+    expect([wrong.exit, wrong.err]).toEqual([
+      2,
+      expect.stringContaining("read, edit, write, bash"),
+    ]);
+  });
+});
+
 describe("a conversation that goes on", () => {
   it("keeps the places of --scope also after a plan in between", async () => {
     await shop.scene([says(text("Ναι."))]);
