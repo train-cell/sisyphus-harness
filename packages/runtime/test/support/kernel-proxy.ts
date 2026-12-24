@@ -19,6 +19,10 @@ export interface KernelProxy {
    * two names are of one length, because each message says how long it is.
    */
   forgets(method: string, as: string): void;
+  /** Every call of this method comes to the kernel so much later, as on a computer that has much to do. */
+  delays(method: string, ms: number): void;
+  /** The methods that were called through here, in their order. */
+  readonly asked: string[];
 }
 
 export async function proxyTo(realHome: string): Promise<KernelProxy> {
@@ -30,6 +34,8 @@ export async function proxyTo(realHome: string): Promise<KernelProxy> {
   let server: Server | null = null;
   let kept: string | null = null;
   let renamed: readonly [string, string] | null = null;
+  let slow: readonly [string, number] | null = null;
+  const heard: string[] = [];
   const mend = async () => {
     server = createServer((near) => {
       const far = connect(join(realHome, "run", "kernel.sock"));
@@ -48,9 +54,14 @@ export async function proxyTo(realHome: string): Promise<KernelProxy> {
       far.pipe(near);
       const asked = new Transform({
         transform: (sent: Buffer, _encoding, done) => {
-          if (renamed === null) return done(null, sent);
-          const text = sent.toString("latin1").replaceAll(`"${renamed[0]}"`, `"${renamed[1]}"`);
-          done(null, Buffer.from(text, "latin1"));
+          const given = sent.toString("latin1");
+          for (const [, method = ""] of given.matchAll(/"method":\s*"([^"]+)"/g))
+            heard.push(method);
+          const text = renamed === null ? given : given.replaceAll(...quoted(renamed));
+          const wait = slow !== null && given.includes(`"${slow[0]}"`) ? slow[1] : 0;
+          const passOn = () => done(null, Buffer.from(text, "latin1"));
+          if (wait === 0) passOn();
+          else setTimeout(passOn, wait);
         },
       });
       near.pipe(asked).pipe(far);
@@ -73,5 +84,10 @@ export async function proxyTo(realHome: string): Promise<KernelProxy> {
     if (method.length !== as.length) throw new Error("the two names have to be of one length");
     renamed = [method, as];
   };
-  return { home, cut, mend, keepAnswersTo, forgets };
+  const delays = (method: string, ms: number) => {
+    slow = [method, ms];
+  };
+  return { home, cut, mend, keepAnswersTo, forgets, delays, asked: heard };
 }
+
+const quoted = ([from, to]: readonly [string, string]) => [`"${from}"`, `"${to}"`] as const;

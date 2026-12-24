@@ -12,7 +12,6 @@ import type {
   ToolSpec,
 } from "../../src/loop/ports.ts";
 import type { ModelRequest, ProviderAdapter } from "../../src/providers/types.ts";
-import { args, call, calls, replay, says, text } from "../support/replay.ts";
 import {
   allowAll,
   contractOf,
@@ -23,7 +22,8 @@ import {
   run,
   TestClock,
   World,
-} from "../support/task.ts";
+} from "../support/made-up.ts";
+import { args, call, calls, replay, says, text } from "../support/replay.ts";
 
 const BASH: ToolSpec = {
   name: "bash",

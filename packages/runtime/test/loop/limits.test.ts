@@ -1,6 +1,8 @@
 /** Limits of turns, tokens, cost and time, and who may be asked at all (plan 5.4, H4, H8). */
-import { afterEach, describe, expect, it } from "vitest";
-import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
+import { renameSync } from "node:fs";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { systemClock } from "../../src/clock.ts";
+import type { AttemptWish } from "../../src/kernel/run-store.ts";
 import { Secret } from "../../src/providers/credentials.ts";
 import type { ModelInfo } from "../../src/providers/types.ts";
 import {
@@ -14,9 +16,11 @@ import {
   testModel,
   text,
 } from "../support/replay.ts";
-import { contractOf, run, START, TestClock, World } from "../support/task.ts";
+import { closePlaces, closeTasks, Place, run } from "../support/task.ts";
 
 afterEach(closeReplays);
+afterEach(closePlaces);
+afterAll(closeTasks);
 
 const usage = (input: number, output: number, cached = 0) => ({
   usage: {
@@ -35,6 +39,8 @@ const priced: ModelInfo = {
   ...testModel,
   price: { inputPerMtok: 10, cachedInputPerMtok: 1, outputPerMtok: 100, asOf: "2026-03-01" },
 };
+
+const utc = (at: number) => new Date(at).toISOString();
 
 /** The same replay as if it were a provider outside: https, with a key, and allowed by the contract. */
 const BY_PERSON = {
@@ -60,6 +66,21 @@ async function remote(turns: unknown[], model: ModelInfo) {
   return { adapter, server, asked: () => asked };
 }
 const outside = { privacy: { local_only: false, allowed_providers: ["remote"] } };
+/** The owner allows money. Without this the kernel allows none. */
+const RICH = { day: { max_cost_usd: 1_000 } };
+
+/** A run whose owner allows money, and what it asked for before each request. */
+async function paid(adapter: ReturnType<typeof adapterFor>, caps = {}) {
+  const at = await Place.make({ contract: { ...outside, caps } });
+  at.limits(RICH);
+  const wishes: AttemptWish[] = [];
+  const reserve = at.store.reserve.bind(at.store);
+  at.store.reserve = (wish) => {
+    wishes.push(wish);
+    return reserve(wish);
+  };
+  return { ...(await at.run(adapter)), wishes };
+}
 
 describe("a limit ends the run with its own reason", () => {
   it("of turns: no request is sent after the last one", async () => {
@@ -109,12 +130,12 @@ describe("a limit ends the run with its own reason", () => {
 
   it("of cost: counted with the dated price, cached tokens at their own", async () => {
     const { adapter } = await remote([read("a", usage(1_000, 100, 400)), done], priced);
-    const { receipt } = await run(adapter, { contract: { ...outside, caps: { max_cost_usd: 1 } } });
+    const { receipt } = await paid(adapter, { max_cost_usd: 1 });
     expect(receipt.terminal_state).toBe("succeeded");
     const first = (600 * 10 + 400 * 1 + 100 * 100) / 1e6;
     expect(receipt.usage.cost_usd).toBeNull();
     const only = await remote([{ ...done, ...usage(1_000, 100, 400) }], priced);
-    const once = await run(only.adapter, { contract: { ...outside, caps: { max_cost_usd: 1 } } });
+    const once = await paid(only.adapter, { max_cost_usd: 1 });
     expect(once.receipt.usage).toMatchObject({
       cost_usd: first,
       cost_source: "dated_price_table",
@@ -126,8 +147,8 @@ describe("a limit ends the run with its own reason", () => {
   /** What the first request reserves. It counts its letters, as if they were written into a cache, so this is more than it costs. */
   const firstNeeds = async (model: ModelInfo): Promise<number> => {
     const { adapter } = await remote([done], model);
-    const [charge] = (await run(adapter, { contract: outside })).store.charges.values();
-    return charge?.wish.costUsdHigh ?? Number.NaN;
+    const [wish] = (await paid(adapter)).wishes;
+    return wish?.costUsdHigh ?? Number.NaN;
   };
 
   it("of cost: no request that could go over it", async () => {
@@ -135,14 +156,12 @@ describe("a limit ends the run with its own reason", () => {
     const answer = (testModel.maxOutputTokens * 100) / 1e6;
     // Room for what goes in and for an answer of 50 tokens.
     const max_cost_usd = (await firstNeeds(priced)) - answer + 0.005;
-    const { receipt, store } = await run(adapter, {
-      contract: { ...outside, caps: { max_cost_usd } },
-    });
+    const { receipt, wishes } = await paid(adapter, { max_cost_usd });
     expect(receipt.state_reason).toBe("cost_limit");
     expect(server.player.requests).toHaveLength(1);
-    const [first] = store.charges.values();
-    expect(first?.wish.costUsdHigh).toBeCloseTo(max_cost_usd, 4);
-    expect(first?.wish.costUsdHigh).toBeLessThanOrEqual(max_cost_usd);
+    expect(wishes).toHaveLength(1);
+    expect(wishes[0]?.costUsdHigh).toBeCloseTo(max_cost_usd, 4);
+    expect(wishes[0]?.costUsdHigh).toBeLessThanOrEqual(max_cost_usd);
   });
 
   it("of cost: also with a price that counts only what goes in", async () => {
@@ -152,7 +171,7 @@ describe("a limit ends the run with its own reason", () => {
     // It has cost 0.01 in the end. What is left is less than the next one can cost, although it is more than it would.
     for (const max_cost_usd of [first, first + 0.0099]) {
       const { adapter, server } = await remote(turns, { ...priced, price });
-      const { receipt } = await run(adapter, { contract: { ...outside, caps: { max_cost_usd } } });
+      const { receipt } = await paid(adapter, { max_cost_usd });
       expect(receipt.state_reason).toBe("cost_limit");
       expect(receipt.usage.cost_usd).toBeCloseTo(0.01, 9);
       expect(server.player.requests).toHaveLength(1);
@@ -160,45 +179,45 @@ describe("a limit ends the run with its own reason", () => {
   });
 
   it.each([
-    ["max_wall_ms", { caps: { max_wall_ms: 60_000 } }, "time_limit"],
-    ["deadline_utc", { deadline_utc: new Date(START + 60_000).toISOString() }, "deadline"],
-  ])("of time (%s): also in the middle of a tool", async (_name, contract, reason) => {
-    const { adapter } = await replay("openai", [read("a"), done]);
-    const clock = new TestClock();
-    const world = new World();
-    world.acts.set("read", async (_call, signal) => {
-      clock.pass(60_000);
-      signal.throwIfAborted();
-      return { ok: true, text: "too late" };
-    });
-    const { receipt } = await run(adapter, { contract, clock, world });
+    ["max_wall_ms", () => ({ caps: { max_wall_ms: 60_000 } }), "time_limit"],
+    ["deadline_utc", (now: number) => ({ deadline_utc: utc(now + 60_000) }), "deadline"],
+  ])("of time (%s): also in the middle of a command", async (_name, contract, reason) => {
+    const command = "echo begins; sleep 100";
+    const turn = calls(call("b", "bash"), args({ command }));
+    const { adapter } = await replay("openai", [turn, done]);
+    const at = await Place.make({ contract });
+    // The command runs in the sandbox of the kernel by then.
+    at.before.set("bash", () => void setTimeout(() => at.clock.pass(60_000), 700));
+    const began = Date.now();
+    const { receipt, effects } = await at.run(adapter);
     expect(receipt).toMatchObject({ terminal_state: "budget_exhausted", state_reason: reason });
+    expect(effects).toMatchObject([{ target: "bash", state: "confirmed" }]);
+    expect(Date.now() - began).toBeLessThan(50_000);
   });
 
   it.each([
-    [50_000, 120_000, 50_000, "time_limit"],
-    [120_000, 60_000, 48_000, "deadline"],
+    [50_000, 120_000, "time_limit"],
+    [120_000, 60_000, "deadline"],
   ])(
     "of time: %i ms or a deadline after %i ms, whichever is first",
-    async (max_wall_ms, deadline, at, reason) => {
-      const deadline_utc = new Date(START + deadline).toISOString();
-      for (const passed of [at - 1, at]) {
+    async (max_wall_ms, deadline, reason) => {
+      for (const isOver of [false, true]) {
         const { adapter } = await replay("openai", [read("a"), done]);
-        const clock = new TestClock();
-        const world = new World();
-        world.acts.set("read", () => {
-          clock.pass(passed);
-          return { ok: true, text: "" };
+        const at = await Place.make({
+          contract: (now) => ({
+            ...{ caps: { max_wall_ms }, deadline_utc: utc(now + deadline) },
+            // Only a person decides here, so no time is kept for a check.
+            acceptance_checks: [BY_PERSON],
+          }),
         });
-        // Only a person decides here, so no time is kept for a check.
-        const contract = {
-          ...{ caps: { max_wall_ms }, deadline_utc },
-          acceptance_checks: [BY_PERSON],
-        };
-        const { receipt } = await run(adapter, { contract, clock, world });
-        expect(receipt.state_reason).toBe(passed === at ? reason : undefined);
+        const last = Date.parse(at.contract.deadline_utc ?? "");
+        // Of the time before a deadline the receipt needs the last twelve seconds.
+        const end = reason === "deadline" ? last - 12_000 : at.clock.now() + max_wall_ms;
+        at.before.set("read", () => at.clock.pass(end - at.clock.now() - (isOver ? 0 : 1)));
+        const { receipt } = await at.run(adapter);
+        expect(receipt.state_reason).toBe(isOver ? reason : undefined);
         // The token of the run ends at the deadline, so the receipt has to come before it.
-        expect(Date.parse(receipt.finished_utc)).toBeLessThan(Date.parse(deadline_utc));
+        expect(Date.parse(receipt.finished_utc)).toBeLessThan(last);
       }
     },
   );
@@ -206,19 +225,19 @@ describe("a limit ends the run with its own reason", () => {
   it.each([
     ["the time of the run", { caps: { max_wall_ms: 100_000 } }, 90_000, "time_limit"],
     ["a long run", { caps: { max_wall_ms: 3_600_000 } }, 3_480_000, "time_limit"],
-    ["a deadline", { deadline_utc: new Date(START + 112_000).toISOString() }, 90_000, "deadline"],
+    ["a deadline", null, null, "deadline"],
   ])("the last part of %s belongs to the checks, and no request begins in it", async (...given) => {
-    const [, contract, from, reason] = given;
-    for (const passed of [from - 1, from]) {
+    const [, caps, after, reason] = given;
+    for (const isLate of [false, true]) {
       const { adapter, server } = await replay("openai", [read("a"), done]);
-      const clock = new TestClock();
-      const world = new World();
-      world.acts.set("read", () => {
-        clock.pass(passed);
-        return { ok: true, text: "" };
+      const at = await Place.make({
+        contract: (now) => caps ?? { deadline_utc: utc(now + 112_000) },
       });
-      const { receipt } = await run(adapter, { contract, clock, world });
-      const isLate = passed === from;
+      const begun = at.clock.now();
+      const whole = Date.parse(at.contract.deadline_utc ?? "") - 12_000 - begun;
+      const from = after ?? Math.ceil(whole * 0.9);
+      at.before.set("read", () => at.clock.pass(from - (isLate ? 0 : 1)));
+      const { receipt } = await at.run(adapter);
       expect(receipt.terminal_state).toBe(isLate ? "budget_exhausted" : "succeeded");
       expect(receipt.state_reason).toBe(isLate ? reason : undefined);
       expect(server.player.requests).toHaveLength(isLate ? 1 : 2);
@@ -227,61 +246,48 @@ describe("a limit ends the run with its own reason", () => {
   });
 
   it("of time: the receipt comes before the deadline, also after a tool and a look that do not listen", async () => {
-    const edit = calls(call("e", "edit"), args({ path: "note.md", text: "νέο" }));
+    const edit = calls(call("e", "write"), args({ path: "a.md", text: "νέο" }));
     const { adapter } = await replay("openai", [edit, done]);
-    const clock = new TestClock();
-    const world = new World();
-    let over = false;
-    const tick = () => {
-      if (over) return;
-      clock.pass(100);
-      setImmediate(tick);
-    };
-    world.acts.set("edit", () => {
-      tick();
-      return new Promise<never>(() => {});
+    // The kernel has its own time, so this run has the real one too.
+    const at = await Place.make({ contract: (now) => ({ deadline_utc: utc(now + 9_000) }) });
+    // stands in: a tool and a disk with a fault, because each real one ends when it is told
+    const hang = () => new Promise<never>(() => {});
+    at.before.set("write", hang);
+    const { receipt } = await at.run(adapter, {
+      ...{ host: { ...at.host, probe: hang }, clock: systemClock, settings: { graceMs: 1_500 } },
     });
-    world.probe = () => new Promise<never>(() => {});
-    const deadline = START + 60_000;
-    const contract = { deadline_utc: new Date(deadline).toISOString() };
-    const { receipt } = await run(adapter, { contract, clock, world });
-    over = true;
     expect(receipt.state_reason).toBe("deadline");
+    expect(receipt.outstanding_effects).toMatchObject([{ target: "a.md", state: "unknown" }]);
+    const deadline = Date.parse(at.contract.deadline_utc ?? "");
     expect(Date.parse(receipt.finished_utc)).toBeLessThan(deadline);
+    // The kernel took it with the token of the run, which is worth nothing after the deadline.
+    expect(await at.receipt()).toEqual(receipt);
+    expect(Date.now()).toBeLessThan(deadline);
   });
 
   it("of time: counted from the submit, not from the start of a worker", async () => {
     const { adapter } = await replay("openai", [read("a"), done]);
-    const contract = { caps: { max_wall_ms: 60_000 } };
-    const clock = new TestClock();
-    const store = new MemoryRunStore(contractOf(contract), () => clock.now());
-    clock.pass(50_000);
-    const world = new World();
-    world.acts.set("read", () => {
-      clock.pass(10_000);
-      return { ok: true, text: "" };
-    });
-    const { receipt } = await run(adapter, { contract, clock, world, store });
-    expect(receipt.state_reason).toBe("time_limit");
+    const at = await Place.make({ contract: { caps: { max_wall_ms: 60_000 } } });
+    // No worker was free for so long.
+    at.clock.pass(50_000);
+    at.before.set("read", () => at.clock.pass(10_000));
+    expect((await at.run(adapter)).receipt.state_reason).toBe("time_limit");
   });
 
   it("of time: a clock that is set back does not end a run before it began", async () => {
     const { adapter } = await replay("openai", [read("a"), done]);
-    const clock = new TestClock();
-    const world = new World();
-    world.acts.set("read", () => {
-      clock.pass(-3_600_000);
-      return { ok: true, text: "" };
-    });
-    const { receipt } = await run(adapter, { clock, world });
+    const at = await Place.make();
+    at.before.set("read", () => at.clock.pass(-3_600_000));
+    const { receipt } = await at.run(adapter);
     expect(receipt.terminal_state).toBe("succeeded");
     expect(receipt.finished_utc).toBe(receipt.started_utc);
   });
 
   it("of time: a run whose time was over before it began sends nothing", async () => {
     const { adapter, server } = await replay("openai", [done]);
-    const contract = { deadline_utc: new Date(START - 1).toISOString() };
-    const { receipt } = await run(adapter, { contract });
+    const at = await Place.make({ contract: (now) => ({ deadline_utc: utc(now + 60_000) }) });
+    at.clock.pass(60_001);
+    const { receipt } = await at.run(adapter);
     expect(receipt.state_reason).toBe("deadline");
     expect(server.player.requests).toHaveLength(0);
   });
@@ -330,18 +336,19 @@ describe("who may be asked", () => {
   it("an unknown model and a missing project end the run before a request", async () => {
     const { adapter, server } = await replay("openai", [done]);
     expect((await run(adapter, { modelId: "x" })).receipt.state_reason).toBe("model_unknown");
-    const gone = await run(adapter, { projectExists: async () => false });
-    expect(gone.receipt.state_reason).toBe("project_missing");
+    const gone = await Place.make();
+    renameSync(gone.root, `${gone.root}-moved`);
+    expect((await gone.run(adapter)).receipt.state_reason).toBe("project_missing");
     expect(server.player.requests).toHaveLength(0);
   });
 
   it("a local model that does not answer never leads to a request outside", async () => {
     const adapter = adapterFor("openai", "http://127.0.0.1:9");
-    const { receipt, clock } = await run(adapter);
+    const { receipt, at } = await run(adapter);
     expect(receipt).toMatchObject({
       terminal_state: "failed",
       state_reason: "provider_unreachable",
     });
-    expect(clock.slept).toHaveLength(2);
+    expect(at.clock.slept).toHaveLength(2);
   });
 });

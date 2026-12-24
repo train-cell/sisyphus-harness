@@ -11,7 +11,7 @@ import type { Candidate, Probation } from "../../src/record/probation.ts";
 import { FileRecorder, type Recorder } from "../../src/record/recorder.ts";
 import { KEPT_MS, Recordings } from "../../src/record/recordings.ts";
 import { type Look, type Review, ShowOnce } from "../../src/record/show-once.ts";
-import { TestClock } from "../support/task.ts";
+import { TestClock } from "../support/contract.ts";
 import {
   click,
   END,

@@ -24,8 +24,8 @@ import { replayIn } from "../../src/learning/trial.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
 import { runTask } from "../../src/loop/run-task.ts";
 import type { KernelHome } from "../support/kernel-run.ts";
+import { allowAll, contractOf, passes, TestClock } from "../support/made-up.ts";
 import { replay } from "../support/replay.ts";
-import { allowAll, contractOf, passes, TestClock } from "../support/task.ts";
 import { answers, bash, CONTRACT, type Habit, rooms, Shop } from "./support.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");

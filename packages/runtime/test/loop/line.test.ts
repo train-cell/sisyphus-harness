@@ -1,13 +1,14 @@
 /** Several runs share one model, and each request waits for its place (plan §8.3). */
-import { afterEach, describe, expect, it } from "vitest";
-import { RuntimeError } from "../../src/errors.ts";
-import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { Cancelled } from "../../src/loop/control.ts";
+import type { CheckRunner } from "../../src/loop/ports.ts";
 import type { Line } from "../../src/loop/run-task.ts";
 import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
-import { contractOf, passes, run, type TaskOptions } from "../support/task.ts";
+import { closePlaces, closeTasks, Place, run, type TaskDeps } from "../support/task.ts";
 
 afterEach(closeReplays);
+afterEach(closePlaces);
+afterAll(closeTasks);
 
 const reads = calls(call("r", "read"), args({ path: "note.md" }));
 const done = says(text("Έτοιμο"));
@@ -36,22 +37,21 @@ class OnePlace implements Line {
   }
 }
 
-class Book extends MemoryRunStore {
-  readonly log: string[] = [];
-  isEmpty = false;
-
-  override async reserve(wish: Parameters<MemoryRunStore["reserve"]>[0]): Promise<string> {
-    this.log.push("budget");
-    if (this.isEmpty) throw new RuntimeError("ERR_BUDGET_EXHAUSTED", "nothing is left today");
-    return super.reserve(wish);
-  }
-}
-
-async function ran(turns: unknown[], options: TaskOptions = {}, book = new Book(contractOf())) {
+/** `limits` are those of the owner, who may have nothing left for this day. */
+async function ran(turns: unknown[], deps: TaskDeps = {}, limits: unknown = null) {
   const { adapter, server } = await replay("openai", turns);
-  const line = new OnePlace(book.log);
-  const result = await run(adapter, { line, ...options, store: book });
-  return { ...result, line, log: book.log, sent: server.player.requests.length };
+  const at = await Place.make();
+  at.limits(limits);
+  const line = new OnePlace();
+  const { store } = at;
+  const reserve = store.reserve.bind(store);
+  // The real budget of the kernel. The log says when it was asked.
+  store.reserve = (wish) => {
+    line.log.push("budget");
+    return reserve(wish);
+  };
+  const result = await at.run(adapter, { line, ...deps });
+  return { ...result, line, log: line.log, sent: server.player.requests.length };
 }
 
 describe("the line at a model", () => {
@@ -66,28 +66,22 @@ describe("the line at a model", () => {
     const seen: number[] = [];
     const line = new OnePlace();
     const { adapter } = await replay("openai", [reads, done]);
-    const gate = {
-      check: async () => {
+    const at = await Place.make();
+    at.before.set("read", () => void seen.push(line.inside));
+    const checks: CheckRunner = {
+      run: async (...given) => {
         seen.push(line.inside);
-        return { allow: true } as const;
+        return at.checks.run(...given);
       },
     };
-    const checks = {
-      run: async (...given: Parameters<typeof passes.run>) => {
-        seen.push(line.inside);
-        return passes.run(...given);
-      },
-    };
-    expect((await run(adapter, { line, gate, checks })).receipt.terminal_state).toBe("succeeded");
+    expect((await at.run(adapter, { line, checks })).receipt.terminal_state).toBe("succeeded");
     expect(seen).toEqual([0, 0]);
   });
 
   it("gets the place back when the budget says no, and nothing is sent", async () => {
-    const book = new Book(contractOf());
-    book.isEmpty = true;
-    const { receipt, line, sent } = await ran([done], {}, book);
+    const { receipt, line, log, sent } = await ran([done], {}, { day: { max_tokens: 0 } });
     expect([receipt.terminal_state, line.inside, sent]).toEqual(["budget_exhausted", 0, 0]);
-    expect(book.log).toEqual(["in", "budget", "out"]);
+    expect(log).toEqual(["in", "budget", "out"]);
   });
 
   it("lets a run go that is cancelled while it waits, and nothing is sent or paid", async () => {

@@ -9,7 +9,7 @@ import {
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import type { RunGrant } from "../../src/kernel/kernel-store.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
-import { contractOf } from "./task.ts";
+import { contractOf } from "./contract.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
 
@@ -40,7 +40,7 @@ export async function submit(
     surface: "tui",
     mode: "accept_edits",
     model_profile: "replay",
-    project_id: "demo",
+    project_id: extra.project?.project_id ?? "demo",
   });
   const contract = contractOf({ run_id: runId, session_id: session.session_id, ...extra });
   return { contract, grant: await system.call("run.submit", { contract }) };
@@ -59,6 +59,24 @@ export async function eventsOf(system: KernelClient, run_id: string): Promise<Ru
     if (last_seq >= head_seq || events.length === 0) return all;
     after_seq = last_seq;
   }
+}
+
+/** The words that a session has from one role, in the order in which they came. */
+export async function saidIn(
+  system: KernelClient,
+  { session_id, project_id = "demo" }: { session_id: string; project_id?: string },
+  role: string,
+): Promise<string[]> {
+  const { nodes } = await system.call("ledger.session_entries", {
+    ...{ session_id, after: 0, limit: 1000 },
+  });
+  const texts: string[] = [];
+  for (const { entry } of nodes.filter((node) => node.entry.role === role)) {
+    const blob = { sha256: entry.content_sha256, project_id };
+    const { data_hex } = await system.call("store.get_blob", blob);
+    texts.push(Buffer.from(data_hex, "hex").toString("utf8"));
+  }
+  return texts;
 }
 
 /** The run of a lost worker. The kernel first waits a while for the old one to come back. */
