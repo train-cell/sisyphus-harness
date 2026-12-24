@@ -61,7 +61,7 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 **A task that writes: use `stream: true` or `maxRetries: 0`** (`max_retries=0` in Python). Without a stream the official client waits only some time for an answer, then hangs up and sends the same request again by itself, twice if nobody stops it. The first run can have changed files by then. So a repeat gets `409 already_begun`, with the ID of the run and what became of it, and the task is not done once more.
 
 - A repeat is known by the header `x-stainless-retry-count` that these clients send, by the token and by every byte of the body. The same request without this header is a new wish, and a new run.
-- The gateway remembers this for an hour and for the last 200 requests whose caller has gone, and only as long as it runs. After a new start of the gateway a repeat begins a new run.
+- The gateway remembers this for an hour and for the last 200 requests, and only as long as it runs. It counts for an answer that was sent as well, because nobody can tell here whether your program has read it. So a second try is refused too when the same request was done within the hour and only the new first try did not get here: send it once more yourself. After a new start of the gateway a repeat begins a new run.
 
 ### What a request may have
 
@@ -125,8 +125,8 @@ The core is built and tested with a played channel (`APP_GATEWAY_MODE=mock`, the
 
 - A message is written down before anything is done with it, so a stop at any moment loses none, and none is handled twice.
 - An unknown sender gets no answer. In a group only a message that names the assistant is taken, and only when you have allowed the group.
-- A message names its project with `#name`, best at its beginning or right after the name of the assistant. When that is not clear, you are asked.
-- More messages than the limit of a minute (`max_replies_per_minute`) wait for the next one, in their order. None is lost, and somebody who writes very much holds up only their own chat.
+- A message names its project with `#name`, best at its beginning or right after the name of the assistant ("Hi @assistant #shop …"). A name there that fits no project is asked about, and so is everything else that is not clear. Anywhere else it can be a word like "issue #12".
+- More messages than the limit of a minute (`max_replies_per_minute`) wait for the next one, in their order. None is lost. The chats take turns, so somebody who writes very much, or again after each answer, holds up only their own chat.
 - You can write to yourself from the account that the harness is connected to. What it has sent itself is known by its ID and by the 🤖 in front, and is not answered. What you write to others from this account is not answered either.
 - The secrets that you have stored (`sisyphus key set`) are taken out of an answer before it is written down or sent. `***` stands in their place.
 - An answer goes through the outbox of the kernel. When nobody knows whether a part of it arrived, the channel is asked first, and if it cannot tell, you are: `sisyphus gateway questions`. Until you answer, nothing else goes into that chat, and nothing is sent twice.
