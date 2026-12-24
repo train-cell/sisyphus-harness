@@ -19,9 +19,10 @@ import {
   withNotices,
   withReadCache,
 } from "@harness/context";
-import { connectHooks, runWithHooks, toolHooks } from "@harness/hooks";
+import { connectHooks, HOOKS_FLAG, runWithHooks, toolHooks } from "@harness/hooks";
 import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
+import { REVIEW_FLAG } from "@harness/orchestrator";
 import { type JsonValue, KernelClient } from "@harness/protocol";
 import { EFFORTS, hasRecipes, type Preference, type ProfileSettings } from "@harness/router";
 import {
@@ -54,7 +55,6 @@ import {
   type Schema,
   type SkillLine,
   systemPrompt,
-  TOOL_FLAGS,
   type Tool,
   ToolRegistry,
   toolSettings,
@@ -80,6 +80,7 @@ import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
 import { type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
+import { usedIn } from "./used.ts";
 
 export interface WorkOptions {
   readonly appHome: string;
@@ -181,7 +182,9 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
+  let reviews = 0;
   const tell = async (event: NewEvent) => {
+    if ((event.payload as { phase?: unknown }).phase === "review") reviews += 1;
     await store.append(event);
     await options.tellAbove?.(event);
   };
@@ -379,6 +382,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
   };
+  const fired = () => ({
+    ...{ ...flags.uses(), ...contextFlags.uses(), ...triage?.uses(), ...tools.uses() },
+    ...(reviews === 0 ? {} : { [REVIEW_FLAG.flag_id]: reviews }),
+    ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
+    ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired }),
+  });
+  store.tellsUse(() =>
+    usedIn({ modelId: model.info.id, fired: fired(), parts: parts.spent, offered: parts.offered }),
+  );
   const result =
     hooks === null
       ? { ...(await runTask(contract, deps)), refused: null }
@@ -404,11 +416,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
               ).yes,
           },
         });
-  const flagsFired = {
-    ...{ ...result.flagsFired, ...contextFlags.uses(), ...triage?.uses() },
-    ...(tools.shortlisted.length === 0 ? {} : { [TOOL_FLAGS.shortlist.flag_id]: 1 }),
-    ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
-  };
+  const flagsFired = Object.fromEntries(Object.entries(fired()).filter(([, times]) => times > 0));
   return { ...result, flagsFired, unanswered: person.unanswered };
 }
 

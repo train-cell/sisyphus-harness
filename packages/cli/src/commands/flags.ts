@@ -20,7 +20,8 @@ export const flags: Command = {
   options: {},
   summary: "the features that can be switched on and off",
   help: `Each one is off until you switch it on: ${BRAND.command} flags set FLAG on
-A line with the name of a model counts for this model instead of the line for all.`,
+A line with the name of a model counts for this model instead of the line for all.
+A number such as 3× says how often the feature changed something in your tasks of the last 30 days.`,
   async run({ output, kernel, look }) {
     const stored = kernel.hasHome ? await storedFlags(await kernel.system()) : [];
     const listed = KNOWN_FLAGS.map(({ flag_id, what, off }) => {
@@ -32,6 +33,8 @@ A line with the name of a model counts for this model instead of the line for al
         value: (rows.find(({ model_id }) => model_id === EVERY_MODEL)?.value ?? off).value,
         models: Object.fromEntries(own.map(({ model_id, value }) => [model_id, value.value])),
         proven_benefit: rows.some((row) => row.proven_benefit),
+        // The row for every model has the uses of all of them.
+        times_used_30d: Math.max(0, ...rows.map((row) => row.times_fired_30d)),
       };
     });
     output.result({ flags: listed }, () => listText(listed, look));
@@ -81,13 +84,14 @@ interface Listed {
   readonly what: string;
   readonly value: FlagValue["value"];
   readonly models: Readonly<Record<string, FlagValue["value"]>>;
+  readonly times_used_30d: number;
 }
 
 const listText = (listed: readonly Listed[], look: Look): string =>
   table(
-    listed.flatMap(({ flag_id, what, value, models }) => [
-      [worded(value), flag_id, what],
-      ...Object.entries(models).map(([model, own]) => [worded(own), `  for ${model}`, ""]),
+    listed.flatMap(({ flag_id, what, value, models, times_used_30d: times }) => [
+      [worded(value), flag_id, times === 0 ? "" : `${times}×`, what],
+      ...Object.entries(models).map(([model, own]) => [worded(own), `  for ${model}`, "", ""]),
     ]),
     look.width,
   );

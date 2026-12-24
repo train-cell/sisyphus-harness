@@ -2,6 +2,8 @@
  * A task that several agents do (plan §8.3). This run asks no model itself. It leads the runs below it, joins what they give, runs the checks
  * of the task over the whole, and has one receipt for all of them.
  */
+
+import { HOOKS_FLAG } from "@harness/hooks";
 import {
   MixedHands,
   ORCHESTRATION_FLAGS,
@@ -26,6 +28,7 @@ import { CommandChecks } from "../work/checks.ts";
 import { storedFlags } from "../work/flags.ts";
 import type { Setup } from "../work/story.ts";
 import { Triage } from "../work/triage.ts";
+import { usedIn } from "../work/used.ts";
 import { ExternalHands } from "./external-hands.ts";
 import { HelperGuard } from "./guard.ts";
 import { KernelHands } from "./hands.ts";
@@ -96,6 +99,15 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   await store.append({ type: "status", payload: setup });
   let hands: KernelHands | null = null;
   let outside: ExternalHands | null = null;
+  // Its helpers have runs of their own, and each one says for itself what it used.
+  const firedHere = () => ({
+    ...outside?.flagsFired,
+    ...(given === null || given.choice.way === "single"
+      ? {}
+      : { [ORCHESTRATION_FLAGS[given.choice.way].flag_id]: 1 }),
+    ...(guard.fired === 0 ? {} : { [HOOKS_FLAG.flag_id]: guard.fired }),
+  });
+  store.tellsUse(() => usedIn({ modelId: model.info.id, fired: firedHere() }));
   const result = await orchestrate(given, {
     ...{ contract, store, checks, changes, width, note, signal },
     command: (target, stop) =>
@@ -128,13 +140,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   });
   // TypeScript does not see that `orchestrate` has called the function above.
   const [crew, others] = [hands as KernelHands | null, outside as ExternalHands | null];
-  const flagsFired = {
-    ...crew?.flagsFired,
-    ...others?.flagsFired,
-    ...(given === null || given.choice.way === "single"
-      ? {}
-      : { [ORCHESTRATION_FLAGS[given.choice.way].flag_id]: 1 }),
-  };
+  const flagsFired = { ...crew?.flagsFired, ...firedHere() };
   const unanswered = person.unanswered + (crew?.unanswered ?? 0) + (others?.unanswered ?? 0);
   return { ...result, flagsFired, unanswered, refused: null };
 }
