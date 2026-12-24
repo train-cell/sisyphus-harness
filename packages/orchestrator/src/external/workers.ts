@@ -10,4 +10,8 @@ export const EXTERNAL_WORKERS = Object.keys(WORKERS) as readonly ExternalName[];
 
 export const isExternal = (name: string): name is ExternalName => Object.hasOwn(WORKERS, name);
 
+/** Whether this name in the privacy rule of a task stands for the maker of such a program. */
+export const isOutside = (provider: string): boolean =>
+  Object.values(WORKERS).some((worker) => worker.provider === provider);
+
 export const workerOf = (name: ExternalName): ExternalWorker => WORKERS[name];

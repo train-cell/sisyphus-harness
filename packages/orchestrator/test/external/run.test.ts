@@ -234,6 +234,12 @@ describe("a worker whose work does not count", () => {
   });
 });
 
+/** What the record says about a start that did not happen. */
+const refusalIn = ({ events }: MemoryRunStore): unknown =>
+  events
+    .map(({ payload }) => payload as Record<string, unknown>)
+    .find(({ step }) => step === "refused")?.why;
+
 describe("a start that never happens", () => {
   it.each<[string, Scene, RegExp]>([
     ["the rules say no", { verdict: "deny" }, /ο κανόνας/],
@@ -241,10 +247,11 @@ describe("a start that never happens", () => {
     ["its owner has switched it off", { notReady: "claude is not switched on" }, /not switched on/],
     ["its order is too long", { order: "α".repeat(40_000) }, /too long/],
   ])("because %s", async (_what, scene, reason) => {
-    const { started, receipt, why, again } = await start(scene);
+    const { started, receipt, why, again, store } = await start(scene);
     expect([started, again]).toEqual([[], false]);
     expect([receipt.terminal_state, receipt.state_reason]).toEqual(["failed", "external_refused"]);
     expect(why).toMatch(reason);
+    expect(refusalIn(store)).toBe(why);
     // Nothing was used, and that is known.
     expect(receipt.usage).toMatchObject({ output_tokens: 0, cost_usd: 0 });
   });

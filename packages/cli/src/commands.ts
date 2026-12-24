@@ -8,6 +8,7 @@ import { costs } from "./commands/costs.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
 import { doctor } from "./commands/doctor.ts";
+import { external, externalOff, externalOn } from "./commands/external.ts";
 import { flags, flagsSet } from "./commands/flags.ts";
 import { fork } from "./commands/fork.ts";
 import { history, sessions } from "./commands/history.ts";
@@ -44,6 +45,9 @@ export const COMMANDS: readonly Command[] = [
   hooks,
   hooksApprove,
   hooksWithdraw,
+  external,
+  externalOn,
+  externalOff,
   flags,
   flagsSet,
   sandbox,

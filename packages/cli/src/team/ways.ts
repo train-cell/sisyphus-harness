@@ -20,6 +20,7 @@ import { type Given, textOf } from "../arguments.ts";
 import { messageOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import type { FeatureFlag } from "../work/flags.ts";
+import { GIVE_HELP, GIVE_OPTIONS, givenOut } from "./give.ts";
 
 export const WAY_OPTIONS = {
   single: { type: "boolean" },
@@ -28,10 +29,12 @@ export const WAY_OPTIONS = {
   split: { type: "boolean" },
   script: { type: "string" },
   planner: { type: "string" },
+  ...GIVE_OPTIONS,
 } as const;
 
 export const WAY_HELP = `  --plan-first        a strong model plans and reviews, and the model of the task does the work
   --part "PATH: WHAT" a part of the task that one agent does by itself. Give it once for each part. Several paths have a comma between them
+${GIVE_HELP}
   --split             the same, and a model finds the parts. When there are none, one agent does it
   --script FILE       a script of yours leads the agents
   --single            one agent, also when a flag says something else for this model
@@ -88,6 +91,8 @@ export interface Chosen {
 export async function wayOf(wanted: WayWanted): Promise<Chosen> {
   const { given, cwd, modelId, rows, changes, goesOn, contract, goal, isCommitted } = wanted;
   const asked = askedWay(given);
+  // Without parts of the person this refuses `--give`, whatever the way is.
+  if (given.options.part === undefined) givenOut(null, given);
   if (asked !== null && asked !== "single" && !changes)
     throw new UsageError("a plan changes nothing, and one agent makes it");
   try {
@@ -108,7 +113,7 @@ export async function wayOf(wanted: WayWanted): Promise<Chosen> {
     const parts = Array.isArray(typed) ? await cardsOf(typed.map(partIn), contract) : null;
     if (parts?.length === 1)
       throw new UsageError("one part is the whole task. Leave out --part, or name another one");
-    return { choice, plan: { way, parts } };
+    return { choice, plan: { way, parts: givenOut(parts, given) } };
   } catch (error) {
     if (error instanceof OrchestratorError) throw new UsageError(error.message);
     throw error;

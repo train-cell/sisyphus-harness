@@ -27,6 +27,7 @@ it("lists every flag of the program, all off", async () => {
     "context.read_cache",
     "hooks.enabled",
     "orchestration.critic",
+    "orchestration.external",
     "orchestration.parallel",
     "orchestration.planned",
     "orchestration.scripted",

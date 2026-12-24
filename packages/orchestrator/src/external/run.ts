@@ -78,7 +78,7 @@ const UNKNOWN_USE: Usage = {
 const SHORTEST_MS = 1_000;
 
 export async function workOutside(work: OutsideWork): Promise<Worked> {
-  const { contract, store, checks, signal } = work;
+  const { contract, store, checks, worker, signal } = work;
   let problem: Problem | null = null;
   let evidence: Evidence | null = null;
   let hasBegun = false;
@@ -93,9 +93,14 @@ export async function workOutside(work: OutsideWork): Promise<Worked> {
         problem = found;
         throw new TaskOver("failed", found.reason);
       };
+      const refuse = async (found: Problem): Promise<never> => {
+        const payload = { phase: PHASE, step: "refused", worker: worker.name, why: found.why };
+        await at.append({ type: "status", payload });
+        return stop(found);
+      };
       hasBegun = at.events.some(({ payload }) => stepIn(payload) === "begins");
       if (hasBegun)
-        return stop({
+        return refuse({
           ...{ reason: "external_cut", again: true },
           why: "the program around it was gone while it worked, so nobody knows whether it had finished",
         });
@@ -103,7 +108,7 @@ export async function workOutside(work: OutsideWork): Promise<Worked> {
         hasBegun = true;
       });
       if ("refused" in once)
-        return stop({ reason: "external_refused", why: once.refused, again: false });
+        return refuse({ reason: "external_refused", why: once.refused, again: false });
       evidence = once.evidence;
       return once.problem === null ? { text: once.text, isSaid: false } : stop(once.problem);
     },

@@ -1,4 +1,5 @@
 /** `costs`: what the tasks of this month have used, for each kind of task (plan §8.5, H8 "Accounting across the whole run"). */
+import { isOutside } from "@harness/orchestrator";
 import { BRAND, type KernelClient, type RouteRecord } from "@harness/protocol";
 import { type CostRow, costReport } from "@harness/router";
 import type { Command } from "../command.ts";
@@ -101,6 +102,9 @@ async function rowsOf(
     const run = await system.call("run.get", { run_id: decision.run_id });
     // A run that still works has no receipt, and until then nobody knows what it read.
     const usage = run.receipt?.usage;
+    // What a program of somebody else has cost is in no charge of the kernel.
+    const isHidden =
+      run.contract.privacy.allowed_providers.some(isOutside) && usage?.output_tokens == null;
     rows.set(run.run_id, {
       taskClass: decision.task_class,
       isVerified: is_verified,
@@ -108,7 +112,7 @@ async function rowsOf(
       inputCached: usage?.input_cached_tokens ?? null,
       output: usage?.output_tokens ?? null,
       wallMs: wall_ms,
-      usd: charged.cost_usd,
+      usd: isHidden ? null : charged.cost_usd,
     });
     const leader = await leaderOf(system, run);
     if (leader !== null) leaders.set(run.run_id, leader);

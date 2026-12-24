@@ -20,6 +20,7 @@ export { MANY_FILES, reasonsForCritic } from "./critic/need.ts";
 export { type Verdict, verdictIn } from "./critic/verdict.ts";
 export { type OrchestratorCode, OrchestratorError } from "./errors.ts";
 export { MixedHands } from "./external/hands.ts";
+export { readPart } from "./external/look.ts";
 export {
   type Evidence,
   type Ready,
@@ -29,7 +30,13 @@ export {
 } from "./external/run.ts";
 export { NOT_YET, TERMS, TERMS_READ } from "./external/terms.ts";
 export type { ExternalWorker, Reported } from "./external/worker.ts";
-export { EXTERNAL_WORKERS, type ExternalName, isExternal, workerOf } from "./external/workers.ts";
+export {
+  EXTERNAL_WORKERS,
+  type ExternalName,
+  isExternal,
+  isOutside,
+  workerOf,
+} from "./external/workers.ts";
 export { commandsOf, type RunCommand } from "./lead/judge.ts";
 export { cardsOf } from "./modes/split.ts";
 export { type Orchestration, orchestrate, type Plan } from "./orchestrate.ts";

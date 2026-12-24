@@ -1,4 +1,5 @@
 /** What a person reads about several agents on one task. */
+import { readPart } from "@harness/orchestrator";
 import type { JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { SecondLook } from "../team/second-look.ts";
@@ -32,7 +33,11 @@ export function boardLine(payload: Payload): { readonly text: string; readonly t
     case "alone":
       return { text: `one agent does the rest: ${word("why")}`, tone: "warn" };
     case "step": {
-      const text = STEPS[word("key")];
+      const part = readPart(word("key"));
+      const text =
+        part === null
+          ? STEPS[word("key")]
+          : `an agent of ours reads ${part}, because it came from outside`;
       return text === undefined ? null : { text, tone: "quiet" };
     }
     default:

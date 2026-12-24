@@ -11,6 +11,7 @@ import { readModels } from "../models/settings.ts";
 import { shortId } from "../runs.ts";
 import { beginText } from "../show/contract.ts";
 import { castFor } from "../team/cast.ts";
+import { withOutside } from "../team/external-ready.ts";
 import { needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
 import { attend } from "../work/attend.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
@@ -153,12 +154,19 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const { model } = one;
   mustBeUsable(model);
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
-  const { chosen, way, planner } = await castFor({
+  const rows = await storedFlags(system);
+  const cast = await castFor({
     ...{ chosen: one, file, given, localOnly, note, goesOn, goal, cwd: io.cwd },
     isCommitted: kept.base !== null && kept.changed.length === 0,
     ...{ caps, signal: io.interrupted },
-    ...{ rows: await storedFlags(system), changes: mode !== "plan" },
+    ...{ rows, changes: mode !== "plan" },
     contract: { project: kept.ref, editable_scope: [...places] },
+  });
+  const named = wordsOf(given.options.check);
+  const { chosen, way, planner } = await withOutside(cast, {
+    ...{ appHome: kernel.appHome, rows, modelId: model.info.id, localOnly, note },
+    // In the mode `ask` the tests of the project decide nothing.
+    hasCheck: named.length > 0 || (mode !== "ask" && (await testCommandOf(kept.ref.root)) !== null),
   });
   if (io.interrupted.aborted) throw new Interrupted("nothing was begun");
   // At a terminal the limits stand in the next line, with the rest of what the run may do.
@@ -176,7 +184,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const project = copy?.project ?? kept;
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
-  const named = wordsOf(given.options.check);
   const hasServers = given.options["no-servers"] !== true;
   const beginning = async () =>
     begin(system, {

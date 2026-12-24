@@ -10,6 +10,12 @@ import type { Steps } from "../lead/steps.ts";
 import { changesBetween } from "../stage/changes.ts";
 import type { Stage } from "../stage/stage.ts";
 
+/** The key has the run, so each try is read once, also when somebody else goes on with the task. */
+const keyOf = (card: string, run_id: string | undefined): string => `look:${card}:${run_id}`;
+
+/** The part that this step of the board has read, or null when the step was for something else. */
+export const readPart = (key: string): string | null => /^look:([^:]+):/.exec(key)?.[1] ?? null;
+
 /** What is wrong with the work of this commit, which lies in the stage, or null. */
 export type Look = (now: CardNow, commit: string) => Promise<string | null>;
 
@@ -19,8 +25,7 @@ export function lookWith(
   { project }: Pick<TaskContract, "project">,
 ): Look {
   return async ({ card, owner }, commit) => {
-    // The key has the run, so each try is read once, also when somebody else goes on with the task.
-    const { ok, text } = await steps.run(`look:${card.id}:${owner?.run_id}`, async () => ({
+    const { ok, text } = await steps.run(keyOf(card.id, owner?.run_id), async () => ({
       ...criticStep(
         { goal: card.goal, project },
         await changesBetween(stage.folder, await stage.head(), commit),

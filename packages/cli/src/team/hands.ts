@@ -64,7 +64,7 @@ export interface HandsOptions {
 }
 
 /** The run that leads the task has stopped this one. When only the program was gone, somebody begins the work again. */
-const LEAD_STOPPED = "lead_stopped";
+export const LEAD_STOPPED = "lead_stopped";
 const STOPPED_FROM_ABOVE = new Set([LEAD_STOPPED, "above_ended"]);
 /** The kernel gives a run away five seconds after its worker is gone, and whoever leads the task may come back a moment earlier. */
 const WORKER_GONE_MS = 20_000;
@@ -139,7 +139,7 @@ export class KernelHands implements Hands {
     const { note, asking } = this.#options.around;
     const story = await storyOf(system, run_id);
     const after = await placeAfter(system, run, story);
-    const grant = await this.#takeAgain(run, signal);
+    const grant = await takeBack(system, run, signal);
     await closeQuestions(await asking.owner(), run_id, note);
     const model = story.setup?.model ?? this.#nameFor(errand);
     return this.#toEnd(this.#jobOf(grant, model, after), errand, listening, signal);
@@ -250,19 +250,6 @@ export class KernelHands implements Hands {
     };
   }
 
-  /** The kernel gives the run away only when its last worker is surely gone. */
-  async #takeAgain(run: Run, signal: AbortSignal): Promise<RunGrant> {
-    const giveUp = Date.now() + WORKER_GONE_MS;
-    for (;;) {
-      try {
-        return await takeAgain(this.#options.system, run);
-      } catch (error) {
-        if (codeOf(error) !== "ERR_WORKER_ALIVE" || Date.now() > giveUp) throw error;
-      }
-      await sleep(LOOK_EVERY_MS, undefined, { signal });
-    }
-  }
-
   /** Works until the run has its end, also when another model takes it over. */
   async #toEnd(
     first: Job,
@@ -358,7 +345,24 @@ export class KernelHands implements Hands {
   }
 }
 
-const notDone = (why: string): Ended => ({
+/** The kernel gives the run away only when its last worker is surely gone. */
+export async function takeBack(
+  system: Pick<KernelClient, "call">,
+  run: Run,
+  signal: AbortSignal,
+): Promise<RunGrant> {
+  const giveUp = Date.now() + WORKER_GONE_MS;
+  for (;;) {
+    try {
+      return await takeAgain(system, run);
+    } catch (error) {
+      if (codeOf(error) !== "ERR_WORKER_ALIVE" || Date.now() > giveUp) throw error;
+    }
+    await sleep(LOOK_EVERY_MS, undefined, { signal });
+  }
+}
+
+export const notDone = (why: string): Ended => ({
   ...{ outcome: "failed", why, answer: "", session_id: null },
 });
 

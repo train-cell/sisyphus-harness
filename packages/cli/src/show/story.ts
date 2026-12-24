@@ -3,6 +3,7 @@ import type { ContractTypes } from "@harness/protocol";
 import { visible } from "@harness/tools/text";
 import type { Agent, Call, Turn } from "../work/story.ts";
 import type { Told, TurnContext } from "../work/turns.ts";
+import { outsideText } from "./external.ts";
 import { count, duration, fit, type Look, localTime, table, wrapped } from "./look.ts";
 import { receiptText, usageText } from "./receipt.ts";
 
@@ -35,6 +36,7 @@ export function storyText({ run, story, forked_from, next_run_id }: Told, look: 
     parts.push(
       [look.strong("Agents"), ...story.agents.map((agent) => agentText(agent, look))].join("\n"),
     );
+  else if (story.outside !== null) parts.push(outsideText(story.outside, look));
   else if (story.turns.length > 0)
     parts.push(story.turns.map((turn) => turnText(turn, look)).join("\n"));
   parts.push(

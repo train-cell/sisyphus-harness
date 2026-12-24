@@ -1,5 +1,5 @@
 /** What a run did, turn by turn, read back from its record. Nothing here is guessed: what the record does not say stays null. */
-import type { BoardChange, WayChoice } from "@harness/orchestrator";
+import { type BoardChange, type Evidence, readPart, type WayChoice } from "@harness/orchestrator";
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
 import type { Added } from "./adds.ts";
@@ -72,6 +72,23 @@ export interface Story {
   readonly way: WayChoice | null;
   /** The runs below this one that did a part of the task, in the order in which they began. */
   readonly agents: readonly Agent[];
+  /** What a program of somebody else did, when this run was one start of it. */
+  readonly outside: Outside | null;
+}
+
+export interface Outside {
+  readonly worker: string;
+  /** Null when it never began. */
+  readonly program: string | null;
+  /** Null when nobody has seen its end. */
+  readonly ended: (Evidence & Readonly<Record<"stdout" | "stderr", Output>>) | null;
+  /** Why its work does not count, whatever the checks say. */
+  readonly problem: string | null;
+}
+
+interface Output {
+  readonly evidence: string;
+  readonly bytes: number;
 }
 
 export interface Agent {
@@ -146,6 +163,7 @@ function tell(events: readonly RunEvent[]): Story {
   let limit: string | null = null;
   let took_over: TookOver | null = null;
   let way: WayChoice | null = null;
+  let outside: Outside | null = null;
   let takeovers = 0;
   let repairs = 0;
   let isShortened = false;
@@ -220,12 +238,14 @@ function tell(events: readonly RunEvent[]): Story {
       const change = payload as unknown as BoardChange;
       if (change.change === "way") way = { way: change.way, by: change.by, why: change.why };
       else board.push(change);
-    } else if (payload.phase === "resumed") takeovers += 1;
+    } else if (payload.phase === "external") outside = outsideAfter(outside, payload);
+    else if (payload.phase === "resumed") takeovers += 1;
     else if (payload.phase === "repair") repairs += 1;
   }
   return {
     setup,
-    turns: [...turns.values()].sort((a, b) => a.number - b.number),
+    // The last words of such a program stand in the record as an answer, and no model of ours has given it.
+    turns: outside === null ? [...turns.values()].sort((a, b) => a.number - b.number) : [],
     takeovers,
     repairs,
     questions,
@@ -234,7 +254,16 @@ function tell(events: readonly RunEvent[]): Story {
     took_over,
     way,
     agents: agentsOn(board),
+    outside,
   };
+}
+
+function outsideAfter(before: Outside | null, payload: Payload): Outside {
+  const worker = wordOf(payload.worker);
+  const program = wordOf(payload.program) || (before?.program ?? null);
+  const problem = wordOf(payload.problem) || wordOf(payload.why) || null;
+  const ended = payload.step === "ended" ? (payload as unknown as Outside["ended"]) : null;
+  return { worker, program, ended, problem };
 }
 
 function agentsOn(changes: readonly BoardChange[]): Agent[] {
@@ -259,8 +288,10 @@ function agentsOn(changes: readonly BoardChange[]): Agent[] {
     else if (change.change === "return" || change.change === "give_up")
       ends(change.card, "failed", change.why);
     else if (change.change === "uncertain") ends(change.card, "unknown", change.why);
-    else if (change.change === "step") begins(change.key, change.run_id, change.key);
-    else if (change.change === "step_end") {
+    else if (change.change === "step") {
+      const part = readPart(change.key);
+      begins(change.key, change.run_id, part === null ? change.key : `a look at ${part}`);
+    } else if (change.change === "step_end") {
       const { ok, text } = change.result;
       ends(change.key, ok ? "done" : "failed", ok ? null : text);
     }
