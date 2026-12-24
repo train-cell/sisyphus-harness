@@ -157,12 +157,20 @@ export class DiagnosticsWatch implements EditWatch {
   ): Promise<{ readonly texts: Map<string, string>; readonly notLooked: string | null }> {
     const { code, contract, kernel } = this.#options;
     const { root } = contract.project;
-    const mine = changes.filter(({ before }) => before !== null).map(({ path }) => path);
+    // The files have their new content already. Somebody who uses what is gone from them is a user of the old one.
+    const before = changes.flatMap(({ path, before: text }) =>
+      text === null ? [] : [{ path, text }],
+    );
+    const mine = before.map(({ path }) => path);
     const users = new Map<string, string>();
     let left = 0;
     if (mine.length === 0) return { texts: users, notLooked: null };
     try {
-      const { callers, tests, more_test_files } = await code.impact({ paths: mine }, 1, signal);
+      const { callers, tests, more_test_files } = await code.impact(
+        { paths: mine, before },
+        1,
+        signal,
+      );
       const found = [...callers, ...tests].map(({ path }) => path);
       const others = new Set([...found, ...more_test_files]);
       for (const path of others) {
