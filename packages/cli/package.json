@@ -1,0 +1,22 @@
+{
+  "name": "@harness/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The command line program: commands with a stable machine interface, the interactive terminal and the checks of the setup",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-tui": "1.11.0",
+    "@harness/context": "workspace:*",
+    "@harness/hooks": "workspace:*",
+    "@harness/importers": "workspace:*",
+    "@harness/mcp": "workspace:*",
+    "@harness/protocol": "workspace:*",
+    "@harness/runtime": "workspace:*",
+    "@harness/testkit": "workspace:*",
+    "@harness/tools": "workspace:*"
+  }
+}

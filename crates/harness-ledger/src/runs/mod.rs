@@ -7,6 +7,8 @@
 mod commands;
 mod events;
 mod finish;
+mod folder;
+mod list;
 mod lost;
 mod message;
 mod origins;
@@ -19,9 +21,11 @@ pub use events::{
     replayed_event,
 };
 pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, transition};
-pub use lost::{CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, close, take_over};
+pub use folder::{Folder, folder_of, folders_of_projects, open_folders};
+pub use list::{MAX_RUNS, RunQuery, RunSummary, list};
+pub use lost::{CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, abandon_ended, close, take_over};
 pub use message::{EventMessage, RunEntry};
-pub use origins::{foreground, origins, origins_in};
+pub use origins::{foreground, is_for_a_person, origins, origins_in, working};
 pub use transitions::{ALL_STATES, allowed, is_terminal};
 
 pub(crate) use commands::{fresh, lookup, request_digest, store};
@@ -92,12 +96,22 @@ pub fn submit(ledger: &Ledger, request: SubmitRun) -> Result<Answer<RunRecord>> 
     submit_from(ledger, request, None)
 }
 
-/// Creates a run in state `accepted`. The key, the run and its origin are stored in one transaction, so a repeated
-/// submit with the same content returns the first receipt and never creates a second run.
+/// Creates a run whose folder nobody has looked at, so no tool works for it. See [`submit_in`].
 pub fn submit_from(
     ledger: &Ledger,
     request: SubmitRun,
     origin: Option<OriginId>,
+) -> Result<Answer<RunRecord>> {
+    submit_in(ledger, request, origin, None)
+}
+
+/// Creates a run in state `accepted`, for the folder that its project is in now. The key, the run and its origin are stored in one
+/// transaction, so a repeated submit with the same content returns the first receipt and never creates a second run.
+pub fn submit_in(
+    ledger: &Ledger,
+    request: SubmitRun,
+    origin: Option<OriginId>,
+    folder: Option<&Folder>,
 ) -> Result<Answer<RunRecord>> {
     let contract_value = to_json(&request.contract)?;
     decode::<TaskContract>(&contract_value)?;
@@ -157,6 +171,9 @@ pub fn submit_from(
                 now,
             ],
         )?;
+        if let Some(folder) = folder {
+            folder::keep(tx, &run_id, folder)?;
+        }
         origins::insert(tx, &run_id, request.parent_run_id.as_deref(), origin)?;
         crate::blobs::refer_in(tx, "run", &run_id, [&contract_value])?;
         let record = load(tx, &run_id)?;

@@ -10,7 +10,7 @@ use crate::envelope::{failure, notification};
 use crate::errors::KernelError;
 use crate::line::{LineReader, Next};
 use crate::logs;
-use crate::peer::peer_uid;
+use crate::peer::{has_left, peer_uid};
 use crate::session::{MAX_LINE, Session};
 use harness_protocol::canonical_json;
 use serde_json::{Value, json};
@@ -104,6 +104,7 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
             expire_approvals(app);
             app.servers.look();
         }
+        crate::workers::abandon_ended(app);
         // A kernel whose socket file is gone or replaced cannot be reached, and it would keep the lock from the next one.
         if socket_checked.elapsed() >= SOCKET_CHECK {
             socket_checked = now;
@@ -198,11 +199,14 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
     {
         return;
     }
-    let Ok(writer) = stream.try_clone() else {
+    let Ok(writer) = stream.try_clone().map(Arc::new) else {
         return;
     };
+    // The same handle again: a third one for each client leaves too few open files for the commands in the sandbox.
+    let other_end = Arc::clone(&writer);
     let mut reader = LineReader::new(stream);
     let mut session = Session::new(Arc::clone(app));
+    session.ask_whether_gone(Box::new(move || has_left(&other_end)));
     let opened = Instant::now();
     let mut last_line = Instant::now();
     let mut last_sent = Instant::now();

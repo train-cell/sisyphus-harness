@@ -6,6 +6,8 @@
 
 use super::{Context, id_param, only_keys, write_with};
 use crate::errors::KernelError;
+use crate::project_folder;
+use crate::room;
 use crate::session::{MAX_LINE, Principal};
 use crate::tokens::RunClaims;
 use harness_ledger::Space;
@@ -81,7 +83,25 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             ))
         })?;
     let _giving = context.app.workers.giving();
-    let answer = runs::submit_from(
+    let ledger = &context.app.ledger;
+    // A run that is there already is a repeat, which gets its first answer however full it is, or a conflict.
+    let is_new = matches!(
+        runs::get(ledger, &contract.run_id.0),
+        Err(LedgerError::NotFound(_))
+    );
+    if is_new
+        && !runs::is_for_a_person(
+            ledger,
+            &contract.session_id.0,
+            parent_run_id.as_deref(),
+            origin,
+        )?
+    {
+        room::allow_run(context.app, parent_run_id.as_deref())?;
+    }
+    // A command that begins looks at the projects under the same lock, so of the two one sees the other.
+    let folder = project_folder::of_new_run(context.app, &contract.project.root)?;
+    let answer = runs::submit_in(
         &context.app.ledger,
         SubmitRun {
             key: CommandKey {
@@ -92,6 +112,7 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             parent_run_id,
         },
         origin,
+        folder.as_ref(),
     )
     .map_err(KernelError::from)?;
     with_token(context, &answer.value)
@@ -165,6 +186,8 @@ pub(super) fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, KernelEr
 const MAX_EVENTS: u64 = 500;
 /// The page of `run.events` without a limit.
 const DEFAULT_EVENTS: u32 = 100;
+/// How many runs a list has when nobody says how many.
+const DEFAULT_RUNS: u32 = 50;
 
 /// `run.cancel`: parameters are a `CancelRequest`. Ends the run as cancelled, once; a repeat with the same
 /// content answers the same run.
@@ -195,6 +218,11 @@ pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     .map_err(KernelError::from)?;
     // Nothing new starts in a run that has ended, and what runs of it stops now.
     context.app.guards.stop_commands(&request.run_id.0);
+    let app = context.app;
+    app.workers
+        .ended(&answer.value.run_id, answer.value.lease_epoch);
+    // Its worker may be lost already.
+    crate::workers::abandon_ended(app);
     Ok(json!({"run": to_value(&answer.value)?}))
 }
 
@@ -203,20 +231,14 @@ pub fn resume(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     only_keys(params, &["run_id"])?;
     let command_id = required_command(context)?;
     let run_id = id_param(params, "run_id")?;
-    let giving = context.app.workers.giving();
-    let answer = runs::resume(
-        &context.app.ledger,
-        &CommandKey {
-            principal: context.principal.ledger_name(),
-            command_id,
-        },
-        run_id,
-        super::work::is_lost(context),
-    )
-    .map_err(KernelError::from)?;
-    super::work::end_commands_of_lost(context, &answer.value, giving)?;
-    // The resume started a new lease epoch, so the reply carries the token of that epoch.
-    with_token(context, &answer.value)
+    let key = CommandKey {
+        principal: context.principal.ledger_name(),
+        command_id,
+    };
+    // The resume starts a new lease epoch, so the reply carries the token of that epoch.
+    super::work::give_again(context, run_id, |may| {
+        runs::resume(&context.app.ledger, &key, run_id, may)
+    })
 }
 
 /// `run.receipt`: the receipt of an ended run, or `null` while the run is still going.
@@ -225,6 +247,33 @@ pub fn receipt(context: &Context<'_>, params: &Value) -> Result<Value, KernelErr
     let run_id = id_param(params, "run_id")?;
     let receipt = runs::receipt(&context.app.ledger, run_id).map_err(KernelError::from)?;
     Ok(json!({"run_id": run_id, "receipt": to_value(&receipt)?}))
+}
+
+/// `run.list`: the runs of this computer in short, the newest first.
+pub fn list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let query: runs::RunQuery = super::decode(params)?;
+    if let Some(project) = query.project_id.as_deref() {
+        context.check_project_claim(project)?;
+    }
+    if query
+        .limit
+        .is_some_and(|limit| !(1..=runs::MAX_RUNS).contains(&limit))
+    {
+        return Err(KernelError::params(&ContractError::new(
+            Code::SchemaRange,
+            "/limit",
+            "limit must be between 1 and 500",
+        )));
+    }
+    let of_caller = runs::RunQuery {
+        project_id: query
+            .project_id
+            .or_else(|| context.caller.project_id.clone()),
+        ..query
+    };
+    let found =
+        runs::list(&context.app.ledger, &of_caller, DEFAULT_RUNS).map_err(KernelError::from)?;
+    Ok(json!({"runs": to_value(&found)?}))
 }
 
 /// `run.review`: what a person needs to decide: the run, its receipt if any, and its effects.

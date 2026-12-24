@@ -137,7 +137,12 @@ pub struct Session {
     subscription: Option<Subscription>,
     /// The sign of life of the worker that this connection speaks for.
     presence: Option<Presence>,
+    /// Whether the client is gone. Whoever has the socket says it.
+    is_gone: IsGone,
 }
+
+/// Answers at once, and as often as somebody asks.
+pub type IsGone = Box<dyn Fn() -> bool + Send>;
 
 impl Drop for Session {
     fn drop(&mut self) {
@@ -153,7 +158,13 @@ impl Session {
             principal: None,
             subscription: None,
             presence: None,
+            is_gone: Box::new(|| false),
         }
+    }
+
+    /// A call that waits asks this again and again, because nobody reads from the connection while it waits.
+    pub fn ask_whether_gone(&mut self, is_gone: IsGone) {
+        self.is_gone = is_gone;
     }
 
     /// True after a successful handshake.
@@ -403,6 +414,7 @@ impl Session {
                     caller: claims,
                     command_id,
                     connection: self.connection,
+                    is_gone: &self.is_gone,
                 };
                 match handler(&context, &request) {
                     Ok(value) => match answer::answer(method, value) {

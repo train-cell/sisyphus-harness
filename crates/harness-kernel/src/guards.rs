@@ -2,6 +2,7 @@
 //! and the commands that run in a sandbox now.
 
 use crate::errors::KernelError;
+use crate::room::Places;
 use harness_guards::autopromote::AutoPromote;
 use harness_guards::away::{Away, Keeper, Moment, Work};
 use harness_guards::killswitch::{KillSwitch, Part};
@@ -13,7 +14,7 @@ use harness_ledger::{Ledger, runs};
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_trust::sandbox::Stop;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -38,6 +39,8 @@ struct Running {
     /// The key of its call, so that a second equal call does not begin it again.
     call: String,
     stop: Stop,
+    /// What the owner has opened for it beside its project, by the real places.
+    opened: Vec<PathBuf>,
 }
 
 #[derive(Debug, Default)]
@@ -80,6 +83,8 @@ pub struct Guards {
     begin: Instant,
     looked: Mutex<Instant>,
     commands: Mutex<Commands>,
+    /// The places for the commands in the sandbox (`room.rs`).
+    pub places: Places,
 }
 
 /// The program that keeps this machine awake. A debug build has none unless it is told one, so that no test keeps a screen on.
@@ -114,6 +119,15 @@ pub struct Entry<'a> {
     pub stop: Stop,
 }
 
+impl Entry<'_> {
+    /// Says what the command has open from now on until it has ended. See [`Guards::has_open`].
+    pub fn opens(&self, folders: Vec<PathBuf>) {
+        if let Some(running) = locked(&self.guards.commands).running.get_mut(&self.number) {
+            running.opened = folders;
+        }
+    }
+}
+
 impl Drop for Entry<'_> {
     fn drop(&mut self) {
         locked(&self.guards.commands).running.remove(&self.number);
@@ -137,6 +151,7 @@ impl Guards {
             begin: Instant::now(),
             looked: Mutex::new(Instant::now()),
             commands: Mutex::default(),
+            places: Places::default(),
         })
     }
 
@@ -325,6 +340,7 @@ impl Guards {
             lease_epoch,
             call: call.to_owned(),
             stop: stop.clone(),
+            opened: Vec::new(),
         };
         commands.running.insert(number, running);
         Ok(Entry {
@@ -332,6 +348,19 @@ impl Guards {
             number,
             stop,
         })
+    }
+
+    /// True while a command of this run runs, or has not yet written down how it ended.
+    pub fn has_command(&self, run_id: &str) -> bool {
+        let commands = locked(&self.commands);
+        commands.running.values().any(|one| one.run_id == run_id)
+    }
+
+    /// True when this folder lies in one that the owner has opened for a command that runs now, or holds one.
+    pub fn has_open(&self, folder: &Path) -> bool {
+        let commands = locked(&self.commands);
+        let mut opened = commands.running.values().flat_map(|one| &one.opened);
+        opened.any(|place| crate::places::overlap(folder, place))
     }
 
     /// Asks every command of a run to end. The answer says how many.

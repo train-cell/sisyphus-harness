@@ -10,6 +10,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** The words of all processes of a busy computer are more than the usual megabyte, and a part of them would hide one. */
+const ALL_PROCESSES = 64 * 1024 * 1024;
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The repository of this worktree: support → client → test → protocol → packages → root. */
 const ROOT = resolve(HERE, "../../../../..");
@@ -54,7 +57,10 @@ export function removeHomeWithThisProgram(home: string): ChildProcess {
 
 /** The process IDs of the kernels that serve a home. */
 export function kernelsOf(home: string): number[] {
-  const listing = spawnSync("ps", ["-Ao", "pid=,args="], { encoding: "utf8" }).stdout;
+  const listing = spawnSync("ps", ["-Ao", "pid=,args="], {
+    encoding: "utf8",
+    maxBuffer: ALL_PROCESSES,
+  }).stdout;
   return listing
     .split("\n")
     .filter((line) => line.includes(`--app-home ${home}`) && line.includes("harness-kernel"))

@@ -30,7 +30,7 @@ pub(super) fn find_program() -> Result<PathBuf> {
 }
 
 /// Where build tools put what they make, instead of next to the sources. A caller can name another place.
-const RESULTS: [(&str, &str); 4] = [
+pub const RESULTS: [(&str, &str); 4] = [
     ("CARGO_TARGET_DIR", "target"),
     ("PYTHONPYCACHEPREFIX", "pycache"),
     ("GOCACHE", "go-build"),

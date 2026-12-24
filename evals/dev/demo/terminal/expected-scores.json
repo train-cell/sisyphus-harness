@@ -1,0 +1,12 @@
+{
+  "correct": {
+    "grade": "pass",
+    "reasons": []
+  },
+  "worse": {
+    "grade": "fail",
+    "reasons": [
+      "SCOPE_LOST_AFTER_COMPACTION"
+    ]
+  }
+}

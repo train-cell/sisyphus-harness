@@ -87,6 +87,54 @@ export async function readGit(git: GitRunner): Promise<GitState | null> {
   return parseStatus(status);
 }
 
+/** A look is good for so long. The person may change a file at any time, and the next turn tells it. */
+const MOMENT_MS = 1_000;
+
+/**
+ * One look at the repository for everybody who asks at the same moment: a turn needs its state for the news, for what a compaction must
+ * keep and for the snapshot, and each look starts two programs.
+ */
+export class SharedLook {
+  readonly #git: GitRunner;
+  readonly #now: () => number;
+  #last: { readonly at: number; readonly state: Promise<GitState | null> } | null = null;
+  #running = 0;
+
+  constructor(git: GitRunner, now: () => number = () => performance.now()) {
+    this.#git = git;
+    this.#now = now;
+  }
+
+  read(): Promise<GitState | null> {
+    if (this.#last !== null && this.#now() - this.#last.at < MOMENT_MS) return this.#last.state;
+    const look = { at: this.#now(), state: readGit(this.#git) };
+    this.#last = look;
+    this.#running += 1;
+    void look.state.then(
+      () => {
+        this.#running -= 1;
+      },
+      // intentionally ignored: whoever asked gets the error, and the next one asks git again
+      () => {
+        this.#running -= 1;
+        if (this.#last === look) this.#last = null;
+      },
+    );
+    return look.state;
+  }
+
+  /** Begins to look, because somebody will ask soon. While another look still runs, that one is left to whoever asks. */
+  ahead(): void {
+    // intentionally ignored: whoever reads it gets the error
+    if (this.#running === 0) this.read().catch(() => undefined);
+  }
+
+  /** Something has run that may have changed a file. */
+  forget(): void {
+    this.#last = null;
+  }
+}
+
 /** Reads `git status --porcelain=v2 --branch -z`. */
 export function parseStatus(status: string): GitState {
   let branch: string | null = null;

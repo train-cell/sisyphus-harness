@@ -9,6 +9,7 @@
     clippy::panic
 )]
 
+pub mod ability;
 pub mod client;
 pub mod code;
 pub mod devices;
@@ -127,7 +128,7 @@ pub fn spawn_at(app_home: &Path, env: &[(&str, &str)]) -> Kernel {
 
 /// The same, with more options on its command line.
 pub fn spawn_with(app_home: &Path, options: &[&str], env: &[(&str, &str)]) -> Kernel {
-    spawn_program(Path::new(kernel_binary()), app_home, options, env)
+    spawn_by(Command::new(kernel_binary()), app_home, options, env)
 }
 
 /// The same with a copy of the kernel, for a test that puts other programs beside it.
@@ -137,7 +138,17 @@ pub fn spawn_program(
     options: &[&str],
     env: &[(&str, &str)],
 ) -> Kernel {
-    let mut child = Command::new(program)
+    spawn_by(Command::new(program), app_home, options, env)
+}
+
+/// The same, by a command that becomes the kernel and gives it the words that follow.
+pub fn spawn_by(
+    mut program: Command,
+    app_home: &Path,
+    options: &[&str],
+    env: &[(&str, &str)],
+) -> Kernel {
+    let mut child = program
         .arg("--app-home")
         .arg(app_home)
         .arg("--stop-when-stdin-closes")

@@ -12,7 +12,8 @@ use harness_ledger::snapshots::NewSnapshot;
 use harness_ledger::spans::NewSpan;
 use harness_ledger::telemetry::{EventKind, NewTelemetry};
 use harness_ledger::{
-    Space, blobs, entries, handoffs, outbox, retention, snapshots, spans, stream, telemetry,
+    Space, blobs, entries, entry_tree, handoffs, outbox, retention, snapshots, spans, stream,
+    telemetry,
 };
 use harness_protocol::contracts_generated::run_generated::SessionStatus;
 use harness_protocol::error::{Code, ContractError};
@@ -185,6 +186,7 @@ pub fn get_turn_snapshots(context: &Context<'_>, params: &Value) -> Result<Value
 struct ForkRequest {
     source_id: String,
     at_turn: i64,
+    at_entry: Option<String>,
     new_id: Option<String>,
 }
 
@@ -199,6 +201,7 @@ pub fn fork_session(context: &Context<'_>, params: &Value) -> Result<Value, Kern
                 tx,
                 &request.source_id,
                 request.at_turn,
+                request.at_entry.as_deref(),
                 request.new_id,
             )?)
         },
@@ -279,6 +282,19 @@ pub fn outbox_enqueue(context: &Context<'_>, params: &Value) -> Result<Value, Ke
 }
 
 #[derive(Serialize, Deserialize)]
+struct OutboxPending {
+    target: String,
+    limit: u32,
+}
+
+/// `ledger.outbox_pending`: what waits for one target, oldest first.
+pub fn outbox_pending(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: OutboxPending| {
+        outbox::pending(ledger, &request.target, request.limit)
+    })
+}
+
+#[derive(Serialize, Deserialize)]
 struct OutboxAck {
     outbox_id: String,
 }
@@ -312,6 +328,21 @@ struct BranchRequest {
 pub fn get_branch(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     ledger_call(context, params, |ledger, request: BranchRequest| {
         entries::branch(ledger, &request.leaf_entry_id)
+    })
+}
+
+#[derive(Serialize, Deserialize)]
+struct SessionEntries {
+    session_id: String,
+    after: i64,
+    limit: u32,
+}
+
+/// `ledger.session_entries`: the tree of a session, every branch of it, a page at a time.
+pub fn session_entries(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: SessionEntries| {
+        sessions::get(ledger, &request.session_id)?;
+        entry_tree::nodes(ledger, &request.session_id, request.after, request.limit)
     })
 }
 

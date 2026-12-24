@@ -5,6 +5,7 @@ export { McpServers, type McpServersOptions, type ServerStatus } from "./servers
 export {
   DEFAULT_SERVER_LIMITS,
   type HttpSettings,
+  isSecretName,
   type ProgramSettings,
   type ServerLimits,
   type ServerSettings,

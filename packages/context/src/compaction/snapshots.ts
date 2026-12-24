@@ -18,6 +18,12 @@ import { readStateMessage } from "./state-message.ts";
 type MessageRef = ContractTypes["MessageRef"];
 export type CompactionDiff = ContractTypes["CompactionDiff"];
 
+/**
+ * The hooks that ran in a turn, in order. For a turn that is saved again it has to give the same list, else the kernel refuses the
+ * second one as other content.
+ */
+export type HooksOfTurn = (turnIndex: number) => readonly ContractTypes["HookExecution"][];
+
 export interface SnapshotInput {
   readonly conversation: Conversation;
   readonly turnIndex: number;
@@ -51,10 +57,23 @@ function roleOf(message: ContextMessage): MessageRef["role"] {
 export class KernelSnapshots implements SnapshotStore {
   readonly #kernel: Pick<KernelClient, "call">;
   readonly #evidence: EvidenceStore;
+  readonly #hooks: HooksOfTurn;
   /** Handles of what was kept before, by project and digest. A message is sent to the kernel once. */
   readonly #kept = new Map<string, readonly string[]>();
+  readonly #isKept: (handle: string) => boolean;
 
-  constructor(kernel: Pick<KernelClient, "call">, evidence: EvidenceStore) {
+  /**
+   * Without `hooks` every turn is saved as one without hooks. `isKept` knows the handles that the record of the run has in the same project:
+   * a message stands there before it is sent to the model, and it is not written a second time.
+   */
+  constructor(
+    kernel: Pick<KernelClient, "call">,
+    evidence: EvidenceStore,
+    hooks: HooksOfTurn = () => [],
+    isKept: (handle: string) => boolean = () => false,
+  ) {
+    this.#hooks = hooks;
+    this.#isKept = isKept;
     this.#kernel = kernel;
     this.#evidence = evidence;
   }
@@ -78,7 +97,7 @@ export class KernelSnapshots implements SnapshotStore {
         tokenizer_profile_id: input.tokenizerProfileId,
         context_budget: input.usage,
         messages_manifest: manifest as unknown as JsonValue,
-        hooks_executed: [],
+        hooks_executed: this.#hooks(input.turnIndex) as unknown as JsonValue,
         compaction_diff: input.diff ?? null,
         pinned_state: pinned as unknown as JsonValue,
       });
@@ -132,7 +151,10 @@ export class KernelSnapshots implements SnapshotStore {
     const text = JSON.stringify(value);
     const content_sha256 = sha256(text);
     const key = `${projectId}\n${content_sha256}`;
-    const handles = this.#kept.get(key) ?? (await this.#evidence.keep(projectId, text));
+    // The handle of a text in one piece is its digest.
+    const own = `evidence://${content_sha256}`;
+    const known = this.#kept.get(key) ?? (this.#isKept(own) ? [own] : undefined);
+    const handles = known ?? (await this.#evidence.keep(projectId, text));
     this.#kept.set(key, handles);
     return handles.map((handle) => ({ position, role, content_sha256, handle }));
   }

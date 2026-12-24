@@ -13,7 +13,9 @@ export {
   type ShownLine,
 } from "./files/edit-format.ts";
 export type { Change, EditWatch } from "./files/edit-watch.ts";
-export type { TextFile } from "./files/text-file.ts";
+export { type Place, placeOf } from "./files/place.ts";
+export { type NewVersion, replaceFile } from "./files/replace.ts";
+export { readTextFile, sha256Of, type TextFile } from "./files/text-file.ts";
 export {
   type CommandAsk,
   type CommandEnd,
@@ -43,7 +45,7 @@ export {
   type ToolSettings,
   toolSettings,
 } from "./settings.ts";
-export { firstSentence, oneLine, visible } from "./text.ts";
+export { firstSentence, folded, oneLine, visible } from "./text.ts";
 export {
   type ActContext,
   type Action,

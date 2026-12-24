@@ -4,9 +4,11 @@
 use super::RunRecord;
 use crate::blobs;
 use crate::entries::{self, NewEntry};
+use crate::entry_tree;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::migrate::sha256_hex;
+use crate::outbox;
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -20,6 +22,8 @@ pub struct EventMessage {
     pub content: Option<String>,
     /// The entry of the session of the run. The event gets its ID as `entry_id`.
     pub entry: Option<RunEntry>,
+    /// The waiting message (`outbox`) that this one is. It is delivered with the event, or it goes on waiting.
+    pub delivers: Option<String>,
 }
 
 /// An entry of the session to which the run belongs. The run names the session, never the request.
@@ -49,6 +53,7 @@ impl EventMessage {
         let given = [
             ("message", self.content.is_some()),
             ("entry_id", self.entry.is_some()),
+            ("delivers", self.delivers.is_some()),
         ];
         for (member, writes) in given {
             if writes && payload.get(member).is_some() {
@@ -79,6 +84,10 @@ pub(super) fn keep_in(
     payload: &mut Map<String, Value>,
 ) -> Result<Kept> {
     let mut kept = Kept::default();
+    if let Some(outbox_id) = &message.delivers {
+        outbox::deliver_in(tx, outbox_id, &run.session_id)?;
+        payload.insert("delivers".into(), json!(outbox_id));
+    }
     if let Some(content) = &message.content {
         let handle = format!(
             "evidence://{}",
@@ -103,6 +112,7 @@ pub(super) fn keep_in(
                 project_id: Some(message.project_id.clone()),
             },
         )?;
+        entry_tree::wrote_in(tx, &written.entry_id, &run.run_id, payload.get("message"))?;
         payload.insert("entry_id".into(), json!(written.entry_id));
         kept.entry_id = Some(written.entry_id);
     }
