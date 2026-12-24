@@ -239,6 +239,26 @@ describe("a provider that is silent", () => {
     expect(payloads(events, "retry")[0]?.reason).toBe("provider_timeout");
   });
 
+  it("is asked again too when the time was over before the request could leave", async () => {
+    const at = await Place.make();
+    const { adapter, server } = await replay("openai", [done]);
+    const reserve = at.store.reserve.bind(at.store);
+    let asked = 0;
+    // watches: the real budget. The first time it takes so long that nobody waits any more.
+    at.store.reserve = async (wish) => {
+      const id = await reserve(wish);
+      asked += 1;
+      if (asked === 1) at.clock.pass(600_000);
+      return id;
+    };
+    const { receipt, events } = await at.run(adapter);
+    expect([receipt.terminal_state, asked]).toEqual(["succeeded", 2]);
+    expect(payloads(events, "retry")[0]?.reason).toBe("provider_timeout");
+    expect(server.player.requests).toHaveLength(1);
+    // Nothing of the first one has left, so it has used nothing.
+    expect(receipt.usage.output_tokens).toBe(5);
+  });
+
   it("a cancel in the wait before a repeat ends the run at once", async () => {
     const { adapter, server } = await replay("openai", [fails(429), done]);
     const stop = new AbortController();
