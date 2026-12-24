@@ -180,8 +180,7 @@ describe("the record of the board", () => {
           { change: "step_end", key: id, result: { ok: true, text, session_id: null } },
           { change: "alone", why: text },
         ];
-        // Most of them cannot be, and then nothing is written.
-        await board.write(changes[below(changes.length)] as Change).catch(() => undefined);
+        await board.write(changes[below(changes.length)] as Change).catch(() => undefined); // intentionally ignored: most of them cannot be, and then nothing is written
       }
       expect(new Board(append, record.events).state, `seed ${seed}`).toEqual(board.state);
     }
