@@ -44,6 +44,9 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `hooks` | the hooks that are here, and which of them run |
 | `hooks approve ID` | lets one hook run |
 | `hooks withdraw ID` | lets it run no more |
+| `external` | programs of others that may do a part of a task, and which of them are on |
+| `external on NAME` | shows what it means that such a program works for you, asks, and switches it on |
+| `external off NAME` | lets it do nothing more |
 | `flags` | the features that can be switched on and off |
 | `flags set FLAG VALUE` | switches one |
 | `sandbox` | what the commands of a run can use beside the project |
@@ -200,6 +203,40 @@ gets the same one, so the same script has to make the same calls.
 security, money, data or what others rely on, when it changes eight files or more, or when no test covers it. It has seen nothing of the
 work, and may change nothing. You read what it has found, and the result of the checks stays as it is.
 
+### A part for a program of somebody else
+
+`claude` (Anthropic) and `codex` (OpenAI) can do a part of a task as one more worker. **Today the real programs cannot get far:** a
+command in the sandbox has no network and does not see your home folder, so they reach neither their servers nor their own sign-in. The
+part then goes to an agent of ours. What is here is the whole way around such a program, and it was tried with stand-ins only.
+
+```bash
+sisyphus external on claude            # shows the notice, and asks. Only you can answer, at a terminal
+sisyphus sandbox open /opt/agents/bin  # only when the program lies where a command cannot read
+sisyphus run --part "docs: explain --quick" --part "src: add --quick" --give part-1=claude --check "npm test" "Add --quick"
+sisyphus external off claude
+```
+
+- **Nothing happens by itself.** Three things are needed: your yes to the notice, the flag `orchestration.external` (the yes switches it
+  on), and `--give` with the name of the part. No model can give a part away, and `--split` never does.
+- **You are asked before each start**, with the whole command, also when one of your own rules allows it. A no counts for the rest of the task,
+  and an agent of ours does the part. `approve` from another terminal works too, but only when you sit there: `--yes` does not count for such a
+  program, and the page (`web`) can only say no. When it was switched off or replaced while the question waited, it does not start.
+- **What it gets:** the words of its part, a copy of the project, and the program folders that you have opened. It can write only in the
+  places of its part. It has none of the variables of your terminal, so also no key. The rest of the conversation goes to no other place because of it. After its time it is ended with everything that it has started:
+  20 minutes (`--minutes`), and at most half of what the task has left.
+- **What counts:** the change that it leaves behind, and nothing that it says. Your checks run over it, so a task with such a part needs
+  one (`--check`, or the tests of the project). After them an agent of ours reads the change, and without its verdict nothing is taken.
+- **It may not change what it is measured by:** tests that are there already, files such as `package.json`, `conftest.py` or `.gitattributes`, and
+  the script of a check. When that is its work, name them as places of the part. Work with more files than the record of one part can name (many
+  hundreds) is not taken either.
+- **When something dies on the way:** with the kernel the program dies too, and the task ends within seconds. `resume` never starts the
+  same run again: a second start is a new one, and you are asked again. When nobody can know how the program has ended, the task says that.
+- **What it costs** nobody sees here. It counts as unknown, and no limit of the task holds it. Numbers that it reports are shown as its own.
+- **The terms.** The notice says in our words what the pages of its maker said, with the day and the links. The pages count. When we read
+  them again, you are asked again.
+
+`inspect RUN` of such a run shows what was started, how it ended, what it has changed and where its words are kept.
+
 `inspect` shows every agent of a task with its own run, and `inspect RUN` what that one did. `explain` says why it was worked on in this
 way.
 
@@ -274,6 +311,7 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false |
 | `config/sandbox.json` | the folders that commands may use |
 | `config/mcp.json` | your own MCP servers |
+| `config/external.json` | the programs of others that you have switched on. `external on` writes it |
 | `config/hooks.json` | which hooks you have approved. The program writes it |
 | `config/rules.toml` | your own permission rules |
 | `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
@@ -557,6 +595,7 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 | `evolve.propose` | tries out with made-up examples what failed more than once, and suggests changes. Nothing that is in use changes by this alone |
 | `hooks.enabled` | runs the hooks that you have approved |
 | `orchestration.critic` | another agent reads a change that touches security, data, public interfaces or many files, or that no test covers |
+| `orchestration.external` | a program of somebody else that you have switched on may do a part that you give it |
 | `orchestration.parallel` | independent parts of a task are worked on at the same time |
 | `orchestration.planned` | a strong model plans and reviews, and another one does the work |
 | `orchestration.scripted` | a script of yours leads the agents |

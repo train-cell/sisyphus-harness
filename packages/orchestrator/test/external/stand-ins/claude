@@ -1,0 +1,20 @@
+#!/bin/sh
+# A stand-in for the headless command line of `claude`. It takes only the words that this project gives to the real program, and answers in
+# the form of the public page (https://code.claude.com/docs/en/headless, read on 2026-12-24). What it does stands in the file `.stand-in` of
+# the folder in which it works: lines of a shell that a test has written. Nothing here was taken from a real run.
+order="" form=text
+while [ $# -gt 0 ]; do
+  case $1 in
+    -p) order=$2 && shift 2 ;;
+    --output-format) form=$2 && shift 2 ;;
+    --permission-mode | --allowedTools) shift 2 ;;
+    *) echo "error: unknown option '$1'" >&2 && exit 1 ;;
+  esac
+done
+says="Έτοιμο." failed=false report=yes code=0
+. ./.stand-in
+[ "$form" = json ] || { printf '%s\n' "$says" && exit "$code"; }
+used=""
+[ "$report" = yes ] && used=',"total_cost_usd":0.0123,"usage":{"input_tokens":900,"cache_creation_input_tokens":50,"cache_read_input_tokens":100,"output_tokens":40}'
+printf '{"type":"result","subtype":"success","is_error":%s,"duration_ms":2100,"num_turns":3,"result":"%s","session_id":"00000000-0000-4000-8000-000000000001"%s,"permission_denials":[]}\n' "$failed" "$says" "$used"
+exit "$code"

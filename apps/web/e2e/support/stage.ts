@@ -18,6 +18,10 @@ export class Stage {
   static async open(): Promise<Stage> {
     return new Stage(await Workshop.open());
   }
+  /** In a home that is there already. The stage closes it. */
+  static in(shop: Workshop): Stage {
+    return new Stage(shop);
+  }
 
   web(...words: readonly string[]): Promise<Web> {
     return this.webWith("--print-code", "--port", "0", ...words);

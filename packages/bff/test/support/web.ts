@@ -24,6 +24,7 @@ export const NO_PORTS: Ports = {
   project: null,
   branch: () => Promise.resolve(null),
   changes: () => Promise.resolve([]),
+  needsTerminal: () => false,
   command: "harness",
 };
 export const ALL: Grant = { projects: null };

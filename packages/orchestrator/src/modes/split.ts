@@ -5,6 +5,7 @@ import { mustBeNoLink, outside, placeIn, sharedPlace } from "../board/scope.ts";
 import { paragraphs, titleOf } from "../crew/words.ts";
 import { OrchestratorError } from "../errors.ts";
 import type { Step } from "../lead/steps.ts";
+import { bytesOf, LINE_BYTES } from "../text.ts";
 
 export const splitStep = ({ goal, project }: Pick<TaskContract, "goal" | "project">): Step => ({
   ...{ role: "planner", title: "the split", folder: project.root },
@@ -40,6 +41,11 @@ export async function cardsOf(
     const { id, goal, scope, done, after } = (part ?? {}) as Record<string, unknown>;
     if (typeof goal !== "string" || goal.trim() === "")
       throw new OrchestratorError("ERR_PARTS", `part ${at + 1} does not say what to do`);
+    if (bytesOf(goal) > LINE_BYTES)
+      throw new OrchestratorError(
+        "ERR_PARTS",
+        `part ${at + 1} is too long. Put the text into a file of the project and name it`,
+      );
     return {
       id: typeof id === "string" ? id : `p${at + 1}`,
       title: titleOf(goal),

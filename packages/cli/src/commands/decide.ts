@@ -1,9 +1,11 @@
 /**
  * `approve ID` and `deny ID` (plan H12): the decision of the person about one question of the kernel. The person sees the exact effect
- * first. Without a terminal nothing is taken for a yes: a script says `--yes`, and names the revision that it has seen.
+ * first. Without a terminal nothing is taken for a yes: a script says `--yes`, and names the revision that it has seen. The start of a program
+ * of somebody else has no such word: only a person at a terminal can allow it (plan §8.6).
  */
 
-import type { ApprovalQuestion, KernelClient } from "@harness/protocol";
+import { isForOutside } from "@harness/orchestrator";
+import { type ApprovalQuestion, BRAND, type KernelClient } from "@harness/protocol";
 import { type Given, numberOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
@@ -21,7 +23,7 @@ export const approve: Command = {
   options: { yes: { type: "boolean", short: "y" }, ...REVISION },
   summary: "allow one action that a run has asked for",
   help: `ID is the short code or the whole ID of the question.
-  -y, --yes       do not ask again. Needed where there is no terminal
+  -y, --yes       do not ask again. Needed where there is no terminal. It does not count for the start of a program of somebody else
   --revision N    only when the question still has revision N`,
   run: (invocation) => decide(invocation, true),
 };
@@ -49,7 +51,8 @@ async function decide(invocation: Invocation, isYes: boolean): Promise<ExitCode>
       `the question has revision ${approval.decision_revision} now, not ${wanted}. Look at it again`,
     );
   }
-  if (isYes && !(await isConfirmed(invocation, given, question))) throw new PersonNeeded(UNDECIDED);
+  if (isYes && !(await isConfirmed(invocation, given, question, await isStrange(owner, question))))
+    throw new PersonNeeded(UNDECIDED);
   const answer = await owner.call("trust.approval_resolve", decisionOn(approval, isYes));
   output.result(answer, () =>
     isYes
@@ -63,13 +66,25 @@ async function isConfirmed(
   { io, output, look }: Invocation,
   given: Given,
   question: ApprovalQuestion,
+  isForPerson: boolean,
 ): Promise<boolean> {
   output.note(questionText(question, look));
-  if (given.options.yes === true) return true;
+  if (given.options.yes === true && !isForPerson) return true;
   if (!hasPerson(io)) {
-    throw new PersonNeeded("nobody can be asked here. Look at the lines above and add --yes");
+    throw new PersonNeeded(
+      isForPerson
+        ? `only you can say yes to a program of somebody else, at a terminal: ${BRAND.command} approve ${question.short_code}`
+        : "nobody can be asked here. Look at the lines above and add --yes",
+    );
   }
   return askYes(io, "Allow this once?", UNDECIDED);
+}
+
+/** Whether the run that asks is one of a program of somebody else. */
+async function isStrange(owner: KernelClient, { approval }: ApprovalQuestion): Promise<boolean> {
+  const { run_id } = approval;
+  if (run_id === undefined || run_id === null) return false;
+  return isForOutside((await owner.call("run.get", { run_id })).contract.privacy);
 }
 
 async function find(owner: KernelClient, typed: string): Promise<ApprovalQuestion> {
