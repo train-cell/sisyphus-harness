@@ -178,8 +178,8 @@ def bench(tmp_path: Path) -> Iterator[Bench]:
         made = Bench(desk, tmp_path, None)  # type: ignore[arg-type]
         tasks_at(made.open_suite, "open", 3)
         now = tmp_path / "now"
-        now.mkdir()
-        (now / "compaction.json").write_text(json.dumps(CAREFUL))
+        (now / SETTING).mkdir(parents=True)
+        (now / SETTING / "compaction.json").write_text(json.dumps(CAREFUL))
         made.does()
         case = a_case(CONTEXT_LOSS, case_id=CASE_ID)
         shown = reproduce(desk.system, desk.home, case, made.arm(str(now)))

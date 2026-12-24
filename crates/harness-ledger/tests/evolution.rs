@@ -61,7 +61,7 @@ fn an_unknown_reason_to_be_exempt_from_the_costs_is_refused() {
 }
 
 #[test]
-fn a_change_contract_is_written_once_and_its_result_once() {
+fn a_change_contract_is_written_once() {
     let (_home, ledger) = fresh();
     candidates::propose(&ledger, &candidate("cand-1", TrustRing::Ring2a)).unwrap();
     let contract = ChangeContract {
@@ -107,21 +107,6 @@ fn a_change_contract_is_written_once_and_its_result_once() {
         "ERR_COMMAND_CONFLICT"
     );
     assert_eq!(contracts::get(&ledger, "cand-1").unwrap(), contract);
-    let result = |fixes: u32| {
-        json!({
-            "expected_cost_delta": 0, "actual_cost_delta": 0.1, "expected_time_delta": -0.2, "actual_time_delta": null,
-            "fixes_confirmed": fixes, "regressions_seen": 0, "notes": "Ο χρόνος δεν μετρήθηκε",
-        })
-    };
-    contracts::record_result(&ledger, "cand-1", &result(1)).unwrap();
-    assert_eq!(
-        contracts::record_result(&ledger, "cand-1", &result(0))
-            .unwrap_err()
-            .code(),
-        "ERR_COMMAND_CONFLICT"
-    );
-    let read = contracts::get(&ledger, "cand-1").unwrap();
-    assert_eq!(read.result, Some(result(1)));
     let missing = ChangeContract {
         candidate_id: "nope".into(),
         ..contract

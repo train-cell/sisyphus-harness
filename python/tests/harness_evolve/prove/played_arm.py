@@ -1,7 +1,7 @@
 """stands in: a model with its harness, which is outside of us. It knows the right answers, as
 `evals/dev/arms/scripted.py` does, and what it does with them depends on the part that it is given.
 
-    python played_arm.py <folder of the part> <what.json>
+    python played_arm.py <folder of the parts> <what.json>
 
 `what.json` says where the tasks lie, from which allowance on the examples of the weakness go right,
 which families only the old part does well, and how much each of the two works.
@@ -23,7 +23,9 @@ def main(part: Path, told: Path) -> int:
     )
     place = next(f for f in folders if (f / "prompt.md").read_text(encoding="utf-8") == prompt)
     task = load_task(place)
-    allowance = json.loads((part / "compaction.json").read_text())["procedural_allowance_tokens"]
+    # Without the part the program has its own setting.
+    settings = [json.loads(place.read_text()) for place in part.glob("*/compaction.json")]
+    allowance = settings[0]["procedural_allowance_tokens"] if settings else 600
     is_new = allowance != 600
     is_right = task.family not in what["only_old"] or not is_new
     if task.family.startswith("case-"):

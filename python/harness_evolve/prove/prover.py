@@ -10,21 +10,18 @@ Every step has a name of its own, so after a stop the same call goes on where it
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Final
 
 from harness_eval.arena.adapters import Arm, load_arms
 from harness_eval.arena.errors import ArenaError
-from harness_eval.arena.finished import read_finished
-from harness_eval.arena.record import arena_runs
 from harness_eval.gate.errors import GateError
 from harness_eval.gate.policy import Policy
 from harness_eval.gate.policy import load as load_policy
-from harness_eval.gate.run import TOO_DEAR, Ground, Subject, declare, run_stage
+from harness_eval.gate.run import TOO_DEAR, Ground, Subject, declare
 from harness_eval.gate.size import Size, attempts_of, size_for
 from harness_eval.gate.trial import (
     BASELINE,
@@ -35,18 +32,15 @@ from harness_eval.gate.trial import (
     REPAIR,
     SEALED,
     Trial,
-    folder_of,
     read,
 )
 from harness_eval.gate.trial import FILE as DECLARATION
 from harness_eval.stats import Metric
 from harness_eval.usage import PriceTable
 from harness_memory.distill.place import keep
-from harness_protocol.arena_run_generated import ArenaAttempt
 from harness_protocol.client import KernelClient, KernelError
-from harness_protocol.decode import encode_named
 
-from harness_evolve.clock import Clock, utc_text
+from harness_evolve.clock import Clock
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.part import built_in, version_files
@@ -66,9 +60,10 @@ from harness_evolve.propose.runs import (
 )
 from harness_evolve.propose.used import OPEN, ROOM, folder_for
 from harness_evolve.prove.arm import FILE as ARMS_FILE
-from harness_evolve.prove.arm import PLACES, Places, Tried
+from harness_evolve.prove.arm import PLACES, Places, Tried, below
 from harness_evolve.prove.critic import Critic
 from harness_evolve.prove.tasks import Tasks
+from harness_evolve.prove.told import REGISTERED, Told
 from harness_evolve.suites import tasks_in
 from harness_evolve.switches import PROPOSE, is_on
 
@@ -87,7 +82,6 @@ OVER: Final = frozenset(
     }
 )
 LONGEST_REASON: Final = 1000
-REGISTERED: Final = "registered.json"
 NO_CRITIC: Final = "DEFER_CRITIC_MISSING"
 # What is open as long as the critic and the unseen tasks have not had their turn.
 WAIT_FOR_LATER: Final = frozenset(
@@ -137,6 +131,7 @@ class Prover:
         self._policy: Policy = load_policy()
         self._tasks = tasks or Tasks(app_home, self._policy)
         self._prices = prices
+        self._told = Told(system, clock)
 
     def prove(self, candidate_id: str) -> Json:
         """The last word of the gate with every check, and the candidate as it stands then."""
@@ -253,11 +248,12 @@ class Prover:
         folder = folder_for(self._home, name) or trials / f"{OPEN}{name}"
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         new_manifest = self._manifest(artifact_id, candidate["candidate_sha256"])
-        new = version_files(self._home, new_manifest)
-        old: Mapping[str, bytes] = (
+        new = below(artifact_id, version_files(self._home, new_manifest))
+        old = below(
+            artifact_id,
             built_in(artifact_id, new_manifest["kind"]).files
             if base is None
-            else version_files(self._home, self._manifest(artifact_id, base))
+            else version_files(self._home, self._manifest(artifact_id, base)),
         )
         places = Places.of(folder)
         places.open(old, new)
@@ -284,7 +280,8 @@ class Prover:
             # From here on the folder has the name of the experiment, and the gate finds it there.
             folder = folder.rename(trials / trial.experiment_id)
         trial = read(folder / DECLARATION)
-        self._register(folder, trial, one["contract"]["change"])
+        margin = self._policy.regression.margin
+        self._told.register(folder, trial, one["contract"]["change"], margin)
         ground = self._ground(folder, places, candidate, trial.benefit, asks)
         return _Work(name, trial, ground, load_arms(folder / ARMS_FILE), places, old, new)
 
@@ -318,30 +315,6 @@ class Prover:
             is_live=self._tried.is_live,
             stops=lambda: self._stops(candidate, asks),
         )
-
-    def _register(self, folder: Path, trial: Trial, change: str) -> None:
-        """Before the first run in which the versions take turns."""
-        kept = folder / REGISTERED
-        name = trial.experiment_id
-        attempts = sum(
-            sum(len(suite.tasks) for suite in stage.suites) * stage.repetitions * len(trial.arms)
-            for stage in trial.stages.values()
-        )
-        if not kept.is_file():
-            wish = {
-                "experiment_id": name,
-                "hypothesis": change,
-                "primary_outcome": trial.benefit,
-                "margin": self._policy.regression.margin,
-                "max_attempts": attempts,
-                "stopping_rule": "every stage as declared, and none after one that did not pass",
-                "scorer_sha256": trial.judge_sha256,
-                "registered_utc": utc_text(self._clock.now()),
-                "verdict": None,
-            }
-            keep(kept, wish)
-        wish = _read(kept)
-        self._system.call("arena.register_experiment", {"command_id": f"{name}.register", **wish})
 
     # ---------- the steps ----------
 
@@ -404,37 +377,5 @@ class Prover:
     # ---------- the runs ----------
 
     def _run(self, work: _Work, stage: str) -> None:
-        run_stage(work.ground, work.trial, work.arms, stage, began=self._began)
+        self._told.run(work.ground, work.trial, work.arms, stage)
         work.places.check(work.old, work.new)
-        for index, suite in enumerate(work.trial.stages[stage].suites):
-            out = work.ground.folder / folder_of(stage, index)
-            self._ended(out, [task.task for task in suite.tasks])
-
-    def _began(self, header: Mapping[str, Any]) -> None:
-        """The kernel knows of a run before its first attempt, so nobody can keep one back."""
-        for run in arena_runs(header, [], {}, None):
-            wish: Json = {"command_id": f"{run['arena_run_id']}.begin", **run}
-            self._system.call("arena.record_run", wish)
-
-    def _ended(self, out: Path, tasks: list[str]) -> None:
-        found = read_finished(out, tasks)
-        groups = _read(out / "report.json")["groups"]
-        for name, run_id in found.run["arena_run_ids"].items():
-            for item in found.attempts:
-                if item.arm == name:
-                    result = encode_named(ArenaAttempt.__name__, item.record)
-                    told: Json = {"arena_run_id": run_id, "result": result}
-                    command = f"{run_id}.{item.record.attempt}"
-                    self._system.call("arena.record_result", {"command_id": command, **told})
-            end: Json = {
-                "command_id": f"{run_id}.end",
-                "arena_run_id": run_id,
-                "finished_utc": found.finished_utc,
-                "journal_sha256": found.journal_sha256,
-                "report": groups[name],
-            }
-            self._system.call("arena.finish_run", end)
-
-
-def _read(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8"))

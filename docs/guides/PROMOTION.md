@@ -26,8 +26,9 @@ installation, which reads the journals of the runs itself.
 python -m harness_evolve prove --app-home <folder> --candidate C --arm FILE [--critic FILE]
 ```
 
-`FILE` of `--arm` is one arm (`docs/guides/ARENA.md`) whose command has `{part}` in it: the folder with the files of one version. The
-critic is a program as a JSON list of words, for example `["harness", "evolve", "critic", "--model", "local/large"]`.
+`FILE` of `--arm` is one arm (`docs/guides/ARENA.md`) whose command has `{part}` in it: a folder in which the files of one version lie
+below the name of their part, for example `context.for-local-small/compaction.json`. The comparison of all live parts together starts
+the same arm, and then the folder has every part. The critic is a program as a JSON list of words, for example `["harness", "evolve", "critic", "--model", "local/large"]`.
 
 ## What a trial is
 

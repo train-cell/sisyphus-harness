@@ -424,11 +424,11 @@ pub fn look_for_in(
     Ok(look)
 }
 
-fn word<'a>(value: &'a Value, name: &str) -> &'a str {
+pub(super) fn word<'a>(value: &'a Value, name: &str) -> &'a str {
     value[name].as_str().unwrap_or_default()
 }
 
-fn checks(decision: &Value) -> impl Iterator<Item = &Value> {
+pub(super) fn checks(decision: &Value) -> impl Iterator<Item = &Value> {
     decision["checks"].as_array().into_iter().flatten()
 }
 

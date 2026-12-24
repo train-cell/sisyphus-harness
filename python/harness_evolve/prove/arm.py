@@ -1,5 +1,5 @@
 """The two versions as the arena runs them (plan §11.3). They are the same program with the same
-model, and only the folder of the part differs. The names of the folders say nothing.
+model, and only the folder with the parts differs. The names of the folders say nothing.
 """
 
 from __future__ import annotations
@@ -27,8 +27,9 @@ PLACES: Final = "places.json"
 
 @dataclass(frozen=True, slots=True)
 class Tried:
-    """An arm of the arena (docs/guides/ARENA.md). `{part}` in its command is the folder with the
-    files of one version. `is_live`: the owner has said that a real model may be asked."""
+    """An arm of the arena (docs/guides/ARENA.md). `{part}` in its command is a folder that has the
+    files of each part below the name of the part. `is_live`: the owner has said that a real model
+    may be asked."""
 
     arm: Json
     is_live: bool = False
@@ -53,6 +54,11 @@ class Tried:
             entries.append({**self.arm, "name": name, "version": label, "command": command})
         keep(folder / FILE, entries)
         return load_arms(folder / FILE)
+
+
+def below(artifact_id: str, files: Mapping[str, bytes]) -> dict[str, bytes]:
+    """The files of a part as an arm gets them."""
+    return {f"{artifact_id}/{path}": data for path, data in files.items()}
 
 
 @dataclass(frozen=True, slots=True)

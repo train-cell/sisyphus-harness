@@ -11,5 +11,6 @@ pub mod goods;
 pub mod ideas;
 pub mod look;
 pub mod organs;
+mod prediction;
 pub mod proposals;
 pub mod rollout;

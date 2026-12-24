@@ -8,6 +8,7 @@
 use crate::codec::to_json;
 use crate::error::Result;
 use crate::evolution::candidates::CandidateRecord;
+use crate::evolution::prediction;
 use crate::ledger::Ledger;
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -63,7 +64,7 @@ pub struct Row {
     pub candidates: Vec<String>,
 }
 
-/// Writes down how a change has ended.
+/// Writes down how a change has ended, and what it has brought.
 pub(super) fn note_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
@@ -79,7 +80,7 @@ pub(super) fn note_in(
         "INSERT INTO change_ends (candidate_id, outcome, ended_at) VALUES (?1, ?2, ?3)",
         params![candidate.candidate_id, outcome.word(), ledger.now()],
     )?;
-    Ok(())
+    prediction::compare_in(tx, candidate)
 }
 
 /// The newest end.
