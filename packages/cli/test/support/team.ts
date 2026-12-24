@@ -9,7 +9,7 @@ export const at = (contains: string, turn: object) => ({ ...turn, when: { contai
 export const partOf = (card: string, turn: object, attempt = 1) =>
   at(`-${card}-${attempt}, at`, turn);
 
-export type FlagName = "planned" | "parallel" | "scripted" | "critic";
+export type FlagName = "planned" | "parallel" | "scripted" | "critic" | "external";
 
 export async function switchOn(shop: Workshop, ...names: readonly FlagName[]): Promise<void> {
   for (const name of names) {
