@@ -92,20 +92,24 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-24, 08:46. Build gate M0 has passed (tag `m0-build`), 27 of 61 chunks are on main, M2.3 is the last one.
-The order of landing is M2.4 and M2.6, then M2.8 and M4.1, then M4.2 (by decision D27 where a card names a chunk that is not on main yet).
+State of 2026-12-24, 10:40. Build gate M0 has passed (tag `m0-build`), 28 of 61 chunks are on main, M2.6 is the last one.
+The order of landing is M2.4, then M2.8 and M4.1, then M4.2 and M4.3 (by decision D27 where a card names a chunk that is not on main yet).
 Before each landing the branch gets main merged in.
 
-- M2.4 (`build/M2.4`, automatic review and goal check): built by the orchestrator. The review of the part in the kernel said "may not land": the
-  rules named what a review may not answer, and such a list is never complete. The same agent makes it a list of what it may answer
-  (first part in 5edc921b). After that a second reviewer for the kernel and one for the packages (`.cache/briefs/review-M2.4.md`).
-- M2.6 (`build/M2.6`, external workers): built, with stubs only. An agent reviews and repairs it in its worktree. Its decision is D35.
+- M2.4 (`build/M2.4`, automatic review and goal check): the second reviewer of the kernel part found ways past the review (a file
+  with the name of an option, a no that another spelling gets around, work that git does not have). The first reviewer repairs them;
+  the findings are in `.cache/briefs/M2.4-k2-findings.md`. After that: a look at the repairs only, and a reviewer for the packages
+  (role P in `.cache/briefs/review-M2.4-r2.md`).
 - M2.8 (`build/M2.8`, first experiments E1 to E5): an agent builds it.
+- Real tests (`build/real-tests`): the owner wants no test that replaces a function of ours. An agent goes through all finished chunks
+  (`.cache/briefs/audit-real-tests.md`), and a check turns red when a new stand-in has no reason beside it.
 - M4.1 (`build/M4.1`, observer of the self-upgrade engine): built and committed, its tests pass. It waits for two reviewers
   (`.cache/briefs/review-M4.1.md`), then its full check.
-- M4.2 (`build/M4.2`, stacked on M4.1): the orchestrator builds it. The store compares two versions, the ledger keeps proposals (migration 13).
-  Next: the kernel methods `promotion.propose`, `promotion.candidates` and `promotion.reject`, then `python/harness_evolve/propose`. Before it lands, the
-  kernel has to hold the measurement of a model (decision D28, brief `.cache/briefs/M4.2-exam.md`, migration 14); nobody has begun that part.
+- M4.2 (`build/M4.2-exam`, which holds build/M4.2, stacked on M4.1): built, with the measurement of a model in the kernel (migration 14).
+  Its tests run; then a full check and the reviews. The branch `build/M4.2` has to be moved to it before the landing.
+- M4.3 (`build/M4.3`, stacked on it): the orchestrator builds the gate. The rules, the decision and their tests are there; next come the
+  reader of real runs, the kernel methods `promotion.evaluate`, `arena.look` and `arena.finish_run` (migration 15), and the critic. An
+  agent will write the 80 families of unseen tasks (`.cache/briefs/M4.3-families.md`).
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
 
