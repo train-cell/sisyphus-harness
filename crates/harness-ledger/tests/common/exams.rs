@@ -21,6 +21,8 @@ pub const NAMED: ModelRef<'static> = ModelRef {
     version: "rev-1",
     quantization: Some("Q4"),
 };
+/// The digest of the exercises.
+pub const SUITE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 /// Exercises of one kind.
 pub const EACH: u32 = 12;
 
@@ -159,6 +161,7 @@ pub const fn exam<'a>(exam_id: &'a str, version: &'a str) -> NewExam<'a> {
         version,
         revision: Some(version),
         quantization: Some("Q4"),
+        suite_sha256: SUITE,
     }
 }
 
@@ -168,6 +171,35 @@ pub fn begin(ledger: &Ledger, exam: &NewExam<'_>) -> ability::Began {
         .unwrap()
 }
 
+/// Writes a result without the verdicts, which stand there already.
+pub fn end(
+    ledger: &Ledger,
+    exam_id: &str,
+    seed: &str,
+    attempts: &[Attempt],
+    runs_before: i64,
+) -> Result<Recorded> {
+    let outcome = Outcome {
+        suite_version: "2",
+        seed,
+        harness_version: "0.1.0",
+        speed: &json!({"ttft_ms": 12.5, "tokens_per_second": null, "at_once": []}),
+        attempts,
+        runs_before,
+        counted_days: 30,
+    };
+    ledger.write(|tx| ability::finish_in(ledger, tx, exam_id, &outcome))
+}
+
+/// The verdict of each of these runs, as the kernel writes it at once.
+pub fn judged(ledger: &Ledger, exam_id: &str, attempts: &[Attempt]) -> Result<()> {
+    for attempt in attempts {
+        ledger.write(|tx| ability::judged_in(tx, exam_id, attempt))?;
+    }
+    Ok(())
+}
+
+/// All verdicts and the result.
 pub fn finish(
     ledger: &Ledger,
     exam_id: &str,
@@ -175,17 +207,8 @@ pub fn finish(
     attempts: &[Attempt],
     runs_before: i64,
 ) -> Result<Recorded> {
-    let sha256 = "a".repeat(64);
-    let outcome = Outcome {
-        suite_version: "2",
-        suite_sha256: &sha256,
-        seed,
-        harness_version: "0.1.0",
-        speed: &json!({"ttft_ms": 12.5, "tokens_per_second": null, "at_once": []}),
-        attempts,
-        runs_before,
-    };
-    ledger.write(|tx| ability::finish_in(ledger, tx, exam_id, &outcome))
+    judged(ledger, exam_id, attempts)?;
+    end(ledger, exam_id, seed, attempts, runs_before)
 }
 
 /// The runs of a measurement: `passed` of twelve small changes, and all of twelve without a solution.

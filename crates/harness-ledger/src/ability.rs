@@ -12,7 +12,7 @@ use crate::codec::{check_contract, digest, parse_stored};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::measured::{age_seconds, unreadable};
-pub use exams::{Began, NewExam, begin_in};
+pub use exams::{Began, Measurement, NewExam, Verdict, begin_in, judged_in, measurements};
 use harness_protocol::contracts_generated::ability_generated::{AbilityFamily, AbilityReceipt};
 use rusqlite::{Connection, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -57,7 +57,6 @@ pub struct Attempt {
 #[derive(Debug, Clone, Copy)]
 pub struct Outcome<'a> {
     pub suite_version: &'a str,
-    pub suite_sha256: &'a str,
     pub seed: &'a str,
     pub harness_version: &'a str,
     /// An `AbilitySpeed`. It is what the command line has seen, and it gives no right.
@@ -65,6 +64,8 @@ pub struct Outcome<'a> {
     pub attempts: &'a [Attempt],
     /// The runs that were there when it began.
     pub runs_before: i64,
+    /// So many days its verdicts count together with those of later ones (`policy/ability.json`).
+    pub counted_days: i64,
 }
 
 /// What `ability.end_exam` answers.
@@ -86,6 +87,8 @@ pub struct Newest {
     pub measured_utc: String,
     pub recorded_at: String,
     pub lowered: Option<Lowered>,
+    /// All of this version with the same exercises, this one first. The level comes from them together.
+    pub measurements: Vec<Measurement>,
     number: i64,
 }
 
@@ -93,12 +96,17 @@ impl Newest {
     /// A measurement that no ledger has kept, for the tests of whoever judges one.
     #[doc(hidden)]
     #[must_use]
-    pub const fn for_test(receipt: Value, measured_utc: String) -> Self {
+    pub const fn for_test(
+        receipt: Value,
+        measured_utc: String,
+        measurements: Vec<Measurement>,
+    ) -> Self {
         Self {
             receipt,
             measured_utc,
             recorded_at: String::new(),
             lowered: None,
+            measurements,
             number: 0,
         }
     }
@@ -155,6 +163,13 @@ pub fn finish_in(
 ) -> Result<Recorded> {
     let exam = exams::open_one(tx, exam_id)?;
     runs::check_once(tx, outcome.attempts)?;
+    let told: Vec<Verdict> = outcome.attempts.iter().map(Verdict::from).collect();
+    if told != exam.verdicts {
+        return Err(rule(
+            "/attempts".into(),
+            "these are not the verdicts that were written down when they were given",
+        ));
+    }
     let recorded_at = ledger.now();
     // Who sets the clock back during a measurement does not end it before it began.
     let measured_utc = recorded_at.clone().max(exam.began_at.clone());
@@ -165,7 +180,7 @@ pub fn finish_in(
             "provider_id": exam.provider_id, "model_id": exam.model_id, "version": exam.version,
             "revision": exam.revision, "quantization": exam.quantization,
         },
-        "suite": {"version": outcome.suite_version, "sha256": outcome.suite_sha256, "seed": outcome.seed},
+        "suite": {"version": outcome.suite_version, "sha256": exam.suite_sha256, "seed": outcome.seed},
         "measured_utc": measured_utc,
         "harness_version": outcome.harness_version,
         "speed": outcome.speed,
@@ -216,7 +231,7 @@ pub fn finish_in(
               ORDER BY receipt_number DESC LIMIT ?3)",
         params![provider_id, model_id, KEPT],
     )?;
-    exams::close(tx, exam, number)?;
+    exams::close(tx, exam, number, outcome.counted_days)?;
     let kept = tx.query_row(
         "SELECT count(*) FROM ability_receipts WHERE provider_id = ?1 AND model_id = ?2",
         params![provider_id, model_id],
@@ -441,6 +456,7 @@ impl Kept {
             measured_utc: self.measured_utc,
             recorded_at: self.recorded_at,
             lowered: self.lowered,
+            measurements: Vec::new(),
             number: self.number,
         }))
     }

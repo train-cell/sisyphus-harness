@@ -4,12 +4,14 @@
 mod common;
 
 use common::exams::{
-    EACH, NAMED, attempts, begin, exam, finish, flipped, measured, newest, ran, raw, seed_of, work,
+    EACH, NAMED, attempts, begin, end, exam, finish, flipped, judged, measured, newest, ran, raw,
+    seed_of, work,
 };
 use common::{START_MS, fresh, fresh_clocked, open_at};
 use harness_ledger::LedgerError;
 use harness_ledger::ability::{self, KEPT, ModelRef, Standing, lower_bound, runs::newest_run};
 use serde_json::{Value, json};
+use std::cell::Cell;
 
 /// Where a result is refused.
 fn place<T: std::fmt::Debug>(result: Result<T, LedgerError>) -> String {
@@ -148,10 +150,15 @@ fn a_result_belongs_to_one_exact_model() {
 #[test]
 fn a_result_with_a_hole_or_a_copy_is_refused_and_leaves_nothing() {
     let (home, ledger) = fresh();
-    begin(&ledger, &exam("a", "rev-1"));
     let good = attempts(&ledger, "a", 6);
     let seed = seed_of("a");
-    let refused = |attempts: &[ability::Attempt]| place(finish(&ledger, "a", &seed, attempts, 0));
+    let number = Cell::new(0);
+    // Each has verdicts of its own, so each has a measurement of its own.
+    let refused = |attempts: &[ability::Attempt]| {
+        let exam_id = format!("bad-{}", number.replace(number.get() + 1));
+        begin(&ledger, &exam(&exam_id, "rev-1"));
+        place(finish(&ledger, &exam_id, &seed, attempts, 0))
+    };
     // An attempt that went wrong was left out, and its number is missing.
     let mut nicer = good.clone();
     nicer.remove(6);
@@ -174,6 +181,7 @@ fn a_result_with_a_hole_or_a_copy_is_refused_and_leaves_nothing() {
         let rows: i64 = raw(&home).query_row(&count, [], |row| row.get(0)).unwrap();
         assert_eq!(rows, 0, "{table}");
     }
+    begin(&ledger, &exam("a", "rev-1"));
     finish(&ledger, "a", &seed, &good, 0).unwrap();
     assert_eq!(place(finish(&ledger, "a", &seed, &good, 0)), "/exam_id");
     let nobody = finish(&ledger, "nobody", &seed, &good, 0);
@@ -190,9 +198,10 @@ fn a_seed_and_a_run_count_once_also_when_their_receipt_is_gone() {
     known[0].run_id = "a-small_change-0".into();
     let both_are_refused = |exam_id: &str| {
         begin(&ledger, &exam(exam_id, "rev-2"));
-        let known_seed = finish(&ledger, exam_id, &seed_of("a"), &old, 0);
+        judged(&ledger, exam_id, &old).unwrap();
+        let known_seed = end(&ledger, exam_id, &seed_of("a"), &old, 0);
         assert_eq!(place(known_seed), "/suite/seed");
-        let known_run = finish(&ledger, exam_id, &seed_of("z"), &known, 0);
+        let known_run = end(&ledger, exam_id, &seed_of("z"), &known, 0);
         assert_eq!(place(known_run), "/attempts/0/run_id");
     };
     both_are_refused("again");
@@ -204,10 +213,10 @@ fn a_seed_and_a_run_count_once_also_when_their_receipt_is_gone() {
         let sql = format!("SELECT count(*) FROM {table}");
         raw(&home).query_row(&sql, [], |row| row.get(0)).unwrap()
     };
-    // The measurement `a` is forgotten, and so is the one without a result that is older than all that are kept.
+    // The receipt of `a` is gone. Its row stays, and so does the one without a result: what they have shown still counts.
     assert_eq!(
         (count("ability_receipts"), count("ability_exams")),
-        (KEPT, KEPT)
+        (KEPT, KEPT + 2)
     );
     both_are_refused("later");
 }

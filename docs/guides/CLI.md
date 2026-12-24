@@ -466,7 +466,7 @@ computer, the command first shows the most that it can cost and asks. `--max-cos
 The kernel holds the measurement. It draws the exercises, says which one comes, has the work judged and writes the result: the command
 only lets the model work. From the first exercise on, the measurement counts as the newest one of this model. If it has no result, because you stopped it,
 the server broke or the money was used up, the model is at level 0 until it is measured again, also when it had a level before. Otherwise somebody
-could drop every measurement that goes badly. Measurements from versions before this rule count no more, and `models` says so. One
+could drop every measurement that goes badly. What it has shown until then is kept and counts. Measurements from versions before this rule count no more, and `models` says so. One
 measurement works at a time.
 
 | Level | What it may propose |
@@ -493,8 +493,11 @@ good in every family:
 | 90 % | 88.9 % | 79.1 % | 70.3 % |
 | 95 % | 98.0 % | 96.1 % | 94.2 % |
 
-So a model that is right half of the time hardly ever gets a level, and a good one sometimes misses it. Whoever measures again gets other exercises.
-But a weak model that is measured often enough passes at some time, so a level that came only after many tries says little.
+So a model that is right half of the time hardly ever gets a level, and a good one sometimes misses it. Whoever measures again gets other
+exercises, and they are added to the first ones: the level comes from all exercises of the 30 days before the newest measurement, also from those of a
+measurement that broke off. So nobody gets a level by trying until it goes well once, and a good model that had bad luck needs more exercises and
+not luck. `bench model` says how many exercises and how many measurements stand behind the level. A model whose server names its version
+keeps its level after these days, until it is measured again.
 
 ### Profiles
 

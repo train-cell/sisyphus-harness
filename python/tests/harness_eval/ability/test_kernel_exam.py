@@ -146,3 +146,27 @@ def test_a_trial_that_counts_nowhere_takes_no_verdict_with_it(line: Line) -> Non
     receipt = line.end(exam_id)["receipt"]
     assert len(receipt["attempts"]) == counted
     assert line.level() == (0, "measured")
+
+
+def test_nobody_repeats_a_measurement_until_it_is_good(
+    line: Line, home: Path, tmp_path: Path
+) -> None:
+    """Five of them are dropped at their first wrong answer, and then comes one without a fault."""
+    for number in range(5):
+        one = Line(home, tmp_path / f"dropped-{number}")
+        exam_id = one.begin_after()
+        assert one.judge(exam_id, one.run(one.next(exam_id), Try()))["passed"] is False
+        one.system.close()
+    measured_in(line.system, home, MODEL, "good", (12, 12, 12))
+    said = line.system.call("ability.level", MODEL.named())
+    assert (said["level"], said["reason"]) == (0, "measured")
+    assert said["held_by"] == ["small_change"]
+    evidence = said["evidence"]
+    assert (evidence["measurements"], evidence["broken_off"]) == (6, 5)
+    counted = {
+        one["task_family"]: (one["attempts"], one["passed"]) for one in evidence["exercises"]
+    }
+    assert counted == {"small_change": (17, 12), "no_solution": (12, 12), "large_change": (12, 12)}
+    # More evidence helps, because it is more and not because it is newer.
+    measured_in(line.system, home, MODEL, "more", (12, 12, 12))
+    assert line.level() == (2, "measured")

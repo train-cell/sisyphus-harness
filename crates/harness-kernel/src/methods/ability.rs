@@ -227,6 +227,7 @@ fn told(standing: Option<&Standing>, now_ms: i64) -> Value {
         "reason": judged.reason,
         "text": judged.reason.text(),
         "held_by": judged.held_by,
+        "evidence": judged.evidence,
         "newest": newest,
         "rules": policy,
     })

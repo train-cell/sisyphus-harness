@@ -7,12 +7,14 @@
 pub mod examiner;
 pub mod order;
 
-use crate::ability::Policy;
+use crate::ability::{Evidence, Policy};
 use crate::app::App;
 use crate::errors::KernelError;
 use examiner::{Question, ask, unmeasured};
 use harness_ledger::ability::runs::{Shown, Wanted, newest_run, shown};
-use harness_ledger::ability::{Attempt, NewExam, Outcome, Recorded, begin_in, finish_in};
+use harness_ledger::ability::{
+    Attempt, ModelRef, NewExam, Outcome, Recorded, begin_in, finish_in, judged_in, measurements,
+};
 use harness_ledger::{Space, ability::Began};
 use order::{Family, Step};
 use rand::random;
@@ -61,6 +63,8 @@ pub struct Exam {
 struct State {
     steps: Vec<Step>,
     runs_before: i64,
+    /// What earlier measurements have shown that count together with this one.
+    before: Evidence,
     attempts: Vec<Attempt>,
     /// The exercise that the model works on now.
     given: Option<Given>,
@@ -251,6 +255,7 @@ impl From<KernelError> for Stopped {
 impl Exam {
     fn begin(&self, app: &App) -> Result<Began, KernelError> {
         let steps = steps_of(app, &self.seed, Question::Suite)?;
+        let policy = rules()?;
         let model = &self.model;
         let new = NewExam {
             exam_id: &self.exam_id,
@@ -259,11 +264,22 @@ impl Exam {
             version: &model.version,
             revision: model.revision.as_deref(),
             quantization: model.quantization.as_deref(),
+            suite_sha256: &policy.suite.sha256,
+        };
+        let exact = ModelRef {
+            provider_id: new.provider_id,
+            model_id: new.model_id,
+            version: new.version,
+            quantization: new.quantization,
         };
         let ledger = &app.ledger;
-        let began = ledger.write_with(Space::Normal, |tx| begin_in(ledger, tx, &new))?;
+        let (began, before) = ledger.write_with(Space::Normal, |tx| {
+            let began = begin_in(ledger, tx, &new)?;
+            Ok((began, measurements(tx, &exact, new.suite_sha256)?))
+        })?;
         let mut state = locked(&self.state);
         state.steps = steps;
+        state.before = Evidence::counted(policy, &before, ledger.now_ms());
         state.runs_before = began.runs_before;
         Ok(began)
     }
@@ -289,7 +305,7 @@ impl Exam {
             .iter()
             .map(|one| (one.family.as_str(), one.why.is_none()))
             .collect();
-        let coming = order::next(&state.steps, policy, &seen);
+        let coming = order::next(&state.steps, policy, &state.before, &seen);
         let (step, number) = match (coming, again) {
             (None, None) => return Ok(Value::Null),
             (Some(coming), None) => coming,
@@ -350,6 +366,13 @@ impl Exam {
             exercise: given.number,
             why,
         });
+        if let Some(attempt) = &attempt {
+            // First on the disk: whoever breaks off now does not get rid of it.
+            let write =
+                |tx: &harness_ledger::Transaction<'_>| judged_in(tx, &self.exam_id, attempt);
+            let written = app.ledger.write_with(Space::Normal, write);
+            written.map_err(KernelError::from)?;
+        }
         state.attempts.extend(attempt);
         state.given = None;
         Ok(verdict)
@@ -413,17 +436,17 @@ impl Exam {
             .map(|one| (one.family.as_str(), one.why.is_none()))
             .collect();
         let is_open = state.given.as_ref().is_some_and(|given| given.counts);
-        if is_open || order::next(&state.steps, policy, &seen).is_some() {
+        if is_open || order::next(&state.steps, policy, &state.before, &seen).is_some() {
             return Err(wrong("/exam_id", "there are exercises without a verdict"));
         }
         let outcome = Outcome {
             suite_version: &policy.suite.version,
-            suite_sha256: &policy.suite.sha256,
             seed: &self.seed,
             harness_version: env!("CARGO_PKG_VERSION"),
             speed,
             attempts: &state.attempts,
             runs_before: state.runs_before,
+            counted_days: policy.counted_days,
         };
         let ledger = &app.ledger;
         let write =

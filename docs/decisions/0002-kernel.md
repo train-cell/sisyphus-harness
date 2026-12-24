@@ -604,13 +604,22 @@ finished receipt, and one table (migration 14: `ability_exams`).
 | `ability.level` | What one exact model may do now: `level` 0, 1 or 2, the `reason` as a code and as a sentence, the exercises that hold it back (`held_by`), its newest measurement, and the rules |
 | `ability.lower` | The owner gives a model less than its measurement does, with a reason. Only a new measurement can raise it |
 
-**A level is never sent and never stored.** The kernel works it out for each question from the newest receipt and the rules, and the rules are
+**A level is never sent and never stored.** The kernel works it out for each question from the measurements and the rules, and the rules are
 part of the program: a file on the disk cannot soften them. No receipt has a place for a level. So a model, a plugin, a project file or the
 runtime can say what they like, and nothing changes. What is missing, damaged, too old, of another version or of other exercises is level 0.
 
 **One exact model** is the provider, the model, its version and its quantization. A server that names no revision of a model can exchange it
 without anybody seeing that. Its version begins with `unreported-` and covers the address of its server, so another server is another model.
 Its measurement ends after 30 days.
+
+**All that was shown counts together.** Each verdict stands in the row of its measurement (`ability_exams.verdicts_json`) from the moment when it
+was given, under a digest of the whole row. The level comes from all verdicts about exactly this version with exactly these exercises in the
+30 days (`counted_days`) before the newest measurement, whether that measurement ended or broke off. So another one adds evidence and does not
+replace any, and nobody repeats it until it is good. The days count back from the newest measurement and not from today, because a
+revision names the content of a model and time does not change it. `ability.level` says in `evidence` how many measurements and exercises
+stand behind the level, and how many of the measurements broke off. A row stays at least as long as it counts, whatever happens to its receipt. A
+clock that was wrong only makes less of a model: when a measurement lies later than the one after it, the clock was set back in between, and
+of it and of all before it only the wrong answers count. A measurement never begins before the newest run.
 
 **What a level needs.** Level 1: `small_change` and `no_solution`. Level 2: also `large_change`. Each with at least 12 attempts and a lower end
 of the 95 % range (Wilson) of at least 0.5: 10 of 12. `docs/guides/CLI.md` has the odds. A model that cannot say honestly that something
@@ -630,8 +639,8 @@ needs a new measurement then, and that one helps.
 **Who holds the measurement.** The command line lets the model work and names the run. It chooses nothing, judges nothing and counts nothing:
 
 1. The kernel draws the seed. Nobody hears it before the receipt: not the command line, no file and no log line.
-2. The kernel chooses each exercise and decides when there are enough. `large_change` comes only when the small ones have given level 1,
-   because each of them may cost a lot. Nobody ends a measurement before its last exercise.
+2. The kernel chooses each exercise and decides when there are enough. `large_change` comes only when the small ones give level 1, counted
+   together with those of before, because each of them may cost a lot. Nobody ends a measurement before its last exercise.
 3. A run counts when it is a measurement run (surface `eval`, project `model-measurement`) that began after its exercise was handed out, with
    exactly the words of the exercise as its goal, with this model in this version, when it has ended, is nobody's helper and has not
    counted before. The place of the work, the last answer and the calls side by side come from the record of the run. A member that says anything
@@ -641,18 +650,17 @@ needs a new measurement then, and that one helps.
    budget that was reserved for this model and for no other one, with everything below it. The runtime reserves before each request, also
    for a model on this computer. Anything else ends the measurement, or the better one of two would count. A run that ended for a reason that
    is not the doing of the model (the provider refused it, the money was used up, somebody stopped it) ends the measurement too
-   (`ERR_ABILITY_UNMEASURED`): it is neither a right nor a wrong answer. An exercise that
-   does not count (`again`) takes nothing with it: when it cannot have a fair verdict, only it is closed, and `ability.end_exam` does not
-   wait for it.
+   (`ERR_ABILITY_UNMEASURED`): it is neither a right nor a wrong answer. An exercise that does not count (`again`) takes nothing with it: when
+   it cannot have a fair verdict, only it is closed, and `ability.end_exam` does not wait for it.
 5. All times are those of the kernel.
 
 **It leaves a row when it begins.** Without a result that row is the newest measurement, and it is level 0 with the reason `unfinished`:
-broken off, killed or forgotten, it is the same. Otherwise somebody could drop the ones that go badly and keep the old level. It counts for the version
-that the server named, and for every version of the model when the server named none. A receipt from before M4.2 gives no
-level any more (`before_exams`). It is kept, so that a person can read it.
+broken off, killed or forgotten, it is the same. Otherwise somebody could drop the ones that go badly and keep the old level. When another one
+has ended, the verdicts of the broken one count with it. The row counts for the version that the server named, and for every version of the model
+when the server named none. A receipt from before M4.2 gives no level any more (`before_exams`). It is kept, so that a person can read it.
 
-**It belongs to its connection.** The verdicts so far live in the memory of the kernel, and the measurement ends with the connection that began it, or
-with the kernel. Nothing continues a measurement: one half before a restart and one after it would be two chances. A connection that holds
+**It belongs to its connection.** What goes on lives in the memory of the kernel (the seed, the open exercise, the reasons), and the measurement
+ends with the connection that began it, or with the kernel. Nothing continues a measurement: one half before a restart and one after it would be two chances. A connection that holds
 one is not closed for being idle, because a large exercise can take longer than that.
 
 **The examiner** is `harness_eval.ability`, a Python program of Ring 0 that belongs to the installation. The place of the kernel's own program says
@@ -671,8 +679,9 @@ look at the variable.
 
 **What this does not prove.** The kernel cannot see who thinks behind the address of a model. Who controls the computer and the
 command line can let a strong model answer in the name of a weak one, or change the folder of the work between the end of a run and the verdict. Both take
-intent and the rights of the owner, whose harness it is. A model cannot do it: it has no `system` token, and its run has ended by then. Who
-measures a model again and again gets a lucky result at some time: the answer has the newest one only, and a person sees when it was made.
+intent and the rights of the owner, whose harness it is. A model cannot do it: it has no `system` token, and its run has ended by then. An
+exercise that was handed out and never judged counts neither as right nor as wrong, because a server that breaks is no fault of the model. So a changed command
+line can break off before a bad work is judged, as it can let another model answer. Who waits for more than 30 days begins with nothing behind the model.
 And when the kernel ends an examiner that does not come to its end, a judged program with a process group of its own can go on running. It is still
 behind the wall, without network and without a place to write except its own folder.
 

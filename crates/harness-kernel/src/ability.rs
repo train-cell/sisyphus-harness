@@ -1,8 +1,8 @@
-//! Which changes of the harness a model may propose (plan Appendix J3). The level comes from its newest measurement and from
+//! Which changes of the harness a model may propose (plan Appendix J3). The level comes from its measurements and from
 //! `policy/ability.json`, each time anew. No receipt, model, plugin or project file can name a level, and everything that is missing,
 //! old or damaged means level 0.
 
-use harness_ledger::ability::{Newest, Standing};
+use harness_ledger::ability::{Measurement, Newest, Standing, lower_bound};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::OnceLock;
@@ -25,6 +25,8 @@ pub struct Policy {
     pub least_bound: f64,
     /// A model whose server names no revision can change without anybody seeing it. So its measurement ends after these days.
     pub unreported_version_days: i64,
+    /// Every exercise of so many days before the newest measurement counts, so that nobody repeats one until it is good.
+    pub counted_days: i64,
     /// What a model has to pass for level 1.
     pub small: Vec<String>,
     /// What it has to pass too for level 2.
@@ -68,6 +70,7 @@ impl Policy {
             && policy.least_bound > 0.0
             && policy.least_bound < 1.0
             && policy.unreported_version_days >= 1
+            && policy.counted_days >= 30
             && policy.suite.sha256.len() == 64
             && !policy.small.is_empty()
             && !policy.large.is_empty()
@@ -77,21 +80,98 @@ impl Policy {
         is_sound.then_some(policy)
     }
 
+    /// Whether so many of so many are enough.
+    pub fn is_enough(&self, attempts: u32, passed: u32) -> bool {
+        i64::from(attempts) >= self.min_attempts
+            && lower_bound(passed, attempts) >= self.least_bound
+    }
+
     /// The names that did not pass.
-    fn failed(&self, names: &[String], receipt: &Value) -> Vec<String> {
-        let results = receipt["results"].as_array().map_or(&[][..], Vec::as_slice);
+    fn failed(&self, names: &[String], evidence: &Evidence) -> Vec<String> {
         let passed = |name: &&String| {
-            results.iter().any(|result| {
-                result["task_family"] == **name
-                    && result["attempts"]
-                        .as_i64()
-                        .is_some_and(|it| it >= self.min_attempts)
-                    && result["lower_bound"]
-                        .as_f64()
-                        .is_some_and(|it| it >= self.least_bound)
-            })
+            let (attempts, passed) = evidence.of(name);
+            self.is_enough(attempts, passed)
         };
         names.iter().filter(|name| !passed(name)).cloned().collect()
+    }
+}
+
+/// What all exercises of the counted days have shown together, those of a measurement that was broken off among them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Evidence {
+    pub measurements: u32,
+    /// So many of them have no result.
+    pub broken_off: u32,
+    pub exercises: Vec<Counted>,
+}
+
+/// One kind of exercise.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Counted {
+    pub task_family: String,
+    pub attempts: u32,
+    pub passed: u32,
+    /// What the model can do at least, as far as so few can tell.
+    pub lower_bound: f64,
+}
+
+impl Evidence {
+    /// Counts these measurements, the newest first, back from the day on which that one began.
+    ///
+    /// A clock that was wrong only makes less of a model. When a measurement lies later than the one after it, somebody has set the clock
+    /// back in between, and nobody knows how old it is or any before it: only what went wrong in them counts. And when the newest one
+    /// lies ahead of the clock, what went wrong counts back from now.
+    #[must_use]
+    pub fn counted(policy: &Policy, measurements: &[Measurement], now_ms: i64) -> Self {
+        let mut all = Self::default();
+        let Some(newest) = measurements.first() else {
+            return all;
+        };
+        let days = policy.counted_days.saturating_mul(DAY_SECONDS * 1_000);
+        let (mut after_ms, mut is_ordered) = (newest.began_ms, true);
+        for one in measurements {
+            is_ordered &= one.began_ms <= after_ms;
+            after_ms = one.began_ms;
+            if one.began_ms < newest.began_ms.min(now_ms).saturating_sub(days) {
+                continue;
+            }
+            let is_sure = is_ordered && one.began_ms >= newest.began_ms.saturating_sub(days);
+            all.measurements += 1;
+            all.broken_off += u32::from(!one.has_result);
+            for verdict in &one.verdicts {
+                if is_sure || !verdict.passed {
+                    all.add(&verdict.family, verdict.passed);
+                }
+            }
+        }
+        all
+    }
+
+    fn add(&mut self, name: &str, has_passed: bool) {
+        let passed = u32::from(has_passed);
+        let known = self
+            .exercises
+            .iter_mut()
+            .find(|one| one.task_family == name);
+        if let Some(one) = known {
+            one.attempts += 1;
+            one.passed += passed;
+            one.lower_bound = lower_bound(one.passed, one.attempts);
+        } else {
+            self.exercises.push(Counted {
+                task_family: name.to_owned(),
+                attempts: 1,
+                passed,
+                lower_bound: lower_bound(passed, 1),
+            });
+        }
+    }
+
+    /// Attempts of this kind, and those that passed.
+    #[must_use]
+    pub fn of(&self, name: &str) -> (u32, u32) {
+        let known = self.exercises.iter().find(|one| one.task_family == name);
+        known.map_or((0, 0), |one| (one.attempts, one.passed))
     }
 }
 
@@ -99,7 +179,7 @@ impl Policy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
-    /// The measurement counts as it is.
+    /// The measurements count as they are.
     Measured,
     /// The owner has lowered what the measurement gives.
     Lowered,
@@ -122,7 +202,7 @@ impl Reason {
     #[must_use]
     pub const fn text(self) -> &'static str {
         match self {
-            Self::Measured => "this is what its newest measurement gives",
+            Self::Measured => "this is what its measurements of the last weeks give together",
             Self::Lowered => "the owner has lowered it, and only a new measurement can raise it",
             Self::NotMeasured => "it was not measured on this computer",
             Self::AnotherVersion => "only another version of it was measured",
@@ -143,12 +223,14 @@ impl Reason {
 }
 
 /// What a model may do, and why.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Judged {
     pub level: u8,
     pub reason: Reason,
     /// The kinds of exercises that keep it from the next level.
     pub held_by: Vec<String>,
+    /// What it has shown. `None` when nothing of it counts.
+    pub evidence: Option<Evidence>,
 }
 
 impl Judged {
@@ -159,6 +241,7 @@ impl Judged {
             level: 0,
             reason,
             held_by: Vec::new(),
+            evidence: None,
         }
     }
 }
@@ -182,10 +265,12 @@ pub fn judge(policy: Option<&Policy>, standing: &Standing, now_ms: i64) -> Judge
     if is_too_old(policy, newest, now_ms) {
         return Judged::nothing(Reason::TooOld);
     }
-    let measured = measured(policy, &newest.receipt);
+    let evidence = Evidence::counted(policy, &newest.measurements, now_ms);
+    let measured = measured(policy, evidence);
     match &newest.lowered {
         Some(lowered) if lowered.level < measured.level => Judged {
             level: lowered.level,
+            evidence: measured.evidence,
             ..Judged::nothing(Reason::Lowered)
         },
         _ => measured,
@@ -198,10 +283,10 @@ fn is_too_old(policy: &Policy, newest: &Newest, now_ms: i64) -> bool {
         && newest.age_seconds(now_ms).is_none_or(|age| age > most)
 }
 
-fn measured(policy: &Policy, receipt: &Value) -> Judged {
+fn measured(policy: &Policy, evidence: Evidence) -> Judged {
     let (small, large) = (
-        policy.failed(&policy.small, receipt),
-        policy.failed(&policy.large, receipt),
+        policy.failed(&policy.small, &evidence),
+        policy.failed(&policy.large, &evidence),
     );
     let (level, held_by) = match (small.is_empty(), large.is_empty()) {
         (false, _) => (0, small),
@@ -212,12 +297,14 @@ fn measured(policy: &Policy, receipt: &Value) -> Judged {
         level,
         reason: Reason::Measured,
         held_by,
+        evidence: Some(evidence),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use harness_ledger::ability::Verdict;
     use serde_json::json;
 
     const NOW: i64 = 1_798_048_800_000;
@@ -244,6 +331,8 @@ mod tests {
             ("/least_bound", json!(1.0)),
             ("/least_bound", json!(null)),
             ("/unreported_version_days", json!(0)),
+            ("/counted_days", json!(29)),
+            ("/counted_days", json!(null)),
             ("/small", json!([])),
             ("/large", json!([])),
             ("/small", json!(["fame"])),
@@ -258,21 +347,35 @@ mod tests {
         assert_eq!(Policy::read(&BUILT_IN[1..]), None);
     }
 
-    /// A receipt with these numbers of passed exercises out of twelve.
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+
+    /// A measurement of so many days ago with these numbers of passed exercises, each out of twelve.
+    fn measurement(days_ago: i64, passed: &[(&str, u32)]) -> Measurement {
+        let verdict = |name: &str, exercise, passed| Verdict {
+            run_id: format!("{name}-{exercise}"),
+            family: name.to_owned(),
+            exercise,
+            passed,
+        };
+        let verdicts = passed.iter().flat_map(|(name, passed)| {
+            (0..12).map(move |exercise| verdict(name, exercise, exercise < *passed))
+        });
+        Measurement {
+            began_ms: NOW - days_ago * DAY,
+            has_result: true,
+            verdicts: verdicts.collect(),
+        }
+    }
+
     fn standing(passed: &[(&str, u32)], revision: Option<&str>) -> Standing {
         let policy = Policy::built_in().unwrap();
-        let results: Vec<Value> = passed
-            .iter()
-            .map(|(name, passed)| {
-                json!({"task_family": name, "attempts": 12, "passed": passed,
-                       "lower_bound": harness_ledger::ability::lower_bound(*passed, 12)})
-            })
-            .collect();
         let receipt = json!({
-            "model": {"revision": revision}, "suite": {"sha256": policy.suite.sha256}, "results": results,
+            "model": {"revision": revision}, "suite": {"sha256": policy.suite.sha256},
         });
         let measured_utc = "2026-12-23T17:59:00.000Z".to_owned();
-        Standing::Measured(Box::new(Newest::for_test(receipt, measured_utc)))
+        let measurements = vec![measurement(0, passed)];
+        let newest = Newest::for_test(receipt, measured_utc, measurements);
+        Standing::Measured(Box::new(newest))
     }
 
     fn level(standing: &Standing, now_ms: i64) -> (u8, Reason, Vec<String>) {
@@ -310,6 +413,52 @@ mod tests {
         assert_eq!(level(&standing(&others, Some("a")), NOW).0, 0);
     }
 
+    /// The small changes in these measurements, the newest first: how many there were, and how many passed.
+    fn small(measurements: &[Measurement], now_ms: i64) -> (u32, u32) {
+        let policy = Policy::built_in().unwrap();
+        Evidence::counted(policy, measurements, now_ms).of("small_change")
+    }
+
+    fn of_small(days_ago: i64, passed: u32) -> Measurement {
+        measurement(days_ago, &[("small_change", passed)])
+    }
+
+    #[test]
+    fn all_of_the_last_days_counts_together() {
+        let policy = Policy::built_in().unwrap();
+        assert_eq!(
+            Evidence::counted(policy, &[], NOW),
+            Evidence::default(),
+            "nothing shows nothing"
+        );
+        let mut broken = of_small(3, 0);
+        broken.has_result = false;
+        broken.verdicts.truncate(2);
+        let all = [of_small(0, 12), broken, of_small(30, 5), of_small(31, 12)];
+        let seen = Evidence::counted(policy, &all, NOW);
+        assert_eq!((seen.measurements, seen.broken_off), (3, 1));
+        assert_eq!(seen.of("small_change"), (26, 17));
+        assert!((seen.exercises[0].lower_bound - lower_bound(17, 26)).abs() < 1e-9);
+        assert_eq!(seen.of("large_change"), (0, 0));
+        // The days count back from the newest one, so time alone changes nothing.
+        assert_eq!(small(&all, NOW + 400 * DAY), (26, 17));
+    }
+
+    #[test]
+    fn a_wrong_clock_only_makes_less_of_a_model() {
+        // Set back between the two: nobody knows how old the first one is, or one before it. What went wrong in them stays.
+        let back = [of_small(20, 12), of_small(10, 9), of_small(25, 11)];
+        assert_eq!(small(&back, NOW), (12 + 3 + 1, 12));
+        // Set forward for one measurement, so that the bad ones seem to be old, and back again afterwards.
+        let ahead = [of_small(-60, 12), of_small(1, 4)];
+        assert_eq!(small(&ahead, NOW + 60 * DAY), (12, 12));
+        assert_eq!(small(&ahead, NOW), (12 + 8, 12));
+        // Set back now. The same as before counts.
+        let both = [of_small(0, 12), of_small(29, 9), of_small(35, 12)];
+        assert_eq!(small(&both, NOW), (24, 21));
+        assert_eq!(small(&both, NOW - 10 * DAY), (24, 21));
+    }
+
     #[test]
     fn what_is_missing_old_or_of_other_exercises_is_level_zero() {
         let all = [
@@ -326,16 +475,15 @@ mod tests {
         let found = judge(Some(&policy), &good, NOW);
         assert_eq!((found.level, found.reason), (0, Reason::OtherExercises));
 
-        let day = 24 * 60 * 60 * 1000;
         let untold = standing(&all, None);
-        assert_eq!(level(&untold, NOW + 29 * day).0, 2);
-        assert_eq!(level(&untold, NOW + 31 * day).1, Reason::TooOld);
+        assert_eq!(level(&untold, NOW + 29 * DAY).0, 2);
+        assert_eq!(level(&untold, NOW + 31 * DAY).1, Reason::TooOld);
         assert_eq!(
-            level(&untold, NOW - day).1,
+            level(&untold, NOW - DAY).1,
             Reason::TooOld,
             "nobody knows its age"
         );
         // A revision names the content, so time does not change it.
-        assert_eq!(level(&good, NOW + 400 * day).0, 2);
+        assert_eq!(level(&good, NOW + 400 * DAY).0, 2);
     }
 }

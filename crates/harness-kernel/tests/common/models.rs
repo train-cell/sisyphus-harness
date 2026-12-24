@@ -108,6 +108,7 @@ pub fn measured_with(
     }
     let path = home.path().join("state/ledger.sqlite");
     let ledger = Ledger::open(&path, Arc::new(SystemClock), Arc::new(RandomIds)).unwrap();
+    let suite = suite();
     let exam = NewExam {
         exam_id: &format!("exam-{prefix}"),
         provider_id: "local",
@@ -115,21 +116,24 @@ pub fn measured_with(
         version: "rev-1",
         revision: Some("rev-1"),
         quantization: Some("Q4"),
+        suite_sha256: suite["sha256"].as_str().unwrap(),
     };
     let digits: String = prefix.bytes().map(|byte| format!("{byte:02x}")).collect();
-    let suite = suite();
     let recorded = ledger
         .write(|tx| {
             let began = ability::begin_in(&ledger, tx, &exam)?;
             let outcome = Outcome {
                 suite_version: suite["version"].as_str().unwrap(),
-                suite_sha256: suite["sha256"].as_str().unwrap(),
                 seed: &format!("{digits:0<64}"),
                 harness_version: "0.1.0",
                 speed: &json!({"ttft_ms": null, "tokens_per_second": null, "at_once": []}),
                 attempts: &attempts,
                 runs_before: began.runs_before,
+                counted_days: 30,
             };
+            for attempt in &attempts {
+                ability::judged_in(tx, exam.exam_id, attempt)?;
+            }
             ability::finish_in(&ledger, tx, exam.exam_id, &outcome)
         })
         .unwrap();

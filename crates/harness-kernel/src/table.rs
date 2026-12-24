@@ -959,6 +959,7 @@ pub const SHAPES: &[Shape] = &[
             ("min_attempts", "integer"),
             ("least_bound", "number"),
             ("unreported_version_days", "integer"),
+            ("counted_days", "integer"),
             ("small", "[string]"),
             ("large", "[string]"),
             ("small_size", "ChangeSize"),
@@ -1863,6 +1864,23 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("what", "string"), ("count", "integer")],
     },
     Shape {
+        name: "CountedExercises",
+        fields: &[
+            ("task_family", "AbilityFamily"),
+            ("attempts", "integer"),
+            ("passed", "integer"),
+            ("lower_bound", "number"),
+        ],
+    },
+    Shape {
+        name: "LevelEvidence",
+        fields: &[
+            ("measurements", "integer"),
+            ("broken_off", "integer"),
+            ("exercises", "[CountedExercises]"),
+        ],
+    },
+    Shape {
         name: "LevelLowered",
         fields: &[
             ("level", "integer"),
@@ -1968,6 +1986,7 @@ pub const SHAPES: &[Shape] = &[
             ("reason", "string"),
             ("text", "string"),
             ("held_by", "[string]"),
+            ("evidence", "LevelEvidence|null"),
             ("newest", "ModelNewest|null"),
             ("rules", "AbilityRules|null"),
         ],

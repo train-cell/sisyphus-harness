@@ -161,12 +161,33 @@ export interface ModelNewest {
   readonly lowered: LevelLowered | null;
 }
 
+/** What the exercises of one kind have shown together. */
+export interface CountedExercises {
+  readonly task_family: AbilityFamily;
+  readonly attempts: number;
+  readonly passed: number;
+  /** What the model can do at least, as far as so few attempts can tell. */
+  readonly lower_bound: number;
+}
+
+/**
+ * All exercises of the days that count (`counted_days`), up to the newest measurement: a second one adds to the first and does not replace
+ * it, and what was shown in one that broke off counts too.
+ */
+export interface LevelEvidence {
+  readonly measurements: number;
+  /** So many of them have no result. */
+  readonly broken_off: number;
+  readonly exercises: CountedExercises[];
+}
+
 /** The rules of this build, for whoever shows a person why. */
 export interface AbilityRules {
   readonly suite: { readonly version: string; readonly sha256: string };
   readonly min_attempts: number;
   readonly least_bound: number;
   readonly unreported_version_days: number;
+  readonly counted_days: number;
   readonly small: string[];
   readonly large: string[];
   /** How much a change of level 1 may be at most. The kernel counts it in the files. */
@@ -194,6 +215,8 @@ export interface ModelLevel {
   readonly text: string;
   /** The kinds of exercises that keep it from the next level. */
   readonly held_by: string[];
+  /** Null when nothing that it has shown counts. */
+  readonly evidence: LevelEvidence | null;
   readonly newest: ModelNewest | null;
   readonly rules: AbilityRules | null;
 }
@@ -230,6 +253,20 @@ const modelLevel = object<ModelLevel>({
   reason: oneOf(...LEVEL_REASONS),
   text: str,
   held_by: list(str),
+  evidence: nullable(
+    object<LevelEvidence>({
+      measurements: int,
+      broken_off: int,
+      exercises: list(
+        object<CountedExercises>({
+          task_family: contract("AbilityFamily"),
+          attempts: int,
+          passed: int,
+          lower_bound: num,
+        }),
+      ),
+    }),
+  ),
   newest: nullable(
     object<ModelNewest>({
       receipt: contract("AbilityReceipt"),
@@ -244,6 +281,7 @@ const modelLevel = object<ModelLevel>({
       min_attempts: int,
       least_bound: num,
       unreported_version_days: int,
+      counted_days: int,
       small: list(str),
       large: list(str),
       small_size: object<AbilityRules["small_size"]>({ files: int, lines: int }),

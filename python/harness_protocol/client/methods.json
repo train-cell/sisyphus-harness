@@ -337,6 +337,41 @@
               "t": "str"
             }
           },
+          "evidence": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "measurements": {
+                  "t": "int"
+                },
+                "broken_off": {
+                  "t": "int"
+                },
+                "exercises": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "task_family": {
+                        "t": "contract",
+                        "name": "AbilityFamily"
+                      },
+                      "attempts": {
+                        "t": "int"
+                      },
+                      "passed": {
+                        "t": "int"
+                      },
+                      "lower_bound": {
+                        "t": "num"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
           "newest": {
             "t": "nullable",
             "of": {
@@ -398,6 +433,9 @@
                   "t": "num"
                 },
                 "unreported_version_days": {
+                  "t": "int"
+                },
+                "counted_days": {
                   "t": "int"
                 },
                 "small": {
@@ -502,6 +540,41 @@
               "t": "str"
             }
           },
+          "evidence": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "measurements": {
+                  "t": "int"
+                },
+                "broken_off": {
+                  "t": "int"
+                },
+                "exercises": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "task_family": {
+                        "t": "contract",
+                        "name": "AbilityFamily"
+                      },
+                      "attempts": {
+                        "t": "int"
+                      },
+                      "passed": {
+                        "t": "int"
+                      },
+                      "lower_bound": {
+                        "t": "num"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
           "newest": {
             "t": "nullable",
             "of": {
@@ -563,6 +636,9 @@
                   "t": "num"
                 },
                 "unreported_version_days": {
+                  "t": "int"
+                },
+                "counted_days": {
                   "t": "int"
                 },
                 "small": {

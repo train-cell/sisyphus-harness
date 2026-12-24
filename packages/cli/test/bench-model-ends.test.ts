@@ -160,8 +160,16 @@ describe("a measurement that breaks off has no result", () => {
     // It is the newest one also for the lists of a person, and only another measurement ends that.
     expect((await shop.cli(["models"])).out).toContain("without a result");
     model.onAnswer = () => undefined;
-    expect((await bench([])).exit).toBe(0);
-    expect(await levelNow()).toMatchObject({ level: 0, reason: "measured" });
+    const whole = await bench([]);
+    expect(whole.exit).toBe(0);
+    // What it has shown before it broke off is not forgotten either.
+    expect(whole.out).toMatch(/of 2 measurements in 30\s+days, 1 of them broken off/);
+    const now = await levelNow();
+    expect(now).toMatchObject({ level: 0, reason: "measured" });
+    const small = ({ task_family }: { task_family: string }) => task_family === "small_change";
+    const alone = now.newest?.receipt.results.find(small)?.attempts ?? 0;
+    expect(alone).toBeGreaterThan(0);
+    expect(now.evidence?.exercises.find(small)?.attempts).toBeGreaterThan(alone);
   });
 
   it("when another model was there for a while in the middle", { timeout: HANGS }, async () => {
