@@ -647,10 +647,12 @@ level any more (`before_exams`). It is kept, so that a person can read it.
 with the kernel. Nothing continues a measurement: one half before a restart and one after it would be two chances. A connection that holds
 one is not closed for being idle, because a large exercise can take longer than that.
 
-**The examiner** is `python -m harness_eval.ability`, a program of Ring 0 that belongs to the installation. The kernel knows two places for it,
-both seen from its own program: the installation one folder above `bin/`, and the repository of a build. No setting, no
-project and no search path names another one. It gets one question as a JSON document on its input, gives one on its output
-(4 MiB at most) and ends. It runs with `-I -B` and without the environment of the kernel, in its own process group, and has 120 seconds to
+**The examiner** is `harness_eval.ability`, a Python program of Ring 0 that belongs to the installation. The place of the kernel's own program says
+where it is: in the repository for a build in `.cache/target/<profile>/`, else one folder above `bin/`. It never looks in both, and no setting, no
+project and no search path names another one. The Python that runs it (`.venv/`) and the kernel of a checkout are Ring 0 too, so no run in that
+checkout writes them, moves them or makes them. `python/harness_eval/alone.py` starts the examiner without the folder `python/` among the places of
+packages: beside the packages of the judges lie others that a run may change, and Python would take a missing module or a plugin from there. It gets one question as a JSON document on its input, gives one on its output
+(4 MiB at most) and ends. It runs with `-I -S -B` and without the environment of the kernel, in its own process group, and has 120 seconds to
 make an exercise and 900 to judge one. It judges in the wall of the sandbox and never runs the judged code in its own process. Its answer names the
 digest of its exercises, and an examiner with other ones than `policy/ability.json` is refused. The judges need a Node, a Git and a compiler: the
 kernel looks for them in the folders of its own `PATH` and in the usual places of the system, without those that lie in the home of the harness or

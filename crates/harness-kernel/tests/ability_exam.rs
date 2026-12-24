@@ -294,6 +294,22 @@ fn liar(mark: &Path) -> String {
     )
 }
 
+/// The projects of a person can lie above the folder of the program, and there anybody may have put an examiner.
+#[test]
+fn an_installation_takes_its_own_examiner_and_none_from_further_up() {
+    let home = Home::new();
+    let top = home.marker("projects");
+    let own = top.join("tools/harness");
+    let (right, wrong) = (home.marker("the right one"), home.marker("the wrong one"));
+    for (root, mark) in [(&own, &right), (&top, &wrong)] {
+        program(&root.join(EXAMINER), "");
+        program(&root.join(PYTHON), &liar(mark));
+    }
+    let _kernel = kernel_at(&home, &own.join("bin/harness-kernel"));
+    ok(&mut patient(&home), "ability.exam_plan", json!({}));
+    assert!(right.exists() && !wrong.exists());
+}
+
 /// The harness is built with the harness, so its own checkout is the project of a run, and there lies the Python that the kernel starts
 /// as a judge with all rights of the person.
 #[test]

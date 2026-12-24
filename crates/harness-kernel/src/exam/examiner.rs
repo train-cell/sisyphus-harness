@@ -29,6 +29,8 @@ const PROGRAM: &str = "python/harness_eval/ability/__main__.py";
 const PYTHON: &str = ".venv/bin/python";
 /// It starts the program without the folder in which the packages lie: a run may write beside those of the judges.
 const ALONE: &str = "python/harness_eval/alone.py";
+/// Below a checkout: the folder with one folder of programs for each way to build.
+const BUILDS: &str = ".cache/target";
 /// Where the tools of the judges are when the search path of the owner does not name them.
 const TOOLS: [&str; 4] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
 
@@ -117,15 +119,15 @@ pub fn ask(
 }
 
 /// The folder of the installation that this program belongs to: the checkout for a build in `.cache/target/<profile>`, else the folder
-/// above `bin`. These two places are fixed. A search upwards could end in a folder that a project fills.
+/// above `bin`. Its own path says which of the two it is, and only that one counts: what lies further up belongs to somebody else.
 fn installation(own: &Path) -> Option<PathBuf> {
     let own = own.canonicalize().ok()?;
     let folder = own.parent()?;
-    ["../../..", ".."].iter().find_map(|way| {
-        let root = folder.join(way).canonicalize().ok()?;
-        let is_whole = root.join(PROGRAM).is_file() && root.join(PYTHON).is_file();
-        is_whole.then_some(root)
-    })
+    let is_build = folder.parent().is_some_and(|above| above.ends_with(BUILDS));
+    let root = folder.join(if is_build { "../../.." } else { ".." });
+    let root = root.canonicalize().ok()?;
+    let is_whole = root.join(PROGRAM).is_file() && root.join(PYTHON).is_file();
+    is_whole.then_some(root)
 }
 
 /// The search path with which the owner has started the kernel, without the folders of projects: a model that works in one could put a
@@ -345,10 +347,18 @@ mod tests {
         for other in [
             "harness-kernel",
             "a/b/harness-kernel",
+            "a/b/c/harness-kernel",
             "a/b/c/d/harness-kernel",
+            "cache/target/debug/harness-kernel",
+            ".cache/target/harness-kernel",
         ] {
             assert_eq!(own(other), None, "{other}");
         }
         assert_eq!(installation(&root.join("nowhere/harness-kernel")), None);
+        // One of a checkout takes no other one, also when that of the checkout is gone.
+        put(".cache/target/.venv/bin/python");
+        put(&format!(".cache/target/{PROGRAM}"));
+        std::fs::remove_file(root.join(PROGRAM)).unwrap();
+        assert_eq!(own(".cache/target/debug/harness-kernel"), None);
     }
 }
