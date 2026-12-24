@@ -181,15 +181,20 @@ def test_a_file_that_holds_no_arm_is_named(work: Work, tmp_path: Path, text: str
 
 def test_two_projects_with_the_same_name_stay_two(work: Work) -> None:
     """A folder can be copied, and both have the same name and the same words in them. The same
-    failure in both is two occasions, and the same work in both is no habit."""
+    failure in both is two occasions. The same work is a habit only within one of them."""
+    steps = Task([Call("bash", None, "shell", f"step {number}") for number in range(3)])
     for number in range(2):
         work.run("Διόρθωσε το a.txt", MISSED, project=f"prj-{number}")
     for number in range(4):
-        work.run("Δες τα νέα", Task([Call("read")]), project=f"prj-{number % 2}")
+        work.run("Δες τα νέα", steps, project=f"prj-{number % 2}")
     work.look()
     [case] = work.cases().cases
     assert (case.kind, case.independent) == ("failure", 2)
     assert {one.project_id for one in case.occasions} == {"prj-0", "prj-1"}
+    work.run("Δες τα νέα", steps, project="prj-0")
+    work.look()
+    [habit] = [case for case in work.cases().cases if case.kind == "repeat"]
+    assert {one.project_id for one in habit.occasions} == {"prj-0"}
 
 
 def test_the_command_line_knows_the_same_two_switches() -> None:
