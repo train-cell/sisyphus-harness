@@ -8,7 +8,7 @@ import { askSomebody, type Decision } from "../../../tools/src/run/ask.ts";
 import { readModels } from "../../src/models/settings.ts";
 import { reviewedBy } from "../../src/review/desk.ts";
 import { lookOf } from "../../src/show/look.ts";
-import { RunApprover } from "../../src/work/approver.ts";
+import { RunApprover, type Sitting } from "../../src/work/approver.ts";
 import { type FeatureFlag, storedFlags } from "../../src/work/flags.ts";
 import { chooseModel, type KnownModel, meet } from "../../src/work/provider.ts";
 import type { Workshop } from "./workshop.ts";
@@ -18,7 +18,7 @@ const never = new AbortController().signal;
 /** Whoever answers the questions of one run. */
 export interface Answerers {
   readonly approver: Approver;
-  /** The way to the person. Nobody sits here, as in a run that a script starts. */
+  /** The way to the person. */
   readonly person: RunApprover;
 }
 
@@ -71,8 +71,8 @@ export class Asking {
     await this.#kernel.close();
   }
 
-  /** As a run has them at its beginning: nothing was asked yet. */
-  answerers(): Answerers {
+  /** As a run has them at its beginning: nothing was asked yet. Nobody sits here, as in a run that a script starts, unless the test brings them. */
+  answerers(sitting: Sitting | null = null): Answerers {
     const { system, owner, home: appHome } = this.#shop.at;
     const { run } = this.#grant;
     const tell = (event: NewEvent) => this.#store.append(event);
@@ -81,7 +81,7 @@ export class Asking {
     const look = lookOf({ ...io, interrupted: never, interrupt: () => undefined }, true);
     const person = new RunApprover({
       ...{ system, owner: async () => owner, run, look, tell },
-      ...{ sitting: null, patienceMs: 0, note: () => undefined },
+      ...{ sitting, patienceMs: 0, note: () => undefined },
     });
     const review = { appHome, system, run, rows: this.#rows, model: this.#model, tell };
     return { approver: reviewedBy(review, person), person };

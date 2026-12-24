@@ -1,5 +1,6 @@
 /** The automatic review of a run (plan §6.2), joined with the kernel, the model that is asked and the record. */
 import {
+  type PersonApprover,
   REVIEW_FLAG,
   type ReadFile,
   type ReviewDesk,
@@ -41,7 +42,7 @@ export const reviewIsOn = (rows: readonly FeatureFlag[]): boolean =>
   );
 
 /** Whoever answers the questions of a run. While the switch is off it is the person alone. */
-export function reviewedBy(options: ReviewOptions, person: Approver): Approver {
+export function reviewedBy(options: ReviewOptions, person: PersonApprover): Approver {
   return reviewIsOn(options.rows)
     ? new ReviewingApprover(person, new KernelReviewDesk(options))
     : person;

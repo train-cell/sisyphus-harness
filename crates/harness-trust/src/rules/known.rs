@@ -14,13 +14,11 @@ use table::How::{
 };
 use table::{Form, JS, PY, SYSTEM};
 
-mod act;
 mod options;
 mod sed;
 mod stdlib;
 mod table;
 
-pub use act::{Act, act, makes};
 pub use stdlib::is_of_python;
 
 /// How a file that runs is read before it does.

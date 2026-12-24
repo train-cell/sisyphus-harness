@@ -1240,9 +1240,7 @@ fn nobody_makes_the_yes_of_a_review_pass_for_the_yes_of_a_person() {
 /// Work that a review and a person can be asked about, with this content of its file.
 fn started(text: &str, content: &str) -> Action {
     let request = json!({"command": {"shell": text}, "tool_class": "shell"});
-    let file = text.split(' ').next_back();
-    let steps = json!([{"program": "sh", "kind": "starts", "names": [file]}]);
-    let payload = json!({"request": request, "steps": steps, "files": {"φτιάξε.sh": content}, "wall_ms": 1000});
+    let payload = json!({"request": request, "files": {"φτιάξε.sh": content}, "wall_ms": 1000});
     Action {
         payload: payload.as_object().unwrap().clone(),
         ..ordinary()
@@ -1324,36 +1322,54 @@ fn whoever_asks_a_person_ends_every_yes_of_a_review_to_the_command() {
     assert_eq!(status(&sent), ApprovalStatus::Approved);
 }
 
+/// The caller keeps every review away from a run with a no, whatever the next command is (`trust.review_allow`).
 #[test]
-fn a_no_is_about_the_command_and_not_about_its_files() {
+fn a_no_is_known_for_the_whole_run() {
     let place = place();
     let approvals = &place.approvals;
+    let (run, other_run) = (id("r1"), id("r2"));
     let now = started("sh φτιάξε.sh", "one");
-    let asked = approvals.create(&now, NOW, LIFE).unwrap().record;
-    assert!(!approvals.has_no(&now).unwrap());
-    let no = decision(&asked, false);
-    approvals.decide(&owner(), &no, NOW).unwrap();
-    let mut longer = started("sh φτιάξε.sh", "two");
-    longer.payload["wall_ms"] = json!(2000);
-    longer.payload["request"]["tool_class"] = json!("test");
-    assert!(approvals.has_no(&now).unwrap() && approvals.has_no(&longer).unwrap());
-    // Other words for the same thing, and one more thing beside it.
-    let mut worded = started("cd . && bash ./φτιάξε.sh; mkdir a", "one");
-    let same = json!({"program": "bash", "kind": "starts", "names": ["φτιάξε.sh"]});
-    worded.payload["steps"] = json!([{"program": "mkdir", "kind": "mkdir", "names": ["a"]}, same]);
-    assert!(approvals.has_no(&worded).unwrap());
-    // Nobody knows what a command without its steps does.
-    let mut unknown = now.clone();
-    unknown.payload.remove("steps");
-    assert!(approvals.has_no(&unknown).unwrap());
-    let mut below = now.clone();
-    below.payload["request"]["folder"] = json!("sub");
-    below.payload["steps"][0]["names"] = json!(["sub/φτιάξε.sh"]);
-    let other_run = Action {
-        run_id: Some(id("r2")),
-        ..now
-    };
-    for other in [started("sh άλλο.sh", "one"), below, other_run] {
-        assert!(!approvals.has_no(&other).unwrap(), "{other:?}");
-    }
+    assert_eq!(now.run_id.as_ref(), Some(&run));
+    let ask = || approvals.create(&now, NOW, LIFE).unwrap().record;
+    let (first, second) = (ask(), ask());
+    // A question that nobody has answered is no no, and neither is a yes.
+    approvals
+        .decide(&owner(), &decision(&first, true), NOW)
+        .unwrap();
+    approvals.by_review(&now, review(), NOW, LIFE).unwrap();
+    assert!(!approvals.has_no(&run).unwrap());
+    let no = decision(&second, false);
+    let said = approvals.decide(&owner(), &no, NOW).unwrap();
+    assert!(approvals.has_no(&run).unwrap());
+    assert!(!approvals.has_no(&other_run).unwrap());
+    // Whoever turns it into a yes in the store has not taken it back.
+    let mut changed = said.clone();
+    changed.record.status = ApprovalStatus::Approved;
+    assert!(place.store.swap(&said, &changed, None).unwrap());
+    assert!(approvals.has_no(&run).unwrap());
+}
+
+/// Whoever has asked is gone. The answer would reach nobody, so there is none, and what a person has said before stays.
+#[test]
+fn the_questions_of_a_lost_worker_end_without_an_answer() {
+    let place = place();
+    let approvals = &place.approvals;
+    let mine = started("sh φτιάξε.sh", "one");
+    let mut theirs = mine.clone();
+    theirs.run_id = Some(id("r2"));
+    let ask = |action: &Action| approvals.create(action, NOW, LIFE).unwrap().record;
+    let (open, answered, other) = (ask(&mine), ask(&mine), ask(&theirs));
+    approvals
+        .decide(&owner(), &decision(&answered, true), NOW)
+        .unwrap();
+    assert_eq!(approvals.close_questions(&id("r1")).unwrap(), 1);
+    assert_eq!(approvals.close_questions(&id("r1")).unwrap(), 0);
+    let waiting = approvals.pending(NOW).unwrap().questions;
+    let ids: Vec<_> = waiting.iter().map(|one| &one.record.approval_id).collect();
+    assert_eq!(ids, [&other.approval_id]);
+    assert!(!approvals.has_no(&id("r1")).unwrap());
+    assert!(approvals.is_yes(&answered.approval_id).unwrap());
+    assert!(!approvals.is_yes(&open.approval_id).unwrap());
+    let late = approvals.decide(&owner(), &decision(&open, true), NOW);
+    assert_eq!(late.unwrap_err().code(), Code::ApprovalExpired);
 }

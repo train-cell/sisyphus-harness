@@ -167,4 +167,27 @@ describe("a review", () => {
     const states = (await runsIn(shop)).slice(-5).map(({ state }) => state);
     expect(states).toEqual(Array(5).fill("succeeded"));
   });
+
+  it("answers for no agent of a team while the person is asked by another one, nor after their no", async () => {
+    // Git starts such a file later, so only a person lets anybody write it. The kernel never hears of this question.
+    const both = [
+      partOf("part-1", writes(".husky/pre-commit", "true\n")),
+      partOf("part-2", bash("mkdir δύο")),
+      at("the person said no", says(text("Ένα."))),
+      at("the person said no", says(text("Δύο."))),
+    ];
+    // Whichever agent is the first: the review takes longer than the other one needs for its question.
+    const slow = says(text('{"decision":"allow","reason":"ordinary"}', 5_000));
+    await twoModels(shop, both, [slow], { ...REVIEWER, takesTime: true });
+    const parts = ["--part", ".husky: write .husky/pre-commit", "--part", "δύο: write δύο/x"];
+    const ran = await shop.cli(["run", "Δύο φάκελοι", ...EDITS, ...parts], {
+      isTerminal: true,
+      replies: [
+        ["Allow this once?", "n"],
+        ["Allow this once?", "n"],
+      ],
+    });
+    expect(ran.screen.split("Allow this once?"), flat(ran)).toHaveLength(3);
+    expect(flat(ran)).not.toContain("has allowed this in your place");
+  });
 });

@@ -19,9 +19,6 @@ use std::time::{Duration, Instant};
 mod looks;
 mod names;
 mod programs;
-mod steps;
-
-pub use steps::Step;
 
 /// So many places on the disk are looked at for one command, with so many names on the way to them, and for so long. A project
 /// on a slow disk, or one whose files have many names, can need long for one place.
@@ -67,10 +64,7 @@ pub(super) fn judge(
         CommandLine::Shell(text) => text.clone(),
     };
     let decision = judge.whole(&text, &script);
-    let is_question = decision.verdict == Verdict::Ask;
-    let steps = is_question.then(|| judge.steps_of(&script));
     Decision {
-        steps: steps.unwrap_or_default(),
         touched: Box::new(effects.touched.take()),
         started: effects.started(),
         ..decision

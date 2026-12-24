@@ -13,7 +13,7 @@ mod devices;
 mod seal;
 mod store;
 
-pub use action::{Action, Answers, Bound, Decider, Pending, Question, Review, STEPS, Sealed};
+pub use action::{Action, Answers, Bound, Decider, Pending, Question, Review, Sealed};
 pub use devices::{Device, DeviceStore, DeviceToken, Devices, Invitation, MemoryDevices};
 pub use seal::ApprovalKey;
 pub use store::{ApprovalStore, Effect, MemoryApprovals, Rows};
@@ -267,16 +267,15 @@ impl Approvals {
         answer.map(|record| self.question(record)).transpose()
     }
 
-    /// Whether a person has said no to this command in its run. When somebody has changed an answer of the run nobody knows, and that counts
-    /// as a no.
-    pub fn has_no(&self, action: &Action) -> Result<bool> {
-        let Some(run_id) = &action.run_id else {
-            return Ok(false);
-        };
+    /// Whether this one says yes, as far as its record tells. Whether it says so to the action of now is for `consume`.
+    pub fn is_yes(&self, approval_id: &Id) -> Result<bool> {
+        Ok(self.load(approval_id)?.status == ApprovalStatus::Approved)
+    }
+
+    /// Whether a person has said no to anything in this run. When somebody has changed an answer of the run nobody knows, and that counts as a no.
+    pub fn has_no(&self, run_id: &Id) -> Result<bool> {
         let Answers { given, tampered } = self.answers(run_id)?;
-        let is_no = |record: &Sealed| {
-            record.status == ApprovalStatus::Denied && action.is_same_command(record)
-        };
+        let is_no = |record: &Sealed| record.status == ApprovalStatus::Denied;
         Ok(!tampered.is_empty() || given.iter().any(is_no))
     }
 
@@ -463,6 +462,14 @@ impl Approvals {
     /// Writes down which questions and answers are over. The answer says how many.
     pub fn expire_due(&self, now_ms: i64) -> Result<usize> {
         self.end_all(ApprovalStatus::Expired, |record| is_over(record, now_ms))
+    }
+
+    /// Ends the open questions of a run whose program is gone, because nobody would hear the answer. That is no answer of a person, and a yes that
+    /// they have given stays.
+    pub fn close_questions(&self, run_id: &Id) -> Result<usize> {
+        self.end_all(ApprovalStatus::Expired, |record| {
+            record.status == ApprovalStatus::Pending && record.run_id.as_ref() == Some(run_id)
+        })
     }
 
     /// Takes back every open question and every unused yes of a device or a channel that was removed. The answer says how many.

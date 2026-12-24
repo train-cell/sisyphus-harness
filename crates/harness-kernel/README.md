@@ -262,7 +262,8 @@ Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.se
    `ERR_APPROVAL_DRIFT`. Its `command_id` is required. The answer has `end` (`exited`, `signal`, `deadline`, `output_limit`, `stopped`), `code`, and the
    digests of the two outputs, which `store.get_blob` reads. The call lasts as long as the command: use a connection of its own.
 5. `trust.kill_sandbox` stops what runs, and so does everything that ends a run or gives it to another worker: `run.cancel`, `run.finish`,
-   `run.close`, `run.take_over` and `run.resume`. The call of the command still gets its answer.
+   `run.close`, `run.take_over` and `run.resume`. The call of the command still gets its answer. The last two also end the open questions of the run
+   (`expired`), because whoever has asked is gone. Read them with `run.review` before, to say so to the person.
 
 `trust.device_pair` has three forms: `{acts_for_owner?}` from the owner gives an invitation, `{invitation, name}` pairs the device and gives its token once,
 and `{device_id, acts_for_owner}` from the owner gives or takes the right to answer for the owner. Only the owner may use `acts_for_owner`.

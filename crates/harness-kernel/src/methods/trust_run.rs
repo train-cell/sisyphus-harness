@@ -7,7 +7,7 @@
 use super::guarded::at_once;
 use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, sandbox, wrong};
-use super::trust_approvals::{SWITCH, review_switch};
+use super::trust_approvals::{SWITCH, nobody_else_has_the_word, review_switch};
 use super::{Context, command_key, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::fault;
@@ -97,6 +97,11 @@ fn prepare(
                 action.payload.insert(SWITCH.into(), json!(switch));
                 // As git has it now, right before the start, and not as it was when the review said yes.
                 decision = judge.with_saved(context, decision, stop);
+                // What is no yes any more has its own reason (`Approvals::consume`).
+                let approvals = app.trust.approvals()?;
+                if call(|| approvals.is_yes(&Id(approval_id.clone())))? {
+                    nobody_else_has_the_word(context, &ask.command.run_id)?;
+                }
             }
             let approval = (Id(approval_id.clone()), action);
             (Some(approval), decision.answered(by, true).into_result()?)

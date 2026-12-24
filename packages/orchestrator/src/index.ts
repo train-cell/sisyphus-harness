@@ -24,6 +24,7 @@ export type { Step } from "./lead/steps.ts";
 export { cardsOf } from "./modes/split.ts";
 export { type Orchestration, orchestrate, type Plan } from "./orchestrate.ts";
 export {
+  type PersonApprover,
   type ReviewDesk,
   ReviewingApprover,
   type ReviewNote,

@@ -160,12 +160,14 @@ fn a_person_who_is_asked_answers_alone() {
     let _kernel = start_calm(&home);
     let root = project(&home);
     let (mut system, lease) = begun(&home, &root, "accept_edits");
-    ask(&mut system, "ask-1", RUN, lease, "mkdir a");
+    let first = ask(&mut system, "ask-1", RUN, lease, "mkdir a");
     let late = yes("yes-1", lease, &shell("mkdir a"));
     assert_eq!(
         refused(&mut system, "trust.review_allow", late),
         "ERR_COMMAND_CONFLICT"
     );
+    let answer = decision(&first["approval"]["approval_id"], true, 0);
+    ok(&mut home.owner(), "trust.approval_resolve", answer);
     // Several answers of reviews wait to be used, and a person is asked all the same.
     let lines = [(1, "mkdir b"), (2, "mkdir γ"), (3, "mkdir d")];
     let given = lines.map(|(number, text)| {
@@ -242,15 +244,20 @@ fn a_question_to_a_person_ends_what_reviews_have_said_about_the_command_and_noth
         let code = refused(&mut system, "trust.run_sandboxed", run);
         assert_eq!(code, "ERR_APPROVAL_EXPIRED", "{text}");
     }
+    // The one to another command only waits until they have answered.
     let run = start("run-2", lease, &shell("mkdir other"), &other);
     assert_eq!(
-        ok(&mut system, "trust.run_sandboxed", run)["code"],
-        json!(0)
+        refused(&mut system, "trust.run_sandboxed", run.clone()),
+        "ERR_COMMAND_CONFLICT"
     );
     // Their yes is for the state that they were asked about. It is the answer to the same question, and to no other one.
     let id = &question["approval"]["approval_id"];
     let answer = decision(id, true, 0);
     ok(&mut home.owner(), "trust.approval_resolve", answer);
+    assert_eq!(
+        ok(&mut system, "trust.run_sandboxed", run)["code"],
+        json!(0)
+    );
     says("mkdir four\n");
     let next = ask(&mut system, "ask-2", RUN, lease, "sh φτιάξε.sh");
     assert_eq!(next["approval"]["status"], "pending");
@@ -353,8 +360,12 @@ fn a_no_of_a_person_stands_for_the_whole_run() {
         refused(&mut system, "trust.review_allow", wish),
         "ERR_APPROVAL_REQUIRED"
     );
+    // And whatever else the model wants to do in this task (`trust_review_person.rs`).
     let other = yes("yes-3", lease, &shell("mkdir c"));
-    ok(&mut system, "trust.review_allow", other);
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", other),
+        "ERR_APPROVAL_REQUIRED"
+    );
     // The person can be asked again, and can change their mind.
     let again = ask(&mut system, "ask-2", RUN, lease, "sh φτιάξε.sh");
     assert_eq!(again["approval"]["status"], "pending");

@@ -7,11 +7,12 @@ import type { ReplayServer } from "@harness/testkit";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { submit } from "../../runtime/test/support/kernel-run.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import type { Asked } from "../src/work/approver.ts";
 import { Asking } from "./support/asking.ts";
 import { flat, runsIn } from "./support/team.ts";
 import type { Reply, Said } from "./support/terminal.ts";
 import { twoModels, UNASKED } from "./support/two-models.ts";
-import { bash, Workshop } from "./support/workshop.ts";
+import { bash, Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
 const auto = (word: "on" | "off") => shop.cli(["flags", "set", "trust.auto_review", word]);
@@ -68,6 +69,20 @@ async function record() {
     ),
   };
 }
+/** A run without a second model, so the first one reviews. */
+const ownRun = (): Parameters<typeof submit>[2] => ({
+  project: { project_id: "demo", root: shop.root, display_name: "demo" },
+  ...{ mode: "accept_edits", editable_scope: ["."], tool_classes: ["shell"] },
+  privacy: { local_only: true, allowed_providers: ["small"] },
+  base_revision: shop.git("rev-parse", "HEAD").trim(),
+});
+const wish = (shell: string) => ({
+  summary: shell,
+  request: {
+    ...{ permission: "process_exec" as const, tool_class: "shell" as const },
+    command: { shell },
+  },
+});
 /** The model has got a question, and thinks. */
 const isAsked = (model: ReplayServer) =>
   expect.poll(() => reads(model), { interval: 10, timeout: 60_000 }).toBeGreaterThan(0);
@@ -171,7 +186,7 @@ describe("an answer without a person", () => {
     expect(readdirSync(shop.root).filter((name) => /^n\d$/.test(name))).toEqual(["n2"]);
   });
 
-  it("never comes after a no of the person to the same command", async () => {
+  it("never comes after a no of the person in the same task, whatever the next command is", async () => {
     const sh = (more: object, id: string) =>
       calls(call(id, "bash"), args({ command: SCRIPT, ...more }));
     const worker = [
@@ -179,32 +194,79 @@ describe("an answer without a person", () => {
       // From now on the model would say yes. The file is another one, and it may take longer.
       bash("printf 'mkdir -p άλλο\\n' >> φτιάξε.sh", "c2"),
       sh({ seconds: 5 }, "c3"),
-      // The same words in another folder are another command.
-      sh({ folder: "κάτω" }, "c4"),
+      // The same in other words, and something else. Nobody compares them.
+      bash("mkdir -p './έγινε'", "c4"),
+      sh({ folder: "κάτω" }, "c5"),
       done,
     ];
     const { large } = await scene(worker, [decides("ask"), allows, ...UNASKED]);
     mkdirSync(shop.inProject("κάτω"));
     writeFileSync(shop.inProject("κάτω/φτιάξε.sh"), "mkdir -p εδώ\n");
-    const ran = await run("n", "n");
-    expect([reads(large), questions(ran)], flat(ran)).toEqual([2, 2]);
+    const ran = await run("n", "n", "n", "y");
+    expect([reads(large), questions(ran)], flat(ran)).toEqual([1, 4]);
+    expect(flat(ran)).toContain("you have said no in this task");
     expect([isMade(), isMade("άλλο"), isMade("κάτω/εδώ")]).toEqual([false, false, true]);
+    // Their next message begins another task.
+    const next = await scene([bash("mkdir -p έγινε"), done], [allows, ...UNASKED]);
+    const again = await run();
+    expect([reads(next.large), questions(again), isMade()], flat(again)).toEqual([1, 0, true]);
   });
 
-  it("does not come after a no to what only the person could allow then, also while another question waits", async () => {
-    // Over a file that is there only a person lets it write. When the file is gone the rules would leave it to a review.
-    const two = calls(
-      ...[call("c3", "bash"), args({ command: "cp a.txt b.txt" })],
-      ...[call("c4", "bash"), args({ command: "mkdir y" })],
-    );
-    const worker = [bash("cp a.txt b.txt", "c1"), bash("mv b.txt c.txt", "c2"), two, done];
-    const { large } = await scene(worker, [allows, allows, ...UNASKED]);
-    writeFileSync(shop.inProject("b.txt"), "δύο\n");
-    // The review may move only what git has.
-    shop.git("add", "b.txt");
+  it("does not come after a no to a change of a file, which the kernel never hears of", async () => {
+    // Git starts such a file later, so only a person lets anybody write it.
+    const hook = writes(".husky/pre-commit", "mkdir -p έγινε\n", "c1");
+    const { large } = await scene([hook, bash(SCRIPT, "c2"), done], UNASKED);
     const ran = await run("n", "n");
-    expect([reads(large), questions(ran)], flat(ran)).toEqual([2, 2]);
-    expect([isMade("b.txt"), isMade("y")]).toEqual([false, true]);
+    expect([reads(large), questions(ran)], flat(ran)).toEqual([0, 2]);
+    expect([isMade(".husky"), isMade()]).toEqual([false, false]);
+  });
+
+  it("does not come twice to a command that it has left to a person who is not here", async () => {
+    // Nobody has said no, so the review goes on with everything else.
+    const worker = [bash(SCRIPT, "c1"), bash(SCRIPT, "c2"), bash("mkdir y", "c3"), done];
+    const { large } = await scene(worker, [decides("ask"), allows, ...UNASKED]);
+    const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS]);
+    expect([reads(large), isMade(), isMade("y")], flat(ran)).toEqual([2, false, true]);
+  });
+
+  it("does not count while a question of the same task waits for the person", async () => {
+    const { small } = await scene([decides("allow", "ok", 1_500), allows, ...UNASKED], UNASKED);
+    writeFileSync(shop.inProject("b.txt"), "δύο\n");
+    const run_id = "run-waits";
+    const { grant } = await submit(shop.at.system, run_id, ownRun());
+    const asking = await Asking.open(shop, grant);
+    try {
+      // stands in: somebody at a terminal who reads for a while. What they answer goes the whole way through the kernel.
+      const seen: string[] = [];
+      const answer = Promise.withResolvers<boolean>();
+      const ask = (_text: string, _signal: AbortSignal, { question }: Asked) => {
+        seen.push(question.reason);
+        return question.summary.startsWith("cp") ? answer.promise : Promise.resolve(true);
+      };
+      const { approver } = asking.answerers({ ask });
+      const ordinary = asking.ask(approver, wish("mkdir y"));
+      await isAsked(small);
+      // Over a file that is there only a person lets it write. Meanwhile the model says yes to the other one.
+      const theirs = asking.ask(approver, wish("cp a.txt b.txt"));
+      const noted = async () => {
+        const page = await shop.at.system.call("run.events", { run_id, after_seq: 0 });
+        return page.events.map(({ payload }) => (payload as { phase?: unknown }).phase);
+      };
+      await expect.poll(noted, { timeout: 60_000 }).toContain("review");
+      const { approvals } = await shop.at.system.call("run.review", { run_id });
+      expect([approvals.answers, approvals.questions.length, seen.length]).toEqual([[], 1, 1]);
+      answer.resolve(true);
+      expect(await Promise.all([ordinary, theirs])).toMatchObject([
+        { allow: true },
+        { allow: true },
+      ]);
+      expect(seen[1]).toContain("another question of this task waits for you");
+      // They have said yes, so the review has its word again.
+      expect(await asking.ask(approver, wish("mkdir z"))).toMatchObject({ allow: true });
+      expect([reads(small), seen.length]).toEqual([2, 2]);
+    } finally {
+      await asking.close();
+    }
   });
 
   it("ends with the run", async () => {
@@ -223,22 +285,10 @@ describe("an answer without a person", () => {
 
   it("is given to the next question also when the one before it was stopped", async () => {
     const { small } = await scene([decides("allow", "ok", 60_000), allows], UNASKED);
-    const project = { project_id: "demo", root: shop.root, display_name: "demo" };
-    const { grant } = await submit(shop.at.system, "run-stopped", {
-      ...{ mode: "accept_edits", editable_scope: ["."], project, tool_classes: ["shell"] },
-      privacy: { local_only: true, allowed_providers: ["small"] },
-      base_revision: shop.git("rev-parse", "HEAD").trim(),
-    });
+    const { grant } = await submit(shop.at.system, "run-stopped", ownRun());
     const asking = await Asking.open(shop, grant);
     try {
       const { approver, person } = asking.answerers();
-      const wish = (shell: string) => ({
-        summary: shell,
-        request: {
-          ...{ permission: "process_exec" as const, tool_class: "shell" as const },
-          command: { shell },
-        },
-      });
       // Two agents of a team ask the same reviewer, and one of them is stopped.
       const stop = new AbortController();
       const stopped = asking.ask(approver, wish("mkdir a"), stop.signal);

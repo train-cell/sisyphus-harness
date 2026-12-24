@@ -83,7 +83,7 @@ export interface WorkOptions {
   readonly own: ProjectSetup;
   /** Folders with hooks of the program and of the person. Only approved ones run. */
   readonly hookFolders: readonly string[];
-  readonly asking: Pick<RunApproverOptions, "owner" | "sitting" | "look" | "patienceMs">;
+  readonly asking: Pick<RunApproverOptions, "owner" | "sitting" | "look" | "patienceMs" | "word">;
   readonly note: (text: string) => void;
   readonly signal: AbortSignal;
   readonly observe?: Observer;

@@ -15,7 +15,7 @@ import { lead } from "../team/lead.ts";
 import { type LookOptions, oneLook } from "../team/one-look.ts";
 import { type SecondLook, secondLook } from "../team/second-look.ts";
 import { historyOf, pause } from "./again.ts";
-import type { Sitting } from "./approver.ts";
+import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { Job } from "./begin.ts";
 import { hookFolders } from "./hook-places.ts";
@@ -45,8 +45,9 @@ type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & {
 export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
   const { io, output, kernel, look, stage } = surface;
   const system = await kernel.system();
+  const word = new PersonsWord();
   for (let job = first; ; ) {
-    const { result, model } = await oneRun(surface, job);
+    const { result, model } = await oneRun(surface, job, word);
     await tellOfRise(system, job, output, look);
     // Each agent of a task has asked every other model that could go on with its work.
     const next =
@@ -57,7 +58,7 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
       if (next !== null && "why" in next)
         output.note(look.quiet(`· nobody takes over: ${next.why}`));
       const { receipt } = result;
-      const around = await aroundOf(surface, job);
+      const around = await aroundOf(surface, job, word);
       const seen = await secondLook({
         ...{ around, env: io.env, system, job, model, receipt, signal: io.interrupted },
       });
@@ -75,7 +76,12 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
 }
 
 /** What a run and every agent below it get from this surface. */
-async function aroundOf(surface: Surface, job: Job, lines?: Lines): Promise<Around> {
+async function aroundOf(
+  surface: Surface,
+  job: Job,
+  word: PersonsWord,
+  lines?: Lines,
+): Promise<Around> {
   const { io, output, kernel, look, stage } = surface;
   const { appHome } = kernel;
   const { preference, patienceMs, reviewer } = job;
@@ -83,7 +89,7 @@ async function aroundOf(surface: Surface, job: Job, lines?: Lines): Promise<Arou
   const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
   return {
     ...{ appHome, own: await readOwn(appHome), hookFolders: hookFolders(appHome) },
-    asking: { owner: () => kernel.owner(), sitting, look, patienceMs },
+    asking: { owner: () => kernel.owner(), sitting, look, patienceMs, word },
     note: (text) => output.note(look.quiet(`· ${text}`)),
     ...(preference === undefined ? {} : { preference }),
     ...(reviewer === undefined ? {} : { reviewer }),
@@ -110,6 +116,7 @@ function goalOf(
 async function oneRun(
   surface: Surface,
   job: Job,
+  word: PersonsWord,
 ): Promise<{ readonly result: WorkResult; readonly model: KnownModel }> {
   const { io, output, kernel, look, stage } = surface;
   const { run } = job.grant;
@@ -120,7 +127,7 @@ async function oneRun(
 
   // The run is there already. Whoever stops now waits for a moment, and then the run is cancelled and has its record.
   const lines = stage ?? new EventLines(output, look, false);
-  const around = await aroundOf(surface, job, lines);
+  const around = await aroundOf(surface, job, word, lines);
   const { note } = around;
   const asked = new AbortController().signal;
   const model = await meet(chooseModel(await readModels(appHome), job.model), asked);

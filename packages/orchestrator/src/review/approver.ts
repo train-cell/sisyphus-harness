@@ -25,6 +25,15 @@ export interface Yes {
   readonly reason: string;
 }
 
+/** The way to the person. */
+export interface PersonApprover extends Approver {
+  /**
+   * Why every question of this task is theirs now, or null. After their no, and as long as a question waits for them, nobody else answers anything:
+   * the same thing can be written in too many ways to say what they have said no to.
+   */
+  readonly theirWord: string | null;
+}
+
 /** What a review needs from the program around it. */
 export interface ReviewDesk {
   /** The files that the command names. A text says why they cannot be judged. */
@@ -45,17 +54,17 @@ const words = ({ request }: Question): string =>
   JSON.stringify([commandIn(request), request?.folder ?? "."]);
 
 export class ReviewingApprover implements Approver {
-  readonly #person: Approver;
+  readonly #person: PersonApprover;
   readonly #desk: ReviewDesk;
   /** What was allowed already, by all that the model saw. The same question has the same answer. */
   readonly #known = new Map<string, { readonly model: string; readonly reason: string }>();
-  /** What the person has said no to. A no stands for the run, so no review is asked about it afterwards. */
+  /** What was left to the person and got no yes, also when nobody was there. No review is asked about it afterwards. */
   readonly #refused = new Set<string>();
   #withoutYes = 0;
   /** One question after the other. A model on this computer answers them one after the other anyway. */
   #last: Promise<unknown> = Promise.resolve();
 
-  constructor(person: Approver, desk: ReviewDesk) {
+  constructor(person: PersonApprover, desk: ReviewDesk) {
     this.#person = person;
     this.#desk = desk;
   }
@@ -64,6 +73,8 @@ export class ReviewingApprover implements Approver {
     if (whyAPerson(question) !== null) return this.#toPerson(question, signal);
     const mine = this.#last.then(() => {
       signal.throwIfAborted();
+      const { theirWord } = this.#person;
+      if (theirWord !== null) return this.#leave(question, null, theirWord, signal);
       return this.#withoutYes >= MOST_IN_A_ROW || this.#refused.has(words(question))
         ? this.#toPerson(question, signal)
         : this.#review(question, signal);
@@ -101,6 +112,9 @@ export class ReviewingApprover implements Approver {
 
   async #allow(yes: Yes, text: string, signal: AbortSignal): Promise<Answer> {
     const { question, model, reason } = yes;
+    // The model has thought for a while. The kernel looks too, but it does not hear of a question about a change of a file.
+    const { theirWord } = this.#person;
+    if (theirWord !== null) return this.#leave(question, model, theirWord, signal);
     let approvalId: string;
     try {
       approvalId = await this.#desk.allow(yes, signal);

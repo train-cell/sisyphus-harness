@@ -18,15 +18,7 @@ import { codeOf, messageOf } from "../cause.ts";
 import { BudgetGone, NotAvailable, UsageError } from "../errors.ts";
 import { readModels } from "../models/settings.ts";
 import { followerOf } from "../runs.ts";
-import {
-  closeQuestions,
-  historyOf,
-  pause,
-  placeAfter,
-  takeAgain,
-  WRITE_TAKEN,
-  whenGone,
-} from "../work/again.ts";
+import { historyOf, pause, placeAfter, takeAgain, WRITE_TAKEN, whenGone } from "../work/again.ts";
 import { type WorkOptions, type WorkResult, work } from "../work/assemble.ts";
 import { type Job, newRunId } from "../work/begin.ts";
 import { checksFor } from "../work/checks.ts";
@@ -145,11 +137,9 @@ export class KernelHands implements Hands {
         return { answer, session_id, outcome: "stopped", why: "it was stopped with the task" };
       return endedOf(receipt, answer, session_id);
     }
-    const { note, asking } = this.#options.around;
     const story = await storyOf(system, run_id);
     const after = await placeAfter(system, run, story);
     const grant = await this.#takeAgain(run, signal);
-    await closeQuestions(await asking.owner(), run_id, note);
     const model = story.setup?.model ?? this.#nameFor(errand);
     return this.#toEnd(this.#jobOf(grant, model, after), errand, listening, signal);
   }
@@ -267,7 +257,8 @@ export class KernelHands implements Hands {
 
   /** The kernel gives the run away only when its last worker is surely gone. */
   #takeAgain(run: Run, signal: AbortSignal): Promise<RunGrant> {
-    return whenGone("ERR_WORKER_ALIVE", () => takeAgain(this.#options.system, run), signal);
+    const { system, around } = this.#options;
+    return whenGone("ERR_WORKER_ALIVE", () => takeAgain(system, run, around.note), signal);
   }
 
   /** Works until the run has its end, also when another model takes it over. */

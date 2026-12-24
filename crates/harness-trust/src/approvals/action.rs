@@ -1,6 +1,6 @@
 //! What a person is asked, and who answers.
 
-use crate::permission::{Answerer, Ring, Step};
+use crate::permission::{Answerer, Ring};
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalKind, ApprovalRecord, ApprovalScope,
@@ -11,9 +11,6 @@ use harness_protocol::contracts_generated::rpc_generated::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::ops::Deref;
-
-/// The member of a payload with the steps of its command.
-pub const STEPS: &str = "steps";
 
 /// The exact action, with everything that an approval binds. The caller fills it in from its own records twice: when it asks,
 /// and again right before the action.
@@ -162,31 +159,18 @@ impl Action {
         self.ring >= Some(Ring::Ring3) || self.kind == ApprovalKind::ExternalAction
     }
 
-    /// Whether a command of the same run does again what the other one does, in whatever words: one step of it is like one of the other
-    /// (`permission::Step`). The files that it starts, and how long it may take, do not count. An action without a command is never the same,
-    /// and about a command whose record says nothing of its steps nobody knows.
-    #[must_use]
-    pub fn is_same_command(&self, record: &ApprovalRecord) -> bool {
-        let steps = |payload: &Map<String, Value>| {
-            let steps = payload.get(STEPS)?;
-            Vec::<Step>::deserialize(steps).ok()
+    /// The same command in the same folder of the same run, whatever stands in its files and however long it may take. An action without a
+    /// command is never the same.
+    pub(super) fn is_same_command(&self, record: &ApprovalRecord) -> bool {
+        let words = |payload: &Map<String, Value>| {
+            let request = payload.get("request")?;
+            Some((
+                request.get("command")?.clone(),
+                request.get("folder").cloned(),
+            ))
         };
-        let is_command = |payload: &Map<String, Value>| {
-            payload
-                .get("request")
-                .is_some_and(|request| request.get("command").is_some())
-        };
-        if self.run_id != record.run_id
-            || !is_command(&self.payload)
-            || !is_command(&record.payload)
-        {
-            return false;
-        }
-        let (Some(own), Some(theirs)) = (steps(&self.payload), steps(&record.payload)) else {
-            return true;
-        };
-        own.iter()
-            .any(|step| theirs.iter().any(|other| step.is_like(other)))
+        let own = words(&self.payload);
+        own.is_some() && self.run_id == record.run_id && own == words(&record.payload)
     }
 
     /// The first thing that is not as it was when the person said yes.

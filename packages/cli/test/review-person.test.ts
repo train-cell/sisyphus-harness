@@ -109,7 +109,7 @@ describe("a person who is asked after a review", () => {
     expect(await (await other()).answers()).toMatchObject([{ answered_by: { kind: "owner" } }]);
   });
 
-  it("says no, and no review of this run says yes to it later", async () => {
+  it("says no, and no review says yes to anything of this task later", async () => {
     const worker = [bash("mkdir e"), done(THINKS_MS)];
     const { small } = await twoModels(shop, worker, [leaves()], REVIEWER);
     const running = run("n");
@@ -118,8 +118,7 @@ describe("a person who is asked after a review", () => {
     expect(heard).toContain("the person said no");
     const { byReview } = await other();
     expect(await refusal(byReview("mkdir e"))).toBe("ERR_APPROVAL_REQUIRED");
-    // Another command of the same run is another question.
-    expect(await byReview("mkdir f")).toBeTypeOf("string");
+    expect(await refusal(byReview("mkdir f"))).toBe("ERR_APPROVAL_REQUIRED");
     const ran = await running;
     expect([ran.exit, isMade("e")], flat(ran)).toEqual([0, false]);
   });

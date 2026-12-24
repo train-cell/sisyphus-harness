@@ -10,7 +10,6 @@ mod sandbox;
 mod saved;
 mod target;
 
-pub use command::Step;
 pub use engine::Engine;
 pub use saved::Saved;
 
@@ -59,9 +58,6 @@ pub struct Decision {
     /// The files of the project that the command starts, as they were judged. A yes is a yes to this content.
     #[serde(skip)]
     pub started: Vec<Started>,
-    /// What a command that is asked about does, for `approvals::Action::is_same_command`.
-    #[serde(skip)]
-    pub steps: Vec<Step>,
     /// What it changes or throws away, for `with_saved`.
     #[serde(skip)]
     touched: Box<Touched>,
@@ -90,7 +86,6 @@ impl Decision {
             answered_by: None,
             by_owner: false,
             started: Vec::new(),
-            steps: Vec::new(),
             touched: Box::default(),
             saved: None,
             by_review: false,

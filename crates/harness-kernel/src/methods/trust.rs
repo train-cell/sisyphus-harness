@@ -16,7 +16,7 @@ use harness_protocol::contracts_generated::eval_generated::{
 use harness_protocol::contracts_generated::rpc_generated::{Id, SemVer};
 use harness_protocol::error::{Code, ContractError};
 use harness_trust::TrustError;
-use harness_trust::approvals::{Action, STEPS};
+use harness_trust::approvals::Action;
 use harness_trust::paths::{PathGuard, check_ring0_path as judge_path};
 use harness_trust::permission::{Decision, Engine, Request, RunRights, Saved};
 use harness_trust::rules::Verdict;
@@ -90,7 +90,6 @@ impl Judge {
         let files = self.files(&request, decision, opened);
         let mut payload = Map::new();
         payload.insert("request".into(), command.request.clone());
-        payload.insert(STEPS.into(), json!(decision.steps));
         payload.insert("files".into(), Value::Object(files));
         payload.insert("wall_ms".into(), command.wall_ms().into());
         payload.insert("root".into(), contract.project.root.clone().into());

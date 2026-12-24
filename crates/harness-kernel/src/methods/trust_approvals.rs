@@ -259,17 +259,7 @@ pub fn review_allow(context: &Context<'_>, params: &Value) -> Result<Value, Kern
                 record.run_id == action.run_id
                     && [&action.payload, &of_a_person].contains(&&record.payload)
             };
-            // Their answer counts for the command in every state of its files, so a review that finds another state does not overtake them.
-            let waiting = call(|| approvals.pending(now_ms))?;
-            let mut waiting = waiting.questions.iter();
-            if waiting.any(|open| action.is_same_command(&open.record)) {
-                return Err(taken("a person is asked about this already"));
-            }
-            if call(|| approvals.has_no(&action))? {
-                return Err(only_a_person(
-                    "a person has said no to this, or somebody has changed an answer of this run",
-                ));
-            }
+            nobody_else_has_the_word(context, &ask.command.run_id)?;
             let rows = sealed_approvals::open(&app.ledger)?.good;
             let mut unused = rows.iter().map(|row| &row.record);
             if unused.any(|record| record.status == ApprovalStatus::Approved && is_same(record)) {
@@ -280,6 +270,39 @@ pub fn review_allow(context: &Context<'_>, params: &Value) -> Result<Value, Kern
             given(&yes)
         },
     )
+}
+
+/// No review answers in a task where a person has said no, or where a question waits for them now, and no yes that it gave there before counts. The
+/// commands are not compared: the same thing can be written in too many ways. The next message of the person begins another task.
+pub(super) fn nobody_else_has_the_word(
+    context: &Context<'_>,
+    run_id: &str,
+) -> Result<(), KernelError> {
+    let app = context.app;
+    let approvals = app.trust.approvals()?;
+    let task = runs::of_task(&app.ledger, run_id)?;
+    let is_of_task = |record: &ApprovalRecord| {
+        let run = record.run_id.as_ref();
+        run.is_some_and(|id| task.contains(&id.0)) && still_waits(&app.ledger, record)
+    };
+    let waiting = call(|| approvals.pending(app.ledger.now_ms()))?;
+    if waiting
+        .questions
+        .iter()
+        .any(|open| is_of_task(&open.record))
+    {
+        return Err(taken(
+            "a person is asked something in this task, and until they have answered no review does",
+        ));
+    }
+    for run in &task {
+        if call(|| approvals.has_no(&Id(run.clone())))? {
+            return Err(only_a_person(
+                "a person has said no in this task, or somebody has changed an answer of it",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn only_a_person(why: &str) -> KernelError {

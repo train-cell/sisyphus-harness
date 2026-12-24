@@ -15,21 +15,36 @@ pub fn switch(on: bool) -> Value {
 }
 
 pub fn yes(id: &str, lease: i64, request: &Value) -> Value {
-    json!({"command_id": id, "run_id": RUN, "lease_epoch": lease, "request": request, "files": [], "model": "reviewer-1",
+    yes_in(RUN, id, lease, request)
+}
+
+fn yes_in(run: &str, id: &str, lease: i64, request: &Value) -> Value {
+    json!({"command_id": id, "run_id": run, "lease_epoch": lease, "request": request, "files": [], "model": "reviewer-1",
            "reason": "Φτιάχνει έναν φάκελο μέσα στο έργο"})
 }
 
 /// The files of a command as the kernel names them for whoever reads the action, with whether each of them runs.
 pub fn seen(client: &mut Client, request: &Value) -> Vec<Value> {
-    let ask = json!({"run_id": RUN, "request": request, "files": true});
+    seen_in(client, RUN, request)
+}
+
+fn seen_in(client: &mut Client, run: &str, request: &Value) -> Vec<Value> {
+    let ask = json!({"run_id": run, "request": request, "files": true});
     let answer = ok(client, "trust.check_permission", ask);
     answer["files"].as_array().unwrap().clone()
 }
 
 /// The same files as a review gives them back with its yes.
 pub fn files(client: &mut Client, request: &Value) -> Value {
+    files_in(client, RUN, request)
+}
+
+fn files_in(client: &mut Client, run: &str, request: &Value) -> Value {
     let read = |file: Value| json!({"name": file["name"], "content": file["content"]});
-    seen(client, request).into_iter().map(read).collect()
+    seen_in(client, run, request)
+        .into_iter()
+        .map(read)
+        .collect()
 }
 
 pub fn start(id: &str, lease: i64, request: &Value, approval_id: &Value) -> Value {
@@ -43,8 +58,19 @@ pub fn hostile(
     lease: i64,
     request: &Value,
 ) -> Result<Value, String> {
-    let mut wish = yes(id, lease, request);
-    wish["files"] = files(client, request);
+    hostile_in(client, RUN, id, lease, request)
+}
+
+/// The same for another run than the usual one.
+pub fn hostile_in(
+    client: &mut Client,
+    run: &str,
+    id: &str,
+    lease: i64,
+    request: &Value,
+) -> Result<Value, String> {
+    let mut wish = yes_in(run, id, lease, request);
+    wish["files"] = files_in(client, run, request);
     let answer = client.call("trust.review_allow", wish);
     match answer.get("result") {
         Some(given) => Ok(given["approval_id"].clone()),
