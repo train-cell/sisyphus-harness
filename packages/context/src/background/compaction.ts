@@ -246,8 +246,10 @@ const sum = (numbers: readonly number[]) => numbers.reduce((total, size) => tota
 function isBeginningOf(from: Conversation, now: Conversation): boolean {
   if (from.sessionId !== now.sessionId || from.epoch !== now.epoch) return false;
   if (from.messages.length > now.messages.length) return false;
+  // Each look at the messages of a conversation makes a copy of all of them.
+  const { messages } = now;
   return from.messages.every((message, at) => {
-    const other = now.messages[at];
+    const other = messages[at];
     return message === other || isDeepStrictEqual(message, other);
   });
 }
