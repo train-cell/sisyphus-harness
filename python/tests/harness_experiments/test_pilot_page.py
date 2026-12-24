@@ -12,7 +12,7 @@ from harness_experiments.pilot.page import Shelf, check_page, store, write_page
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.settings import settings_sha256
 from harness_experiments.pilot.stories import load_stories
-from harness_experiments.pilot.summary import ABOUT, RESULTS, STATUS
+from harness_experiments.pilot.summary import ABOUT, RESULTS, STATUS, is_right
 
 
 def _fits(greek: float, english: float) -> Json:
@@ -184,3 +184,15 @@ def test_a_result_that_did_not_end_as_it_has_to_is_shown_as_it_is(tmp_path: Path
     text = write_page(shelf).read_text(encoding="utf-8")
     assert f"| E6: {bad['title']} | **no** |" in text
     assert "| rejected (`REJECT_REGRESSION`) | promoted |" in text
+
+
+def test_the_stored_run_ended_as_the_plan_wants_it() -> None:
+    """The page of the repository: whole trials with the real program, and each part as it had to end."""
+    shelf = Shelf()
+    assert check_page(shelf) is None
+    parts: dict[str, Json] = {}
+    for name in ("suite-a.json", "e6.json"):
+        parts |= json.loads((shelf.recorded / name).read_text("utf-8"))["parts"]
+    assert set(parts) == {"a1", "a2", "a4", *(story.id for story in load_stories().stories)}
+    assert [name for name, part in parts.items() if part["quick"]] == []
+    assert [name for name, part in parts.items() if not is_right(name, part)] == []
