@@ -95,7 +95,7 @@ if not seen.exists():
 
     code, done, said = started(work, "reproduce", *words)
     assert (code, done["is_reproduced"], len(done["shown_by"])) == (0, True, 2), said
-    # The arm finds its own examples nowhere in the list of processes. The same weakness has one name
+    # The arm finds its own examples nowhere in the list of processes. A weakness has the same name
     # everywhere, so another test of this computer can show it. Only this folder is ours.
     lines = seen.read_text().split("\n")
     assert any("harness_evolve --arguments-from-pipe" in line for line in lines)
