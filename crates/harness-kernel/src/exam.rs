@@ -341,15 +341,15 @@ impl Exam {
             runs_before: given.runs_before,
         };
         let seen = shown(&app.ledger, run_id, &wanted).map_err(KernelError::from)?;
-        if seen.tries != 1 {
-            return Err(Stopped::BrokenOff(
-                "an exercise was tried more than once, so this measurement has no result".into(),
-            ));
-        }
         let ended = seen.ended.as_deref().unwrap_or("completed");
         if seen.ended.is_some() && !OWN_FAULTS.contains(&ended) {
             return Err(Stopped::BrokenOff(format!(
                 "a run ended with {ended}, and that was not the doing of the model, so this measurement has no result"
+            )));
+        }
+        if let Some(why) = seen.spoiled {
+            return Err(Stopped::BrokenOff(format!(
+                "{why}, so this measurement has no result"
             )));
         }
         let folder = Path::new(&seen.root)

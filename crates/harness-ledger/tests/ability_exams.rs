@@ -10,9 +10,10 @@ use common::exams::{
 use common::{Home, START_MS, fresh, fresh_clocked};
 use harness_ledger::ability::runs::{Shown, Wanted, newest_run, shown};
 use harness_ledger::ability::{self, ModelRef, NewExam, Standing};
-use harness_ledger::{Ledger, LedgerError};
+use harness_ledger::{Ledger, LedgerError, RandomIds, SystemClock};
 use harness_protocol::contracts_generated::run_generated::Surface;
 use serde_json::json;
+use std::sync::Arc;
 
 fn standing(ledger: &Ledger, version: &str) -> Standing {
     let model = ModelRef { version, ..NAMED };
@@ -134,7 +135,9 @@ fn a_receipt_from_before_gives_nothing() {
     )
     .unwrap();
     drop(raw);
-    let ledger = common::open_at(&home.ledger_path());
+    // The counting IDs of the other tests would begin at their first one again.
+    let (clock, ids) = (Arc::new(SystemClock), Arc::new(RandomIds));
+    let ledger = Ledger::open(&home.ledger_path(), clock, ids).unwrap();
     assert_eq!(standing(&ledger, "rev-1"), Standing::Before);
     assert_eq!(standing(&ledger, "rev-2"), Standing::Another);
     begin(&ledger, &exam("gone", "rev-1"));
@@ -231,7 +234,7 @@ fn a_run_shows_its_own_record() {
             ended: None,
             calls_together: 3,
             last_answer: vec!["evidence://answer-2".into()],
-            tries: 1,
+            spoiled: None,
         }
     );
     ran(
@@ -246,7 +249,8 @@ fn a_run_shows_its_own_record() {
     assert_eq!(seen.ended.as_deref(), Some("checks_failed"));
     assert_eq!((seen.calls_together, seen.last_answer), (0, vec![]));
     // Two runs have had the exercise since it was handed out.
-    assert_eq!(seen.tries, 2);
+    let spoiled = seen.spoiled.unwrap();
+    assert!(spoiled.contains("more than once"), "{spoiled}");
 }
 
 #[test]
@@ -333,6 +337,13 @@ fn a_run_that_says_nothing_about_the_exercise_is_refused() {
         ),
         (
             Work {
+                setups: vec![version("rev-2", json!("Q4")), ours()],
+                ..fitting("another-version-first")
+            },
+            "this version",
+        ),
+        (
+            Work {
                 setups: vec![ours(), version("rev-2", json!("Q4"))],
                 ..fitting("two-versions")
             },
@@ -361,6 +372,78 @@ fn a_run_that_says_nothing_about_the_exercise_is_refused() {
     assert!(why(&ledger, "nobody", &wanted).contains("no such run"));
     // The same run counts when nothing is wrong with it.
     shown(&ledger, "yesterday", &WANTED).unwrap();
+}
+
+/// `python/tests/harness_eval/ability/test_one_try.py` does the same through the kernel. No program of ours lets a run of a measurement
+/// have helpers, and the record shows it when another one does.
+#[test]
+fn a_run_that_had_help_or_a_second_chance_spoils_its_exercise() {
+    let spoiled = |works: &[Work<'_>], more: &dyn Fn(&Home, &Ledger)| {
+        let (home, ledger) = fresh();
+        for work in works {
+            ran(&ledger, work);
+        }
+        more(&home, &ledger);
+        let seen = shown(&ledger, "it", &WANTED).unwrap();
+        seen.spoiled.unwrap_or_default().to_owned()
+    };
+    let nothing = |_: &Home, _: &Ledger| ();
+    let ours = ("local", "qwen:27b");
+    let it = |asks: &[(&'static str, &'static str)]| Work {
+        asks: asks.to_vec(),
+        ..fitting("it")
+    };
+    let of_a_person = Work {
+        surface: Surface::Tui,
+        ..work("a-person")
+    };
+    let of_another = Work {
+        model: "local/qwen:9b",
+        ..work("another-model")
+    };
+    // What a person does beside it, and the measurement of another model, are no second try.
+    assert_eq!(
+        spoiled(&[of_a_person, it(&[ours, ours]), of_another], &nothing),
+        ""
+    );
+    let rehearsal = Work {
+        goal: "The same in other words".into(),
+        ..work("rehearsal")
+    };
+    let twice = (json!("rev-1"), json!("Q4"));
+    let again = Work {
+        setups: vec![twice.clone(), twice],
+        ..fitting("it")
+    };
+    for (works, reason) in [
+        (vec![rehearsal, it(&[ours])], "more than once"),
+        (vec![again], "a second worker"),
+        (vec![it(&[])], "nothing shows"),
+        (vec![it(&[ours, ("local", "qwen:9b")])], "another model"),
+        (vec![it(&[ours, ("other", "qwen:27b")])], "another model"),
+        (vec![it(&[("other", "qwen:27b")])], "another model"),
+    ] {
+        let said = spoiled(&works, &nothing);
+        assert!(said.contains(reason), "{reason}: {said}");
+    }
+    let helped = |home: &Home, ledger: &Ledger| {
+        let helper = Work {
+            model: "other/big",
+            asks: vec![("other", "big")],
+            ..work("helper")
+        };
+        ran(ledger, &helper);
+        let below = "UPDATE runs SET parent_run_id = 'it' WHERE run_id = 'helper'";
+        raw(home).execute(below, []).unwrap();
+    };
+    assert!(spoiled(&[it(&[ours])], &helped).contains("another model"));
+    // Budget that names no model, as rows of old builds do.
+    let unnamed = |home: &Home, _: &Ledger| {
+        raw(home)
+            .execute("UPDATE budget_entries SET model_id = NULL", [])
+            .unwrap();
+    };
+    assert!(spoiled(&[it(&[ours])], &unnamed).contains("another model"));
 }
 
 #[test]

@@ -6,6 +6,7 @@ use harness_ledger::ability::runs::newest_run;
 use harness_ledger::ability::{
     self, Attempt, ModelRef, NewExam, Newest, Outcome, PROJECT, Recorded, Standing,
 };
+use harness_ledger::budget::{self, Reservation};
 use harness_ledger::runs::{self, FinishRun, SubmitRun, TransitionRun};
 use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::{Ledger, Result};
@@ -34,6 +35,8 @@ pub struct Work<'a> {
     pub parent: Option<&'a str>,
     /// What it writes down each time that it begins to work: the version and the quantization.
     pub setups: Vec<(Value, Value)>,
+    /// The models that it asks, one request each: the provider and the model.
+    pub asks: Vec<(&'a str, &'a str)>,
     /// The calls in each answer. The answers name the texts `evidence://answer-0`, `evidence://answer-1` and so on.
     pub answers: Vec<u32>,
     /// `succeeded`, `failed`, or nothing for a run that still works.
@@ -52,6 +55,7 @@ pub fn work(run: &str) -> Work<'_> {
         wall_ms: Some(60_000),
         parent: None,
         setups: vec![(json!("rev-1"), json!("Q4"))],
+        asks: vec![("local", "qwen:27b")],
         answers: vec![0],
         end: Some("succeeded"),
         usage: json!({"input_uncached_tokens": 10, "input_cached_tokens": 0, "output_tokens": 5, "cost_usd": 0.25}),
@@ -63,6 +67,20 @@ fn status(run: &str, payload: Value) -> harness_ledger::runs::RunEventRequest {
     status.run_id = run.into();
     status.draft.payload = payload;
     status
+}
+
+/// Budget for one request, as the runtime takes it before each one.
+pub fn reserve(ledger: &Ledger, run: &str, attempt: i64, provider_id: &str, model_id: &str) {
+    let wish = Reservation {
+        run_id: run.into(),
+        attempt,
+        provider_id: provider_id.into(),
+        tokens_high: 100,
+        cost_usd_high: Some(0.0),
+        turn: None,
+        model_id: Some(model_id.into()),
+    };
+    budget::reserve(ledger, &wish).unwrap();
 }
 
 pub fn ran(ledger: &Ledger, work: &Work<'_>) {
@@ -103,6 +121,9 @@ pub fn ran(ledger: &Ledger, work: &Work<'_>) {
         for (version, quantization) in &work.setups {
             let setup = json!({"phase": "setup", "model": work.model, "model_version": version, "model_quantization": quantization});
             runs::append_event(ledger, &status(run, setup)).unwrap();
+        }
+        for (attempt, (provider_id, model_id)) in (1..).zip(&work.asks) {
+            reserve(ledger, run, attempt, provider_id, model_id);
         }
         for (turn, calls) in work.answers.iter().enumerate() {
             let answer = json!({"phase": "answer", "turn": turn, "calls": calls, "message": [format!("evidence://answer-{turn}")]});

@@ -40,8 +40,8 @@ pub struct Shown {
     pub calls_together: u64,
     /// The pieces of its last answer (`evidence://…`), in their order. Empty when it gave none.
     pub last_answer: Vec<String>,
-    /// How many runs have had this exercise since it was handed out, this one among them.
-    pub tries: u64,
+    /// Why this exercise cannot have a fair verdict any more, or `None`. It has one try, by the model that is measured and nobody else.
+    pub spoiled: Option<&'static str>,
 }
 
 /// The number of the newest run. Numbers only go up while a kernel works, and the clock can be set back.
@@ -80,7 +80,8 @@ fn shown_on(connection: &Connection, run_id: &str, wanted: &Wanted<'_>) -> Resul
     if session.surface != Surface::Eval || session.project_id.as_deref() != Some(PROJECT) {
         return wrong("this run was no measurement of a model");
     }
-    if session.model_profile != format!("{}/{}", wanted.provider_id, wanted.model_id) {
+    let profile = format!("{}/{}", wanted.provider_id, wanted.model_id);
+    if session.model_profile != profile {
         return wrong("this run worked with another model");
     }
     if run.contract.goal != wanted.goal {
@@ -107,11 +108,12 @@ fn shown_on(connection: &Connection, run_id: &str, wanted: &Wanted<'_>) -> Resul
     if told.models.is_empty() || told.models.iter().any(|one| *one != ours) {
         return wrong("this run did not work with this version of the model");
     }
-    let tries: i64 = connection.query_row(
-        "SELECT count(*) FROM runs WHERE rowid > ?1 AND json_extract(contract_json, '$.goal') = ?2",
-        params![wanted.runs_before, wanted.goal],
-        |row| row.get(0),
-    )?;
+    let is_resumed = run.lease_epoch != 0 || told.models.len() != 1;
+    let spoiled = if is_resumed {
+        Some("a second worker went on with an exercise")
+    } else {
+        spoiled_by(connection, run_id, &run.session_id, &profile, wanted)?
+    };
     let ended = (run.state != RunState::Succeeded).then(|| {
         run.state_reason.unwrap_or_else(|| {
             let state = json!(run.state);
@@ -124,7 +126,51 @@ fn shown_on(connection: &Connection, run_id: &str, wanted: &Wanted<'_>) -> Resul
         ended,
         calls_together: told.calls_together,
         last_answer: told.last_answer,
-        tries: u64::try_from(tries).unwrap_or(0),
+        spoiled,
+    })
+}
+
+/// What other runs and the budget say against a fair try. The words of a rehearsal can differ from those of the exercise, so every run
+/// of a measurement with this model counts as one. The runtime reserves budget before each request, also for a model without a price.
+fn spoiled_by(
+    connection: &Connection,
+    run_id: &str,
+    session_id: &str,
+    profile: &str,
+    wanted: &Wanted<'_>,
+) -> Result<Option<&'static str>> {
+    let tries: i64 = connection.query_row(
+        "SELECT count(*) FROM runs r JOIN sessions s USING (session_id)
+         WHERE r.rowid > ?1 AND (json_extract(r.contract_json, '$.goal') = ?2
+             OR (s.surface = 'eval' AND s.project_id = ?3 AND s.model_profile = ?4))",
+        params![wanted.runs_before, wanted.goal, PROJECT, profile],
+        |row| row.get(0),
+    )?;
+    if tries != 1 {
+        return Ok(Some("an exercise was tried more than once"));
+    }
+    let in_session: i64 = connection.query_row(
+        "SELECT count(*) FROM runs WHERE session_id = ?1",
+        [session_id],
+        |row| row.get(0),
+    )?;
+    if in_session != 1 {
+        return Ok(Some(
+            "an exercise was given in a conversation that had more in it",
+        ));
+    }
+    let (asked, ours): (i64, i64) = connection.query_row(
+        "WITH RECURSIVE tree(run_id) AS (
+             SELECT ?1 UNION SELECT r.run_id FROM runs r JOIN tree t ON r.parent_run_id = t.run_id)
+         SELECT count(*), count(*) FILTER (WHERE b.provider_id = ?2 AND b.model_id IS ?3)
+         FROM tree t JOIN budget_entries b ON b.run_id = t.run_id",
+        params![run_id, wanted.provider_id, wanted.model_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(match (asked, ours) {
+        (0, _) => Some("nothing shows that the model was asked for an exercise"),
+        _ if asked != ours => Some("another model was asked for an exercise too"),
+        _ => None,
     })
 }
 

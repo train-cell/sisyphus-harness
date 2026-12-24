@@ -633,8 +633,10 @@ number above every other one, also above a wrong one, so it always helps.
    exactly the words of the exercise as its goal, with this model in this version, when it has ended, is nobody's helper and has not
    counted before. The place of the work, the last answer and the calls side by side come from the record of the run. A member that says anything
    about them is an unknown member and refuses the call.
-4. Each exercise has one try. A second run with the same exercise ends the measurement, or the better one of two would count. A run that
-   ended for a reason that is not the doing of the model (the provider refused it, the money was used up, somebody stopped it) ends the
+4. Each exercise has one try, by this model alone. Since it was handed out there is exactly one run of a measurement with this model, whatever
+   its words are, because a rehearsal can have others. That run has one worker from its beginning to its end, a conversation of its own, and
+   budget that was reserved for this model and for no other one, with everything below it. The runtime reserves before each request, also
+   for a model on this computer. Anything else ends the measurement, or the better one of two would count. A run that ended for a reason that is not the doing of the model (the provider refused it, the money was used up, somebody stopped it) ends the
    measurement too (`ERR_ABILITY_UNMEASURED`): it is neither a right nor a wrong answer.
 5. All times are those of the kernel.
 

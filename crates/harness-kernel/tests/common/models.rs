@@ -58,6 +58,13 @@ pub fn ran(home: &Home, system: &mut Client, ran: &Ran<'_>) {
         "run.append_event",
         json!({"run_id": run, "event_type": "status", "payload": setup}),
     );
+    // Budget for its one request, as the runtime takes it.
+    ok(
+        system,
+        "guards.reserve",
+        json!({"run_id": run, "lease_epoch": 0, "attempt": 1, "provider_id": "local", "model_id": "qwen:27b",
+               "tokens_high": 100, "cost_usd_high": 0.0}),
+    );
     ok(&mut worker, "run.append_event", moves(run, "verifying"));
     ok(
         &mut worker,
