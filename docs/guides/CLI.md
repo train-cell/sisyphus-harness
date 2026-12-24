@@ -49,9 +49,10 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `external off NAME` | lets it do nothing more |
 | `flags` | the features that can be switched on and off |
 | `flags set FLAG VALUE` | switches one |
-| `switches` | the two switches that decide what the harness may write by itself |
-| `switches set NAME on\|off` | switches one: `new-parts` (a lesson, a skill or a rule may be made) or `changes-of-itself` (a part in use may change) |
-| `learn [FOCUS...]` | keeps a lesson from your newest correction, or from the words of FOCUS. It is only proposed |
+| `learn` | says whether learning from your words is on |
+| `learn on` | turns learning on: the two learning flags, and new parts (a lesson, a skill or a rule may be made). Everything is off at the beginning |
+| `learn off` | turns it off again. What you have said yes to stays, and undo takes it back |
+| `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
 | `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
 | `sandbox` | what the commands of a run can use beside the project |
 | `sandbox open FOLDER...` | lets commands read folders and run the programs in them |
@@ -66,10 +67,12 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `undo CHANGE` | takes back a change that the harness has made in itself |
 | `restore --last-good` | brings every part back to the last state that was known to be good |
 | `evolve` | whether the harness improves itself, who was stopped, and what waits for you |
-| `evolve on`, `evolve off` | whether it looks for improvements at all. It is off until you say so |
-| `evolve auto on\|off` | whether harmless changes that passed every test come into use without your yes |
+| `evolve on` | whether it looks for improvements at all. It is off until you say so |
+| `evolve off` | stops it from changing itself. What is in use stays |
+| `evolve auto ON\|OFF` | whether harmless changes that passed every test come into use without your yes |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
-| `evolve approve CHANGE`, `evolve reject CHANGE` | your yes or no to a change that waits for you |
+| `evolve approve CHANGE` | your yes to a change that waits for you |
+| `evolve reject CHANGE` | your no to a change that waits for you |
 | `evolve keep` | keeps the present state as the last good one |
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
@@ -708,8 +711,8 @@ When you correct a run ("no, use pnpm, not npm"), the harness can keep the corre
 
 - After each run of a conversation the harness looks at your newest message. If it is a correction, it makes a test of it and a proposal.
 - Before a new run the harness asks what you have taken back since the last one, so that an undo is seen.
-- `learn` does the same for the newest correction, or for the lesson that you name: `sisyphus learn "use pnpm, not npm"`. `/learn` in the interface is the same command.
-- A proposal waits. Nothing counts until you say yes with the words that it prints: `sisyphus learn yes ARTIFACT DIGEST`. A lesson is only written when `new-parts` is on (`sisyphus switches set new-parts on`); it is off at the beginning.
+- `learn "use pnpm, not npm"` makes the lesson from the last correction of the conversation, or from the words that you name. `/learn` in the interface is the same command.
+- A proposal waits. Nothing counts until you say yes with the words that it prints: `sisyphus learn yes ARTIFACT DIGEST`. A lesson is only written when new parts are on (`sisyphus learn on`); everything is off at the beginning, and `sisyphus learn` says whether it is on.
 
 What is not here yet: a lesson is tried in a copy of the project inside the sandbox before it is proposed, and that place is not in this build. Until it is, `learn` and the look after a run say so with `ERR_LEARN_ROOM`, and nothing is proposed. The yes is refused with `ERR_APPROVAL_REQUIRED` for the same reason, because the store has no promotion in this build.
 

@@ -6,6 +6,7 @@ import {
   EVERY_MODEL,
   EVOLVE_FLAGS,
   isOn,
+  type KnownFlag,
   OBSERVE,
   PROPOSE,
   storedFlags,
@@ -49,20 +50,26 @@ export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
  * kill switch goes off first and on last, so a command that is cut off leaves nothing on that is only half switched.
  */
 export async function switchAll(owner: KernelClient, on: boolean): Promise<void> {
-  const flags = async () => {
-    const rows = await storedFlags(owner);
-    for (const flag of EVOLVE_FLAGS) {
-      const before = rows.find(
-        ({ flag_id, model_id }) => flag_id === flag.flag_id && model_id === EVERY_MODEL,
-      );
-      if (isOn(flag.flag_id, EVERY_MODEL, rows) !== on)
-        await storeFlag(owner, flag, { kind: "switch", value: on }, EVERY_MODEL, before);
-    }
-  };
   const wish = { command_id: randomUUID(), evolution_enabled: on, growth_enabled: on };
-  if (on) await flags();
+  if (on) await setFlagsAll(owner, EVOLVE_FLAGS, on);
   await owner.call("guards.set_killswitch", wish);
-  if (!on) await flags();
+  if (!on) await setFlagsAll(owner, EVOLVE_FLAGS, on);
+}
+
+/** Stores one value for every model for each of these switches that does not have it yet. Shared by `evolve` and `learn`. */
+export async function setFlagsAll(
+  owner: KernelClient,
+  flags: readonly KnownFlag[],
+  on: boolean,
+): Promise<void> {
+  const rows = await storedFlags(owner);
+  for (const flag of flags) {
+    const before = rows.find(
+      ({ flag_id, model_id }) => flag_id === flag.flag_id && model_id === EVERY_MODEL,
+    );
+    if (isOn(flag.flag_id, EVERY_MODEL, rows) !== on)
+      await storeFlag(owner, flag, { kind: "switch", value: on }, EVERY_MODEL, before);
+  }
 }
 
 export function statusText(

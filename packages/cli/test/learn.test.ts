@@ -1,4 +1,4 @@
-/** `learn`, `learn yes`, `switches` and the look after each run, in a real kernel, with a played model (plan §9.2, H12). */
+/** `learn`, `learn on` and `learn off`, `learn yes` and the look after each run, in a real kernel, with a played model (plan §9.2, H12). */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { learningFlagRows } from "@harness/runtime";
@@ -32,13 +32,12 @@ async function flagValue(flag_id: string): Promise<unknown> {
   return found?.value;
 }
 
-/** Every test starts with the two learning flags off and both owner switches off, as a fresh profile does. */
+/** Every test starts with learning off, as a fresh profile does. */
 async function resetSwitches(): Promise<void> {
   for (const flag_id of ["learning.corrections", "learning.experience"]) {
     expect((await shop.cli(["flags", "set", flag_id, "off"])).exit).toBe(0);
   }
-  expect((await shop.cli(["switches", "set", "new-parts", "off"])).exit).toBe(0);
-  expect((await shop.cli(["switches", "set", "changes-of-itself", "off"])).exit).toBe(0);
+  expect((await shop.cli(["learn", "off"])).exit).toBe(0);
 }
 
 /**
@@ -97,29 +96,34 @@ async function learningNotes(): Promise<string[]> {
     .filter((code) => LEARNER_CODES.includes(code) || code.startsWith("not_reusable_"));
 }
 
-describe("the switches of the owner", () => {
-  it("are both off at the beginning, and a person switches each one on and off", async () => {
-    expect((await shop.cli(["switches", "--json"])).json()).toMatchObject({
-      switches: [
-        { name: "new-parts", on: false },
-        { name: "changes-of-itself", on: false },
-      ],
+describe("learn on and learn off", () => {
+  it("are off at the beginning; on sets both flags and new parts, off clears them again", async () => {
+    expect((await shop.cli(["learn", "--json"])).json()).toMatchObject({
+      on: false,
+      new_parts: false,
     });
-    expect((await shop.cli(["switches", "set", "new-parts", "on"])).exit).toBe(0);
-    expect((await shop.cli(["switches", "--json"])).json()).toMatchObject({
-      switches: [
-        { name: "new-parts", on: true },
-        { name: "changes-of-itself", on: false },
-      ],
+    expect((await shop.cli(["learn", "on"])).exit).toBe(0);
+    expect((await shop.cli(["learn", "--json"])).json()).toMatchObject({
+      on: true,
+      new_parts: true,
     });
-    expect((await shop.cli(["switches", "set", "new-parts", "off"])).exit).toBe(0);
+    expect(await flagValue("learning.corrections")).toBe(true);
+    expect(await flagValue("learning.experience")).toBe(true);
+    expect((await shop.cli(["learn", "off"])).exit).toBe(0);
+    expect((await shop.cli(["learn", "--json"])).json()).toMatchObject({
+      on: false,
+      new_parts: false,
+    });
+    expect(await flagValue("learning.corrections")).toBe(false);
   });
 
-  it("refuse a name and a value that are not there", async () => {
-    const wrong = await shop.cli(["switches", "set", "nope", "on"]);
-    expect([wrong.exit, wrong.err]).toEqual([2, expect.stringContaining("there is no switch")]);
-    const word = await shop.cli(["switches", "set", "new-parts", "maybe"]);
-    expect([word.exit, word.err]).toEqual([2, expect.stringContaining("on or off")]);
+  it("leave the changes of parts that are in use as they are", async () => {
+    const before = await shop.at.owner.call("guards.killswitch_status", {});
+    expect((await shop.cli(["learn", "on"])).exit).toBe(0);
+    expect((await shop.cli(["learn", "off"])).exit).toBe(0);
+    const after = await shop.at.owner.call("guards.killswitch_status", {});
+    expect(after.evolution_enabled).toBe(before.evolution_enabled);
+    expect(after.growth_enabled).toBe(false);
   });
 });
 
@@ -155,7 +159,7 @@ describe("a correction in a real conversation", () => {
 
   it("with new parts on, is tried in a place this build does not have, and nothing is proposed", async () => {
     expect((await shop.cli(["flags", "set", "learning.corrections", "on"])).exit).toBe(0);
-    expect((await shop.cli(["switches", "set", "new-parts", "on"])).exit).toBe(0);
+    expect((await shop.cli(["learn", "on"])).exit).toBe(0);
     const after = await correctedConversation();
     expect(after.err).toContain("error: ERR_LEARN_ROOM");
     expect(await learningNotes()).toEqual(["learning_failed"]);
@@ -165,18 +169,16 @@ describe("a correction in a real conversation", () => {
 });
 
 describe("learn and learn yes", () => {
-  it("learn says what came of the newest correction, and fails with its code", async () => {
+  it("learn FOCUS says what came of the correction it names, and fails with its code", async () => {
     expect((await shop.cli(["flags", "set", "learning.corrections", "on"])).exit).toBe(0);
-    expect((await shop.cli(["switches", "set", "new-parts", "on"])).exit).toBe(0);
+    expect((await shop.cli(["learn", "on"])).exit).toBe(0);
     await correctedConversation();
-    const told = await shop.cli(["learn"]);
-    console.log("LEARN", JSON.stringify(told.out), JSON.stringify(told.err), told.exit);
+    const told = await shop.cli(["learn", "pnpm"]);
     expect(told.exit).toBe(1);
   });
 
   it("yes is refused while the store has no promotion in this build", async () => {
     const yes = await shop.cli(["learn", "yes", "rule.learned-x", "0".repeat(64)]);
-    console.log("YES", JSON.stringify(yes.out), JSON.stringify(yes.err), yes.exit);
     expect(yes.exit).not.toBe(0);
   });
 });
