@@ -102,6 +102,7 @@ describe("the gate", () => {
     ]);
     const at = await Place.make();
     const seen: unknown[] = [];
+    // watches: which files are there when the real gate is asked.
     const gate: ToolGate = {
       check: async (planned, signal) => {
         const isThere = ["a.md", "b.md"].filter((name) => at.text(name) !== null);
@@ -126,6 +127,7 @@ describe("the gate", () => {
       const forbid = () => at.rules.path("deny", "a.md", { reason: "Το αρχείο είναι κλειδωμένο." });
       if (when === "before it is planned") forbid();
       const { host } = at;
+      // watches: the real plan, and the owner closes the file right after it.
       const plan: ToolHost["plan"] = async (...given) => {
         const planned = await host.plan(...given);
         forbid();
@@ -143,8 +145,8 @@ describe("the gate", () => {
   it("a gate that fails allows nothing", async () => {
     const { adapter } = await replay("openai", [calls(...write("w1", "a.md")), done]);
     const at = await Place.make();
+    // stands in: a gate with a fault. The real one answers with a refusal when it cannot ask the kernel.
     const gate: ToolGate = {
-      // stands in: a gate with a fault. The real one answers with a refusal when it cannot ask the kernel.
       check: async () => {
         throw new Error("the rules cannot be read");
       },
@@ -158,6 +160,7 @@ describe("the gate", () => {
     const { adapter } = await replay("openai", [calls(...write("w1", "a.md")), done]);
     const at = await Place.make();
     const { host } = at;
+    // watches: the real plan, and the connection to the kernel ends right after it.
     const plan: ToolHost["plan"] = async (...given) => {
       const planned = await host.plan(...given);
       at.asked.close();
@@ -310,6 +313,7 @@ describe("a change", () => {
     ]);
     const at = await Place.make();
     let looks = 0;
+    // watches: how often the real look at an effect is taken.
     const probe: ToolHost["probe"] = async (...given) => {
       looks += 1;
       return at.tools.probe(...given);

@@ -80,7 +80,7 @@ describe.each(DIALECTS)("an answer that somebody stops, through %s", (dialect) =
 });
 
 describe("the limits of those stops", () => {
-  /** Always wants to stop, whatever the conversation says. */
+  /** stands in: a rule that wants to stop every answer, whatever the conversation says. */
   const always: StreamWatch = {
     begin: () => ({ see: () => ({ name: "πάντα", text: "Ξανά." }) }),
   };
@@ -144,6 +144,7 @@ it("nobody reads along while a tool changes something", async () => {
   const { adapter } = await replay("openai", [edit, done]);
   const at = await Place.make();
   const log: string[] = [];
+  // stands in: somebody who reads along and says when. The rules of the product are in `packages/context/test/rules`.
   const watch: StreamWatch = {
     begin: () => ({
       see: () => {
@@ -160,6 +161,7 @@ it("nobody reads along while a tool changes something", async () => {
 
 it("a reader that breaks ends the run with its error and hides nothing", async () => {
   const { adapter } = await replay("openai", [done]);
+  // stands in: a reader with a fault, which ours does not have.
   const watch: StreamWatch = {
     begin: () => ({
       see: () => {

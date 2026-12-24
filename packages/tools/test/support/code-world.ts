@@ -37,7 +37,7 @@ export interface Heard {
 }
 
 /**
- * The real way to the code of the kernel, with somebody who listens. Everything goes to the kernel, and everything comes from it. A test reads
+ * watches: the real way to the code of the kernel, for somebody who listens. Everything goes to the kernel, and everything comes from it. A test reads
  * what was asked and what a server was told, and can let something happen outside at that moment.
  */
 export class WatchedCode implements CodeAccess {
@@ -94,6 +94,7 @@ export class WatchedCode implements CodeAccess {
     await this.before("start");
     const line = await this.#code.openServer(language);
     const frames = new Frames();
+    // watches: what is told to the real server, which gets every byte.
     return {
       send: (bytes) => {
         for (const message of frames.add(bytes)) {
@@ -193,6 +194,7 @@ export async function codeWorld(options: CodeWorldOptions = {}): Promise<CodeWor
       const real = new DiagnosticsWatch({
         ...{ contract, kernel, code: intel, servers, patienceMs, clock: time },
       });
+      // watches: which changes the real watch is told about.
       const watch: EditWatch = {
         after: (changes, signal) => {
           seen.push(changes);

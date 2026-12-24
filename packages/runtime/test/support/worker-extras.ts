@@ -9,7 +9,10 @@ import type { Place, TaskDeps } from "./task.ts";
 
 export const user = (content: string): Message => ({ role: "user", content, timestamp: 1 });
 
-/** Before the second request it puts one short message in the place of everything before the last question. */
+/**
+ * stands in: the compaction of `packages/context`, so that these tests know the one place at which the loop asks for it. Before the second
+ * request it puts one short message in the place of everything before the last question. The real one is in `packages/cli/test/beside.test.ts`.
+ */
 export const compact: ContextDoor = async ({ turn, messages }) => {
   if (turn !== 2) return null;
   const [first] = messages;
@@ -18,7 +21,7 @@ export const compact: ContextDoor = async ({ turn, messages }) => {
 
 export const RULE = "Ο κανόνας: πρώτα τρέξε το τεστ.";
 
-/** Stops at a word, but only until its words are in the conversation. */
+/** stands in: a rule that stops at a word, but only until its words are in the conversation. The real rules are in `packages/cli/test/rules.test.ts`. */
 export class Watch implements StreamWatch {
   readonly pieces: StreamPiece[] = [];
   readonly word: string;
@@ -32,6 +35,7 @@ export class Watch implements StreamWatch {
     this.begun += 1;
     if (JSON.stringify(messages).includes(RULE)) return null;
     let seen = "";
+    // stands in: the same rule, for one answer.
     return {
       see: (piece) => {
         this.pieces.push(piece);

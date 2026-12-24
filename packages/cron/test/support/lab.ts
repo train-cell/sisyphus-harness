@@ -215,18 +215,18 @@ export class Lab {
     return runs.map(({ state }) => state).reverse();
   }
 
-  /** The way of a scheduler to the kernel. */
+  /** The way of a scheduler to the kernel, which can lose an answer. */
   #callOf(link: KernelLink): Call {
     const call = async (method: string, params: { status?: string }, options?: object) => {
       const answer = await link.call(method as "kernel.ping", params as never, options);
       if (!this.#isLost(method, params)) return answer;
-      // stands in: a connection that breaks after the kernel has done what it was asked, which no test can hit from outside.
       throw new KernelError({
         code: "ERR_CONNECTION_LOST",
         message: "the connection was lost",
         outcome: "unknown_outcome",
       });
     };
+    // stands in: a connection that breaks after the kernel has done what it was asked, which no test can hit from outside.
     return call as Call;
   }
 
@@ -275,9 +275,8 @@ export class Lab {
 
   /** Jobs as a person deals with them. It finds the kernel again after a restart. */
   async service(): Promise<CronService> {
-    const call = async (method: "kernel.ping", params: Record<string, never>) =>
-      (await this.owner()).call(method, params);
-    return new CronService({ call: call as Call, clock: this.clock, origin: "tui" });
+    const link = new KernelLink(() => this.owner());
+    return new CronService({ call: link.call, clock: this.clock, origin: "tui" });
   }
 
   async job(plan: JobPlan): Promise<Job> {

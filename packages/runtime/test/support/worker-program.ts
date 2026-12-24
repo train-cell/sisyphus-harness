@@ -116,6 +116,7 @@ if (order.leads === true) {
     ...(history === undefined ? {} : { history }),
     ...(order.settings === undefined ? {} : { settings: order.settings }),
     ...(order.repairs === undefined ? {} : { flags: repairsOf(order.repairs) }),
+    // watches: the real look at an effect, where this program can stand still to be killed.
     host: {
       ...host,
       probe: async (effect, signal) => {

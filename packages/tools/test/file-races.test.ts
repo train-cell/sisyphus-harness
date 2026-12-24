@@ -221,6 +221,7 @@ describe("the rules of now", () => {
   it("count after a long question too", async () => {
     const at = await world({
       contract: { mode: "ask" },
+      // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
       approver: {
         ask: async () => {
           at.rules.path("deny", "x.txt", { reason: "closed meanwhile" });
@@ -237,6 +238,7 @@ describe("the rules of now", () => {
   it("do not turn an old yes into the answer of a question that nobody was asked", async () => {
     const at = await world({
       contract: { mode: "ask" },
+      // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
       approver: {
         ask: async ({ answeredBy }) => {
           expect(answeredBy).toBe("review");

@@ -467,6 +467,7 @@ describe("the start of a server", () => {
     const server = program({ mode: "crash-call" }, { limits: { restarts: 9 } });
     const at = await withServers([server.settings], {
       ...direct,
+      // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
       approver: {
         ask: async ({ summary }) => {
           seen.push(summary.split(":")[0] ?? "");
@@ -493,6 +494,7 @@ describe("the start of a server", () => {
     const server = program();
     const at: McpWorld = await withServers([server.settings], {
       ...{ begin: false, hasNoRules: true },
+      // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
       approver: {
         ask: async () => {
           at.rules.command("deny", argvOf(server.settings));

@@ -144,6 +144,7 @@ export class Place {
   /** The tools, with the moments of the test around their work. */
   get host(): ToolHost {
     const { tools, before, after } = this;
+    // watches: the real tools, and does what the test wants right before and after their work.
     return {
       tools: tools.tools,
       plan: (call, signal) => tools.plan(call, signal),

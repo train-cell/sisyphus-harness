@@ -45,6 +45,7 @@ async function scene(outcome: Outcome = "passed", extra: Partial<LeadDeps> = {})
     },
   });
   let looks = 0;
+  // watches: how often the real checks run.
   const checks: CheckRunner = {
     run: (...given) => {
       looks += 1;
@@ -139,6 +140,7 @@ describe("a run that a program leads", () => {
   });
 
   it("does not succeed when whoever leads it says that work is left, and the checks still say what they saw", async () => {
+    // stands in: who leads a team and could not do a part. `packages/cli/test/team-*.test.ts` has the real one.
     const left: Lead = async () => ({
       text: "Το ένα μέρος λείπει.",
       isSaid: false,
@@ -160,6 +162,7 @@ describe("a run that a program leads", () => {
   });
 
   it("ends when a person cancels it, when the time is over, and when somebody else has ended it", async () => {
+    // stands in: who leads a team and works until somebody stops it.
     const waits: Lead = ({ signal }) =>
       new Promise((_, fail) => {
         const over = () => fail(new Error("whatever was cut off"));

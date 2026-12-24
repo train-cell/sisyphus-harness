@@ -46,7 +46,7 @@ export function contractOf(extra: Partial<TaskContract> = {}): TaskContract {
   };
 }
 
-/** Time that stands still, except when a test or a wait moves it. No test waits, and none can be too slow. */
+/** stands in: the clock of the computer. Time stands still, except when a test or a wait moves it. No test waits, and none can be too slow. */
 export class TestClock implements Clock {
   readonly slept: number[] = [];
   readonly #timers = new Map<number, { at: number; action: () => void }>();

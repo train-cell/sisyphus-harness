@@ -102,6 +102,7 @@ export async function opened(
 }
 export const settle = (ms = 100) => vi.advanceTimersByTimeAsync(ms);
 
+// stands in: a question that the kernel asks. `desk.test.ts` and `terminal.test.ts` have real ones.
 export const shown = (rows: Row[], more: Partial<Shown> = {}): Shown => ({
   runId: "run-1",
   rows: (_now, isClose) => (isClose ? [...rows, { name: "digest", text: "abc123" }] : rows),

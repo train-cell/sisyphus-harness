@@ -32,7 +32,7 @@ export type TestHook = Partial<ContractTypes["HookManifest"]> & {
   readonly isChanged?: boolean;
 };
 
-/** The runner of the program. It says who was started with what, and lets the test do something at that moment. */
+/** watches: the real runner of the program. It says who was started with what, and lets the test do something at that moment. */
 export class WatchedRunner implements HookRunner {
   readonly asked: { readonly id: string; readonly input: HookInput }[] = [];
   /** Beside a hook, from the moment in which it is started. */
@@ -57,7 +57,7 @@ export class WatchedRunner implements HookRunner {
   }
 }
 
-/** The record of the program, and a copy of each line for the test. */
+/** watches: the real record of the program, with a copy of each line for the test. */
 export class WatchedLog implements HookLog {
   readonly records: HookRecord[] = [];
   readonly #log: KernelHookLog;
@@ -137,7 +137,7 @@ export async function hooksOf(
   const judged: HookInput[] = [];
   const toolOf = ({ tool_name }: HookInput) => registry.get(tool_name ?? "");
   const { signal } = new AbortController();
-  // The same two answers as in the program (`packages/cli/src/work/assemble.ts`): the schema of the tool and its own requests.
+  // watches: what is judged again. The same two answers as in the program (`packages/cli/src/work/assemble.ts`): the schema of the tool and its own requests.
   const recheck: Recheck = {
     misfit: (input) => {
       const tool = toolOf(input);

@@ -47,8 +47,8 @@ async function saying(
 ) {
   const { adapter } = await replay("openai", [done]);
   const at = await Place.make({ contract });
+  // stands in: checks with a fault, because ours answer about their own check and skip none that has to pass
   const checks: CheckRunner = {
-    // stands in: checks with a fault, because ours answer about their own check and skip none that has to pass
     run: async (...given) => change(await at.checks.run(...given)),
   };
   return (await at.run(adapter, { checks })).receipt;

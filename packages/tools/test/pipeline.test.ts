@@ -250,6 +250,7 @@ describe("a question", () => {
   it("shows a person nothing hidden", async () => {
     let shown = "";
     const { call } = await world({
+      // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
       approver: {
         ask: async ({ summary }) => {
           shown = summary;
@@ -266,6 +267,7 @@ describe("a question", () => {
     let yes = true;
     const { call, root } = await world({
       contract: { mode: "ask" },
+      // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
       approver: {
         ask: async (question) => {
           seen.push(question);
@@ -288,9 +290,11 @@ describe("a question", () => {
   });
 
   it("for a person needs an approval in the kernel, and a yes of this process is none", async () => {
+    // stands in: how a person says yes: with nothing, with a number that nobody knows, or in the real kernel.
     let approve: (question: Question) => Promise<string | undefined> = async () => undefined;
     const at = await world({
       files: { "a.txt": "α\n" },
+      // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
       approver: {
         ask: async (question) => {
           const approvalId = await approve(question);
@@ -357,6 +361,7 @@ describe("the limits of a call", () => {
 
   it("stop a tool when the run is stopped", async () => {
     const stop = new AbortController();
+    // stands in: a tool of a stranger that goes on when it is told to stop.
     const run: Action["run"] = (context) => {
       setTimeout(() => stop.abort(), 5);
       return slow(true)(context);
@@ -400,6 +405,7 @@ describe("credentials in a result", () => {
   it("are taken out of the line that goes into the record and to whoever is asked", async () => {
     const asked: string[] = [];
     const { call, kernel, events } = await world({
+      // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
       approver: {
         ask: async ({ summary }) => {
           asked.push(summary);

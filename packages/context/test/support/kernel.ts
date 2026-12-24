@@ -113,6 +113,7 @@ export function testKernel(): TestKernel {
           writer: extractSummary,
           ...extra,
         }),
+        // watches: the ledger of the kernel, whose rows are read here without the kernel.
         handoffs: () =>
           own.ledger((ledger) =>
             ledger

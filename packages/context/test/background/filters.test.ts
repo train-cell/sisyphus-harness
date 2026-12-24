@@ -105,11 +105,13 @@ function filtersOf(
     runId: world.contract.run_id,
     flags,
     note: (text) => notes.push(text),
+    // watches: nothing. It writes into the real record.
     record: (payload) => world.store.append({ type: "status", payload }),
   });
   return { filters, asked, answers, notes, flags };
 }
 /** Asks the kernel for something that it does not have, so that it refuses by itself. */
+// watches: the real kernel, which is asked for something that it does not have, so that it refuses by itself.
 const unknown: (kernel: FilterKernel) => FilterKernel = (kernel) => (params) =>
   kernel({ ...params, sha256: "ab".repeat(32) });
 
@@ -207,6 +209,7 @@ describe("a filter that fails", () => {
   /** What a kernel of another build could answer. stands in: that build, because this kernel gives no such answer. */
   const answers = (change: (answer: ShortOutput) => unknown) => (kernel: FilterKernel) => {
     let isFirst = true;
+    // stands in: a kernel of another build, because this one gives no such answer.
     const way: FilterKernel = async (params) => {
       const answer = (await kernel(params)) as ShortOutput;
       const given = isFirst ? change(answer) : answer;

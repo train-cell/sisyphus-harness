@@ -135,7 +135,7 @@ describe.each(DIALECTS)("a message through %s", (dialect) => {
     const { adapter, bodies } = await replay(dialect, [done, says(text("Και αυτό"))]);
     const at = await Place.make();
     let checks = 0;
-    // The real checks, and somebody who speaks while the first one begins.
+    // watches: the real checks, and somebody speaks while the first one begins.
     const watched: CheckRunner = {
       run: async (check, signal) => {
         checks += 1;

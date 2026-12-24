@@ -14,7 +14,7 @@ const reads = calls(call("r", "read"), args({ path: "note.md" }));
 const done = says(text("Έτοιμο"));
 const busy = { chunks: [], finish: { error: { status: 529, retry_after_ms: 1 } } };
 
-/** A line with one place, and what happened at it. */
+/** stands in: the line for a model of this computer, with one place. It keeps what happened at it. */
 class OnePlace implements Line {
   readonly log: string[];
   inside = 0;
@@ -68,6 +68,7 @@ describe("the line at a model", () => {
     const { adapter } = await replay("openai", [reads, done]);
     const at = await Place.make();
     at.before.set("read", () => void seen.push(line.inside));
+    // watches: whether the line is free while the real checks run.
     const checks: CheckRunner = {
       run: async (...given) => {
         seen.push(line.inside);
@@ -86,6 +87,7 @@ describe("the line at a model", () => {
 
   it("lets a run go that is cancelled while it waits, and nothing is sent or paid", async () => {
     const stop = new AbortController();
+    // stands in: a line in which others are before this run, for as long as the run lives.
     const waits: Line = {
       enter: (signal) =>
         new Promise((_done, fail) => {
@@ -99,6 +101,7 @@ describe("the line at a model", () => {
   });
 
   it("does not hide what is wrong with it", async () => {
+    // stands in: a line with a fault, which ours does not have.
     const broken: Line = { enter: () => Promise.reject(new Error("η σειρά χάλασε")) };
     const { adapter } = await replay("openai", [done]);
     await expect(run(adapter, { line: broken })).rejects.toThrow("η σειρά χάλασε");

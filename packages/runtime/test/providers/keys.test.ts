@@ -111,6 +111,7 @@ describe.each(DIALECTS)("a request through %s", (dialect: TestDialect) => {
 
   it("is never sent outside this computer without a credential, planted keys or not", async () => {
     const sent: string[] = [];
+    // stands in: the network, because nothing may leave this computer when the test is red.
     const watch: FetchFunction = async (input) => {
       sent.push(String(input));
       return new Response("", { status: 500 });

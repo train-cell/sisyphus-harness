@@ -210,6 +210,7 @@ describe("the changes of a run", () => {
   /** stands in: a project so large that the look at it takes long. It is the real look, held back until the test lets go. */
   function heldLooks() {
     const looks: { readonly go: () => void; readonly signal: AbortSignal }[] = [];
+    // watches: the real look at the project, which waits until the test lets it go, as it takes long in a large one.
     const changes: Ports["changes"] = async (run, written, signal) => {
       const { promise, resolve } = Promise.withResolvers<void>();
       const leave = () => resolve();

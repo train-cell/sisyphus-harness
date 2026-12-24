@@ -122,6 +122,7 @@ describe("bash", () => {
 
   it("asks for a shorter output of each stream, and cuts the ones that nobody shortens", async () => {
     const asked: { sha256: string; bytes: number; room: number }[] = [];
+    // stands in: the filter for these two streams. `packages/cli/test/filters.test.ts` has the real one, with the kernel, behind this door.
     const shorten: ShortenOutput = async ({ sha256, bytes }, room) => {
       asked.push({ sha256, bytes, room });
       return bytes > 20_000 ? "[pytest: 1 of 3000 lines]\n\u001b[31mFAILED\u001b[0m a.py\n" : null;

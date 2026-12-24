@@ -92,7 +92,7 @@ describe("the reasons to wait", () => {
   it("follow the away mode of the person", async () => {
     lab = await Lab.open("2026-12-23T10:00:00Z");
     const owner = await lab.owner();
-    const call: Call = (method, params, options) => owner.call(method, params, options);
+    const call: Call = owner.call.bind(owner);
     const away = async (may_run: ("cron" | "trials")[]) => {
       const until_utc = new Date(Date.now() + 3_600_000).toISOString();
       await owner.call("kernel.away_mode_set", { until_utc, may_run });
@@ -125,7 +125,7 @@ describe("the reasons to wait", () => {
       delete process.env.HARNESS_SENSORS;
     }
     const owner = await lab.owner();
-    const call: Call = (method, params, options) => owner.call(method, params, options);
+    const call: Call = owner.call.bind(owner);
     expect(await reasonsToWait(call)).toEqual(["memory", "battery"]);
     rmSync(machine, { recursive: true, force: true });
   });

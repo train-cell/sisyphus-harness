@@ -119,6 +119,7 @@ describe("one look for everybody who asks at the same moment", () => {
     let asked = 0;
     /** What the answers of git wait for on their way back. */
     let way: Promise<void> = Promise.resolve();
+    // watches: the real git, whose answers wait on their way until the test lets them go.
     const runner: GitRunner = async (args) => {
       const isLook = args.includes("status");
       if (isLook) asked += 1;

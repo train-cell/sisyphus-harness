@@ -41,6 +41,7 @@ describe("a server over HTTP", () => {
     const server = await overHttp();
     const about: unknown[] = [];
     let isAllowed = true;
+    // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
     const approver: Approver = {
       ask: async ({ request, tool }) => {
         about.push([tool, request]);

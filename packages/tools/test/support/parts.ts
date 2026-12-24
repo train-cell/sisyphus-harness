@@ -47,7 +47,7 @@ export function contractFor(root: string, extra: Partial<TaskContract> = {}): Ta
   };
 }
 
-/** A tool of a stranger, for the shelf. What it asks for stays in the harness, so the kernel allows it without a question. */
+/** stands in: a tool of a stranger, for the shelf. What it asks for stays in the harness, so the kernel allows it without a question. */
 export function toolOf(name: string, extra: Partial<Tool> = {}): Tool {
   return {
     name,

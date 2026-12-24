@@ -55,6 +55,7 @@ function watched(writer: SummaryWriter = extractSummary, isSlow = false) {
   const gate = Promise.withResolvers<void>();
   if (!isSlow) gate.resolve();
   let ended = 0;
+  // watches: the summary that is asked for, and gives it back when the test says so.
   const write: SummaryWriter = async (input, signal) => {
     asked.push({ signal, messages: input.messages });
     try {

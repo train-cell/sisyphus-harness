@@ -55,6 +55,7 @@ function opened() {
   };
 }
 const settle = (ms = 200) => vi.advanceTimersByTimeAsync(ms);
+// stands in: a question that the kernel asks. `desk.test.ts` and `terminal.test.ts` have real ones.
 const question = (more: Partial<Shown> = {}): Shown => ({
   runId: "run-1",
   rows: (_now, isClose) => [

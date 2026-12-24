@@ -46,7 +46,7 @@ const hold = async (step: keyof RunRecord, target: string | undefined): Promise<
 };
 const targets = new Map<string, string>();
 const { append, dispatch, settle } = store;
-// The real steps of the record, and at one of them this program stands still.
+// watches: the real steps of the record, and at one of them this program stands still.
 Object.assign(store, {
   append: async (event) => {
     const [effect] = event.effects ?? [];

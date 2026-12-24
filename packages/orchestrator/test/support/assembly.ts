@@ -149,6 +149,7 @@ export class Leader {
       },
       ...{ rooms: new Rooms(system), talk: null },
     });
+    // watches: nothing. A command of a part goes to the real checks, as in `packages/cli/src/team/lead.ts`.
     const command: RunCommand = (target, signal) =>
       checks.run(
         {

@@ -1,5 +1,5 @@
 /**
- * The real kernel with somebody who listens at its door. Every question goes to it and every answer comes from it. A test reads what was
+ * watches: the real kernel, for somebody who listens at its door. Every question goes to it and every answer comes from it. A test reads what was
  * asked, and can let something happen outside right before an answer is looked for or right after it was given: that is the moment in which
  * another program changes a file or the owner a rule.
  */
@@ -10,6 +10,7 @@ import type { ActionRequest } from "../../src/tool.ts";
 /** `count` begins with one. */
 type Moment = (request: ActionRequest, count: number) => void;
 
+/** watches: what the real kernel is asked and what it answers. */
 export class WatchedKernel implements KernelAccess {
   readonly asked: ActionRequest[] = [];
   readonly answers: PermissionAnswer[] = [];

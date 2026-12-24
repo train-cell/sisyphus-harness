@@ -86,6 +86,7 @@ describe("the cases of the contract", () => {
           git_head_sha: String(fields.git_head_sha).repeat(5),
           active_contract: pinnedOf().active_contract,
         } as Partial<PinnedState>);
+      // stands in: a model that forgets these words in its summary.
       const writer: SummaryWriter = async (asked, signal) => {
         let text = await extractSummary(asked, signal);
         for (const field of given.summary_drops) {
@@ -362,6 +363,7 @@ describe("two compactions at once", () => {
     for (;;) {
       question += 1;
       const at = await scene();
+      // stands in: a model that writes the same summary in other words.
       const writer: SummaryWriter = async (given, signal) =>
         `${await extractSummary(given, signal)}\nη άλλη`;
       const faster: CompactionResult[] = [];
@@ -431,6 +433,7 @@ describe("a handoff that a crash left behind", () => {
         },
       });
       await expect(compact(at.input({ conversation }), dies)).rejects.toThrow("dead");
+      // stands in: a model that would write other words when it is asked again.
       const again: SummaryWriter = async (asked, signal) => {
         summaries += 1;
         return `${await extractSummary(asked, signal)}\nάλλα λόγια`;

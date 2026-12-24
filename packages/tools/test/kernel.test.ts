@@ -133,6 +133,7 @@ describe("a command", () => {
       { "a.txt": "ναι\n" },
       {},
       {
+        // stands in: the person at the screen. Their yes is written into the real kernel, as the screen does it.
         approver: {
           ask: async ({ request, contract }) => {
             if (at.world === undefined || request === null) throw new Error("not ready");
@@ -230,6 +231,7 @@ describe("a whole task", () => {
       { acceptance_checks: [commandCheck('grep -q "somebody else" a.txt')] },
       {
         // Somebody else changes the file after the call was planned and written down, right before the write.
+        // watches: the real record, and lets somebody else change the file at that moment.
         record: (store) => ({
           append: async (event) => {
             const written = await store.append(event);
