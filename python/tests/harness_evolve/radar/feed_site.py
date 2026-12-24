@@ -102,7 +102,9 @@ def _sample_route(
     name: str, content_type: str
 ) -> Callable[[BaseHTTPRequestHandler, FeedSite], None]:
     def route(handler: BaseHTTPRequestHandler, site: FeedSite) -> None:
-        body = sample(name, _base(handler))
+        # The items name https addresses on this host, as a card requires. The reader never opens
+        # them: it reads the feed only.
+        body = sample(name, f"https://127.0.0.1:{_port(handler)}")
         _reply(handler, 200, body, {"Content-Type": content_type})
 
     return route

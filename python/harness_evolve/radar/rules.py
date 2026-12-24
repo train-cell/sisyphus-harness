@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from harness_evolve.radar.item import Item
-from harness_evolve.radar.sources import host_of
+from harness_evolve.radar.sources import HostPolicy, host_of
 
 # An item older than this is no news for the harness; a later date than this is a wrong date.
 MAX_AGE: Final = timedelta(days=400)
@@ -71,15 +71,15 @@ class Verdict:
     reason_el: str
 
 
-def judge(item: Item, hosts: frozenset[str], now: datetime) -> Verdict:
-    """The verdict for one item. `hosts` are the feed hosts; `now` is the time of the clock."""
+def judge(item: Item, policy: HostPolicy, now: datetime) -> Verdict:
+    """The verdict for one item, under the policy of the reader and the time of the clock."""
     if item.version is None:
         return _no(
             "no_version",
             "The item names no version, so it is no release.",
             "Το στοιχείο δεν αναφέρει έκδοση, άρα δεν είναι κυκλοφορία.",
         )
-    if not _secure_here(item.link, hosts):
+    if not _allowed_source(item.link, policy):
         return _no(
             "no_source",
             "The item has no secure source address on the feed's own host.",
@@ -145,8 +145,9 @@ def fold(text: str) -> str:
     return kept.casefold()
 
 
-def _secure_here(link: str | None, hosts: frozenset[str]) -> bool:
-    return link is not None and link.startswith("https://") and host_of(link) in hosts
+def _allowed_source(link: str | None, policy: HostPolicy) -> bool:
+    """True when the source is https, as the kernel requires of a card, on a host of the policy."""
+    return link is not None and link.startswith("https://") and host_of(link) in policy.hosts
 
 
 def _topic_of(item: Item) -> str | None:

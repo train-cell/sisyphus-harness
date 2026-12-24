@@ -59,3 +59,17 @@ def all_cards(system: KernelClient) -> list[dict[str, Any]]:
         cursor = page["next_cursor"]
         if cursor is None:
             return cards
+
+
+def set_switch(system: KernelClient, flag_id: str, is_on: bool) -> None:
+    """Sets a switch for every model, as the owner does. Its benefit is not proven."""
+    value: dict[str, Any] = {"kind": "switch", "value": is_on}
+    off: dict[str, Any] = {"kind": "switch", "value": False}
+    params: dict[str, Any] = {
+        "flag_id": flag_id,
+        "model_id": "*",
+        "value": value,
+        "default_value": off,
+        "proven_benefit": False,
+    }
+    system.call("flags.set", params)

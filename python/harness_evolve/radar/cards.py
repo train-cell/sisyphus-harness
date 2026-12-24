@@ -23,6 +23,7 @@ from harness_evolve.radar.item import Item, Parsed
 from harness_evolve.radar.license import licence_of
 from harness_evolve.radar.limits import MAX_SUMMARY_CHARS, MAX_TITLE_CHARS
 from harness_evolve.radar.rules import judge
+from harness_evolve.radar.sources import HostPolicy
 
 # Control signs other than a line break and a tab are removed before a card is stored. Every other
 # sign stays, and the terminal shows it by name (see text.py).
@@ -44,7 +45,7 @@ class Outcome:
 def record(
     system: KernelClient,
     parsed: Parsed,
-    hosts: frozenset[str],
+    policy: HostPolicy,
     now: datetime,
 ) -> Outcome:
     """Records the relevant items of one reading as cards."""
@@ -52,7 +53,7 @@ def record(
     skipped: list[tuple[str, str]] = []
     refused: list[tuple[str, str]] = []
     for item in parsed.items:
-        verdict = judge(item, hosts, now)
+        verdict = judge(item, policy, now)
         if not verdict.keep:
             skipped.append((verdict.code, verdict.reason_en))
             continue
