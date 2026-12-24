@@ -87,9 +87,22 @@ class CriticRules:
 
 
 @dataclass(frozen=True, slots=True)
+class Shadow:
+    """The new version only shows what it would choose, in so many sessions."""
+
+    sessions: int
+    # After so many days without them nobody waits any longer.
+    days: int
+
+
+@dataclass(frozen=True, slots=True)
 class Canary:
+    # Of the new sessions of one project.
     share: float
     sessions: int
+    # The numbers are looked at again and again, so each look has its part of the level.
+    looks: int
+    days: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +118,8 @@ class Drift:
     days: int
     margin: float
     pairs: int
+    # The check comes earlier when the measured losses add up to more than this.
+    most_lost: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +130,7 @@ class Policy:
     private: Private
     sealed: Sealed
     critic: CriticRules
+    shadow: Shadow
     canary: Canary
     rollback: Rollback
     drift: Drift
@@ -238,15 +254,15 @@ def _samples(policy: Policy) -> _Demands:
 
 
 def _numbers(policy: Policy) -> _Demands:
-    benefit, canary, rollback, drift = (
-        *(policy.benefit, policy.canary),
+    benefit, shadow, canary, rollback, drift = (
+        *(policy.benefit, policy.shadow, policy.canary),
         *(policy.rollback, policy.drift),
     )
-    shares = (canary.share, rollback.margin, rollback.level, benefit.level)
+    shares = (canary.share, rollback.margin, rollback.level, benefit.level, drift.most_lost)
     counts = (
         *(benefit.examples, benefit.repetitions, policy.private.looks_per_batch),
-        *(policy.sealed.families, canary.sessions, drift.promotions, drift.days),
-        policy.critic.most_letters,
+        *(policy.sealed.families, shadow.sessions, shadow.days, canary.sessions, canary.days),
+        *(drift.promotions, drift.days, policy.critic.most_letters),
     )
     growth = (policy.regression.most_growth, rollback.most_growth)
     return (
@@ -255,4 +271,8 @@ def _numbers(policy: Policy) -> _Demands:
         (min(growth) >= 1, "growth is a factor from 1"),
         (all(0 < share <= 0.5 for share in shares), "shares are above 0 and at most a half"),
         (min(counts) >= 1, "counts begin at 1"),
+        (
+            canary.looks >= canary.sessions,
+            "each session of a canary is a look, and each look has its part of the level",
+        ),
     )

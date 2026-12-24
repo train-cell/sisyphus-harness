@@ -247,6 +247,11 @@ pub fn reject_in(
     Ok(ended)
 }
 
+/// Reads one proposal.
+pub fn get(ledger: &Ledger, candidate_id: &str) -> Result<Proposal> {
+    ledger.read(|connection| load(connection, candidate_id))
+}
+
 /// Makes room for the next change of the artifact when the trial of this one is over for a reason that is not about it: its time is over,
 /// or the judge has changed in the meantime. Nothing is known against it, so it stays undecided and the same change may come again. After
 /// the last word of the gate that is no longer true.
@@ -350,7 +355,7 @@ pub fn page(
     })
 }
 
-pub(super) fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
+pub fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
     let candidate = candidates::load(connection, candidate_id)?;
     let missing = |what: &str| LedgerError::Corrupt(format!("{candidate_id} has no {what}"));
     let (trial_id, change_key, authors, reason, is_untried): (

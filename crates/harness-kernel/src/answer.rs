@@ -13,7 +13,7 @@ use serde_json::Value;
 pub fn answer(method: &str, value: Value) -> Result<Value, KernelError> {
     match table::find(method).map(|spec| spec.answer) {
         Some(Answer::Shape(name)) => typed(method, name, value),
-        Some(Answer::Refused(_) | Answer::Unset) | None => Ok(value),
+        Some(Answer::Unset) | None => Ok(value),
     }
 }
 

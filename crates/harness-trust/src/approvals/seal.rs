@@ -18,6 +18,8 @@ const RECORD: [&str; 2] = ["harness-approval-v1\n", "harness-approval-v2\n"];
 const SHORT_CODE: [&str; 2] = ["harness-approval-code-v1\n", "harness-approval-code-v2\n"];
 /// The mark of a device that acts for the owner.
 const OWNER_DEVICE: &str = "harness-owner-device-v1\n";
+/// The mark of the owner's yes to a change of the harness.
+const CHANGE: &str = "harness-change-yes-v1\n";
 /// The name of the key in the store of secrets.
 const NAME: &str = "approval-key";
 /// The key of the seal. It lives in the store of secrets and nowhere else.
@@ -149,6 +151,15 @@ impl ApprovalKey {
             return Ok(false);
         };
         Ok(self.over_device(device)?.verify_slice(&mark).is_ok())
+    }
+
+    pub(super) fn mark_change(&self, yes: &Value) -> Result<String> {
+        Ok(hex(&self.mac(CHANGE, yes)?.finalize().into_bytes()))
+    }
+
+    pub(super) fn is_marked_change(&self, yes: &Value, mark: &str) -> Result<bool> {
+        let mac = self.mac(CHANGE, yes)?;
+        Ok(from_hex(mark.as_bytes()).is_some_and(|mark| mac.verify_slice(&mark).is_ok()))
     }
 }
 
@@ -381,6 +392,23 @@ mod tests {
                 key.check(&wrong).unwrap_err().code(),
                 Code::ApprovalTampered
             );
+        }
+    }
+
+    /// The yes to a change is bound to everything that stands in it, and no other mark of this program passes for one.
+    #[test]
+    fn a_yes_to_a_change_is_only_for_this_change() {
+        let place = place(&old_question());
+        let yes = json!({"candidate_id": "cand-1", "candidate_sha256": "a", "approved_at": "τώρα"});
+        let approvals = &place.approvals;
+        let mark = approvals.mark_change(&yes).unwrap();
+        assert!(approvals.is_marked_change(&yes, &mark).unwrap());
+        let mut other = yes.clone();
+        other["candidate_sha256"] = json!("b");
+        assert!(!approvals.is_marked_change(&other, &mark).unwrap());
+        let device = place.phone.owner_mark.clone().unwrap();
+        for wrong in ["", "a", &device, &mark.replace(|_| true, "0"), &mark[..62]] {
+            assert!(!approvals.is_marked_change(&yes, wrong).unwrap(), "{wrong}");
         }
     }
 

@@ -335,7 +335,7 @@ fn check_gates(
 }
 
 /// Reads one candidate on a connection that the caller holds.
-pub(super) fn load(connection: &Connection, id: &str) -> Result<CandidateRecord> {
+pub fn load(connection: &Connection, id: &str) -> Result<CandidateRecord> {
     let row = connection
         .query_row(
             "SELECT created_at, updated_at, mode, cluster_id, artifact_id, organ_kind, artifact_type, trust_ring,

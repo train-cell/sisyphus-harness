@@ -29,6 +29,8 @@ pub fn is_lesson(cluster_id: &str) -> bool {
 pub enum Outcome {
     Promoted,
     Failed,
+    /// It went together with a change before it. Nothing is known against it.
+    Undone,
     /// A lesson is in use, or is no longer. It counts for nobody.
     Taught,
 }
@@ -38,6 +40,7 @@ impl Outcome {
         match self {
             Self::Promoted => "promoted",
             Self::Failed => "failed",
+            Self::Undone => "undone",
             Self::Taught => "taught",
         }
     }
@@ -92,7 +95,7 @@ pub fn in_a_row(connection: &Connection, model: Option<(&str, &str)>) -> Result<
     let mut statement = connection.prepare_cached(
         "SELECT e.candidate_id, e.outcome FROM change_ends e JOIN evolution_candidates c USING (candidate_id)
          WHERE e.end_number > coalesce((SELECT max(through) FROM brake_releases WHERE provider_id IS ?1 AND model_id IS ?2), 0)
-           AND e.outcome != 'taught'
+           AND e.outcome IN ('promoted', 'failed')
            AND NOT EXISTS (SELECT 1 FROM change_ends later WHERE later.candidate_id = e.candidate_id AND later.end_number > e.end_number)
            AND (?1 IS NULL OR EXISTS (
              SELECT 1 FROM json_each(c.authors_json) a WHERE a.value ->> '$.provider_id' = ?1 AND a.value ->> '$.model_id' = ?2))
@@ -114,6 +117,27 @@ pub fn in_a_row(connection: &Connection, model: Option<(&str, &str)>) -> Result<
 /// `in_a_row`, for whoever holds no connection.
 pub fn failures(ledger: &Ledger, model: Option<(&str, &str)>) -> Result<Row> {
     ledger.read(|connection| in_a_row(connection, model))
+}
+
+/// The failures in a row of each model that has any, by its provider and its name.
+pub fn of_models(ledger: &Ledger) -> Result<Vec<(String, String, Row)>> {
+    ledger.read(|connection| {
+        let mut statement = connection.prepare_cached(
+            "SELECT DISTINCT a.value ->> '$.provider_id' AS provider, a.value ->> '$.model_id' AS model
+             FROM (SELECT candidate_id FROM change_ends ORDER BY end_number DESC LIMIT ?1) e
+             JOIN evolution_candidates c USING (candidate_id) JOIN json_each(c.authors_json) a ORDER BY provider, model",
+        )?;
+        let names = statement.query_map([FAR_BACK], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let names: Vec<(String, String)> = names.collect::<rusqlite::Result<_>>()?;
+        let mut found = Vec::new();
+        for (provider, model) in names {
+            let row = in_a_row(connection, Some((&provider, &model)))?;
+            if row.failed > 0 {
+                found.push((provider, model, row));
+            }
+        }
+        Ok(found)
+    })
 }
 
 /// Lets a model go on, or everybody. What has failed up to now no longer counts.
@@ -138,10 +162,10 @@ pub fn release_in(
     Ok(())
 }
 
-/// How many changes by models of this level have become the default since a moment. A clock that was set back makes none of them forgotten.
+/// How many changes that models of this level wrote have become the default since a moment. A clock that was set back makes none of them forgotten.
 pub fn promoted_since(connection: &Connection, level: i64, since_utc: &str) -> Result<i64> {
     let sql = "SELECT count(*) FROM rollouts r JOIN evolution_candidates c USING (candidate_id)
-               WHERE r.promoted_at >= ?1 AND r.level = ?2 AND c.cluster_id NOT GLOB ?3";
+               WHERE r.promoted_at >= ?1 AND r.level = ?2 AND c.cluster_id NOT GLOB ?3 AND coalesce(c.authors_json, '[]') != '[]'";
     let given = params![since_utc, level, format!("{LESSON}*")];
     Ok(connection.query_row(sql, given, |row| row.get(0))?)
 }

@@ -177,6 +177,28 @@ pub(crate) fn line_before(
     Ok(line)
 }
 
+/// Every version that was live once and is not now, the newest first, at most so many.
+pub fn were_live_on(
+    connection: &rusqlite::Connection,
+    artifact_id: &str,
+    most: u32,
+) -> Result<Vec<String>> {
+    let mut statement = connection.prepare_cached(
+        "SELECT sha256 FROM (
+           SELECT new_sha256 AS sha256, rowid AS number FROM promotion_journal WHERE artifact_id = ?1 AND state = 'finalized'
+           UNION ALL
+           SELECT old_sha256, rowid - 1 FROM promotion_journal WHERE artifact_id = ?1 AND state = 'finalized' AND old_sha256 IS NOT NULL)
+         GROUP BY sha256 ORDER BY max(number) DESC LIMIT ?2",
+    )?;
+    let rows = statement.query_map(params![artifact_id, most], |row| row.get::<_, String>(0))?;
+    let live = line_on(connection, artifact_id)?.pop();
+    let mut found = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    found.retain(|sha256| {
+        !is_nothing(sha256) && live.as_ref().is_none_or(|live| live.sha256 != *sha256)
+    });
+    Ok(found)
+}
+
 /// `line_on`, for whoever holds no connection.
 pub fn line(ledger: &Ledger, artifact_id: &str) -> Result<Vec<Live>> {
     ledger.read(|connection| line_on(connection, artifact_id))

@@ -3,11 +3,13 @@
 //! is kept for a person to read and decides nothing.
 
 use super::{Context, decode, write};
-use crate::ability::{Judged, Policy, Reason, judge};
+use crate::ability::{Policy, lowest_in};
 use crate::errors::{KernelError, short};
 use crate::gate::ring0_of;
+use crate::rollout::{check_brake, check_circle, needed_level};
+use crate::session::Principal;
 use harness_guards::killswitch::Part;
-use harness_ledger::ability::{self, ModelRef};
+use harness_ledger::evolution::brake::is_lesson;
 use harness_ledger::evolution::candidates::{CandidateStatus, Mode, NewCandidate, TrustRing};
 use harness_ledger::evolution::contracts::ChangeContract;
 use harness_ledger::evolution::economics::Economics;
@@ -44,6 +46,11 @@ pub fn propose(context: &Context<'_>, params: &Value) -> Result<Value, KernelErr
         |ledger, tx, ask: ProposeRequest| {
             let (manifest, change) = compared(context, &ask).map_err(as_ledger)?;
             let ring = check_rights(&ask, &manifest, &change).map_err(as_ledger)?;
+            // A person who teaches something is no loop, and may want again what was there before.
+            if !is_lesson(&ask.cluster_id) {
+                check_brake(tx)?;
+                check_circle(context.app, tx, &ask.artifact_id, &change.key)?;
+            }
             check_level(tx, &ask.authors, ring, &change, ledger.now_ms())?;
             let new = NewProposal {
                 trial_id: ask.trial_id,
@@ -146,36 +153,8 @@ fn check_level(
     change: &Change,
     now_ms: i64,
 ) -> harness_ledger::Result<()> {
-    let policy = Policy::built_in();
-    let needed = if ring == TrustRing::Ring1 { 2 } else { 1 };
-    let mut lowest = 2;
-    for author in authors {
-        let model = ModelRef {
-            provider_id: &author.provider_id,
-            model_id: &author.model_id,
-            version: &author.version,
-            quantization: author.quantization.as_deref(),
-        };
-        let judged = match ability::standing_in(tx, &model) {
-            Ok(standing) => judge(policy, &standing, now_ms),
-            Err(LedgerError::Corrupt(_)) => Judged::nothing(Reason::Damaged),
-            Err(error) => return Err(error),
-        };
-        if judged.level < needed {
-            return Err(LedgerError::Refused {
-                code: "ERR_ABILITY_LEVEL",
-                rpc: -32001,
-                message: format!(
-                    "{} has level {} and this change needs level {needed}: {}",
-                    author.model_id,
-                    judged.level,
-                    judged.reason.text()
-                ),
-            });
-        }
-        lowest = lowest.min(judged.level);
-    }
-    let Some(small) = policy.map(|policy| &policy.small_size) else {
+    let lowest = lowest_in(tx, authors, needed_level(ring), now_ms)?;
+    let Some(small) = Policy::built_in().map(|policy| &policy.small_size) else {
         return Ok(());
     };
     let is_small = change.files.len() <= small.files && change.lines <= small.lines;

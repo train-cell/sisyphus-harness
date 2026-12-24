@@ -3,12 +3,13 @@
 //! measurement of a model, held by the kernel. `ability.level` and `ability.lower` (J3): what it may do with the result.
 
 use super::{Context, decode, id_param, only_keys, write};
-use crate::ability::{Judged, Policy, Reason, judge};
+use crate::ability::{Policy, braked, judge};
 use crate::errors::KernelError;
 use crate::exam::{self, Again};
 use crate::room;
 use harness_guards::at_once::Machine;
 use harness_ledger::ability::{ModelRef, Standing};
+use harness_ledger::evolution::brake;
 use harness_ledger::{LedgerError, ability, hardware};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -153,12 +154,9 @@ pub fn level(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
         quantization: ask.quantization.as_deref(),
     };
     let ledger = &context.app.ledger;
-    let standing = match ability::standing(ledger, &model) {
-        Ok(standing) => Some(standing),
-        Err(LedgerError::Corrupt(_)) => None,
-        Err(error) => return Err(error.into()),
-    };
-    Ok(told(standing.as_ref(), ledger.now_ms()))
+    let standing = ability::standing(ledger, &model);
+    let failed = brake::failures(ledger, Some((model.provider_id, model.model_id)))?;
+    Ok(told(standing, failed, ledger.now_ms())?)
 }
 
 #[derive(Deserialize, Serialize)]
@@ -202,19 +200,20 @@ pub fn lower(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
                 });
             }
             ability::lower_in(ledger, tx, &model, ask.level, &ask.reason)?;
-            Ok(told(Some(&ability::standing_in(tx, &model)?), now_ms))
+            let failed = brake::in_a_row(tx, Some((model.provider_id, model.model_id)))?;
+            told(ability::standing_in(tx, &model), failed, now_ms)
         },
     )
 }
 
-/// The answer about a model. `None` is a measurement that is there and does not read.
-fn told(standing: Option<&Standing>, now_ms: i64) -> Value {
-    let policy = Policy::built_in();
-    let judged = standing.map_or(Judged::nothing(Reason::Damaged), |standing| {
-        judge(policy, standing, now_ms)
-    });
-    let newest = match standing {
-        Some(Standing::Measured(newest)) => json!({
+/// The answer about a model, from its measurement and from the changes that it has failed with.
+fn told(
+    standing: harness_ledger::Result<Standing>,
+    failed: brake::Row,
+    now_ms: i64,
+) -> harness_ledger::Result<Value> {
+    let newest = match &standing {
+        Ok(Standing::Measured(newest)) => json!({
             "age_seconds": newest.age_seconds(now_ms),
             "lowered": newest.lowered,
             "receipt": newest.receipt,
@@ -222,12 +221,14 @@ fn told(standing: Option<&Standing>, now_ms: i64) -> Value {
         }),
         _ => Value::Null,
     };
-    json!({
+    let judged = braked(standing, &failed, now_ms)?;
+    Ok(json!({
         "level": judged.level,
         "reason": judged.reason,
         "text": judged.reason.text(),
         "held_by": judged.held_by,
+        "failed_in_a_row": failed.candidates,
         "newest": newest,
-        "rules": policy,
-    })
+        "rules": Policy::built_in(),
+    }))
 }

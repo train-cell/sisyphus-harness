@@ -8,6 +8,7 @@ pub mod code;
 pub mod cron;
 pub mod entries;
 pub mod gate;
+pub mod goods;
 pub mod guarded;
 pub mod guards;
 pub mod guards_machine;
@@ -18,6 +19,7 @@ pub mod organs;
 pub mod promotion;
 mod provider;
 pub mod records;
+pub mod rollout;
 pub mod route;
 pub mod run;
 mod sandbox_settings;
@@ -213,6 +215,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ability.end_exam" => Some(ability::end_exam),
         "ability.level" => Some(ability::level),
         "ability.lower" => Some(ability::lower),
+        "ability.brake" => Some(goods::brake_now),
+        "ability.release_brake" => Some(goods::release_brake),
         "codeidx.build_graph" => Some(code::build_graph),
         "codeidx.changes" => Some(code::changes),
         "codeidx.impact" => Some(code::impact),
@@ -234,6 +238,19 @@ pub fn handler(name: &str) -> Option<Handler> {
         "promotion.evaluate" => Some(gate::evaluate),
         "promotion.decision" => Some(gate::decision),
         "promotion.ask_critic" => Some(gate::ask_critic),
+        "promotion.approve" => Some(rollout::approve),
+        "promotion.start_shadow" => Some(rollout::start_shadow),
+        "promotion.start_canary" => Some(rollout::start_canary),
+        "promotion.promote" => Some(rollout::promote),
+        "promotion.roll_back" => Some(rollout::roll_back),
+        "promotion.rollout" => Some(rollout::rollout_of),
+        "promotion.versions" => Some(rollout::versions),
+        "promotion.note_shadow" => Some(rollout::note_shadow),
+        "promotion.drift_check" => Some(goods::drift_check),
+        "promotion.settle_drift" => Some(goods::settle_drift),
+        "store.last_good" => Some(goods::last_good),
+        "store.restore_good" => Some(goods::restore_good),
+        "store.keep_good" => Some(goods::keep_good),
         "arena.look" => Some(gate::look),
         "arena.finish_run" => Some(records::arena_finish_run),
         "profiles.verify" => Some(gate::verify_profile),
@@ -318,6 +335,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "guards.settle" => Some(guards::settle),
         "guards.killswitch_status" => Some(guards::killswitch_status),
         "guards.set_killswitch" => Some(guards::set_killswitch),
+        "guards.set_autopromote" => Some(guards::set_autopromote),
         "run.submit" => Some(run::submit),
         "run.get" => Some(run::get),
         "run.cancel" => Some(run::cancel),
@@ -339,7 +357,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "store.list_organs" => Some(artifacts::list_organs),
         "store.get_manifest" => Some(artifacts::get_manifest),
         "store.stage_candidate" => Some(artifacts::stage_candidate),
-        "store.approve_and_promote" => Some(artifacts::approve_and_promote),
+        "store.approve_and_promote" => Some(rollout::approve_and_promote),
         "store.rollback" => Some(artifacts::rollback),
         "store.check_drift" => Some(artifacts::check_drift),
         "store.archive_organ" => Some(artifacts::archive_organ),

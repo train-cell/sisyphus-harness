@@ -54,10 +54,9 @@ fn method(spec: &Spec) -> Value {
         Params::Shape(name) => json!(name),
         Params::Nothing | Params::Unset => Value::Null,
     };
-    let (result, note) = match spec.answer {
-        Answer::Shape(name) => (json!(name), None),
-        Answer::Refused(reason) => (json!("none"), Some(reason)),
-        Answer::Unset => (Value::Null, None),
+    let result = match spec.answer {
+        Answer::Shape(name) => json!(name),
+        Answer::Unset => Value::Null,
     };
     let mut entry = json!({
         "method": spec.name,
@@ -78,9 +77,6 @@ fn method(spec: &Spec) -> Value {
             entry["repeat"] = json!("not_safe");
             entry["reason"] = json!(reason);
         }
-    }
-    if let Some(note) = note {
-        entry["note"] = json!(note);
     }
     entry
 }

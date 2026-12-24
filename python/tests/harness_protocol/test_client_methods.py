@@ -194,9 +194,6 @@ def test_refuses_an_unknown_key_in_the_parameters_and_in_the_answer(name: str) -
         ErrorCode.SCHEMA_UNKNOWN_FIELD
     )
     result_desc: Desc = method.result_desc
-    if result_desc["t"] == "never":
-        assert _refusal(method.result, {}) == ErrorCode.SCHEMA_TYPE
-        return
     answer = sample(result_desc)
     method.result(answer)
     if not has_keys(result_desc):

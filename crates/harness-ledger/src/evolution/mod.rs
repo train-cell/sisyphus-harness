@@ -7,6 +7,7 @@ pub mod candidates;
 pub mod contracts;
 pub mod economics;
 pub mod gate;
+pub mod goods;
 pub mod ideas;
 pub mod look;
 pub mod organs;

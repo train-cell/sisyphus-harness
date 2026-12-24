@@ -4,12 +4,11 @@
 mod common;
 
 use common::hash_of;
-use common::rollouts::{RULES, World};
+use common::rollouts::{RULES, World, authors};
 use harness_ledger::evolution::brake::{self, Why};
 use harness_ledger::evolution::canary::Verdict;
 use harness_ledger::evolution::look::{Session, chance, compare};
 use harness_ledger::evolution::rollout;
-use serde_json::json;
 
 const SMALL: (&str, &str) = ("local", "small");
 const LARGE: (&str, &str) = ("cloud", "large");
@@ -21,16 +20,9 @@ fn fails(world: &World, id: &str, models: &[(&str, &str)]) {
 }
 
 fn proposed(world: &World, id: &str, models: &[(&str, &str)]) {
-    let authors = models
-        .iter()
-        .map(|(provider, model)| {
-            serde_json::from_value(
-                json!({"provider_id": provider, "model_id": model, "version": "rev-1"}),
-            )
-            .unwrap()
-        })
-        .collect();
-    world.propose(id, &format!("rule.{id}"), id, |new| new.authors = authors);
+    world.propose(id, &format!("rule.{id}"), id, |new| {
+        new.authors = authors(models);
+    });
 }
 
 #[test]
@@ -133,7 +125,8 @@ fn a_clock_that_is_set_back_changes_no_row() {
 #[test]
 fn the_changes_of_a_day_are_counted_by_the_level_of_their_models() {
     let world = World::new();
-    world.in_use("cand-1", "rule.greek", "v1");
+    world.in_use("cand-0", "rule.person", "v1");
+    world.in_use_by("cand-1", "rule.greek", "v1", &[SMALL]);
     let since = |days| {
         let since = rollout::days_ago(&world.ledger, days);
         let count = |level| {

@@ -20,6 +20,8 @@ CREATE TABLE rollouts (
   promoted_at TEXT,
   -- Why somebody takes it back, written before the version from before is put back.
   undo_reason TEXT,
+  -- It goes only because that change goes, which came before it.
+  undone_with TEXT REFERENCES evolution_candidates(candidate_id),
   -- What the last look at the sessions has shown, as numbers.
   look_json TEXT
 );
@@ -49,8 +51,8 @@ CREATE TABLE shadow_choices (
 CREATE TABLE change_ends (
   end_number INTEGER PRIMARY KEY AUTOINCREMENT,
   candidate_id TEXT NOT NULL REFERENCES evolution_candidates(candidate_id),
-  -- 'taught' is a lesson of a person that is in use now. It counts for nobody.
-  outcome TEXT NOT NULL CHECK (outcome IN ('promoted', 'failed', 'taught')),
+  -- 'undone' went together with a change before it, and 'taught' is a lesson of a person. Both count for nobody.
+  outcome TEXT NOT NULL CHECK (outcome IN ('promoted', 'failed', 'undone', 'taught')),
   ended_at TEXT NOT NULL
 );
 CREATE INDEX idx_change_ends_candidate ON change_ends(candidate_id);

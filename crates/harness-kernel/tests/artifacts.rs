@@ -1,19 +1,17 @@
 //! The store methods of Appendix B that M1.1c brings, through the socket: `store.list_artifacts`,
 //! `store.list_organs`, `store.get_manifest`, `store.stage_candidate`, `store.approve_and_promote`,
 //! `store.rollback`, `store.check_drift`, `store.archive_organ`, `store.restore_organ`. Each is checked for its
-//! caller, for a wrong input, for Greek text, and for a normal call. Promotion needs the receipt of the
-//! promotion gate (M4.4), so a second version is made live below the socket, and `store.rollback` moves back to it.
+//! caller, for a wrong input, for Greek text, and for a normal call. How a change comes into use stands in `rollout.rs`. Here a second
+//! version is made live below the socket, and `store.rollback` moves back to the first one.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 mod common;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::sync::Arc;
 
 use common::{Client, Home, start};
 use harness_protocol::canonical::canonical_sha256;
-use harness_store::{Deps, MemoryBlobIndex, MemoryJournal, RandomIds, Store, SystemClock};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -257,25 +255,8 @@ fn rollback_and_the_drift_check_work_for_the_owner_after_a_restart() {
         .expect("a digest")
         .to_owned();
     first.stop();
-    let store = Store::open(
-        &home.path().join("store"),
-        Deps {
-            clock: Arc::new(SystemClock),
-            ids: Arc::new(RandomIds),
-            journal: Arc::new(MemoryJournal::default()),
-            blob_index: Arc::new(MemoryBlobIndex::default()),
-        },
-    )
-    .expect("the store opens below the socket");
-    store
-        .artifacts
-        .promote("tool-d", &one_digest)
-        .expect("version one is live");
-    store
-        .artifacts
-        .promote("tool-d", &two_digest)
-        .expect("version two is live");
-    drop(store);
+    common::kills::promote(&home, "tool-d", &one_digest);
+    common::kills::promote(&home, "tool-d", &two_digest);
     let _restarted = start(&home);
     let mut owner = owner(&home);
     let drift = owner.call("store.check_drift", json!({"artifact_id": "tool-d"}));

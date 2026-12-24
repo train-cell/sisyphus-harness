@@ -171,6 +171,23 @@ export interface AbilityRules {
   readonly large: string[];
   /** How much a change of level 1 may be at most. The kernel counts it in the files. */
   readonly small_size: { readonly files: number; readonly lines: number };
+  /** So many changes of one model, or of all, may fail one after the other before the brake holds. */
+  readonly in_a_row: { readonly model: number; readonly all: number };
+  /** So many changes may come into use in 24 hours. */
+  readonly daily: { readonly level_1: number; readonly level_2: number };
+}
+
+/** Changes that failed one after the other, the newest first. */
+export interface BrakeRow {
+  readonly failed: number;
+  readonly candidates: string[];
+  readonly holds: boolean;
+}
+
+export interface BrakeOfModel {
+  readonly provider_id: string;
+  readonly model_id: string;
+  readonly row: BrakeRow;
 }
 
 const LEVEL_REASONS = [
@@ -184,6 +201,7 @@ const LEVEL_REASONS = [
   "too_old",
   "damaged",
   "no_rules",
+  "braked",
 ] as const;
 export type LevelReason = (typeof LEVEL_REASONS)[number];
 
@@ -194,6 +212,8 @@ export interface ModelLevel {
   readonly text: string;
   /** The kinds of exercises that keep it from the next level. */
   readonly held_by: string[];
+  /** Its last changes, when they failed one after the other. */
+  readonly failed_in_a_row: string[];
   readonly newest: ModelNewest | null;
   readonly rules: AbilityRules | null;
 }
@@ -208,6 +228,15 @@ export interface AbilityMethods {
   "ability.end_exam": { params: ExamEnd; result: ExamResult };
   "ability.hardware": { params: NoParams; result: HardwareAnswer };
   "ability.record_hardware": { params: HardwareProfile; result: HardwareRecorded };
+  "ability.brake": {
+    params: NoParams;
+    result: { readonly everybody: BrakeRow; readonly models: BrakeOfModel[] };
+  };
+  /** The owner lets a model go on, or everybody. */
+  "ability.release_brake": {
+    params: { readonly model?: { readonly provider_id: string; readonly model_id: string } | null };
+    result: { readonly released: boolean };
+  };
 }
 
 const atOnce = object<AtOnce>({
@@ -230,6 +259,7 @@ const modelLevel = object<ModelLevel>({
   reason: oneOf(...LEVEL_REASONS),
   text: str,
   held_by: list(str),
+  failed_in_a_row: list(str),
   newest: nullable(
     object<ModelNewest>({
       receipt: contract("AbilityReceipt"),
@@ -247,9 +277,13 @@ const modelLevel = object<ModelLevel>({
       small: list(str),
       large: list(str),
       small_size: object<AbilityRules["small_size"]>({ files: int, lines: int }),
+      in_a_row: object<AbilityRules["in_a_row"]>({ model: int, all: int }),
+      daily: object<AbilityRules["daily"]>({ level_1: int, level_2: int }),
     }),
   ),
 });
+
+const brakeRow = object<BrakeRow>({ failed: int, candidates: list(str), holds: bool });
 
 /** Longer than the kernel gives the examiner to make an exercise, and to judge one with programs that may hang. */
 const MADE_MS = 150_000;
@@ -383,5 +417,33 @@ export const abilitySpecs: Specs<AbilityMethods> = {
     types: { params: "HardwareProfile", result: "HardwareRecorded" },
     params: contract("HardwareProfile"),
     result: object<HardwareRecorded>({ profile_sha256: str, recorded_at: str, kept: int }),
+  },
+  "ability.brake": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: null, result: "BrakeNow" },
+    params: object<NoParams>({}),
+    result: object<AbilityMethods["ability.brake"]["result"]>({
+      everybody: brakeRow,
+      models: list(object<BrakeOfModel>({ provider_id: str, model_id: str, row: brakeRow })),
+    }),
+  },
+  "ability.release_brake": {
+    principals: OWNER,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "BrakeRelease", result: "BrakeReleased" },
+    params: object<AbilityMethods["ability.release_brake"]["params"]>({
+      model: optional(
+        nullable(
+          object<{ readonly provider_id: string; readonly model_id: string }>({
+            provider_id: str,
+            model_id: str,
+          }),
+        ),
+      ),
+    }),
+    result: object<{ readonly released: boolean }>({ released: bool }),
   },
 };

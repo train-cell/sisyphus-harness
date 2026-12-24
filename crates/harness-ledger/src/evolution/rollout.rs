@@ -66,17 +66,17 @@ pub struct Rollout {
     pub look: Option<Look>,
 }
 
-/// What the yes of the owner stands for, as text for the mark of the kernel.
+/// What the yes of the owner stands for. The kernel makes its mark over it.
 #[must_use]
-pub fn yes_text(candidate: &CandidateRecord, decision_sha256: Option<&str>, at: &str) -> String {
-    canonical(&serde_json::json!({
+pub fn yes_of(candidate: &CandidateRecord, decision_sha256: Option<&str>, at: &str) -> Value {
+    serde_json::json!({
         "candidate_id": candidate.candidate_id,
         "artifact_id": candidate.artifact_id,
         "baseline_sha256": candidate.baseline_sha256,
         "candidate_sha256": candidate.candidate_sha256,
         "decision_sha256": decision_sha256,
         "approved_at": at,
-    }))
+    })
 }
 
 fn rule(path: &str, message: impl Into<String>) -> LedgerError {
@@ -168,6 +168,11 @@ pub fn yes_on(connection: &Connection, candidate_id: &str) -> Result<Option<(Str
         )
         .optional()?;
     Ok(found.and_then(|(at, mark)| at.zip(mark)))
+}
+
+/// `yes_on`, for whoever holds no connection.
+pub fn yes(ledger: &Ledger, candidate_id: &str) -> Result<Option<(String, String)>> {
+    ledger.read(|connection| yes_on(connection, candidate_id))
 }
 
 /// From here on one project shows what the new version would choose. A change on which nobody has to decide begins its way here.
@@ -416,7 +421,8 @@ pub struct Served {
 }
 
 /// Which versions a run has to use. What is not named here has its live version. A session keeps what it got first, as long as the canary
-/// goes on. `may_serve` says for a candidate whether new sessions may get it: a switch that is off takes the new version away from them.
+/// goes on. `may_serve` says for a candidate whether new sessions may get it: a switch that is off, or a brake that holds, takes the new
+/// version away from them.
 pub fn versions_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
@@ -569,12 +575,18 @@ pub fn give_up_in(
     proposals::may_come_again(tx, candidate_id)
 }
 
-/// Writes down why a change that is in use is taken back, before the version from before is put back.
-pub fn intend_undo_in(tx: &Transaction<'_>, candidate_id: &str, reason: &str) -> Result<()> {
+/// Writes down why a change that is in use is taken back, before the version from before is put back. `with` is the change because of
+/// which this one goes too: nothing is known against this one then.
+pub fn intend_undo_in(
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    reason: &str,
+    with: Option<&str>,
+) -> Result<()> {
     proposals::check_reason(reason)?;
     let changed = tx.execute(
-        "UPDATE rollouts SET undo_reason = ?2 WHERE candidate_id = ?1",
-        [candidate_id, reason],
+        "UPDATE rollouts SET undo_reason = ?2, undone_with = ?3 WHERE candidate_id = ?1",
+        params![candidate_id, reason, with],
     )?;
     if changed == 0 {
         return Err(LedgerError::NotFound(format!("the way of {candidate_id}")));
@@ -586,6 +598,7 @@ pub fn intend_undo_in(tx: &Transaction<'_>, candidate_id: &str, reason: &str) ->
 /// brought is in use, or the changes that it took away are no longer.
 pub(crate) fn switched_in(ledger: &Ledger, tx: &Transaction<'_>, row: &JournalRow) -> Result<()> {
     let now = ledger.now();
+    end_overtaken(ledger, tx, row)?;
     if let Some(id) = &row.candidate_id {
         let candidate = candidates::load(tx, id)?;
         candidates::settle_in(ledger, tx, id, Status::Promoted)?;
@@ -607,7 +620,33 @@ pub(crate) fn switched_in(ledger: &Ledger, tx: &Transaction<'_>, row: &JournalRo
              WHERE candidate_id = ?1",
             [&id],
         )?;
-        brake::note_in(ledger, tx, &candidate, Outcome::Failed)?;
+        let sql = "SELECT undone_with IS NOT NULL FROM rollouts WHERE candidate_id = ?1";
+        let goes_with: Option<bool> = tx.query_row(sql, [&id], |row| row.get(0)).optional()?;
+        let outcome = if goes_with == Some(true) {
+            Outcome::Undone
+        } else {
+            Outcome::Failed
+        };
+        brake::note_in(ledger, tx, &candidate, outcome)?;
+    }
+    Ok(())
+}
+
+/// An open change of the same part starts from a version that is not the live one any more. Nobody works with that version from here on,
+/// and nothing that was measured says anything about the new one.
+fn end_overtaken(ledger: &Ledger, tx: &Transaction<'_>, row: &JournalRow) -> Result<()> {
+    let mut statement = tx.prepare_cached(
+        "SELECT candidate_id FROM evolution_candidates WHERE artifact_id = ?1 AND candidate_id IS NOT ?2
+           AND status IN ('awaiting_approval', 'approved', 'shadow', 'canary') AND baseline_sha256 IS NOT ?3",
+    )?;
+    let live = (!journal::is_nothing(&row.new_sha256)).then_some(&row.new_sha256);
+    let ids = statement.query_map(params![row.artifact_id, row.candidate_id, live], |found| {
+        found.get(0)
+    })?;
+    let ids: Vec<String> = ids.collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        let reason = "another version has become the live one meanwhile";
+        give_up_in(ledger, tx, &id, reason)?;
     }
     Ok(())
 }
@@ -670,9 +709,54 @@ pub fn find_on(connection: &Connection, candidate_id: &str) -> Result<Option<Rol
         .transpose()
 }
 
-pub(super) fn load_on(connection: &Connection, candidate_id: &str) -> Result<Rollout> {
+pub fn load_on(connection: &Connection, candidate_id: &str) -> Result<Rollout> {
     find_on(connection, candidate_id)?
         .ok_or_else(|| LedgerError::NotFound(format!("the way of {candidate_id}")))
+}
+
+/// Everything about the way of one change, for whoever shows it or goes on with it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Story {
+    pub candidate_id: String,
+    pub artifact_id: String,
+    pub status: Status,
+    pub reason: Option<String>,
+    pub way: Option<Rollout>,
+    pub watched: Watched,
+    /// The version that comes back when this change is taken back. `None` when the part goes away then, or when the change is not in use.
+    pub before_sha256: Option<String>,
+    /// The changes that go with this one when it is taken back, the newest first.
+    pub later: Vec<String>,
+}
+
+pub fn story_on(connection: &Connection, candidate_id: &str) -> Result<Story> {
+    let candidate = candidates::load(connection, candidate_id)?;
+    let sql = "SELECT reason FROM evolution_candidates WHERE candidate_id = ?1";
+    let reason = connection.query_row(sql, [candidate_id], |row| row.get(0))?;
+    let before = before_on(connection, &candidate)?;
+    let (before_sha256, later) = before.map_or((None, Vec::new()), |it| (it.sha256, it.later));
+    Ok(Story {
+        candidate_id: candidate.candidate_id,
+        artifact_id: candidate.artifact_id,
+        status: candidate.status,
+        reason,
+        way: find_on(connection, candidate_id)?,
+        watched: watched_on(connection, candidate_id)?,
+        before_sha256,
+        later,
+    })
+}
+
+/// `story_on`, for whoever holds no connection.
+pub fn story(ledger: &Ledger, candidate_id: &str) -> Result<Story> {
+    ledger.read(|connection| story_on(connection, candidate_id))
+}
+
+/// Whether any change is in its shadow or its canary now.
+pub fn is_any_watched(ledger: &Ledger) -> Result<bool> {
+    let sql =
+        "SELECT EXISTS (SELECT 1 FROM evolution_candidates WHERE status IN ('shadow', 'canary'))";
+    ledger.read(|connection| Ok(connection.query_row(sql, [], |row| row.get(0))?))
 }
 
 fn read(row: &Row<'_>, candidate_id: &str) -> Result<Rollout> {

@@ -2,7 +2,10 @@
 //! `policy/ability.json`, each time anew. No receipt, model, plugin or project file can name a level, and everything that is missing,
 //! old or damaged means level 0.
 
-use harness_ledger::ability::{Newest, Standing};
+use harness_ledger::ability::{self, ModelRef, Newest, Standing};
+use harness_ledger::evolution::brake;
+use harness_ledger::evolution::proposals::Author;
+use harness_ledger::{Ledger, LedgerError, Transaction};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::OnceLock;
@@ -31,6 +34,27 @@ pub struct Policy {
     pub large: Vec<String>,
     /// How much a change of level 1 may be at most. The kernel counts it in the files.
     pub small_size: Size,
+    /// So many changes may fail one after the other, and then nobody goes on (J4).
+    pub in_a_row: InARow,
+    /// So many changes may become the default in a day, by the lowest level of their models.
+    pub daily: Daily,
+}
+
+/// Failed changes, one after the other.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InARow {
+    /// Of one model. It has level 0 then.
+    pub model: u32,
+    /// Of anybody. All changes wait for the owner then.
+    pub all: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Daily {
+    pub level_1: i64,
+    pub level_2: i64,
 }
 
 /// The files that change, and the lines that go and come.
@@ -73,6 +97,10 @@ impl Policy {
             && !policy.large.is_empty()
             && policy.small_size.files >= 1
             && policy.small_size.lines >= 1
+            && policy.in_a_row.model >= 1
+            && policy.in_a_row.all >= policy.in_a_row.model
+            && policy.daily.level_1 >= 1
+            && policy.daily.level_2 >= policy.daily.level_1
             && policy.small.iter().chain(&policy.large).all(is_known);
         is_sound.then_some(policy)
     }
@@ -103,6 +131,8 @@ pub enum Reason {
     Measured,
     /// The owner has lowered what the measurement gives.
     Lowered,
+    /// Its last changes have failed one after the other.
+    Braked,
     NotMeasured,
     AnotherVersion,
     /// The newest measurement has no result. It goes on now, or it was broken off.
@@ -124,6 +154,9 @@ impl Reason {
         match self {
             Self::Measured => "this is what its newest measurement gives",
             Self::Lowered => "the owner has lowered it, and only a new measurement can raise it",
+            Self::Braked => {
+                "its last changes have failed one after the other, and it waits for a new measurement or for the word of the owner"
+            }
             Self::NotMeasured => "it was not measured on this computer",
             Self::AnotherVersion => "only another version of it was measured",
             Self::Unfinished => {
@@ -163,7 +196,82 @@ impl Judged {
     }
 }
 
-/// The level of a model now.
+/// The level of a model now, with the brake.
+pub fn level_in(
+    tx: &Transaction<'_>,
+    model: &ModelRef<'_>,
+    now_ms: i64,
+) -> harness_ledger::Result<Judged> {
+    let row = brake::in_a_row(tx, Some((model.provider_id, model.model_id)))?;
+    braked(ability::standing_in(tx, model), &row, now_ms)
+}
+
+/// `level_in`, for whoever holds no transaction.
+pub fn level(ledger: &Ledger, model: &ModelRef<'_>) -> harness_ledger::Result<Judged> {
+    let row = brake::failures(ledger, Some((model.provider_id, model.model_id)))?;
+    braked(ability::standing(ledger, model), &row, ledger.now_ms())
+}
+
+/// The level that a measurement gives, unless the last changes of the model have failed one after the other.
+pub fn braked(
+    standing: harness_ledger::Result<Standing>,
+    row: &brake::Row,
+    now_ms: i64,
+) -> harness_ledger::Result<Judged> {
+    let policy = Policy::built_in();
+    let judged = match standing {
+        Ok(standing) => judge(policy, &standing, now_ms),
+        Err(LedgerError::Corrupt(_)) => Judged::nothing(Reason::Damaged),
+        Err(error) => return Err(error),
+    };
+    let holds = policy.is_some_and(|policy| row.failed >= policy.in_a_row.model);
+    // Who has no level for another reason needs a measurement in any case, and that reason says more.
+    Ok(if holds && judged.level > 0 {
+        Judged::nothing(Reason::Braked)
+    } else {
+        judged
+    })
+}
+
+/// The exact model that wrote a part of a change.
+#[must_use]
+pub fn model_of(author: &Author) -> ModelRef<'_> {
+    ModelRef {
+        provider_id: &author.provider_id,
+        model_id: &author.model_id,
+        version: &author.version,
+        quantization: author.quantization.as_deref(),
+    }
+}
+
+/// The lowest level of all that wrote a part of a change. Every one needs at least `needed`. What only a person wrote has level 2.
+pub fn lowest_in(
+    tx: &Transaction<'_>,
+    authors: &[Author],
+    needed: u8,
+    now_ms: i64,
+) -> harness_ledger::Result<u8> {
+    let mut lowest = 2;
+    for author in authors {
+        let judged = level_in(tx, &model_of(author), now_ms)?;
+        if judged.level < needed {
+            return Err(LedgerError::Refused {
+                code: "ERR_ABILITY_LEVEL",
+                rpc: -32001,
+                message: format!(
+                    "{} has level {} and this change needs level {needed}: {}",
+                    author.model_id,
+                    judged.level,
+                    judged.reason.text()
+                ),
+            });
+        }
+        lowest = lowest.min(judged.level);
+    }
+    Ok(lowest)
+}
+
+/// The level that a measurement alone gives.
 #[must_use]
 pub fn judge(policy: Option<&Policy>, standing: &Standing, now_ms: i64) -> Judged {
     let Some(policy) = policy else {

@@ -1,14 +1,16 @@
 //! The gate of a change (plan §10.3, §11.3, H11). The kernel puts the facts together and starts the gate of its own installation, which
 //! reads the runs of the arena itself. Whoever asks names a candidate and a trial, and cannot send a number, a verdict or an answer.
 
-use crate::ability::{Judged, Policy, Reason, judge};
+use crate::ability::{self, model_of};
 use crate::app::App;
 use crate::errors::{KernelError, short};
 use crate::exam::last_text;
 use crate::own_program::Program;
-use harness_ledger::ability::{self, ModelRef};
+use harness_ledger::ability::ModelRef;
 use harness_ledger::arena::Allowance;
 use harness_ledger::evolution::gate::{Answered, Known};
+use harness_ledger::evolution::goods::Items;
+use harness_ledger::evolution::look;
 use harness_ledger::evolution::proposals::Proposal;
 use harness_ledger::{Ledger, LedgerError};
 use harness_protocol::contracts_generated::artifact_generated::{
@@ -38,17 +40,34 @@ const LIMIT: Duration = Duration::from_secs(600);
 const NEEDS_OWNER: &str = "ERR_CRITIC_NEEDS_OWNER";
 
 /// What the kernel itself needs of the rules.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Rules {
     pub sha256: String,
+    /// The shadow, the canary and the way back.
+    pub watch: look::Rules,
+    pub drift: Drift,
     /// How often the private and the sealed tasks may be looked at.
     pub private: Allowance,
     pub sealed: Allowance,
 }
 
+/// When the live state is compared with the last good one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Drift {
+    pub promotions: i64,
+    pub days: i64,
+    pub most_lost: f64,
+}
+
 impl Rules {
     fn read(bytes: &[u8]) -> Option<Self> {
         let rules: Value = serde_json::from_slice(bytes).ok()?;
+        let count = |part: &str, name: &str| rules[part][name].as_i64().filter(|one| *one >= 1);
+        let share = |part: &str, name: &str| {
+            rules[part][name]
+                .as_f64()
+                .filter(|one| *one > 0.0 && *one <= 0.5)
+        };
         let looks = |stage: &str| {
             let number = |name: &str| rules[stage][name].as_i64().filter(|number| *number >= 1);
             Some(Allowance {
@@ -62,6 +81,24 @@ impl Rules {
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
                 .collect(),
+            watch: look::Rules {
+                share: share("canary", "share")?,
+                sessions: count("canary", "sessions")?,
+                looks: count("canary", "looks")?,
+                days: count("canary", "days")?,
+                shadow_sessions: count("shadow", "sessions")?,
+                shadow_days: count("shadow", "days")?,
+                margin: share("rollback", "margin")?,
+                most_growth: rules["rollback"]["most_growth"]
+                    .as_f64()
+                    .filter(|one| *one >= 1.0)?,
+                level: share("rollback", "level")?,
+            },
+            drift: Drift {
+                promotions: count("drift", "promotions")?,
+                days: count("drift", "days")?,
+                most_lost: share("drift", "most_lost")?,
+            },
             private: looks("private")?,
             sealed: looks("sealed")?,
         })
@@ -102,6 +139,23 @@ pub fn question(
     let goal = said["goal"].as_str();
     goal.map(str::to_owned)
         .ok_or_else(|| GATE.silent("the gate made no question"))
+}
+
+/// How the live versions together compare with the last good state: `fine`, `worse` or `undecided`.
+pub fn compare_states(
+    app: &App,
+    experiment_id: &str,
+    good: &Items,
+    live: &Items,
+) -> Result<&'static str, KernelError> {
+    let facts = json!({"good": good, "live": live});
+    let said = ask(app, "drift", experiment_id, facts, Map::new())?;
+    match said["verdict"].as_str() {
+        Some("fine") => Ok("fine"),
+        Some("worse") => Ok("worse"),
+        Some("undecided") => Ok("undecided"),
+        _ => Err(GATE.silent("the gate compared nothing")),
+    }
 }
 
 /// The letter of the new version, by lot.
@@ -242,25 +296,10 @@ pub fn ring0_of(manifest: &ArtifactManifest, change: &Change) -> Vec<String> {
 /// Every model that wrote a part of it, with its level now.
 fn authors(ledger: &Ledger, proposal: &Proposal) -> Result<Vec<Value>, KernelError> {
     let found = proposal.authors.iter().map(|author| {
-        let model = ModelRef {
-            provider_id: &author.provider_id,
-            model_id: &author.model_id,
-            version: &author.version,
-            quantization: author.quantization.as_deref(),
-        };
-        let level = level_of(ledger, &model)?;
+        let level = ability::level(ledger, &model_of(author))?.level;
         Ok(json!({"model_id": author.model_id, "level": level}))
     });
     found.collect()
-}
-
-fn level_of(ledger: &Ledger, model: &ModelRef<'_>) -> Result<u8, KernelError> {
-    let judged = match ability::standing(ledger, model) {
-        Ok(standing) => judge(Policy::built_in(), &standing, ledger.now_ms()),
-        Err(LedgerError::Corrupt(_)) => Judged::nothing(Reason::Damaged),
-        Err(error) => return Err(error.into()),
-    };
-    Ok(judged.level)
 }
 
 /// What the critic has said, from the record of its run. A run whose model is not exactly known has level 0.
@@ -269,7 +308,7 @@ fn critic(app: &App, known: &Known) -> Result<Option<Value>, KernelError> {
         return Ok(None);
     };
     let level = match &answered.version {
-        Some(version) => level_of(&app.ledger, &model_of(answered, version))?,
+        Some(version) => ability::level(&app.ledger, &critic_model(answered, version))?.level,
         None => 0,
     };
     let authors = &known.proposal.authors;
@@ -288,7 +327,7 @@ fn critic(app: &App, known: &Known) -> Result<Option<Value>, KernelError> {
     })))
 }
 
-fn model_of<'a>(answered: &'a Answered, version: &'a str) -> ModelRef<'a> {
+fn critic_model<'a>(answered: &'a Answered, version: &'a str) -> ModelRef<'a> {
     ModelRef {
         provider_id: &answered.provider_id,
         model_id: &answered.model_id,
@@ -335,6 +374,25 @@ mod tests {
                     let found = read(&|data| data[stage][name] = wrong.clone());
                     assert_eq!(found, None, "{stage}.{name} = {wrong}");
                 }
+            }
+        }
+        for (part, name) in [
+            ("shadow", "sessions"),
+            ("shadow", "days"),
+            ("canary", "share"),
+            ("canary", "sessions"),
+            ("canary", "looks"),
+            ("canary", "days"),
+            ("rollback", "margin"),
+            ("rollback", "most_growth"),
+            ("rollback", "level"),
+            ("drift", "promotions"),
+            ("drift", "days"),
+            ("drift", "most_lost"),
+        ] {
+            for wrong in [json!(0), json!(-1), json!(null), json!("1")] {
+                let found = read(&|data| data[part][name] = wrong.clone());
+                assert_eq!(found, None, "{part}.{name} = {wrong}");
             }
         }
         assert_eq!(Rules::read(&RULES[1..]), None);

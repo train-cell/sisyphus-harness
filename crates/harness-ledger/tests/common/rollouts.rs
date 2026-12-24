@@ -6,7 +6,7 @@ use super::{Home, contract, fresh_clocked, hash_of, receipt, seed_session_on};
 use harness_ledger::budget::{self, Reservation};
 use harness_ledger::evolution::candidates::{self, CandidateRecord, CandidateStatus as Status};
 use harness_ledger::evolution::look::Rules;
-use harness_ledger::evolution::proposals::{self, NewProposal};
+use harness_ledger::evolution::proposals::{self, Author, NewProposal};
 use harness_ledger::evolution::rollout::{self, Served};
 use harness_ledger::evolution::{brake, gate};
 use harness_ledger::journal::{self, JournalState};
@@ -319,8 +319,13 @@ impl World {
 
     /// A change that is in use, after a canary that ended well.
     pub fn in_use(&self, id: &str, artifact: &str, old: &str) {
+        self.in_use_by(id, artifact, old, &[]);
+    }
+
+    pub fn in_use_by(&self, id: &str, artifact: &str, old: &str, models: &[(&str, &str)]) {
         self.propose(id, artifact, id, |new| {
             new.candidate.baseline_sha256 = Some(hash_of(old));
+            new.authors = authors(models);
         });
         self.decide(id, "accept", "automatic");
         self.shadow(id).unwrap();
@@ -355,4 +360,15 @@ impl World {
 
 pub fn code<T>(result: Result<T>) -> &'static str {
     result.err().as_ref().map_or("fine", LedgerError::code)
+}
+
+/// The exact models that wrote a change.
+pub fn authors(models: &[(&str, &str)]) -> Vec<Author> {
+    let named = models.iter().map(|(provider, model)| Author {
+        provider_id: (*provider).into(),
+        model_id: (*model).into(),
+        version: "rev-1".into(),
+        quantization: None,
+    });
+    named.collect()
 }

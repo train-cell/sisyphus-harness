@@ -146,12 +146,12 @@ fn what_the_owner_says_yes_to_is_this_version_and_this_word_of_the_gate() {
     let world = World::new();
     world.accepted("cand-1", PART, "owner");
     let candidate = world.candidate("cand-1");
-    let text = rollout::yes_text(&candidate, Some("a"), "now");
-    assert_ne!(text, rollout::yes_text(&candidate, Some("b"), "now"));
-    assert_ne!(text, rollout::yes_text(&candidate, Some("a"), "later"));
+    let text = rollout::yes_of(&candidate, Some("a"), "now");
+    assert_ne!(text, rollout::yes_of(&candidate, Some("b"), "now"));
+    assert_ne!(text, rollout::yes_of(&candidate, Some("a"), "later"));
     let mut other = candidate;
     other.candidate_sha256 = hash_of("something else");
-    assert_ne!(text, rollout::yes_text(&other, Some("a"), "now"));
+    assert_ne!(text, rollout::yes_of(&other, Some("a"), "now"));
 }
 
 #[test]
@@ -536,7 +536,10 @@ fn an_older_version_that_comes_back_takes_all_later_changes_with_it() {
     assert_eq!(way.sha256, Some(hash_of("v1")));
     assert!(later("cand-3").unwrap().later.is_empty());
     world
-        .write(|tx| rollout::intend_undo_in(tx, "cand-2", "Δεν μου άρεσε"))
+        .write(|tx| rollout::intend_undo_in(tx, "cand-2", "Δεν μου άρεσε", None))
+        .unwrap();
+    world
+        .write(|tx| rollout::intend_undo_in(tx, "cand-3", "Μαζί με το άλλο", Some("cand-2")))
         .unwrap();
     world
         .switch(PART, None, Some(&hash_of("cand-3")), &hash_of("cand-1"))
@@ -544,7 +547,11 @@ fn an_older_version_that_comes_back_takes_all_later_changes_with_it() {
     let states = ["cand-1", "cand-2", "cand-3"].map(|id| world.status(id));
     assert_eq!(states, [S::Promoted, S::RolledBack, S::RolledBack]);
     assert_eq!(world.reason("cand-2").as_deref(), Some("Δεν μου άρεσε"));
-    assert_eq!(world.failed_in_a_row(None), 2);
+    assert_eq!(
+        world.failed_in_a_row(None),
+        1,
+        "the later one only went with it"
+    );
     assert!(later("cand-1").unwrap().later.is_empty());
     assert!(later("cand-2").is_none(), "it is no longer in use");
     // From here it goes on, and what was taken back is not a part of the way.

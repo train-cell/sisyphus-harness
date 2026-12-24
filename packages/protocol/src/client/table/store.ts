@@ -9,13 +9,13 @@ import {
   int,
   list,
   literal,
-  never,
   nullable,
   object,
   oneOf,
   optional,
   str,
 } from "../checks.ts";
+import { type RolloutStory, rolloutStory } from "./rollout.ts";
 import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 
 type ArtifactManifest = ContractTypes["ArtifactManifest"];
@@ -60,8 +60,11 @@ export interface StoreMethods {
     params: { candidate: string; manifest: ArtifactManifest };
     result: { artifact_id: string; sha256: string };
   };
-  /** Every call is refused: a promotion needs the receipt of the promotion gate (M4.4). It never answers. */
-  "store.approve_and_promote": { params: { artifact_id: string; sha256: string }; result: never };
+  /** Takes the next step of the accepted change that brings this version. Any other version is refused. */
+  "store.approve_and_promote": {
+    params: { artifact_id: string; sha256: string };
+    result: RolloutStory;
+  };
   "store.rollback": { params: { artifact_id: string; sha256: string }; result: RollbackReceipt };
   "store.check_drift": {
     params: { artifact_id: string };
@@ -183,9 +186,9 @@ export const storeSpecs: Specs<StoreMethods> = {
     principals: OWNER_SYSTEM,
     writes: true,
     repeat: "command_id",
-    types: { params: "ArtifactRef", result: "none" },
+    types: { params: "ArtifactRef", result: "RolloutStory" },
     params: artifactRef,
-    result: never,
+    result: rolloutStory,
   },
   "store.rollback": {
     principals: OWNER_SYSTEM,
