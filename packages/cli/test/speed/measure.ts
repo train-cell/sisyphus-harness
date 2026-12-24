@@ -15,6 +15,9 @@ import type { KernelClient } from "@harness/protocol";
 import { parseCassette } from "@harness/testkit";
 import { openScene, type Scene } from "../../src/demo/scene.ts";
 
+/** The words of all processes of a busy computer are more than the usual megabyte, and a part of them would hide one. */
+const ALL_PROCESSES = 64 * 1024 * 1024;
+
 const BIN = fileURLToPath(new URL("../../src/bin.ts", import.meta.url));
 const STARTS = 15;
 const TURNS = 60;
@@ -109,7 +112,10 @@ export async function turns(
 
 /** Everything that this program has started, and what that has started. */
 function descendants(): string[] {
-  const { stdout } = spawnSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8" });
+  const { stdout } = spawnSync("ps", ["-axo", "pid=,ppid=,command="], {
+    encoding: "utf8",
+    maxBuffer: ALL_PROCESSES,
+  });
   const rows = stdout.split("\n").flatMap((line) => {
     const [, pid, parent, command] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
     return command === undefined ? [] : [{ pid, parent, command }];
