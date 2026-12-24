@@ -5,6 +5,7 @@ trial has some thousand attempts. Everything after it is what the kernel does.""
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -98,6 +99,12 @@ class Road:
             "promotion.rollout", {"candidate_id": made.candidate_id}
         )
         return found
+
+    def damaged(self, sql: str, made: Proposal) -> None:
+        """Somebody else has written into the ledger."""
+        path = self.desk.home / "state" / "ledger.sqlite"
+        with self.desk.work.lab.stopped(), sqlite3.connect(path) as ledger:
+            assert ledger.execute(sql, (made.candidate_id,)).rowcount == 1
 
     # ---------- the work of a person ----------
 

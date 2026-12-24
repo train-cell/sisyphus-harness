@@ -42,7 +42,7 @@ from harness_evolve.propose.rank import (
     weigh,
     with_upkeep,
 )
-from harness_evolve.propose.runs import GONE, NOBODY, OF_A_LESSON, tidy, writes_of
+from harness_evolve.propose.runs import GONE, NOBODY, tidy, writes_of
 from harness_evolve.propose.stage import stage
 from harness_evolve.propose.trial import Refused, Trial, Writing
 from harness_evolve.propose.words import (
@@ -80,6 +80,9 @@ _REFUSALS: Final = {
     "ERR_CHANGE_KNOWN": "refused",
     "ERR_CANDIDATE_OPEN": "refused",
     "ERR_STALE_BASE": "refused",
+    # The files of this one part are damaged, or they are not where they belong. The others go on.
+    "ERR_ARTIFACT_CORRUPT": "refused",
+    "ERR_ARTIFACT_PATH": "refused",
 }
 
 
@@ -238,7 +241,10 @@ class Proposer:
         if not is_on(self._system, PROPOSE):
             raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is proposed")
         self._tidy()
-        worth = self.worth_of(case, draft.tokens_each)
+        # A person reads the lines of a rule and decides, so nothing is compared. A skill goes
+        # through the gate (`runs.is_taught`).
+        trial_costs = Amount(0.0, 0, 0.0) if draft.part.kind == RULE else None
+        worth = self.worth_of(case, draft.tokens_each, trial_costs)
         with self._trial(case, draft.part) as trial:
             try:
                 trial.begin(worth.costs.trial)
@@ -246,10 +252,10 @@ class Proposer:
                 return none_for(case, refused.code, refused.why, worth)
             return self._keep(case, shown, draft, worth, trial, authors, is_staged=is_staged)
 
-    def worth_of(self, case: Case, tokens_each: int = 0) -> Worth:
+    def worth_of(self, case: Case, tokens_each: int = 0, trial: Amount | None = None) -> Worth:
         """What the change is expected to bring, against the whole comparison, the time of the
         person who reads it, and its tokens in every session."""
-        costs = Costs(self._comparison(case), REVIEW)
+        costs = Costs(self._comparison(case) if trial is None else trial, REVIEW)
         return weigh(case, with_upkeep(costs, tokens_each=tokens_each, sessions=case.of_tasks))
 
     def worth_before(self, case: Case) -> Worth:
@@ -260,10 +266,7 @@ class Proposer:
         """The whole trial that the gate asks for (`harness_eval.gate.size`), if it goes to its end.
         Each attempt is taken for as expensive as the most expensive task that was seen, or as a
         task of the arena may be, and none gets more. One that nobody has counted can have been any
-        of them, so it counts as an ordinary one. A lesson is not compared: a person reads it and
-        decides."""
-        if case.case_id.startswith(OF_A_LESSON):
-            return Amount(0.0, 0, 0.0)
+        of them, so it counts as an ordinary one."""
         benefit = Metric.TOKENS if lane_of(case) == SAVING else FIX
         attempts = attempts_of(load_policy(), benefit, tasks_in())
         tokens = [A_TASK_TOKENS if one.tokens is None else one.tokens for one in case.occasions]

@@ -7,6 +7,9 @@ place among the candidates. One lesson is one change.
 
 The lines of a lesson are written by our own code. The steps of a skill from a hard task are
 commands that a model chose, so that exact model stands in the proposal and needs its level (J3).
+
+A rule waits only for the yes of its person. A skill is more than lines that a person can judge, so
+it goes through the gate (`runs.is_taught`).
 """
 
 from __future__ import annotations
@@ -198,6 +201,9 @@ def _next(
     refused: set[str] = set()
     for one in proposer.candidates_of(artifact_id):
         candidate = one["candidate"]
+        if one.get("is_untried"):
+            # Nobody has decided about it, for example because another version came into use first.
+            continue
         if candidate["status"] not in GONE and candidate["status"] != "promoted":
             return None
         tried.add(candidate["candidate_sha256"])
