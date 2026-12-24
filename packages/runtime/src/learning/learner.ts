@@ -3,7 +3,6 @@
  * test, find the place, replay without and with the text, and hand over a candidate. Whatever stops on the way leaves
  * nothing behind but a note in the record.
  */
-import { randomUUID } from "node:crypto";
 import { type ContractTypes, canonicalJson, type KernelClient } from "@harness/protocol";
 import { codeOf, RuntimeError } from "../errors.ts";
 import type { Run } from "../kernel/run-store.ts";
@@ -30,6 +29,7 @@ import {
   type Way,
 } from "./learned.ts";
 import type { Expectation, Language, Lesson } from "./lesson.ts";
+import { locked, STORE_LOCK } from "./lock.ts";
 import { isWorkOfPerson, type KnownRuns, type OriginOf } from "./origin.ts";
 import { type Decision, type OwnFile, placeFor } from "./place.ts";
 import { read } from "./reading.ts";
@@ -75,13 +75,6 @@ const RECENT_RUNS = 6;
 const RUNS_FOR_LEARN = 20;
 const MAX_RETRIES = 20;
 const MAX_SOURCE = 512;
-/** One learner after the other, whatever its project is. The kernel wants locks in their order, so it comes after `learning.…`. */
-const STORE_LOCK = "store.learning";
-/** How long one learner waits for another one, and how often it asks. */
-const LOCK_WAIT_MS = 60_000;
-const LOCK_PAUSE_MS = 100;
-const RELEASE_MS = 2_000;
-
 interface Lead {
   readonly way: Way;
   readonly reason: string | null;
@@ -107,7 +100,6 @@ type Came = readonly [code: LearnedCode, more: Partial<Learned>];
 
 export class Learner {
   readonly #deps: LearnerDeps;
-  readonly #name = `learning-${randomUUID()}`;
   /** One after the other, because two lessons may change the same text. */
   #last: Promise<unknown> = Promise.resolve();
 
@@ -299,26 +291,14 @@ export class Learner {
     let came: Came;
     try {
       const name = `learning.${project.project_id}`;
-      came = await this.#locked(name, signal, () => this.#propose(lead, example, signal));
+      came = await locked(this.#deps.system, name, signal, () =>
+        this.#propose(lead, example, signal),
+      );
     } catch (error) {
       if (signal.aborted) throw error;
       came = ["learning_failed", { error: codeOf(error) }];
     }
     return this.#ended(came[0], lead, came[1]);
-  }
-
-  /** Does the work while nobody else has this lock. */
-  async #locked<T>(name: string, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
-    const { system } = this.#deps;
-    const lock = { locks: [{ kind: "resource" as const, name }], owner: this.#name };
-    await takeLock(system, lock, signal);
-    try {
-      return await work();
-    } finally {
-      // A proposal that stands is not unsaid by an answer that is lost here.
-      const freed = system.call("guards.release_lock", lock, { deadlineMs: RELEASE_MS });
-      await freed.catch(() => undefined); // intentionally ignored: the lock ends with the connection
-    }
   }
 
   async #propose(lead: Lead, example: string, signal: AbortSignal): Promise<Came> {
@@ -338,7 +318,7 @@ export class Learner {
     if (outcome === "passes_without") return ["works_without_it", {}];
     if (outcome === "does_not_help") return ["does_not_help", {}];
     // Learners of other projects may have changed the same skill during the replays, so it is read again, by one at a time.
-    const stored = await this.#locked(STORE_LOCK, signal, async () => {
+    const stored = await locked(system, STORE_LOCK, signal, async () => {
       const now = await this.#plan(lead, example, test);
       const isTried = canonicalJson(now.draft?.guidance ?? null) === canonicalJson(draft.guidance);
       if (now.draft === null || !isTried) {
@@ -405,29 +385,6 @@ export class Learner {
       ...model,
     });
     return learned;
-  }
-}
-
-interface Lock {
-  readonly locks: { kind: "resource"; name: string }[];
-  readonly owner: string;
-}
-
-/**
- * Asks again and again, and does not let the kernel wait: everybody in this program uses the one connection, and a waiting
- * call would keep all others back. The lock ends with the connection, so a program that dies leaves none.
- */
-async function takeLock(system: KernelClient, lock: Lock, signal: AbortSignal): Promise<void> {
-  const until = performance.now() + LOCK_WAIT_MS;
-  for (;;) {
-    signal.throwIfAborted();
-    try {
-      await system.call("guards.acquire_lock", { ...lock, wait_ms: 0 });
-      return;
-    } catch (error) {
-      if (codeOf(error) !== "ERR_LOCKED" || performance.now() > until) throw error;
-    }
-    await new Promise((done) => setTimeout(done, LOCK_PAUSE_MS));
   }
 }
 

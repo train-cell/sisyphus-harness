@@ -34,7 +34,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M3.2 | Session search | §9.1 | done | 9e24d8d31bc0 |
 | M3.3 | Corrections and `/learn` | §9.2 | done | e8863f2efda9 |
 | M3.4 | Skills and Curator | §9.3, H9 | done | 1859fc5c0213 |
-| M3.5 | Show me once | §9.2 | not started | - |
+| M3.5 | Show me once | §9.2 | done | c560e8d3a3e2 |
 | M3.6 | Distillation | §9.4 | done | 4d3fc6541040 |
 | M4.1 | Observer | §10.1, H10 | not started | - |
 | M4.2 | Change contracts | §10.1, H10 | not started | - |
