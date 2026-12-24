@@ -132,16 +132,20 @@ export class Browser {
     return new Browser(server, set.split(";")[0] ?? "", dataOf<NewSession>(answer).csrf_token);
   }
 
+  /** What the page shows with every request. */
+  get #shown() {
+    return { cookie: this.cookie, "x-csrf-token": this.csrf };
+  }
+
   get(path: string, headers: Headers = {}): Promise<Answer> {
-    return send(this.server, "GET", `/api/v1${path}`, { cookie: this.cookie, ...headers });
+    return send(this.server, "GET", `/api/v1${path}`, { ...this.#shown, ...headers });
   }
 
   change(method: string, path: string, body?: unknown, headers: Headers = {}): Promise<Answer> {
     const all = {
-      cookie: this.cookie,
+      ...this.#shown,
       origin: this.server.origin,
       "content-type": "application/json",
-      "x-csrf-token": this.csrf,
       ...headers,
     };
     const text = body === undefined ? undefined : JSON.stringify(body);
@@ -160,7 +164,7 @@ export class Browser {
   async *follow(runId: string, after = 0): AsyncGenerator<StreamMessage, void, undefined> {
     const leave = new AbortController();
     const response = await fetch(`${this.server.origin}/api/v1/runs/${runId}/events`, {
-      headers: { cookie: this.cookie, "last-event-id": String(after) },
+      headers: { ...this.#shown, "last-event-id": String(after) },
       signal: leave.signal,
     });
     if (!response.ok || response.body === null) throw new Error(await response.text());

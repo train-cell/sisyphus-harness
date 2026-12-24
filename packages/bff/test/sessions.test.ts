@@ -101,10 +101,27 @@ describe("a session", () => {
     const { csrf_token, ...session } = dataOf<NewSession>(answer);
     expect(csrf_token).toMatch(/^[\w-]{43}$/);
     expect(session).toEqual({ expires_at: expect.any(String), project: null, command: "harness" });
-    // A cookie also reaches other ports of this computer. Whoever has only that never gets the token, so they can change nothing.
-    const later = await send(server, "GET", "/api/v1/auth/session", { cookie: pair });
+    const both = { cookie: pair, "x-csrf-token": csrf_token };
+    const later = await send(server, "GET", "/api/v1/auth/session", both);
     expect(dataOf(later)).toEqual(session);
     expect(later.text).not.toContain(csrf_token);
+  });
+
+  it("is not open to a program on another port that got the cookie from the browser", async () => {
+    const server = await serve();
+    const browser = await Browser.signIn(server);
+    const reads = [...BUILT, ...MISSING.map(({ method, path }) => [method, path] as const)]
+      .filter(([method]) => method === "GET")
+      .map(([, path]) => `/api/v1${path.replace(/:\w+/g, "x")}`);
+    expect(reads.length).toBeGreaterThan(20);
+    for (const path of reads)
+      for (const token of [undefined, "", "wrong", browser.csrf.slice(1)]) {
+        const headers = { cookie: browser.cookie, "x-csrf-token": token };
+        const answer = await send(server, "GET", path, headers);
+        expect([path, answer.status, codeOf(answer)]).toEqual([path, 401, "ERR_SESSION"]);
+      }
+    const health = await send(server, "GET", "/api/v1/health", { cookie: browser.cookie });
+    expect(dataOf(health)).toEqual({ status: "ok", api: 1 });
   });
 
   it("is needed on every route, and nothing in the address replaces it", async () => {

@@ -46,7 +46,7 @@ export interface SessionView {
 
 /**
  * What signing in gives, and only that one time. A cookie knows no ports: this browser also shows it to another program on this computer
- * that listens on 127.0.0.1 and that a person opens. The token never goes there, so the cookie alone changes nothing and approves nothing.
+ * that listens on 127.0.0.1 and that a person opens. The token never goes there, so the cookie alone reads nothing and changes nothing.
  */
 export interface NewSession extends SessionView {
   readonly csrf_token: string;

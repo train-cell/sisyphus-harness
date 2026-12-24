@@ -39,13 +39,13 @@ What it cannot do yet:
 
 The server listens on `127.0.0.1` and has no setting for another address. Before anything reads a request, `src/guard.ts` compares the
 host, the origin and the port letter by letter. `localhost`, a name that points here, a page of another port and a proxy are refused.
-Then comes the session, then for each change a token, then the project of the run, and at the end the kernel, which decides.
+Then comes the session with its token, then the project of the run, and at the end the kernel, which decides.
 
 - The code stands in the terminal only: not in the address, in no log and not in the JSON of the command. Without a terminal it is shown
   only with `--print-code`.
 - The key of the session is a cookie that no script can read. Cookies know no ports, so the browser also shows it to another program that
-  listens on `127.0.0.1` and that you open there. For that reason the token for changes is given once, when you sign in, and is kept only
-  for this port. The cookie alone can read what the page can read, and can change and approve nothing.
+  listens on `127.0.0.1` and that you open there. For that reason every request also needs a token. It is given once, when you sign in, and
+  is kept only for this port. The cookie alone can read nothing, change nothing and approve nothing.
 - Everything that tools, models and files say is shown as text. Signs that a terminal obeys and signs that nobody sees are taken out, or
   written out (`⟨U+202E⟩`) where you decide by them. A web address becomes a link only when it leads to a public name.
 - Whoever can start programs under your name on this computer can also ask the kernel directly. The page does not protect against them.

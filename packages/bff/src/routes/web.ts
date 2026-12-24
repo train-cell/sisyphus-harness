@@ -38,15 +38,22 @@ export function refuse(c: Request, error: unknown): Response {
   return c.json(body, status);
 }
 
-export function sessionOf(c: Request, { sessions, cookie }: Server): Session {
+interface Shown {
+  /** The session that the cookie names, or null. */
+  readonly session: Session | null;
+  /** Whether the token of the page came with it. A browser shows the cookie to every port of this address, but only the page has the token. */
+  readonly isPage: boolean;
+}
+
+export function shownBy(c: Request, { sessions, cookie }: Server): Shown {
   const session = sessions.find(getCookie(c, cookie()));
-  if (session === null) throw new ApiError(401, "ERR_SESSION", "sign in first");
-  return session;
+  const token = c.req.header(CSRF_HEADER) ?? "";
+  return { session, isPage: session !== null && isSame(token, session.csrf) };
 }
 
 type Handler = (c: Request, session: Session) => Response | Promise<Response>;
 
-/** A route behind a session. Everything but reading needs the token of the page too, which no other site can know. */
+/** A route behind a session: the cookie and the token of the page together. With the cookie alone nothing is read and nothing is changed. */
 export function route(
   app: App,
   server: Server,
@@ -55,9 +62,11 @@ export function route(
   handle: Handler,
 ): void {
   app.on(method, `${API}${path}`, (c) => {
-    const session = sessionOf(c, server);
-    if (method !== "GET" && !isSame(c.req.header(CSRF_HEADER) ?? "", session.csrf))
-      throw new ApiError(403, "ERR_CSRF", "the token of the page is missing or wrong");
+    const { session, isPage } = shownBy(c, server);
+    // A window without the token has to sign in, like one without a session.
+    if (session === null || (method === "GET" && !isPage))
+      throw new ApiError(401, "ERR_SESSION", "sign in first");
+    if (!isPage) throw new ApiError(403, "ERR_CSRF", "the token of the page is missing or wrong");
     return handle(c, session);
   });
 }

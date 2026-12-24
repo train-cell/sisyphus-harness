@@ -51,7 +51,10 @@ async function another(browser: Browser, run: string): Promise<Page> {
 /** The receipt as the terminal shows it, and as the page gets it. */
 async function receipts(page: Page, run: string): Promise<readonly [unknown, unknown]> {
   const said = await stage.shop.cli(["review", run, "--json"]);
-  const answer = await page.request.get(`${origin()}/api/v1/runs/${run}/receipt`);
+  const token = await page.evaluate(() => localStorage.getItem("token") ?? "");
+  const answer = await page.request.get(`${origin()}/api/v1/runs/${run}/receipt`, {
+    headers: { "x-csrf-token": token },
+  });
   const { data } = (await answer.json()) as { data: { receipt: unknown } };
   return [(said.json() as { run: { receipt: unknown } }).run.receipt, data.receipt];
 }

@@ -38,7 +38,7 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 /**
- * The token that every change needs. The server gives it once, when somebody signs in. It is kept where only pages of exactly this address
+ * The token that every request needs beside the cookie. The server gives it once, when somebody signs in. It is kept where only pages of exactly this address
  * can read it, so all windows have the one of the last sign-in.
  */
 const TOKEN = "token";
@@ -62,11 +62,10 @@ export function token(): string {
   }
 }
 
-/** A change. The token shows that it comes from this page and not from another one in the same browser. */
 export function change<T>(method: "POST" | "DELETE", path: string, body: object = {}): Promise<T> {
   return send<T>(path, {
     method,
-    headers: { "content-type": "application/json", [CSRF_HEADER]: token() },
+    headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
 }
@@ -93,13 +92,17 @@ async function send<T>(path: string, options: RequestInit): Promise<T> {
   return dataOf<T>(response);
 }
 
+/** The token shows that a request comes from this page, and not from another program that the same browser gave the cookie. */
 export async function reach(path: string, options: RequestInit): Promise<Response> {
+  const headers = new Headers(options.headers);
+  headers.set(CSRF_HEADER, token());
   try {
     return await fetch(`${API}${path}`, {
       credentials: "same-origin",
       cache: "no-store",
       redirect: "error",
       ...options,
+      headers,
     });
   } catch (error) {
     if (options.signal?.aborted === true) throw error;

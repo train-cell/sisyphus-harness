@@ -234,6 +234,7 @@ describe("a reader that is too slow", () => {
         "GET /api/v1/runs/run-stuck/events HTTP/1.1",
         `Host: ${new URL(server.origin).host}`,
         `Cookie: ${browser.cookie}`,
+        `X-CSRF-Token: ${browser.csrf}`,
         "\r\n",
       ].join("\r\n"),
     );

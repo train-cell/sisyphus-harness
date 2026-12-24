@@ -1,17 +1,16 @@
 /** How the server is, and the routes that it does not have. */
-import { getCookie } from "hono/cookie";
 import { ApiError, apiErrorOf } from "../errors.ts";
 import { read } from "../kernel.ts";
 import type { Session } from "../sessions.ts";
 import { API, API_VERSION, type Health, type HealthInside } from "../wire.ts";
 import { MISSING } from "./catalog.ts";
-import { type App, answer, route, type Server } from "./web.ts";
+import { type App, answer, route, type Server, shownBy } from "./web.ts";
 
 export function systemRoutes(app: App, server: Server): void {
   app.get(`${API}/health`, async (c) => {
     const health: Health = { status: "ok", api: API_VERSION };
-    const session = server.sessions.find(getCookie(c, server.cookie()));
-    if (session === null) return answer(c, health);
+    const { session, isPage } = shownBy(c, server);
+    if (session === null || !isPage) return answer(c, health);
     const unavailable = MISSING.map(({ method, path }) => `${method} ${API}${path}`);
     return answer<HealthInside>(c, { ...health, kernel: await kernelOf(session), unavailable });
   });
