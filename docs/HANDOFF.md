@@ -22,7 +22,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M1.7 | Hooks | H5 | done | 6d631830ec95 |
 | M1.8 | Interaction | §7.6 | building | - |
 | M1.9 | Entry points | §7.7, H12 | done | c28846286520 |
-| M2.1 | Model profiles | §8.1 | not started | - |
+| M2.1 | Model profiles | §8.1 | done | f05785a22bf9 |
 | M2.2 | Router | §8.2, §8.5, H8 | not started | - |
 | M2.3 | Orchestration modes | §8.3, H4 | not started | - |
 | M2.4 | Automatic approval review | §6.2, §7.6 | not started | - |
@@ -92,22 +92,23 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-24, 02:35. Build gate M0 has passed (tag `m0-build`), 19 of 61 chunks are on main, M6.1 is the last one.
-The order of landing is M1.9, M3.3, M2.1, M3.5, M2.5, M2.2 (by decision D27 where a card names a chunk that is not on main yet).
+State of 2026-12-24, 04:54. Build gate M0 has passed (tag `m0-build`), 23 of 61 chunks are on main, M2.1 is the last one.
+The order of landing is M2.2 or M2.5 (whichever is ready first), then M2.7, then M2.3 (by decision D27 where a card names a chunk that is
+not on main yet).
 
-- M1.9 (`build/M1.9`, entry points): joined with main and with the finished part of M1.8 (D30), reviewed twice in its Ring 0 part and
-  repaired, full check green. It lands now.
-- M3.3 (`build/M3.3`, corrections and `/learn`): built, reviewed, repaired, joined with main. It lands after M1.9.
-- M3.5 (`build/M3.5`, show me once): built. An agent reviews and repairs it.
-- M2.1 (`build/M2.1`, model profiles, Appendix J2 and J3): both reviews are done. An agent repairs what the second one found. Then: a short
-  look at the repairs of Ring 0, the join with M1.9, the next free number for its migration, `.cache/fix-digest.sh`, full check.
-- M2.5 (`build/M2.5`, background compaction, stacked on M1.9): an agent builds it.
-- M2.2 (`build/M2.2`, router, stacked on M2.1): the choice, the detours, the costs and the recipe work from end to end. Open: `resume --model`,
-  the interface of the terminal after the join with M1.9, the guide, decision D31, the trace, two reviews.
-- M1.8 (`build/M1.8`, interaction): the finished part lands with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
+- M2.2 (`build/M2.2`, router and budgets): an agent reviews and repairs it. Then a second, independent review of Ring 0 in a worktree of its
+  own, main joined, full check.
+- M2.5 (`build/M2.5`, background compaction, output filters, rules): reviewed twice. The five findings of the second review are being
+  repaired. Then main joined, full check.
+- M2.7 (`build/M2.7`, run view in the browser): built. An agent reviews and repairs it. High risk, so a second, independent review follows.
+- M2.3 (`build/M2.3`, orchestration modes, stacked on M2.2): the orchestrator builds it. The part in the kernel (a run below a run, D32) and
+  the package `packages/orchestrator` have their tests. The command line (`packages/cli/src/team/`) is written and gets its tests. Then the
+  guide, the trace and two independent reviews of the part in the kernel.
+- M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
 
-That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9).
+That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9). The real screen recorder was never started, it needs the
+permission of the owner (M3.5).
 
 ## Waits for the owner
 

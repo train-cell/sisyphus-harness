@@ -60,7 +60,6 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
 | `doctor` | checks the setup and changes nothing |
 | `demo` | the offline demo |
-| `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 
 RUN is an ID, the beginning of one, or `last`.
 

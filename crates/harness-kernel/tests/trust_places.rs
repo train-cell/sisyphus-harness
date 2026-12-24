@@ -312,6 +312,20 @@ fn a_place_comes_back_when_the_warden_is_killed() {
     assert_eq!(have_waited(&home, "run-other"), 0);
 }
 
+/// Sends a command until it has run. On a busy computer the last one of many waits longer than a command may, and then the kernel says
+/// that nothing began and that the same command may come again. Any other answer is the end.
+fn until_it_ran(client: &mut Client, ask: &Value) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(300);
+    loop {
+        let answer = client.call("trust.run_sandboxed", ask.clone());
+        let error = &answer["error"]["data"];
+        let may_come_again = error["code"] == "ERR_PAUSED" && error["retry"] == "safe";
+        if !may_come_again || Instant::now() > deadline {
+            return answer;
+        }
+    }
+}
+
 /// macOS gives a program 256 open files until it asks for more. A command that waits holds none of them, and no warden is started for it.
 #[test]
 fn many_commands_can_wait_and_only_the_one_that_runs_has_a_warden() {
@@ -352,7 +366,7 @@ fn many_commands_can_wait_and_only_the_one_that_runs_has_a_warden() {
             .map(|number| {
                 let mut client = long(&home);
                 let ask = wish(&format!("cmd-w{number}"), lease, "ls");
-                scope.spawn(move || client.call("trust.run_sandboxed", ask))
+                scope.spawn(move || until_it_ran(&mut client, &ask))
             })
             .collect();
         wait_until("all wait", || have_waited(&home, RUN) == 50);
