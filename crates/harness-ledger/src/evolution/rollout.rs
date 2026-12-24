@@ -17,8 +17,7 @@ use crate::evolution::look::{self, Look, Rules};
 use crate::evolution::{gate, proposals};
 use crate::journal::{self, JournalRow};
 use crate::ledger::Ledger;
-use crate::runs::origins_in;
-use harness_protocol::contracts_generated::telemetry_generated::OriginId;
+use crate::runs::{is_real_work, origins_in};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -391,9 +390,7 @@ impl Place {
 /// `None` for a run that is not the work of a person or of the calendar, or that stands below one that is not. Trials, checks and jobs of the
 /// harness always have the live version, and they never count.
 fn place_of(connection: &Connection, run_id: &str) -> Result<Option<Place>> {
-    let origins = origins_in(connection, run_id)?;
-    let is_real = |origin: &OriginId| matches!(origin, OriginId::User | OriginId::CronRun);
-    if !origins.iter().all(is_real) {
+    if !is_real_work(&origins_in(connection, run_id)?) {
         return Ok(None);
     }
     let sql = "WITH RECURSIVE above(run_id, step) AS (

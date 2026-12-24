@@ -67,6 +67,8 @@ export type {
   EventReceipt,
   MessageEntry,
   MessageIntent,
+  UsedInRun,
+  UsedParts,
   WorkerEvent,
 } from "./table/work.ts";
 export { readToken, Token, type TokenName } from "./token.ts";

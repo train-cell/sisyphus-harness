@@ -2156,7 +2156,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "FinishRequest",
-        fields: &[("run_id", "string"), ("receipt", "ResultReceipt")],
+        fields: &[
+            ("run_id", "string"),
+            ("receipt", "ResultReceipt"),
+            ("used", "?UsedInRun"),
+        ],
     },
     Shape {
         name: "FlagPage",
@@ -2696,6 +2700,7 @@ pub const SHAPES: &[Shape] = &[
             ("retries", "[CountedCode]"),
             ("refused_answers", "[CountedCode]"),
             ("steps", "[ObservedStep]"),
+            ("used", "UsedParts|null"),
             ("same_request_as", "string|null"),
             ("same_work_as", "string|null"),
         ],
@@ -3585,6 +3590,31 @@ pub const SHAPES: &[Shape] = &[
             ("candidate_sha256", "string"),
             ("status", "string"),
             ("problem", "string"),
+        ],
+    },
+    Shape {
+        name: "UsedFlag",
+        fields: &[("flag_id", "string"), ("times", "integer")],
+    },
+    Shape {
+        name: "UsedInRun",
+        fields: &[
+            ("model_id", "string"),
+            ("flags", "[UsedFlag]"),
+            ("parts", "[UsedPart]"),
+            ("offered", "[string]"),
+        ],
+    },
+    Shape {
+        name: "UsedPart",
+        fields: &[("part_id", "string"), ("tokens", "integer|null")],
+    },
+    Shape {
+        name: "UsedParts",
+        fields: &[
+            ("flags", "[UsedFlag]"),
+            ("parts", "[UsedPart]"),
+            ("offered", "[string]"),
         ],
     },
     Shape {

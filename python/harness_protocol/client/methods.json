@@ -4683,6 +4683,54 @@
                     }
                   }
                 },
+                "used": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "flags": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "flag_id": {
+                              "t": "contract",
+                              "name": "Id"
+                            },
+                            "times": {
+                              "t": "int"
+                            }
+                          }
+                        }
+                      },
+                      "parts": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "part_id": {
+                              "t": "contract",
+                              "name": "Id"
+                            },
+                            "tokens": {
+                              "t": "nullable",
+                              "of": {
+                                "t": "int"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "offered": {
+                        "t": "list",
+                        "of": {
+                          "t": "contract",
+                          "name": "Id"
+                        }
+                      }
+                    }
+                  }
+                },
                 "same_request_as": {
                   "t": "nullable",
                   "of": {
@@ -10785,6 +10833,57 @@
             "receipt": {
               "t": "contract",
               "name": "ResultReceipt"
+            },
+            "used": {
+              "t": "optional",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "model_id": {
+                    "t": "str"
+                  },
+                  "flags": {
+                    "t": "list",
+                    "of": {
+                      "t": "object",
+                      "fields": {
+                        "flag_id": {
+                          "t": "contract",
+                          "name": "Id"
+                        },
+                        "times": {
+                          "t": "int"
+                        }
+                      }
+                    }
+                  },
+                  "parts": {
+                    "t": "list",
+                    "of": {
+                      "t": "object",
+                      "fields": {
+                        "part_id": {
+                          "t": "contract",
+                          "name": "Id"
+                        },
+                        "tokens": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "int"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "offered": {
+                    "t": "list",
+                    "of": {
+                      "t": "contract",
+                      "name": "Id"
+                    }
+                  }
+                }
+              }
             }
           }
         },

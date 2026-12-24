@@ -20,6 +20,7 @@ import {
   str,
 } from "../checks.ts";
 import { type Specs, SYSTEM } from "./shape.ts";
+import { type UsedParts, usedParts } from "./work.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
 type Surface = ContractTypes["Surface"];
@@ -145,6 +146,8 @@ export interface ObservedRun {
   readonly retries: CountedCode[];
   readonly refused_answers: CountedCode[];
   readonly steps: ObservedStep[];
+  /** Null when the worker did not say it. That is not the same as nothing. */
+  readonly used: UsedParts | null;
   readonly same_request_as: string | null;
   readonly same_work_as: string | null;
 }
@@ -448,6 +451,7 @@ const observedRun = record<ObservedRun>({
       longest_ms: int,
     }),
   ),
+  used: nullable(object<UsedParts>(usedParts)),
   same_request_as: nullable(str),
   same_work_as: nullable(str),
 });

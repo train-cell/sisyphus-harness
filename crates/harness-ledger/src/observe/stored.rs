@@ -17,7 +17,7 @@ pub(super) fn number(row: &Row<'_>, at: usize) -> Option<i64> {
 }
 
 /// `null` when nobody can read it.
-pub(super) fn json(row: &Row<'_>, at: usize) -> Value {
+pub(crate) fn json(row: &Row<'_>, at: usize) -> Value {
     let value = row.get_ref(at).ok();
     let text = value.and_then(|value| value.as_str().ok());
     text.and_then(|text| serde_json::from_str(text).ok())
