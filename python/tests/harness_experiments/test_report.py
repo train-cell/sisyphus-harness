@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from harness_experiments.errors import ExperimentError
-from harness_experiments.report import Shelf, check_report, render, write_report
+from harness_experiments.report import Shelf, check_report, render, store, write_report
 from harness_experiments.result import RESULT_FILE, Result, save
 from tests.harness_experiments.made import result
 
@@ -37,6 +37,8 @@ def test_a_report_has_each_number_the_bounds_and_the_verdict() -> None:
     ):
         assert line in text
     assert "12 pairs" in text
+    assert "4 tasks, 3 repetitions with each arm" in text
+    assert "ran first, with 1 repetition. " in text
     # Each task by itself, so that nobody has to believe a sum.
     assert "| `task-00` | 3 of 3 · 1,000 · 1 | 3 of 3 · 1,000 · 1 | 3 of 3 · 500 · 1 |" in text
     assert "left out by the settings: Greek tasks, because this one has none." in text
@@ -48,7 +50,7 @@ def test_a_win_and_a_number_that_nobody_knows() -> None:
     made = result(_half)
     won = render([made])
     assert "**`other`: win.**" in won
-    assert "A smaller difference is noise." in won
+    assert "A smaller gain is noise, and a loss is never called larger than it." in won
     first, *others = made.attempts
     broken = replace(first, fresh_tokens=None, outcome="crashed", why="ERR_PRODUCT: it stopped")
     text = render([replace(made, attempts=(broken, *others))])
@@ -61,9 +63,11 @@ def test_a_quick_look_and_an_empty_folder_are_not_reported(tmp_path: Path) -> No
     quick = replace(made, protocol={**made.protocol, "is_quick": True})
     shelf = Shelf.below(tmp_path)
     with pytest.raises(ExperimentError, match="quick look"):
-        write_report(_store(tmp_path, quick), shelf)
+        store(_store(tmp_path, quick), shelf)
     with pytest.raises(ExperimentError, match="no result"):
-        write_report(tmp_path / "nothing", shelf)
+        store(tmp_path / "nothing", shelf)
+    with pytest.raises(ExperimentError, match="no result"):
+        write_report(shelf)
     assert not shelf.report.exists()
     assert not shelf.recorded.exists()
     assert check_report(shelf) is not None
@@ -91,5 +95,16 @@ def test_the_command_makes_the_report_and_finds_a_change_by_hand(tmp_path: Path)
     assert (
         "ERR_EXPERIMENT_REPORT: the report is not the one of the stored results" in changed.stderr
     )
-    nothing = _command("--into", into)
-    assert (nothing.returncode, "ERR_EXPERIMENT_USAGE" in nothing.stderr) == (2, True)
+    # From what is stored it is made again without a run, for example when the judge says it anew.
+    assert _command("--into", into).returncode == 0
+    assert _command("--check", "--into", into).returncode == 0
+    assert "| undecided |" in path.read_text(encoding="utf-8")
+    nothing = _command("--into", str(tmp_path / "empty"))
+    assert (nothing.returncode, "no result" in nothing.stderr) == (2, True)
+
+
+def test_the_page_of_the_repository_is_the_one_of_its_stored_results() -> None:
+    shelf = Shelf()
+    assert check_report(shelf) is None
+    stored = sorted(path.stem for path in shelf.recorded.glob("*.json"))
+    assert stored == ["e1", "e2", "e3", "e4", "e5"]

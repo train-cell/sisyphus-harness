@@ -3,7 +3,8 @@
     python -m harness_experiments run e1            one experiment
     python -m harness_experiments run all           all of them
     python -m harness_experiments run e1 --quick    one task, once: only whether it works
-    python -m harness_experiments report --from F   writes the report of the results in F
+    python -m harness_experiments report            writes the report of the stored results
+    python -m harness_experiments report --from F   stores the results in F, and writes the report
     python -m harness_experiments report --check    runs nothing, and compares the report
 
 Everything runs on played answers. No model is asked, nothing is paid and nothing leaves this
@@ -35,7 +36,7 @@ from harness_protocol.client.errors import KernelError
 
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT
-from harness_experiments.report import Shelf, check_report, write_report
+from harness_experiments.report import Shelf, check_report, store, write_report
 from harness_experiments.result import STATUS
 from harness_experiments.run import HERE, Bench, run_experiment
 from harness_experiments.settings import experiments_in, load_experiment
@@ -56,7 +57,9 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--quick", action="store_true", help="one task, once")
     run.add_argument("--here", type=Path, default=HERE, help="folder of the experiments")
     report = commands.add_parser("report", help="the report of stored results")
-    report.add_argument("--from", dest="source", type=Path, help="folder of a run of all")
+    report.add_argument(
+        "--from", dest="source", type=Path, help="folder of a run of all, to store it"
+    )
     report.add_argument("--check", action="store_true", help="run nothing, compare only")
     report.add_argument("--into", type=Path, help="another folder for the report and its results")
     return parser
@@ -135,9 +138,9 @@ def _report(args: argparse.Namespace) -> int:
         if differs is not None:
             _tell(f"ERR_EXPERIMENT_REPORT: {differs}")
         return DONE if differs is None else DIFFERS
-    if args.source is None:
-        raise ExperimentError("ERR_EXPERIMENT_USAGE", "say --from FOLDER or --check")
-    _tell(f"written: {write_report(args.source.resolve(), shelf)}")
+    if args.source is not None:
+        store(args.source.resolve(), shelf)
+    _tell(f"written: {write_report(shelf)}")
     return DONE
 
 

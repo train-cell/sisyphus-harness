@@ -96,11 +96,15 @@ def _registered(result: Result) -> str:
     return (
         f"Registered {result.registered_utc} as `{result.registration_sha256[:16]}`, before the "
         f"first attempt at {result.runs[0].started_utc}. {len(protocol['tasks'])} tasks, "
-        f"{protocol['repetitions']} repetitions with each arm, in mixed order with the seed "
+        f"{_times(protocol['repetitions'])} with each arm, in mixed order with the seed "
         f"{protocol['order_seed']}. The baseline alone ran first, with "
-        f"{protocol['earlier_repetitions']} repetitions. The digest of the result is "
+        f"{_times(protocol['earlier_repetitions'])}. The digest of the result is "
         f"`{result_digest(result)[:16]}`.{look}"
     )
+
+
+def _times(count: int) -> str:
+    return f"{count} repetition{'' if count == 1 else 's'}"
 
 
 def _count(value: float | None) -> str:
@@ -191,7 +195,8 @@ def _noise(result: Result) -> str:
     )
     return (
         f"The baseline against itself: {factors}, and solved tasks by up to "
-        f"{markdown.width(band.success)} points. A smaller difference is noise."
+        f"{markdown.width(band.success)} points. A smaller gain is noise, "
+        "and a loss is never called larger than it."
     )
 
 
@@ -226,8 +231,8 @@ def _left_out(result: Result) -> str:
     return markdown.bullets([*planned, *ended] or ["nothing"])
 
 
-def write_report(source: Path, shelf: Shelf) -> Path:
-    """Store the results of a run of all experiments, and write the report from what is stored."""
+def store(source: Path, shelf: Shelf) -> None:
+    """Keep the results of a run of all experiments for the report."""
     results = [load(path) for path in sorted(source.glob(f"e*/{RESULT_FILE}"))]
     if not results:
         raise ExperimentError("ERR_EXPERIMENT_RECORD", "this folder has no result")
@@ -238,7 +243,14 @@ def write_report(source: Path, shelf: Shelf) -> Path:
         )
     for result in results:
         save(result, shelf.recorded / f"{result.id}.json")
-    write_atomically(shelf.report, render(_stored(shelf)))
+
+
+def write_report(shelf: Shelf) -> Path:
+    """Write the report from what is stored, and from nothing else."""
+    results = _stored(shelf)
+    if not results:
+        raise ExperimentError("ERR_EXPERIMENT_RECORD", "no result is stored for a report")
+    write_atomically(shelf.report, render(results))
     return shelf.report
 
 

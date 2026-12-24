@@ -25,6 +25,7 @@ source scripts/env.sh
 .venv/bin/python -m harness_experiments run e1 --quick           # one task, once with each arm
 .venv/bin/python -m harness_experiments run all --out runs/all   # all of them
 .venv/bin/python -m harness_experiments report --from runs/all   # stores the results, writes the page
+.venv/bin/python -m harness_experiments report                   # writes the page again from the stored results
 .venv/bin/python -m harness_experiments report --check           # is the page still the one of the results?
 ```
 

@@ -79,7 +79,7 @@ async function experiment({ given, io, output, look }: Invocation): Promise<Exit
   return EXIT.success;
 }
 
-const WRONG = /^ERR_EXPERIMENT_(?:UNKNOWN|CHANGED|SETTINGS|USAGE)$/;
+const WRONG = /^ERR_EXPERIMENT_(?:UNKNOWN|CHANGED|SETTINGS)$/;
 
 function whyNot({ code, err }: { readonly code: number | null; readonly err: string }): Error {
   const refused = refusalIn("experiments", err);
