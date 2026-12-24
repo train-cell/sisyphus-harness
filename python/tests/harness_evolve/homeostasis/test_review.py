@@ -10,6 +10,7 @@ from harness_evolve.errors import EvolveFailure
 from harness_evolve.homeostasis import HOMEOSTASIS, Homeostasis
 from harness_evolve.homeostasis.account import read
 from tests.harness_evolve.homeostasis.kernel_support import (
+    Json,
     TimeLine,
     a_kernel_on_a_clock,
     install,
@@ -286,7 +287,7 @@ def test_a_review_writes_no_run_of_its_own(desk: tuple[Lab, TimeLine]) -> None:
     """The observer reads runs only. A review writes none, so it cannot count as use of a plugin."""
     lab, time = desk
     install(lab, "tokenizer_template", ORGAN)
-    since = {"since_utc": "2000-01-01T00:00:00.000Z", "limit": 1000}
+    since: Json = {"since_utc": "2000-01-01T00:00:00.000Z", "limit": 1000}
     before = lab.system.call("ledger.query_telemetry", since)
     _review(lab, time).review()
     after = lab.system.call("ledger.query_telemetry", since)
