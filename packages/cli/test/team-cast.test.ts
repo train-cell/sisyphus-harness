@@ -1,29 +1,47 @@
-/** Who plans and reviews, and what the person hears about it before anything is sent (plan §8.3, H4), without a kernel and without a request. */
+/** Who plans and reviews, and what the person hears about it before anything is sent (plan §8.3, H4), without a request to a model. */
+import { randomUUID } from "node:crypto";
 import type { ContractTypes } from "@harness/protocol";
-import { describe, expect, it } from "vitest";
+import type { ReplayServer } from "@harness/testkit";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { submit } from "../../runtime/test/support/kernel-run.ts";
+import { closeReplays } from "../../runtime/test/support/replay.ts";
 import { modelsIn } from "../src/models/settings.ts";
-import { type CastWanted, castFor } from "../src/team/cast.ts";
-import { chooseModel, meet } from "../src/work/provider.ts";
+import { castFor } from "../src/team/cast.ts";
+import { chooseForRun } from "../src/work/route.ts";
+import { twoModels } from "./support/two-models.ts";
+import { Workshop } from "./support/workshop.ts";
 
 const signal = new AbortController().signal;
 const price = {
   ...{ input_per_mtok: 1, cached_input_per_mtok: 0.1, output_per_mtok: 5 },
   as_of: "2026-12-01",
 };
-const LISTED = ["here/small", "here/large", "far/big"];
+const LISTED = ["small/replay-model", "large/replay-model", "far/big"];
+let shop: Workshop;
+let servers: { readonly small: ReplayServer; readonly large: ReplayServer };
+beforeAll(async () => {
+  shop = await Workshop.open();
+  // Money is allowed, so a model that costs some may do the work too.
+  shop.limits({ day: { max_cost_usd: 5 } });
+  servers = await twoModels(shop, [], []);
+});
+afterAll(async () => {
+  await closeReplays();
+  await shop.close();
+});
+
 const file = (routing: object = {}) =>
   modelsIn(
     JSON.stringify({
-      default: "here/small",
+      default: "small/replay-model",
       providers: [
-        {
-          // Nobody answers there.
-          ...{ id: "here", dialect: "openai", base_url: "http://127.0.0.1:9/v1" },
-          models: [{ id: "small" }, { id: "large" }],
-        },
+        ...(["small", "large"] as const).map((id) => ({
+          ...{ id, dialect: "openai", base_url: `${servers[id].url}/v1` },
+          models: [{ id: "replay-model", context_window: 64_000 }],
+        })),
         {
           ...{ id: "far", dialect: "openai", base_url: "https://models.example/v1", secret: "far" },
-          models: [{ id: "big", price }],
+          models: [{ id: "big", price, context_window: 64_000 }],
         },
       ],
       routing: { models: LISTED, ...routing },
@@ -40,44 +58,45 @@ interface Change {
   readonly routing?: object;
   readonly planner?: string;
   readonly localOnly?: boolean;
-  /** Which models the choice has left over. */
-  readonly eligible?: readonly string[];
-  readonly worker?: string;
+  /** The models of the owner, from the smallest to the strongest. */
+  readonly models?: readonly string[];
+  /** The one that the person has named for the work. */
+  readonly named?: string;
 }
 
 async function cast(change: Change = {}) {
-  const { routing = {}, planner, localOnly = false, worker = "here/small" } = change;
-  const { eligible = LISTED } = change;
-  const settings = file(routing);
-  const model = await meet(chooseModel(settings, worker), signal);
+  const { routing = {}, planner, localOnly = false, models = LISTED, named } = change;
+  const { system, home } = shop.at;
+  const settings = file({ models, ...routing });
   const notes: string[] = [];
-  const route = (name: string) => {
-    const [providerId, modelId] = name.split("/");
-    return { route: { providerId, modelId, isLocal: name.startsWith("here/") } };
-  };
-  const chosen = {
-    ...{ model, privacy: model.privacy },
-    ...{ policies: {}, policy: "" },
-    choice: { errand: { named: {} }, eligible: eligible.map(route) },
-  };
-  const wanted = {
-    ...{ chosen, file: settings, localOnly, signal, cwd: "/", goal: "x", rows: ON },
-    ...{ changes: true, goesOn: false, isCommitted: true, caps: { max_cost_usd: 1 } },
-    given: { options: { "plan-first": true, ...(planner === undefined ? {} : { planner }) } },
-    contract: { project: { root: "/" }, editable_scope: ["."] },
-    note: (text: string) => notes.push(text),
-  } as unknown as CastWanted;
-  const { planner: name, chosen: by } = await castFor(wanted);
+  const note = (text: string) => void notes.push(text);
+  const caps = { max_cost_usd: 1 };
+  const goal = "Γράψε κάτι";
+  const chosen = await chooseForRun({
+    ...{ system, appHome: home, file: settings, root: shop.root, goal, changes: true, places: [] },
+    ...{ caps, preference: "balanced", localOnly, wordBytes: 0, note: () => undefined, signal },
+    ...(named === undefined ? {} : { named }),
+  });
+  const { contract } = await submit(system, `run-${randomUUID()}`, {
+    project: { project_id: "demo", root: shop.root, display_name: "demo" },
+  });
+  const options = { "plan-first": true, ...(planner === undefined ? {} : { planner }) };
+  const { planner: name, chosen: by } = await castFor({
+    ...{ chosen, file: settings, localOnly, signal, cwd: shop.root, goal, rows: ON, note, caps },
+    ...{ changes: true, goesOn: false, isCommitted: true, contract },
+    given: { options },
+  });
   return { name, privacy: by.privacy, notes };
 }
 
 describe("who plans", () => {
   it("is the last one of the list that may do the task, and never one far away by itself", async () => {
-    expect((await cast()).name).toBe("here/large");
-    expect((await cast({ eligible: ["here/small"] })).name).toBe("here/small");
-    expect((await cast({ eligible: [] })).name).toBe("here/small");
+    expect((await cast()).name).toBe("large/replay-model");
+    expect((await cast({ models: ["small/replay-model"] })).name).toBe("small/replay-model");
+    // One that the person has named does everything.
+    expect((await cast({ named: "small/replay-model" })).name).toBe("small/replay-model");
     // Work that is far away already may have a planner there.
-    expect((await cast({ worker: "far/big" })).name).toBe("far/big");
+    expect((await cast({ named: "far/big" })).name).toBe("far/big");
   });
 
   it("is the one of the owner, and far away only when nothing has to stay here", async () => {
@@ -89,17 +108,21 @@ describe("who plans", () => {
       { routing: { ...settings, local_only: false }, localOnly: true },
     ]) {
       const kept = await cast(change);
-      expect(kept.name).toBe("here/large");
+      expect(kept.name).toBe("large/replay-model");
       expect(kept.notes[0]).toBe(
         "far/big does not plan this, because the work stays on this computer",
       );
       expect(kept.notes.join()).not.toContain("is sent to");
-      expect(kept.privacy).toEqual({ local_only: true, allowed_providers: ["here"] });
+      // The list names them all, and the first word is the one that holds.
+      expect(kept.privacy).toEqual({
+        local_only: true,
+        allowed_providers: ["small", "large", "far"],
+      });
     }
   });
 
   it("is the one that the person names, before every other one", async () => {
-    const routing = { planner: "here/large" };
+    const routing = { planner: "large/replay-model" };
     expect((await cast({ routing, planner: "far/big" })).name).toBe("far/big");
     await expect(cast({ planner: "far/big", localOnly: true })).rejects.toThrow(
       "far/big is not on this computer, and this work stays here",
@@ -114,10 +137,10 @@ describe("a planner far away", () => {
       "far/big is not on this computer: what the run reads is sent to models.example",
     );
     expect(notes).toContain("far/big costs money: the whole task takes at most $1.00");
-    expect(privacy).toEqual({ local_only: false, allowed_providers: ["here", "far"] });
+    expect(privacy).toEqual({ local_only: false, allowed_providers: ["small", "large", "far"] });
   });
 
   it("is not said twice when the same model does the work", async () => {
-    expect((await cast({ worker: "far/big", planner: "far/big" })).notes).toEqual([]);
+    expect((await cast({ named: "far/big", planner: "far/big" })).notes).toEqual([]);
   });
 });

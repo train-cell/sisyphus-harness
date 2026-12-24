@@ -1,14 +1,17 @@
 /** How the run of an agent begins below the run that leads the task (plan §8.3, decision D32), with a real kernel and no model. */
+import { readProject } from "@harness/importers";
 import type { Errand } from "@harness/orchestrator";
-import type { ContractTypes, KernelClient } from "@harness/protocol";
+import type { ContractTypes } from "@harness/protocol";
 import { type TaskContract, TaskOver } from "@harness/runtime";
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
-import { type HandsOptions, KernelHands } from "../src/team/hands.ts";
+import { KernelHands } from "../src/team/hands.ts";
 import { newRunId } from "../src/work/begin.ts";
 import { checksFor } from "../src/work/checks.ts";
 import { contractOf } from "../src/work/contract.ts";
 import { projectAt } from "../src/work/project.ts";
+import { ends, linesIn, receiptOf, writesOn } from "./support/taken.ts";
+import { plainLook } from "./support/terminal.ts";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -16,7 +19,6 @@ beforeAll(async () => {
   shop = await Workshop.open();
   await shop.scene([says(text("Ναι."))]);
 });
-afterEach(() => vi.useRealTimers());
 afterAll(async () => {
   await closeReplays();
   await shop.close();
@@ -26,7 +28,7 @@ async function leadIn(mode: TaskContract["mode"]): Promise<ContractTypes["Run"]>
   const { system } = shop.at;
   const project = await projectAt(shop.root, shop.env);
   const { session_id } = await system.call("ledger.session_create", {
-    ...{ surface: "tui", mode, model_profile: "small/replay-model" },
+    ...{ surface: "tui", mode, model_profile: "replay/replay-model" },
     project_id: project.ref.project_id,
   });
   const contract = contractOf({
@@ -43,39 +45,45 @@ async function leadIn(mode: TaskContract["mode"]): Promise<ContractTypes["Run"]>
 }
 
 class Enough extends Error {}
-type Call = (method: string, params: object) => Promise<unknown>;
 
 const nothing = async () => undefined;
 const listening = { began: nothing, answered: () => undefined };
 const never = new AbortController().signal;
 
-const handsWith = (lead: ContractTypes["Run"], call: Call) =>
-  new KernelHands({
-    around: { asking: { sitting: null } } as unknown as HandsOptions["around"],
-    ...{ env: shop.env, system: { call } as unknown as KernelClient, lead },
-    ...{ worker: "small/replay-model", planner: "small/replay-model", until: null },
-    ...{ guard: { start: async (errand) => errand, stop: nothing }, talk: null, tell: nothing },
-    rooms: { at: () => Promise.reject(new Error("no model is asked here")) },
+async function handsOf(lead: ContractTypes["Run"]): Promise<KernelHands> {
+  const { at, env } = shop;
+  const look = plainLook();
+  return new KernelHands({
+    around: {
+      ...{ appHome: at.home, own: await readProject(at.home), hookFolders: [], note: () => {} },
+      asking: { owner: async () => at.owner, sitting: null, look, patienceMs: 0 },
+    },
+    ...{ env, system: at.system, lead, until: null, talk: null, tell: nothing },
+    ...{ worker: "replay/replay-model", planner: "replay/replay-model" },
+    guard: { start: async (errand) => errand, stop: nothing },
+    // stands in: the place of the agent at its model. Its run has begun then, and what a model does with it is shown by the tests of whole tasks.
+    rooms: { at: () => Promise.reject(new Enough()) },
   });
+}
 const errandFor = (scope: readonly string[]): Errand => ({
   ...{ run_id: newRunId(), title: "ένα μέρος", goal: "Κάνε το", folder: shop.root },
   ...{ role: "worker", scope, done: [], session_id: null, tools: [] },
 });
 
-/** Begins an agent with this scope and no more. `before` is asked at each wish for its run. */
-async function begun(lead: ContractTypes["Run"], scope: readonly string[], before = () => {}) {
-  const { system } = shop.at;
-  let given: TaskContract | null = null;
-  const hands = handsWith(lead, async (method, params) => {
-    if (method !== "run.submit") return system.call(method as never, params as never);
-    before();
-    await system.call(method, params as never);
-    given = (params as { contract: TaskContract }).contract;
-    throw new Enough();
-  });
-  const work = hands.work(errandFor(scope), listening, never);
-  await expect(work).rejects.toBeInstanceOf(Enough);
-  return given as TaskContract | null;
+/** Begins an agent with this scope, and gives the contract that the kernel has of it. */
+async function begun(lead: ContractTypes["Run"], scope: readonly string[]): Promise<TaskContract> {
+  const errand = errandFor(scope);
+  const hands = await handsOf(lead);
+  await expect(hands.work(errand, listening, never)).rejects.toBeInstanceOf(Enough);
+  const run = await shop.at.system.call("run.get", { run_id: errand.run_id });
+  expect(run.parent_run_id).toBe(lead.run_id);
+  return run.contract;
+}
+
+/** Another agent of the task, which has its place now. */
+function another(lead: ContractTypes["Run"], run_id: string, editable_scope: string[]) {
+  const contract = { ...lead.contract, run_id, editable_scope };
+  return shop.at.system.call("run.submit", { contract, parent_run_id: lead.run_id });
 }
 
 it("an agent that changes nothing plans, and in an evaluation it is an evaluation too", async () => {
@@ -84,56 +92,56 @@ it("an agent that changes nothing plans, and in an evaluation it is an evaluatio
   const reader = await begun(lead, []);
   // The kernel has taken it: nobody is asked there, so there is no other mode below it.
   expect(reader).toMatchObject({ mode: "sandbox_eval", editable_scope: [] });
-  expect(reader?.tool_classes).not.toContain("write");
+  expect(reader.tool_classes).not.toContain("write");
   expect(await begun(lead, ["src"])).toMatchObject({ mode: "sandbox_eval" });
 });
 
 it("an agent waits for the place of one that was stopped a moment ago", async () => {
-  let refusals = 0;
-  const contract = await begun(await leadIn("accept_edits"), ["src"], () => {
-    if (refusals === 2) return;
-    refusals += 1;
-    throw Object.assign(new Error("somebody has it"), { code: "ERR_WRITE_TAKEN" });
+  const lead = await leadIn("accept_edits");
+  await another(lead, "run-before", ["src"]);
+  await writesOn(shop.at, shop.root, "run-before");
+  const ending = shop.at.owner.call("run.cancel", { run_id: "run-before" });
+  await receiptOf(shop.at, "run-before");
+  await expect(another(lead, "run-too-early", ["src"])).rejects.toMatchObject({
+    code: "ERR_WRITE_TAKEN",
   });
+  const contract = await begun(lead, ["src"]);
+  const written = linesIn(shop.root);
   expect(contract).toMatchObject({ editable_scope: ["src"] });
-  expect(refusals).toBe(2);
+  await new Promise((done) => setTimeout(done, 500));
+  expect(linesIn(shop.root)).toBe(written);
+  await ending;
 });
 
 it("an agent whose place stays taken has not done its part, and the task goes on", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  const { system } = shop.at;
-  const hands = handsWith(await leadIn("accept_edits"), async (method, params) => {
-    if (method !== "run.submit") return system.call(method as never, params as never);
-    vi.setSystemTime(Date.now() + 60_000);
-    throw Object.assign(new Error("run-9 has it"), { code: "ERR_WRITE_TAKEN" });
-  });
+  const lead = await leadIn("accept_edits");
+  await another(lead, "run-that-stays", ["src"]);
+  const hands = await handsOf(lead);
   expect(await hands.work(errandFor(["src"]), listening, never)).toMatchObject({
-    ...{ outcome: "failed", why: expect.stringContaining("run-9 has it") },
+    ...{ outcome: "failed", why: expect.stringContaining("run-that-stays") },
   });
+  expect((await shop.at.system.call("run.get", { run_id: lead.run_id })).state).toBe("accepted");
 });
 
 it("an agent that was stopped with the task has not failed, and whoever goes on hears what it had said", async () => {
-  const { system } = shop.at;
+  const { system, owner } = shop.at;
   const lead = await leadIn("accept_edits");
-  const errand = errandFor([]);
-  for (const state_reason of ["lead_stopped", "above_ended", "user_cancelled"]) {
-    const receipt = {
-      run_id: errand.run_id,
-      terminal_state: "cancelled",
-      state_reason,
-      checks: [],
-    };
-    const hands = handsWith(lead, async (method, params) =>
-      method === "run.get"
-        ? { ...lead, run_id: errand.run_id, receipt }
-        : system.call(method as never, params as never),
-    );
-    const left = await hands.goOn(errand, listening, never);
-    if (state_reason === "user_cancelled") expect(left?.over).toBeInstanceOf(TaskOver);
-    else expect(left).toMatchObject({ outcome: "stopped", session_id: lead.session_id });
-  }
-  const unknown = handsWith(lead, (method, params) =>
-    system.call(method as never, params as never),
-  );
-  expect(await unknown.goOn(errand, listening, never)).toBeNull();
+  const hands = await handsOf(lead);
+  const endedBy = async (how: "lead_stopped" | "user_cancelled" | "above_ended") => {
+    const errand = errandFor([]);
+    const grant = await another(lead, errand.run_id, []);
+    if (how === "lead_stopped") await ends(shop.at, grant, "cancelled", how);
+    else {
+      const run_id = how === "above_ended" ? lead.run_id : errand.run_id;
+      await owner.call("run.cancel", { run_id });
+    }
+    const { receipt } = await system.call("run.receipt", { run_id: errand.run_id });
+    expect(receipt?.state_reason).toBe(how);
+    return hands.goOn(errand, listening, never);
+  };
+  const stopped = { outcome: "stopped", session_id: lead.session_id };
+  expect(await endedBy("lead_stopped")).toMatchObject(stopped);
+  expect((await endedBy("user_cancelled"))?.over).toBeInstanceOf(TaskOver);
+  expect(await endedBy("above_ended")).toMatchObject(stopped);
+  expect(await hands.goOn(errandFor([]), listening, never)).toBeNull();
 });
