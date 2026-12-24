@@ -62,7 +62,8 @@ if not first.exists():
     first.with_suffix('.part').rename(first)
     time.sleep(600)
 if not seen.exists():
-    listed = subprocess.run(['ps', '-A', '-ww', '-o', 'args='], capture_output=True, text=True)
+    ps = ['ps', '-A', '-ww', '-o', 'pid=,ppid=,args=']
+    listed = subprocess.run(ps, capture_output=True, text=True)
     seen.write_text(listed.stdout)
 """
     (tmp_path / "arm.json").write_text(json.dumps(arm(waits + GUESSES)))
@@ -88,8 +89,24 @@ if not seen.exists():
     code, done, said = started(work, "reproduce", *words)
     assert (code, done["is_reproduced"], len(done["shown_by"])) == (0, True, 2), said
     # The arm finds its own examples nowhere in the list of processes.
-    assert "harness_evolve --arguments-from-pipe" in seen.read_text()
-    assert case["case_id"] not in seen.read_text()
+    ours = below(os.getpid(), seen.read_text())
+    assert any("harness_evolve --arguments-from-pipe" in one for one in ours)
+    assert [one for one in ours if case["case_id"] in one] == []
+
+
+def below(top: int, listed: str) -> list[str]:
+    """The arguments of the programs that this test has started, also through others. The same test
+    of another copy of the repository can run at the same time."""
+    rows = [line.split(None, 2) for line in listed.splitlines()]
+    above = {int(row[0]): int(row[1]) for row in rows}
+
+    def is_ours(pid: int) -> bool:
+        while (pid := above.get(pid, 0)) > 1:
+            if pid == top:
+                return True
+        return False
+
+    return [row[2] for row in rows if len(row) == 3 and is_ours(int(row[0]))]
 
 
 def test_with_both_switches_off_the_program_says_so(work: Work) -> None:
