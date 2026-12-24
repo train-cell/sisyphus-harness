@@ -1,9 +1,15 @@
-/** An end condition from the message line (plan §7.6, §14): it is about the next task alone, and the screen says what was measured. */
+/**
+ * An end condition from the message line (plan §7.6, §14): it is about the next task alone, and the screen says what was measured. The first
+ * part reads the desk without drawing it, the second one is the whole program in a pseudo terminal.
+ */
+import { existsSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { twoModels } from "../support/two-models.ts";
 import { Workshop, writes } from "../support/workshop.ts";
 import { Opened } from "./support/desk.ts";
+import { pause, Terminal } from "./support/pty.ts";
+import { KEY } from "./support/virtual.ts";
 
 let shop: Workshop;
 const open: Opened[] = [];
@@ -67,5 +73,31 @@ describe("/until", () => {
     await at.desk.submit(`/until ${"α".repeat(4_001)}`);
     expect(at.lines.at(-1)).toContain("/until has at most 4000 letters");
     expect(at.desk.choices.until).toBeNull();
+  });
+});
+
+describe("/until on a real terminal", () => {
+  it("is typed, holds the task until it is met, and its receipt says what was measured", async () => {
+    const done = says(text("Έτοιμο."));
+    const { small } = await twoModels(shop, [done, writes("οδηγός.md", "x\n"), done], []);
+    const at = new Terminal(shop);
+    try {
+      await at.sees("no run yet");
+      at.type("/mode accept-edits", KEY.enter);
+      await at.sees("the mode of the next task is accept-edits");
+      at.type("/until οδηγός.md υπάρχει", KEY.enter);
+      await at.sees("the next task that you begin here is done when: οδηγός.md υπάρχει");
+      await pause(300);
+      at.type("Γράψε έναν οδηγό", KEY.enter);
+      await at.sees("succeeded", 30_000);
+      expect(existsSync(shop.inProject("οδηγός.md")), at.text).toBe(true);
+      expect(small.player.requests).toHaveLength(3);
+      const { runs } = await shop.at.system.call("run.list", { limit: 1 });
+      const { run_id = "" } = runs[0] ?? {};
+      const { contract } = await shop.at.system.call("run.get", { run_id });
+      expect(contract.acceptance_checks).toMatchObject([{ kind: "file", target: "οδηγός.md" }]);
+    } finally {
+      await at.close();
+    }
   });
 });

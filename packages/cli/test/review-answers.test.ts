@@ -1,0 +1,255 @@
+/**
+ * What comes of each answer of the automatic review (plan §6.2), with the real program, a real kernel and real commands. Only the two models
+ * are played, over HTTP, and the person is somebody who types at the terminal.
+ */
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import type { ReplayServer } from "@harness/testkit";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { submit } from "../../runtime/test/support/kernel-run.ts";
+import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { Asking } from "./support/asking.ts";
+import { flat, runsIn } from "./support/team.ts";
+import type { Reply, Said } from "./support/terminal.ts";
+import { twoModels, UNASKED } from "./support/two-models.ts";
+import { bash, Workshop } from "./support/workshop.ts";
+
+let shop: Workshop;
+const auto = (word: "on" | "off") => shop.cli(["flags", "set", "trust.auto_review", word]);
+beforeAll(async () => {
+  shop = await Workshop.open();
+  await shop.scene([says(text("Ναι."))]);
+});
+afterAll(async () => {
+  await closeReplays();
+  await shop.close();
+});
+beforeEach(async () => {
+  const { exit, err } = await auto("on");
+  if (exit !== 0) throw new Error(err);
+});
+
+const EDITS = ["--mode", "accept-edits", "--check", "true"];
+const QUESTION = "Allow this once?";
+const LEFT = "the review leaves this to you";
+const done = says(text("Έτοιμο."));
+const decides = (decision: string, reason = "Συνηθισμένο βήμα", after_ms = 0) =>
+  says(text(JSON.stringify({ decision, reason }), after_ms));
+const allows = decides("allow");
+const REVIEWER = { routing: { reviewer: "large/replay-model" } };
+const SCRIPT = "sh φτιάξε.sh";
+
+async function scene(worker: unknown[], reviewer: unknown[], script = "mkdir -p έγινε\n") {
+  const models = await twoModels(shop, worker, reviewer, { ...REVIEWER, takesTime: true });
+  writeFileSync(shop.inProject("φτιάξε.sh"), script);
+  return models;
+}
+const isMade = (name = "έγινε") => existsSync(shop.inProject(name));
+const reads = ({ player }: ReplayServer): number => player.requests.length;
+/** Somebody sits at the terminal and types these answers, one for each question. */
+const run = (...replies: string[]): Promise<Said> =>
+  shop.cli(["run", "Φτιάξε το", ...EDITS], {
+    isTerminal: true,
+    replies: replies.map((line): Reply => [QUESTION, line]),
+  });
+const questions = ({ screen }: Said): number => screen.split(QUESTION).length - 1;
+
+/** What the kernel has written down about the last task: every answer, and what was said about each question. */
+async function record() {
+  const task = (await runsIn(shop)).findLast(({ parent_run_id }) => parent_run_id === null);
+  const run_id = task?.run_id ?? "";
+  const { approvals } = await shop.at.system.call("run.review", { run_id });
+  const { events } = await shop.at.system.call("run.events", { run_id, after_seq: 0 });
+  const by = (kind: string) =>
+    approvals.answers.filter(({ answered_by }) => answered_by?.kind === kind);
+  return {
+    ...{ run_id, state: task?.state, byReview: by("system"), byPerson: by("owner") },
+    asked: events.flatMap(({ event_type, payload }) =>
+      event_type === "approval_needed" ? [String((payload as { reason?: unknown }).reason)] : [],
+    ),
+  };
+}
+/** The model has got a question, and thinks. */
+const isAsked = (model: ReplayServer) =>
+  expect.poll(() => reads(model), { interval: 10, timeout: 30_000 }).toBeGreaterThan(0);
+
+describe("an answer without a person", () => {
+  it("is a yes only with an approval of the kernel", async () => {
+    await scene([bash(SCRIPT), done], [allows]);
+    const alone = await run();
+    expect([alone.exit, isMade(), questions(alone)], flat(alone)).toEqual([0, true, 0]);
+    const first = await record();
+    expect(first.byReview).toMatchObject([
+      { status: "approved", review: { reason: "Συνηθισμένο βήμα" }, used_at: expect.any(String) },
+    ]);
+    expect([first.byPerson, first.asked]).toEqual([[], []]);
+    // The owner takes the switch back while the model still thinks. Its yes is one that the kernel does not take any more.
+    const { large } = await scene([bash(SCRIPT), done], [decides("allow", "ok", 1_500)]);
+    const running = run("y");
+    await isAsked(large);
+    await auto("off");
+    const ran = await running;
+    expect([ran.exit, isMade(), questions(ran)], flat(ran)).toEqual([0, true, 1]);
+    const { byReview, byPerson, asked } = await record();
+    expect([byReview.length, byPerson.length]).toEqual([0, 1]);
+    expect(asked[0]).toMatch(
+      /no rule allows this command.*leaves it to you: the kernel did not take its yes/,
+    );
+  });
+
+  it("is a no that the model hears with its reason", async () => {
+    const { small } = await scene([bash(SCRIPT), done], [decides("deny", "Σβήνει τα δεδομένα")]);
+    const ran = await run();
+    expect([isMade(), questions(ran)], flat(ran)).toEqual([false, 0]);
+    const heard = small.player.requests[1]?.request.messages.map((one) => one.text).join("\n");
+    expect(heard).toContain("the automatic review said no: Σβήνει τα δεδομένα");
+    const { byReview, byPerson, asked } = await record();
+    expect([byReview, byPerson, asked]).toEqual([[], [], []]);
+  });
+
+  it.each<[string, unknown]>([
+    ["asks", decides("ask", "Δεν ξέρω τι κάνει")],
+    ["says nothing", says(text(""))],
+    [
+      "cannot be read",
+      says(text(`${JSON.stringify({ decision: "allow", reason: "x" })}{"decision":"allow"}`)),
+    ],
+  ])("is left to the person when the model %s", async (_what, said) => {
+    await scene([bash(SCRIPT), done], [said]);
+    const ran = await run("y");
+    expect([ran.exit, isMade(), questions(ran)], flat(ran)).toEqual([0, true, 1]);
+    expect(flat(ran)).toContain(LEFT);
+    const { byReview, byPerson, asked } = await record();
+    expect([byReview.length, byPerson.length]).toEqual([0, 1]);
+    expect(asked[0]).toContain("The automatic review leaves it to you");
+  });
+
+  it("is left to the person when a file of the command cannot be read", async () => {
+    // The rules know what the command does. A model would have to judge a text that it does not get whole.
+    const { large } = await scene([bash("cp long.ts νέο.ts"), done], UNASKED);
+    writeFileSync(shop.inProject("long.ts"), "// α\n".repeat(10_000));
+    const ran = await run("n");
+    expect([reads(large), isMade("νέο.ts"), questions(ran)], flat(ran)).toEqual([0, false, 1]);
+    expect(flat(ran)).toContain(`${LEFT}: bash: cp long.ts νέο.ts (long.ts cannot be shown whole`);
+  });
+
+  it("is not asked for what only a person may allow, whatever the model would say", async () => {
+    const { large } = await scene([bash("git push origin main"), done], UNASKED);
+    const ran = await run("n");
+    expect([reads(large), questions(ran)], flat(ran)).toEqual([0, 1]);
+    expect(flat(ran)).not.toContain(LEFT);
+    const { asked } = await record();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).not.toContain("automatic review");
+  });
+
+  it("is given once for the same question, but each time by the kernel", async () => {
+    // The third time the file is another one, so it is another question. The rules allow the change of it by themselves.
+    const change = bash("printf 'mkdir -p άλλο\\n' >> φτιάξε.sh", "c3");
+    const worker = [bash(SCRIPT, "c1"), bash(SCRIPT, "c2"), change, bash(SCRIPT, "c4"), done];
+    const { large } = await scene(worker, [allows, allows, ...UNASKED]);
+    const ran = await run();
+    expect([ran.exit, isMade("άλλο"), questions(ran)], flat(ran)).toEqual([0, true, 0]);
+    expect(reads(large)).toBe(2);
+    const { byReview } = await record();
+    expect(byReview.map(({ used_at }) => typeof used_at)).toEqual(Array(3).fill("string"));
+  });
+
+  it("is not tried for ever: after three without a yes the person is asked", async () => {
+    const five = [1, 2, 3, 4, 5].map((at) => bash(`mkdir n${at}`, `c${at}`));
+    const { large } = await scene([...five, done], [...Array(3).fill(decides("deny")), ...UNASKED]);
+    const ran = await run("n", "y");
+    expect([reads(large), questions(ran)], flat(ran)).toEqual([3, 2]);
+    expect(readdirSync(shop.root).filter((name) => /^n\d$/.test(name))).toEqual(["n5"]);
+  });
+
+  it("begins to count again after a yes", async () => {
+    const said = ["deny", "deny", "allow", "deny", "deny", "ask"].map((word) => decides(word));
+    const seven = [0, 1, 2, 3, 4, 5, 6].map((at) => bash(`mkdir n${at}`, `c${at}`));
+    const { large } = await scene([...seven, done], [...said, ...UNASKED]);
+    const ran = await run("n", "n");
+    expect([reads(large), questions(ran)], flat(ran)).toEqual([6, 2]);
+    expect(readdirSync(shop.root).filter((name) => /^n\d$/.test(name))).toEqual(["n2"]);
+  });
+
+  it("never comes after a no of the person to the same command", async () => {
+    const sh = (more: object, id: string) =>
+      calls(call(id, "bash"), args({ command: SCRIPT, ...more }));
+    const worker = [
+      sh({}, "c1"),
+      // From now on the model would say yes. The file is another one, and it may take longer.
+      bash("printf 'mkdir -p άλλο\\n' >> φτιάξε.sh", "c2"),
+      sh({ seconds: 5 }, "c3"),
+      // The same words in another folder are another command.
+      sh({ folder: "κάτω" }, "c4"),
+      done,
+    ];
+    const { large } = await scene(worker, [decides("ask"), allows, ...UNASKED]);
+    mkdirSync(shop.inProject("κάτω"));
+    writeFileSync(shop.inProject("κάτω/φτιάξε.sh"), "mkdir -p εδώ\n");
+    const ran = await run("n", "n");
+    expect([reads(large), questions(ran)], flat(ran)).toEqual([2, 2]);
+    expect([isMade(), isMade("άλλο"), isMade("κάτω/εδώ")]).toEqual([false, false, true]);
+  });
+
+  it("does not come after a no to what only the person could allow then, also while another question waits", async () => {
+    // Over a file that is there only a person lets it write. When the file is gone the rules would leave it to a review.
+    const two = calls(
+      ...[call("c3", "bash"), args({ command: "cp a.txt b.txt" })],
+      ...[call("c4", "bash"), args({ command: "mkdir y" })],
+    );
+    const worker = [bash("cp a.txt b.txt", "c1"), bash("rm b.txt", "c2"), two, done];
+    const { large } = await scene(worker, [allows, allows, ...UNASKED]);
+    writeFileSync(shop.inProject("b.txt"), "δύο\n");
+    const ran = await run("n", "n");
+    expect([reads(large), questions(ran)], flat(ran)).toEqual([2, 2]);
+    expect([isMade("b.txt"), isMade("y")]).toEqual([false, true]);
+  });
+
+  it("ends with the run", async () => {
+    const { large } = await scene([bash(SCRIPT), done], [decides("allow", "ok", 60_000)]);
+    const stop = new AbortController();
+    const running = shop.cli(["run", "Φτιάξε το", ...EDITS], {
+      ...{ isTerminal: true, replies: [], interrupted: stop.signal },
+    });
+    await isAsked(large);
+    stop.abort();
+    const ran = await running;
+    expect([ran.exit, isMade(), questions(ran)], flat(ran)).toEqual([130, false, 0]);
+    const { byReview, byPerson, state } = await record();
+    expect([byReview, byPerson, state]).toEqual([[], [], "cancelled"]);
+  });
+
+  it("is given to the next question also when the one before it was stopped", async () => {
+    const { small } = await scene([decides("allow", "ok", 60_000), allows], UNASKED);
+    const project = { project_id: "demo", root: shop.root, display_name: "demo" };
+    const { grant } = await submit(shop.at.system, "run-stopped", {
+      ...{ mode: "accept_edits", editable_scope: ["."], project, tool_classes: ["shell"] },
+      privacy: { local_only: true, allowed_providers: ["small"] },
+      base_revision: shop.git("rev-parse", "HEAD").trim(),
+    });
+    const asking = await Asking.open(shop, grant);
+    try {
+      const { approver, person } = asking.answerers();
+      const wish = (shell: string) => ({
+        summary: shell,
+        request: {
+          ...{ permission: "process_exec" as const, tool_class: "shell" as const },
+          command: { shell },
+        },
+      });
+      // Two agents of a team ask the same reviewer, and one of them is stopped.
+      const stop = new AbortController();
+      const stopped = asking.ask(approver, wish("mkdir a"), stop.signal);
+      const next = asking.ask(approver, wish("mkdir b"));
+      await isAsked(small);
+      stop.abort(new Error("stopped"));
+      await expect(stopped).rejects.toThrow("stopped");
+      expect(await next).toMatchObject({ allow: true, approvalId: expect.any(String) });
+      expect(person.unanswered).toBe(0);
+      const { approvals } = await shop.at.system.call("run.review", { run_id: "run-stopped" });
+      expect(approvals.answers.map(({ summary }) => summary)).toHaveLength(1);
+    } finally {
+      await asking.close();
+    }
+  });
+});

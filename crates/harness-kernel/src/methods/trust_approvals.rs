@@ -259,7 +259,9 @@ pub fn review_allow(context: &Context<'_>, params: &Value) -> Result<Value, Kern
                 return Err(taken("a person is asked about this already"));
             }
             if call(|| approvals.has_no(&action))? {
-                return Err(only_a_person("a person has said no to this"));
+                return Err(only_a_person(
+                    "a person has said no to this, or somebody has changed an answer of this run",
+                ));
             }
             let rows = sealed_approvals::open(&app.ledger)?.good;
             let mut unused = rows.iter().map(|row| &row.record);

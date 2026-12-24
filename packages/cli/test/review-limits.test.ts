@@ -34,7 +34,8 @@ const isMade = (name = "νέο.txt") => existsSync(shop.inProject(name));
 describe("a review", () => {
   it("holds only for the script that was read, not for one that took its place meanwhile", async () => {
     const slow = says(text('{"decision":"allow","reason":"ordinary"}', 1_500));
-    const { large } = await twoModels(shop, [bash("sh a.sh"), done], [slow], REVIEWER);
+    const choices = { ...REVIEWER, takesTime: true };
+    const { large } = await twoModels(shop, [bash("sh a.sh"), done], [slow], choices);
     writeFileSync(shop.inProject("a.sh"), "echo 1 > one.txt\n");
     const running = shop.cli(["run", "Τρέξε το", ...EDITS, ...NONE]);
     while (large.player.requests.length === 0) await new Promise((next) => setTimeout(next, 10));

@@ -16,6 +16,8 @@ export interface Choices {
   readonly routing?: object;
   /** Of the second provider. */
   readonly more?: object;
+  /** Both take the time that their turns name (`delay_ms`). Else nothing waits. */
+  readonly takesTime?: boolean;
 }
 
 /** A project and two models of this computer, the smaller one first. */
@@ -23,13 +25,14 @@ export async function twoModels(
   shop: Workshop,
   first: unknown[],
   second: unknown[],
-  { routing = {}, more = {} }: Choices = {},
+  { routing = {}, more = {}, takesTime = false }: Choices = {},
 ): Promise<{ small: ReplayServer; large: ReplayServer }> {
   await shop.scene(UNASKED);
-  const [small, large] = [
-    (await replay("openai", first.length === 0 ? UNASKED : first)).server,
-    (await replay("openai", second.length === 0 ? UNASKED : second)).server,
-  ];
+  const begins = async (turns: unknown[]) => {
+    const all = turns.length === 0 ? UNASKED : turns;
+    return (await (takesTime ? replay("openai", all, {}, {}) : replay("openai", all))).server;
+  };
+  const [small, large] = [await begins(first), await begins(second)];
   const provider = (id: string, { url }: ReplayServer, own: object) => ({
     ...{ id, dialect: "openai", base_url: `${url}/v1`, ...own },
     models: [{ id: "replay-model", context_window: 64_000, max_output_tokens: 4_096 }],

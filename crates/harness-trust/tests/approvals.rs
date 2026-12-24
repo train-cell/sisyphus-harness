@@ -26,6 +26,8 @@ const NOW: i64 = 1_767_323_045_000;
 const MINUTE: i64 = 60_000;
 const LIFE: Duration = Duration::from_secs(600);
 
+/// stands in: the ledger of the kernel, which this crate does not know. The same rules are shown with the real one in
+/// `crates/harness-kernel/tests/trust_approvals.rs` and `trust_review.rs`.
 struct Place {
     secrets: MemoryStore,
     store: Arc<MemoryApprovals>,

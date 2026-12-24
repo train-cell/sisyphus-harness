@@ -4,11 +4,12 @@
 
 mod common;
 
-use common::Home;
 use common::machine::{
-    ask, contract, decision, ok, project, refused, run_in, session, shell, start_calm, submit,
+    ask, contract, decision, ok, project, refused, rewrite, run_in, session, shell, start_calm,
+    submit,
 };
 use common::review::{RUN, answers, begun, files, start, switch, yes};
+use common::{Client, Home};
 use serde_json::{Value, json};
 
 #[test]
@@ -202,6 +203,127 @@ fn a_person_who_is_asked_answers_alone() {
         }
     }
     assert!(root.join("b").is_dir() && root.join("γ").is_dir() && !root.join("d").exists());
+}
+
+/// The same in the real ledger as `harness-trust` says for any store: every state of the files, every time, and nothing beside it.
+#[test]
+fn a_question_to_a_person_ends_what_reviews_have_said_about_the_command_and_nothing_else() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let says = |text: &str| std::fs::write(root.join("φτιάξε.sh"), text).unwrap();
+    let (mut system, lease) = begun(&home, &root, "accept_edits");
+    let make = shell("sh φτιάξε.sh");
+    let by_review = |system: &mut Client, id: &str, wall_ms: i64| {
+        let mut wish = yes(id, lease, &make);
+        wish["files"] = files(system, &make);
+        wish["wall_ms"] = json!(wall_ms);
+        ok(system, "trust.review_allow", wish)["approval_id"].clone()
+    };
+    says("mkdir one\n");
+    let first = by_review(&mut system, "yes-1", 9_000);
+    let longer = by_review(&mut system, "yes-2", 20_000);
+    says("mkdir two\n");
+    let changed = by_review(&mut system, "yes-3", 9_000);
+    let other = yes("yes-4", lease, &shell("mkdir other"));
+    let other = ok(&mut system, "trust.review_allow", other)["approval_id"].clone();
+    // A person is asked while the file says something that nobody has judged yet.
+    says("mkdir three\n");
+    let question = ask(&mut system, "ask-1", RUN, lease, "sh φτιάξε.sh");
+    assert_eq!(question["approval"]["status"], "pending");
+    for (text, wall_ms, id) in [
+        ("mkdir one\n", 9_000, &first),
+        ("mkdir one\n", 20_000, &longer),
+        ("mkdir two\n", 9_000, &changed),
+    ] {
+        says(text);
+        let mut run = start("run-1", lease, &make, id);
+        run["wall_ms"] = json!(wall_ms);
+        let code = refused(&mut system, "trust.run_sandboxed", run);
+        assert_eq!(code, "ERR_APPROVAL_EXPIRED", "{text}");
+    }
+    let run = start("run-2", lease, &shell("mkdir other"), &other);
+    assert_eq!(
+        ok(&mut system, "trust.run_sandboxed", run)["code"],
+        json!(0)
+    );
+    // Their yes is for the state that they were asked about. It is the answer to the same question, and to no other one.
+    let id = &question["approval"]["approval_id"];
+    let answer = decision(id, true, 0);
+    ok(&mut home.owner(), "trust.approval_resolve", answer);
+    says("mkdir four\n");
+    let next = ask(&mut system, "ask-2", RUN, lease, "sh φτιάξε.sh");
+    assert_eq!(next["approval"]["status"], "pending");
+    says("mkdir three\n");
+    let same = ask(&mut system, "ask-3", RUN, lease, "sh φτιάξε.sh");
+    assert_eq!(
+        (
+            &same["approval"]["approval_id"],
+            &same["approval"]["status"]
+        ),
+        (id, &json!("approved"))
+    );
+    let run = start("run-3", lease, &make, id);
+    assert_eq!(
+        ok(&mut system, "trust.run_sandboxed", run)["code"],
+        json!(0)
+    );
+    let made = |name: &str| root.join(name).exists();
+    assert_eq!(
+        ["one", "two", "three", "four"].map(made),
+        [false, false, true, false]
+    );
+}
+
+type Change = fn(&mut Value);
+
+/// Whoever can write in the ledger cannot make a person out of a review.
+#[test]
+fn a_yes_of_a_review_that_somebody_has_changed_is_worth_nothing() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease) = begun(&home, &root, "accept_edits");
+    let changes: [(&str, &str, Change); 4] = [
+        ("mkdir α", "bound_json", |bound| {
+            bound.as_object_mut().unwrap().remove("review");
+        }),
+        ("mkdir b", "bound_json", |bound| {
+            bound["answered_by"] = json!({"kind": "owner", "id": "owner"});
+        }),
+        ("mkdir c", "bound_json", |bound| {
+            bound["review"]["reason"] = json!("x")
+        }),
+        ("mkdir d", "record_json", |record| {
+            record["payload"]["wall_ms"] = json!(1)
+        }),
+    ];
+    let given: Vec<_> = (changes.iter().enumerate())
+        .map(|(at, (text, ..))| {
+            let wish = yes(&format!("yes-{at}"), lease, &shell(text));
+            ok(&mut system, "trust.review_allow", wish)["approval_id"].clone()
+        })
+        .collect();
+    for (at, ((text, column, change), id)) in changes.into_iter().zip(given).enumerate() {
+        rewrite(&home, &id, column, change);
+        let run = start(&format!("run-{at}"), lease, &shell(text), &id);
+        assert_eq!(
+            refused(&mut system, "trust.run_sandboxed", run),
+            "ERR_APPROVAL_TAMPERED",
+            "{text}"
+        );
+    }
+    let made: Vec<_> = ["α", "b", "c", "d"]
+        .into_iter()
+        .filter(|name| root.join(name).exists())
+        .collect();
+    assert!(made.is_empty(), "{made:?}");
+    // Nobody knows what a person has said in this run, so no review answers in it any more.
+    let next = yes("yes-next", lease, &shell("mkdir e"));
+    assert_eq!(
+        refused(&mut system, "trust.review_allow", next),
+        "ERR_APPROVAL_REQUIRED"
+    );
 }
 
 #[test]
