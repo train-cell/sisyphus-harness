@@ -189,9 +189,12 @@ const CACHES: [&str; 6] = [
 
 /// Folders and files of package managers and build tools whose content is started later, by a command that names something else. Only whoever
 /// installs a package changes them, and that is for a person. Behind each stand the folders in it where tools keep their results: without
-/// them `vite build` and `vitest` do not start.
+/// them `vite build`, `vitest run` and `tsc -b` end with an error.
 pub const FROZEN: [(&str, &[&str]); 12] = [
-    ("node_modules", &[".cache", ".vite", ".vite-temp"]),
+    (
+        "node_modules",
+        &[".cache", ".tmp", ".vite", ".vite-temp", ".vitest-cache"],
+    ),
     ("site-packages", &[]),
     ("__pypackages__", &[]),
     (".venv", &[]),

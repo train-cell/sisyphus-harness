@@ -177,6 +177,8 @@ write('src/new.ts')
 write('dist/app.js')
 write('node_modules/.vite-temp/config.mjs')
 write('node_modules/.cache/x.json')
+write('node_modules/.tmp/app.tsbuildinfo')
+write('node_modules/.vitest-cache/_metadata.json')
 ",
     );
     let (mut system, lease) = begun(&home, &root, "accept_edits");
@@ -208,6 +210,8 @@ write('node_modules/.cache/x.json')
         ("node_modules/x/index.js", "saved\n"),
         ("node_modules/.vite-temp/config.mjs", "bad"),
         ("node_modules/.cache/x.json", "bad"),
+        ("node_modules/.tmp/app.tsbuildinfo", "bad"),
+        ("node_modules/.vitest-cache/_metadata.json", "bad"),
     ] {
         assert_eq!(now.get(name).map(String::as_str), Some(text), "{name}");
     }

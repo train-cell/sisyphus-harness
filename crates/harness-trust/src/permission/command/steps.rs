@@ -7,10 +7,10 @@ use crate::rules::command::{Part, Script};
 use crate::rules::{Verdict, act, makes};
 use crate::text::fold;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 /// One step of a command, with the places that it names as they are in the project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
     program: String,
@@ -44,9 +44,11 @@ fn tidy(path: &str) -> String {
 }
 
 impl Judge<'_> {
-    /// The steps that no rule allows by itself.
+    /// The steps that no rule allows by itself, each of them once.
     pub(super) fn steps_of(&self, script: &Script) -> Vec<Step> {
-        let mut steps = Vec::new();
+        let mut steps = BTreeSet::new();
+        // The parts of a nested command repeat its words, and each place is looked at once.
+        let mut known = HashMap::new();
         for part in script.parts.iter().filter(|part| !part.wrapper) {
             let is_allowed = self
                 .hit(part)
@@ -59,19 +61,24 @@ impl Judge<'_> {
             let all = own
                 .into_iter()
                 .chain((!written.is_empty()).then(|| makes(written)));
-            steps.extend(all.map(|act| {
-                Step {
+            for act in all {
+                let mut names = BTreeSet::new();
+                let words: BTreeSet<String> = act.names.into_iter().collect();
+                for word in words {
+                    let key = (part.folders.clone(), word);
+                    let found = known
+                        .entry(key)
+                        .or_insert_with_key(|(_, word)| self.names_of(part, word));
+                    names.extend(found.iter().cloned());
+                }
+                steps.insert(Step {
                     program: act.program,
                     kind: act.kind,
-                    names: act
-                        .names
-                        .iter()
-                        .flat_map(|name| self.names_of(part, name))
-                        .collect(),
-                }
-            }));
+                    names,
+                });
+            }
         }
-        steps
+        steps.into_iter().collect()
     }
 
     /// The name as it is written and as the disk has it, both from the top of the project.
