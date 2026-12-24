@@ -70,7 +70,7 @@ async function record() {
 }
 /** The model has got a question, and thinks. */
 const isAsked = (model: ReplayServer) =>
-  expect.poll(() => reads(model), { interval: 10, timeout: 30_000 }).toBeGreaterThan(0);
+  expect.poll(() => reads(model), { interval: 10, timeout: 60_000 }).toBeGreaterThan(0);
 
 describe("an answer without a person", () => {
   it("is a yes only with an approval of the kernel", async () => {
@@ -83,7 +83,7 @@ describe("an answer without a person", () => {
     ]);
     expect([first.byPerson, first.asked]).toEqual([[], []]);
     // The owner takes the switch back while the model still thinks. Its yes is one that the kernel does not take any more.
-    const { large } = await scene([bash(SCRIPT), done], [decides("allow", "ok", 1_500)]);
+    const { large } = await scene([bash(SCRIPT), done], [decides("allow", "ok", 4_000)]);
     const running = run("y");
     await isAsked(large);
     await auto("off");

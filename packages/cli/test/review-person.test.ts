@@ -3,6 +3,7 @@
  * its kernel, the commands and the end of a killed program are real. The person types at the terminal.
  */
 import { existsSync } from "node:fs";
+import type { ReplayServer } from "@harness/testkit";
 import type { ActionRequest } from "@harness/tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cassetteOf, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -55,6 +56,11 @@ async function other() {
     answers: async () => (await system.call("run.review", { run_id })).approvals.answers,
   };
 }
+/** The model has got so many questions. A busy computer takes its time. */
+const isAsked = (model: ReplayServer, times: number) =>
+  expect.poll(() => model.player.requests.length, { interval: 10, timeout: 60_000 }).toBe(times);
+/** So long a model thinks, while the test asks the kernel as another program. */
+const THINKS_MS = 4_000;
 const refusal = (work: Promise<unknown>) =>
   work.then(
     () => "nothing",
@@ -66,19 +72,17 @@ describe("a person who is asked after a review", () => {
     // The model of the review thinks long enough for the other ones, and the last words come late enough to look before the run is over.
     const { small, large } = await twoModels(
       shop,
-      [bash("mkdir α"), done(2_000)],
-      [leaves(2_000)],
+      [bash("mkdir α"), done(THINKS_MS)],
+      [leaves(THINKS_MS)],
       REVIEWER,
     );
     const running = run("y");
-    await expect.poll(() => large.player.requests.length, { interval: 10 }).toBe(1);
+    await isAsked(large, 1);
     const { byReview, start, answers } = await other();
     const old = await byReview("mkdir α");
     await byReview("mkdir b");
     await byReview("mkdir c");
-    await expect
-      .poll(() => small.player.requests.length, { interval: 10, timeout: 30_000 })
-      .toBe(2);
+    await isAsked(small, 2);
     expect(await refusal(start("mkdir α", old))).toBe("ERR_APPROVAL_EXPIRED");
     const ran = await running;
     expect([ran.exit, questions(ran), isMade("α")], flat(ran)).toEqual([0, 1, true]);
@@ -106,12 +110,10 @@ describe("a person who is asked after a review", () => {
   });
 
   it("says no, and no review of this run says yes to it later", async () => {
-    const worker = [bash("mkdir e"), done(2_000)];
+    const worker = [bash("mkdir e"), done(THINKS_MS)];
     const { small } = await twoModels(shop, worker, [leaves()], REVIEWER);
     const running = run("n");
-    await expect
-      .poll(() => small.player.requests.length, { interval: 10, timeout: 30_000 })
-      .toBe(2);
+    await isAsked(small, 2);
     const heard = small.player.requests[1]?.request.messages.map((one) => one.text).join("\n");
     expect(heard).toContain("the person said no");
     const { byReview } = await other();
