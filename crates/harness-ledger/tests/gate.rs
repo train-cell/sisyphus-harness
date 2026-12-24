@@ -397,6 +397,46 @@ fn a_change_whose_new_version_has_run_does_not_get_a_second_try_because_of_the_t
 }
 
 #[test]
+fn another_world_gives_a_second_try_only_before_the_new_version_has_run() {
+    for (check, code) in [
+        ("critic", "REJECT_ABILITY_LEVEL"),
+        ("runs", "REJECT_NO_WALL"),
+        ("runs", "REJECT_SCORER_CHANGED"),
+        ("base", "REJECT_STALE_BASE"),
+    ] {
+        let changed = decision("reject", &[(check, "failed", code)]);
+        // Only the old version has run, so nobody knows anything about the change.
+        let before = world();
+        before
+            .run_for("usual", "baseline", &before.ledger.now())
+            .unwrap();
+        assert!(before.decide(&changed, true).unwrap().is_untried, "{code}");
+        assert!(before.register("plan-two", Some(ID)).is_err(), "{code}");
+        before.comes_again().unwrap();
+
+        // Whoever has seen numbers that prove nothing could change the judge and draw again, until they are good by chance.
+        for has_a_word in [false, true] {
+            let after = world();
+            after.run("compared", &after.ledger.now()).unwrap();
+            if has_a_word {
+                let few = decision("defer", &[("regression", "open", "DEFER_UNDECIDED")]);
+                after.decide(&few, true).unwrap();
+            }
+            let ended = after.decide(&changed, true).unwrap();
+            assert_eq!(
+                (ended.candidate.status, ended.is_untried),
+                (Status::Undecided, false),
+                "{code}"
+            );
+            let again = after.comes_again().unwrap_err();
+            assert_eq!(again.code(), "ERR_CHANGE_KNOWN", "{code}");
+            let second = after.register("plan-two", Some(ID)).unwrap_err();
+            assert_eq!(second.code(), "ERR_TRIAL_KNOWN", "{code}");
+        }
+    }
+}
+
+#[test]
 fn an_undecided_change_does_not_come_back_beside_an_open_one() {
     let world = world();
     world

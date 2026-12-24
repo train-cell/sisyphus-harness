@@ -1,8 +1,10 @@
-"""Somebody changes what a trial has written down. The kernel, the arena and the gate are the real
-ones, and the driver is really killed in between."""
+"""While a trial stands still, somebody changes what it has written down, or the world around it is
+another one. The kernel, the arena and the gate are the real ones, and the driver is really killed
+in between."""
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -10,9 +12,15 @@ import time
 from pathlib import Path
 
 import pytest
-from tests.harness_evolve.propose.propose_support import held_tokens
+from harness_evolve.observe.diagnose import CONTEXT_LOSS
+from harness_evolve.propose import Proposal
+from harness_evolve.prove.prover import REGISTERED
+from harness_protocol.client import KernelError
+from tests.harness_evolve.observe.evolve_support import Json
+from tests.harness_evolve.propose.propose_support import a_case, goes_live, held_tokens
 from tests.harness_evolve.prove.prove_support import (
     PYTHON_FOLDER,
+    SETTING,
     Bench,
     another,
     attempts_in,
@@ -63,6 +71,39 @@ def test_a_damaged_trial_gives_no_second_try(bench: Bench, run: str) -> None:
     made = len(attempts_in(bench.trial_folder()))
     assert bench.prover().prove(bench.candidate_id) == said
     assert len(attempts_in(bench.trial_folder())) == made
+
+
+@pytest.mark.parametrize("what", ["judge", "live version"])
+def test_another_world_gives_no_second_try_when_the_new_version_has_run(
+    bench: Bench, what: str
+) -> None:
+    """Nobody is to blame for it. But the numbers of the new version lie there, and whoever has seen
+    them could change the judge each time that they are bad."""
+    _killed_in(bench, "repair-0")
+    if what == "judge":
+        judge = bench.folder / "tree" / "python" / "harness_eval" / "arena" / "judge.py"
+        judge.write_text(f"{judge.read_text('utf-8')}\n# another judge\n", encoding="utf-8")
+        code = "REJECT_SCORER_CHANGED"
+    else:
+        goes_live(bench.desk, SETTING, bench.made.kept["candidate"]["candidate_sha256"])
+        code = "REJECT_STALE_BASE"
+    said = bench.prover().prove(bench.candidate_id)
+    assert codes(said, "failed") == {code}
+    kept = bench.candidate()
+    assert (kept["candidate"]["status"], kept["is_untried"]) == ("undecided", False)
+    # It has no other trial, and it does not come again under another name.
+    folder = bench.trial_folder()
+    wish: Json = json.loads((folder / REGISTERED).read_text("utf-8"))
+    another_name = {**wish, "command_id": "again", "experiment_id": f"plan-{'0' * 64}"}
+    with pytest.raises(KernelError) as refused:
+        bench.desk.system.call("arena.register_experiment", another_name)
+    assert refused.value.code == "ERR_TRIAL_KNOWN"
+    if what == "judge":
+        bench.desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
+        other = bench.desk.propose(a_case(CONTEXT_LOSS), artifact_id=bench.made.artifact_id)
+        assert isinstance(other, Proposal), other
+        assert other.sha256 != bench.made.sha256, "the next one that the rules know"
+    assert bench.prover().prove(bench.candidate_id) == said
 
 
 def _all_of_it_counts_as_used(bench: Bench, set_aside: int) -> None:
