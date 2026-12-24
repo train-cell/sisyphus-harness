@@ -80,8 +80,21 @@ export function kernelsOf(home: string): number[] {
     .map((line) => Number.parseInt(line, 10));
 }
 
-/** Removes every home that this process made. */
+/** Removes a home that this process made. Its kernel has ended: a living one still writes into it. */
+export async function removeHome(home: string): Promise<void> {
+  const base = made.find((one) => home.startsWith(`${one}/`));
+  if (base === undefined) return;
+  made.splice(made.indexOf(base), 1);
+  await rm(base, { recursive: true, force: true });
+}
+
+/**
+ * Removes every home that this process made. A kernel that still lives writes into its home, and then the removal fails now and then. So it is
+ * an error every time.
+ */
 export async function removeHomes(): Promise<void> {
+  const alive = made.filter((base) => kernelsOf(base).length > 0);
+  if (alive.length > 0) throw new Error(`a kernel still writes into ${alive.join(" and ")}`);
   for (const base of made.splice(0)) await rm(base, { recursive: true, force: true });
 }
 

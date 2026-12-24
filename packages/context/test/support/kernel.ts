@@ -7,7 +7,7 @@ import {
   killKernel,
   makeHome,
   type RunningKernel,
-  removeHomes,
+  removeHome,
   startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import type { CompactionPorts } from "../../src/compaction/compact.ts";
@@ -64,7 +64,8 @@ export function testKernel(): TestKernel {
   afterAll(async () => {
     for (const one of [system, ...others]) one?.close();
     if (kernel !== undefined) await killKernel(kernel);
-    await removeHomes();
+    // Only its own one. Another kernel of this file can still live, and its home with it.
+    await removeHome(home);
   }, 60_000);
   const client = () => {
     if (system === undefined) throw new Error("the kernel has not begun yet");
