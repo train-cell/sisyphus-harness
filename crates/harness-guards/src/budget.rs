@@ -51,10 +51,16 @@ pub struct Size {
     pub cost_usd_high: Option<f64>,
 }
 
-const fn size_of(call: &Reservation) -> Size {
-    Size {
-        tokens_high: call.tokens_high,
-        cost_usd_high: call.cost_usd_high,
+impl Size {
+    pub const fn of(call: &Reservation) -> Self {
+        Self {
+            tokens_high: call.tokens_high,
+            cost_usd_high: call.cost_usd_high,
+        }
+    }
+
+    fn check(self) -> Result<(), LedgerError> {
+        budget::check_size(self.tokens_high, self.cost_usd_high)
     }
 }
 
@@ -126,14 +132,14 @@ fn judge(limits: &Limits, wish: &Wish, used: &Use) -> Result<(), GuardError> {
                 &format!("run {}", level.run.run_id),
                 &cap,
                 &level.used,
-                size_of(call),
+                Size::of(call),
             )?;
         }
     }
     judge_owner(
         limits,
         &call.provider_id,
-        size_of(call),
+        Size::of(call),
         &used.days,
         &used.turn,
     )
@@ -166,6 +172,7 @@ pub fn check_owner(
     provider_id: &str,
     call: Size,
 ) -> Result<(Days, Result<(), GuardError>), LedgerError> {
+    call.check()?;
     let days = budget::days_of(ledger, provider_id)?;
     let judged = judge_owner(limits, provider_id, call, &days, &Totals::default());
     Ok((days, judged))
@@ -202,6 +209,7 @@ pub fn reserve_in(
 /// The same question without a reservation. Somebody else may be faster afterwards.
 pub fn check(ledger: &Ledger, limits: &Limits, wish: &Wish) -> Result<Use, LedgerError> {
     let call = &wish.call;
+    Size::of(call).check()?;
     let used = budget::use_of(ledger, &call.run_id, &call.provider_id, call.turn)?;
     has_the_lease(wish, &used)?;
     budget::fits_the_runs(&used, &wish.call)?;
@@ -214,10 +222,10 @@ pub fn check_since(
     tx: &Transaction<'_>,
     place: i64,
     cap: &Cap,
-    call: &Reservation,
+    call: Size,
 ) -> Result<(), LedgerError> {
     let used = budget::totals_after(tx, place)?;
-    Ok(check_cap("away mode", cap, &used, size_of(call))?)
+    Ok(check_cap("away mode", cap, &used, call)?)
 }
 
 /// Writes down how a call ended. Only the worker with the lease of the run may say it.

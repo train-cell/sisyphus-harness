@@ -109,6 +109,14 @@ fn check_numbers(tokens: (&str, Option<i64>), cost: (&str, Option<f64>)) -> Resu
     Ok(())
 }
 
+/// The size of a call that is about to be made. Every question about a budget asks this first: a negative size would fit into every limit.
+pub fn check_size(tokens_high: i64, cost_usd_high: Option<f64>) -> Result<()> {
+    check_numbers(
+        ("/tokens_high", Some(tokens_high)),
+        ("/cost_usd_high", cost_usd_high),
+    )
+}
+
 /// A run and what its tree has used.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Level {
@@ -152,10 +160,7 @@ pub fn reserve_in(
     request: &Reservation,
     rule: impl FnOnce(&Use) -> Result<()>,
 ) -> Result<BudgetEntry> {
-    check_numbers(
-        ("/tokens_high", Some(request.tokens_high)),
-        ("/cost_usd_high", request.cost_usd_high),
-    )?;
+    check_size(request.tokens_high, request.cost_usd_high)?;
     let now_ms = ledger.now_ms();
     let used = use_on(
         tx,
