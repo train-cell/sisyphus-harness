@@ -11,12 +11,15 @@ import { type App, answer, type Request, route, type Server } from "./web.ts";
 const PART_BYTES = 1 << 20;
 
 export function fileRoutes(app: App, server: Server): void {
-  /** Looks at the files that are going on now, by run. Two pages that ask at the same time share one look. */
+  /**
+   * Looks at the files that are going on now, by session and run. Two windows of one browser that ask at the same time share one look. Two
+   * sessions do not: a look goes over the connection of its session and ends with it.
+   */
   const looks = new Map<string, Promise<DiffView>>();
 
   route(app, server, "GET", "/files/diff", async (c, session) => {
     const run = await runFor(session, only(c, ["run"]).get("run") ?? "");
-    const key = `${run.run_id}/${run.last_seq}`;
+    const key = `${session.id}/${run.run_id}/${run.last_seq}`;
     const look =
       looks.get(key) ??
       diffOf(session, run, async () => {

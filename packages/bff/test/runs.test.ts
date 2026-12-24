@@ -208,6 +208,29 @@ describe("the changes of a run", () => {
     expect((await browser.get("/files/diff")).status).toBe(404);
   });
 
+  it("are looked at once for each browser, and one that signs out takes nothing from another", async () => {
+    const waiting: (() => void)[] = [];
+    const changes: Ports["changes"] = (_run, _written, signal) =>
+      new Promise((done, fail) => {
+        waiting.push(() => done([]));
+        signal.addEventListener("abort", () => fail(signal.reason));
+      });
+    const server = await lab.serve({ ports: { ...lab.ports, changes } });
+    const worker = await lab.run("run-two-look");
+    const [one, two] = [await Browser.signIn(server), await Browser.signIn(server)];
+    const look = (who: Browser) => who.get("/files/diff?run=run-two-look");
+    // Two windows of the first browser share one look.
+    const looks = [look(one), look(one)];
+    await expect.poll(() => waiting.length).toBe(1);
+    const other = look(two);
+    await expect.poll(() => waiting.length).toBe(2);
+    await one.change("DELETE", "/auth/session");
+    await Promise.all(looks);
+    for (const answer of waiting) answer();
+    expect((await other).status).toBe(200);
+    await worker.ends();
+  });
+
   it("are not looked for any longer than the session or the server lives", async () => {
     const waiting: AbortSignal[] = [];
     const changes: Ports["changes"] = (_run, _written, signal) =>
