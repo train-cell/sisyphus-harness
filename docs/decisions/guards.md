@@ -39,7 +39,10 @@ begin a trial without it.
 `config/limits.json` is read member by member. What it does not name keeps its default, and a provider that does not name a limit
 has the one of all providers. Only an explicit `null` lifts a limit. So `{"day": {"max_tokens": 1000000}}` still allows no money.
 
-Costs are what a provider bills. A model on this computer reserves 0 and settles 0.
+Costs are what a provider bills. A model on this computer reserves 0 and settles 0. A call of which nobody knows the price has no most, so it
+fits into no limit of money in this file, also not into one that is hardly used: fifty of them would leave it as it was. The owner writes the
+price into `config/models.json`, also when it is 0, or lifts the limit with `null`. The money in the contract of a run counts only for a
+model with a price, and there a limit of tokens or time has to stand in for it.
 
 ## A day and a month when the clock changes
 

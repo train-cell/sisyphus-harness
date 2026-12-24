@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// Its cost is what a provider will bill. A model on this computer bills nothing, so a local call says `cost_usd_high: 0` here and
 /// `cost_usd: 0` in [`Outcome::Used`]; `cost_source: local_unpriced` in its usage says why. No cost at all means that nobody
-/// knows the price, and with the default limits such a call is refused.
+/// knows the price, and such a call fits into no limit of money that the owner has set.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Wish {
     #[serde(flatten)]
@@ -64,6 +64,13 @@ impl Size {
     }
 }
 
+fn no_money(whose: &str) -> GuardError {
+    GuardError::new(
+        Code::PriceUnknown,
+        format!("{whose}: nothing may cost money, and the price of this call is unknown"),
+    )
+}
+
 fn check_cap(whose: &str, cap: &Cap, used: &Totals, call: Size) -> Result<(), GuardError> {
     if let Some(limit) = cap.max_tokens
         && used.tokens().saturating_add(call.tokens_high) > limit
@@ -71,10 +78,13 @@ fn check_cap(whose: &str, cap: &Cap, used: &Totals, call: Size) -> Result<(), Gu
         return Err(exhausted(whose, "tokens are"));
     }
     match (cap.max_cost_usd, call.cost_usd_high) {
-        // Nobody can say that a call without a price is free.
-        (Some(limit), None) if limit <= 0.0 => Err(GuardError::new(
+        // Nobody can say that a call without a price is free, and no sum would ever show it.
+        (Some(limit), None) if limit <= 0.0 => Err(no_money(whose)),
+        (Some(_), None) => Err(GuardError::new(
             Code::PriceUnknown,
-            format!("{whose}: nothing may cost money, and the price of this call is unknown"),
+            format!(
+                "{whose}: the price of this call is unknown, so the limit of money cannot hold. Write it into config/models.json"
+            ),
         )),
         // A free call is allowed also when the money is used up.
         (Some(limit), Some(cost))
@@ -123,17 +133,13 @@ fn judge(limits: &Limits, wish: &Wish, used: &Use) -> Result<(), GuardError> {
                 "the price of this call is unknown, so its run needs a limit of tokens or time",
             ));
         }
-        for level in &used.tree {
-            let cap = Cap {
-                max_tokens: None,
-                max_cost_usd: level.run.contract.caps.max_cost_usd,
-            };
-            check_cap(
-                &format!("run {}", level.run.run_id),
-                &cap,
-                &level.used,
-                Size::of(call),
-            )?;
+        // The money of a run counts only for a model with a price. Without any money it may use none of the others either.
+        let mut limits = used.tree.iter().map(|level| {
+            let limit = level.run.contract.caps.max_cost_usd;
+            (&level.run.run_id, limit)
+        });
+        if let Some((run, _)) = limits.find(|(_, limit)| limit.is_some_and(|limit| limit <= 0.0)) {
+            return Err(no_money(&format!("run {run}")));
         }
     }
     judge_owner(

@@ -140,17 +140,51 @@ fn an_unknown_price_needs_a_limit_of_tokens_or_time_and_is_never_free() {
         None,
         &json!({"max_tokens": 100, "max_cost_usd": 0}),
     );
-    let paid = day(None, Some(5.0));
+    // The owner has lifted the limit of money, and nobody else can.
+    let lifted = day(None, None);
     let ask = |limits: &Limits, run: &str| code(reserve(&world, limits, &wish(run, 1, 1, None)));
-    assert_eq!(ask(&paid, "open"), "ERR_PRICE_UNKNOWN");
-    assert_eq!(ask(&paid, "no-money"), "ERR_PRICE_UNKNOWN");
+    assert_eq!(ask(&lifted, "open"), "ERR_PRICE_UNKNOWN");
+    assert_eq!(ask(&lifted, "no-money"), "ERR_PRICE_UNKNOWN");
     for run in ["tokens", "time", "child"] {
         // As long as nothing may cost money, a price that nobody knows is too much.
         assert_eq!(ask(&Limits::default(), run), "ERR_PRICE_UNKNOWN", "{run}");
-        assert_eq!(ask(&paid, run), "ok", "{run}");
+        assert_eq!(ask(&lifted, run), "ok", "{run}");
     }
     let used = entries::use_of(&world.ledger, ("tokens", "local"), None, &[]).unwrap();
     assert_eq!(used.days.day.unknown_cost_entries, 3);
+}
+
+/// Fifty calls of a price that nobody knows would leave a limit of one dollar as it was. So such a call fits into no limit of money.
+#[test]
+fn no_limit_of_money_of_the_owner_lets_a_call_of_unknown_price_through() {
+    let world = World::new();
+    world.run("a", None, &json!({"max_tokens": 1_000_000}));
+    let one = Cap {
+        max_tokens: None,
+        max_cost_usd: Some(1.0),
+    };
+    let open = day(None, None);
+    let with = |change: fn(&mut Limits, Cap)| {
+        let mut limits = open.clone();
+        change(&mut limits, one);
+        limits
+    };
+    for limits in [
+        with(|limits, one| limits.turn = one),
+        with(|limits, one| limits.day = one),
+        with(|limits, one| limits.month = one),
+        with(|limits, one| limits.provider_day = one),
+        with(|limits, one| {
+            limits.providers.insert("local".into(), one);
+        }),
+    ] {
+        let refused = reserve(&world, &limits, &wish("a", 1, 1, None)).unwrap_err();
+        assert_eq!(refused.code(), "ERR_PRICE_UNKNOWN");
+        assert!(refused.to_string().contains("config/models.json"));
+        // A price of nothing is a price.
+        assert!(budget::check(&world.ledger, &limits, &wish("a", 1, 1, Some(0.0))).is_ok());
+    }
+    assert_eq!(code(reserve(&world, &open, &wish("a", 1, 1, None))), "ok");
 }
 
 #[test]
