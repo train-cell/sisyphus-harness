@@ -9,7 +9,7 @@ use harness_ledger::evolution::canary::{self, Verdict};
 use harness_ledger::evolution::candidates::{
     self, CandidateStatus as S, Evidence, Mode, NewCandidate, TrustRing,
 };
-use harness_ledger::evolution::contracts::{self, NewContract};
+use harness_ledger::evolution::contracts::{self, ChangeContract};
 use harness_ledger::evolution::economics::{self, Economics};
 use harness_ledger::evolution::ideas::{self, IdeaState};
 use serde_json::json;
@@ -155,10 +155,10 @@ fn promotion_needs_economics_that_pay_back_or_an_exempt_reason() {
         &ledger,
         &Economics {
             candidate_id: "cand-1".into(),
-            trial_cost_usd: 2.0,
+            trial_cost_usd: Some(2.0),
             expected_saving_30d_usd: Some(5.0),
-            measured_saving_30d_usd: Some(1.5),
-            exempt_reason: None,
+            measured_saving_30d_usd: Some(2.0),
+            ..Economics::default()
         },
     )
     .unwrap();
@@ -167,16 +167,16 @@ fn promotion_needs_economics_that_pay_back_or_an_exempt_reason() {
             .unwrap_err()
             .code(),
         "ERR_CONTRACT_RULE",
-        "savings below the trial cost"
+        "savings that are not more than the trial cost"
     );
     economics::set(
         &ledger,
         &Economics {
             candidate_id: "cand-1".into(),
-            trial_cost_usd: 2.0,
-            expected_saving_30d_usd: None,
+            trial_cost_usd: Some(2.0),
             measured_saving_30d_usd: Some(0.5),
             exempt_reason: Some("safety".into()),
+            ..Economics::default()
         },
     )
     .unwrap();
@@ -204,10 +204,8 @@ fn a_riskier_ring_needs_a_conformance_receipt_and_an_unknown_exemption_is_refuse
         &ledger,
         &Economics {
             candidate_id: "cand-2b".into(),
-            trial_cost_usd: 0.0,
-            expected_saving_30d_usd: None,
-            measured_saving_30d_usd: None,
             exempt_reason: Some("correctness".into()),
+            ..Economics::default()
         },
     )
     .unwrap();
@@ -232,44 +230,76 @@ fn a_riskier_ring_needs_a_conformance_receipt_and_an_unknown_exemption_is_refuse
         &ledger,
         &Economics {
             candidate_id: "cand-2b".into(),
-            trial_cost_usd: 1.0,
-            expected_saving_30d_usd: None,
-            measured_saving_30d_usd: None,
             exempt_reason: Some("convenience".into()),
+            ..Economics::default()
         },
     );
-    assert_eq!(bad.unwrap_err().code(), "ERR_CONTRACT_RULE");
+    assert_eq!(bad.unwrap_err().code(), "ERR_SCHEMA_ENUM");
 }
 
 #[test]
 fn a_change_contract_is_written_once_and_its_result_once() {
     let (_home, ledger) = fresh();
     candidates::propose(&ledger, &candidate("cand-1", TrustRing::Ring2a)).unwrap();
-    let contract = NewContract {
+    let contract = ChangeContract {
         candidate_id: "cand-1".into(),
+        mode: Mode::RepairOptimize,
         weakness: "Η αναζήτηση χάνει τόνους".into(),
-        expected_fixes: vec!["μνημη → μνήμη".into()],
-        expected_risks: vec!["λίγο πιο αργή αναζήτηση".into()],
+        change: "Οι τόνοι φεύγουν πριν από τη σύγκριση".into(),
+        expected_fixes: vec![json!({ "task_id": "accents", "outcome": "μνημη → μνήμη" })],
+        expected_risks: vec![json!({ "task_id": "speed", "risk": "λίγο πιο αργή αναζήτηση" })],
         expected_cost_delta: Some(0.0),
         expected_time_delta: Some(-0.2),
-        undo: json!({ "restore": "sha-v1" }),
+        undo: vec![json!({ "step": 1, "action": "restore the version before" })],
+        result: None,
     };
+    for (broken, code) in [
+        (
+            ChangeContract {
+                undo: vec![],
+                ..contract.clone()
+            },
+            "ERR_SCHEMA_ITEMS",
+        ),
+        (
+            ChangeContract {
+                change: String::new(),
+                ..contract.clone()
+            },
+            "ERR_SCHEMA_LENGTH",
+        ),
+        (
+            ChangeContract {
+                mode: Mode::OrganicGrowth,
+                ..contract.clone()
+            },
+            "ERR_CONTRACT_RULE",
+        ),
+    ] {
+        assert_eq!(contracts::write(&ledger, &broken).unwrap_err().code(), code);
+    }
     contracts::write(&ledger, &contract).unwrap();
     assert_eq!(
         contracts::write(&ledger, &contract).unwrap_err().code(),
         "ERR_COMMAND_CONFLICT"
     );
-    contracts::record_result(&ledger, "cand-1", &json!({ "fixed": true })).unwrap();
+    assert_eq!(contracts::get(&ledger, "cand-1").unwrap(), contract);
+    let result = |fixes: u32| {
+        json!({
+            "expected_cost_delta": 0, "actual_cost_delta": 0.1, "expected_time_delta": -0.2, "actual_time_delta": null,
+            "fixes_confirmed": fixes, "regressions_seen": 0, "notes": "Ο χρόνος δεν μετρήθηκε",
+        })
+    };
+    contracts::record_result(&ledger, "cand-1", &result(1)).unwrap();
     assert_eq!(
-        contracts::record_result(&ledger, "cand-1", &json!({ "fixed": false }))
+        contracts::record_result(&ledger, "cand-1", &result(0))
             .unwrap_err()
             .code(),
         "ERR_COMMAND_CONFLICT"
     );
-    let read = contracts::read(&ledger, "cand-1").unwrap();
-    assert_eq!(read["result"], json!({ "fixed": true }));
-    assert_eq!(read["weakness"], "Η αναζήτηση χάνει τόνους");
-    let missing = NewContract {
+    let read = contracts::get(&ledger, "cand-1").unwrap();
+    assert_eq!(read.result, Some(result(1)));
+    let missing = ChangeContract {
         candidate_id: "nope".into(),
         ..contract
     };

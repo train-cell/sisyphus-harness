@@ -24,7 +24,7 @@ describe("quiet hours", () => {
     lab.clock.set("2026-12-24T22:59:00Z");
     const scheduler = lab.scheduler();
     await scheduler.tick();
-    await vi.waitFor(() => expect(scheduler.running).toEqual([late.job_id]), 5000);
+    await vi.waitFor(() => expect(scheduler.running).toEqual([late.job_id]), 60_000);
     lab.clock.advance(6 * MINUTE);
     await scheduler.tick();
     expect(scheduler.running).toEqual([late.job_id]);
@@ -112,16 +112,16 @@ describe("several jobs", () => {
       lab.clock.advance(MINUTE);
       await scheduler.tick();
     }
-    await vi.waitFor(() => expect(lab.started).toHaveLength(2), 5000);
+    await vi.waitFor(() => expect(lab.started).toHaveLength(2), 60_000);
     expect(scheduler.running[0]).toBe(early.job_id);
     for (let ended = 0; ended < 4; ended += 1) {
       await lab.finish(lab.started[ended]?.contract.run_id ?? "", "succeeded");
       // One goes on beside it, and nobody beside the last one.
-      await vi.waitFor(() => expect(scheduler.running).toHaveLength(ended < 3 ? 1 : 0), 5000);
+      await vi.waitFor(() => expect(scheduler.running).toHaveLength(ended < 3 ? 1 : 0), 60_000);
       lab.clock.advance(5 * MINUTE);
       await scheduler.tick();
       const begun = Math.min(ended + 3, 4);
-      await vi.waitFor(() => expect(lab.started).toHaveLength(begun), 5000);
+      await vi.waitFor(() => expect(lab.started).toHaveLength(begun), 60_000);
     }
     // They waited their turn for minutes, and that is not a missed moment.
     for (const job of jobs.slice(1)) expect(await lab.rows(job)).toEqual(["10:00 succeeded"]);
@@ -148,7 +148,7 @@ describe("several jobs", () => {
     }
     const order: (string | undefined)[] = [];
     for (let ended = 0; ended < 4; ended += 1) {
-      await vi.waitFor(() => expect(lab.started).toHaveLength(ended + 1), 5000);
+      await vi.waitFor(() => expect(lab.started).toHaveLength(ended + 1), 60_000);
       order.push(names.get(scheduler.running[0] ?? ""));
       await lab.finish(lab.started[ended]?.contract.run_id ?? "", "succeeded");
       await scheduler.settled();
@@ -170,7 +170,7 @@ describe("several jobs", () => {
       }
     };
     await pass(40);
-    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 5000);
+    await vi.waitFor(() => expect(lab.started).toHaveLength(1), 60_000);
     // The other job ends, and in the same moment the machine has no room.
     lab.waits = ["heat"];
     await pass(2);

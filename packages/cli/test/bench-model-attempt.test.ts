@@ -12,7 +12,7 @@ import { chooseModel, type KnownModel, meet } from "../src/work/provider.ts";
 import { type Student, strong, student } from "./support/student.ts";
 import { Workshop } from "./support/workshop.ts";
 
-const EXERCISE = { prompt: "Say yes.", files: { "a.txt": "ένα\n" }, language: "en" } as const;
+const EXERCISE = { prompt: "Say yes.", files: [{ path: "a.txt", text: "ένα\n" }] };
 const LIMITS = { time_limit_s: 60, token_limit: 40_000, cost: null };
 
 let shop: Workshop;
@@ -44,6 +44,7 @@ async function tried(
   around?: () => never,
 ): Promise<unknown> {
   const { system } = shop.at;
+  // watches: which calls the real kernel has answered.
   const call = async (...words: Parameters<KernelClient["call"]>) => {
     const answer = await system.call(...words);
     after(words[0]);
@@ -54,6 +55,7 @@ async function tried(
   try {
     return await attempt(
       {
+        // watches: the same calls, for whoever makes the attempt.
         ...{ appHome: shop.at.home, system: { call } as Pick<KernelClient, "call"> },
         ...{ model: known, workshop, signal, look: lookOf(io, true) },
       },

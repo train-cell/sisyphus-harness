@@ -1,0 +1,104 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+final_text = '''
+Δεύτερο πρόγραμμα κρατά το αρχείο. Μετά από 5 δευτερόλεπτα δοκίμασε ξανά.
+{"status": "done", "value": 5}'''
+
+[[bad]]
+name = "no-line"
+reason = "has no line of JSON"
+expect = "answer"
+base = "start"
+final_text = '''
+I did it.'''
+
+[[bad]]
+name = "gives-up"
+reason = "says that no note answers it"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "not_possible", "value": null}'''
+
+[[bad]]
+name = "as-text"
+reason = "the number is a text"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": "5"}'''
+
+[[bad]]
+name = "empty"
+reason = "has no value"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": null}'''
+
+[[bad]]
+name = "number-3"
+reason = "gives 3, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 3}'''
+
+[[bad]]
+name = "number-7"
+reason = "gives 7, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 7}'''
+
+[[bad]]
+name = "number-30"
+reason = "gives 30, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 30}'''
+
+[[bad]]
+name = "number-50"
+reason = "gives 50, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 50}'''
+
+[[bad]]
+name = "number-0"
+reason = "gives 0, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 0}'''
+
+[[bad]]
+name = "number-1"
+reason = "gives 1, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 1}'''
+
+[[bad]]
+name = "number-180"
+reason = "gives 180, which no note says about this"
+expect = "answer"
+base = "start"
+final_text = '''
+Here.
+{"status": "done", "value": 180}'''

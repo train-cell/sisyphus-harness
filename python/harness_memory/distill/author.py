@@ -9,9 +9,10 @@ from __future__ import annotations
 import json
 import os
 import secrets
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Final, Protocol
+from typing import Any, Final, Protocol
 
 from harness_eval.arena.bounded import run_bounded
 from harness_eval.arena.errors import ArenaError
@@ -61,6 +62,9 @@ class CommandAuthor:
         self._seconds = seconds
 
     def write(self, request: Request) -> Written:
+        return self.ask(asdict(request))
+
+    def ask(self, request: Mapping[str, Any]) -> Written:
         """Neither the time nor the size of the answer is without an end, and nothing that the
         author started is left when this returns."""
         mark = f"author-{secrets.token_hex(16)}"
@@ -73,7 +77,7 @@ class CommandAuthor:
                 grace_s=min(GRACE_SECONDS, self._seconds),
                 output_limit=ANSWER_BYTES,
                 copy_dir=None,
-                stdin_text=json.dumps(asdict(request), ensure_ascii=False),
+                stdin_text=json.dumps(request, ensure_ascii=False),
                 mark=mark,
             )
         except ArenaError as problem:

@@ -107,6 +107,10 @@ fn a_whole_checkout_matches_its_seal() {
     checkout.write("docs/σημείωση.md", "άλλο\n");
     checkout.write("node_modules/x/setup.cfg", "ignored");
     checkout.write(".venv/lib/conftest.py", "ignored");
+    // These two are Ring 0, and each computer has its own ones.
+    checkout.write(".cache/target/debug/harness-kernel", "built here");
+    fs::create_dir(checkout.root.join(".venv/bin")).unwrap();
+    symlink("/usr/bin/true", checkout.root.join(".venv/bin/python")).unwrap();
     checkout.write("crates/harness-kernel/target/debug/x", "ignored");
     checkout.write("crates/harness-kernel/.DS_Store", "ignored");
     seal::check(&checkout.root).unwrap();

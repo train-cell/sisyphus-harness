@@ -174,8 +174,6 @@ def doubles_in(path: str, text: str, ours: Ours = NOTHING) -> list[Double]:
 # Tests that are still to be made real, and who does it. A line here is a debt and no reason. It
 # has to go as soon as nothing is left below its path.
 LATER: dict[str, str] = {
-    "python/tests/harness_eval/ability/": "the branch of M4.2 changes these files now",
-    "packages/cli/test/bench-model": "the branch of M4.2 changes these files now",
     "packages/runtime/test/support/made-up.ts": "only the tests of the learning use it",
     "packages/runtime/test/learning/": "their commands do not go through the sandbox of the kernel",
 }

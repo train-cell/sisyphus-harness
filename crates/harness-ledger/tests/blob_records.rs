@@ -16,7 +16,7 @@ use harness_ledger::entries::{self, NewEntry};
 use harness_ledger::evolution::candidates::{
     self, CandidateStatus, Evidence, Mode, NewCandidate, TrustRing,
 };
-use harness_ledger::evolution::contracts::{self, NewContract};
+use harness_ledger::evolution::contracts::{self, ChangeContract};
 use harness_ledger::handoffs::{self, NewHandoff};
 use harness_ledger::memory::{self, NoteDraft};
 use harness_ledger::runs::{self, EventDraft, RunEventRequest};
@@ -307,17 +307,23 @@ fn every_record_that_names_content_keeps_it() {
         ..Evidence::default()
     };
     candidates::move_to(&ledger, "cand-1", CandidateStatus::Evaluating, &evidence).unwrap();
-    let contract = NewContract {
+    let contract = ChangeContract {
         candidate_id: "cand-1".into(),
+        mode: Mode::RepairOptimize,
         weakness: "η αναζήτηση χάνει τόνους".into(),
-        expected_fixes: vec!["accents".into()],
+        change: "τόνοι μετά από όλους τους κανόνες".into(),
+        expected_fixes: vec![json!({ "task_id": "accents", "outcome": "found" })],
         expected_risks: vec![],
         expected_cost_delta: None,
         expected_time_delta: None,
-        undo: json!({ "patch": handle("how to undo it") }),
+        undo: vec![json!({ "step": 1, "action": handle("how to undo it") })],
+        result: None,
     };
     contracts::write(&ledger, &contract).unwrap();
-    let measured = json!({ "table": handle("what was measured") });
+    let measured = json!({
+        "expected_cost_delta": null, "actual_cost_delta": null, "expected_time_delta": null, "actual_time_delta": null,
+        "fixes_confirmed": 1, "regressions_seen": 0, "notes": handle("what was measured"),
+    });
     contracts::record_result(&ledger, "cand-1", &measured).unwrap();
     assert!(named.len() >= 16);
     let unused = store(&ledger, "nothing names this");

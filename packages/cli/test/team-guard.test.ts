@@ -66,9 +66,7 @@ describe("questions of agents", () => {
       const { events } = await shop.at.system.call("run.events", wanted);
       return events.find(({ event_type }) => event_type === "approval_needed")?.payload;
     };
-    await expect
-      .poll(asked, { timeout: 30_000 })
-      .toMatchObject({ asked_by: "part-1: write one/x.txt" });
+    await expect.poll(asked).toMatchObject({ asked_by: "part-1: write one/x.txt" });
     const yes = await shop.cli(["approve", code], {
       isTerminal: true,
       replies: [["Allow this once?", "y"]],

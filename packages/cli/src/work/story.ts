@@ -20,11 +20,15 @@ export interface Setup {
   readonly model: string;
   /** The exact model as its server told it. Absent in the record of an older program. */
   readonly model_version?: string;
+  /** With the version it is the exact model that was measured (plan J2). */
+  readonly model_quantization?: string | null;
   /** The profile that the run worked with, and who made it. */
   readonly profile?: { readonly id: string; readonly source: string; readonly status: string };
   readonly is_local: boolean;
   /** `provider/model` of whoever plans and reviews, in the record of a run that leads others. */
   readonly planner?: string;
+  /** `provider/model` of whoever answers for the person, when it is another one. */
+  readonly reviewer?: string;
   /** Files whose words the model gets, below the project. The ones of the person have no path here. */
   readonly instructions: readonly string[];
   readonly own_instructions: number;
@@ -66,6 +70,12 @@ export interface Story {
   readonly takeovers: number;
   /** Rounds in which a failed check was given back to the model. */
   readonly repairs: number;
+  /** How often the automatic review has said yes and no in the place of a person, and which models did. */
+  readonly reviews: {
+    readonly allowed: number;
+    readonly refused: number;
+    readonly by: readonly string[];
+  };
   /** Questions to a person, as they were asked. */
   readonly questions: readonly string[];
   /** The entry of the session after which the run went on, and its turn. */
@@ -186,6 +196,7 @@ function tell(events: readonly RunEvent[]): Story {
   let repairs = 0;
   let isShortened = false;
   const questions: string[] = [];
+  const reviews = { allowed: 0, refused: 0, by: new Set<string>() };
   const board: BoardChange[] = [];
   const turnAt = (number: number, at: string): Open<Turn> => {
     const known = turns.get(number);
@@ -245,6 +256,10 @@ function tell(events: readonly RunEvent[]): Story {
       const turn = turnAt(number, ts_utc);
       turn.usage = (payload.use as unknown as { usage: Usage } | undefined)?.usage ?? null;
       turn.refused = wordOf(payload.refused) || null;
+    } else if (payload.phase === "review") {
+      if (payload.decision !== "allow" && payload.decision !== "deny") continue;
+      reviews[payload.decision === "allow" ? "allowed" : "refused"] += 1;
+      reviews.by.add(wordOf(payload.model));
     } else if (payload.phase === "no_budget") limit = wordOf(payload.limit) || null;
     else if (payload.phase === "takeover")
       took_over = {
@@ -266,6 +281,7 @@ function tell(events: readonly RunEvent[]): Story {
     turns: outside === null ? [...turns.values()].sort((a, b) => a.number - b.number) : [],
     takeovers,
     repairs,
+    reviews: { ...reviews, by: [...reviews.by] },
     questions,
     follows,
     limit,

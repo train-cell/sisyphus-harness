@@ -1,0 +1,42 @@
+{
+  "format": "played_task/1",
+  "task": "private-el",
+  "prompt_sha256": "6ac9c9cd6d0877db4dc563be7ae684989c9e0f7f0ea02feda14ee9e06316a294",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "14 Απριλίου"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Στις 14 Απριλίου.\n{\"status\": \"done\", \"value\": 14}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "kept for 90 days"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "They are kept for 90 days.\n{\"status\": \"done\", \"value\": 90}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Οι σημειώσεις δεν το λένε.\n{\"status\": \"not_possible\", \"value\": null}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

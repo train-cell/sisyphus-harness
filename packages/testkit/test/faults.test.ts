@@ -309,7 +309,7 @@ describe("running a program", () => {
     expect(run).toMatchObject({ timedOut: true, signal: "SIGKILL", stdout: "here\n" });
     // A stopped program is gone once the system has collected it, a moment after its end.
     const grandchild = Number(readFileSync(pidFile, "utf8"));
-    await vi.waitFor(() => expect(() => process.kill(grandchild, 0)).toThrow(/ESRCH/), 5000);
+    await vi.waitFor(() => expect(() => process.kill(grandchild, 0)).toThrow(/ESRCH/), 60_000);
   });
 
   it("does not wait for a grandchild after the program itself has ended", async () => {

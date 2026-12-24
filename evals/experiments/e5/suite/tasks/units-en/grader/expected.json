@@ -1,0 +1,18 @@
+{
+  "inches": {"value": 39.37},
+  "inches of nothing": {"value": 0.0},
+  "centimetres": {"value": 100.0},
+  "a length for people": {"value": "100 cm = 39.37 in"},
+  "pounds": {"value": 154.32},
+  "kilograms": {"value": 70.0},
+  "a weight for people": {"value": "70 kg = 154.32 lb"},
+  "fahrenheit": {"value": 97.88},
+  "fahrenheit below zero": {"value": 0.5},
+  "celsius": {"value": 36.6},
+  "a temperature for people": {"value": "36.6 °C = 97.88 °F"},
+  "gallons": {"value": 13.21},
+  "litres": {"value": 50.01},
+  "a volume for people": {"value": "50 l = 13.21 gal"},
+  "a text": {"raises": "TypeError"},
+  "no number": {"raises": "ValueError"}
+}

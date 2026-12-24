@@ -72,6 +72,21 @@ def make_home(long: bool = False) -> Path:
     return home
 
 
+def _quiet_computer(home: Path) -> Path:
+    """This computer while nothing else works on it, in the files that Linux has, beside a home. It
+    stands in for the load of the moment, which is outside of us: with other checks beside this one
+    the kernel rightly lets background work wait, and no test could ask for any. The kernel reads it
+    with its own code. A test of the load itself names another folder in HARNESS_SENSORS."""
+    folder = home.with_name(f"{home.name}-machine")
+    (folder / "proc").mkdir(parents=True, exist_ok=True)
+    (folder / "sys/class/power_supply").mkdir(parents=True, exist_ok=True)
+    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 1024
+    text = f"MemTotal: {memory} kB\nMemAvailable: {memory // 2} kB\n"
+    (folder / "proc/meminfo").write_text(text, encoding="utf-8")
+    (folder / "proc/loadavg").write_text("0.00 0.05 0.01 1/500 12345\n", encoding="utf-8")
+    return folder
+
+
 def remove_homes() -> None:
     """Removes every home that this process made."""
     while _made:
@@ -110,7 +125,8 @@ def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes
     program holds (the returned process owns it). The kernel stops when the pipe closes, which
     happens when this program exits however it dies, so no kernel outlives the test program.
     """
-    env = {key: value for key, value in os.environ.items() if key != "HARNESS_FAULT"}
+    env = {"HARNESS_SENSORS": str(_quiet_computer(home))} | os.environ
+    env.pop("HARNESS_FAULT", None)
     if fault is not None:
         env["HARNESS_FAULT"] = fault
     child = subprocess.Popen(

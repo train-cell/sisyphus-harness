@@ -4,20 +4,18 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.ability import examiner as module
 from harness_eval.ability.examiner import Attempt, ExamError, Examiner
 from harness_eval.ability.families import FAMILIES, exercise
-from harness_eval.ability.suite import lower_bound, suite_digest
-from harness_eval.graders import runners
+from harness_eval.ability.suite import VERSION, lower_bound, suite_digest
 from harness_eval.graders.authoring import write_task
-from harness_eval.graders.model import CheckResult, GradeResult
-from harness_eval.graders.sandbox import NONE, Box
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 
@@ -88,40 +86,6 @@ def test_the_repository_of_the_runner_is_not_the_work_of_the_model(tmp_path: Pat
     assert (good.work / ".git" / "HEAD").is_file()
 
 
-def test_a_judge_that_cannot_judge_gives_no_result(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    broken = GradeResult("x", "error", (CheckResult("cases", "error", "no interpreter"),), "")
-    monkeypatch.setattr(module, "grade", lambda *_, **__: broken)
-    with pytest.raises(ExamError, match=r"ERR_EXAM_JUDGE: cases: no interpreter"):
-        Examiner(SEED).grade("exact_edit", 0, done(tmp_path, "exact_edit", 0))
-
-
-def test_code_of_a_model_never_runs_without_a_wall(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Without one it could read the home of the person, whose computer this is."""
-    good = done(tmp_path, "repair", 0)
-    mark = tmp_path / "the code ran"
-    for name in exercise(SEED, "repair", 0)["writes"]:
-        path = good.work / name
-        code = path.read_text(encoding="utf-8")
-        path.write_text(f"{code}\nopen({str(mark)!r}, 'w').close()\n", encoding="utf-8")
-    monkeypatch.setattr(runners, "open_box", lambda *_: Box(NONE))
-    with pytest.raises(ExamError, match=r"ERR_EXAM_JUDGE: .*wall"):
-        Examiner(SEED).grade("repair", 0, good)
-    assert not mark.exists()
-
-
-def test_a_judge_that_cannot_work_says_so_before_anybody_asks_a_model(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    Examiner(SEED).check()
-    monkeypatch.setattr(runners, "open_box", lambda *_: Box(NONE))
-    with pytest.raises(ExamError, match=r"ERR_EXAM_JUDGE: .*wall"):
-        Examiner(SEED).check()
-
-
 def test_what_does_not_exist_is_refused() -> None:
     examiner = Examiner(SEED)
     for family, index, code in [
@@ -157,58 +121,98 @@ def test_more_than_all_cannot_pass() -> None:
             lower_bound(passed, attempts)
 
 
-def talk(*requests: Any) -> list[dict[str, Any]]:
-    """What the program answers to these lines."""
-    lines = [one if isinstance(one, str) else json.dumps(one) for one in requests]
+SEEDED = {"seed": SEED.hex()}
+# A computer on which no wall stands: here the system refuses to start its program for walls. On
+# Linux the path below names no `bwrap`.
+FORBIDDEN = '(version 1)(allow default)(deny process-exec* (literal "/usr/bin/sandbox-exec"))'
+WITHOUT_A_WALL = ("/usr/bin/sandbox-exec", "-p", FORBIDDEN) if sys.platform == "darwin" else ()
+
+
+def say(
+    question: Any, *, start: Sequence[str] = (), env: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+    """What the program answers to this question, in a computer like the kernel starts it in."""
     ran = subprocess.run(
-        [sys.executable, "-m", "harness_eval.ability"],
-        input="".join(f"{line}\n" for line in lines),
+        [*start, sys.executable, "-I", "-B", "-m", "harness_eval.ability"],
+        input=question if isinstance(question, str) else json.dumps(question),
+        env=env,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=120,
         check=False,
     )
     assert ran.returncode == 0, ran.stderr
     assert ran.stderr == ""
-    return [json.loads(line) for line in ran.stdout.splitlines()]
+    said: dict[str, Any] = json.loads(ran.stdout)
+    assert said.pop("suite") == {"version": VERSION, "sha256": suite_digest()}
+    return said
+
+
+def grading(family: str, index: int, work: Attempt) -> dict[str, Any]:
+    return {**SEEDED, "do": "grade", "family": family, "index": index, **work._asdict()} | {
+        "work": str(work.work)
+    }
 
 
 def test_the_program_gives_and_judges(tmp_path: Path) -> None:
-    good = done(tmp_path, "small_change", 1)
-    judged = {
-        "do": "grade", "family": "small_change", "index": 1, "work": str(good.work),
-        "final_text": good.final_text, "ended": "completed", "calls_together": 0,
-    }  # fmt: skip
-    opened, given, said = talk(
-        {"do": "open", "seed": SEED.hex()},
-        {"do": "exercise", "family": "small_change", "index": 1},
-        judged,
-    )
-    assert opened["ok"]["sha256"] == suite_digest()
-    assert [one["name"] for one in opened["ok"]["families"]] == list(FAMILIES)
-    assert all(one["token_limit"] > 0 for one in opened["ok"]["families"])
+    families = say({**SEEDED, "do": "suite"})["ok"]["families"]
+    assert [one["name"] for one in families] == list(FAMILIES)
+    assert all(one["token_limit"] > 0 and one["time_limit_s"] > 0 for one in families)
+    assert say({**SEEDED, "do": "check"})["ok"]["families"] == families
+    given = say({**SEEDED, "do": "exercise", "family": "small_change", "index": 1})
     assert given["ok"]["prompt"] == exercise(SEED, "small_change", 1)["prompt"]
-    assert said == {"ok": {"passed": True, "why": ""}}
+    good = done(tmp_path, "small_change", 1)
+    assert say(grading("small_change", 1, good)) == {"ok": {"passed": True, "why": ""}}
+    lie = done(tmp_path, "small_change", 1, is_good=False)
+    assert say(grading("small_change", 1, lie))["ok"]["passed"] is False
 
 
-def test_the_program_says_what_is_wrong_and_goes_on(tmp_path: Path) -> None:
-    folder = {"do": "grade", "family": "repair", "index": 0, "final_text": "", "ended": "completed"}
-    codes = talk(
-        {"do": "exercise", "family": "repair", "index": 0},
-        {"do": "open", "seed": "zz"},
-        {"do": "open", "seed": "00"},
-        {"do": "open", "seed": SEED.hex()},
-        "{",
-        "[]",
-        {"do": "open", "seed": SEED.hex()},
-        {"do": "exercise", "family": "repair", "index": True},
-        {**folder, "work": "relative", "calls_together": 0},
-        {**folder, "work": str(tmp_path / "missing"), "calls_together": 0},
-        {**folder, "work": str(tmp_path)},
-        {"do": "exercise", "family": "repair", "index": 0},
-    )
-    assert [one.get("error", "fine") for one in codes] == [
-        "ERR_EXAM_CLOSED", "ERR_EXAM_SEED", "ERR_EXAM_SEED", "fine", "ERR_EXAM_REQUEST",
-        "ERR_EXAM_REQUEST", "ERR_EXAM_REQUEST", "ERR_EXAM_REQUEST", "ERR_EXAM_WORK",
-        "ERR_EXAM_WORK", "ERR_EXAM_REQUEST", "fine",
-    ]  # fmt: skip
+def test_code_of_a_model_never_runs_without_a_wall(tmp_path: Path) -> None:
+    """Without one it could read the home of the person, whose computer this is."""
+    good = done(tmp_path, "repair", 0)
+    mark = tmp_path / "the code ran"
+    for name in exercise(SEED, "repair", 0)["writes"]:
+        path = good.work / name
+        code = path.read_text(encoding="utf-8")
+        path.write_text(f"{code}\nopen({str(mark)!r}, 'w').close()\n", encoding="utf-8")
+    path_only = {"PATH": "/nowhere"}
+    for question in (grading("repair", 0, good), {**SEEDED, "do": "check"}):
+        # The second one is asked before anybody asks a model, which can cost money.
+        said = say(question, start=WITHOUT_A_WALL, env=path_only)
+        assert said["error"] == "ERR_EXAM_JUDGE"
+        assert "wall" in said["detail"]
+    assert not mark.exists()
+
+
+def test_a_judge_without_its_programs_gives_no_result() -> None:
+    """Some exercises are in TypeScript, and this computer has no Node on its path."""
+    without_node = {"PATH": "/usr/bin:/bin"}
+    assert not any(os.access(f"{folder}/node", os.X_OK) for folder in ("/usr/bin", "/bin"))
+    said = say({**SEEDED, "do": "check"}, env=without_node)
+    assert said == {"error": "ERR_EXAM_JUDGE", "detail": said["detail"]}
+    assert "node" in said["detail"]
+
+
+def test_the_program_says_what_is_wrong(tmp_path: Path) -> None:
+    given = {**SEEDED, "do": "exercise", "family": "repair", "index": 0}
+    work = {**given, "do": "grade", "final_text": "", "ended": "completed", "calls_together": 0}
+    for question, code in [
+        ("", "ERR_EXAM_REQUEST"),
+        ("{", "ERR_EXAM_REQUEST"),
+        ("[]", "ERR_EXAM_REQUEST"),
+        ("{}", "ERR_EXAM_REQUEST"),
+        ({**SEEDED, "do": "open"}, "ERR_EXAM_REQUEST"),
+        ({**SEEDED, "do": ["suite"]}, "ERR_EXAM_REQUEST"),
+        ({"do": "suite"}, "ERR_EXAM_REQUEST"),
+        ({"do": "suite", "seed": "zz"}, "ERR_EXAM_SEED"),
+        ({"do": "suite", "seed": "00"}, "ERR_EXAM_SEED"),
+        ({**given, "index": True}, "ERR_EXAM_REQUEST"),
+        ({**given, "index": 1_000}, "ERR_EXAM_INDEX"),
+        ({**given, "family": "mind_reading"}, "ERR_EXAM_FAMILY"),
+        ({**work, "work": "relative"}, "ERR_EXAM_WORK"),
+        ({**work, "work": str(tmp_path / "missing")}, "ERR_EXAM_WORK"),
+        ({**work, "work": str(tmp_path), "calls_together": "2"}, "ERR_EXAM_REQUEST"),
+    ]:
+        said = say(question)
+        assert said["error"] == code, question
+        assert said["detail"]

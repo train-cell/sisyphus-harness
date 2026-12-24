@@ -183,6 +183,13 @@ function cacheLine({ input_uncached_tokens: fresh, input_cached_tokens: cached }
   return [`${part}% of what the model read came from the cache of the provider`];
 }
 
+function reviewLines({ allowed, refused, by }: Told["story"]["reviews"]): string[] {
+  if (allowed + refused === 0) return [];
+  return [
+    `${by.join(", ")} has answered in your place: ${allowed} yes, ${refused} no${allowed === 0 ? "" : ". See them with review"}`,
+  ];
+}
+
 /** What a person would not see from the result alone. */
 function leftLines({ run, story }: Told): string[] {
   const calls = story.turns.flatMap((turn) => turn.calls);
@@ -197,6 +204,7 @@ function leftLines({ run, story }: Told): string[] {
   return [
     ...(story.limit === null ? [] : [`a request was not sent: ${limitText(story.limit)}`]),
     ...[...failed].map(([what, same]) => `${what} (${count(same.length, "call")})`),
+    ...reviewLines(story.reviews),
     ...(story.questions.length > 0
       ? [`${count(story.questions.length, "question")} went to a person: see them with review`]
       : []),

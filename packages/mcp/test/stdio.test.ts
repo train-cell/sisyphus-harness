@@ -127,9 +127,7 @@ describe("a call that is cancelled", () => {
     expect(isAlive(heard[0]?.pid)).toBe(false);
   });
 
-  it("kills a program that does not listen, with the helper that it had started", {
-    timeout: 30_000,
-  }, async () => {
+  it("kills a program that does not listen, with the helper that it had started", async () => {
     const server = program(
       { mode: "hang-call", stubborn: true },
       { limits: { callMs: 300, stopMs: 300 } },

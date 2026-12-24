@@ -26,11 +26,11 @@ import { workOn } from "./work.ts";
 let at: Scene;
 beforeAll(async () => {
   at = await scene();
-}, 60_000);
+});
 afterEach(async () => {
   closeHooks();
   await closeReplays();
-}, 60_000);
+});
 afterAll(() => endScene(at), 60_000);
 
 const SLOW = 180_000;

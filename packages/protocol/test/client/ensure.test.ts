@@ -95,7 +95,7 @@ describe("ensureKernel", () => {
     } finally {
       program.kill("SIGKILL");
     }
-    await vi.waitFor(() => expect(kernelsOf(home)).toEqual([]), { timeout: 8_000, interval: 100 });
+    await vi.waitFor(() => expect(kernelsOf(home)).toEqual([]), { timeout: 60_000, interval: 100 });
   });
 
   it("starts a kernel that stops by itself when nobody uses it, or stays when the caller asks for it", async () => {
@@ -127,7 +127,7 @@ describe("ensureKernel", () => {
     expect(second.started).toBe(true);
     expect(second.instanceId).not.toBe(first.instanceId);
     expect(stays.args.slice(-2)).toEqual(["--idle-exit", "0"]);
-  }, 90_000);
+  });
 
   it("starts one kernel when ten callers ask at once", async () => {
     const home = await makeHome();

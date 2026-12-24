@@ -8,9 +8,9 @@ use harness_protocol::contracts_generated::eval_generated::{
 use harness_protocol::contracts_generated::rpc_generated::{Id, Principal, SemVer, Sha256};
 use harness_trust::approvals::{
     Action, ApprovalKey, ApprovalStore, Approvals, Decider, Effect, MemoryApprovals, MemoryDevices,
-    Rows, Sealed,
+    Review, Rows, Sealed,
 };
-use harness_trust::permission::Ring;
+use harness_trust::permission::{Answerer, Ring};
 use harness_trust::secrets::{
     Cost, MemoryStore, Secret, SecretName, SecretStatus, SecretStore, VaultStore,
 };
@@ -26,6 +26,8 @@ const NOW: i64 = 1_767_323_045_000;
 const MINUTE: i64 = 60_000;
 const LIFE: Duration = Duration::from_secs(600);
 
+/// stands in: the ledger of the kernel, which this crate does not know. The same rules are shown with the real one in
+/// `crates/harness-kernel/tests/trust_approvals.rs` and `trust_review.rs`.
 struct Place {
     secrets: MemoryStore,
     store: Arc<MemoryApprovals>,
@@ -1113,4 +1115,262 @@ proptest! {
         prop_assert_eq!(place.consume(&approved, &other, NOW).unwrap_err().code(), Code::ApprovalDrift);
         place.consume(&approved, &now, NOW).unwrap();
     }
+}
+
+/// Ordinary work in the project, which a review may answer.
+fn ordinary() -> Action {
+    Action {
+        kind: ApprovalKind::ToolExec,
+        ring: None,
+        ..action()
+    }
+}
+
+fn review() -> Review {
+    Review {
+        model: "reviewer-1".to_owned(),
+        reason: "Αντιγράφει ένα αρχείο μέσα στο έργο".to_owned(),
+    }
+}
+
+#[test]
+fn the_yes_of_a_review_is_for_one_action_works_once_and_says_who_gave_it() {
+    let place = place();
+    let given = place
+        .approvals
+        .by_review(&ordinary(), review(), NOW, LIFE)
+        .unwrap();
+    harness_protocol::validate(
+        "ApprovalRecord",
+        &serde_json::to_value(&given.record).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(given.status, ApprovalStatus::Approved);
+    assert_eq!(
+        given.answered_by(),
+        Some(&principal("system", "auto-review"))
+    );
+    assert_eq!(given.review(), Some(&review()));
+    assert_eq!(given.answerer(), Answerer::Review);
+    // Nobody was asked, so nothing waits. The review of the run shows it with the other answers.
+    assert!(place.approvals.pending(NOW).unwrap().questions.is_empty());
+    let answers = place.approvals.answers(&id("r1")).unwrap();
+    assert_eq!(answers.given, std::slice::from_ref(&given));
+    let mut other = ordinary();
+    other.payload["folder"] = json!("src");
+    let drift = place.consume(&given, &other, NOW + 1).unwrap_err();
+    assert_eq!(drift.code(), Code::ApprovalDrift);
+    let used = place.consume(&given, &ordinary(), NOW + 1).unwrap();
+    assert_eq!(used.answerer(), Answerer::Review);
+    let again = place.consume(&given, &ordinary(), NOW + 2).unwrap_err();
+    assert_eq!(again.code(), Code::CommandConflict);
+    let late = place
+        .approvals
+        .by_review(&ordinary(), review(), NOW, LIFE)
+        .unwrap();
+    let after = NOW + i64::try_from(LIFE.as_millis()).unwrap();
+    assert_eq!(
+        place.consume(&late, &ordinary(), after).unwrap_err().code(),
+        Code::ApprovalExpired
+    );
+}
+
+#[test]
+fn a_review_has_no_word_about_a_ring_or_about_what_leaves_this_computer() {
+    let place = place();
+    let with = |change: fn(&mut Action)| {
+        let mut action = ordinary();
+        change(&mut action);
+        action
+    };
+    for wrong in [
+        action(),
+        with(|action| action.ring = Some(Ring::Ring2b)),
+        with(|action| action.ring = Some(Ring::Ring3)),
+        with(|action| action.ring = Some(Ring::Ring0)),
+        with(|action| action.kind = ApprovalKind::ExternalAction),
+        with(|action| action.kind = ApprovalKind::WorktreeMerge),
+        with(|action| action.kind = ApprovalKind::Screenshot),
+        with(|action| {
+            action.principal = id("dev_1");
+            action.grant_id = Some(id("dev_1"));
+        }),
+    ] {
+        let refused = place.approvals.by_review(&wrong, review(), NOW, LIFE);
+        assert_eq!(refused.unwrap_err().code(), Code::Denied, "{wrong:?}");
+    }
+    assert!(place.store.open().unwrap().records.is_empty());
+    // The rules say now that a person decides. The yes from before does not count for that.
+    let given = place
+        .approvals
+        .by_review(&ordinary(), review(), NOW, LIFE)
+        .unwrap();
+    let ring = with(|action| action.ring = Some(Ring::Ring3));
+    let refused = place.consume(&given, &ring, NOW + 1).unwrap_err();
+    assert_eq!(refused.code(), Code::Denied);
+}
+
+#[test]
+fn nobody_makes_the_yes_of_a_review_pass_for_the_yes_of_a_person() {
+    let place = place();
+    let given = place
+        .approvals
+        .by_review(&ordinary(), review(), NOW, LIFE)
+        .unwrap();
+    for change in [
+        |bound: &mut harness_trust::approvals::Bound| bound.review = None,
+        |bound: &mut harness_trust::approvals::Bound| {
+            bound.answered_by = Some(principal("owner", "owner"));
+        },
+        |bound: &mut harness_trust::approvals::Bound| {
+            bound.review.as_mut().unwrap().reason = "x".to_owned();
+        },
+    ] {
+        let mut changed = given.clone();
+        change(changed.bound.as_mut().unwrap());
+        assert_eq!(changed.answerer(), Answerer::Review);
+        assert!(place.store.swap(&given, &changed, None).unwrap());
+        let refused = place.consume(&given, &ordinary(), NOW + 1).unwrap_err();
+        assert_eq!(refused.code(), Code::ApprovalTampered);
+        assert!(place.store.swap(&changed, &given, None).unwrap());
+    }
+    // A person who says yes is a person.
+    assert_eq!(place.approved().answerer(), Answerer::Person);
+}
+
+/// Work that a review and a person can be asked about, with this content of its file.
+fn started(text: &str, content: &str) -> Action {
+    let request = json!({"command": {"shell": text}, "tool_class": "shell"});
+    let payload = json!({"request": request, "files": {"φτιάξε.sh": content}, "wall_ms": 1000});
+    Action {
+        payload: payload.as_object().unwrap().clone(),
+        ..ordinary()
+    }
+}
+
+#[test]
+fn whoever_asks_a_person_ends_every_yes_of_a_review_to_the_command() {
+    let place = place();
+    let approvals = &place.approvals;
+    let now = started("sh φτιάξε.sh", "one");
+    let by_review = |action: &Action| approvals.by_review(action, review(), NOW, LIFE).unwrap();
+    let by_person = |action: &Action| {
+        let asked = approvals.create(action, NOW, LIFE).unwrap().record;
+        let answer = decision(&asked, true);
+        approvals.decide(&owner(), &answer, NOW).unwrap()
+    };
+    let moved = Action {
+        base_revision: Some("d".repeat(40)),
+        ..now.clone()
+    };
+    let mut longer = now.clone();
+    longer.payload["wall_ms"] = json!(2000);
+    let ended = [
+        by_review(&now),
+        by_review(&now),
+        by_review(&started("sh φτιάξε.sh", "two")),
+        by_review(&moved),
+        by_review(&longer),
+    ];
+    let other_run = Action {
+        run_id: Some(id("r2")),
+        ..now.clone()
+    };
+    // A person who said yes to another state has said nothing about this one, and has taken nothing back.
+    let kept = [
+        by_person(&started("sh φτιάξε.sh", "two")),
+        by_person(&moved),
+        by_person(&longer),
+        by_review(&started("sh άλλο.sh", "one")),
+        by_person(&action()),
+        by_review(&other_run),
+    ];
+    assert_eq!(approvals.before_asking(&now, NOW).unwrap(), None);
+    let status = |record: &Sealed| {
+        let stored = place.store.load(&record.approval_id).unwrap().unwrap();
+        stored.status
+    };
+    assert!(
+        ended
+            .iter()
+            .all(|one| status(one) == ApprovalStatus::Expired)
+    );
+    assert!(
+        kept.iter()
+            .all(|one| status(one) == ApprovalStatus::Approved)
+    );
+    // The yes of a person to exactly this is the answer, whoever the question would go to now.
+    let given = by_person(&now);
+    by_review(&now);
+    let to_a_device = Action {
+        principal: id("dev_1"),
+        grant_id: Some(id("dev_1")),
+        ..now.clone()
+    };
+    let answer = approvals.before_asking(&to_a_device, NOW).unwrap().unwrap();
+    assert_eq!(answer.record, given);
+    place.consume(&given, &now, NOW).unwrap();
+    assert_eq!(approvals.before_asking(&now, NOW).unwrap(), None);
+    // One whose time is over is none.
+    let late = by_person(&now);
+    let after = NOW + i64::try_from(LIFE.as_millis()).unwrap();
+    assert_eq!(approvals.before_asking(&now, after).unwrap(), None);
+    let refused = place.consume(&late, &now, after).unwrap_err();
+    assert_eq!(refused.code(), Code::ApprovalExpired);
+    // Something that is no command has no other yes.
+    let sent = place.approved();
+    assert_eq!(approvals.before_asking(&action(), NOW).unwrap(), None);
+    assert_eq!(status(&sent), ApprovalStatus::Approved);
+}
+
+/// The caller keeps every review away from a run with a no, whatever the next command is (`trust.review_allow`).
+#[test]
+fn a_no_is_known_for_the_whole_run() {
+    let place = place();
+    let approvals = &place.approvals;
+    let (run, other_run) = (id("r1"), id("r2"));
+    let now = started("sh φτιάξε.sh", "one");
+    assert_eq!(now.run_id.as_ref(), Some(&run));
+    let ask = || approvals.create(&now, NOW, LIFE).unwrap().record;
+    let (first, second) = (ask(), ask());
+    // A question that nobody has answered is no no, and neither is a yes.
+    approvals
+        .decide(&owner(), &decision(&first, true), NOW)
+        .unwrap();
+    approvals.by_review(&now, review(), NOW, LIFE).unwrap();
+    assert!(!approvals.has_no(&run).unwrap());
+    let no = decision(&second, false);
+    let said = approvals.decide(&owner(), &no, NOW).unwrap();
+    assert!(approvals.has_no(&run).unwrap());
+    assert!(!approvals.has_no(&other_run).unwrap());
+    // Whoever turns it into a yes in the store has not taken it back.
+    let mut changed = said.clone();
+    changed.record.status = ApprovalStatus::Approved;
+    assert!(place.store.swap(&said, &changed, None).unwrap());
+    assert!(approvals.has_no(&run).unwrap());
+}
+
+/// Whoever has asked is gone. The answer would reach nobody, so there is none, and what a person has said before stays.
+#[test]
+fn the_questions_of_a_lost_worker_end_without_an_answer() {
+    let place = place();
+    let approvals = &place.approvals;
+    let mine = started("sh φτιάξε.sh", "one");
+    let mut theirs = mine.clone();
+    theirs.run_id = Some(id("r2"));
+    let ask = |action: &Action| approvals.create(action, NOW, LIFE).unwrap().record;
+    let (open, answered, other) = (ask(&mine), ask(&mine), ask(&theirs));
+    approvals
+        .decide(&owner(), &decision(&answered, true), NOW)
+        .unwrap();
+    assert_eq!(approvals.close_questions(&id("r1")).unwrap(), 1);
+    assert_eq!(approvals.close_questions(&id("r1")).unwrap(), 0);
+    let waiting = approvals.pending(NOW).unwrap().questions;
+    let ids: Vec<_> = waiting.iter().map(|one| &one.record.approval_id).collect();
+    assert_eq!(ids, [&other.approval_id]);
+    assert!(!approvals.has_no(&id("r1")).unwrap());
+    assert!(approvals.is_yes(&answered.approval_id).unwrap());
+    assert!(!approvals.is_yes(&open.approval_id).unwrap());
+    let late = approvals.decide(&owner(), &decision(&open, true), NOW);
+    assert_eq!(late.unwrap_err().code(), Code::ApprovalExpired);
 }

@@ -3,10 +3,10 @@
  * kernel can show. Setup calls (sessions) go through a plain socket, not through the client under test.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
-import { tmpdir } from "node:os";
+import { tmpdir, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -80,6 +80,21 @@ export function kernelsOf(home: string): number[] {
     .map((line) => Number.parseInt(line, 10));
 }
 
+/**
+ * This computer while nothing else works on it, in the files that Linux has, beside a home. It stands in for the load of the moment, which
+ * is outside of us: with other checks beside this one the kernel rightly lets background work wait, and no test could ask for any. The
+ * kernel reads it with its own code. A test of the load itself names another folder in `HARNESS_SENSORS`.
+ */
+function quietComputer(appHome: string): string {
+  const folder = `${appHome}-machine`;
+  mkdirSync(join(folder, "proc"), { recursive: true });
+  mkdirSync(join(folder, "sys/class/power_supply"), { recursive: true });
+  const [all, free] = [totalmem() / 1024, Math.floor(totalmem() / 2048)];
+  writeFileSync(join(folder, "proc/meminfo"), `MemTotal: ${all} kB\nMemAvailable: ${free} kB\n`);
+  writeFileSync(join(folder, "proc/loadavg"), "0.00 0.05 0.01 1/500 12345\n");
+  return folder;
+}
+
 /** Removes a home that this process made. Its kernel has ended: a living one still writes into it. */
 export async function removeHome(home: string): Promise<void> {
   const base = made.find((one) => home.startsWith(`${one}/`));
@@ -115,7 +130,7 @@ export async function startKernel(
   fault?: string,
   program = kernelBinary(),
 ): Promise<RunningKernel> {
-  const env: NodeJS.ProcessEnv = { ...process.env };
+  const env: NodeJS.ProcessEnv = { HARNESS_SENSORS: quietComputer(appHome), ...process.env };
   delete env.HARNESS_FAULT;
   if (fault !== undefined) env.HARNESS_FAULT = fault;
   const child = spawn(program, ["--app-home", appHome, "--stop-when-stdin-closes"], {

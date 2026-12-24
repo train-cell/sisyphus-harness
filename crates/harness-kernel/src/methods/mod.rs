@@ -14,6 +14,7 @@ pub mod kernel;
 pub mod ledger;
 pub mod memory;
 pub mod organs;
+pub mod promotion;
 mod provider;
 pub mod records;
 pub mod route;
@@ -204,7 +205,11 @@ pub fn handler(name: &str) -> Option<Handler> {
     match name {
         "ability.record_hardware" => Some(ability::record_hardware),
         "ability.hardware" => Some(ability::hardware),
-        "ability.record_model" => Some(ability::record_model),
+        "ability.exam_plan" => Some(ability::exam_plan),
+        "ability.begin_exam" => Some(ability::begin_exam),
+        "ability.next_exercise" => Some(ability::next_exercise),
+        "ability.judge" => Some(ability::judge_run),
+        "ability.end_exam" => Some(ability::end_exam),
         "ability.level" => Some(ability::level),
         "ability.lower" => Some(ability::lower),
         "codeidx.build_graph" => Some(code::build_graph),
@@ -222,6 +227,9 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.query_telemetry" => Some(ledger::query_telemetry),
         "ledger.observe" => Some(ledger::observe),
         "ledger.keep_findings" => Some(ledger::keep_findings),
+        "promotion.propose" => Some(promotion::propose),
+        "promotion.candidates" => Some(promotion::candidates),
+        "promotion.reject" => Some(promotion::reject),
         "ledger.query_gaps" => Some(ledger::query_gaps),
         "ledger.write_span" => Some(ledger::write_span),
         "ledger.query_trace" => Some(ledger::query_trace),
@@ -287,6 +295,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.secret_set" => Some(trust::secret_set),
         "trust.secret_delete" => Some(trust::secret_delete),
         "trust.approval_create" => Some(trust_approvals::approval_create),
+        "trust.review_allow" => Some(trust_approvals::review_allow),
         "trust.approval_list" => Some(trust_approvals::approval_list),
         "trust.approval_resolve" => Some(trust_approvals::approval_resolve),
         "trust.device_pair" => Some(trust_approvals::device_pair),

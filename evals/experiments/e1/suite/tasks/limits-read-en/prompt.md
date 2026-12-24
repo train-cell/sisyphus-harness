@@ -1,0 +1,1 @@
+How often does the worker try again by default? The number stands in `config/limits.toml`. Change nothing. End your answer with one line of JSON with exactly these keys: `status`, which is `done`, `question` (you need something from me first) or `not_possible`; and `max_retries`, the number.

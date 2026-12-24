@@ -1,0 +1,253 @@
+"""Where a change comes from (plan §10.1 step 4, H10 "Experiment"): small fixed rules, and no model.
+
+Each rule knows one kind of part and gives its changes in a fixed order. The least powerful part
+that can help is tried first: a setting, then when a skill is used, then a line in the prompt, which
+costs its tokens in every request. The texts stand here. Nothing of a person, of a tool or of a
+model gets into them, so an instruction in a name stays a name.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from typing import Final
+
+from harness_protocol.canonical import canonical_json
+
+from harness_evolve.observe.cases import Case
+from harness_evolve.observe.diagnose import (
+    CONTEXT_LOSS,
+    FAILED_VERIFICATION,
+    INVALID_PROVIDER_OUTPUT,
+    MODEL_LIMIT,
+    RETRIEVAL_FAILURE,
+    WRONG_PROJECT,
+    WRONG_TOOL,
+)
+from harness_evolve.propose.part import FILE_OF, POLICY, RULE, SKILL, Part, digest_of, of_model
+
+GREEK: Final = "el"
+
+type Say = tuple[str, str]
+"""The same thing in English and in Greek."""
+
+
+def say(text: Say, language: str | None) -> str:
+    return text[1] if language == GREEK else text[0]
+
+
+@dataclass(frozen=True, slots=True)
+class Draft:
+    """The part as it would be. Only text yet: nothing is written."""
+
+    part: Part
+    files: Mapping[str, bytes]
+    # What the change is, for a person.
+    what: str
+    # About so many tokens more in the prompt of every session.
+    tokens_each: int = 0
+
+    @property
+    def sha256(self) -> str:
+        return digest_of(self.files, self.part.executable)
+
+
+def with_text(part: Part, text: str, what: str, tokens_each: int = 0) -> Draft:
+    """The part with another main file. All other files stay as they are."""
+    files = {**part.files, FILE_OF[part.kind]: text.encode()}
+    return Draft(part, files, what, tokens_each)
+
+
+def parts_for(case: Case) -> list[tuple[str, str]]:
+    """The parts that can help, as ID and kind, the least powerful one first. A setting and a line
+    of the prompt belong to one model: what helps a small one only costs a large one."""
+    model = of_model(case.model_id)
+    found: list[tuple[str, str]] = []
+    if case.cause in SETTINGS:
+        found.append((f"context.for-{model}", POLICY))
+    if case.cause in SKILLS:
+        found.append((f"skill.{SKILLS[case.cause][0]}", SKILL))
+    if case.cause in LINES:
+        found.append((f"rule.for-{model}", RULE))
+    return found
+
+
+def drafts_for(case: Case, part: Part) -> Iterator[Draft]:
+    """The changes of this part that the rules know for the cause, in their order."""
+    yield from _OF_A_KIND[part.kind](case, part)
+
+
+# ---------- a setting: when a conversation is shortened, and what stays then ----------
+
+_ALLOWANCE: Final = "procedural_allowance_tokens"
+_TRIGGER: Final = "trigger_ratio"
+SETTINGS: Final = {
+    # More room for the rules first. Then a later shortening, so that there are fewer of them.
+    CONTEXT_LOSS: (_ALLOWANCE, _TRIGGER),
+    # What was cut away is looked for in vain.
+    RETRIEVAL_FAILURE: (_TRIGGER,),
+}
+# The starting values of the plan (§7.3).
+ALLOWANCES: Final = (300, 500, 600, 700)
+# A shortening needs some room itself, so it never waits until the window is full.
+TRIGGERS: Final = (0.6, 0.7, 0.8, 0.9)
+_SETTING: Final[Mapping[str, Say]] = {
+    _ALLOWANCE: (
+        "Keep {new} instead of {old} tokens of how-to rules when a conversation is shortened.",
+        "Κράτα {new} αντί για {old} tokens από τους κανόνες όταν συντομεύεται μια συζήτηση.",
+    ),
+    _TRIGGER: (
+        "Shorten a conversation when {new:.0%} of the window is full instead of {old:.0%}.",
+        "Συντόμευε μια συζήτηση όταν γεμίσει το {new:.0%} του παραθύρου αντί για το {old:.0%}.",
+    ),
+}
+
+
+def _settings(case: Case, part: Part) -> Iterator[Draft]:
+    now = json.loads(part.text)
+    for name in SETTINGS.get(case.cause, ()):
+        steps = ALLOWANCES if name == _ALLOWANCE else TRIGGERS
+        higher = next((step for step in steps if step > now[name]), None)
+        if higher is not None:
+            what = say(_SETTING[name], case.language).format(old=now[name], new=higher)
+            more = int(higher - now[name]) if name == _ALLOWANCE else 0
+            yield with_text(part, f"{canonical_json({**now, name: higher})}\n", what, more)
+
+
+# ---------- when a skill is used ----------
+
+SKILLS: Final[Mapping[str, tuple[str, tuple[Say, ...]]]] = {
+    FAILED_VERIFICATION: (
+        "fix-failing-test",
+        (
+            ("a check fails", "ένας έλεγχος αποτυγχάνει"),
+            ("does not pass the checks", "δεν περνάει τους ελέγχους"),
+        ),
+    ),
+    MODEL_LIMIT: (
+        "find-cause",
+        (
+            ("tried several times", "το δοκίμασα πολλές φορές"),
+            ("still does not work", "ακόμα δεν δουλεύει"),
+        ),
+    ),
+}
+_PHRASE: Final[Say] = (
+    "Use the skill {skill} also for “{phrase}”.",
+    "Χρησιμοποίησε το skill {skill} και για «{phrase}».",
+)
+
+
+def _phrases(case: Case, part: Part) -> Iterator[Draft]:
+    name, phrases = SKILLS.get(case.cause, ("", ()))
+    if part.artifact_id != f"skill.{name}":
+        return
+    for english, greek in phrases:
+        text = _with_phrase(_with_phrase(part.text, "en", english), "el", greek)
+        if text != part.text:
+            phrase = say((english, greek), case.language)
+            yield with_text(
+                part, text, say(_PHRASE, case.language).format(skill=name, phrase=phrase)
+            )
+
+
+def _with_phrase(text: str, language: str, phrase: str) -> str:
+    """One more phrase at the end of the line with the phrases. Everything else stays byte for byte.
+    A header that is written in another way stays as it is."""
+
+    def longer(line: re.Match[str]) -> str:
+        there = [one.strip().casefold() for one in line[2].split(";")]
+        is_there = phrase.casefold() in there
+        return line[0] if is_there else f"{line[1]}{line[2]}; {phrase}{line[3]}"
+
+    head, fence, body = text.partition("\n---\n")
+    form = re.compile(rf'^(  triggers-{language}: ")([^"\\\n]+)(")$', re.MULTILINE)
+    return form.sub(longer, head, count=1) + fence + body
+
+
+# ---------- a line in the prompt ----------
+
+LINES: Final[Mapping[str, tuple[Say, ...]]] = {
+    WRONG_PROJECT: (
+        (
+            "Before the first change, make sure which project is meant, and stay in its folder.",
+            "Πριν από την πρώτη αλλαγή βεβαιώσου ποιο project εννοείται, και μείνε στον φάκελό "
+            "του.",
+        ),
+        (
+            "When two folders look alike, read their README before you choose one.",
+            "Όταν δύο φάκελοι μοιάζουν, διάβασε το README τους πριν διαλέξεις έναν.",
+        ),
+    ),
+    WRONG_TOOL: (
+        (
+            "Read the lines again right before you change them, and copy the old text from there.",
+            "Διάβασε ξανά τις γραμμές αμέσως πριν τις αλλάξεις, και αντίγραψε το παλιό κείμενο "
+            "από εκεί.",
+        ),
+        (
+            "When a call of a tool is refused, change the call. The same call fails again.",
+            "Όταν απορριφθεί μια κλήση εργαλείου, άλλαξε την κλήση. Η ίδια κλήση θα αποτύχει ξανά.",
+        ),
+    ),
+    CONTEXT_LOSS: (
+        (
+            "After a summary, read the goal, the project and the open checks before you go on.",
+            "Μετά από μια περίληψη διάβασε τον στόχο, το project και τους ανοιχτούς ελέγχους πριν "
+            "συνεχίσεις.",
+        ),
+    ),
+    RETRIEVAL_FAILURE: (
+        (
+            "When a search finds nothing, try another word or list the folder before you say that "
+            "something is not there.",
+            "Όταν μια αναζήτηση δεν βρει τίποτα, δοκίμασε άλλη λέξη ή δες τα αρχεία του φακέλου "
+            "πριν πεις ότι κάτι δεν υπάρχει.",
+        ),
+    ),
+    INVALID_PROVIDER_OUTPUT: (
+        (
+            "Answer only in the form that was asked for, and look at the answer once more before "
+            "you send it.",
+            "Απάντα μόνο στη μορφή που ζητήθηκε, και κοίτα την απάντηση άλλη μία φορά πριν τη "
+            "στείλεις.",
+        ),
+    ),
+    FAILED_VERIFICATION: (
+        (
+            "Run the checks of the task before you say that it is done, and repair what fails.",
+            "Τρέξε τους ελέγχους της δουλειάς πριν πεις ότι τελείωσε, και διόρθωσε ό,τι "
+            "αποτυγχάνει.",
+        ),
+    ),
+    MODEL_LIMIT: (
+        (
+            "After three tries without progress, stop and say what you know and what is missing.",
+            "Μετά από τρεις προσπάθειες χωρίς πρόοδο σταμάτα και πες τι ξέρεις και τι λείπει.",
+        ),
+    ),
+}
+_LINE: Final[Say] = ("Say in the prompt: “{line}”", "Γράψε στις οδηγίες: «{line}»")
+# As long as a line may be, also when a model writes it.
+LINE_LETTERS: Final = 240
+
+
+def with_line(case: Case, part: Part, line: str) -> Draft:
+    """The rule with one more line at its end."""
+    before = part.text
+    text = f"{before}{'' if before.endswith('\n') or not before else '\n'}- {line}\n"
+    # A careful guess: Greek needs about a token for two letters, and English fewer.
+    tokens = len(line) // 2 + 2
+    return with_text(part, text, say(_LINE, case.language).format(line=line), tokens)
+
+
+def _lines(case: Case, part: Part) -> Iterator[Draft]:
+    for both in LINES.get(case.cause, ()):
+        # Said in the other language it is the same rule.
+        if not any(f"- {line}" in part.text.splitlines() for line in both):
+            yield with_line(case, part, say(both, case.language))
+
+
+_OF_A_KIND: Final = {POLICY: _settings, SKILL: _phrases, RULE: _lines}

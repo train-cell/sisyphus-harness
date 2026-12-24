@@ -83,7 +83,7 @@ async function cast(change: Change = {}) {
   const options = { "plan-first": true, ...(planner === undefined ? {} : { planner }) };
   const { planner: name, chosen: by } = await castFor({
     ...{ chosen, file: settings, localOnly, signal, cwd: shop.root, goal, rows: ON, note, caps },
-    ...{ changes: true, goesOn: false, isCommitted: true, contract },
+    ...{ changes: true, goesOn: false, isCommitted: true, contract, preference: "balanced" },
     given: { options },
   });
   return { name, privacy: by.privacy, notes };

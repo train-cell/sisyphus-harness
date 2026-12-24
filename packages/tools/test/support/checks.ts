@@ -11,7 +11,7 @@ const NOBODY: Approver = {
 
 export const checksOf = (contract: TaskContract, kernel: KernelAccess): CommandChecks =>
   new CommandChecks({
-    ...{ contract, kernel, approver: NOBODY, triage: null },
+    ...{ contract, kernel, approver: NOBODY, triage: null, goal: null },
     // Every check of these tests is one that has to pass, and the question is only about the others.
     hasChanged: async () => true,
   });

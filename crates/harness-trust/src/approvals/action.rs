@@ -1,6 +1,6 @@
 //! What a person is asked, and who answers.
 
-use crate::permission::Ring;
+use crate::permission::{Answerer, Ring};
 use harness_protocol::canonical::canonical_sha256;
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalKind, ApprovalRecord, ApprovalScope,
@@ -46,6 +46,14 @@ pub struct Decider {
     pub grant_id: Option<Id>,
 }
 
+/// The automatic review that said yes instead of a person (plan §6.2): the model that read the action, and its reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Review {
+    pub model: String,
+    pub reason: String,
+}
+
 /// What an approval binds beside the members of its contract. The seal covers it like the rest.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,6 +62,9 @@ pub struct Bound {
     pub owner_devices: Vec<Id>,
     /// Who gave the answer.
     pub answered_by: Option<Principal>,
+    /// The review that gave it, when no person did. A record from before there were any has the same seal without this member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Review>,
 }
 
 /// An approval as it is kept. It reads like its record.
@@ -79,6 +90,25 @@ impl Sealed {
         self.bound
             .as_ref()
             .and_then(|bound| bound.answered_by.as_ref())
+    }
+
+    /// The automatic review that said yes, when no person was asked.
+    #[must_use]
+    pub fn review(&self) -> Option<&Review> {
+        self.bound.as_ref().and_then(|bound| bound.review.as_ref())
+    }
+
+    /// Who said yes, as `Decision::answered` counts it. Whatever a review touched is never worth the word of a person.
+    #[must_use]
+    pub fn answerer(&self) -> Answerer {
+        let by_program = self
+            .answered_by()
+            .is_some_and(|by| by.kind == PrincipalKind::System);
+        if by_program || self.review().is_some() {
+            Answerer::Review
+        } else {
+            Answerer::Person
+        }
     }
 
     /// The device that answered a question to the owner.
@@ -127,6 +157,20 @@ impl Action {
     /// that leaves this computer.
     pub(super) fn is_for_the_owner_alone(&self) -> bool {
         self.ring >= Some(Ring::Ring3) || self.kind == ApprovalKind::ExternalAction
+    }
+
+    /// The same command in the same folder of the same run, whatever stands in its files and however long it may take. An action without a
+    /// command is never the same.
+    pub(super) fn is_same_command(&self, record: &ApprovalRecord) -> bool {
+        let words = |payload: &Map<String, Value>| {
+            let request = payload.get("request")?;
+            Some((
+                request.get("command")?.clone(),
+                request.get("folder").cloned(),
+            ))
+        };
+        let own = words(&self.payload);
+        own.is_some() && self.run_id == record.run_id && own == words(&record.payload)
     }
 
     /// The first thing that is not as it was when the person said yes.

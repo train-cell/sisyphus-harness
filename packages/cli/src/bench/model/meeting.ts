@@ -8,10 +8,12 @@ const LONGEST_WAIT_MS = 60_000;
 
 export class Meeting {
   readonly #together = Promise.withResolvers<void>();
+  readonly #longestWaitMs: number;
   #missing: number;
 
-  constructor(size: number) {
+  constructor(size: number, longestWaitMs = LONGEST_WAIT_MS) {
     this.#missing = size;
+    this.#longestWaitMs = longestWaitMs;
   }
 
   /** Everybody came, so the requests really went out at the same time. */
@@ -23,7 +25,7 @@ export class Meeting {
   async #arrive(signal: AbortSignal): Promise<void> {
     this.#missing -= 1;
     if (this.isComplete) return this.#together.resolve();
-    const over = AbortSignal.any([signal, AbortSignal.timeout(LONGEST_WAIT_MS)]);
+    const over = AbortSignal.any([signal, AbortSignal.timeout(this.#longestWaitMs)]);
     const left = Promise.withResolvers<void>();
     const leave = () => left.resolve();
     if (over.aborted) return;

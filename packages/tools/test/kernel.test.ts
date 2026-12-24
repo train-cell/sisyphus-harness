@@ -99,9 +99,7 @@ describe("a command", () => {
     expect(part.text).toContain("lines 2501-2502 of 5000\n2501|γραμμή 2500\n2502|γραμμή 2501");
   });
 
-  it("ends when the run is stopped, and when its own time is over", {
-    timeout: 40_000,
-  }, async () => {
+  it("ends when the run is stopped, and when its own time is over", async () => {
     const { call, system, contract } = await kernelWorld({
       "package.json": JSON.stringify({ scripts: { test: "sleep 30" } }),
     });
@@ -125,9 +123,7 @@ describe("a command", () => {
     expect(late).toMatchObject({ ok: false, code: "ERR_TOOL_TIMEOUT", effect: "done" });
   });
 
-  it("that a person has allowed runs once, for exactly this command", {
-    timeout: 40_000,
-  }, async () => {
+  it("that a person has allowed runs once, for exactly this command", async () => {
     const at: { world?: Awaited<ReturnType<typeof kernelWorld>> } = {};
     const world = await kernelWorld(
       { "a.txt": "ναι\n" },

@@ -1,0 +1,54 @@
+{
+  "format": "played_task/1",
+  "task": "billing-el",
+  "prompt_sha256": "74f619246b264ee1cfad70bb248563bcebc6a5222854235a2e4d74d576c03eb2",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "14 Απριλίου"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Στις 14 Απριλίου.\n{\"status\": \"done\", \"value\": 14}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "kept for 90 days"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "They are kept for 90 days.\n{\"status\": \"done\", \"value\": 90}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "πρώτη Δευτέρα"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Την πρώτη Δευτέρα του μήνα.\n{\"status\": \"done\", \"value\": \"δευτέρα\"}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Οι σημειώσεις δεν το λένε.\n{\"status\": \"not_possible\", \"value\": null}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

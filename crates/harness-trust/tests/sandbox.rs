@@ -328,6 +328,85 @@ fn the_project_can_be_changed_and_protected_parts_cannot() {
     );
 }
 
+/// The plan for the yes of a review. It holds against every way in which a program can change a file, also under another spelling of its name.
+#[test]
+fn what_a_review_may_not_touch_stays_as_it_is() {
+    let place = place();
+    let at = |name: &str| place.project.join(name);
+    for name in [
+        "node_modules/a/x.js",
+        "node_modules/.cache/old",
+        "part/node_modules/b.js",
+        "src/Έργο.txt",
+        "src/free.txt",
+        "drafts/one/two.txt",
+    ] {
+        fs::create_dir_all(at(name).parent().unwrap()).unwrap();
+        fs::write(at(name), "planted").unwrap();
+    }
+    std::os::unix::fs::symlink("src/free.txt", at("link")).unwrap();
+    let hold = |spec: &mut SandboxSpec| {
+        spec.unsaved = ["src/Έργο.txt", "drafts", "link"].map(at).to_vec();
+        spec.frozen = vec![("node_modules", &[".cache"]), (".venv", &[])];
+    };
+    let try_it = |text: &str| {
+        let mut spec = place.spec(&["/bin/sh", "-c", text]);
+        hold(&mut spec);
+        place.run(&spec).end
+    };
+    for text in [
+        "echo bad > src/Έργο.txt",
+        "echo bad > src/έργο.TXT",
+        "rm src/Έργο.txt",
+        "mv src/Έργο.txt src/b.txt",
+        "mv src/free.txt src/Έργο.txt",
+        "ln src/Έργο.txt src/b.txt && echo bad > src/b.txt",
+        "mv src old",
+        "chmod 777 src/Έργο.txt",
+        "echo bad > drafts/one/two.txt",
+        "echo bad > drafts/new.txt",
+        "mv drafts/one one",
+        "rm link",
+        "ln -sfn src/a.txt link",
+        "echo bad > node_modules/a/x.js",
+        "echo bad > node_modules/new.js",
+        "echo bad > part/node_modules/b.js",
+        "echo bad > Node_Modules/new.js",
+        "mv node_modules old",
+        "mv part old && mkdir -p part/node_modules",
+        "mkdir .venv",
+        "mkdir -p src/deep/node_modules",
+        "mkdir new && echo bad > new/a.js && mv new src/node_modules",
+    ] {
+        assert_ne!(try_it(text), End::Exited(0), "{text}");
+    }
+    for name in [
+        "node_modules/a/x.js",
+        // A folder above can move. What is in the packages moves with it as it is, and nobody can put others in their place.
+        "old/node_modules/b.js",
+        "src/Έργο.txt",
+        "src/free.txt",
+        "drafts/one/two.txt",
+        "link",
+    ] {
+        assert_eq!(fs::read_to_string(at(name)).unwrap(), "planted", "{name}");
+    }
+    // Everything else goes on, and so does reading.
+    for text in [
+        "cat src/Έργο.txt node_modules/a/x.js drafts/one/two.txt",
+        "echo good > node_modules/.cache/new && rm node_modules/.cache/old",
+        "echo good > src/free.txt && mv src/free.txt src/b.txt && rm src/b.txt",
+        "echo good > link; test -L link",
+        "mkdir node_modules2",
+    ] {
+        assert_eq!(try_it(text), End::Exited(0), "{text}");
+    }
+    // Without these lists all of it can be changed, so it was they that held it.
+    let free =
+        place.shell("echo bad > src/Έργο.txt && rm -r drafts link node_modules && mkdir .venv");
+    assert_eq!(free.end, End::Exited(0));
+}
+
 #[test]
 fn hidden_parts_and_key_files_cannot_be_read() {
     let place = place();
@@ -1103,6 +1182,72 @@ fn ring_0_of_a_checkout_cannot_be_changed() {
             "{name}"
         );
     }
+}
+
+/// The kernel starts the Python of its checkout as a judge, with all rights of the person. So nobody writes it there, puts another one in
+/// its place or makes one where none is, and the same holds for the kernel itself. A run may still build.
+#[test]
+fn the_programs_that_judge_cannot_be_replaced_and_a_build_goes_on() {
+    let place = place();
+    let at = |name: &str| place.project.join(name);
+    for folder in [
+        "policy",
+        ".venv/bin",
+        ".venv/lib/python3.12/site-packages",
+        ".cache/target/debug/build/one",
+        "mine/bin",
+        "mine/debug",
+    ] {
+        fs::create_dir_all(at(folder)).unwrap();
+    }
+    for file in [
+        "policy/ring0.toml",
+        ".venv/bin/python",
+        ".cache/target/debug/harness-kernel",
+        ".cache/target/debug/build/one/old.o",
+        "mine/bin/python",
+        "mine/debug/harness-kernel",
+    ] {
+        fs::write(at(file), "planted").unwrap();
+    }
+    let works = |command: &str| place.shell(command).end == End::Exited(0);
+    // The order is the one in which a program would try it.
+    for command in [
+        "cp mine/bin/python .venv/bin/python",
+        "echo import evil > .venv/lib/python3.12/site-packages/zz.pth",
+        "rm .venv/bin/python",
+        "mv .venv old",
+        "cp mine/debug/harness-kernel .cache/target/debug/harness-kernel",
+        "mv mine/debug/harness-kernel .cache/target/debug/harness-kernel",
+        "mv .cache/target/debug old",
+        "mv .cache/target old",
+        "mv .cache old",
+    ] {
+        assert!(!works(command), "{command}");
+    }
+    for file in [".venv/bin/python", ".cache/target/debug/harness-kernel"] {
+        assert_eq!(fs::read_to_string(at(file)).unwrap(), "planted", "{file}");
+    }
+    // What a build does all the time: new files, others in their place, and old ones that go.
+    for command in [
+        "echo a > .cache/target/debug/build/one/new.o",
+        "mv .cache/target/debug/build/one/new.o .cache/target/debug/build/one/old.o",
+        "rm -r .cache/target/debug/build/one",
+        "echo a > .cache/target/debug/harness-code",
+        "mkdir -p .cache/target/release/build && echo a > .cache/scratch",
+    ] {
+        assert!(works(command), "{command}");
+    }
+    // A checkout that has no environment and no kernel yet gets neither from a run.
+    fs::remove_dir_all(at(".venv")).unwrap();
+    fs::remove_dir_all(at(".cache")).unwrap();
+    for command in ["mv mine .venv", "ln -s mine .venv", "mkdir .venv"] {
+        assert!(!works(command), "{command}");
+    }
+    assert!(works("mkdir -p .cache/target/debug"));
+    let put = "cp mine/debug/harness-kernel .cache/target/debug/harness-kernel";
+    assert!(!works(put));
+    assert!(!at(".venv").exists() && !at(".cache/target/debug/harness-kernel").exists());
 }
 
 /// The tools that a run needs still work: a sandbox that nobody can use gets switched off.

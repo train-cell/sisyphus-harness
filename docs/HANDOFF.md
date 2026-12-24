@@ -25,11 +25,11 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M2.1 | Model profiles | §8.1 | done | f05785a22bf9 |
 | M2.2 | Router | §8.2, §8.5, H8 | done | d13cf2618b1a |
 | M2.3 | Orchestration modes | §8.3, H4 | done | 714bc9ccbdc4 |
-| M2.4 | Automatic approval review | §6.2, §7.6 | not started | - |
+| M2.4 | Automatic approval review | §6.2, §7.6 | done | cc93b9a6063d |
 | M2.5 | Background compaction | §7.3, §7.6, §8.4 | done | 9344a44afbb8 |
 | M2.6 | External workers | §8.6 | done | daed341d27e8 |
 | M2.7 | Run view | C, H1, H13 | done | 6dfa2f663711 |
-| M2.8 | Experiments E1 to E5 | §11.6, H11 | not started | - |
+| M2.8 | Experiments E1 to E5 | §11.6, H11 | done | 86cd60598927 |
 | M3.1 | Memory vault | §9.1, H7 | done | f3da61a8bcf5 |
 | M3.2 | Session search | §9.1 | done | 9e24d8d31bc0 |
 | M3.3 | Corrections and `/learn` | §9.2 | done | e8863f2efda9 |
@@ -37,7 +37,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M3.5 | Show me once | §9.2 | done | c560e8d3a3e2 |
 | M3.6 | Distillation | §9.4 | done | 4d3fc6541040 |
 | M4.1 | Observer | §10.1, H10 | done | 7e652aabe43e |
-| M4.2 | Change contracts | §10.1, H10 | not started | - |
+| M4.2 | Change contracts | §10.1, H10 | done | b76f669a6c92 |
 | M4.3 | Promotion gate | §10.3, §11.4, H11 | not started | - |
 | M4.4 | Shadow mode, canary, automatic promotion, automatic rollback, drift check | §10.1, §10.4, A, B | not started | - |
 | M4.5 | Flag lab | §10.2 | not started | - |
@@ -79,36 +79,35 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 
 ## Team
 
-Decision of the owner on 2026-12-23. It replaces the team table and the agent limit in plan §19.2:
+Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and the agent limit in plan §19.2:
 
-- Every agent runs on Opus 5.6 with extra high effort, builders and reviewers alike. No Haiku agent is
-  started, and none of the earlier ones is resumed, because it would keep its model.
-- At most three agents run at once beside the orchestrator, reviewers included (the owner's word at about 00:10 on 2026-12-24).
-  It stays three until the owner says another number.
+- Beside the orchestrator three agents on Opus 5.6 and two on Haiku work at once, all with extra high effort. Reviewers count too.
+- What a Haiku agent has built is always checked twice: by an agent on Opus that did not write it, and then by the orchestrator, who reads
+  the change against the plan and runs the real thing. For high-risk chunks and Ring 0 it is two on Opus. A Haiku agent never reviews.
 - The owner wants it faster: all places stay busy with chunks that do not depend on each other, what is ready
   lands before more is opened, and there are no review or mutation rounds beyond what the plan asks for.
-- Everything else in §19 stays: nobody reviews their own work, high-risk chunks and Ring 0 get two
-  independent reviews, and agents start no other agents.
+- Everything else in §19 stays: nobody reviews their own work, and agents start no other agents.
 
 ## Work in progress
 
-State of 2026-12-24, afternoon. Build gate M0 has passed (tag `m0-build`), 29 of 61 chunks are on main, M4.1 is the last one.
-The order of landing is M2.4 and M2.8, then M4.2, M4.3 and M4.4 (by decision D27 where a card names a chunk that is not on main yet).
-Before each landing the branch gets main merged in.
+State of 2026-12-24, 20:20. Build gate M0 has passed (tag `m0-build`), 32 of 61 chunks are on main, M4.2 is the last one. All chunks of
+M2 and M3 are on main, so their build gates can be built. Decision D27: a reviewed chunk may land before one that its card names, when it
+holds nothing of it. The order of landing is M4.3, M4.4, M4.7, then M4.5, M4.6 and M4.8. Before each landing the branch gets main merged in.
 
-- M2.4 (`build/M2.4`, automatic review and goal check): both reviews of the kernel part are done and repaired, main is joined. A
-  reviewer-fixer works on the packages (role P in `.cache/briefs/review-M2.4-r2.md`). After that its full check and the landing.
-- M2.8 (`build/M2.8`, first experiments E1 to E5): built, a reviewer-fixer works on it (`.cache/briefs/review-M2.8.md`).
-- Real tests (`build/real-tests`): the owner wants no test that replaces a function of ours. An agent goes through all finished chunks
-  (`.cache/briefs/audit-real-tests.md`), and a check turns red when a new stand-in has no reason beside it.
-- M4.2 (`build/M4.2-exam`, which holds build/M4.2): built, with the measurement of a model in the kernel (migration 14). It waits for two
-  reviews of Ring 0 and one of the rest, then its full check. The branch `build/M4.2` has to be moved to it before the landing.
-- M4.3 (`build/M4.3`, stacked on it): the gate, its evidence, the blind critic and the prover are built (migration 15). Missing: the 80
-  families of unseen tasks (`.cache/briefs/M4.3-families.md`), one change of the code per check that has to turn it red, a run of full
-  size, the full check and two reviews.
-- M4.4 (`build/M4.4`, stacked on it): shadow, canary, promotion, way back, brake, last good state and drift check are built in the kernel
-  (migration 16) and in the engine. Missing: the command line (`packages/cli/src/history/`), a month on the moved clock, decision D40, the
-  trace, the full check and two reviews. The design is in `.cache/briefs/M4.4-design.md`.
+- Real tests (`build/real-tests`): the owner wants no test that replaces a function of ours. The first review is done and the full check was
+  green. Next: main has to be merged in (12 files of tests), then a second reviewer reads it. It lands inside the next chunk.
+- A repair of the sandbox (`build/sandbox-leftovers`, Ring 0): folders of runs whose kernel was killed while it removed them are taken away by
+  the next kernel. Under its first review; it needs a second one, and lands inside the next chunk too.
+- Gate M2 (`build/gate-M2`): being built. Then gate M3.
+- M4.3 (`build/M4.3`): the first review found that the gate believed times that it was told, that a change could get a second trial, and that a
+  single unlucky task ended a good change. A fixer repairs these (`.cache/briefs/M4.3-fix.md`, decisions D45 and D46). Then the second
+  review, one comparison of full size by hand, and the landing.
+- M4.4 (`build/M4.4`, already joined with M4.3 in the worktree `join2`): the first of its two reviews runs in `M4.4-B`.
+- M4.7 (`build/M4.7`, joined with both in `join3`): built, waits for its two reviews.
+- M4.5 (`build/M4.5`, flag lab), M4.6 (`build/M4.6`, radar) and M5.1 (`build/M5.1`, plugins): the first builder has finished. Each waits for a
+  reviewer who also completes it (`.cache/briefs/review-M4.5.md`, `review-M4.6.md`, `review-M5.1.md`).
+- M4.8 (`build/M4.8`, pilot): the orchestrator builds it. The five stories of E6 run with the real program and played models.
+- M6.2 (`build/M6.2`, channels): the first reviewer completes it. M8.4 (`build/M8.4`, final report): being built.
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
 
@@ -126,6 +125,10 @@ The permission system of the build refused these steps, and nobody does them in 
 - One step of the review of M2.1 (2026-12-24): to end judged code together with its judge (`python/harness_eval/graders/processes.py` and a
   handler for the end signal in `python/harness_eval/ability/__main__.py`). Without it, judged code that never ends can live longer than the
   examiner when the examiner is stopped from outside. A test that shows it lies in `.cache/scratch/M2.1-review/`.
+- One step of the search for stand-ins in the tests (2026-12-24): a small shell program that plays `npm`, `pnpm`, `yarn`, `bun`, `make` and
+  `git`, `packages/runtime/test/support/programs.ts`, and the tests of learning (`packages/runtime/test/learning/`) with the real kernel and
+  its sandbox, one of them with a dangerous command that the kernel has to refuse. Until then those tests keep their stand-ins, and the list
+  `LATER` of the check names them.
 
 ## Incident of 2026-12-23, 16:24
 

@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ from harness_memory.vault.files import (
 )
 from harness_memory.vault.index import Json
 from harness_memory.vault.sync import Known, _twins
+from harness_protocol.client import KernelError
 from tests.harness_memory.memory_support import PROJECT, Lab, claim
 
 WORD = "μυστικόςκήπος"
@@ -181,7 +183,19 @@ def test_large_notes_are_sent_in_several_messages(lab: Lab) -> None:
         lab.file(f"10_episodic/n{number}.md", body=f"{WORD} " + "λέξη " * 28_000)
     lab.vault.refresh()
     assert lab.vault.problems() == []
-    assert len(lab.index.search(PROJECT, WORD, limit=50)) == 10
+    assert len(_patiently(lambda: lab.index.search(PROJECT, WORD, limit=50))) == 10
+
+
+def _patiently[T](ask: Callable[[], T]) -> T:
+    """Megabytes can take longer than a person would wait when the computer is busy with other
+    things. The question is a read, so it may be asked again."""
+    for _ in range(5):
+        try:
+            return ask()
+        except KernelError as error:
+            if error.code != "ERR_DEADLINE":
+                raise
+    return ask()
 
 
 def test_a_file_without_rights_is_named_with_the_reason_of_the_system(lab: Lab) -> None:

@@ -21,6 +21,11 @@ fn unsafe_paths_are_refused() {
         "a//b.txt",
         "./dot.txt",
         "bell\u{7}.txt",
+        // On a screen these are `find.sh`, `readme.sh.md` turned around, and one line that is two.
+        "find.sh\u{200b}",
+        "readme\u{202e}dm.hs",
+        "a\u{2028}b.txt",
+        "\u{feff}hook.json",
         "",
     ] {
         let refused = names::safe_relative_path(bad).expect_err(bad);

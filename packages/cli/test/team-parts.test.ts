@@ -1,12 +1,17 @@
 /** The small rules of the command line about several agents. */
 
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Errand } from "@harness/orchestrator";
 import type { ContractTypes } from "@harness/protocol";
 import { KernelRunStore } from "@harness/runtime";
 import { describe, expect, it } from "vitest";
-import { killKernel, removeHomes } from "../../protocol/test/client/support/real-kernel.ts";
+import {
+  kernelBinary,
+  killKernel,
+  removeHomes,
+} from "../../protocol/test/client/support/real-kernel.ts";
 import { contractOf } from "../../runtime/test/support/contract.ts";
 import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
 import { closeReplays, replay, says, text } from "../../runtime/test/support/replay.ts";
@@ -86,11 +91,11 @@ describe("a change of a hook for an agent", () => {
   });
 });
 
-/** What the exam of a model leaves, with one exercise that a real run did. */
+/** A finished measurement with this speed and one exercise that a real run did. The functions of the ledger itself write it down. */
 async function measured(
   { system, home }: KernelHome,
   speed: AbilityReceipt["speed"],
-): Promise<AbilityReceipt> {
+): Promise<void> {
   const project_id = "model-measurement";
   const { session_id } = await system.call("ledger.session_create", {
     ...{ surface: "eval", mode: "accept_edits", model_profile: "here/small", project_id },
@@ -106,19 +111,17 @@ async function measured(
   const { rules } = await system.call("ability.level", asked);
   if (rules === null) throw new Error("this build has no rules");
   const why = "it was stopped";
-  return {
-    ...{ format: "ability_receipt/1", model: { ...asked, revision: "v1" }, speed },
+  const told = {
+    model: { ...asked, revision: "v1" },
     suite: { ...rules.suite, seed: "b".repeat(64) },
-    ...{ measured_utc: new Date().toISOString(), harness_version: "0.1.0" },
-    results: [{ task_family: "small_change", attempts: 1, passed: 0, lower_bound: 0 }],
-    attempts: [
-      { run_id: "run-exam", task_family: "small_change", exercise: 0, passed: false, why },
-    ],
-    usage: {
-      ...{ input_uncached_tokens: null, input_cached_tokens: null },
-      ...{ output_tokens: null, cost_usd: null },
-    },
+    attempts: [{ run_id: "run-exam", family: "small_change", exercise: 0, why }],
+    speed,
   };
+  const probe = join(dirname(kernelBinary()), "exam-probe");
+  const { status, stderr } = spawnSync(probe, [join(home, "state", "ledger.sqlite")], {
+    ...{ input: JSON.stringify(told), encoding: "utf8" },
+  });
+  if (status !== 0) throw new Error(`the measurement was not kept: ${stderr}`);
 }
 
 describe("how many work at once", () => {
@@ -168,7 +171,7 @@ describe("how many work at once", () => {
       // A model far away is not measured here, and has room for everybody.
       expect(await placesAt(at.system, await known("far/big", "v1"))).toBe(4);
       expect(await placesAt(at.system, small)).toBe(1);
-      await at.system.call("ability.record_model", await measured(at, speed(40, [2, 30], [4, 10])));
+      await measured(at, speed(40, [2, 30], [4, 10]));
       expect(await placesAt(at.system, small)).toBe(2);
       expect(await placesAt(at.system, await known("here/small", "v2"))).toBe(1);
       const ledger = new DatabaseSync(join(at.home, "state", "ledger.sqlite"), { timeout: 5_000 });

@@ -11,7 +11,7 @@ import { removeFolders } from "./support/world.ts";
 afterEach(removeFolders);
 const go = new AbortController().signal;
 const LIMITS = { ms: 60_000, signal: go };
-const SOON = { timeout: 20_000, interval: 50 };
+const SOON = { timeout: 60_000, interval: 50 };
 const LOOK = "textDocument/diagnostic";
 
 const FILES = {

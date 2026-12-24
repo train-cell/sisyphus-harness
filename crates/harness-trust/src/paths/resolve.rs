@@ -132,7 +132,7 @@ fn finish(place: &Path, name: OsString, rest: VecDeque<Step>) -> Result<Resolved
 ///
 /// For a file with several names the system answers with any one of them, so then the folder is asked, which has
 /// only one name, and the file is looked up in it.
-pub(super) fn spelled(place: &Path) -> Result<PathBuf> {
+pub(crate) fn spelled(place: &Path) -> Result<PathBuf> {
     let unread = |error| io_error(Code::PathInvalid, "a path cannot be read", &error);
     let meta = fs::symlink_metadata(place).map_err(unread)?;
     let (Some(folder), Some(name)) = (place.parent(), place.file_name()) else {

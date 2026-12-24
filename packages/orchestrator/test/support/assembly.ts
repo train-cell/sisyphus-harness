@@ -120,7 +120,7 @@ export class Leader {
     const tell = (event: NewEvent) => this.store.append(event);
     const approver = new RunApprover({ ...asking, system, run, note, tell });
     const checks = new CommandChecks({
-      ...{ contract: run.contract, kernel, approver, triage: null },
+      ...{ contract: run.contract, kernel, approver, triage: null, goal: null },
       hasChanged: async () => true,
     });
     const guard = await HelperGuard.open({

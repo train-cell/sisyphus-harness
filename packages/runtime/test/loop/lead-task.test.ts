@@ -28,12 +28,13 @@ const USED = {
 const UNASKED = says(text("δεν ζητήθηκε"));
 const SAID = { text: "…", isSaid: true };
 
-type Outcome = "passed" | "failed" | "missing";
-/** Real checks: a command that ends well, one that does not until somebody writes the file, and a question for a person. */
+type Outcome = "passed" | "failed" | "missing" | "unjudged";
+/** Real checks: a command that ends well, one that does not until somebody writes the file, a question for a person, and one for a model that is not there. */
 const CHECK: Record<Outcome, Pick<AcceptanceCheck, "kind" | "target">> = {
   passed: { kind: "command", target: "cat note.md" },
   failed: { kind: "command", target: "cat έτοιμο.md" },
   missing: { kind: "person", target: "Is it right?" },
+  unjudged: { kind: "model", target: "Η σημείωση το εξηγεί" },
 };
 
 async function scene(outcome: Outcome = "passed", extra: Partial<LeadDeps> = {}) {
@@ -125,6 +126,23 @@ describe("a run that a program leads", () => {
       });
       expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: reason });
     }
+  });
+
+  it("does not send anybody to work because no model gave its opinion, and still does not succeed", async () => {
+    const unjudged = await scene("unjudged");
+    const { receipt } = await unjudged.run(async ({ check }) => {
+      expect(await check()).toBeNull();
+      return SAID;
+    });
+    expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "check_missing" });
+    // What it has found wrong is work. stands in: the model that judges.
+    const checks: CheckRunner = {
+      run: async ({ check_id }) => ({ check_id, outcome: "failed", detail: "δεν το εξηγεί" }),
+    };
+    await (await scene("unjudged", { checks })).run(async ({ check }) => {
+      expect(await check()).toContain("δεν το εξηγεί");
+      return SAID;
+    });
   });
 
   it("ends as whoever leads it says, without a check", async () => {

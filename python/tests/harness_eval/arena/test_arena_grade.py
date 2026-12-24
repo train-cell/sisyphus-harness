@@ -159,8 +159,9 @@ def test_the_grader_gets_no_key_of_the_user_and_no_home_of_the_arm(
     assert verdicts(bench) == [("solved", "solved")]
 
 
-# A smaller number than the real one. A busy computer needs seconds only to start a grader.
-A_WHILE_S = 10.0
+# A smaller number than the real one, and long enough for the judge to begin on a busy computer:
+# one that has not begun is a fault of ours, and no failed answer.
+A_WHILE_S = 12.0
 HALF = '{"task_id": "sum-one", "verdict": "pass"}'
 BROKEN = {
     "it says that it could not run": ("import sys; sys.exit(2)", "exit code 2"),

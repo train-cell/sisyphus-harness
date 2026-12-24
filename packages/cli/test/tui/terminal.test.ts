@@ -20,7 +20,7 @@ let shop: Workshop;
 const open: Terminal[] = [];
 beforeAll(async () => {
   shop = await Workshop.open();
-}, 60_000);
+});
 afterEach(async () => {
   for (const terminal of open.splice(0)) await terminal.close();
   await closeReplays();

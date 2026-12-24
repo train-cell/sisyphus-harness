@@ -5,11 +5,10 @@ import { join } from "node:path";
 import type { ContractTypes, ModelLevel } from "@harness/protocol";
 import { validate } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { modelBench } from "../src/commands/bench-model.ts";
-import { COMMANDS } from "../src/commands.ts";
 import {
   alwaysNo,
   type Kind,
+  kernelsDraw,
   liar,
   looping,
   neverNo,
@@ -35,22 +34,21 @@ let tasks: readonly Task[];
 let shop: Workshop;
 let temporary: string;
 const open: Student[] = [];
-const [measured] = [COMMANDS.findIndex(({ name }) => name === "bench model")];
-const real = COMMANDS[measured];
+/** Of the seed. The folder of the exercises has to be empty at the end. */
+let place: string;
 
 beforeAll(async () => {
   tasks = tasksOf(SEED);
+  place = mkdtempSync(join(tmpdir(), "t-"));
+  kernelsDraw(place, SEED);
   shop = await Workshop.open();
   temporary = mkdtempSync(join(tmpdir(), "t-"));
-  // The seed is what a test has to know. Two requests at once are enough to see that they are.
-  (COMMANDS as unknown[])[measured] = modelBench({ seed: () => SEED, atOnce: [1, 2] });
 });
 afterEach(async () => {
   for (const one of open.splice(0)) await one.close();
 });
 afterAll(async () => {
-  (COMMANDS as unknown[])[measured] = real;
-  rmSync(temporary, { recursive: true, force: true });
+  for (const folder of [place, temporary]) rmSync(folder, { recursive: true, force: true });
   await shop.close();
 });
 
@@ -110,9 +108,11 @@ describe("a strong model", () => {
     });
     expect(level).toMatchObject({ level: 2, reason: "measured", held_by: [] });
     expect(receipt.model).toMatchObject({ version: "a".repeat(64), quantization: "Q4_K_M" });
-    // Two questions at once were really asked, and the runs of the speed are no exercises.
-    expect(model.atOnce).toBe(2);
-    expect(receipt.speed.at_once.map(({ requests }) => requests)).toEqual([1, 2]);
+    // As many questions as the computer has room for were really asked at once, and the runs of the speed are no exercises.
+    const tried = receipt.speed.at_once.map(({ requests }) => requests);
+    expect(tried).toEqual([1, 2, 4].slice(0, tried.length));
+    expect(model.atOnce).toBe(tried.at(-1));
+    expect(receipt.suite.seed).toBe(SEED);
     expect(receipt.speed.tokens_per_second).toBeGreaterThan(50);
     expect(receipt.speed.tokens_per_second).toBeLessThan(2_400);
     expect(receipt.attempts).toHaveLength(71);

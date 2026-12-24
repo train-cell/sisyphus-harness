@@ -35,8 +35,8 @@ const OURS = "APP_HOOK_PROBE";
 beforeAll(async () => {
   process.env[OURS] = "1";
   at = await scene();
-}, 60_000);
-afterEach(() => forgetHooks(at), 60_000);
+});
+afterEach(() => forgetHooks(at));
 afterAll(() => endScene(at), 60_000);
 
 const SLOW = 120_000;
