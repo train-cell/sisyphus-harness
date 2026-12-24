@@ -226,8 +226,9 @@ fn after_so_many_changes_or_days_the_whole_is_looked_at() {
         );
         assert_eq!(last_good(&mut lab)["due"], Value::Null, "{number}");
     }
-    lab.in_canary("cand-10", "rule.part-10", "Λόγια.");
-    lab.in_canary("cand-11", "rule.part-11", "Λόγια.");
+    // Two open changes at once: the same words under two names would be one change.
+    lab.in_canary("cand-10", "rule.part-10", "Λόγια για το δέκα.");
+    lab.in_canary("cand-11", "rule.part-11", "Λόγια για το έντεκα.");
     lab.sessions("cand-10", 20, |_| Task::Good);
     lab.sessions("cand-11", 20, |_| Task::Good);
     assert_eq!(lab.step(PROMOTE, "cand-10")["status"], "promoted");
