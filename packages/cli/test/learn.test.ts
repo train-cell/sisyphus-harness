@@ -191,7 +191,7 @@ describe("learn and learn yes", () => {
     expect(told.out).toMatch(/The same proposal waits already|Η ίδια πρόταση περιμένει ήδη/);
   });
 
-  it("yes is refused while the store has no promotion in this build", async () => {
+  it("yes for a proposal that nobody has printed is refused", async () => {
     const yes = await shop.cli(["learn", "yes", "rule.learned-x", "0".repeat(64)]);
     expect(yes.exit).not.toBe(0);
   });
