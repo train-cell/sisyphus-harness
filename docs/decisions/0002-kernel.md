@@ -612,9 +612,9 @@ the kernel cannot read one of them, or only the shell knows its name, a person i
 
 **A person has the last word.** `trust.approval_create` voids every unused yes of a review to this command, before anybody has answered. The unused
 yes of a person to exactly this action is the answer, and the method gives it back with the status `approved`; a yes of a person to another state of
-the project ends. A rule that the owner has written with `decision = "ask"` is a question to the owner, and a review never answers it. A review never
-starts a server for tools (`tool_class` `mcp`), because that program runs outside the sandbox. Everything else about these servers is as it was before
-there was a review.
+the files stays a yes to that state alone. A rule that the owner has written with `decision = "ask"` is a question to the owner, and a review never
+answers it. A review never starts a server for tools (`tool_class` `mcp`), because that program runs outside the sandbox. Everything else about these
+servers is as it was before there was a review.
 
 **What this does not hold.** All of it is honest work of the kernel and no proof:
 

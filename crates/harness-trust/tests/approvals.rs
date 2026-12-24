@@ -1246,7 +1246,7 @@ fn started(text: &str, content: &str) -> Action {
 }
 
 #[test]
-fn whoever_asks_a_person_ends_every_other_yes_to_the_command() {
+fn whoever_asks_a_person_ends_every_yes_of_a_review_to_the_command() {
     let place = place();
     let approvals = &place.approvals;
     let now = started("sh φτιάξε.sh", "one");
@@ -1266,15 +1266,18 @@ fn whoever_asks_a_person_ends_every_other_yes_to_the_command() {
         by_review(&now),
         by_review(&now),
         by_review(&started("sh φτιάξε.sh", "two")),
-        by_person(&started("sh φτιάξε.sh", "two")),
-        by_person(&moved),
-        by_person(&longer),
+        by_review(&moved),
+        by_review(&longer),
     ];
     let other_run = Action {
         run_id: Some(id("r2")),
         ..now.clone()
     };
+    // A person who said yes to another state has said nothing about this one, and has taken nothing back.
     let kept = [
+        by_person(&started("sh φτιάξε.sh", "two")),
+        by_person(&moved),
+        by_person(&longer),
         by_review(&started("sh άλλο.sh", "one")),
         by_person(&action()),
         by_review(&other_run),
@@ -1309,7 +1312,8 @@ fn whoever_asks_a_person_ends_every_other_yes_to_the_command() {
     let late = by_person(&now);
     let after = NOW + i64::try_from(LIFE.as_millis()).unwrap();
     assert_eq!(approvals.before_asking(&now, after).unwrap(), None);
-    assert_eq!(status(&late), ApprovalStatus::Expired);
+    let refused = place.consume(&late, &now, after).unwrap_err();
+    assert_eq!(refused.code(), Code::ApprovalExpired);
     // Something that is no command has no other yes.
     let sent = place.approved();
     assert_eq!(approvals.before_asking(&action(), NOW).unwrap(), None);

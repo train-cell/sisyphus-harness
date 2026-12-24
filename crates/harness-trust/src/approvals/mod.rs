@@ -239,9 +239,9 @@ impl Approvals {
         })
     }
 
-    /// Prepares the question to a person about an action that may have a yes already (`trust.approval_create`). What a review has said about it is
-    /// void from now on, and so is a yes to another state of the project: whoever is asked now gives the one answer that counts. The unused
-    /// yes of a person to exactly this action is that answer, and it comes back.
+    /// Prepares the question to a person about an action that may have a yes already (`trust.approval_create`). What a review has said about this
+    /// command is void from now on, in every state of its files: only the answer of the person counts. The unused yes of a person to exactly
+    /// this action is that answer, and it comes back. Their yes to another state stays what it was, a yes to that state alone.
     pub fn before_asking(&self, action: &Action, now_ms: i64) -> Result<Option<Question>> {
         let is_the_answer = |record: &Sealed| {
             let asked = Action {
@@ -249,8 +249,7 @@ impl Approvals {
                 grant_id: record.grant_id.clone(),
                 ..action.clone()
             };
-            record.answerer() == Answerer::Person
-                && !is_over(record, now_ms)
+            !is_over(record, now_ms)
                 && asked.drift(record).is_none()
                 && asked.base_revision == record.base_revision
         };
@@ -259,10 +258,10 @@ impl Approvals {
             if record.status != ApprovalStatus::Approved || !action.is_same_command(&record) {
                 continue;
             }
-            if answer.is_none() && is_the_answer(&record) {
-                answer = Some(record);
-            } else {
+            if record.answerer() == Answerer::Review {
                 self.end(&record, ApprovalStatus::Expired)?;
+            } else if answer.is_none() && is_the_answer(&record) {
+                answer = Some(record);
             }
         }
         answer.map(|record| self.question(record)).transpose()

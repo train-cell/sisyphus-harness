@@ -82,8 +82,8 @@ share a lock. The end of the connection ends all of them.
 - The system asks (`trust.approval_create`) and cannot answer. An answer (`trust.approval_resolve`) comes over a connection of the owner or
   of that device, and the principal of the connection counts, not a member of the request.
 - The same question is asked once. While it is open the first one is the answer of a repeat; to another addressee it is refused. A yes of a
-  person that was not used is the answer of a repeat too, when it is a yes to exactly this action. Whatever else was allowed for the same command and
-  not used is void from the moment a person is asked: a yes to another state of its files, and every yes of the automatic review.
+  person that was not used is the answer of a repeat too, when it is a yes to exactly this action. From the moment a person is asked,
+  every unused yes of the automatic review to the same command is void. A yes of a person to another state of its files stays a yes to that state alone.
 - Rejected: one question for each surface, where the first answer ends the others. It needs a step over several approvals, and a person would
   see one question several times.
 
