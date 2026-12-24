@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftOf } from "../../src/learning/draft.ts";
+import { draftOf, textFor } from "../../src/learning/draft.ts";
 import {
   type KeptLesson,
   LESSONS_FILE,
@@ -89,7 +89,7 @@ describe("where a lesson belongs", () => {
       kind: "update",
       reason: "says_the_opposite",
       target,
-      replaces: old,
+      replaces: [old],
     });
   });
 
@@ -97,13 +97,44 @@ describe("where a lesson belongs", () => {
     const weak = kept("Do not use `npm`.");
     expect(await place([live(rule("1", [weak]))])).toMatchObject({
       reason: "same_subject",
-      replaces: weak,
+      replaces: [weak],
     });
     const more = kept("When you write docs: do not use `npm`.");
     expect(await place([live(rule("1", [more]))])).toMatchObject({
       reason: "same_subject",
-      replaces: null,
+      replaces: [],
     });
+  });
+
+  it("replaces every line of that text that says the opposite", async () => {
+    const lines = ["Use `npm`, not `pnpm`.", "Answer in Greek.", "Use `yarn`, not `pnpm`."];
+    const old = rule(
+      "1",
+      lines.map((line) => kept(line)),
+    );
+    const draft = order(await place([live(old)]));
+    expect(draft.guidance.after).toBe(`- ${RULE}\n- Answer in Greek.`);
+  });
+
+  it("goes on when it is in use and a newer text that waits says the opposite", async () => {
+    const now = rule("1", [kept(RULE)]);
+    const next = rule("1", [kept("Use `npm`, not `pnpm`.")], "1.1.0");
+    const decision = await place([waiting(next, now)]);
+    expect(decision).toMatchObject({ kind: "update", reason: "says_the_opposite" });
+    const draft = order(decision);
+    expect(draft.version).toBe("1.2.0");
+    // The text in use says it already, so the comparison is with the one that would take its place.
+    expect(draft.guidance).toEqual({ before: "- Use `npm`, not `pnpm`.", after: `- ${RULE}` });
+  });
+
+  it("never goes into a skill that another project was taught", async () => {
+    const text = "---\nname: learned-1\ndescription: x\n---\n\n1. Run `npm ci`.\n";
+    const other = skill([kept("Run `npm ci`.", "other")], text);
+    const found = {
+      live: { ...(other.live as Version), artifact_id: "skill.learned-1" },
+      waiting: null,
+    };
+    expect(await place([found], { found })).toEqual({ kind: "create", reason: "nothing_fits" });
   });
 
   it("goes to the skill for this kind of request when that speaks of the same thing", async () => {
@@ -112,7 +143,7 @@ describe("where a lesson belongs", () => {
       kind: "update",
       reason: "same_kind_of_work",
       target: found,
-      replaces: null,
+      replaces: [],
     });
     // A skill of the project is a file of the person.
     expect(await place([], { found: "project" })).toMatchObject({ kind: "create" });
@@ -152,12 +183,12 @@ describe("where a lesson belongs", () => {
   });
 });
 
-describe("the new version", () => {
-  const order = (decision: Decision, line = RULE) => {
-    if (decision.kind === "stop") throw new Error("nothing to draft");
-    return draftOf({ lesson: kept(line), decision, language: "en", skill: null });
-  };
+const order = (decision: Decision, line = RULE) => {
+  if (decision.kind === "stop") throw new Error("nothing to draft");
+  return draftOf({ lesson: kept(line), decision, language: "en", skill: null });
+};
 
+describe("the new version", () => {
   it("of a new rule has its text, its test and its source, and names no older one", async () => {
     const draft = order(await place([]));
     expect(draft).toMatchObject({ kind: "prompt_module", version: "1.0.0", live: null });
@@ -196,13 +227,42 @@ describe("the new version", () => {
     expect(draft.files.get("references/a.md")?.toString()).toBe("α");
     const lessons = readLessons(draft.files.get(LESSONS_FILE));
     const again = order(
-      { kind: "update", reason: "same_kind_of_work", target: skill(lessons, text), replaces: null },
+      { kind: "update", reason: "same_kind_of_work", target: skill(lessons, text), replaces: [] },
       "Answer in Greek.",
     );
     const second = again.files.get(SKILL_FILE)?.toString("utf8") ?? "";
     expect(second.split("## Learned from corrections")).toHaveLength(2);
     expect(second).toContain("Use `pnpm`");
     expect(second).toContain("Answer in Greek.");
+  });
+});
+
+describe("what a project may read of a learned text", () => {
+  it("is a rule or a line of its own, and never one of another project", async () => {
+    const lessons = [kept(RULE), kept("Answer in Greek.", "other")];
+    const both = rule("1", lessons);
+    expect(textFor(both, "demo")).toBe(`- ${RULE}`);
+    expect(textFor(both, "third")).toBeNull();
+    const found = skill();
+    const first = order(await place([], { found }));
+    const more = {
+      live: { ...(found.live as Version), files: first.files, lessons: [lessons[0] as KeptLesson] },
+      waiting: null,
+    };
+    const second = draftOf({
+      lesson: kept("Answer in Greek.", "other"),
+      decision: { kind: "update", reason: "same_kind_of_work", target: more, replaces: [] },
+      language: "en",
+      skill: null,
+    });
+    const text = second.files.get(SKILL_FILE)?.toString("utf8") ?? "";
+    expect(text).toContain("`demo`");
+    expect(second.guidance.after).not.toContain("`demo`");
+    expect(second.guidance.after).toContain("- In the project `other`: Answer in Greek.");
+    // In a project that has taught nothing the skill reads as it did before.
+    const version = { ...(found.live as Version), files: second.files };
+    expect(textFor(version, "third")).toBe("# Install\n\n1. Run `npm ci`.");
+    expect(textFor({ ...version, artifact_id: "skill.learned-1" }, "third")).toBeNull();
   });
 });
 

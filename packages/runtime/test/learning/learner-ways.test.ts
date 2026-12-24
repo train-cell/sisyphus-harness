@@ -165,7 +165,10 @@ describe("what is there comes first", () => {
     const learned = await learnerFor(at, "live", pnpm).learner.watch(first, never);
     const { artifact_id = "", sha256 = "" } = learned.proposal ?? {};
     at = { ...at, kernel: await promoted(at, artifact_id, sha256) };
-    // The rule is in use now, and the person wants something else.
+    // The rule is in use now, and the harness did not keep to it. A second one would not help.
+    const known = await learnerFor(at, "live", pnpm).learner.watch(await corrected("live"), never);
+    expect(known).toMatchObject({ code: "already_known", where: artifact_id, proposal: null });
+    // The person wants something else.
     const NPM = "Χρησιμοποίησε `npm`, όχι `pnpm`.";
     const talk = new Talk(at, "live");
     await talk.say(INSTALL, runs("pnpm install")());
@@ -179,7 +182,7 @@ describe("what is there comes first", () => {
         version: "1.1.0",
         is_new: false,
         reason: "says_the_opposite",
-        instead_of: PNPM,
+        instead_of: [PNPM],
       },
     });
     // The replay before the change has the rule that is in use.
@@ -188,10 +191,12 @@ describe("what is there comes first", () => {
     expect(newest?.manifest).toMatchObject({ previous_version: "1.0.0", previous_sha256: sha256 });
     const listed = (await artifactsOf(at.system)).find((item) => item.artifact_id === artifact_id);
     expect(listed?.current_sha256).toBe(sha256);
-    // The first lesson again: it is in use, so nothing is to be written. The harness did not keep to it.
-    const known = await corrected("live");
-    const third = await learnerFor(at, "live", pnpm).learner.watch(known, never);
-    expect(third).toMatchObject({ code: "already_known", where: artifact_id, proposal: null });
+    // Back to the first lesson. It is in use, but the text that waits would take it away, and the last word of the person counts.
+    const third = await learnerFor(at, "live", pnpm).learner.watch(await corrected("live"), never);
+    expect(third).toMatchObject({
+      code: "proposed",
+      proposal: { artifact_id, version: "1.2.0", line: PNPM, instead_of: [NPM] },
+    });
   });
 
   it("the skill for this kind of work gets the line, when it speaks of the same thing", async () => {

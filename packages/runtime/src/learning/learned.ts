@@ -37,9 +37,9 @@ export interface Proposal {
   readonly is_new: boolean;
   /** Why this text and no other was changed, or why a new one was made. */
   readonly reason: PlaceReason;
-  /** The line that is new, and the one that went away for it. */
+  /** The line that is new, and the ones that went away for it. */
   readonly line: string;
-  readonly instead_of: string | null;
+  readonly instead_of: readonly string[];
   readonly test: LessonTest;
 }
 

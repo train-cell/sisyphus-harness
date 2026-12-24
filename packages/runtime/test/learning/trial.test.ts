@@ -3,7 +3,7 @@ import type { Expectation } from "../../src/learning/lesson.ts";
 import { passes, replayIn, testOf, tryLesson } from "../../src/learning/trial.ts";
 import { closeReplays } from "../support/replay.ts";
 import { contractOf } from "../support/task.ts";
-import { answers, BASE_PROMPT, bash, type Habit, rooms, roundOfWork } from "./support.ts";
+import { answers, BASE_PROMPT, bash, type Habit, rooms, roundOfWork, Shop } from "./support.ts";
 
 afterEach(closeReplays);
 
@@ -54,6 +54,27 @@ describe("the test that a lesson becomes", () => {
     expect(passes(test, talk)).toBe(false);
     expect(passes({ ...test, needs_work: false }, talk)).toBe(true);
     expect(passes(test, await roundOfWork(REQUEST, pnpm()))).toBe(true);
+  });
+
+  it("does not pass when the right name is only said, or when what has it did not work", async () => {
+    const test = testOf(REQUEST, EXPECTS, await roundOfWork(REQUEST, npm()));
+    for (const command of [
+      "echo pnpm install",
+      "ls # pnpm install",
+      'printf "use pnpm"; ls',
+      "cd app && echo pnpm",
+    ]) {
+      const only = await roundOfWork(REQUEST, [bash(command), answers("Done with pnpm.")]);
+      expect(passes(test, only), command).toBe(false);
+    }
+    const shop = new Shop(["pnpm"]);
+    const failed = await roundOfWork(REQUEST, [...pnpm().slice(0, 1), bash("ls"), answers("ok")], {
+      shop,
+    });
+    expect(passes(test, failed)).toBe(false);
+    // What is printed into a file, and what stands beside other work, is work.
+    const real = await roundOfWork(REQUEST, [bash("echo start && pnpm install"), answers("ok")]);
+    expect(passes(test, real)).toBe(true);
   });
 
   it("has one name for one content", async () => {

@@ -8,7 +8,7 @@ import { MemoryRunStore } from "../kernel/memory-store.ts";
 import type { TaskContract } from "../loop/ports.ts";
 import { type RunDeps, runTask } from "../loop/run-task.ts";
 import type { Round } from "./history.ts";
-import { type Done, holds } from "./judge.ts";
+import { type Done, holds, workIn } from "./judge.ts";
 import type { Expectation } from "./lesson.ts";
 import { recordedIn, roundsOf } from "./record.ts";
 
@@ -29,7 +29,11 @@ export function testOf(request: string, expects: readonly Expectation[], about: 
 }
 
 const didWork = (done: Done): boolean =>
-  done.acts.some((act) => act.ok && (act.kind === "command" || act.kind === "write"));
+  done.acts.some(
+    (act) =>
+      act.ok &&
+      (act.kind === "write" || (act.kind === "command" && /\p{L}/u.test(workIn(act.target)))),
+  );
 
 export function passes(test: LessonTest, done: Done): boolean {
   if (done.ended !== "succeeded" || (test.needs_work && !didWork(done))) return false;

@@ -10,10 +10,15 @@ const PLACES: readonly Place[] = ["command", "path", "written", "answer"];
 
 export function holds(expects: Expectation, done: Done): boolean {
   switch (expects.kind) {
-    case "uses":
+    case "uses": {
+      // What did not work, and what was only printed, was not used.
+      const worked = done.acts
+        .filter((act) => act.ok)
+        .map((act) => (act.kind === "command" ? { ...act, target: workIn(act.target) } : act));
       return expects.places.some((place) =>
-        textsIn(done, place).some((text) => names(text, expects.term)),
+        textsIn({ ...done, acts: worked }, place).some((text) => names(text, expects.term)),
       );
+    }
     case "avoids":
       return !expects.places.some((place) =>
         textsIn(done, place).some((text) => names(text, expects.term, expects.but)),
@@ -55,6 +60,17 @@ function textsIn(done: Done, place: Place): string[] {
   return done.acts
     .filter((act) => act.kind === kind)
     .map((act) => (place === "written" ? act.text : act.target));
+}
+
+const PRINTS = /^\s*(?:echo|printf|true|:)(?:\s[^>]*)?$/u;
+
+/** A command without its comments and without the parts that only print something. */
+export function workIn(command: string): string {
+  return command
+    .replace(/(?<!\S)#.*$/gmu, "")
+    .split(/(&&|\|\||[;\n|])/u)
+    .map((part) => (PRINTS.test(part) ? "" : part))
+    .join("");
 }
 
 /** True when the text has the name as a whole word: `npm` is not in `pnpm`. */

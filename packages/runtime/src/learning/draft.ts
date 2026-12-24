@@ -1,6 +1,6 @@
 /** Makes the new version of a rule or a skill out of a lesson. It is only text here, and nothing is written yet. */
 import { canonicalSha256 } from "@harness/protocol";
-import { type KeptLesson, LESSONS_FILE, writeLessons } from "./kept.ts";
+import { type KeptLesson, LESSONS_FILE, readLessons, writeLessons } from "./kept.ts";
 import type { Language } from "./lesson.ts";
 import { type Decision, newestOf } from "./place.ts";
 import {
@@ -28,7 +28,7 @@ export interface Draft {
   readonly files: Files;
   /** The version in use, which a rollback goes back to. */
   readonly live: { readonly version: string; readonly sha256: string } | null;
-  /** What the harness reads now, and what it would read. */
+  /** What the harness reads now in this project, and what it would read. */
   readonly guidance: { readonly before: string | null; readonly after: string };
 }
 
@@ -38,13 +38,17 @@ export interface DraftOrder {
   readonly language: Language;
   /** Given for a lesson that becomes a skill of its own when nothing fits. */
   readonly skill: SkillText | null;
+  /** The names that the store has already. */
+  readonly taken?: ReadonlySet<string>;
 }
 
-export function draftOf({ lesson, decision, language, skill }: DraftOrder): Draft {
-  if (decision.kind === "create") return newDraft(lesson, skill);
+export function draftOf({ lesson, decision, language, skill, taken }: DraftOrder): Draft {
+  if (decision.kind === "create") return newDraft(lesson, skill, taken ?? new Set());
   const { target, replaces } = decision;
   const { live } = target;
   const base = newestOf(target);
+  // The text in use may say the lesson already, and a newer one that waits takes it back. Then that one is what would be read.
+  const isTakenBack = live !== null && linesOf(live, lesson.project_id).includes(lesson.line);
   const lessons = replaced(base.lessons, replaces, lesson);
   const files = new Map(base.files);
   files.set(LESSONS_FILE, writeLessons(lessons));
@@ -61,16 +65,24 @@ export function draftOf({ lesson, decision, language, skill }: DraftOrder): Draf
     files,
     live: live?.sha256 == null ? null : { version: live.version, sha256: live.sha256 },
     guidance: {
-      before: live === null ? null : guidanceOf(live),
-      after: guidanceOf({ ...base, files }),
+      before: live === null ? null : textFor(isTakenBack ? base : live, lesson.project_id),
+      after: textFor({ ...base, files }, lesson.project_id) ?? "",
     },
   };
 }
 
-function newDraft(lesson: KeptLesson, skill: SkillText | null): Draft {
-  const name = canonicalSha256({ project_id: lesson.project_id, claim: lesson.claim }).slice(0, 16);
+function newDraft(lesson: KeptLesson, skill: SkillText | null, taken: ReadonlySet<string>): Draft {
+  const { project_id, claim } = lesson;
   const kind: Kind = skill === null ? "prompt_module" : "skill";
-  const artifact_id = `${skill === null ? RULE_PREFIX : SKILL_PREFIX}${name}`;
+  const nameOf = (times: number): string => {
+    const again = times === 0 ? {} : { times };
+    const name = canonicalSha256({ project_id, claim, ...again }).slice(0, 16);
+    return `${skill === null ? RULE_PREFIX : SKILL_PREFIX}${name}`;
+  };
+  // The text that this lesson once began may say something else by now. Then a first version there would never be looked at.
+  let times = 0;
+  while (taken.has(nameOf(times))) times += 1;
+  const artifact_id = nameOf(times);
   const text =
     skill === null
       ? ruleText(artifact_id, [lesson])
@@ -79,7 +91,7 @@ function newDraft(lesson: KeptLesson, skill: SkillText | null): Draft {
     [skill === null ? RULE_FILE : SKILL_FILE, Buffer.from(text, "utf8")],
     [LESSONS_FILE, writeLessons([lesson])],
   ]);
-  const after = guidanceOf({ kind, files });
+  const after = textFor({ artifact_id, kind, files }, project_id) ?? "";
   return {
     artifact_id,
     kind,
@@ -90,14 +102,18 @@ function newDraft(lesson: KeptLesson, skill: SkillText | null): Draft {
   };
 }
 
-/** The place of the old line stays, so that a person sees one changed line and nothing else. */
+/** The place of the first old line stays, so that a person sees one changed line and nothing else. */
 function replaced(
   lessons: readonly KeptLesson[],
-  old: KeptLesson | null,
+  old: readonly KeptLesson[],
   lesson: KeptLesson,
 ): KeptLesson[] {
-  if (old === null) return [...lessons, lesson];
-  return lessons.map((item) => (item === old ? lesson : item));
+  const [first] = old;
+  if (first === undefined) return [...lessons, lesson];
+  return lessons.flatMap((item) => {
+    if (item === first) return [lesson];
+    return old.includes(item) ? [] : [item];
+  });
 }
 
 /** The name of a skill has no `skill.` in front of it. */
@@ -116,17 +132,22 @@ const HEADINGS: { readonly [language in Language]: readonly [string, string] } =
   el: ["## Τι έμαθα από διορθώσεις", "Ό,τι λέει εδώ προηγείται από όλα τα παραπάνω."],
 };
 
-/** The section at the end of a skill. It is made anew each time, and the text above it is never touched. */
+/** The text above our section at the end of a skill, and the language in which the section began. Null when there is none. */
+function partsOf(text: string): { above: string; isGreek: boolean | null } {
+  const [english, greek] = [HEADINGS.en[0], HEADINGS.el[0]].map((heading) =>
+    text.lastIndexOf(`\n${heading}\n`),
+  ) as [number, number];
+  const start = Math.max(english, greek);
+  if (start < 0) return { above: text.trimEnd(), isGreek: null };
+  return { above: text.slice(0, start).trimEnd(), isGreek: start === greek };
+}
+
+/** The section is made anew each time, and the text above it is never touched. A skill keeps the language that it began with. */
 function withSection(text: string, lessons: readonly KeptLesson[], language: Language): string {
-  const own = HEADINGS.en[0];
-  const greek = HEADINGS.el[0];
-  const starts = [own, greek].map((heading) => text.lastIndexOf(`\n${heading}\n`));
-  const start = Math.max(...starts);
-  // A skill keeps the language that its section began with.
-  const isGreek = start < 0 ? language === "el" : starts[1] === start;
-  const [heading, note] = HEADINGS[isGreek ? "el" : "en"];
-  const above = (start < 0 ? text : text.slice(0, start)).trimEnd();
-  const lines = lessons.map((lesson) => `- ${inProject(lesson, isGreek)}`).join("\n");
+  const { above, isGreek } = partsOf(text);
+  const greek = isGreek ?? language === "el";
+  const [heading, note] = HEADINGS[greek ? "el" : "en"];
+  const lines = lessons.map((lesson) => `- ${inProject(lesson, greek)}`).join("\n");
   return `${above}\n\n${heading}\n\n${note}\n\n${lines}\n`;
 }
 
@@ -134,8 +155,30 @@ function withSection(text: string, lessons: readonly KeptLesson[], language: Lan
 const inProject = ({ project_id, line }: KeptLesson, greek: boolean): string =>
   greek ? `Στο project \`${project_id}\`: ${line}` : `In the project \`${project_id}\`: ${line}`;
 
-/** The text without its header, as it goes to the model. */
-function guidanceOf({ kind, files }: Pick<Version, "kind" | "files">): string {
-  const text = files.get(kind === "skill" ? SKILL_FILE : RULE_FILE)?.toString("utf8") ?? "";
-  return text.replace(/^---\n[\s\S]*?\n---\n/u, "").trim();
+type Text = Pick<Version, "artifact_id" | "kind" | "files">;
+
+const lessonsFor = ({ files }: Text, project_id: string): KeptLesson[] =>
+  readLessons(files.get(LESSONS_FILE)).filter((lesson) => lesson.project_id === project_id);
+const linesOf = (version: Text, project_id: string): string[] =>
+  lessonsFor(version, project_id).map((lesson) => lesson.line);
+
+/**
+ * What a model may read of a rule or a skill in a project, without its header. A lesson of another project is not in it, and
+ * null says that nothing is left. Whoever puts such a text into a prompt has to take it from here.
+ */
+export function textFor(version: Text, project_id: string): string | null {
+  const { artifact_id, kind, files } = version;
+  const lessons = lessonsFor(version, project_id);
+  if (kind !== "skill") {
+    return lessons.length === 0 ? null : lessons.map((lesson) => `- ${lesson.line}`).join("\n");
+  }
+  if (artifact_id.startsWith(SKILL_PREFIX) && lessons.length === 0) return null;
+  const text = (files.get(SKILL_FILE)?.toString("utf8") ?? "").replace(HEADER, "");
+  const { above, isGreek } = partsOf(text);
+  const whole =
+    isGreek === null || lessons.length === 0
+      ? above
+      : withSection(above, lessons, isGreek ? "el" : "en");
+  return whole.trim();
 }
+const HEADER = /^---\n[\s\S]*?\n---\n/u;

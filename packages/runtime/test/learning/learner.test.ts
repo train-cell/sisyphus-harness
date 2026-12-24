@@ -127,7 +127,7 @@ describe("a correction", () => {
         is_new: false,
         reason: "says_the_opposite",
         line: YARN,
-        instead_of: PNPM,
+        instead_of: [PNPM],
         test: { request: INSTALL },
       },
     });

@@ -3,7 +3,7 @@
  * promotion gate has decided, and nothing here can put a version into use.
  */
 import { createHash } from "node:crypto";
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type ContractTypes,
@@ -40,11 +40,31 @@ export function manifestOf(draft: Draft, reference: string, ring: Manifest["ring
   };
 }
 
-/** True when the owner lets the harness write such a version. The kernel asks the same again. */
-export async function mayWrite(system: KernelClient, isInUse: boolean): Promise<boolean> {
+/**
+ * True when the owner lets the harness write such a version. The kernel asks again when it is stored: for growth when the store
+ * has no version in use, and otherwise for evolution. It does not know that a skill which comes with the harness is in use too.
+ */
+export async function mayWrite(
+  system: KernelClient,
+  change: { readonly ofLiveVersion: boolean; readonly ofWhatIsInUse: boolean },
+): Promise<boolean> {
   const status = await system.call("guards.killswitch_status", {});
-  return isInUse ? status.evolution_enabled : status.growth_enabled;
+  if (change.ofWhatIsInUse && !status.evolution_enabled) return false;
+  return change.ofLiveVersion || status.growth_enabled;
 }
+
+/** Folders that a stopped program has left behind. Ask only while no other learner can be at work here. */
+export async function sweep(appHome: string): Promise<void> {
+  const folder = join(appHome, "candidates");
+  const names = await readdir(folder).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  });
+  for (const name of names.filter((item) => LEFT.test(item))) {
+    await rm(join(folder, name), { recursive: true, force: true });
+  }
+}
+const LEFT = /^learn-[0-9a-f]{32}$/u;
 
 /** From the ring for text upwards. A skill may bring a script, and then it needs more approval. */
 const RINGS = ["ring_2a", "ring_2b", "ring_1"] as const;

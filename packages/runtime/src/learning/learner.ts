@@ -4,10 +4,11 @@
  * nothing behind but a note in the record.
  */
 import { randomUUID } from "node:crypto";
-import type { ContractTypes, KernelClient } from "@harness/protocol";
-import { codeOf } from "../errors.ts";
-import { mayWrite, stage } from "./candidate.ts";
-import { draftOf, type SkillText } from "./draft.ts";
+import { type ContractTypes, canonicalJson, type KernelClient } from "@harness/protocol";
+import { codeOf, RuntimeError } from "../errors.ts";
+import type { Run } from "../kernel/run-store.ts";
+import { mayWrite, stage, sweep } from "./candidate.ts";
+import { type Draft, draftOf, type SkillText } from "./draft.ts";
 import {
   claimOfExperience,
   type Experience,
@@ -30,14 +31,14 @@ import {
 } from "./learned.ts";
 import type { Expectation, Language, Lesson } from "./lesson.ts";
 import { isWorkOfPerson, type KnownRuns, type OriginOf } from "./origin.ts";
-import { type OwnFile, placeFor } from "./place.ts";
+import { type Decision, type OwnFile, placeFor } from "./place.ts";
 import { read } from "./reading.ts";
 import { type Finding, recognize } from "./recognize.ts";
 import { type IsOfPerson, recordedInKernel, roundsOf } from "./record.ts";
 import { type Claim, claimOf, ruleOf } from "./rule.ts";
 import { StoreShelf } from "./shelf.ts";
 import type { SkillDesk } from "./skill-desk.ts";
-import { type Replayer, testOf, tryLesson } from "./trial.ts";
+import { type LessonTest, type Replayer, testOf, tryLesson } from "./trial.ts";
 import { changesOf, type DigestNow, digestsBelow, undoneIn } from "./undone.ts";
 import { isGreek, plain } from "./words.ts";
 
@@ -72,8 +73,11 @@ export interface Conversation {
 /** How many runs back a correction can reach, and how many `/learn` looks through. */
 const RECENT_RUNS = 6;
 const RUNS_FOR_LEARN = 20;
+const MAX_RETRIES = 20;
 const MAX_SOURCE = 512;
-/** How long one learner waits for another one in the same project, and how often it asks. */
+/** One learner after the other, whatever its project is. The kernel wants locks in their order, so it comes after `learning.…`. */
+const STORE_LOCK = "store.learning";
+/** How long one learner waits for another one, and how often it asks. */
 const LOCK_WAIT_MS = 60_000;
 const LOCK_PAUSE_MS = 100;
 const RELEASE_MS = 2_000;
@@ -92,6 +96,11 @@ interface Lead {
   readonly language: Language;
   readonly skill: ((example: string) => SkillText) | null;
 }
+
+type Stop = Extract<Decision, { kind: "stop" }>;
+type Plan =
+  | { readonly decision: Stop; readonly draft: null }
+  | { readonly decision: Exclude<Decision, Stop>; readonly draft: Draft };
 
 /** What came of a lesson, before it is told and noted. */
 type Came = readonly [code: LearnedCode, more: Partial<Learned>];
@@ -177,16 +186,26 @@ export class Learner {
     const { system, originOf, isOfPerson, project } = this.#deps;
     const rounds: Round[] = [];
     const known: KnownRuns = new Set();
-    let goal: string | null = null;
     for (const runId of runs) {
       if (!(await isWorkOfPerson(system, runId, originOf, known))) return null;
       const recorded = await recordedInKernel(system, runId);
       // A lesson of one project is never made of the work in another one.
       if (recorded.run.contract.project.project_id !== project.project_id) return null;
-      rounds.push(...(await roundsOf(recorded, goal, isOfPerson)));
-      goal = recorded.run.contract.goal;
+      rounds.push(...(await roundsOf(recorded, await this.#goalBefore(recorded.run), isOfPerson)));
     }
     return rounds;
+  }
+
+  /** A follow-up has the goal of the run before it in front of its own words. That run need not be one of those that were given. */
+  async #goalBefore({ parent_run_id, contract }: Run): Promise<string | null> {
+    let next = parent_run_id;
+    for (let steps = 0; next !== undefined && steps < MAX_RETRIES; steps += 1) {
+      const parent = await this.#deps.system.call("run.get", { run_id: next });
+      // A second try has the same goal as the first one.
+      if (parent.contract.goal !== contract.goal) return parent.contract.goal;
+      next = parent.parent_run_id;
+    }
+    return null;
   }
 
   /** Later changes count too, so a file that the newest run has written again is not taken for one that was undone. */
@@ -274,23 +293,13 @@ export class Learner {
 
   /** From a lesson to a candidate. An error is an answer too, and it is in the record. */
   async #teach(lead: Lead, signal: AbortSignal): Promise<Learned> {
-    const { system, project } = this.#deps;
+    const { project } = this.#deps;
     const example = neutral(lead.request, this.#deps.redact);
     if (example === null) return this.#ended("no_clean_example", lead);
-    const lock = {
-      locks: [{ kind: "resource" as const, name: `learning.${project.project_id}` }],
-      owner: this.#name,
-    };
     let came: Came;
     try {
-      await takeLock(system, lock, signal);
-      try {
-        came = await this.#propose(lead, example, signal);
-      } finally {
-        // A proposal that stands is not unsaid by an answer that is lost here.
-        const freed = system.call("guards.release_lock", lock, { deadlineMs: RELEASE_MS });
-        await freed.catch(() => undefined); // intentionally ignored: the lock ends with the connection
-      }
+      const name = `learning.${project.project_id}`;
+      came = await this.#locked(name, signal, () => this.#propose(lead, example, signal));
     } catch (error) {
       if (signal.aborted) throw error;
       came = ["learning_failed", { error: codeOf(error) }];
@@ -298,42 +307,76 @@ export class Learner {
     return this.#ended(came[0], lead, came[1]);
   }
 
-  async #propose(lead: Lead, example: string, signal: AbortSignal): Promise<Came> {
-    const { system, appHome, project, skills, replay } = this.#deps;
-    const { claim, line, language } = lead;
-    const test = testOf(example, lead.expects, lead.about);
-    const ownFiles = (await this.#deps.ownFiles?.()) ?? [];
-    const { project_id } = project;
-    const decision = await placeFor(
-      { claim, project_id, request: lead.request, ownFiles },
-      new StoreShelf(system, appHome, project.root, skills),
-    );
-    if (decision.kind === "stop") {
-      return [decision.reason, { where: decision.where }];
+  /** Does the work while nobody else has this lock. */
+  async #locked<T>(name: string, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+    const { system } = this.#deps;
+    const lock = { locks: [{ kind: "resource" as const, name }], owner: this.#name };
+    await takeLock(system, lock, signal);
+    try {
+      return await work();
+    } finally {
+      // A proposal that stands is not unsaid by an answer that is lost here.
+      const freed = system.call("guards.release_lock", lock, { deadlineMs: RELEASE_MS });
+      await freed.catch(() => undefined); // intentionally ignored: the lock ends with the connection
     }
-    const source = linkOf(lead.taught);
-    const lesson: KeptLesson = { project_id, line, claim, test, source, why: decision.reason };
-    const skill = lead.skill?.(example) ?? null;
-    const draft = draftOf({ lesson, decision, language, skill });
-    // Two replays cost time, so the switch is asked first. The kernel asks it again.
-    if (!(await mayWrite(system, draft.live !== null))) return ["switched_off", {}];
+  }
+
+  async #propose(lead: Lead, example: string, signal: AbortSignal): Promise<Came> {
+    const { system, appHome, replay } = this.#deps;
+    const { line } = lead;
+    const test = testOf(example, lead.expects, lead.about);
+    const planned = await this.#plan(lead, example, test);
+    if (planned.draft === null) {
+      return [planned.decision.reason, { where: planned.decision.where }];
+    }
+    const { decision, draft } = planned;
+    // Two replays cost time, so the switches are asked first. The kernel asks again.
+    const ofWhatIsInUse = decision.kind === "update" && decision.target.live !== null;
+    if (!(await mayWrite(system, { ofLiveVersion: draft.live !== null, ofWhatIsInUse }))) {
+      return ["switched_off", {}];
+    }
     const outcome = await tryLesson(test, draft.guidance, replay, signal);
     if (outcome === "passes_without") return ["works_without_it", {}];
     if (outcome === "does_not_help") return ["does_not_help", {}];
-    const sha256 = await stage(system, appHome, draft, source, signal);
-    const replaces = decision.kind === "update" ? decision.replaces : null;
+    // Learners of other projects may have changed the same skill during the replays, so it is read again, by one at a time.
+    const stored = await this.#locked(STORE_LOCK, signal, async () => {
+      const now = await this.#plan(lead, example, test);
+      const isTried = canonicalJson(now.draft?.guidance ?? null) === canonicalJson(draft.guidance);
+      if (now.draft === null || !isTried) {
+        throw new RuntimeError("ERR_LEARN_CHANGED", "the text has changed since it was tried");
+      }
+      await sweep(appHome);
+      const sha256 = await stage(system, appHome, now.draft, linkOf(lead.taught), signal);
+      return { ...now.draft, sha256 };
+    });
     const proposal: Proposal = {
-      artifact_id: draft.artifact_id,
-      version: draft.version,
-      sha256,
-      kind: draft.kind,
+      artifact_id: stored.artifact_id,
+      version: stored.version,
+      sha256: stored.sha256,
+      kind: stored.kind,
       is_new: decision.kind === "create",
       reason: decision.reason,
       line,
-      instead_of: replaces?.line ?? null,
+      instead_of: decision.kind === "update" ? decision.replaces.map((old) => old.line) : [],
       test,
     };
     return ["proposed", { proposal }];
+  }
+
+  /** Where the lesson belongs now, and the text that it would give there. */
+  async #plan(lead: Lead, example: string, test: LessonTest): Promise<Plan> {
+    const { system, appHome, project, skills } = this.#deps;
+    const { claim, line, language, request } = lead;
+    const { project_id } = project;
+    const ownFiles = (await this.#deps.ownFiles?.()) ?? [];
+    const shelf = new StoreShelf(system, appHome, project.root, skills);
+    const decision = await placeFor({ claim, project_id, request, ownFiles }, shelf);
+    if (decision.kind === "stop") return { decision, draft: null };
+    const source = linkOf(lead.taught);
+    const lesson: KeptLesson = { project_id, line, claim, test, source, why: decision.reason };
+    const skill = lead.skill?.(example) ?? null;
+    const taken = await shelf.names();
+    return { decision, draft: draftOf({ lesson, decision, language, skill, taken }) };
   }
 
   #told(code: LearnedCode, way: Way, language: Language, more: Partial<Learned> = {}): Learned {

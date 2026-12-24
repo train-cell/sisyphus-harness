@@ -57,6 +57,11 @@ export class StoreShelf implements Shelf {
     this.#desk = desk;
   }
 
+  /** The name of everything that the store has, also when nothing of it is in use. */
+  async names(): Promise<Set<string>> {
+    return new Set((await this.#listed()).map((item) => item.artifact_id));
+  }
+
   async learned(): Promise<Shelved[]> {
     const found: Shelved[] = [];
     for (const { artifact_id, current_sha256 } of await this.#listed()) {
