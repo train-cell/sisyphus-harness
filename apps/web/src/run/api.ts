@@ -33,8 +33,21 @@ export const isSignedOut = (error: unknown): boolean =>
 export const isUncertain = (error: unknown): boolean =>
   error instanceof Unreachable || (error instanceof ApiFailed && error.retry === "after_reconcile");
 
-export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return send<T>(path, signal === undefined ? {} : { signal });
+/**
+ * So long the page waits for an answer, longer than the server waits for its kernel. After it nobody knows whether a change was done, and
+ * the page says exactly that and looks. A request without an end would keep a button at work for ever.
+ */
+const ANSWER_MS = 30_000;
+/** To compare a big project, or to begin a run, takes more. */
+export const LONG_MS = 60_000;
+
+interface Ask {
+  readonly signal?: AbortSignal | undefined;
+  readonly within?: number;
+}
+
+export function get<T>(path: string, ask: Ask = {}): Promise<T> {
+  return send<T>(path, {}, ask);
 }
 
 /**
@@ -62,20 +75,18 @@ export function token(): string {
   }
 }
 
-export function change<T>(method: "POST" | "DELETE", path: string, body: object = {}): Promise<T> {
-  return send<T>(path, {
-    method,
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+export function change<T>(
+  method: "POST" | "DELETE",
+  path: string,
+  body: object = {},
+  ask: Ask = {},
+): Promise<T> {
+  const headers = { "content-type": "application/json" };
+  return send<T>(path, { method, headers, body: JSON.stringify(body) }, ask);
 }
 
 export async function signIn(code: string): Promise<SessionView> {
-  const { csrf_token, ...session } = await send<NewSession>("/auth/session", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ code }),
-  });
+  const { csrf_token, ...session } = await change<NewSession>("POST", "/auth/session", { code });
   keep(csrf_token);
   return session;
 }
@@ -87,37 +98,32 @@ export async function signOut(): Promise<void> {
 
 export const newCommand = (): string => crypto.randomUUID();
 
-async function send<T>(path: string, options: RequestInit): Promise<T> {
-  const response = await reach(path, options);
-  return dataOf<T>(response);
-}
-
 /** The token shows that a request comes from this page, and not from another program that the same browser gave the cookie. */
-export async function reach(path: string, options: RequestInit): Promise<Response> {
-  const headers = new Headers(options.headers);
-  headers.set(CSRF_HEADER, token());
+async function send<T>(
+  path: string,
+  options: { method?: string; headers?: Record<string, string>; body?: string },
+  { signal, within = ANSWER_MS }: Ask,
+): Promise<T> {
+  // Also while the answer is read: it can stop in the middle.
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), within);
   try {
-    return await fetch(`${API}${path}`, {
+    const response = await fetch(`${API}${path}`, {
       credentials: "same-origin",
       cache: "no-store",
       redirect: "error",
       ...options,
-      headers,
+      headers: { ...options.headers, [CSRF_HEADER]: token() },
+      signal: signal === undefined ? late.signal : AbortSignal.any([signal, late.signal]),
     });
+    const envelope = (await response.json()) as Envelope<T>;
+    if (envelope.ok) return envelope.data;
+    throw new ApiFailed(response.status, envelope.error);
   } catch (error) {
-    if (options.signal?.aborted === true) throw error;
+    if (error instanceof ApiFailed || signal?.aborted === true) throw error;
+    // No answer, one that was cut off on the way, or the one of something else. None of them says what was done.
     throw new Unreachable("the server does not answer");
+  } finally {
+    clearTimeout(timer);
   }
-}
-
-export async function dataOf<T>(response: Response): Promise<T> {
-  let envelope: Envelope<T>;
-  try {
-    envelope = (await response.json()) as Envelope<T>;
-  } catch {
-    // Cut off on the way, or the answer of something else. Both say nothing about what was done.
-    throw new Unreachable("the answer of the server cannot be read");
-  }
-  if (envelope.ok) return envelope.data;
-  throw new ApiFailed(response.status, envelope.error);
 }

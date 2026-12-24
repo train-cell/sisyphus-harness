@@ -2,7 +2,7 @@
 import { type Begun, RUN_MODES, type RunMode } from "@harness/bff/wire";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { go, isRunId, runPath } from "./address.ts";
-import { change, isSignedOut, isUncertain, newCommand } from "./api.ts";
+import { change, isSignedOut, isUncertain, LONG_MS, newCommand, Unreachable } from "./api.ts";
 import { useOpenApprovals, useOver, useSigned } from "./data.ts";
 import { useFormat } from "./format.ts";
 import { NAME } from "./name.ts";
@@ -59,7 +59,7 @@ function Begin() {
     setError(null);
     try {
       const body = { command_id: command.current.id, goal, mode };
-      const { run_id } = await change<Begun>("POST", "/runs", body);
+      const { run_id } = await change<Begun>("POST", "/runs", body, { within: LONG_MS });
       go(runPath(run_id));
     } catch (why) {
       setBusy(false);
@@ -141,7 +141,13 @@ function Begin() {
           <Button type="submit" look="main" isBusy={isBusy}>
             {isBusy ? words.start.beginning : words.start.begin}
           </Button>
-          {error !== null && !isSignedOut(error) && <Wrong error={error} />}
+          {error instanceof Unreachable ? (
+            <Notice role="alert" tone="warn" sign="ask" title={words.start.uncertain}>
+              <p>{words.start.onceMore}</p>
+            </Notice>
+          ) : (
+            error !== null && !isSignedOut(error) && <Wrong error={error} />
+          )}
         </form>
       )}
     </section>

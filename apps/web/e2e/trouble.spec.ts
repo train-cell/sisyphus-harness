@@ -138,13 +138,20 @@ test.describe("a connection", () => {
     await reads(worker, 1, 40);
     await worker.ends();
     const marks: number[] = [];
-    // The first three answers end somewhere in the middle of an event.
-    await page.route("**/run-broken/events", async (route) => {
-      marks.push(Number(route.request().headers()["last-event-id"]));
-      const response = await route.fetch();
-      const body = await response.text();
-      const end = marks.length <= 3 ? Math.floor(body.length / 3) : body.length;
-      await route.fulfill({ response, body: body.slice(0, end) });
+    // The first three connections break after a few events.
+    await page.routeWebSocket("**/ws/v1/stream", (socket) => {
+      const server = socket.connectToServer();
+      const isGood = marks.length >= 3;
+      let left = 9;
+      socket.onMessage((message) => {
+        marks.push((JSON.parse(String(message)) as { after: number }).after);
+        server.send(message);
+      });
+      server.onMessage((message) => {
+        if (isGood || left > 0) socket.send(message);
+        left -= 1;
+        if (!isGood && left === 0) void socket.close();
+      });
     });
     await signIn(page, `${origin()}/runs/run-broken`, await web.anotherCode());
     await expect(page.getByText("Complete", { exact: true })).toBeVisible();
@@ -158,9 +165,8 @@ test.describe("a connection", () => {
     const worker = await lab.run("run-later");
     await reads(worker, 1, 2);
     let isGone = true;
-    await page.route("**/api/v1/runs/run-later**", (route) =>
-      isGone ? route.abort() : route.continue(),
-    );
+    for (const path of ["**/api/v1/runs/run-later**", "**/auth/ws-ticket"])
+      await page.route(path, (route) => (isGone ? route.abort() : route.continue()));
     await signIn(page, `${origin()}/runs/run-later`, await web.anotherCode());
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(page.getByText(/start it again: \S+ web$/)).toBeVisible();

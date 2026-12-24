@@ -15,10 +15,11 @@ function watch(context: BrowserContext): string[] {
       if (/error|warning/.test(message.type()) && !USUAL.test(message.text()))
         complaints.push(`${message.type()}: ${message.text()}`);
     });
-    page.on("request", (request) => {
-      const { hostname } = new URL(request.url());
-      if (hostname !== "127.0.0.1") complaints.push(`request to ${request.url()}`);
-    });
+    const isOurs = (one: { url(): string }) => {
+      if (new URL(one.url()).hostname !== "127.0.0.1") complaints.push(`request to ${one.url()}`);
+    };
+    page.on("request", isOurs);
+    page.on("websocket", isOurs);
   };
   context.on("page", guard);
   return complaints;

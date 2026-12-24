@@ -2,7 +2,7 @@
 import type { BlobPart, DiffView, OpenApprovals, RunView, SessionView } from "@harness/bff/wire";
 import { keepPreviousData, QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useReducer, useState } from "react";
-import { ApiFailed, get, isSignedOut, token } from "./api.ts";
+import { ApiFailed, get, isSignedOut, LONG_MS, token } from "./api.ts";
 import { follow, type Line } from "./stream.ts";
 import { NOTHING, reduce, type Timeline } from "./timeline.ts";
 
@@ -33,7 +33,7 @@ export function useSession() {
       // Without the token this window could only look on, and nobody would know why.
       if (token() === "") return null;
       try {
-        return await get<SessionView>("/auth/session", signal);
+        return await get<SessionView>("/auth/session", { signal });
       } catch (error) {
         if (isSignedOut(error)) return null;
         throw error;
@@ -78,7 +78,7 @@ const LOOK_AGAIN_MS = 3_000;
 export function useOpenApprovals() {
   const found = useQuery({
     queryKey: ["approvals"],
-    queryFn: ({ signal }) => get<OpenApprovals>("/approvals", signal),
+    queryFn: ({ signal }) => get<OpenApprovals>("/approvals", { signal }),
     refetchInterval: LOOK_AGAIN_MS,
   });
   useOver(found.error);
@@ -88,7 +88,7 @@ export function useOpenApprovals() {
 export function useRunView(runId: string, record: number) {
   const found = useQuery({
     queryKey: ["run", runId, record],
-    queryFn: ({ signal }) => get<RunView>(`/runs/${runId}`, signal),
+    queryFn: ({ signal }) => get<RunView>(`/runs/${runId}`, { signal }),
     placeholderData: keepPreviousData,
     refetchInterval: ({ state: { data, error } }) =>
       (data?.approvals.questions.length ?? 0) > 0 || (error !== null && !isFinal(error))
@@ -104,7 +104,8 @@ export function useDiff(run: RunView["run"] | undefined, files: number) {
   const mark = useSettled(files, 400);
   return useQuery({
     queryKey: ["diff", run?.project_id, run?.run_id, mark],
-    queryFn: ({ signal }) => get<DiffView>(`/files/diff?run=${run?.run_id}`, signal),
+    queryFn: ({ signal }) =>
+      get<DiffView>(`/files/diff?run=${run?.run_id}`, { signal, within: LONG_MS }),
     enabled: run !== undefined,
     placeholderData: keepPreviousData,
   });
@@ -134,7 +135,9 @@ export function useContent(runId: string, handle: string | null, isWanted: boole
   return useQuery({
     queryKey: ["content", runId, sha256],
     queryFn: async ({ signal }): Promise<Content> => {
-      const part = await get<BlobPart>(`/blobs/${sha256}?run=${encodeURIComponent(runId)}`, signal);
+      const part = await get<BlobPart>(`/blobs/${sha256}?run=${encodeURIComponent(runId)}`, {
+        signal,
+      });
       const bytes = Uint8Array.from(atob(part.data_base64), (sign) => sign.charCodeAt(0));
       return { text: new TextDecoder().decode(bytes), shown: bytes.length, total: part.total };
     },

@@ -180,7 +180,7 @@ function Connection({ followed: { line, error } }: { followed: Followed }) {
         <Wrong error={error} title={words.lines.failed} onAgain={() => location.reload()} />
       </div>
     );
-  if (line !== "reconnecting" && line !== "kernel_lost") return null;
+  if (line !== "reconnecting" && line !== "full" && line !== "kernel_lost") return null;
   return (
     <div className="p-4 pb-0">
       <Notice role="status" tone="warn" sign="warn" title={words.lines[line]}>

@@ -33,6 +33,7 @@ export interface SocketOptions {
   readonly places: Places;
   readonly address: () => Address;
   readonly follow?: Pick<FollowRequest, "limits" | "pauseMs">;
+  readonly aliveMs?: number;
 }
 
 export function serveSockets(server: Server, options: SocketOptions): { close(): void } {
@@ -107,7 +108,7 @@ class Line {
     this.#session = session;
     this.#options = options;
     const onRevoked = () => socket.close(POLICY, "the session has ended");
-    const beat = setInterval(() => this.#beat(), ALIVE_MS);
+    const beat = setInterval(() => this.#beat(), options.aliveMs ?? ALIVE_MS);
     session.ended.addEventListener("abort", onRevoked, { once: true });
     if (session.ended.aborted) onRevoked();
     socket.on("pong", () => {
@@ -131,6 +132,8 @@ class Line {
     }
     this.#isAlive = false;
     this.#socket.ping();
+    // The browser answers the ping by itself and tells nobody. The page has to know too that the line is good.
+    this.#say({ type: "alive", run_id: null });
   }
 
   #hear(text: string | null): void {

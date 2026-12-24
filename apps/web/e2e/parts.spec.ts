@@ -1,7 +1,6 @@
 /** The parts of the page that need no browser: the reducer of the events, the text of others, the stream and the words. */
 import type { RunEvent, StreamMessage } from "@harness/bff/wire";
 import { expect, test } from "@playwright/test";
-import { parser } from "../src/run/stream.ts";
 import { exposed, exposedName, firstLines, partsOf, plain } from "../src/run/text.ts";
 import { NOTHING, reduce, type Timeline } from "../src/run/timeline.ts";
 import { el } from "../src/run/words/el.ts";
@@ -246,26 +245,6 @@ test.describe("text of others", () => {
   test("is folded after so many lines, and says how many are left", () => {
     expect(firstLines("α\nβ\nγ", 2)).toEqual({ shown: "α\nβ", left: 1 });
     expect(firstLines("α\nβ", 2)).toEqual({ shown: "α\nβ", left: 0 });
-  });
-});
-
-test.describe("the stream", () => {
-  test("is put together from pieces that end anywhere", () => {
-    const text = [
-      ": alive\n\n",
-      'id: 1\nevent: event\ndata: {"event":{"run_seq":1,"payload":{"text":"α\\nevent: ended"}}}\n\n',
-      'event: live\ndata: {"cursor":1}\n\n',
-    ].join("");
-    for (const size of [1, 3, 17, text.length]) {
-      const parse = parser();
-      const found: StreamMessage[] = [];
-      for (let at = 0; at < text.length; at += size)
-        found.push(...parse(text.slice(at, at + size)));
-      expect(found).toEqual([
-        { type: "event", event: { run_seq: 1, payload: { text: "α\nevent: ended" } } },
-        { type: "live", cursor: 1 },
-      ]);
-    }
   });
 });
 

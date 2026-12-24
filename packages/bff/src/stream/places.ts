@@ -2,7 +2,8 @@
 import { ApiError } from "../errors.ts";
 import type { Session } from "../sessions.ts";
 
-const MOST_OF_ONE = 8;
+/** All windows of one browser are one session, and each window follows its run. */
+const MOST_OF_ONE = 16;
 const MOST = 32;
 
 export class Places {

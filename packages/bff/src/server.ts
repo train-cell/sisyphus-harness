@@ -85,6 +85,7 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     places,
     address: () => address,
     ...(follow === undefined ? {} : { follow }),
+    ...(aliveMs === undefined ? {} : { aliveMs }),
   });
   const sweeping = setInterval(() => sessions.sweep(), SWEEP_MS);
   sweeping.unref();

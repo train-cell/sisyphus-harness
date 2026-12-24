@@ -1,15 +1,25 @@
 /**
- * Follows a run (plan Appendix C "Replay and resync"). The browser has a reader for such streams, but it hides why a stream has ended and
- * sends no headers. This one goes on after the last event that has arrived, so a reader whose connection breaks misses nothing.
+ * Follows a run (plan Appendix C "Replay and resync"), over a WebSocket: a browser keeps only six requests to one server open at a time, for
+ * all of its windows together, and a stream that never ends would take one of them for each window. Then no window could load, answer or
+ * stop anything any more. After a connection that broke it goes on after the last event that has arrived, so a reader misses nothing.
  */
-import type { StreamMessage } from "@harness/bff/wire";
-import { ApiFailed, dataOf, reach, Unreachable } from "./api.ts";
+import {
+  type NewTicket,
+  type SocketMessage,
+  type SocketRequest,
+  STREAM_PATH,
+  STREAM_PROTOCOL,
+  type StreamMessage,
+  TICKET_PREFIX,
+} from "@harness/bff/wire";
+import { ApiFailed, change } from "./api.ts";
 
 /**
- * `replaying`: what has happened so far is on its way. `reconnecting`: the server does not answer. `kernel_lost`: the server does, but the
- * kernel behind it does not.
+ * `replaying`: what has happened so far is on its way. `reconnecting`: the server does not answer. `full`: it does, and has too many windows.
+ * `kernel_lost`: the kernel behind it does not answer.
  */
-export type Line = "opening" | "replaying" | "live" | "reconnecting" | "kernel_lost" | "ended";
+export type Line =
+  "opening" | "replaying" | "live" | "reconnecting" | "full" | "kernel_lost" | "ended";
 
 export interface Following {
   readonly messages: (batch: readonly StreamMessage[]) => void;
@@ -49,10 +59,11 @@ export function follow(runId: string, after: number, on: Following): () => void 
 
   void (async () => {
     for (let tries = 0; !signal.aborted; tries += 1) {
+      let lost: Line = "reconnecting";
       try {
         for await (const message of read(runId, cursor, signal)) {
-          tries = 0;
           if (message.type === "failure") throw new ApiFailed(0, message.error);
+          tries = 0;
           take(message);
           if (message.type === "lost") on.line("kernel_lost");
           if (message.type === "live") {
@@ -73,9 +84,10 @@ export function follow(runId: string, after: number, on: Following): () => void 
           on.failed(error);
           return;
         }
+        if (error instanceof ApiFailed && error.code.startsWith("ERR_TOO_MANY")) lost = "full";
       }
       flush();
-      on.line("reconnecting");
+      on.line(lost);
       await pause(Math.min(LONGEST_PAUSE_MS, 200 * 2 ** Math.min(tries, 10)), signal);
     }
   })();
@@ -95,6 +107,7 @@ const pause = (ms: number, signal: AbortSignal) =>
     });
   });
 
+/** What the server says about a run after an event. It ends when the connection does, and nobody says why. */
 async function* read(
   runId: string,
   after: number,
@@ -104,52 +117,54 @@ async function* read(
   const end = () => own.abort();
   signal.addEventListener("abort", end, { once: true });
   let silence = setTimeout(end, SILENCE_MS);
+  let socket: WebSocket | null = null;
   try {
-    const response = await reach(`/runs/${encodeURIComponent(runId)}/events`, {
-      headers: { accept: "text/event-stream", "last-event-id": `${after}` },
-      signal: own.signal,
-    });
-    if (!response.ok || response.body === null) {
-      await dataOf(response);
-      throw new Unreachable("the server gave no stream");
-    }
-    const text = response.body.pipeThrough(new TextDecoderStream());
-    const parse = parser();
-    for await (const part of chunksOf(text)) {
+    const ask = { signal: own.signal };
+    const { ticket } = await change<NewTicket>("POST", "/auth/ws-ticket", {}, ask);
+    const address = new URL(STREAM_PATH, location.href);
+    address.protocol = "ws:";
+    socket = new WebSocket(address, [STREAM_PROTOCOL, `${TICKET_PREFIX}${ticket}`]);
+    const request: SocketRequest = { type: "follow", run_id: runId, after };
+    for await (const message of heard(socket, request, own.signal)) {
       clearTimeout(silence);
       silence = setTimeout(end, SILENCE_MS);
-      yield* parse(part);
+      if (message.type !== "alive") yield message;
     }
   } finally {
     clearTimeout(silence);
     signal.removeEventListener("abort", end);
-    own.abort();
+    socket?.close();
   }
 }
 
-/** Not every browser can go through a stream with `for await`. */
-async function* chunksOf(stream: ReadableStream<string>): AsyncGenerator<string> {
-  const reader = stream.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return;
-    yield value;
-  }
-}
-
-/** Puts the messages together from pieces that end anywhere. */
-export function parser(): (part: string) => Generator<StreamMessage> {
-  let rest = "";
-  return function* (part) {
-    rest += part;
-    for (let end = rest.indexOf("\n\n"); end >= 0; end = rest.indexOf("\n\n")) {
-      const lines = rest.slice(0, end).split("\n");
-      rest = rest.slice(end + 2);
-      const type = lines.find((line) => line.startsWith("event: "))?.slice(7);
-      const data = lines.find((line) => line.startsWith("data: "))?.slice(6);
-      // A line that only says that the connection lives.
-      if (type === undefined || data === undefined) continue;
-      yield { type, ...(JSON.parse(data) as object) } as StreamMessage;
-    }
+/** Asks as soon as the connection is there, and gives what comes, in its order. */
+async function* heard(
+  socket: WebSocket,
+  request: SocketRequest,
+  signal: AbortSignal,
+): AsyncGenerator<SocketMessage> {
+  let waiting: SocketMessage[] = [];
+  let isOver = signal.aborted;
+  let wake = () => {};
+  const over = () => {
+    isOver = true;
+    wake();
   };
+  signal.addEventListener("abort", over, { once: true });
+  socket.onopen = () => socket.send(JSON.stringify(request));
+  socket.onclose = over;
+  socket.onmessage = ({ data }) => {
+    waiting.push(JSON.parse(String(data)) as SocketMessage);
+    wake();
+  };
+  for (;;) {
+    const batch = waiting;
+    waiting = [];
+    yield* batch;
+    if (waiting.length > 0) continue;
+    if (isOver) return;
+    await new Promise<void>((done) => {
+      wake = done;
+    });
+  }
 }

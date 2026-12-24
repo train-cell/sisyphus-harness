@@ -52,6 +52,11 @@ export interface NewSession extends SessionView {
   readonly csrf_token: string;
 }
 
+/** For opening one WebSocket, soon and once. */
+export interface NewTicket {
+  readonly ticket: string;
+}
+
 /** Everything that a yes covers. The one-use number and the seal of the record stay on the server: nobody decides by them. */
 export type Question = Omit<Approval, "nonce" | "receipt_mac"> & { readonly short_code: string };
 
@@ -176,8 +181,10 @@ export type StreamMessage =
 /** `expired`: the events are gone. `overflow`: this reader was too slow for them, and they can be read again. */
 export type ResetReason = "expired" | "overflow";
 
-/** What a WebSocket carries: the same messages, each with its run. */
-export type SocketMessage = StreamMessage & { readonly run_id: string | null };
+/** What a WebSocket carries: the same messages, each with its run. `alive`: nothing has happened, and the server is there. */
+export type SocketMessage =
+  | (StreamMessage & { readonly run_id: string | null })
+  | { readonly type: "alive"; readonly run_id: null };
 export type SocketRequest =
   | { readonly type: "follow"; readonly run_id: string; readonly after: number }
   | { readonly type: "leave"; readonly run_id: string };

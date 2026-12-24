@@ -109,7 +109,7 @@ describe("a connection that breaks", () => {
   it("refuses more streams than a page needs, and other words than the number of an event", async () => {
     await lab.run("run-many");
     const browser = await Browser.signIn(await lab.serve());
-    const open = Array.from({ length: 8 }, () => browser.follow("run-many"));
+    const open = Array.from({ length: 16 }, () => browser.follow("run-many"));
     for (const one of open) await until(one, isType("live"));
     const more = await browser.get("/runs/run-many/events");
     expect([more.status, more.text]).toEqual([

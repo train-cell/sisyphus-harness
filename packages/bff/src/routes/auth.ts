@@ -2,7 +2,7 @@
 import { deleteCookie, setCookie } from "hono/cookie";
 import { bodyOf, textIn } from "../body.ts";
 import type { Session } from "../sessions.ts";
-import { API, type NewSession, type SessionView } from "../wire.ts";
+import { API, type NewSession, type NewTicket, type SessionView } from "../wire.ts";
 import { type App, answer, type Request, route, type Server } from "./web.ts";
 
 const PATH = "/auth/session";
@@ -36,6 +36,6 @@ export function authRoutes(app: App, server: Server): void {
     return answer(c, null);
   });
   route(app, server, "POST", "/auth/ws-ticket", (c: Request, session) =>
-    answer(c, { ticket: sessions.ticket(session) }, 201),
+    answer(c, { ticket: sessions.ticket(session) } satisfies NewTicket, 201),
   );
 }

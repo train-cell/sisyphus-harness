@@ -385,6 +385,13 @@ describe("a WebSocket", () => {
     expect(await Promise.race([cut, late])).toBe("cut");
   });
 
+  it("says again and again that it lives, because a page cannot see the signs of life of the connection", async () => {
+    const own = await lab.serve({ aliveMs: 40 });
+    const { heard } = await openSocket(await Browser.signIn(own), own);
+    await expect.poll(() => heard.length).toBeGreaterThan(2);
+    expect(heard[0]).toEqual({ type: "alive", run_id: null });
+  });
+
   it("is one of only so many", async () => {
     const own = await lab.serve();
     const who = await Browser.signIn(own);

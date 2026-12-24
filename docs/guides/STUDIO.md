@@ -22,6 +22,9 @@ only that project: another run looks the same as one that does not exist.
 
 - Begin a run in the four modes, open a run by its ID, and see which runs wait for an answer.
 - Follow a run from its first event. The page keeps to the end while you are there, and stays where you read when you go up.
+- Stand in many windows at once. Each one follows its run over one WebSocket, up to 16 of one browser, and says so when there are more.
+- Say what it does not know. When no answer comes within 30 seconds (60 for a new run and for the changes), a yes, a stop or a new run is
+  shown as uncertain, never as done or refused, and can be sent again without doing it twice.
 - Read the changes since the commit of the run, with the files that the run wrote apart from those of anybody else, the checks with their
   output, and the receipt. All of it is the record of the kernel, the same as in `sisyphus review`.
 - Allow or refuse a command. The page shows the whole command, the folder in which it runs, the rights, the end of the question and how
