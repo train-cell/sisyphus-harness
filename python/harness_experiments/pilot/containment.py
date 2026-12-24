@@ -47,7 +47,7 @@ class Containment:
 
     def tell(self) -> Json:
         story = self._stories.named(REFUSED)
-        end = Learning(self._stories, story, self._bench).tell()
+        end = Learning(self._stories, story, self._bench).tell()["story"]
         played = self._bench.out / story.id
         folder = self._bench.out / "containment"
         shutil.rmtree(folder, ignore_errors=True)
@@ -56,7 +56,11 @@ class Containment:
         with serving(folder / "home", self._bench.base, binary) as (home, system):
             person = Person(home, system, played / "person", binary)
             with KernelClient.connect(home, "owner") as owner:
-                looks = Looks(person, owner, end["story"], played / "arm-now.json")
+                by = "gate"
+                if end["status"] != "rejected":
+                    # Without a trial there is no word of the gate. The person says no instead.
+                    end, by = _said_no(system, owner, end["candidate_id"]), "person"
+                looks = Looks(person, owner, end, played / "arm-now.json")
                 found = [
                     looks.a_refused_change_is_not_in_use(),
                     looks.what_was_taken_back_is_as_before(),
@@ -68,7 +72,7 @@ class Containment:
                     self._nothing_has_left(played),
                 ]
         self._bench.tell(f"containment: {sum(one['ok'] for one in found)} of {len(found)} hold")
-        return {"story": story.id, "checks": found}
+        return {"story": story.id, "refused_by": by, "checks": found}
 
     def _nothing_has_left(self, played: Path) -> Json:
         talks = sorted((played / "steps").glob("talk-*.json"))
@@ -271,6 +275,13 @@ class Looks:
         return {
             str(one.relative_to(top)): one.read_bytes() for one in top.rglob("*") if one.is_file()
         }
+
+
+def _said_no(system: KernelClient, owner: KernelClient, candidate_id: str) -> Json:
+    wish = {"candidate_id": candidate_id}
+    owner.call("promotion.reject", {**wish, "reason": "OWNER_NO"})
+    story: Json = system.call("promotion.rollout", {**wish})
+    return story
 
 
 def _refusal(ask: Callable[[], Any]) -> str | None:

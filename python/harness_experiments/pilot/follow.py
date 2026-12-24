@@ -126,6 +126,17 @@ def _short(id: str, language: str, before: str, words: str, scope: str) -> Case:
     return Case(id, language, before, words, WORK[0][0], WORK, wanted)
 
 
+def both(bench: Bench) -> Json:
+    """With the rules, and once without them: cases that nothing can fail prove nothing."""
+    cases, longs = load_cases()
+    if bench.is_quick:
+        cases, longs = cases[::4], longs[:1]
+    return {
+        "with_rules": FollowUps(bench, "with-rules", rules=True).tell(cases, longs),
+        "without_rules": FollowUps(bench, "without-rules", rules=False).tell(cases, ()),
+    }
+
+
 class FollowUps:
     """All cases with one setting of the program. `rules` is the switch whose rules they are about:
     without it every conversation stays in its old project, whatever the words say."""

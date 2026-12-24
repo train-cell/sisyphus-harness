@@ -49,6 +49,8 @@ class Bench:
     out: Path
     base: Path
     tell: Callable[[str], None]
+    # Without the trials of the Arena: a story ends with its proposal then.
+    is_quick: bool = False
 
 
 class Steps:
@@ -57,6 +59,9 @@ class Steps:
     def __init__(self, folder: Path) -> None:
         self._folder = folder
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+    def has(self, name: str) -> bool:
+        return (self._folder / f"{name}.json").is_file()
 
     def once(self, name: str, do: Callable[[], Any]) -> Any:
         """Does it, or says what it gave when it was done before."""
@@ -90,6 +95,8 @@ class Learning:
             [case] = [one for one in found["cases"]["cases"] if one["cause"] == WEAKNESS]
             made = self._steps.once("proposed", lambda: self._proposes(person, case["case_id"]))
             name = made["candidate_id"]
+            if self._bench.is_quick and not self._steps.has("word"):
+                return self._ends(person, name)
             word = self._steps.once("word", lambda: self._proves(person, name))
         is_accepted = word["decision"]["decision"] == "accept"
         if is_accepted and after is None:

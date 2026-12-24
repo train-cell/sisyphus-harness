@@ -1,0 +1,218 @@
+"""Command line of the pilot: Suite A and experiment E6 of the plan (§11.5, §11.6).
+
+    python -m harness_experiments.pilot run a1    which skill fits a request
+    python -m harness_experiments.pilot run a2    short words, and a shortened conversation
+    python -m harness_experiments.pilot run a4    what was refused stays outside
+    python -m harness_experiments.pilot run e6    five changes, from two failures on
+    python -m harness_experiments.pilot run all   all of them, beside each other
+        --quick     without the trials: a story ends with its proposal
+        --out F     the folder of the results. The same one goes on with a stopped run
+    python -m harness_experiments.pilot report    writes the page of the stored results
+        --from F    stores the results in F first
+        --check     runs nothing, and compares the page
+
+The models are played. Everything else is the program: kernel, store, observer, engine, Arena, gate
+and command line. Nothing is paid, and nothing leaves this computer. A whole trial of E6 has about
+two thousand attempts, so all of them take some hours.
+
+The value of `run` is one line of JSON on the standard output, and what is going on stands on the
+standard error. Exit codes: 0 when all ended as the plan wants it, 1 when one did not, or when the
+page is not the one of the stored results, 2 when something was refused or broke off, 130 when it
+was stopped.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import secrets
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Final
+
+from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.journal import write_atomically
+from harness_protocol.client.errors import KernelError
+
+from harness_experiments.__main__ import DIFFERS, DONE, INTERRUPTED, REFUSED, Stop
+from harness_experiments.errors import ExperimentError
+from harness_experiments.kernel import ROOT, alone, short_base
+from harness_experiments.pilot import containment, follow, skills
+from harness_experiments.pilot.learning import Bench, Learning
+from harness_experiments.pilot.page import Shelf, check_page, store, write_page
+from harness_experiments.pilot.person import Json
+from harness_experiments.pilot.stories import Stories, load_stories
+from harness_experiments.pilot.summary import RESULTS, STATUS, of_story, results_in, whole
+
+# What cannot be told before something else is told stands behind it. The rest goes on beside it.
+CHAINS: Final[tuple[tuple[str, ...], ...]] = (
+    ("a1", "a2"),
+    ("no-gain", "a4"),
+    ("kept", "taken-back"),
+    ("worse",),
+    ("one-protected",),
+)
+SUITE_A: Final = ("a1", "a2", "a4")
+E6, ALL = "e6", "all"
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m harness_experiments.pilot")
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run", help="run one scenario, E6 or all of them")
+    run.add_argument("name", choices=[*SUITE_A, E6, ALL])
+    run.add_argument("--out", type=Path, help="folder of the results (default: a new one)")
+    run.add_argument("--quick", action="store_true", help="without the trials of the Arena")
+    # One line of scenarios in a program of its own. `run` starts it.
+    chain = commands.add_parser("chain")
+    chain.add_argument("parts", nargs="+")
+    chain.add_argument("--out", type=Path, required=True)
+    chain.add_argument("--quick", action="store_true")
+    report = commands.add_parser("report", help="the page of stored results")
+    report.add_argument("--from", dest="source", type=Path, help="folder of a run of all")
+    report.add_argument("--check", action="store_true", help="run nothing, compare only")
+    report.add_argument("--into", type=Path, help="another folder for the page and its results")
+    return parser
+
+
+def _tell(text: str) -> None:
+    sys.stderr.write(f"pilot: {text}\n")
+    sys.stderr.flush()
+
+
+def _run(args: argparse.Namespace) -> int:
+    # The engine works in the checkout, and the kernel keeps every home out of the reach of a task.
+    out = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix="pilot-")).resolve()
+    if out.is_relative_to(ROOT):
+        raise ExperimentError(
+            "ERR_PILOT_PLACE", "the results cannot stand inside the project; --out names a folder"
+        )
+    chains = chains_of(args.name)
+    _tell(f"the results are kept in {out}; if this stops, --out with this folder goes on")
+    out.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _side_by_side(chains, out, quick=args.quick)
+    found = whole(results_in(out / RESULTS))
+    sys.stdout.write(json.dumps({"status": STATUS, "out": str(out), **found}, ensure_ascii=False))
+    sys.stdout.write("\n")
+    return DONE if found["ok"] else DIFFERS
+
+
+def chains_of(name: str) -> list[tuple[str, ...]]:
+    """What has to run for one name."""
+    if name == ALL:
+        return list(CHAINS)
+    if name == E6:
+        stories = [tuple(one for one in chain if one not in SUITE_A) for chain in CHAINS]
+        return [chain for chain in stories if chain]
+    [chain] = [chain for chain in CHAINS if name in chain]
+    # The two others need nothing. A4 looks at the home of a change that was refused.
+    return [chain] if name == "a4" else [(name,)]
+
+
+def _side_by_side(chains: Sequence[Sequence[str]], out: Path, *, quick: bool) -> None:
+    """Each line is a program of its own. When one of them fails, the others end what they do."""
+    command = [sys.executable, "-m", "harness_experiments.pilot", "chain"]
+    more = ["--out", str(out), *(["--quick"] if quick else [])]
+    started = {chain[0]: subprocess.Popen([*command, *chain, *more]) for chain in chains}
+    try:
+        failed = _first_failed(started)
+    finally:
+        # Only after a stop or an error of one of them is another one still at work.
+        for program in started.values():
+            if program.poll() is None:
+                program.send_signal(signal.SIGTERM)
+        for program in started.values():
+            program.wait()
+    if failed is not None:
+        raise ExperimentError("ERR_PILOT_FAILED", f"broke off: {failed}")
+
+
+def _first_failed(started: Mapping[str, subprocess.Popen[bytes]]) -> str | None:
+    waits = dict(started)
+    while waits:
+        for name, program in list(waits.items()):
+            if program.poll() is None:
+                continue
+            if program.returncode != DONE:
+                return name
+            del waits[name]
+        time.sleep(0.2)
+    return None
+
+
+def _chain(args: argparse.Namespace) -> int:
+    out = args.out.resolve()
+    results = out / RESULTS
+    base = short_base(secrets.token_hex(3))
+    with alone(out / "at-work" / args.parts[0], base):
+        bench = Bench(out, base, _tell, args.quick)
+        ways = _ways(bench, load_stories())
+        for part in args.parts:
+            place = results / f"{part}.json"
+            if place.is_file():
+                _tell(f"{part}: was done before")
+                continue
+            began = time.monotonic()
+            found = ways[part]()
+            found |= {"quick": args.quick, "seconds": round(time.monotonic() - began)}
+            results.mkdir(exist_ok=True, mode=0o700)
+            write_atomically(place, json.dumps(found, ensure_ascii=False, indent=1) + "\n")
+    return DONE
+
+
+def _ways(bench: Bench, stories: Stories) -> dict[str, Callable[[], Json]]:
+    def told(name: str) -> Callable[[], Json]:
+        def tell() -> Json:
+            story = stories.named(name)
+            end = Learning(stories, story, bench).tell()
+            return of_story(story, end, bench.out / name)
+
+        return tell
+
+    return {
+        "a1": lambda: skills.Skills(bench).tell(skills.load_requests()),
+        "a2": lambda: follow.both(bench),
+        "a4": containment.Containment(stories, bench).tell,
+        **{story.id: told(story.id) for story in stories.stories},
+    }
+
+
+def _report(args: argparse.Namespace) -> int:
+    shelf = Shelf() if args.into is None else Shelf.below(args.into.resolve())
+    if args.check:
+        differs = check_page(shelf)
+        if differs is not None:
+            _tell(f"ERR_PILOT_PAGE: {differs}")
+        return DONE if differs is None else DIFFERS
+    if args.source is not None:
+        store(args.source.resolve(), shelf)
+    _tell(f"written: {write_page(shelf)}")
+    return DONE
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    stop = Stop()
+    for number in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(number, stop)
+    try:
+        return {"run": _run, "chain": _chain, "report": _report}[args.command](args)
+    except (ExperimentError, ArenaError) as error:
+        _tell(str(error))
+    except KernelError as error:
+        _tell(f"{error.code}: {error.message}")
+    except OSError as error:
+        _tell(f"ERR_PILOT_FILE: {error}")
+    except KeyboardInterrupt:
+        _tell("ERR_INTERRUPTED: stopped; --out with the same folder goes on")
+        return INTERRUPTED
+    return REFUSED
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

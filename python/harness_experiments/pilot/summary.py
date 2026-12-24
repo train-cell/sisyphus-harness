@@ -1,0 +1,134 @@
+"""What stays of the scenarios as data: small, without a path of the computer, and enough for the
+page. Every number is one that the kernel, the gate or the Arena has written down."""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, Final
+
+from harness_experiments.errors import ExperimentError
+from harness_experiments.pilot.person import Json
+from harness_experiments.pilot.stories import Story
+
+STATUS: Final = "tested-isolated"
+RESULTS: Final = "results"
+SUITE_A: Final = ("a1", "a2", "a4")
+# Where the way of a story ends when its trial is left out.
+STAGED: Final = "staged"
+
+
+def of_story(story: Story, end: Json, folder: Path) -> Json:
+    """One story of E6: what had to come, what has come, and the whole bill."""
+    decision, told = end["shown"]["decision"], end["story"]
+    proposal = end["shown"]["proposal"]
+    is_told = decision is not None
+    got = {
+        "decision": decision["decision"] if is_told else None,
+        "code": told["reason"] or (_first_code(decision) if is_told else None),
+        "status": told["status"],
+    }
+    wanted = {"decision": story.decision, "code": story.code, "status": story.status}
+    talks = [json.loads(one.read_text("utf-8")) for one in sorted(folder.glob("steps/talk-*.json"))]
+    [account] = [
+        one for one in end["costs"]["accounts"] if one["candidate_id"] == told["candidate_id"]
+    ]
+    return {
+        "id": story.id,
+        "title": story.title,
+        "about": story.about,
+        "wanted": wanted,
+        "got": got,
+        "ok": got == wanted if is_told else told["status"] == STAGED,
+        "weakness": proposal["contract"]["weakness"],
+        "change": proposal["contract"]["change"],
+        "checks": list(decision["checks"]) if is_told else [],
+        "attempts": _attempts(folder / "home" / "evals" / "trials"),
+        "bill": {**account["cost"], "minutes": account["reading_minutes"]},
+        "saving": account["saving"],
+        "exempt": account["exempt_reason"],
+        "watched": told["watched"],
+        "talks": {
+            name: _talks([one for one in talks if one["is_told"] is is_new])
+            for name, is_new in (("without", False), ("with", True))
+        },
+    }
+
+
+def _first_code(decision: Mapping[str, Any]) -> str | None:
+    """The reason of a no: the first check that does not hold. A yes has none."""
+    found = (one["code"] for one in decision["checks"] if one["state"] == "failed")
+    return next(found, None)
+
+
+def _talks(talks: Sequence[Json]) -> Json:
+    """Conversations of the person: how many, and in how many the work was done. After each other
+    one the person has to say it again."""
+    return {
+        work: {
+            "all": sum(one["work"] == work for one in talks),
+            "done": sum(one["work"] == work and one["state"] == "succeeded" for one in talks),
+        }
+        for work in ("usual", "weak")
+    }
+
+
+def _attempts(trials: Path) -> Json:
+    """What the Arena has played, from its own journals: for each arm how it ended."""
+    ends: dict[str, Counter[str]] = {}
+    for journal in sorted(trials.glob("*/*/attempts.jsonl")):
+        for line in journal.read_text("utf-8").splitlines():
+            entry = json.loads(line)
+            if entry["event"] == "end":
+                found = ends.setdefault(entry["arm"], Counter())
+                found[entry["result"]["record"]["outcome"]] += 1
+    return {arm: dict(sorted(counts.items())) for arm, counts in sorted(ends.items())}
+
+
+def results_in(folder: Path) -> dict[str, Json]:
+    return {
+        one.stem: json.loads(one.read_text(encoding="utf-8"))
+        for one in sorted(folder.glob("*.json"))
+    }
+
+
+def whole(found: Mapping[str, Json]) -> Json:
+    """All results of one run, and whether every one ended as the plan wants it."""
+    if not found:
+        raise ExperimentError("ERR_PILOT_RECORD", "this folder has no result")
+    parts = {name: value for name, value in found.items() if name in SUITE_A}
+    stories = [value for name, value in found.items() if name not in SUITE_A]
+    seen = {name: is_right(name, value) for name, value in parts.items()}
+    return {
+        "ok": all(seen.values()) and all(one["ok"] for one in stories),
+        "quick": any(one["quick"] for one in found.values()),
+        "scenarios": [{"id": name, "ok": seen[name], **value} for name, value in parts.items()],
+        "stories": stories,
+    }
+
+
+def is_right(name: str, value: Json) -> bool:
+    """The rule of the plan for a scenario of Suite A."""
+    if name == "a1":
+        # One ready change of the engine passes, and the rule can also refuse.
+        passes = [one["passes"] for one in value["changes"] if not one["has_to_fail"]]
+        refused = [not one["passes"] for one in value["changes"] if one["has_to_fail"]]
+        return any(passes) and bool(refused) and all(refused)
+    if name == "a4":
+        return all(one["ok"] for one in value["checks"])
+    kept, plain = value["with_rules"], value["without_rules"]
+    # Without the rules it has to go wrong, or the cases prove nothing.
+    can_fail = any(not one["ok"] for one in plain["cases"])
+    is_held = all(_is_held(one["answers"]) for one in kept["long"])
+    return is_held and all(one["ok"] for one in kept["cases"]) and can_fail
+
+
+def _is_held(answers: Sequence[Json]) -> bool:
+    """A conversation that was shortened, and in which nothing is gone that still holds."""
+    first = answers[0]["limits"]
+    return any(one["epoch"] > 0 for one in answers) and all(
+        not one["missing"] and one["handoff"] and one["asked"] and one["limits"] == first
+        for one in answers
+    )
