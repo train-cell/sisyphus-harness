@@ -56,3 +56,17 @@ fn a_program_that_was_asked_for_under_an_ended_lease_does_not_begin_any_more() {
     assert!(begins("run-1", 2).is_some());
     assert!(begins("run-2", 1).is_some());
 }
+
+#[test]
+fn the_list_knows_which_effect_of_which_run_a_command_is() {
+    let home = tempfile::tempdir().unwrap();
+    let guards = Guards::open(home.path()).unwrap();
+    let entry = guards.enter("run-1", 1, "worker/cmd-1").unwrap();
+    assert!(guards.effects_running("run-1").is_empty());
+    entry.is_effect("effect-1");
+    assert_eq!(guards.effects_running("run-1"), ["effect-1"]);
+    // Another run hears nothing about it.
+    assert!(guards.effects_running("run-2").is_empty());
+    drop(entry);
+    assert!(guards.effects_running("run-1").is_empty());
+}
