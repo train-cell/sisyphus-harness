@@ -23,6 +23,12 @@ afterAll(() => shop.close());
 const two = (first: unknown[], second: unknown[], choices?: Choices) =>
   twoModels(shop, first, second, choices);
 const run = (...words: string[]) => shop.cli(["run", ...words]);
+/** The second model costs money from now on. */
+function costs(): void {
+  const file = JSON.parse(readFileSync(`${shop.at.home}/config/models.json`, "utf8"));
+  file.providers[1].models[0].price = PRICE;
+  shop.models(file);
+}
 /** With a person who says yes to the check. */
 const runWithYes = (...words: string[]) =>
   shop.cli(["run", ...words], { isTerminal: true, replies: [["Allow this once?", "y"]] });
@@ -152,6 +158,17 @@ describe("a provider that is down", () => {
     expect([contract.goal, contract.caps.max_tokens]).toEqual(["Δεύτερο;", 40_000]);
   });
 
+  it("is left for a model that costs money too: requests that were refused have cost nothing", async () => {
+    const { large } = await two(many(down(), 12), [says(text("Ναι."))]);
+    costs();
+    shop.limits({ day: { max_cost_usd: 5 } });
+    const done = await run("Τι κάνει;", "--prefer", "economy");
+    expect([done.exit, asked(large)]).toEqual([0, 1]);
+    const { run_id } = await told("last");
+    const { contract } = await shop.at.system.call("run.get", { run_id });
+    expect(contract.caps.max_cost_usd).toBe(0.25);
+  });
+
   it("asks nobody else when the limit is too small for one more request", async () => {
     const { large } = await two(
       [writes("b.txt", "x\n"), ...many(down(), 12)],
@@ -221,10 +238,8 @@ describe("a model of this computer that is away", () => {
   it("sends nothing to another computer, also when a key for it is there", async () => {
     await two([], [], { routing: { local_only: false }, more: away });
     shop.limits({ day: { max_cost_usd: 5 } });
-    const file = JSON.parse(readFileSync(`${shop.at.home}/config/models.json`, "utf8"));
-    file.providers[1].models[0].price = PRICE;
+    costs();
     await closeReplays();
-    shop.models(file);
     const done = await run("Τι κάνει;");
     expect(done.exit).not.toBe(0);
     expect(done.err).toContain("no reason to send the work to another computer");
