@@ -94,6 +94,7 @@ pub(crate) fn insert_prepared(
     effect: &NewEffect,
     now: &str,
 ) -> Result<String> {
+    runs::check_waits(transaction, run_id)?;
     if runs::open_effects(transaction, run_id)? >= MAX_OPEN_EFFECTS {
         return Err(LedgerError::ContractRule {
             path: "/effects".into(),

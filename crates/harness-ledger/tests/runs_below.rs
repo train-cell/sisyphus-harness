@@ -5,14 +5,18 @@
 mod common;
 
 use common::runs::*;
-use common::{contract, fresh, seed_session};
-use harness_ledger::runs::{self, CancelRun, RunRecord, SubmitRun};
-use harness_ledger::{Ledger, LedgerError, sessions};
-use harness_protocol::contracts_generated::run_generated::{
-    RunMode, RunState, Surface, TaskContract,
+use common::{contract, fresh, receipt, seed_session};
+use harness_ledger::runs::{
+    self, CancelRun, FinishRun, Folder, RunRecord, SubmitRun, TransitionRun, Workplace,
 };
+use harness_ledger::{Ledger, LedgerError, effects, sessions};
+use harness_protocol::contracts_generated::run_generated::{
+    ResultReceipt, RunMode, RunState, Surface, TaskContract,
+};
+use harness_protocol::decode::decode;
 use proptest::prelude::*;
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 
 const LEAD: &str = "run-lead";
 
@@ -81,6 +85,54 @@ fn cancel(ledger: &Ledger, run: &str) -> RunRecord {
         note: None,
     };
     runs::cancel(ledger, &request).unwrap().value
+}
+
+fn go(ledger: &Ledger, run: &str, states: &[RunState]) {
+    for to in states {
+        let request = TransitionRun {
+            run_id: run.into(),
+            lease_epoch: 0,
+            to: *to,
+            reason: None,
+        };
+        runs::transition(ledger, &request).unwrap();
+    }
+}
+
+/// The worker of the run ends it.
+fn end(ledger: &Ledger, run: &str, terminal: &str) -> Result<RunRecord, LedgerError> {
+    let reason = (terminal != "succeeded").then_some("model_unavailable");
+    let value = receipt(run, terminal, reason, &[("tests", "passed")]);
+    let request = FinishRun {
+        key: key(&format!("end-{run}")),
+        lease_epoch: 0,
+        receipt: decode::<ResultReceipt>(&value).unwrap(),
+    };
+    runs::finish(ledger, &request).map(|answer| answer.value)
+}
+
+/// A run below any other one, that may change these places.
+fn below(
+    ledger: &Ledger,
+    run: &str,
+    places: &[&str],
+    above: &str,
+) -> Result<RunRecord, LedgerError> {
+    let contract = with(run, &json!({"editable_scope": places}));
+    begin(ledger, contract, Some(above))
+}
+
+fn dispatched(ledger: &Ledger, run: &str) -> String {
+    let effect = effects::NewEffect {
+        kind: "file_write".into(),
+        target: "a/x".into(),
+        before_sha256: None,
+        after_sha256: None,
+        approval_id: None,
+    };
+    let effect = effects::prepare(ledger, run, 0, &effect).unwrap();
+    effects::dispatch(ledger, &effect.effect_id, 0).unwrap();
+    effect.effect_id
 }
 
 fn state(ledger: &Ledger, run: &str) -> (RunState, Option<String>) {
@@ -171,8 +223,135 @@ fn a_run_below_another_one_belongs_to_the_same_project() {
     let mut other = serde_json::to_value(with("run-other", &json!({}))).unwrap();
     other["session_id"] = json!("sess-other");
     other["project"]["project_id"] = json!("project-other");
-    let error = begin(&ledger, serde_json::from_value(other).unwrap(), Some(LEAD)).unwrap_err();
-    assert!(error.to_string().starts_with("/project"), "{error}");
+    // It says the same as for a run that nobody has: whoever works for one project does not hear of the runs of another one.
+    let other: TaskContract = serde_json::from_value(other).unwrap();
+    let said = |above: &str| {
+        let error = begin(&ledger, other.clone(), Some(above)).unwrap_err();
+        (error.code(), error.to_string().replace(above, "RUN"))
+    };
+    assert_eq!(said(LEAD).0, "ERR_NOT_FOUND");
+    assert_eq!(said(LEAD), said("run-nobody"));
+}
+
+/// The kernel counts tokens and money for all runs of a task together. Turns and time are counted by each run for itself.
+#[test]
+fn a_run_below_another_one_has_no_more_turns_and_time() {
+    let (_home, ledger) = lead(&json!({"caps": {"max_turns": 2, "max_wall_ms": 60_000}}));
+    let wider = [
+        (
+            json!({"max_turns": 3, "max_wall_ms": 60_000}),
+            "/caps/max_turns",
+        ),
+        (json!({"max_wall_ms": 60_000}), "/caps/max_turns"),
+        (
+            json!({"max_turns": 2, "max_wall_ms": 60_001}),
+            "/caps/max_wall_ms",
+        ),
+        (json!({"max_turns": 2}), "/caps/max_wall_ms"),
+    ];
+    for (caps, path) in wider {
+        let error = begin(&ledger, with("run-a", &json!({"caps": caps})), Some(LEAD)).unwrap_err();
+        assert!(error.to_string().starts_with(path), "{caps}: {error}");
+    }
+    let own = with(
+        "run-a",
+        &json!({"caps": {"max_turns": 2, "max_wall_ms": 1000}}),
+    );
+    begin(&ledger, own, Some(LEAD)).unwrap();
+}
+
+/// In `sandbox_eval` nobody is asked: whatever another mode asks about is refused. So a `plan` below it could do more.
+#[test]
+fn nothing_but_an_evaluation_begins_below_an_evaluation() {
+    let (_home, ledger) = lead(&json!({"mode": "sandbox_eval"}));
+    for mode in ["plan", "ask", "worktree", "accept_edits"] {
+        let error = begin(&ledger, with("run-a", &json!({"mode": mode})), Some(LEAD)).unwrap_err();
+        assert!(error.to_string().starts_with("/mode"), "{mode}: {error}");
+    }
+    let reader = with(
+        "run-a",
+        &json!({"mode": "sandbox_eval", "editable_scope": []}),
+    );
+    begin(&ledger, reader, Some(LEAD)).unwrap();
+}
+
+fn rooted(run: &str, root: &str, places: &[&str]) -> TaskContract {
+    let project = json!({"project_id": "project-one", "root": root, "display_name": "Project one"});
+    with(run, &json!({"project": project, "editable_scope": places}))
+}
+
+/// Places are compared by their names in the project. In another folder the same name is another place.
+#[test]
+fn a_run_below_another_one_works_in_its_folder() {
+    let (_home, ledger) = lead(&json!({"editable_scope": ["src"]}));
+    for root in ["/Users/example/project/src", "/Users/example/other"] {
+        let error = begin(&ledger, rooted("run-a", root, &["src"]), Some(LEAD)).unwrap_err();
+        assert!(error.to_string().starts_with("/project/root"), "{error}");
+    }
+}
+
+fn folder(path: &str, inode: &str) -> Folder {
+    Folder {
+        path: path.into(),
+        device: "1".into(),
+        inode: inode.into(),
+    }
+}
+
+fn begin_in(
+    ledger: &Ledger,
+    contract: TaskContract,
+    above: Option<&str>,
+    folder: &Folder,
+    is_copy_of_above: bool,
+) -> Result<RunRecord, LedgerError> {
+    let request = SubmitRun {
+        key: key(&format!("submit-{}", contract.run_id.0)),
+        contract,
+        parent_run_id: above.map(str::to_owned),
+    };
+    let place = Workplace {
+        folder,
+        is_copy_of_above,
+    };
+    runs::submit_in(ledger, request, None, Some(&place)).map(|answer| answer.value)
+}
+
+/// The kernel has looked at the disk: the name in the contract does not count, but the folder to which it leads.
+#[test]
+fn a_run_below_another_one_works_in_the_same_real_folder_or_in_a_copy() {
+    let (home, ledger) = fresh();
+    seed_session(&home, SESSION);
+    let first = folder("/Users/example/project", "7");
+    let same_name = "/Users/example/project";
+    begin_in(
+        &ledger,
+        rooted(LEAD, same_name, &["."]),
+        None,
+        &first,
+        false,
+    )
+    .unwrap();
+    // The name leads to another folder now.
+    let turned = folder(same_name, "8");
+    let late = rooted("run-a", same_name, &["src"]);
+    let error = begin_in(&ledger, late, Some(LEAD), &turned, false).unwrap_err();
+    assert!(error.to_string().starts_with("/project/root"), "{error}");
+    // Another name for the same one.
+    let link = rooted("run-a", "/Users/example/link", &["src"]);
+    begin_in(&ledger, link, Some(LEAD), &first, false).unwrap();
+    // The copies of a project come together in the end, so a place is taken in all of them.
+    let copy = folder("/Users/example/copies/one", "9");
+    let same = rooted("run-b", &copy.path, &["src/deep"]);
+    let error = begin_in(&ledger, same, Some(LEAD), &copy, true).unwrap_err();
+    assert_eq!(error.code(), "ERR_WRITE_TAKEN");
+    let free = rooted("run-b", &copy.path, &["docs"]);
+    begin_in(&ledger, free, Some(LEAD), &copy, true).unwrap();
+    // A copy can lie in the folder of somebody else. Then one place of the disk has two names.
+    let inside = folder("/Users/example/project/src/copy", "10");
+    let nested = rooted("run-c", &inside.path, &["tests"]);
+    let error = begin_in(&ledger, nested, Some(LEAD), &inside, true).unwrap_err();
+    assert!(error.to_string().contains("run run-a"), "{error}");
 }
 
 #[test]
@@ -221,6 +400,66 @@ fn a_place_is_free_again_when_its_helper_has_ended() {
     );
     cancel(&ledger, "run-a");
     helper(&ledger, "run-b", &["src/x"]).unwrap();
+}
+
+/// The command of a run that was cancelled needs a moment to stop, and writes until then.
+#[test]
+fn a_place_is_taken_until_the_last_command_of_its_helper_has_ended() {
+    let (_home, ledger) = lead(&json!({}));
+    helper(&ledger, "run-a", &["src"]).unwrap();
+    let effect = dispatched(&ledger, "run-a");
+    cancel(&ledger, "run-a");
+    let error = helper(&ledger, "run-b", &["src/x"]).unwrap_err();
+    assert_eq!(error.code(), "ERR_WRITE_TAKEN", "{error}");
+    effects::confirm(&ledger, &effect, 0).unwrap();
+    helper(&ledger, "run-b", &["src/x"]).unwrap();
+    // When its worker is lost, the kernel gives the outcome up. Nothing of it runs any more then.
+    dispatched(&ledger, "run-b");
+    cancel(&ledger, "run-b");
+    assert!(helper(&ledger, "run-c", &["src/x"]).is_err());
+    assert!(runs::abandon_ended(&ledger, "run-b", |_| true).unwrap());
+    helper(&ledger, "run-c", &["src/x"]).unwrap();
+}
+
+/// The run above has given the place away, and it gets it back when the lower one has ended.
+#[test]
+fn a_run_begins_nothing_while_a_run_below_it_works_in_its_folder() {
+    let (_home, ledger) = lead(&json!({"editable_scope": ["src", "docs"]}));
+    let reader = json!({"mode": "plan", "editable_scope": []});
+    begin(&ledger, with("run-reader", &reader), Some(LEAD)).unwrap();
+    let own = dispatched(&ledger, LEAD);
+    effects::confirm(&ledger, &own, 0).unwrap();
+    helper(&ledger, "run-a", &["src/one"]).unwrap();
+    let effect = effects::NewEffect {
+        kind: "command".into(),
+        target: "make".into(),
+        before_sha256: None,
+        after_sha256: None,
+        approval_id: None,
+    };
+    let error = effects::prepare(&ledger, LEAD, 0, &effect).unwrap_err();
+    assert_eq!(error.code(), "ERR_WRITE_TAKEN");
+    assert!(error.to_string().contains("run-a"), "{error}");
+    // The lower one works.
+    dispatched(&ledger, "run-a");
+    cancel(&ledger, "run-a");
+    assert!(effects::prepare(&ledger, LEAD, 0, &effect).is_err());
+    runs::abandon_ended(&ledger, "run-a", |_| true).unwrap();
+    effects::prepare(&ledger, LEAD, 0, &effect).unwrap();
+}
+
+/// In a copy of its own the helper disturbs nobody.
+#[test]
+fn a_run_goes_on_while_the_run_below_it_works_in_a_copy() {
+    let (home, ledger) = fresh();
+    seed_session(&home, SESSION);
+    let first = folder("/Users/example/project", "7");
+    let copy = folder("/Users/example/project-a", "9");
+    let own = rooted(LEAD, &first.path, &["."]);
+    begin_in(&ledger, own, None, &first, false).unwrap();
+    let part = rooted("run-a", &copy.path, &["src"]);
+    begin_in(&ledger, part, Some(LEAD), &copy, true).unwrap();
+    dispatched(&ledger, LEAD);
 }
 
 /// The helper that takes over from one that failed stands below it, so it holds the same places, and the next one hears about it.
@@ -300,6 +539,161 @@ fn nothing_begins_below_a_task_that_somebody_has_cancelled() {
     }
 }
 
+/// Whatever begins below an ended run is ended by nobody.
+#[test]
+fn nothing_begins_below_a_run_that_has_done_its_work() {
+    let (_home, ledger) = lead(&json!({}));
+    go(&ledger, LEAD, &[RunState::Running, RunState::Verifying]);
+    end(&ledger, LEAD, "succeeded").unwrap();
+    let error = helper(&ledger, "run-late", &["a"]).unwrap_err();
+    assert_eq!(error.code(), "ERR_INVALID_TRANSITION", "{error}");
+    // Somebody may look at the work, and has nobody below who could change it.
+    let look = json!({"mode": "plan", "editable_scope": ["."]});
+    begin(&ledger, with("run-look", &look), Some(LEAD)).unwrap();
+    assert!(below(&ledger, "run-late", &["a"], "run-look").is_err());
+}
+
+/// Work that did not come to its end is not looked at. Somebody goes on with it, or nobody.
+#[test]
+fn nobody_looks_at_a_run_that_was_cancelled() {
+    let (_home, ledger) = lead(&json!({}));
+    cancel(&ledger, LEAD);
+    let look = with("run-look", &json!({"mode": "plan", "editable_scope": []}));
+    let error = begin(&ledger, look, Some(LEAD)).unwrap_err();
+    assert_eq!(error.code(), "ERR_INVALID_TRANSITION", "{error}");
+}
+
+#[test]
+fn a_failed_run_is_taken_over_once() {
+    let (_home, ledger) = lead(&json!({}));
+    go(&ledger, LEAD, &[RunState::Running]);
+    end(&ledger, LEAD, "failed").unwrap();
+    below(&ledger, "run-lead-2", &["."], LEAD).unwrap();
+    // It has helpers of its own, and it can fail too.
+    below(&ledger, "run-a", &["a"], "run-lead-2").unwrap();
+    let error = below(&ledger, "run-lead-3", &["."], LEAD).unwrap_err();
+    assert_eq!(error.code(), "ERR_INVALID_TRANSITION", "{error}");
+    go(&ledger, "run-lead-2", &[RunState::Running]);
+    end(&ledger, "run-lead-2", "failed").unwrap();
+    below(&ledger, "run-lead-3", &["."], "run-lead-2").unwrap();
+    // A person cancels the run that stands for the task. Nobody goes on with it from another place.
+    cancel(&ledger, "run-lead-3");
+    for above in [LEAD, "run-lead-2", "run-lead-3", "run-a"] {
+        let error = below(&ledger, "run-late", &["."], above).unwrap_err();
+        assert_eq!(error.code(), "ERR_INVALID_TRANSITION", "{above}: {error}");
+    }
+}
+
+/// A helper fails, its lead ends, and only then somebody wants to take over from the helper.
+#[test]
+fn nobody_takes_over_from_a_helper_when_its_lead_has_ended() {
+    for lead_end in ["succeeded", "failed", "budget_exhausted"] {
+        let (_home, ledger) = lead(&json!({}));
+        go(&ledger, LEAD, &[RunState::Running, RunState::Verifying]);
+        helper(&ledger, "run-a", &["a"]).unwrap();
+        go(&ledger, "run-a", &[RunState::Running]);
+        end(&ledger, "run-a", "failed").unwrap();
+        end(&ledger, LEAD, lead_end).unwrap();
+        let error = below(&ledger, "run-a2", &["a"], "run-a").unwrap_err();
+        assert_eq!(
+            error.code(),
+            "ERR_INVALID_TRANSITION",
+            "{lead_end}: {error}"
+        );
+    }
+}
+
+/// The one that takes over is a helper of the same lead, so it ends with it, at every length of the line.
+#[test]
+fn whoever_takes_over_from_a_helper_ends_with_the_lead() {
+    let (_home, ledger) = lead(&json!({}));
+    helper(&ledger, "run-a", &["a"]).unwrap();
+    for (failed, next) in [("run-a", "run-a2"), ("run-a2", "run-a3")] {
+        go(&ledger, failed, &[RunState::Running]);
+        end(&ledger, failed, "failed").unwrap();
+        below(&ledger, next, &["a"], failed).unwrap();
+    }
+    cancel(&ledger, LEAD);
+    assert_eq!(state(&ledger, "run-a3").1.as_deref(), Some("above_ended"));
+}
+
+/// Success says that the whole task is done. An outcome that nobody knows is never called done.
+#[test]
+fn a_run_does_not_succeed_while_the_outcome_of_a_run_below_it_is_open() {
+    let (_home, ledger) = lead(&json!({}));
+    go(&ledger, LEAD, &[RunState::Running, RunState::Verifying]);
+    helper(&ledger, "run-a", &["a"]).unwrap();
+    below(&ledger, "run-deep", &["a"], "run-a").unwrap();
+    let effect = dispatched(&ledger, "run-deep");
+    let refused = |when: &str| {
+        let error = end(&ledger, LEAD, "succeeded").unwrap_err();
+        assert_eq!(error.code(), "ERR_RECONCILE_REQUIRED", "{when}: {error}");
+        assert!(error.to_string().contains("run-deep"), "{when}: {error}");
+    };
+    refused("on its way");
+    effects::mark_unknown(&ledger, &effect, 0).unwrap();
+    refused("unknown");
+    cancel(&ledger, "run-a");
+    refused("unknown, and its run has ended");
+    effects::reconcile(&ledger, &effect).unwrap();
+    end(&ledger, LEAD, "succeeded").unwrap();
+}
+
+/// It can always end in another way, and then the receipt of the lower run says what is open.
+#[test]
+fn a_run_can_fail_while_the_outcome_of_a_run_below_it_is_open() {
+    let (_home, ledger) = lead(&json!({}));
+    go(&ledger, LEAD, &[RunState::Running]);
+    helper(&ledger, "run-a", &["a"]).unwrap();
+    dispatched(&ledger, "run-a");
+    end(&ledger, LEAD, "failed").unwrap();
+    let receipt = runs::receipt(&ledger, "run-a").unwrap().unwrap();
+    assert_eq!(receipt.outstanding_effects.len(), 1);
+}
+
+/// A thread of the kernel has a small stack, and a debug build uses much of it.
+#[test]
+fn a_long_line_of_runs_ends_at_once() {
+    const LEVELS: usize = 400;
+    let (_home, ledger) = lead(&json!({}));
+    let mut above = LEAD.to_owned();
+    for level in 0..LEVELS {
+        let run = format!("run-{level:05}");
+        below(&ledger, &run, &["a"], &above).unwrap();
+        above = run;
+    }
+    std::thread::scope(|scope| {
+        let small = std::thread::Builder::new().stack_size(1024 * 1024);
+        let ended = small.spawn_scoped(scope, || cancel(&ledger, LEAD)).unwrap();
+        ended.join().unwrap();
+    });
+    assert_eq!(
+        state(&ledger, &above),
+        (RunState::Cancelled, Some("above_ended".into()))
+    );
+    // Whoever stops them begins with the lowest one.
+    let names = runs::below(&ledger, LEAD).unwrap();
+    assert_eq!((names.len(), &names[0]), (LEVELS, &above));
+}
+
+/// Each of them names as many places as a contract can hold. The look happens while nobody else can write.
+#[test]
+fn many_places_are_compared_quickly() {
+    let (_home, ledger) = lead(&json!({}));
+    let mut last = Duration::ZERO;
+    for run in 0..10 {
+        let scope: Vec<String> = (0..4096)
+            .map(|place| format!("folder-{run}/deep/deeper/place-{place}"))
+            .collect();
+        let texts: Vec<&str> = scope.iter().map(String::as_str).collect();
+        let begun = Instant::now();
+        helper(&ledger, &format!("run-{run}"), &texts).unwrap();
+        last = begun.elapsed();
+    }
+    // Before, 1.8 s in a release build and much more in a debug one. The wide limit is for a busy computer.
+    assert!(last < Duration::from_secs(5), "{last:?}");
+}
+
 /// Whoever goes on with the last conversation means their own, and not one that a helper of it has had since.
 #[test]
 fn the_talk_of_a_helper_is_no_conversation_of_the_person() {
@@ -322,6 +716,23 @@ fn the_talk_of_a_helper_is_no_conversation_of_the_person() {
         sessions::get(&ledger, &own.session_id).unwrap().session_id,
         own.session_id
     );
+}
+
+/// A person has begun a task in this conversation. That a helper of another task works in it later does not hide it.
+#[test]
+fn a_conversation_of_the_person_stays_in_the_list() {
+    let (_home, ledger) = lead(&json!({}));
+    let own = sessions::create(&ledger, &usual_session()).unwrap();
+    let in_it = |run: &str| {
+        let mut contract = with(run, &json!({"editable_scope": ["a"]}));
+        contract.session_id = serde_json::from_value(json!(own.session_id)).unwrap();
+        contract
+    };
+    begin(&ledger, in_it("run-own"), None).unwrap();
+    cancel(&ledger, "run-own");
+    begin(&ledger, in_it("run-a"), Some(LEAD)).unwrap();
+    let listed = sessions::list(&ledger, None, 50).unwrap();
+    assert!(listed.iter().any(|one| one.session_id == own.session_id));
 }
 
 fn place() -> impl Strategy<Value = String> {

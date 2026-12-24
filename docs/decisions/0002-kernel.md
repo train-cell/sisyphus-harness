@@ -636,22 +636,37 @@ A run can name the run above it (`parent_run_id`). It is a helper of that task, 
 such runs three rules. The ledger holds them in the transaction that makes or ends a run, so no caller can forget them, and two helpers that
 begin in the same moment cannot both pass.
 
-1. **It may do nothing that the run above it may not.** It belongs to the same project, asks at least as often (`plan` least of all, then `ask`,
-   `worktree`, `accept_edits`; `sandbox_eval` only below itself), changes no other places, has no other kinds of tools, sends its words to
-   nobody else, and has a deadline that is no later when the run above it has one. The refusal is `ERR_CONTRACT_RULE` with the member.
-2. **Two runs of one task that work at once never may change the same place.** Asked are all open runs of the task but the ones above the new
-   one, which wait for it. The later one is refused with `ERR_WRITE_TAKEN` (-32002) and the ID of the run that has the place; when that one has
-   ended, the place is free. Places are compared by their names without case and in one form of Unicode, so another spelling is no other
-   place. A link is no way around it, because the permissions change nothing behind a link. A `plan` changes nothing and takes no place.
+1. **It may do nothing that the run above it may not.** It asks at least as often (`plan` least of all, then `ask`, `worktree`,
+   `accept_edits`), changes no other places, has no other kinds of tools, sends its words to nobody else, and has no more turns, no more time
+   and no later deadline when the run above it has a limit for them. Below a `sandbox_eval` begins only another one: nobody is asked there, so a
+   `plan` would get a question where the run above it gets a no. The refusal is `ERR_CONTRACT_RULE` with the member. A run above that belongs to
+   another project is `ERR_NOT_FOUND`, like one that is not there.
+2. **Two runs of one task that work at once never may change the same place.** Asked are all runs of the task that work, but the ones above the
+   new one. The later one is refused with `ERR_WRITE_TAKEN` (-32002) and the ID of the run that has the place.
+   - *A place* is compared by its name in the project, without case and in one form of Unicode, so another spelling is no other place. A link is
+     no way around it, because the permissions change nothing behind a link. A `plan` changes nothing and takes no place.
+   - *The folder* of the lower run has to be the one of the run above it, by its real path and its numbers, or a worktree of the same repository
+     in which it is the same part. So one name always means one place. A `.git` file is believed only when the data that it names point
+     back to it, and the main checkout is no worktree. Which worktree it is, says whoever submits the run. All copies come together
+     in the end, so a place is taken in all of them.
+   - *A run works* until it has ended and none of its effects is on its way any more. The command of a cancelled run needs a moment to stop,
+     and until then its place is taken. Whoever wants the place asks again.
+   - *The run above* is no such pair with the lower one, whose places are a part of its own. It waits instead: while somebody below it works in
+     its own folder, it begins no effect (`ERR_WRITE_TAKEN`). In a copy the lower one disturbs nobody.
 3. **It does not outlive the run above it.** Whatever ends a run (its worker, a cancel, a close, the kernel itself) ends every open run below
-   it in the same transaction, as `cancelled` with the reason `above_ended`. The kernel then stops the commands of each of them, with all
-   their processes. An effect that a helper had begun stays in its receipt as an open one. Nothing begins below a cancelled run.
+   it in the same transaction, as `cancelled` with the reason `above_ended`, the lowest one first. The kernel then stops the commands of each of
+   them, with all their processes. `run.finish` and `run.close` are answered when these commands have ended, `run.cancel` at once. An effect that
+   a helper had begun stays in its receipt as an open one, and no run succeeds while the outcome of a run below it is open.
+   - Nothing begins below a run that has ended, with two exceptions. Below a *failed* run begins the one that takes its task over. There is one of
+     them (`runs.takes_over`), and it has the place of the failed one: when that one was a helper, its lead has to work still. Below a run that has
+     *succeeded* somebody may look at the work, in a run that may change no place, like the critic of §8.3.
 
 What each helper really writes is held by the permissions of its own run, as for every run: this section only makes sure that these rights do not
 meet. The limits of the run above count for all of them together (see above).
 
 `ledger.session_list` leaves out the session of a helper that has one of its own: whoever goes on with the last conversation of a project
-means the task, and not the talk of a part of it. `ledger.session_get` still reads it.
+means the task, and not the talk of a part of it. A session in which a task has begun stays in the list, also when a helper works in it later.
+`ledger.session_get` reads all of them.
 
 ## What a worker writes
 

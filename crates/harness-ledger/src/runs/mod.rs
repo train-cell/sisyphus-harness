@@ -13,10 +13,11 @@ mod list;
 mod lost;
 mod message;
 mod origins;
+mod places;
 mod transitions;
 
 pub use crate::stream::{Feed, feed};
-pub use below::{ABOVE_ENDED, WRITE_TAKEN, below};
+pub use below::{ABOVE_ENDED, WRITE_TAKEN, Workplace, below};
 pub use commands::{Answer, CommandKey};
 pub use events::{
     EventDraft, EventReceipt, RunEventRequest, append_event, append_event_with, events_after,
@@ -30,6 +31,7 @@ pub use message::{EventMessage, RunEntry};
 pub use origins::{foreground, is_for_a_person, origins, origins_in, working};
 pub use transitions::{ALL_STATES, allowed, is_terminal};
 
+pub(crate) use below::check_waits;
 pub(crate) use commands::{fresh, lookup, request_digest, store};
 pub(crate) use events::{insert_event, insert_state_event};
 pub(crate) use finish::open_effects;
@@ -113,7 +115,7 @@ pub fn submit_in(
     ledger: &Ledger,
     request: SubmitRun,
     origin: Option<OriginId>,
-    folder: Option<&Folder>,
+    workplace: Option<&Workplace<'_>>,
 ) -> Result<Answer<RunRecord>> {
     let contract_value = to_json(&request.contract)?;
     decode::<TaskContract>(&contract_value)?;
@@ -149,19 +151,17 @@ pub fn submit_in(
             return Err(LedgerError::CommandConflict);
         }
         check_session(tx, &request.contract)?;
-        if let Some(parent) = &request.parent_run_id {
-            if !exists(tx, "runs", "run_id", parent)? {
-                return Err(LedgerError::NotFound(format!("parent run {parent}")));
-            }
-            below::check(tx, &request.contract, parent)?;
-        }
+        let takes_over = match &request.parent_run_id {
+            Some(parent) => below::check(tx, &request.contract, workplace, parent)?,
+            None => false,
+        };
         let project_id = request.contract.project.project_id.0.clone();
         let base_revision = request.contract.base_revision.clone();
         tx.execute(
             "INSERT INTO runs (run_id, session_id, parent_run_id, project_id, base_revision, contract_json,
                                contract_revision, state, state_reason, last_seq, lease_epoch, deadline_utc,
-                               receipt_json, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'accepted', NULL, 0, 0, ?8, NULL, ?9, ?9)",
+                               receipt_json, created_at, updated_at, takes_over)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'accepted', NULL, 0, 0, ?8, NULL, ?9, ?9, ?10)",
             params![
                 run_id,
                 request.contract.session_id.0,
@@ -172,10 +172,11 @@ pub fn submit_in(
                 request.contract.contract_revision,
                 deadline_utc,
                 now,
+                takes_over,
             ],
         )?;
-        if let Some(folder) = folder {
-            folder::keep(tx, &run_id, folder)?;
+        if let Some(place) = workplace {
+            folder::keep(tx, &run_id, place.folder)?;
         }
         origins::insert(tx, &run_id, request.parent_run_id.as_deref(), origin)?;
         crate::blobs::refer_in(tx, "run", &run_id, [&contract_value])?;

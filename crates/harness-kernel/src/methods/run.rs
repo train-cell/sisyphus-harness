@@ -102,6 +102,14 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     }
     // A command that begins looks at the projects under the same lock, so of the two one sees the other.
     let folder = project_folder::of_new_run(context.app, &contract.project.root)?;
+    let is_copy_of_above = match (&folder, &parent_run_id) {
+        (Some(folder), Some(above)) => project_folder::is_copy_of(context.app, folder, above)?,
+        _ => false,
+    };
+    let workplace = folder.as_ref().map(|folder| runs::Workplace {
+        folder,
+        is_copy_of_above,
+    });
     let answer = runs::submit_in(
         &context.app.ledger,
         SubmitRun {
@@ -113,7 +121,7 @@ pub fn submit(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             parent_run_id,
         },
         origin,
-        folder.as_ref(),
+        workplace.as_ref(),
     )
     .map_err(KernelError::from)?;
     with_token(context, &answer.value)
@@ -229,12 +237,23 @@ pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     Ok(json!({"run": to_value(&answer.value)?}))
 }
 
-/// The runs below a run have ended with it, in the same transaction. Here their commands stop too, with every process of them.
-pub(super) fn stop_below(app: &App, run_id: &str) -> Result<(), KernelError> {
+/// The runs below a run have ended with it, in the same transaction. Here their commands are told to stop too, with every process of them. The
+/// answer has these runs with their last leases.
+pub(super) fn stop_below(app: &App, run_id: &str) -> Result<Vec<(String, i64)>, KernelError> {
+    let mut stopped = Vec::new();
     for below in runs::below(&app.ledger, run_id).map_err(KernelError::from)? {
         app.guards.stop_commands(&below);
         let record = runs::get(&app.ledger, &below).map_err(KernelError::from)?;
         app.workers.ended(&below, record.lease_epoch);
+        stopped.push((below, record.lease_epoch));
+    }
+    Ok(stopped)
+}
+
+/// Stops them and waits until none of their commands is left: nothing goes on in a task that is over.
+pub(super) fn end_below(app: &App, run_id: &str) -> Result<(), KernelError> {
+    for (below, lease_epoch) in stop_below(app, run_id)? {
+        app.guards.end_commands(&below, lease_epoch, || {})?;
     }
     Ok(())
 }
