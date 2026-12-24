@@ -4,10 +4,11 @@
 //! This module checks what a profile says about itself. Whether it belongs to this computer, and how much of its limits
 //! counts, the kernel decides, because the ledger does not know the computer.
 
-use crate::clock::{utc_input, utc_millis};
+use crate::clock::utc_millis;
 use crate::codec::{check_contract, digest, from_stored, parse_stored};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
+use crate::measured::{age_seconds, time_of, unreadable};
 use harness_protocol::contracts_generated::ability_generated::HardwareProfile;
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -16,10 +17,6 @@ use std::collections::BTreeSet;
 
 /// How many profiles stay, the newest among them.
 pub const KEPT: u32 = 20;
-
-/// How far the time of a measurement may lie ahead. The program that measures and the kernel read the same clock, so more
-/// than this is a wrong time, and a wrong time would make an old measurement look new for ever.
-const AHEAD_MS: i64 = 5 * 60 * 1000;
 
 /// What `ability.record_hardware` answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,8 +42,7 @@ impl Newest {
     /// is wrong now.
     #[must_use]
     pub fn age_seconds(&self, now_ms: i64) -> Option<i64> {
-        let measured = utc_millis(&self.measured_utc)?;
-        (measured <= now_ms + AHEAD_MS).then(|| ((now_ms - measured) / 1000).max(0))
+        age_seconds(&self.measured_utc, now_ms)
     }
 
     /// The profile as its contract type.
@@ -116,17 +112,6 @@ pub fn newest(ledger: &Ledger) -> Result<Option<Newest>> {
     }))
 }
 
-/// One wrong bit makes a text that is no text. SQLite does not notice it, so it is an error of the value and not of the file.
-fn unreadable(error: rusqlite::Error) -> LedgerError {
-    use rusqlite::Error::{FromSqlConversionFailure, InvalidColumnType, Utf8Error};
-    match error {
-        FromSqlConversionFailure(..) | InvalidColumnType(..) | Utf8Error(..) => {
-            LedgerError::Corrupt(format!("the stored measurement does not read: {error}"))
-        }
-        other => other.into(),
-    }
-}
-
 /// Refuses a profile that does not explain itself: a reading twice, a missing value or a limit without a reason, a reason
 /// that names a reading that is not there, or a time ahead of the clock. Returns the time in the stored form.
 fn check(profile: &Value, now_ms: i64) -> Result<String> {
@@ -185,15 +170,7 @@ fn check(profile: &Value, now_ms: i64) -> Result<String> {
             ));
         }
     }
-    let given = profile["measured_utc"].as_str().unwrap_or_default();
-    let measured = utc_input("/measured_utc", given)?;
-    if utc_millis(&measured).is_none_or(|millis| millis > now_ms + AHEAD_MS) {
-        return Err(rule(
-            "/measured_utc".into(),
-            "this time has not come yet; look at the clock of this computer",
-        ));
-    }
-    Ok(measured)
+    time_of(profile, now_ms)
 }
 
 fn rule(path: String, message: &str) -> LedgerError {

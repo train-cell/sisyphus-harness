@@ -22,7 +22,7 @@ pub enum BodyClass {
 
 /// The members that a conversation can have. One that is not here could name another model, another price or another place,
 /// so a new one is added only after somebody has read what it does.
-const CHAT: [&str; 34] = [
+const CHAT: [&str; 35] = [
     "model",
     "messages",
     "input",
@@ -55,6 +55,9 @@ const CHAT: [&str; 34] = [
     "frequency_penalty",
     "repetition_penalty",
     "cache_control",
+    // Only says which machine of OpenAI answers, so that a conversation finds its cache again. It has no price
+    // (<https://developers.openai.com/api/docs/guides/prompt-caching>, read on 2026-12-23).
+    "prompt_cache_key",
     "store",
     "n",
 ];

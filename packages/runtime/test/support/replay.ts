@@ -91,6 +91,8 @@ export async function replay(
   return { server: running, adapter, bodies };
 }
 
+export const isOpen = (server: ReplayServer): boolean => open.includes(server);
+
 export async function closeReplays(): Promise<void> {
   for (const server of open.splice(0)) await server.close();
 }

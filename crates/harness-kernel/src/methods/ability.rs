@@ -1,11 +1,18 @@
 //! `ability.record_hardware` and `ability.hardware` (plan Appendix J1): what this computer can do, as it was measured.
+//! `ability.record_model`, `ability.level` and `ability.lower` (Appendix J2 and J3): what a model can do, and what it may do with that.
 
-use super::{Context, only_keys, write};
+use super::{Context, decode, only_keys, write};
+use crate::ability::{Judged, Policy, Reason, judge};
 use crate::errors::KernelError;
 use crate::room;
 use harness_guards::at_once::Machine;
-use harness_ledger::{LedgerError, hardware};
+use harness_ledger::ability::{ModelRef, Standing};
+use harness_ledger::{LedgerError, ability, hardware};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+/// The longest reason that an owner can give, in letters.
+const LONGEST_REASON: usize = 500;
 
 /// `ability.record_hardware`: keeps a measurement of this computer. One of another computer, or of another version of its system,
 /// says nothing about this one, so it is refused.
@@ -67,4 +74,129 @@ pub fn hardware(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
         "limits": limits,
         "at_once": at_once,
     }))
+}
+
+/// `ability.record_model`: keeps what a measurement of a model has shown. It has to come from the exercises of this build, and the ledger
+/// compares it with the runs that it names. A level is not in it: nobody can send one.
+pub fn record_model(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    harness_protocol::validate("AbilityReceipt", params)
+        .map_err(|error| KernelError::params(&error))?;
+    let suite = Policy::built_in().map(|policy| &policy.suite);
+    let is_ours = suite.is_some_and(|ours| {
+        params["suite"]["version"] == ours.version && params["suite"]["sha256"] == ours.sha256
+    });
+    if !is_ours {
+        return Err(KernelError::contract_rule(
+            "/suite",
+            "these are not the exercises of this build",
+        ));
+    }
+    write(
+        context,
+        "ability.record_model",
+        params,
+        |ledger, tx, receipt: Value| {
+            let recorded = ability::record_in(ledger, tx, &receipt)?;
+            serde_json::to_value(recorded).map_err(|error| LedgerError::Internal(error.to_string()))
+        },
+    )
+}
+
+/// One exact model, as its provider and its receipt name it.
+#[derive(Deserialize, Serialize)]
+struct ModelAsk {
+    provider_id: String,
+    model_id: String,
+    version: String,
+    #[serde(default)]
+    quantization: Option<String>,
+}
+
+/// `ability.level`: what a model may change in the harness now, and why. It is worked out for each question and stored nowhere.
+pub fn level(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: ModelAsk = decode(params)?;
+    let model = ModelRef {
+        provider_id: &ask.provider_id,
+        model_id: &ask.model_id,
+        version: &ask.version,
+        quantization: ask.quantization.as_deref(),
+    };
+    let ledger = &context.app.ledger;
+    let standing = match ability::standing(ledger, &model) {
+        Ok(standing) => Some(standing),
+        Err(LedgerError::Corrupt(_)) => None,
+        Err(error) => return Err(error.into()),
+    };
+    Ok(told(standing.as_ref(), ledger.now_ms()))
+}
+
+#[derive(Deserialize, Serialize)]
+struct LowerAsk {
+    provider_id: String,
+    model_id: String,
+    version: String,
+    #[serde(default)]
+    quantization: Option<String>,
+    level: u8,
+    reason: String,
+}
+
+/// `ability.lower`: the owner gives a model less than its measurement does. Nobody can give it more.
+pub fn lower(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let reason = params["reason"].as_str().unwrap_or_default();
+    if reason.trim().is_empty() || reason.chars().count() > LONGEST_REASON {
+        return Err(KernelError::contract_rule(
+            "/reason",
+            "a reason has between 1 and 500 letters",
+        ));
+    }
+    write(
+        context,
+        "ability.lower",
+        params,
+        |ledger, tx, ask: LowerAsk| {
+            let model = ModelRef {
+                provider_id: &ask.provider_id,
+                model_id: &ask.model_id,
+                version: &ask.version,
+                quantization: ask.quantization.as_deref(),
+            };
+            let now_ms = ledger.now_ms();
+            let before = ability::standing_in(tx, &model)?;
+            let has = judge(Policy::built_in(), &before, now_ms).level;
+            if ask.level >= has {
+                return Err(LedgerError::ContractRule {
+                    path: "/level".into(),
+                    message: format!("the model has level {has} now, and this can only go down"),
+                });
+            }
+            ability::lower_in(ledger, tx, &model, ask.level, &ask.reason)?;
+            Ok(told(Some(&ability::standing_in(tx, &model)?), now_ms))
+        },
+    )
+}
+
+/// The answer about a model. `None` is a measurement that is there and does not read.
+fn told(standing: Option<&Standing>, now_ms: i64) -> Value {
+    let policy = Policy::built_in();
+    let judged = standing.map_or(Judged::nothing(Reason::Damaged), |standing| {
+        judge(policy, standing, now_ms)
+    });
+    let newest = match standing {
+        Some(Standing::Measured(newest)) => json!({
+            "age_seconds": newest.age_seconds(now_ms),
+            "lowered": newest.lowered,
+            "receipt": newest.receipt,
+            "recorded_at": newest.recorded_at,
+        }),
+        _ => Value::Null,
+    };
+    json!({
+        "level": judged.level,
+        "reason": judged.reason,
+        "text": judged.reason.text(),
+        "held_by": judged.held_by,
+        "newest": newest,
+        "rules": policy,
+    })
 }

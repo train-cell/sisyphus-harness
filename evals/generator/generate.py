@@ -25,7 +25,7 @@ from pathlib import Path
 
 import families_private
 import families_sealed
-from generator_kit import Draft, Families, digest
+from harness_eval.drafts import Draft, Families, digest
 from harness_eval.graders.authoring import write_task
 from harness_eval.graders.selftest import self_test
 from harness_eval.graders.spec import load_task

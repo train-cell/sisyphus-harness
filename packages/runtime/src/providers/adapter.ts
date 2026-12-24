@@ -15,7 +15,14 @@ import { parseStrict } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
 import { retryAfterMs } from "../retry/retry-after.ts";
 import type { CredentialBroker } from "./credentials.ts";
-import { endpointUrl, type FetchFunction, guardedFetch, isLoopback, NO_KEY } from "./transport.ts";
+import {
+  type Carrier,
+  endpointUrl,
+  type FetchFunction,
+  guardedFetch,
+  isLoopback,
+  NO_KEY,
+} from "./transport.ts";
 import type {
   Dialect,
   HttpAnswer,
@@ -37,8 +44,10 @@ export interface AdapterOptions {
   /** OpenAI-compatible: up to and with `/v1`. Anthropic: without it. */
   readonly baseUrl: string;
   readonly models: readonly ModelInfo[];
-  /** Needed for every endpoint outside this computer. */
+  /** Needed for every endpoint outside this computer that has no carrier. */
   readonly broker?: CredentialBroker;
+  /** Sends the requests itself, with the key. In this product the kernel does (`kernelCarrier`). */
+  readonly carrier?: Carrier;
   readonly fetch?: FetchFunction;
   readonly maxResponseBytes?: number;
   readonly now?: () => number;
@@ -140,6 +149,7 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
     baseUrl,
     dialectHeaders: parts.headers,
     ...(options.broker === undefined ? {} : { broker: options.broker }),
+    ...(options.carrier === undefined ? {} : { carrier: options.carrier }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });
 

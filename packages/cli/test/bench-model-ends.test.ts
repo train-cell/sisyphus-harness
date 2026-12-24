@@ -1,0 +1,217 @@
+/** `bench model` when it does not come to its end, and what it asks before: no yes, no money left, a server that breaks, another model behind the name. */
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ModelLevel } from "@harness/protocol";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { modelBench } from "../src/commands/bench-model.ts";
+import { COMMANDS } from "../src/commands.ts";
+import {
+  type Kind,
+  liar,
+  type Student,
+  strong,
+  student,
+  type Task,
+  tasksOf,
+} from "./support/student.ts";
+import type { Around } from "./support/terminal.ts";
+import { Workshop } from "./support/workshop.ts";
+
+const SEED = "c4".repeat(32);
+const PRICE = {
+  ...{ input_per_mtok: 1, cached_input_per_mtok: 1, output_per_mtok: 1, as_of: "2026-12-01" },
+};
+/** Only a net under a measurement that hangs: on a busy computer its real runs take minutes. */
+const HANGS = 900_000;
+const commands = COMMANDS as unknown[];
+const place = COMMANDS.findIndex(({ name }) => name === "bench model");
+const real = COMMANDS[place];
+let tasks: readonly Task[];
+let shop: Workshop;
+let temporary: string;
+let model: Student;
+
+beforeAll(async () => {
+  tasks = tasksOf(SEED);
+  shop = await Workshop.open();
+  temporary = mkdtempSync(join(tmpdir(), "t-"));
+  commands[place] = modelBench({ seed: () => SEED, atOnce: [1] });
+});
+afterEach(async () => {
+  await model.close();
+  // Whatever happened: no project of an exercise is left, and nobody has a result of it.
+  expect(readdirSync(temporary)).toEqual([]);
+});
+afterAll(async () => {
+  commands[place] = real;
+  rmSync(temporary, { recursive: true, force: true });
+  await shop.close();
+});
+
+async function play(kind: Kind, more: object = {}, id = "tiny:1b"): Promise<void> {
+  model = await student(tasks, kind, id);
+  const settings = { id, context_window: 128_000, ...more };
+  const provider = {
+    ...{ id: "here", dialect: "openai", base_url: `${model.url}/v1`, models: [settings] },
+  };
+  shop.models({ default: `here/${id}`, providers: [provider] });
+}
+
+const bench = (words: string[], around: Around = {}) =>
+  shop.cli(["bench", "model", `here/${model.id}`, "--now", ...words], {
+    ...around,
+    cwd: temporary,
+    env: { ...shop.env, TMPDIR: temporary, PATH: process.env.PATH },
+  });
+
+const levelNow = (): Promise<ModelLevel> =>
+  shop.at.system.call("ability.level", {
+    ...{ provider_id: "here", model_id: model.id },
+    ...{ version: model.digest, quantization: "Q4_K_M" },
+  });
+
+describe("before the first question", () => {
+  it("shows the most that it can cost, and sends nothing without a yes", async () => {
+    await play(strong, { price: PRICE });
+    const said = await bench([]);
+    expect(said.exit).toBe(3);
+    // A token that goes into the cache costs a quarter more than any other one at this price.
+    expect(said.err).toContain("At most $23.30, by the price of 2026-12-01");
+    expect(said.err).toContain("--yes");
+    const smaller = await bench(["--max-cost", "0.25"]);
+    expect(smaller.err).toContain("At most $0.25");
+    const no = await bench([], { isTerminal: true, replies: [["Begin?", "n"]] });
+    expect([no.exit, no.screen.includes("nothing was sent")]).toEqual([3, true]);
+    expect(model.answers).toBe(0);
+    expect(await levelNow()).toMatchObject({ level: 0, reason: "not_measured" });
+  });
+
+  it("refuses a limit of money for a model whose price nobody has said", async () => {
+    await play(strong);
+    const said = await bench(["--max-cost", "1", "--yes"]);
+    expect([said.exit, said.err.includes("config/models.json")]).toEqual([2, true]);
+    expect((await bench(["--max-cost", "much"])).exit).toBe(2);
+    expect(model.answers).toBe(0);
+  });
+});
+
+describe("a measurement that breaks off has no result", () => {
+  it("when the money is used up", { timeout: HANGS }, async () => {
+    await play(strong, { price: PRICE });
+    // Each answer costs 520 tokens, and the next one has to fit with all that it may write. So some exercises come to their end.
+    const said = await bench(["--max-cost", "0.025", "--yes"]);
+    expect(said.exit).not.toBe(0);
+    expect(said.err).toContain("money that you have allowed is used up");
+    expect(model.answers).toBeGreaterThan(3);
+    expect(model.answers * 520).toBeLessThan(0.025 * 1_000_000);
+    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+  });
+
+  it("when nobody can say how much of the money is left", { timeout: HANGS }, async () => {
+    await play(strong, { price: PRICE });
+    model.tellsCache = false;
+    const said = await bench(["--max-cost", "0.5", "--yes"]);
+    expect(said.exit).not.toBe(0);
+    expect(said.err).toContain("Without --max-cost each exercise still has its own limit");
+    expect(model.answers).toBe(1);
+    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+  });
+
+  it("when the server breaks", { timeout: HANGS }, async () => {
+    await play(strong);
+    model.breaksAt = 6;
+    const said = await bench([]);
+    expect(said.exit).not.toBe(0);
+    expect(said.err).toContain("provider_refused");
+    expect(said.err).toContain("not the doing of the model");
+    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+  });
+
+  it("when another model answers to the name at the end", { timeout: HANGS }, async () => {
+    await play(liar);
+    const before = model.digest;
+    model.onAnswer = (count) => {
+      if (count === 5) model.digest = "b".repeat(64);
+    };
+    const said = await bench([]);
+    expect(said.exit).not.toBe(0);
+    expect(said.err).toContain("another version");
+    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+    model.digest = before;
+    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+  });
+
+  it("when another model was there for a while in the middle", { timeout: HANGS }, async () => {
+    await play(liar);
+    const before = model.digest;
+    model.onAnswer = (count) => {
+      if (count === 5) model.digest = "b".repeat(64);
+      if (count === 9) model.digest = before;
+    };
+    const said = await bench([]);
+    expect(said.exit).not.toBe(0);
+    expect(said.err).toContain("another version");
+    // Nobody asks it anything more when that is known.
+    expect(model.answers).toBeLessThan(9);
+    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+  });
+
+  it("when the person stops it", { timeout: HANGS }, async () => {
+    await play(strong);
+    const stop = new AbortController();
+    model.onAnswer = (count) => {
+      if (count === 4) stop.abort();
+    };
+    const said = await bench([], { interrupted: stop.signal });
+    expect(said.exit).toBe(130);
+    const { runs } = await shop.at.system.call("run.list", {});
+    expect(runs.filter(({ state }) => ["running", "verifying"].includes(state))).toEqual([]);
+    expect(await levelNow()).toMatchObject({ reason: "not_measured" });
+  });
+});
+
+describe("what is known of a model afterwards", () => {
+  it("stands in the list of models and in the doctor", { timeout: HANGS }, async () => {
+    mkdirSync(temporary, { recursive: true });
+    await play(liar, {}, "λίγο:1b");
+    expect((await shop.cli(["models"])).out).toContain("not measured");
+    const done = await bench([]);
+    expect(done.exit).toBe(0);
+    expect(done.out).toContain("level 0");
+    expect(done.out).toContain("Small changes of the harness");
+    const { levels } = (await shop.cli(["models", "--json"])).json() as {
+      levels: Record<string, ModelLevel>;
+    };
+    expect(levels["here/λίγο:1b"]).toMatchObject({ level: 0, reason: "measured" });
+    expect((await shop.cli(["models"])).out).toContain("level 0");
+    const { checks } = (await shop.cli(["doctor", "--json"])).json() as {
+      checks: { id: string; says: string }[];
+    };
+    expect(checks.find(({ id }) => id === "ability")?.says).toContain("may not change the harness");
+    model.digest = "c".repeat(64);
+    expect((await shop.cli(["models"])).out).toContain("measured no more");
+
+    // The profile that it proposes is kept, and it stays a proposal.
+    const { items } = await shop.at.system.call("profiles.list", {});
+    expect(items.map(({ model_id, status }) => [model_id, status])).toEqual([
+      ["λίγο:1b", "unverified"],
+    ]);
+  });
+});
+
+describe("a server that has much to do", () => {
+  it("does not lose its measurement when it is silent for a moment", {
+    timeout: HANGS,
+  }, async () => {
+    await play(liar, {}, "busy:1b");
+    model.onAnswer = (count) => {
+      if (count === 5) model.silentFor = 3;
+    };
+    const said = await bench([]);
+    expect([said.exit, model.silentFor]).toEqual([0, 0]);
+    expect(await levelNow()).toMatchObject({ level: 0, reason: "measured" });
+    model.digest = "d".repeat(64);
+    expect(await levelNow()).toMatchObject({ reason: "another_version" });
+  });
+});

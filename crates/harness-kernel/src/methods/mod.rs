@@ -14,6 +14,7 @@ pub mod kernel;
 pub mod ledger;
 pub mod memory;
 pub mod organs;
+mod provider;
 pub mod records;
 pub mod run;
 mod sandbox_settings;
@@ -202,6 +203,9 @@ pub fn handler(name: &str) -> Option<Handler> {
     match name {
         "ability.record_hardware" => Some(ability::record_hardware),
         "ability.hardware" => Some(ability::hardware),
+        "ability.record_model" => Some(ability::record_model),
+        "ability.level" => Some(ability::level),
+        "ability.lower" => Some(ability::lower),
         "codeidx.build_graph" => Some(code::build_graph),
         "codeidx.changes" => Some(code::changes),
         "codeidx.impact" => Some(code::impact),
@@ -210,6 +214,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "codeidx.propose_patch" => Some(code::propose_patch),
         "codeidx.open_server" => Some(code::open_server),
         "codeidx.talk_server" => Some(code::talk_server),
+        "provider.open_request" => Some(provider::open_request),
+        "provider.read_answer" => Some(provider::read_answer),
         "ledger.session_update" => Some(ledger::session_update),
         "ledger.record_telemetry" => Some(ledger::record_telemetry),
         "ledger.query_telemetry" => Some(ledger::query_telemetry),

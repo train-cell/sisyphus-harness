@@ -13,12 +13,24 @@ export type FetchFunction = typeof globalThis.fetch;
 /** Given to the SDKs, which refuse to work without a key. It is never sent. */
 export const NO_KEY = "no-key";
 
+/** A request for somebody who has the key and the address: a path below the address, and the body as text. */
+export interface Carried {
+  readonly path: string;
+  /** Null for a list of models. */
+  readonly body: string | null;
+  readonly signal: AbortSignal | undefined;
+}
+
+export type Carrier = (request: Carried) => Promise<Response>;
+
 export interface TransportOptions {
   readonly providerId: string;
   readonly baseUrl: string;
   /** Headers of the dialect, for example its version. Fixed text, never a secret. */
   readonly dialectHeaders: Readonly<Record<string, string>>;
   readonly broker?: CredentialBroker;
+  /** Takes every request in the place of `fetch`. Then this process has no key, no header and no connection to the provider. */
+  readonly carrier?: Carrier;
   /** The real fetch, or one that a test watches. */
   readonly fetch?: FetchFunction;
 }
@@ -54,6 +66,15 @@ export function guardedFetch(options: TransportOptions): FetchFunction {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.origin !== base.origin || !url.pathname.startsWith(folder)) {
       throw new RuntimeError("ERR_ENDPOINT", "a request left the configured endpoint");
+    }
+    if (options.carrier !== undefined) {
+      const body = init?.body ?? null;
+      // The SDK of Anthropic adds this for its own list of trials. Without the header that names one, which is never sent, it says nothing.
+      const isPlain = url.search === "" || url.search === "?beta=true";
+      if (!isPlain || (body !== null && typeof body !== "string"))
+        throw new RuntimeError("ERR_ENDPOINT", "this request cannot go through the kernel");
+      const path = url.pathname.slice(folder.length);
+      return options.carrier({ path, body, signal: init?.signal ?? undefined });
     }
     const headers = new Headers({
       accept: "application/json",

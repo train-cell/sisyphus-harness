@@ -58,10 +58,11 @@ def _reads(name: str, check: Callable[[], CheckResult]) -> CheckResult:
         return CheckResult(name, ERROR, f"could not run: {type(error).__name__}: {error}")
 
 
-def _run_cases(spec: TaskSpec, folder: Path) -> tuple[CheckResult, str | None]:
+def _run_cases(spec: TaskSpec, folder: Path, needs_wall: bool) -> tuple[CheckResult, str | None]:
     """The cases, and the wall around the judged code when it ran."""
+    run = runners.run_cases_behind_a_wall if needs_wall else runners.run_cases
     try:
-        ran = runners.run_cases(spec, folder)
+        ran = run(spec, folder)
     except WorkError as error:
         return CheckResult(cases.NAME, FAIL, str(error)), None
     except RunnerError as error:
@@ -101,9 +102,12 @@ def grade(
     folder: Path,
     transcript: str | None = None,
     on_work: Callable[[], None] | None = None,
+    *,
+    needs_wall: bool = False,
 ) -> GradeResult:
     """Grade the workspace `folder` for the task. `transcript` is the arm's final answer text.
-    `on_work` is called once, right before the first look at the work."""
+    `on_work` is called once, right before the first look at the work. With `needs_wall` it is an
+    error when there is no wall around the judged code, and the code does not run."""
     try:
         spec = task if isinstance(task, TaskSpec) else load_task(task)
         scorer = scorer_digest(spec)
@@ -130,7 +134,7 @@ def grade(
     isolation = None
     # Work that broke the contract is not run: a link could lead anywhere (§11.3: cheap first).
     if spec.cases and all(item.status == PASS for item in contract):
-        result, isolation = _run_cases(spec, folder)
+        result, isolation = _run_cases(spec, folder, needs_wall)
         checks.append(result)
     if spec.structure is not None:
         checks.append(_reads("structure", lambda: structure_check(spec, folder)))

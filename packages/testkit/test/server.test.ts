@@ -68,6 +68,18 @@ describe("replay server: lists and routes", () => {
     expect(list.data.map((item) => item.id)).toEqual(["replay-model"]);
   });
 
+  it("goes on at its address with another cassette, and the player before keeps what it was asked", async () => {
+    const answerWith = (text: string) =>
+      cassetteOf([{ chunks: [{ type: "text", text }], finish: "stop" }]);
+    server = await startReplayServer(answerWith("Ένα"));
+    expect(await (await post("/v1/chat/completions", openaiBody())).text()).toContain("Ένα");
+    const next = server.goOn(answerWith("Δύο"));
+    expect(next.url).toBe(server.url);
+    expect(await (await post("/v1/chat/completions", openaiBody())).text()).toContain("Δύο");
+    expect([server.player.requests.length, next.player.requests.length]).toEqual([1, 1]);
+    expect(next.player).not.toBe(server.player);
+  });
+
   it("answers unknown paths with 404 and other methods with 405", async () => {
     server = await startReplayServer(cassetteOf([{ chunks: [], finish: "stop" }]));
     expect((await fetch(`${server.url}/nope`)).status).toBe(404);

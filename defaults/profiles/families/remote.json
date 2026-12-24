@@ -1,0 +1,21 @@
+{
+  "format": "model_family/1",
+  "family": "remote",
+  "name": "a provider on the network",
+  "owned_by": [],
+  "asks": "nothing",
+  "unknown": [
+    {
+      "what": "revision",
+      "why": "A provider can change a model behind its name. Nobody asks it here, because that is a request to the outside."
+    },
+    {
+      "what": "quantization",
+      "why": "Providers do not say it."
+    },
+    {
+      "what": "context_window",
+      "why": "It stands in config/models.json when the owner has written it there."
+    }
+  ]
+}

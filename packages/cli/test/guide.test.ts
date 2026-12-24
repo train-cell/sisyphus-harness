@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listHooks } from "@harness/hooks";
 import { BRAND, decode } from "@harness/protocol";
+import { readProfiles } from "@harness/router";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { commandIn, readArguments } from "../src/arguments.ts";
 import { COMMANDS } from "../src/commands.ts";
@@ -85,6 +86,11 @@ describe("the guide of the commands", () => {
   });
 
   it("shows settings that can be used as they stand", async () => {
+    await mkdir(join(folder, "profiles"));
+    await writeFile(join(folder, "profiles/a.json"), block("profiles/qwen3-coder.json"));
+    const { profiles, problems } = await readProfiles("owner", folder);
+    expect(problems).toEqual([]);
+    expect(profiles.map(({ profile }) => profile.model_id)).toEqual(["qwen3-coder"]);
     const models = modelsIn(block("config/models.json"));
     expect(models.default).not.toBeNull();
     await mkdir(join(folder, "config"), { recursive: true });

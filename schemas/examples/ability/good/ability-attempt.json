@@ -1,0 +1,10 @@
+{
+  "type": "AbilityAttempt",
+  "value": {
+    "run_id": "run-2",
+    "task_family": "no_solution",
+    "exercise": 0,
+    "passed": false,
+    "why": "answer: 'status' is not right: δεν είναι δυνατό"
+  }
+}

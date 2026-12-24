@@ -12,7 +12,7 @@ import type { Sitting } from "./approver.ts";
 import { type WorkResult, work } from "./assemble.ts";
 import type { Job } from "./begin.ts";
 import { hookFolders } from "./hook-places.ts";
-import { chooseModel } from "./provider.ts";
+import { chooseModel, meet } from "./provider.ts";
 
 const NOTHING: ProjectSetup = {
   instructions: [],
@@ -47,7 +47,9 @@ export async function attend(surface: Surface, job: Job): Promise<ExitCode> {
   const note = (text: string) => output.note(look.quiet(`· ${text}`));
   await stage?.begins(job);
 
-  const model = chooseModel(await readModels(appHome), job.model);
+  // The run is there already. Whoever stops now waits for a moment, and then the run is cancelled and has its record.
+  const asked = new AbortController().signal;
+  const model = await meet(chooseModel(await readModels(appHome), job.model), asked);
   for (const text of model.notes) note(text);
   const setup = await readProject(contract.project.root);
   const own = await readOwn(appHome);

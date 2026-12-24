@@ -16,7 +16,7 @@ use std::path::Path;
 const MISSING_UNTIL: &[(&str, &str)] = &[
     ("tokenizer.calibrate_drift", "M5.6"),
     ("tokenizer.compress_tool_output", "M2.5"),
-    ("profiles.verify", "M2.1"),
+    ("profiles.verify", "M4.3"),
     ("promotion.start_shadow", "M4.4"),
     ("promotion.start_canary", "M4.4"),
     ("promotion.evaluate", "M4.3"),
@@ -29,6 +29,9 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
 /// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
 const ADDED: &[(&str, &str)] = &[
     ("ability.hardware", "M1.9"),
+    ("ability.level", "M2.1"),
+    ("ability.lower", "M2.1"),
+    ("ability.record_model", "M2.1"),
     ("ability.record_hardware", "M1.9"),
     ("codeidx.changes", "M1.6"),
     ("codeidx.open_server", "M1.6"),
@@ -41,6 +44,8 @@ const ADDED: &[(&str, &str)] = &[
     ("ledger.organ_accounts", "M3.4"),
     ("ledger.pin_organ", "M3.4"),
     ("ledger.organ_usage", "M3.4"),
+    ("provider.open_request", "M2.1"),
+    ("provider.read_answer", "M2.1"),
     ("run.append_event", "M1.3"),
     ("run.list", "M1.9"),
     ("trust.approval_list", "M1.9"),
@@ -274,7 +279,8 @@ fn known_type(name: &str, types: &std::collections::BTreeMap<String, serde_json:
 fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
     // A write says what a repeat does; a read is a plain read. Every write takes a command ID, except the one
     // whose key is its content (`store.put_blob`), the one that ends the kernel, the two that carry a secret, because the log of
-    // commands keeps a digest of each request and the whole answer, and the two that talk with a program which remembers what was said.
+    // commands keeps a digest of each request and the whole answer, the two that talk with a program which remembers what was said,
+    // and the two that talk with a provider, which would bill the same question again.
     let not_safe: Vec<&str> = METHODS
         .iter()
         .filter(|spec| matches!(spec.repeat, Repeat::NotSafe(_)))
@@ -287,7 +293,9 @@ fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
             "trust.secret_set",
             "trust.device_pair",
             "codeidx.open_server",
-            "codeidx.talk_server"
+            "codeidx.talk_server",
+            "provider.open_request",
+            "provider.read_answer"
         ],
         "nothing else is not_safe"
     );

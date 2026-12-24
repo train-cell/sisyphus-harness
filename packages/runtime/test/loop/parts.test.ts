@@ -146,6 +146,16 @@ describe("what a run has used", () => {
     const cost = new Spend({ max_cost_usd: 0.01 }, { ...testModel, price }, false);
     expect([cost.room(0, 5_000), cost.room(1_000, 5_000)]).toEqual([100, "cost_limit"]);
   });
+
+  it("limits the cost of a model on this computer only when its owner has written down a price", () => {
+    const paid = new Spend({ max_cost_usd: 0.01 }, { ...testModel, price }, true);
+    expect(paid.room(0, 5_000)).toBe(100);
+    paid.add(paid.measure(null, true, 1_000, 0));
+    expect(paid.reached()).toBe("cost_limit");
+    const free = new Spend({ max_cost_usd: 0 }, testModel, true);
+    free.add(free.measure(null, true, 1_000, 0));
+    expect([free.costCanBeLimited, free.reached(), free.room(0, 50)]).toEqual([true, null, 50]);
+  });
 });
 
 describe("the time that a provider asks for", () => {

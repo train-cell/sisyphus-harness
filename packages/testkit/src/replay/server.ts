@@ -31,6 +31,8 @@ export interface ReplayServer {
   readonly url: string;
   readonly port: number;
   readonly player: ReplayPlayer;
+  /** The same server at the same address, with another cassette from now on. The player before keeps what it was asked. */
+  goOn(cassette: Cassette): ReplayServer;
   close(): Promise<void>;
 }
 
@@ -222,10 +224,11 @@ function errorHeaders(finish: Extract<Finish, { kind: "error" }>): Record<string
 }
 
 export async function startReplayServer(
-  cassette: Cassette,
+  first: Cassette,
   options: ReplayServerOptions = {},
 ): Promise<ReplayServer> {
-  const player = new ReplayPlayer(cassette);
+  let cassette = first;
+  let player = new ReplayPlayer(first);
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? defaultSleep;
 
@@ -322,16 +325,22 @@ export async function startReplayServer(
     server.listen(options.port ?? 0, "127.0.0.1", () => resolve());
   });
   const port = (server.address() as AddressInfo).port;
-  return {
+  const seen = (): ReplayServer => ({
     url: `http://127.0.0.1:${port}`,
     port,
     player,
+    goOn(next) {
+      cassette = next;
+      player = new ReplayPlayer(next);
+      return seen();
+    },
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
         server.closeAllConnections();
       }),
-  };
+  });
+  return seen();
 }
 
 /**

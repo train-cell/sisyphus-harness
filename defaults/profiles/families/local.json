@@ -1,0 +1,22 @@
+{
+  "format": "model_family/1",
+  "family": "local",
+  "name": "a model server on this computer",
+  "owned_by": [],
+  "asks": "list",
+  "unknown": [
+    {
+      "what": "revision",
+      "why": "Nobody knows this server, and the usual list of models has no digest."
+    },
+    {
+      "what": "quantization",
+      "why": "The usual list of models does not say it."
+    },
+    {
+      "what": "context_window",
+      "why": "The usual list of models does not say it."
+    }
+  ],
+  "source": "https://platform.openai.com/docs/api-reference/models/list"
+}

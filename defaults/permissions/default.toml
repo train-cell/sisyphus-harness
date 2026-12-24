@@ -129,6 +129,15 @@ match = ["pytest -q", "pytest python/tests"]
 not_match = ["python3 -m pytest", "pip install x", "pytest --basetemp=docs", "pytest -p evil"]
 
 [[command]]
+id = "python-unittest"
+decision = "allow"
+prefix = ["python3", "-m", "unittest"]
+unless = ["-s", "--start-directory", "-t", "--top-level-directory"]
+reason = "It runs the tests of the project in the sandbox."
+match = ["python3 -m unittest", "python3 -m unittest tests/test_a.py", "python3 -m unittest -v tests.test_a"]
+not_match = ["python3 -m http.server", "python3 -c x", "python3 tests/test_a.py", "python3 -m unittest discover -s /tmp", "python3 -I -m unittest"]
+
+[[command]]
 id = "desktop"
 decision = "deny"
 prefix = [["osascript", "open", "pbcopy", "pbpaste", "screencapture", "shortcuts", "automator", "say", "tccutil"]]

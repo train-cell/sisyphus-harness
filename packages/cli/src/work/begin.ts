@@ -4,7 +4,7 @@ import type { KernelClient, MethodResults } from "@harness/protocol";
 import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
 import { UsageError } from "../errors.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
-import type { ChosenModel } from "./provider.ts";
+import type { KnownModel } from "./provider.ts";
 import { scopeOf } from "./scope.ts";
 
 /** What a worker needs. It goes to another process as text, and its token is worth the run. */
@@ -23,7 +23,7 @@ export interface Job {
 export const newRunId = (): string => `run-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
 
 export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
-  readonly model: ChosenModel;
+  readonly model: KnownModel;
   /** The conversation to go on with. */
   readonly tree?: SessionTree;
   /** The copy of the project in which the run works. */

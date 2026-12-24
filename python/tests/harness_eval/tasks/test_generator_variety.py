@@ -34,7 +34,7 @@ def _load(name: str) -> ModuleType:
 
 
 gen = _load("generate")
-kit = _load("generator_kit")
+kit = importlib.import_module("harness_eval.drafts")
 private_families = _load("families_private")
 COUNT = len(gen.FAMILIES["private"])  # one task of each family
 

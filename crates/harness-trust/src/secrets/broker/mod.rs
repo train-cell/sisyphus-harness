@@ -293,6 +293,14 @@ impl Answer<'_> {
                         "the provider wants to send the request to another address",
                     ));
                 }
+                // Nobody asked for a packed answer, and the redactor finds no key in one. So it does not go on.
+                let is_packed = headers.iter().any(|(name, value)| {
+                    name.eq_ignore_ascii_case("content-encoding")
+                        && !matches!(value.trim().to_ascii_lowercase().as_str(), "" | "identity")
+                });
+                if is_packed {
+                    return Err(broken("the answer is packed, and nobody can read it"));
+                }
                 let is_shown = |name: &str| {
                     let name = name.to_ascii_lowercase();
                     SHOWN_HEADERS.contains(&name.as_str())
