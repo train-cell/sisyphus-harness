@@ -1,6 +1,6 @@
 /** A skill that was shown goes on probation in the real kernel, as every other skill does (plan §9.2, §9.3, D24). */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { KernelClient } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -12,6 +12,10 @@ import {
   removeHomes,
   startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
+import { stage } from "../../src/learning/candidate.ts";
+import { draftOf } from "../../src/learning/draft.ts";
+import { type KeptLesson, LESSONS_FILE, readLessons } from "../../src/learning/kept.ts";
+import { nextVersion, StoreShelf } from "../../src/learning/shelf.ts";
 import { change, type Edit } from "../../src/record/edit.ts";
 import { MemoryFinder, MemoryRules } from "../../src/record/memory.ts";
 import { type Candidate, KernelProbation } from "../../src/record/probation.ts";
@@ -147,5 +151,126 @@ describe("a skill that was shown", () => {
     expect(other.look).toMatchObject({ like: [first.artifact_id], gaps: ["like"] });
     await at.refuse(other.id);
     expect(raw()).toEqual([]);
+  });
+
+  const titled = (title: string, ...more: Edit[]): Edit[] => [{ edit: "describe", title }, ...more];
+  const versionsOf = async (artifact_id: string) => {
+    const folder = join(home, "store", "artifacts", artifact_id, "manifests");
+    const refs = readdirSync(folder).map((name) => name.replace(".json", ""));
+    const all = refs.map((sha256) => owner.call("store.get_manifest", { artifact_id, sha256 }));
+    return (await Promise.all(all)).map((manifest) => manifest.version).sort();
+  };
+
+  it("goes on from the version that waits, and says nothing twice", async () => {
+    const edits = titled("Count the weeks");
+    const first = onlyOne(await yes(await shown("report-en", ...edits)));
+    const less = await shown("report-en", ...edits, { edit: "remove", step: "s2" });
+    const second = onlyOne(await yes(less));
+    expect(second).toMatchObject({ artifact_id: first.artifact_id, version: "1.1.0" });
+    // What waits already is not stored again, whichever of the two it is.
+    for (const known of [first, second]) {
+      const again = known === first ? await shown("report-en", ...edits) : less;
+      expect(onlyOne(await yes(again))).toEqual({ ...known, is_new: false });
+    }
+    expect(await versionsOf(first.artifact_id)).toEqual(["1.0.0", "1.1.0"]);
+  });
+
+  it("gets a number of its own from each of two programs that store at the same time", async () => {
+    const other = new ShowOnce({
+      recordings,
+      probation: new KernelProbation(system, home),
+      rules: new MemoryRules(python),
+      finder: null,
+    });
+    const edits = titled("Two at once");
+    const looks = [
+      await shown("report-en", ...edits),
+      await shown("report-en", ...edits, { edit: "remove", step: "s2" }),
+    ];
+    const stored = await Promise.all(
+      looks.map(({ id, look }, index) =>
+        (index === 0 ? at : other).accept(id, [{ draft: look.draft, seen: look.sha256 ?? "" }]),
+      ),
+    );
+    expect(stored.map((all) => onlyOne(all).version).sort()).toEqual(["1.0.0", "1.1.0"]);
+  });
+
+  it("keeps what corrections have taught it since, and the person sees that too", async () => {
+    const edits = titled("Export for the office");
+    const { artifact_id } = onlyOne(await yes(await shown("report-en", ...edits)));
+    const lesson: KeptLesson = {
+      project_id: "demo",
+      line: "Use `csv`, not `pdf`.",
+      claim: {
+        uses: ["csv"],
+        avoids: ["pdf"],
+        leaves: [],
+        only: [],
+        limits: [],
+        language: null,
+        when: null,
+      },
+      test: { test_id: "lesson-1", request: "Export it.", needs_work: true, expects: [] },
+      source: "session://s/0",
+      why: "same_kind_of_work",
+    };
+    const target = await new StoreShelf(system, home, home, null).named(artifact_id);
+    if (target === null) throw new Error("it is not in the store");
+    const decision = { kind: "update", reason: "same_kind_of_work", target, replaces: [] } as const;
+    const taught = draftOf({ lesson, decision, language: "en", skill: null });
+    await stage(system, home, taught, "session://s/0", never);
+
+    const again = await shown("report-en", ...edits, { edit: "remove", step: "s2" });
+    expect(again.look.text).toContain("- In the project `demo`: Use `csv`, not `pdf`.");
+    const { version, sha256 } = onlyOne(await yes(again));
+    expect(version).toBe("1.2.0");
+    const folder = join(home, "store", "artifacts", artifact_id, "versions", sha256);
+    expect(readFileSync(join(folder, "SKILL.md"), "utf8")).toBe(again.look.text);
+    expect(readLessons(readFileSync(join(folder, LESSONS_FILE)))).toEqual([lesson]);
+  });
+
+  it("is not stored when a correction has changed it after the person had looked", async () => {
+    const edits = titled("Export for the boss");
+    const first = await shown("report-en", ...edits);
+    const { artifact_id } = onlyOne(await yes(first));
+    const again = await shown("report-en", ...edits, { edit: "remove", step: "s2" });
+    const target = await new StoreShelf(system, home, home, null).named(artifact_id);
+    if (target?.waiting == null) throw new Error("it does not wait");
+    const { files, version } = target.waiting;
+    const lessons = Buffer.from(
+      `{"format":1,"lessons":[${JSON.stringify({
+        project_id: "demo",
+        line: "Use `csv`.",
+        claim: { uses: ["csv"], avoids: [], leaves: [], only: [], limits: [] },
+        test: { test_id: "lesson-1", request: "Export it.", needs_work: true, expects: [] },
+        source: "session://s/0",
+        why: "same_kind_of_work",
+      })}]}`,
+    );
+    const taught = {
+      artifact_id,
+      kind: "skill",
+      version: nextVersion(version),
+      live: null,
+      files: new Map([...files, [LESSONS_FILE, lessons]]),
+    } as const;
+    await stage(system, home, taught, "session://s/0", never);
+    await expect(yes(again)).rejects.toMatchObject({ code: "ERR_RECORD_NOT_SEEN" });
+    expect(raw()).toContain(`${again.id}.jsonl`);
+    await at.refuse(again.id);
+  });
+
+  it("cannot take the place of one that is not there", async () => {
+    const wrong = shown("report-en", { edit: "update", skill: "skill.shown-0123456789abcdef" });
+    await expect(wrong).rejects.toMatchObject({ code: "ERR_RECORD_EDIT" });
+    for (const file of raw()) await at.refuse(file.replace(".jsonl", ""));
+  });
+
+  it("takes away what a stopped program has left on its way to the store", async () => {
+    const left = join(home, "candidates", `learn-${"0a".repeat(16)}`);
+    mkdirSync(left, { recursive: true });
+    writeFileSync(join(left, "SKILL.md"), "half of a sk");
+    onlyOne(await yes(await shown("report-en", ...titled("Save the numbers"))));
+    expect(candidates()).toEqual([]);
   });
 });

@@ -33,6 +33,7 @@ let problem: Error | null;
 
 /** Keeps what would go to the store. `probation.test.ts` has the real one. */
 const probation: Probation = {
+  whole: async (_draft, text) => text,
   async stage(draft, text): Promise<Candidate> {
     if (problem !== null) throw problem;
     staged.push({ draft, text });

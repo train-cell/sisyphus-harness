@@ -7,7 +7,7 @@ import type { Language, Recording } from "./events.ts";
 import { fieldIn, PHRASES, type Phrases } from "./phrases.ts";
 import { fieldName } from "./protect.ts";
 import { type Action, type Did, oneRound, type Rounds, whatWasDone } from "./steps.ts";
-import { label, plain, replaced } from "./words.ts";
+import { label, replaced, sameName } from "./words.ts";
 
 export interface Step {
   readonly id: string;
@@ -395,9 +395,9 @@ function textsOf(actions: readonly Action[]): Texts {
     did.type === "file" ? [did.path, did.to ?? did.path] : [],
   );
   const names = actions.flatMap(({ did, window }) => [window, ...namesIn(did)]);
-  const all = plain([...names, ...paths].join("\n"));
+  const all = sameName([...names, ...paths].join("\n"));
   const inputs = all.match(/\{[^{}]+\}/g) ?? [];
-  const files = paths.map((path) => plain(path.split("/").at(-1) ?? "")).filter((name) => name);
+  const files = paths.map((path) => sameName(path.split("/").at(-1) ?? "")).filter((name) => name);
   return { all, clues: [...inputs, ...files] };
 }
 

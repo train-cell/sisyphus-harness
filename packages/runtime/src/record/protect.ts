@@ -5,7 +5,7 @@
  */
 import type { RecordedEvent } from "./events.ts";
 import { isMessageApp, isMessagePage, isOwnButton, isOwnField, ownTitle } from "./messages.ts";
-import { label, plain, words } from "./words.ts";
+import { label, sameName, words } from "./words.ts";
 
 /** What the person adds to the list. The entries that are there already cannot be taken away. */
 export interface BlockList {
@@ -92,7 +92,7 @@ export class Sieve {
   constructor(inputs: readonly string[], more: BlockList = { apps: [], titles: [] }) {
     this.#inputs = new Set(inputs.map(fieldName));
     this.#blockedApps = new Set(more.apps.map((id) => id.toLowerCase()));
-    this.#blockedTitles = more.titles.map(plain).filter((title) => title !== "");
+    this.#blockedTitles = more.titles.map(sameName).filter((title) => title !== "");
   }
 
   take(event: RecordedEvent): RecordedEvent[] {
@@ -194,7 +194,7 @@ export class Sieve {
   #blocksWindow(title: string | null, isPrivate: boolean | null): boolean {
     if (title === null || isPrivate === true) return true;
     if (this.#app.isBrowser && isPrivate !== false) return true;
-    const text = plain(title);
+    const text = sameName(title);
     return PROTECTED_TITLES.test(text) || this.#blockedTitles.some((part) => text.includes(part));
   }
 
@@ -216,7 +216,7 @@ export class Sieve {
 }
 
 const isProtectedField = (name: string): boolean => {
-  const text = plain(name).replace(/[*:]/g, "").trim();
+  const text = sameName(name).replace(/[*:]/g, "").trim();
   return PASSWORD_FIELD.test(text) || PAYMENT_FIELD.test(text);
 };
 
@@ -226,7 +226,7 @@ const nameOf = (text: string): string => (isSecret(text) ? "" : label(text));
 
 /** `Πελάτης:` and `ΠΕΛΑΤΗΣ *` are the same field. */
 export const fieldName = (name: string): string =>
-  plain(name)
+  sameName(name)
     .replace(/[\s:*]+$/u, "")
     .replace(/^[\s*]+/u, "");
 

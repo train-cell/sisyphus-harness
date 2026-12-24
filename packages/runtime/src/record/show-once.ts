@@ -42,7 +42,7 @@ export interface Look {
   /** What is missing. As long as something is, there is no text and nothing to say yes to. */
   readonly gaps: readonly (Gap | "like")[];
   readonly text: string | null;
-  /** Names the draft with every word in it. A yes gives it back. */
+  /** Names the draft and its text with every word in them. A yes gives it back. */
   readonly sha256: string | null;
   readonly faults: readonly string[];
   /** The kinds of private things, with the step in which each of them is. Null: not in a step. */
@@ -147,7 +147,8 @@ export class ShowOnce {
     const like = await this.#like(draft);
     const missing = gapsOf(draft);
     const { steps, questions } = draft;
-    const text = missing.length === 0 ? skillText(draft) : null;
+    const text =
+      missing.length === 0 ? await this.#deps.probation.whole(draft, skillText(draft)) : null;
     const others = [draft.title, draft.result, draft.check, ...questions.map((one) => one.text)];
     const pieces = [...steps.map((step) => step.text), ...others.map((one) => one ?? "")];
     const looked = text === null ? { faults: [], private: [] } : await rules.look(text, pieces);
@@ -156,7 +157,7 @@ export class ShowOnce {
       draft,
       gaps: isOpen ? [...missing, "like"] : missing,
       text,
-      sha256: text === null || isOpen ? null : digestOf(draft),
+      sha256: text === null || isOpen ? null : digestOf(draft, text),
       faults: looked.faults,
       private: looked.private.flatMap((kinds, index) =>
         kinds.length === 0 ? [] : [{ step: steps[index]?.id ?? null, kinds }],
@@ -177,14 +178,18 @@ export class ShowOnce {
       }
       const ready: { draft: Draft; text: string }[] = [];
       for (const { draft, seen } of approvals) {
-        const { gaps, faults, text } = await this.look(draft);
+        const { gaps, faults, text, private: found } = await this.look(draft);
         if (text === null || gaps.length > 0) {
           throw new RuntimeError("ERR_RECORD_UNFINISHED", `still open: ${gaps.join(", ")}`);
         }
-        if (seen !== digestOf(draft)) {
+        if (seen !== digestOf(draft, text)) {
           throw new RuntimeError("ERR_RECORD_NOT_SEEN", "the person has seen another text");
         }
-        if (faults.length > 0) throw new RuntimeError("ERR_RECORD_FAULTY", faults.join("; "));
+        const wrong = [
+          ...faults,
+          ...(found.length === 0 ? [] : ["it has something private in it"]),
+        ];
+        if (wrong.length > 0) throw new RuntimeError("ERR_RECORD_FAULTY", wrong.join("; "));
         ready.push({ draft, text });
       }
       if (new Set(drafts.map(artifactIdOf)).size < drafts.length) {
@@ -192,7 +197,7 @@ export class ShowOnce {
       }
       const stored: Candidate[] = [];
       for (const { draft, text } of ready) {
-        stored.push(await this.#deps.probation.stage(draft, text));
+        stored.push(await this.#deps.probation.stage(draft, text, skillText(draft)));
       }
       await this.#deps.recordings.remove(recordingId);
       return stored;
@@ -231,4 +236,4 @@ export class ShowOnce {
   }
 }
 
-const digestOf = (draft: Draft): string => canonicalSha256(draft);
+const digestOf = (draft: Draft, text: string): string => canonicalSha256({ draft, text });

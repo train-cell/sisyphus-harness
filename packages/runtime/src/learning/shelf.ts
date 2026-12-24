@@ -62,6 +62,12 @@ export class StoreShelf implements Shelf {
     return new Set((await this.#listed()).map((item) => item.artifact_id));
   }
 
+  /** What the store has of one artifact, or null. */
+  async named(artifactId: string): Promise<Shelved | null> {
+    const found = (await this.#listed()).find((item) => item.artifact_id === artifactId);
+    return found === undefined ? null : this.#shelved(artifactId, found.current_sha256);
+  }
+
   async learned(): Promise<Shelved[]> {
     const found: Shelved[] = [];
     for (const { artifact_id, current_sha256 } of await this.#listed()) {
@@ -78,8 +84,7 @@ export class StoreShelf implements Shelf {
     if (desk === null || skill === null) return null;
     const opened = await desk.open(skill, this.#projectRoot);
     if (opened.source === "project") return "project";
-    const listed = (await this.#listed()).find((item) => item.artifact_id === skill);
-    const stored = listed === undefined ? null : await this.#shelved(skill, listed.current_sha256);
+    const stored = await this.named(skill);
     if (stored?.live != null) return stored;
     const files = await filesBelow(opened.folder, [SKILL_FILE, ...opened.files]);
     const lessons = readLessons(files.get(LESSONS_FILE));

@@ -3,7 +3,7 @@
  * they say, so only the words that the program itself brings along are kept. Everything that is not on these lists is dropped,
  * and the draft asks the person for it.
  */
-import { plain, words } from "./words.ts";
+import { sameName, words } from "./words.ts";
 
 const APPS =
   /mobilesms|com\.apple\.(?:mail|ichat|facetime)|notificationcenter|usernotification|whatsapp|telegram|whispersystems|viber|slack|discord|teams|outlook|thunderbird|airmail|readdle.*spark|skype|zoom\.us|messenger|wechat|mattermost|mimestream|superhuman|protonmail/i;
@@ -19,8 +19,8 @@ const PAGES = words(
 );
 
 export const isMessageApp = (id: string, name: string): boolean =>
-  APPS.test(id) || NAMES.test(plain(name));
-export const isMessagePage = (title: string): boolean => PAGES.test(plain(title));
+  APPS.test(id) || NAMES.test(sameName(name));
+export const isMessagePage = (title: string): boolean => PAGES.test(sameName(title));
 
 /** What such a program calls its own windows. A subject or a name may follow, and it is cut off. */
 const TITLES = new RegExp(
@@ -34,7 +34,7 @@ const TITLES = new RegExp(
 /** The part of a title that is no word of a person. Empty when there is none. */
 export function ownTitle(title: string): string {
   const line = title.normalize("NFC").replace(/\s+/gu, " ").trim();
-  const known = TITLES.exec(plain(line))?.[0] ?? "";
+  const known = TITLES.exec(sameName(line))?.[0] ?? "";
   return [...line].slice(0, [...known].length).join("");
 }
 
@@ -55,7 +55,7 @@ export const isOwnButton = (role: string, name: string): boolean =>
   MENUS.has(role) || BUTTONS.test(bare(name));
 export const isOwnField = (name: string): boolean => FIELDS.test(bare(name));
 
-const bare = (name: string): string => plain(name).replace(/[\s:*….]+$/u, "");
+const bare = (name: string): string => sameName(name).replace(/[\s:*….]+$/u, "");
 function whole(...alternatives: string[]): RegExp {
-  return new RegExp(`^(?:${alternatives.map(plain).join("|")})$`, "u");
+  return new RegExp(`^(?:${alternatives.map(sameName).join("|")})$`, "u");
 }

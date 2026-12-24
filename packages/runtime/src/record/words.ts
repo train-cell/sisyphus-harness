@@ -1,17 +1,10 @@
 /** Text from a screen, and how two names are compared. Greek and English follow the same rules. */
+import { plain } from "../learning/words.ts";
 
-/** Small letters without accents, with one sigma, and one space between the words. */
-export function plain(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/ς/g, "σ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+/** The form in which two names from a screen count as the same one: `plain`, and one space between the words. */
+export const sameName = (text: string): string => plain(text).replace(/\s+/g, " ").trim();
 
-/** A pattern for `plain` text. Its words are whole words, also for Greek letters, which `\b` does not know. */
+/** A pattern for the text of `sameName`. Its words are whole words, also for Greek letters, which `\b` does not know. */
 export const words = (...alternatives: string[]): RegExp =>
   new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives.join("|")})(?![\\p{L}\\p{N}])`, "u");
 

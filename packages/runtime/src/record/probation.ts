@@ -2,104 +2,113 @@
  * The draft goes on probation as every other skill does: as a candidate in the store of the kernel. It waits there until the
  * promotion gate has decided, and no AI sees it before. Nothing here can put it into use.
  */
-import { createHash } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { type ContractTypes, canonicalSha256, type KernelClient } from "@harness/protocol";
+import { canonicalSha256, type KernelClient } from "@harness/protocol";
+import { codeOf, RuntimeError } from "../errors.ts";
+import { manifestOf, stage, sweep, type ToStore } from "../learning/candidate.ts";
+import { withSection } from "../learning/draft.ts";
+import { locked, STORE_LOCK } from "../learning/lock.ts";
+import { newestOf } from "../learning/place.ts";
+import {
+  type Manifest,
+  nextVersion,
+  type Shelved,
+  SKILL_FILE,
+  StoreShelf,
+} from "../learning/shelf.ts";
 import type { Draft } from "./draft.ts";
 import { SHOWN } from "./edit.ts";
-import { plain } from "./words.ts";
-
-type Manifest = ContractTypes["ArtifactManifest"];
+import { sameName } from "./words.ts";
 
 export interface Candidate {
   readonly artifact_id: string;
   readonly version: string;
   readonly sha256: string;
-  /** False when the skill that is in use says exactly the same. Then nothing was stored. */
+  /** False when a version of the skill says exactly the same already. Then nothing was stored. */
   readonly is_new: boolean;
 }
 
 export interface Probation {
-  stage(draft: Draft, text: string): Promise<Candidate>;
+  /**
+   * The text as it would be stored. What corrections have added to a skill since it was shown stays in it, and the person has
+   * to see that before the yes.
+   */
+  whole(draft: Draft, text: string): Promise<string>;
+  /** Stores this very text, or throws when it is not the whole one any more. */
+  stage(draft: Draft, text: string, bare: string): Promise<Candidate>;
 }
-
-const FILE = "SKILL.md";
 
 /** What is shown again under the same title is a new version of the same skill, and no second one. */
 export const artifactIdOf = (draft: Draft): string =>
-  draft.replaces ?? `${SHOWN}${canonicalSha256({ title: plain(draft.title ?? "") }).slice(0, 16)}`;
+  draft.replaces ??
+  `${SHOWN}${canonicalSha256({ title: sameName(draft.title ?? "") }).slice(0, 16)}`;
 
 export class KernelProbation implements Probation {
   readonly #system: KernelClient;
   readonly #appHome: string;
+  readonly #shelf: StoreShelf;
 
   constructor(system: KernelClient, appHome: string) {
     this.#system = system;
     this.#appHome = appHome;
+    // Only what the store has is asked here, so there is no project and nobody who chooses skills.
+    this.#shelf = new StoreShelf(system, appHome, appHome, null);
   }
 
-  async stage(draft: Draft, text: string): Promise<Candidate> {
-    const bytes = Buffer.from(text, "utf8");
-    const digest = createHash("sha256").update(bytes).digest("hex");
-    const files = [{ path: FILE, sha256: digest, bytes: bytes.length, executable: false }];
-    const sha256 = canonicalSha256(files);
-    const artifact_id = artifactIdOf(draft);
-    const live = await this.#live(artifact_id);
-    if (live?.sha256 === sha256) {
-      return { artifact_id, version: live.version, sha256, is_new: false };
-    }
-    const manifest: Manifest = {
-      artifact_id,
-      kind: "skill",
-      // Text only. The store looks at the files and refuses a ring that is too low for them.
-      ring: "ring_2a",
-      version: live === null ? "1.0.0" : nextVersion(live.version),
-      sha256,
-      // The harness wrote it, also when a person showed it. So the switches of the owner count.
-      origin: { kind: "harness", reference: `shown once in ${draft.recording_id}` },
-      ...(live === null ? {} : { previous_version: live.version, previous_sha256: live.sha256 }),
-      files,
-    };
-    // The folder and the command have the name of the content. A second call after a crash does the same thing again.
-    const candidate = `shown-${canonicalSha256(manifest).slice(0, 32)}`;
-    const folder = join(this.#appHome, "candidates", candidate);
-    await rm(folder, { recursive: true, force: true });
-    try {
-      await mkdir(folder, { recursive: true, mode: 0o700 });
-      await writeFile(join(folder, FILE), bytes, { flag: "wx", mode: 0o600 });
-      await this.#system.call("store.stage_candidate", {
-        candidate,
-        manifest,
-        command_id: candidate,
-      });
-      return { artifact_id, version: manifest.version, sha256, is_new: true };
-    } finally {
-      await rm(folder, { recursive: true, force: true });
-    }
+  async whole(draft: Draft, text: string): Promise<string> {
+    return wholeOf(draft, text, await this.#shelved(draft));
   }
 
-  async #live(artifactId: string): Promise<Manifest | null> {
-    let cursor: string | null = null;
-    do {
-      const page: {
-        items: { artifact_id: string; current_sha256: string | null }[];
-        next_cursor: string | null;
-      } = await this.#system.call("store.list_artifacts", { limit: 200, cursor });
-      const found = page.items.find((item) => item.artifact_id === artifactId);
-      if (found !== undefined) {
-        if (found.current_sha256 === null) return null;
-        const ref = { artifact_id: artifactId, sha256: found.current_sha256 };
-        return await this.#system.call("store.get_manifest", ref);
+  async stage(draft: Draft, text: string, bare: string): Promise<Candidate> {
+    const { signal } = new AbortController();
+    // Somebody else may store another version of this skill at the same time, also in another program.
+    return locked(this.#system, STORE_LOCK, signal, async () => {
+      const shelved = await this.#shelved(draft);
+      if (wholeOf(draft, bare, shelved) !== text) {
+        throw new RuntimeError(
+          "ERR_RECORD_NOT_SEEN",
+          "the skill has changed since the person looked",
+        );
       }
-      cursor = page.next_cursor;
-    } while (cursor !== null);
-    return null;
+      const base = shelved === null ? null : newestOf(shelved);
+      const live = shelved?.live ?? null;
+      const files = new Map([...(base?.files ?? []), [SKILL_FILE, Buffer.from(text, "utf8")]]);
+      const next: ToStore = {
+        artifact_id: artifactIdOf(draft),
+        kind: "skill",
+        version: base === null ? "1.0.0" : nextVersion(base.version),
+        files,
+        live: live?.sha256 == null ? null : { version: live.version, sha256: live.sha256 },
+      };
+      const reference = `shown once in ${draft.recording_id}`;
+      const { artifact_id, sha256 } = manifestOf(next, reference, "ring_2a");
+      const known = await this.#known(artifact_id, sha256);
+      if (known !== null) return { artifact_id, version: known.version, sha256, is_new: false };
+      await sweep(this.#appHome);
+      await stage(this.#system, this.#appHome, next, reference, signal);
+      return { artifact_id, version: next.version, sha256, is_new: true };
+    });
+  }
+
+  async #shelved(draft: Draft): Promise<Shelved | null> {
+    const found = await this.#shelf.named(artifactIdOf(draft));
+    if (found === null && draft.replaces !== null) {
+      throw new RuntimeError("ERR_RECORD_EDIT", "there is no such skill to show anew");
+    }
+    return found;
+  }
+
+  /** The version with exactly these files, whether it is in use, waits or was put away. */
+  async #known(artifact_id: string, sha256: string): Promise<Manifest | null> {
+    try {
+      return await this.#system.call("store.get_manifest", { artifact_id, sha256 });
+    } catch (error) {
+      if (codeOf(error) === "ERR_NOT_FOUND") return null;
+      throw error;
+    }
   }
 }
 
-/** A text that was shown again is no break and no mere repair. */
-function nextVersion(version: string): string {
-  const [major = 1, minor = 0] = (version.split("-")[0] ?? "").split(".").map(Number);
-  return `${major}.${minor + 1}.0`;
+function wholeOf(draft: Draft, text: string, shelved: Shelved | null): string {
+  const lessons = shelved === null ? [] : newestOf(shelved).lessons;
+  return lessons.length === 0 ? text : withSection(text, lessons, draft.language);
 }

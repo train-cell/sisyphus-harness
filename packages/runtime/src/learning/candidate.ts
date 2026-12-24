@@ -1,6 +1,6 @@
 /**
  * Hands a draft to the store of the kernel as a candidate. That is the only thing it can do: a candidate waits until the
- * promotion gate has decided, and nothing here can put a version into use.
+ * promotion gate has decided, and nothing here can put a version into use. Every way to learn goes through here (plan §9.2).
  */
 import { createHash } from "node:crypto";
 import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises";
@@ -16,8 +16,11 @@ import type { Draft } from "./draft.ts";
 
 type Manifest = ContractTypes["ArtifactManifest"];
 
-/** `reference` is the turn that taught it. */
-export function manifestOf(draft: Draft, reference: string, ring: Manifest["ring"]): Manifest {
+/** What is stored of a draft. */
+export type ToStore = Omit<Draft, "guidance">;
+
+/** `reference` is the turn or the recording that taught it. */
+export function manifestOf(draft: ToStore, reference: string, ring: Manifest["ring"]): Manifest {
   const files = [...draft.files]
     .map(([path, bytes]) => ({
       path,
@@ -76,7 +79,7 @@ const RINGS = ["ring_2a", "ring_2b", "ring_1"] as const;
 export async function stage(
   system: KernelClient,
   appHome: string,
-  draft: Draft,
+  draft: ToStore,
   reference: string,
   signal: AbortSignal,
 ): Promise<string> {

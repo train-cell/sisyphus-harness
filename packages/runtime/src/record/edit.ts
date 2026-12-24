@@ -10,7 +10,7 @@ import {
   withUsedInputs,
 } from "./draft.ts";
 import { fieldIn, PHRASES } from "./phrases.ts";
-import { plain, replaced } from "./words.ts";
+import { replaced, sameName } from "./words.ts";
 
 export type Edit =
   | { readonly edit: "reword"; readonly step: string; readonly text: string }
@@ -219,7 +219,7 @@ function freshName(name: string, draft: Draft): string {
   if (!INPUT_NAME.test(next)) {
     throw wrong("the name of an input is one word of letters, digits and _");
   }
-  if (draft.inputs.some((input) => plain(input.name) === plain(next))) {
+  if (draft.inputs.some((input) => sameName(input.name) === sameName(next))) {
     throw wrong("there is already an input with this name");
   }
   return next;

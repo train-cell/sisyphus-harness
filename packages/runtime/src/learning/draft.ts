@@ -143,7 +143,11 @@ function partsOf(text: string): { above: string; isGreek: boolean | null } {
 }
 
 /** The section is made anew each time, and the text above it is never touched. A skill keeps the language that it began with. */
-function withSection(text: string, lessons: readonly KeptLesson[], language: Language): string {
+export function withSection(
+  text: string,
+  lessons: readonly KeptLesson[],
+  language: Language,
+): string {
   const { above, isGreek } = partsOf(text);
   const greek = isGreek ?? language === "el";
   const [heading, note] = HEADINGS[greek ? "el" : "en"];
