@@ -243,6 +243,8 @@ export const en = {
       n === 1
         ? "A question was changed after it was asked. It cannot be answered."
         : `${n} questions were changed after they were asked. They cannot be answered.`,
+    tamperedHere:
+      "A question was changed after it was asked. It cannot be answered here, and it may be one of this run.",
     tamperedNext: "Look for the reason in the terminal:",
     fault: "The questions cannot be read now",
   },

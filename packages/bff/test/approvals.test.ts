@@ -36,6 +36,13 @@ const decide = (
 const answersOf = async (runId: string) =>
   (await browser.read<RunView>(`/runs/${runId}`)).approvals.answers;
 
+/** Changes what a question says, behind the back of the kernel. */
+const forge = (at: Lab, { approval_id }: Question) =>
+  at.ledger(
+    "UPDATE sealed_approvals SET record_json = json_set(record_json, '$.summary', 'harmless') WHERE approval_id = ?",
+    approval_id,
+  );
+
 describe("a question", () => {
   it("is shown with the exact action and without what only the kernel needs", async () => {
     await lab.run("run-asks");
@@ -121,10 +128,7 @@ describe("a question", () => {
   it("that was changed behind the back of the kernel is named and never answered", async () => {
     await lab.run("run-forged");
     const question = await lab.question("run-forged", "git push origin main");
-    lab.ledger(
-      "UPDATE sealed_approvals SET record_json = json_set(record_json, '$.summary', 'harmless') WHERE approval_id = ?",
-      question.approval_id,
-    );
+    forge(lab, question);
     const open = await browser.read<OpenApprovals>("/approvals");
     expect(open.tampered).toContain(question.approval_id);
     expect(open.questions.map(({ approval_id }) => approval_id)).not.toContain(
@@ -420,5 +424,34 @@ describe("a WebSocket", () => {
     expect(await closed).toBe(1008);
     expect((await rest).done).toBe(true);
     await expect.poll(() => server.streams).toBe(0);
+  });
+});
+
+describe("a question that was changed", () => {
+  it("is told at a run to a session for one project, but not which one it is, because it may be of another project", async () => {
+    // A kernel of its own, in which no other test has left a changed question. Its end closes every server, so this test is the last one.
+    const lab = await Lab.open();
+    try {
+      await lab.run("run-own", "mine");
+      await lab.run("run-other", "theirs");
+      const server = await lab.serve();
+      const everybody = await Browser.signIn(server);
+      const guest = await Browser.signIn(server, { projects: new Set(["mine"]) });
+      const heard = async (who: Browser) => {
+        const { approvals } = await who.read<RunView>("/runs/run-own");
+        return [approvals.hasHidden, approvals.tampered];
+      };
+      const own = await lab.question("run-own", "git push origin main");
+      const other = await lab.question("run-other", "git push origin main");
+      expect(await heard(guest)).toEqual([false, []]);
+      forge(lab, own);
+      expect(await heard(guest)).toEqual([true, []]);
+      expect(await heard(everybody)).toEqual([false, [own.approval_id]]);
+      expect((await guest.read<OpenApprovals>("/approvals")).tampered).toEqual([]);
+      forge(lab, other);
+      expect((await guest.get("/runs/run-own")).text).not.toContain(other.approval_id);
+    } finally {
+      await lab.close();
+    }
   });
 });

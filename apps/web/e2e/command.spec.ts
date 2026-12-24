@@ -6,7 +6,7 @@ import { Lab, type Worker } from "../../../packages/bff/test/support/lab.ts";
 import { shortId } from "../../../packages/cli/src/runs.ts";
 import { bash, writes } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { expect, signIn, test } from "./support/pages.ts";
+import { expect, isAccessible, signIn, test } from "./support/pages.ts";
 import { Stage } from "./support/stage.ts";
 
 let stage: Stage;
@@ -101,6 +101,26 @@ test.describe("the command web", () => {
     ).toBeVisible();
     await page.getByRole("link", { name: /First page/ }).click();
     await expect(page.getByText("Nothing waits for an answer.")).toBeVisible();
+    expect((await stage.shop.cli(["cancel", run])).exit).toBe(0);
+  });
+
+  test("says at a run of its project that a question was changed and cannot be answered here", async ({
+    page,
+  }) => {
+    const run = await asks("θυμάρι");
+    const own = await stage.web("--project", stage.shop.root);
+    await signIn(page, `${new URL(own.url).origin}/runs/${run}`, own.code);
+    await expect(page.getByRole("article")).toContainText("echo θυμάρι");
+    // The record of the question is changed while the person looks at it.
+    Lab.in(stage.shop.at).ledger(
+      "UPDATE sealed_approvals SET record_json = json_set(record_json, '$.summary', ?)",
+      "harmless",
+    );
+    await expect(page.getByRole("alert")).toContainText(
+      "A question was changed after it was asked. It cannot be answered here",
+    );
+    await expect(page.getByRole("article")).toHaveCount(0);
+    await isAccessible(page);
     expect((await stage.shop.cli(["cancel", run])).exit).toBe(0);
   });
 

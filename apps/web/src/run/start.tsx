@@ -209,22 +209,26 @@ function Waiting() {
 export function Trouble({
   tampered,
   fault,
+  hasHidden = false,
 }: {
   tampered: readonly string[];
   fault: string | null;
+  hasHidden?: boolean;
 }) {
   const words = useWords();
   const { command } = useSigned();
-  if (tampered.length === 0 && fault === null) return null;
+  if (tampered.length === 0 && fault === null && !hasHidden) return null;
   return (
     <Notice
       role="alert"
       tone="bad"
       sign="warn"
       title={
-        fault === null
-          ? words.question.tampered(tampered.length)
-          : `${words.question.fault} (${fault})`
+        fault !== null
+          ? `${words.question.fault} (${fault})`
+          : hasHidden
+            ? words.question.tamperedHere
+            : words.question.tampered(tampered.length)
       }
     >
       <p>{words.question.tamperedNext}</p>

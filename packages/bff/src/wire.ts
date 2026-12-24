@@ -74,7 +74,14 @@ export interface RunView {
   /** The branch on which the run works, or null when nobody has written it down. */
   readonly branch: string | null;
   readonly effects: readonly EffectRecord[];
-  readonly approvals: OpenApprovals & { readonly answers: readonly GivenAnswer[] };
+  readonly approvals: OpenApprovals & {
+    readonly answers: readonly GivenAnswer[];
+    /**
+     * Questions were changed, and this session is not told which: the changed record cannot say to which project it belongs. One of this
+     * run may be among them.
+     */
+    readonly hasHidden: boolean;
+  };
 }
 
 export interface NewRun {

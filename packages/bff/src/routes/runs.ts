@@ -34,11 +34,12 @@ export function runRoutes(app: App, server: Server): void {
       kernel.call("run.review", { run_id }),
     );
     const { answers, ...open } = approvals;
+    const seen = openQuestions(open, session.grant, server.now());
     const view: RunView = {
       run,
       branch: await ports.branch(run),
       effects,
-      approvals: { ...openQuestions(open, session.grant, server.now()), answers },
+      approvals: { ...seen, answers, hasHidden: open.tampered.length > seen.tampered.length },
     };
     return answer(c, view);
   });

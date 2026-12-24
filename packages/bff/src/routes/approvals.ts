@@ -87,7 +87,7 @@ export function openQuestions(listed: Listed, grant: Grant, now: number): OpenAp
       .filter(({ approval }) => allows(grant, approval.project_id))
       .map(({ approval, short_code }) => shown(approval, short_code))
       .sort((a, b) => (a.expires_at_utc < b.expires_at_utc ? -1 : 1)),
-    // Nobody can say to which project a changed question belongs, so only a session for all projects hears of it.
+    // Nobody can say to which project a changed question belongs, so only a session for all projects hears which one it is.
     tampered: grant.projects === null ? tampered : [],
     fault,
     now: new Date(now).toISOString(),
