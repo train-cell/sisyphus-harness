@@ -10,6 +10,7 @@ use crate::measured::unreadable;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::BTreeSet;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -313,6 +314,27 @@ pub fn judged_in(tx: &Transaction<'_>, exam_id: &str, attempt: &Attempt) -> Resu
         params![exam.number, json!(exam.verdicts).to_string(), exam.mark()],
     )?;
     Ok(())
+}
+
+/// Each version of a model, with its quantization, of which a measurement has begun since then. One without a result counts too, and so does
+/// one whose time nobody can read.
+pub fn versions_since(
+    connection: &Connection,
+    provider_id: &str,
+    model_id: &str,
+    since_ms: i64,
+) -> Result<Vec<(String, Option<String>)>> {
+    let (exams, lost) = all_of(connection)?;
+    if !lost.is_empty() {
+        return Err(damaged(LOST));
+    }
+    let is_new = |exam: &Exam| utc_millis(&exam.began_at).is_none_or(|began| began >= since_ms);
+    let versions: BTreeSet<_> = exams
+        .into_iter()
+        .filter(|exam| exam.provider_id == provider_id && exam.model_id == model_id && is_new(exam))
+        .map(|exam| (exam.version, exam.quantization))
+        .collect();
+    Ok(versions.into_iter().collect())
 }
 
 /// The measurements of exactly this version with these exercises, the newest first.

@@ -12,7 +12,9 @@ use crate::codec::{check_contract, digest, parse_stored};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::measured::{age_seconds, unreadable};
-pub use exams::{Began, Measurement, NewExam, Verdict, begin_in, judged_in, measurements};
+pub use exams::{
+    Began, Measurement, NewExam, Verdict, begin_in, judged_in, measurements, versions_since,
+};
 use harness_protocol::contracts_generated::ability_generated::{AbilityFamily, AbilityReceipt};
 use rusqlite::{Connection, Row, Transaction, params};
 use serde::{Deserialize, Serialize};

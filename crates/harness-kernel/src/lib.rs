@@ -25,6 +25,7 @@ pub mod named_files;
 pub mod peer;
 pub mod places;
 pub mod project_folder;
+pub mod proposed;
 pub mod provider;
 pub mod reply;
 pub mod room;

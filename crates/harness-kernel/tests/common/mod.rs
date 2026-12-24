@@ -14,6 +14,7 @@ pub mod below;
 pub mod candidates;
 pub mod client;
 pub mod code;
+pub mod desk;
 pub mod devices;
 pub mod fake;
 pub mod in_process;
