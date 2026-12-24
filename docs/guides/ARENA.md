@@ -30,6 +30,7 @@ Start the Python of the environment directly, as above. `uv run python -m …` w
 | `--limits` | tighter limits for this run, see "Limits" |
 | `--purpose`, `--experiment-id`, `--suite-id`, `--cache-state` | labels for the record |
 | `--allow-live ARM` | lets one foreign arm start its program; see "Foreign arms" |
+| `--stop-when-stdin-closes` | for a program that starts the arena and holds the other end of a pipe: when that program is gone, also after a kill, the run ends as after SIGTERM |
 
 Exit codes:
 
