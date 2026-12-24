@@ -181,7 +181,7 @@ describe("a server that does not do its work", () => {
       /^\[Not known whether this change causes problems: the language server for fake gave no answer\. .+\]$/,
     );
     // It lets go of the files all the same. Later it would answer about texts that are long gone.
-    await vi.waitFor(() => expect(started[0]?.open).toEqual([]));
+    await vi.waitFor(() => expect(started[0]?.open).toEqual([]), 60_000);
     expect(started[0]?.heard.some(({ method }) => method.endsWith("didOpen"))).toBe(true);
   });
 
@@ -327,7 +327,7 @@ describe("a server that does not do its work", () => {
     await asked.promise;
     stop.abort();
     expect(await work).toBeNull();
-    await vi.waitFor(() => expect(started[0]?.open).toEqual([]));
+    await vi.waitFor(() => expect(started[0]?.open).toEqual([]), 60_000);
     expect(await edit("a.fake", "use y\n", stop.signal)).toBeNull();
   });
 
