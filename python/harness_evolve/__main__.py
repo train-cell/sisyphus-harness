@@ -9,6 +9,7 @@ prove      tries a proposed change as the gate asks for it, and says what the ga
 learned    makes proposals of the lessons that a person has taught and that wait
 rollout    asks for the next step of every accepted change: shadow, canary, in use, or back
 drift      compares all live parts together with the last good state, when the kernel says it is due
+homeostasis  the 30-day account of each plugin, and what the rules decide (`accounts`, `review`)
 
 Both switches are off until the owner switches them on, and then nothing is asked of the kernel.
 After Ctrl-C, SIGTERM or SIGHUP the arm is ended too, the exit code is 130, and the same command
@@ -33,6 +34,7 @@ from harness_protocol.client import KernelClient, KernelError
 from harness_evolve.clock import SystemClock
 from harness_evolve.economics.amounts import Measure
 from harness_evolve.errors import EvolveFailure
+from harness_evolve.homeostasis.cli import main as homeostasis_main
 from harness_evolve.observe import Case, Observer, Reproduction, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
 from harness_evolve.propose import (
@@ -92,6 +94,9 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
 
 
 def main(arguments: list[str] | None = None) -> int:
+    words = sys.argv[1:] if arguments is None else arguments
+    if words[:1] == ["homeostasis"]:
+        return homeostasis_main(words[1:])
     given = _options(arguments)
     try:
         with KernelClient.connect(given.app_home, "system") as system:

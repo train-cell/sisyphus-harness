@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from harness_evolve.clock import SimClock
 from harness_evolve.propose.part import digest_of, files_of
 from harness_protocol.client import KernelError
 from tests.harness_memory.memory_support import PATIENCE_S as STORE_PATIENCE_S
@@ -161,21 +162,22 @@ def ran(
 
 
 class TimeLine:
-    """The moment of the review and the moment of the kernel, moved together."""
+    """A `SimClock` for the review, and the kernel's clock moved to the same moment. Both move
+    together, forwards and backwards."""
 
     def __init__(self, kernel: Clock) -> None:
         self._kernel = kernel
-        self._now = datetime.now(UTC)
+        self.clock = SimClock(datetime.now(UTC))
 
     def now(self) -> datetime:
-        return self._now
+        return self.clock.now()
 
     def go_to(self, moment: datetime) -> None:
-        self._now = moment
-        self._kernel.move_to(moment)
+        self.clock.advance(moment - self.clock.now())
+        self._kernel.move_to(self.clock.now())
 
     def days(self, count: float) -> None:
-        self.go_to(self._now + timedelta(days=count))
+        self.go_to(self.clock.now() + timedelta(days=count))
 
 
 def live_folder(lab: Lab, organ_id: str) -> Path:
