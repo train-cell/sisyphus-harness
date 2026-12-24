@@ -43,9 +43,35 @@ describe("manifest", () => {
     writePlugin(
       folder,
       { "run.sh": "echo ok\n" },
-      { ...value.value, files: undefined, kind: "automation", ring: "ring_2b" },
+      {
+        ...value.value,
+        files: undefined,
+        kind: "automation",
+        ring: "ring_2b",
+        // The schema's example names a narrower scope, which the sandbox cannot give yet. Here the whole project is granted instead.
+        permissions: (value.value.permissions as { permission: string; scopes: string[] }[]).map(
+          (grant) => ({
+            ...grant,
+            scopes: ["."],
+          }),
+        ),
+      },
     );
     expect(loadSource(folder).manifest.kind).toBe("automation");
+  });
+
+  it("the schema's example as it is written is refused, because its narrower scope cannot be given", () => {
+    const value = JSON.parse(
+      readFileSync(join(EXAMPLES, "good", "organ-manifest-automation.json"), "utf8"),
+    ) as {
+      value: Record<string, unknown>;
+    };
+    const folder = writePlugin(
+      newFolder(),
+      { "run.sh": "echo ok\n" },
+      { ...value.value, files: undefined, kind: "automation", ring: "ring_2b" },
+    );
+    expect(refusedWith(folder)).toBe("ERR_SCOPE_UNSUPPORTED");
   });
 
   it("a manifest with an unknown kind is refused with ERR_KIND", () => {

@@ -5,7 +5,8 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type HookEnd, KernelHookRunner, systemNode } from "@harness/hooks";
 import type { KernelClient } from "@harness/protocol";
 import type { RunGrant, TaskContract } from "@harness/runtime";
@@ -234,3 +235,52 @@ export function writeRules(
 const HEADER = 'version = 1\npolicy_version = "1.0.0"\n';
 const BEGIN = "# begin of the rule ";
 const END = "# end of the rule ";
+
+/** The fixed text test of the SDK. It is inline in the words, so it is not a file of the organ. */
+const TEXT_TEST = fileURLToPath(new URL("./probes/text-test.mjs", import.meta.url));
+
+/** True for a test that the SDK itself runs on a text-only organ, and so starts no program of the organ. */
+export function isTextTest(command: readonly string[]): boolean {
+  return command[0] === "organ-sdk" && command[1] === "text-test";
+}
+
+/**
+ * The words of one test of a plugin. A test is `node <file>.mjs` with arguments, and the file lies inside the folder of the plugin.
+ * `organ-sdk text-test <fixture.json>` is the test of a text-only organ: the SDK's own program reads the fixture and the text.
+ * Both run with the same permission limits as the host, so a test reads only the plugin's folder.
+ */
+export function testWords(root: string, command: readonly string[]): string[] {
+  const inside = (path: string | undefined): path is string =>
+    path !== undefined && !isAbsolute(path) && !path.split("/").includes("..");
+  if (isTextTest(command)) {
+    const fixture = command[2];
+    if (!inside(fixture) || !fixture.endsWith(".json"))
+      throw new OrganError(
+        "ERR_TEST_COMMAND",
+        "a text test names a JSON fixture inside the plugin folder",
+      );
+    return [
+      systemNode(),
+      "--permission",
+      `--allow-fs-read=${root}/*`,
+      "--input-type=module",
+      "-e",
+      readFileSync(TEXT_TEST, "utf8"),
+      "--",
+      join(root, fixture),
+    ];
+  }
+  const [program, file] = command;
+  if (program !== "node" || !inside(file) || !file.endsWith(".mjs"))
+    throw new OrganError(
+      "ERR_TEST_COMMAND",
+      "a test is `node <file>.mjs` or `organ-sdk text-test <fixture.json>`",
+    );
+  return [
+    systemNode(),
+    "--permission",
+    `--allow-fs-read=${root}/*`,
+    join(root, file),
+    ...command.slice(2),
+  ];
+}

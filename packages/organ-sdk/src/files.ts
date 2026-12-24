@@ -2,12 +2,14 @@
  * Reads a plugin folder as the kernel reads an artifact: every file, sorted by path, with its digest. A link, a device, a pipe, a
  * socket or an empty folder is refused, and a name is kept in Unicode NFC, as the kernel keeps it.
  */
+
 import { createHash } from "node:crypto";
 import { type Dirent, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { compareCodePoints } from "@harness/protocol";
 import { OrganError } from "./errors.ts";
 import type { RingFile } from "./ring.ts";
+import { decodeText, hiddenIn } from "./scan.ts";
 
 /** A file of a plugin with its digest, the way the manifest lists it. */
 export interface PluginFile extends RingFile {
@@ -41,7 +43,15 @@ export function readFolder(root: string, skip: ReadonlySet<string> = SDK_FILES):
       if (kind.isDirectory()) {
         walk(place, path);
       } else if (kind.isFile()) {
-        const bytes = new Uint8Array(readFileSync(place));
+        let bytes: Uint8Array;
+        try {
+          bytes = new Uint8Array(readFileSync(place));
+        } catch {
+          // intentionally ignored: the error is replaced by a refusal that names the file
+          throw new OrganError("ERR_FILE_UNREADABLE", `${path} cannot be read`);
+        }
+        // Every file is read as text: a file that is not text is refused, and nothing is skipped.
+        decodeText(path, bytes);
         found.push({
           path,
           bytes,
@@ -66,8 +76,11 @@ export function readFolder(root: string, skip: ReadonlySet<string> = SDK_FILES):
 
 function nameOf(entry: Dirent): string {
   const name = entry.name.normalize("NFC");
-  if (name === "" || name.includes("\u0000")) {
-    throw new OrganError("ERR_FILE_NAME", "a file name is empty or has a NUL byte");
+  if (name === "" || hiddenIn(name)) {
+    throw new OrganError(
+      "ERR_FILE_NAME",
+      "a file name is empty or has a control or hidden character",
+    );
   }
   return name;
 }

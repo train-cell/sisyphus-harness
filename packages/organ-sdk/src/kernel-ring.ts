@@ -3,7 +3,7 @@
  * least ring it accepts is its effective ring: it is refused below that, with `ERR_RING_TOO_LOW`, and accepts at it and above.
  * The files are staged the way any worker stages a candidate, under `candidates/` of the kernel's home.
  */
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { OrganError } from "./errors.ts";
@@ -28,27 +28,33 @@ export async function kernelRingOf(
 ): Promise<OrganRing> {
   const folder = join(home, "candidates", name);
   rmSync(folder, { recursive: true, force: true });
-  for (const file of plugin.files) {
-    const target = join(folder, file.path);
-    mkdirSync(join(target, ".."), { recursive: true });
-    copyFileSync(join(plugin.folder, file.path), target);
-  }
-  for (const [index, declared] of DECLARABLE.entries()) {
-    const manifest: ContractTypes["ArtifactManifest"] = {
-      artifact_id: `${name}-${index}`,
-      kind: KERNEL_KIND[plugin.manifest.kind],
-      ring: declared,
-      version: plugin.manifest.version,
-      sha256: plugin.digest,
-      origin: { kind: "human", reference: "organ-sdk conformance" },
-      files: plugin.files.map(toArtifactFile),
-    };
-    try {
-      await client.call("store.stage_candidate", { candidate: name, manifest });
-      return declared;
-    } catch (error) {
-      if (!isRingRefusal(error)) throw error;
+  try {
+    // The bytes that were digested are the bytes that are written: the folder is not read again, so no file can change in between.
+    for (const file of plugin.files) {
+      const target = join(folder, file.path);
+      mkdirSync(join(target, ".."), { recursive: true });
+      writeFileSync(target, file.bytes, { mode: file.executable ? 0o755 : 0o644 });
     }
+    for (const [index, declared] of DECLARABLE.entries()) {
+      const manifest: ContractTypes["ArtifactManifest"] = {
+        artifact_id: `${name}-${index}`,
+        kind: KERNEL_KIND[plugin.manifest.kind],
+        ring: declared,
+        version: plugin.manifest.version,
+        sha256: plugin.digest,
+        origin: { kind: "human", reference: "organ-sdk conformance" },
+        files: plugin.files.map(toArtifactFile),
+      };
+      try {
+        await client.call("store.stage_candidate", { candidate: name, manifest });
+        return declared;
+      } catch (error) {
+        if (!isRingRefusal(error)) throw error;
+      }
+    }
+  } finally {
+    // The candidate is the kit's own copy, so it is removed whatever the answer was.
+    rmSync(folder, { recursive: true, force: true });
   }
   throw new OrganError(
     "ERR_RING_TOO_LOW",

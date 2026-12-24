@@ -26,7 +26,11 @@ async function started(entryBody: string, entry = "entry.mjs") {
   writePlugin(
     root,
     { [entry]: entryBody },
-    { ring: "ring_2b", permissions: [{ permission: "process_exec", scopes: [entry] }] },
+    {
+      kind: "toolpack",
+      ring: "ring_2b",
+      permissions: [{ permission: "process_exec", scopes: [entry] }],
+    },
   );
   const plugin = loadSource(root);
   const run = await PluginRun.open(
@@ -180,7 +184,11 @@ describe("declared rights", () => {
       writePlugin(
         root,
         { "entry.mjs": "export async function run() { return 1; }\n" },
-        { ring: "ring_2b", permissions: [{ permission: "process_exec", scopes: ["entry.mjs"] }] },
+        {
+          kind: "toolpack",
+          ring: "ring_2b",
+          permissions: [{ permission: "process_exec", scopes: ["entry.mjs"] }],
+        },
       );
       const plugin = loadSource(root);
       expect(modeOf(plugin)).toBe("plan");
@@ -216,6 +224,7 @@ describe("declared rights", () => {
         root,
         { "entry.mjs": "export async function run() { return 1; }\n" },
         {
+          kind: "toolpack",
           ring: "ring_2b",
           permissions: [
             { permission: "process_exec", scopes: ["entry.mjs"] },

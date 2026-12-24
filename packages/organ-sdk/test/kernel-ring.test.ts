@@ -27,9 +27,14 @@ afterAll(async () => {
 
 let count = 0;
 /** A plugin with the given content, loaded from disk the way the SDK loads every plugin. */
-function plugin(kind: OrganKind, files: Record<string, string>, ring = "ring_2a"): Plugin {
+function plugin(
+  kind: OrganKind,
+  files: Record<string, string>,
+  ring = "ring_2a",
+  permissions: { permission: string; scopes: string[] }[] = [],
+): Plugin {
   count += 1;
-  const folder = writePlugin(newFolder(), files, { kind, ring });
+  const folder = writePlugin(newFolder(), files, { kind, ring, permissions });
   return loadSource(folder);
 }
 
@@ -67,14 +72,17 @@ describe("kernel ring", () => {
   }, 120_000);
 
   it("host code is Ring 1 in both", async () => {
-    const p = plugin("skill_hook", { "src/lib.rs": "fn main() {}\n" }, "ring_1");
+    // Host code belongs to a kind of Ring 1 (a backend); a skill may not be delivered in Ring 1.
+    const p = plugin("backend", { "src/lib.rs": "fn main() {}\n" }, "ring_1");
     expect(await kernelRing(p)).toBe("ring_1");
     expect(sdkRing(p)).toBe("ring_1");
   }, 120_000);
 
   it("the floor of each kind is the same in both", async () => {
-    const gateway = plugin("gateway", { "README.md": "# Γέφυρα\n" }, "ring_1");
-    const automation = plugin("automation", { "README.md": "# Αυτοματισμός\n" }, "ring_2b");
+    const gateway = plugin("backend", { "README.md": "# Γέφυρα\n" }, "ring_1");
+    const automation = plugin("automation", { "README.md": "# Αυτοματισμός\n" }, "ring_2b", [
+      { permission: "cron_register", scopes: ["."] },
+    ]);
     const toolpack = plugin("toolpack", { "README.md": "# Εργαλεία\n" }, "ring_2b");
     const memory = plugin("memory_context", { "policy.json": '{"slots":{}}' }, "ring_2a");
     for (const p of [gateway, automation, toolpack, memory]) {

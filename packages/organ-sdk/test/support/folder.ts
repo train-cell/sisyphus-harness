@@ -12,6 +12,13 @@ export function newFolder(): string {
   return folder;
 }
 
+/** A short scratch folder for the kit: the kernel's socket lives inside it, and the system limits that path. */
+export function shortScratch(): string {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "s-")));
+  made.push(folder);
+  return folder;
+}
+
 export function removeFolders(): void {
   for (const folder of made.splice(0)) rmSync(folder, { recursive: true, force: true });
 }

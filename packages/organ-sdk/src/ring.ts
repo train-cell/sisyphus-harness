@@ -1,7 +1,9 @@
 /**
- * The ring of a plugin is what its content and rights can do (plan §6.1, H3). A script keeps its ring under any name: its first
- * bytes, its executable bit, a fenced script in Markdown, a script tag in HTML, a hook with a command, an evaluated template and an
- * archive all count. Code inside the host is Ring 1. Each rule says what it found, so a refusal can name the file and the rule.
+ * The ring of a plugin's content (H3, Appendix B). Ring 2A is only for text that the harness reads as data: UTF-8 without a NUL byte,
+ * with one of the data endings below. Any other file is at least Ring 2B, because nobody can say what it does. Some files are
+ * programs whatever their ending: host code is Ring 1, and a script, a file with the executable bit, a file with a shebang, an
+ * archive, or a hook with a `command` key is Ring 2B. The kernel decides the same ring from the same files; the cases that differ
+ * are listed in the test of the table, and a reviewer decides them.
  */
 import { OrganError } from "./errors.ts";
 import {
@@ -13,7 +15,6 @@ import {
   RING_RANK,
 } from "./kinds.ts";
 
-/** One file of a plugin as its bytes are. The path is relative, with `/` as the separator. */
 export interface RingFile {
   readonly path: string;
   readonly bytes: Uint8Array;
@@ -26,11 +27,9 @@ export type RingRule =
   | "executable_bit"
   | "shebang"
   | "script_extension"
-  | "fenced_script"
-  | "html_script"
-  | "hook_command"
-  | "template_eval"
   | "archive"
+  | "hook_command"
+  | "not_data"
   | "right";
 
 export interface RingReason {
@@ -59,7 +58,8 @@ export const HOST_EXTENSIONS: readonly string[] = [
   "kt",
   "zig",
 ];
-/** Extensions of scripts. The kernel keeps the same list. */
+
+/** Extensions of scripts. Each of them is started by an interpreter, so each is Ring 2B. */
 export const SCRIPT_EXTENSIONS: readonly string[] = [
   "sh",
   "bash",
@@ -74,62 +74,21 @@ export const SCRIPT_EXTENSIONS: readonly string[] = [
   "ps1",
   "command",
 ];
-/** Extensions of templates that an engine evaluates. */
-const TEMPLATE_EXTENSIONS: readonly string[] = [
-  "tmpl",
-  "tpl",
-  "j2",
-  "jinja",
-  "jinja2",
-  "ejs",
-  "hbs",
-  "handlebars",
-  "mustache",
-  "erb",
-  "liquid",
-  "njk",
-];
-const ARCHIVE_EXTENSIONS: readonly string[] = [
-  "zip",
-  "tar",
-  "gz",
-  "tgz",
-  "xz",
-  "bz2",
-  "7z",
-  "rar",
-  "jar",
-  "whl",
-];
-/** Info strings of Markdown fences that name a program. A block with one of them is code that is run. */
-const SCRIPT_FENCES: ReadonlySet<string> = new Set([
-  "sh",
-  "bash",
-  "zsh",
-  "shell",
-  "console",
-  "python",
-  "py",
-  "node",
-  "js",
-  "javascript",
-  "ts",
-  "typescript",
-  "ps1",
-  "powershell",
-  "ruby",
-  "rb",
-  "perl",
-  "pl",
-]);
+
+/** The only endings of Ring 2A: text that the harness reads as data. Everything else is at least Ring 2B. */
+export const DATA_EXTENSIONS: readonly string[] = ["md", "json", "toml", "yaml", "txt"];
+
+const ARCHIVE_EXTENSIONS: readonly string[] = ["zip", "tar", "gz", "tgz", "7z", "rar", "xz", "bz2"];
+
+/** Heads of archive formats: zip, gzip, 7z, rar, xz. The tar head is at byte 257, handled apart. */
 const MAGIC: readonly Uint8Array[] = [
-  Uint8Array.of(0x50, 0x4b, 0x03, 0x04), // zip
-  Uint8Array.of(0x1f, 0x8b), // gzip
-  Uint8Array.of(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c), // 7z
-  Uint8Array.of(0x52, 0x61, 0x72, 0x21, 0x1a, 0x07), // rar
-  Uint8Array.of(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00), // xz
+  Uint8Array.of(0x50, 0x4b, 0x03, 0x04),
+  Uint8Array.of(0x1f, 0x8b),
+  Uint8Array.of(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c),
+  Uint8Array.of(0x52, 0x61, 0x72, 0x21),
+  Uint8Array.of(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00),
 ];
-const TAR_MAGIC = Uint8Array.of(0x75, 0x73, 0x74, 0x61, 0x72); // "ustar", at byte 257
+const TAR_MAGIC = Uint8Array.of(0x75, 0x73, 0x74, 0x61, 0x72);
 const NO_RAISE: OrganRing = "ring_2a";
 
 const extensionOf = (path: string): string | null => {
@@ -139,41 +98,47 @@ const extensionOf = (path: string): string | null => {
 };
 
 const startsWith = (bytes: Uint8Array, head: Uint8Array, at = 0): boolean =>
-  bytes.length >= at + head.length && head.every((byte, index) => bytes[at + index] === byte);
+  bytes.length >= at + head.length && head.every((value, index) => bytes[at + index] === value);
 
-/** A file is text when its first bytes have no NUL. Binary files are not searched for code. */
+/** True for bytes that are UTF-8 text without a NUL byte. This is the only content that can be Ring 2A. */
 export function isText(bytes: Uint8Array): boolean {
-  return !bytes.subarray(0, 8000).includes(0);
+  if (bytes.includes(0)) return false;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    // intentionally ignored: bytes that are not UTF-8 are not text, and the caller decides what that means
+    return false;
+  }
 }
 
-/** Lines of a Markdown fence whose info string names a script, or whose first line is a shebang. */
-export function hasFencedScript(text: string): boolean {
-  let open: { char: string; size: number; script: boolean; first: boolean } | null = null;
-  for (const line of text.split("\n")) {
-    const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (open === null) {
-      if (fence === null) continue;
-      const info = (fence[2] ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-      if (fence[1]?.startsWith("`") === true && (fence[2] ?? "").includes("`")) continue;
-      open = {
-        char: fence[1]?.[0] ?? "`",
-        size: fence[1]?.length ?? 3,
-        script: SCRIPT_FENCES.has(info),
-        first: true,
-      };
-      if (open.script) return true;
-      continue;
+function isArchive(bytes: Uint8Array): boolean {
+  return MAGIC.some((head) => startsWith(bytes, head)) || startsWith(bytes, TAR_MAGIC, 257);
+}
+
+/** Keys named `command` at any depth of JSON. TOML and YAML are read by line, so a key at any depth is seen there too. */
+function hasCommandKey(path: string, text: string): boolean {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  if (name === "hook.json") return true;
+  const ending = extensionOf(path);
+  if (ending === "json") {
+    let value: unknown;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      // intentionally ignored: a JSON file that does not parse is not data, so it is not Ring 2A
+      return true;
     }
-    if (open.first) {
-      open.first = false;
-      if (line.startsWith("#!")) return true;
-    }
-    const close = new RegExp(`^ {0,3}${open.char === "`" ? "`" : "~"}{${open.size},}\\s*$`).test(
-      line,
-    );
-    if (close) open = null;
+    return containsCommand(value);
   }
+  if (ending === "toml" || ending === "yaml") return /(^|\n)\s*["']?command["']?\s*[:=]/.test(text);
   return false;
+}
+
+function containsCommand(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(containsCommand);
+  if (typeof value !== "object" || value === null) return false;
+  return Object.entries(value).some(([key, inner]) => key === "command" || containsCommand(inner));
 }
 
 function contentRules(file: RingFile): RingReason[] {
@@ -185,38 +150,14 @@ function contentRules(file: RingFile): RingReason[] {
   if (startsWith(file.bytes, Uint8Array.of(0x23, 0x21))) add("shebang", "ring_2b");
   if (extension !== null && SCRIPT_EXTENSIONS.includes(extension))
     add("script_extension", "ring_2b");
-  if ((extension !== null && ARCHIVE_EXTENSIONS.includes(extension)) || isArchive(file.bytes)) {
+  if ((extension !== null && ARCHIVE_EXTENSIONS.includes(extension)) || isArchive(file.bytes))
     add("archive", "ring_2b");
-  }
-  if (!isText(file.bytes)) return found;
-  const text = new TextDecoder("utf-8").decode(file.bytes);
-  if (hasFencedScript(text)) add("fenced_script", "ring_2b");
-  if (/<script[\s>]/i.test(text) || /javascript:/i.test(text)) add("html_script", "ring_2b");
-  if ((extension !== null && TEMPLATE_EXTENSIONS.includes(extension)) || text.includes("<%")) {
-    add("template_eval", "ring_2b");
-  }
-  if (isHookWithCommand(file.path, text)) add("hook_command", "ring_2b");
+  const text = isText(file.bytes);
+  if (!text || extension === null || !DATA_EXTENSIONS.includes(extension))
+    add("not_data", "ring_2b");
+  if (text && hasCommandKey(file.path, new TextDecoder("utf-8").decode(file.bytes)))
+    add("hook_command", "ring_2b");
   return found;
-}
-
-function isArchive(bytes: Uint8Array): boolean {
-  return MAGIC.some((head) => startsWith(bytes, head)) || startsWith(bytes, TAR_MAGIC, 257);
-}
-
-/** A hook is a JSON file named `hook.json`, or any JSON object with a top-level `command`. Its command is a program. */
-function isHookWithCommand(path: string, text: string): boolean {
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  if (name === "hook.json") return true;
-  if (extensionOf(path) !== "json") return false;
-  try {
-    const value: unknown = JSON.parse(text);
-    return (
-      typeof value === "object" && value !== null && !Array.isArray(value) && "command" in value
-    );
-  } catch {
-    // intentionally ignored: a JSON file that does not parse has no command that can run
-    return false;
-  }
 }
 
 /** The strictest ring of a list of reasons. Without a reason it is the least ring there is. */

@@ -3,7 +3,6 @@ import {
   checkDeclaredRing,
   contentRing,
   effectiveRing,
-  hasFencedScript,
   loadSource,
   OrganError,
   type OrganKind,
@@ -36,30 +35,30 @@ describe("ring", () => {
 
   it("the executable bit makes a script Ring 2B under any name", () => {
     expect(ringOf("skill_hook", [file("pelagos", "echo hi\n", true)])).toBe("ring_2b");
-    expect(rulesOf("skill_hook", [file("pelagos", "echo hi\n", true)])).toEqual(["executable_bit"]);
+    // A name with no ending is not data either, so it is also Ring 2B by the rule of endings.
+    expect(rulesOf("skill_hook", [file("pelagos", "echo hi\n", true)])).toEqual([
+      "executable_bit",
+      "not_data",
+    ]);
   });
 
   it("a script with a script extension is Ring 2B", () => {
     expect(ringOf("skill_hook", [file("check.py", "print(1)\n")])).toBe("ring_2b");
   });
 
-  it("a fenced script in Markdown that is run is Ring 2B", () => {
+  it("Markdown is data: a fenced script in a skill is Ring 2A, because the harness never starts a Markdown file", () => {
     const text = "# Οδηγία\n\n```bash\nrm -rf build\n```\n";
-    expect(hasFencedScript(text)).toBe(true);
-    expect(ringOf("skill_hook", [file("SKILL.md", text)])).toBe("ring_2b");
+    expect(ringOf("skill_hook", [file("SKILL.md", text)])).toBe("ring_2a");
   });
 
-  it("a fence without a script name is text, and a shebang as its first line makes it a script", () => {
-    expect(hasFencedScript("```text\nλίστα\n```\n")).toBe(false);
-    expect(hasFencedScript("```\n#!/bin/sh\necho\n```\n")).toBe(true);
-    expect(hasFencedScript("````md\n```bash\necho\n```\n````\n")).toBe(false);
-  });
-
-  it("HTML with a script is Ring 2B, whatever its name", () => {
-    expect(ringOf("skill_hook", [file("page.txt", "<html><script>x()</script></html>")])).toBe(
+  it("HTML is Ring 2B by its ending, and a script inside a text or Markdown file is data", () => {
+    expect(ringOf("skill_hook", [file("page.html", "<html><script>x()</script></html>")])).toBe(
       "ring_2b",
     );
-    expect(ringOf("skill_hook", [file("link.md", "[a](javascript:alert(1))")])).toBe("ring_2b");
+    expect(ringOf("skill_hook", [file("page.txt", "<html><script>x()</script></html>")])).toBe(
+      "ring_2a",
+    );
+    expect(ringOf("skill_hook", [file("link.md", "[a](javascript:alert(1))")])).toBe("ring_2a");
   });
 
   it("a hook with a command is Ring 2B, and a JSON file without a command is not", () => {
@@ -67,14 +66,18 @@ describe("ring", () => {
     expect(ringOf("skill_hook", [file("set.json", '{"command":["node","x.mjs"]}')])).toBe(
       "ring_2b",
     );
+    // A `command` deeper than the first level of JSON is seen as well, so this is a hook too.
     expect(ringOf("skill_hook", [file("set.json", '{"tests":[{"command":["node"]}]}')])).toBe(
-      "ring_2a",
+      "ring_2b",
     );
+    expect(ringOf("skill_hook", [file("set.json", '{"tests":[{"name":"x"}]}')])).toBe("ring_2a");
   });
 
   it("a template that is evaluated is Ring 2B", () => {
     expect(ringOf("skill_hook", [file("greeting.tmpl", "Γεια {{name}}")])).toBe("ring_2b");
-    expect(ringOf("skill_hook", [file("page.txt", "<% name %>")])).toBe("ring_2b");
+    expect(ringOf("skill_hook", [file("page.ejs", "<% name %>")])).toBe("ring_2b");
+    // Inside a data file the template is text: nothing evaluates it.
+    expect(ringOf("skill_hook", [file("page.txt", "<% name %>")])).toBe("ring_2a");
   });
 
   it("an archive is Ring 2B, by its name or by its first bytes", () => {
@@ -149,8 +152,9 @@ describe("ring", () => {
 
   it("a plugin with a rights list that acts outside states at least Ring 2B", () => {
     const folder = writePlugin(newFolder(), undefined, {
+      kind: "toolpack",
       ring: "ring_2a",
-      permissions: [{ permission: "network_connect", scopes: ["example.com"] }],
+      permissions: [{ permission: "fs_write", scopes: ["."] }],
     });
     expect(() => loadSource(folder)).toThrow(/ring_2b/);
   });

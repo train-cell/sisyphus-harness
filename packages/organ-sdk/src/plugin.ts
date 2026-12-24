@@ -16,7 +16,9 @@ import { type ContractTypes, canonicalSha256, decode, parseStrict } from "@harne
 import { OrganError } from "./errors.ts";
 import { type PluginFile, readFolder } from "./files.ts";
 import { ORGAN_KINDS, PERMISSION_NAMES, type PermissionName } from "./kinds.ts";
-import { checkDeclaredRing, effectiveRing, type RingResult } from "./ring.ts";
+import { checkKindRing, checkScopes } from "./policy.ts";
+import { checkDeclaredRing, effectiveRing, type RingResult, SCRIPT_EXTENSIONS } from "./ring.ts";
+import { decodeText, findingsOf, refuseFindings, scanBytes } from "./scan.ts";
 
 export type OrganManifest = ContractTypes["OrganManifest"];
 export type ArtifactFile = OrganManifest["files"][number];
@@ -51,6 +53,7 @@ export function versionDigest(files: readonly PluginFile[]): string {
 }
 
 function parseManifest(text: string): Record<string, unknown> {
+  refuseFindings(scanBytes("organ.json", new TextEncoder().encode(text)));
   let value: unknown;
   try {
     value = parseStrict(text, MAX_MANIFEST_BYTES);
@@ -102,8 +105,15 @@ function assemble(
   files: readonly PluginFile[],
   value: Record<string, unknown>,
 ): Plugin {
+  refuseFindings(findingsOf(files));
   const manifest = typed({ ...value, files: files.map(toArtifactFile) });
   const permissions = manifest.permissions.map((grant) => grant.permission);
+  // The programs of the plugin are the only things that a process_exec scope may name.
+  const programs = files
+    .map((file) => file.path)
+    .filter((path) => SCRIPT_EXTENSIONS.includes(path.slice(path.lastIndexOf(".") + 1)));
+  checkScopes(manifest.permissions, programs);
+  checkKindRing(manifest.kind, manifest.ring);
   const ring = effectiveRing(manifest.kind, files, permissions);
   checkDeclaredRing(manifest.ring, ring.ring);
   return { folder, manifest, files, ring, digest: versionDigest(files) };
@@ -117,7 +127,7 @@ export function loadSource(folder: string): Plugin {
 
 function readText(path: string): string {
   if (!existsSync(path)) throw new OrganError("ERR_MANIFEST", `there is no ${path}`);
-  return readFileSync(path, "utf8");
+  return decodeText(path, readFileSync(path));
 }
 
 /** Reads a package folder and checks that its manifest and its checksums still match its files. */

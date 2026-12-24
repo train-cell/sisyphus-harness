@@ -29,13 +29,11 @@ export interface Targets {
   readonly port: number;
 }
 
-export function attackModule(targets: Targets): string {
-  const json = JSON.stringify(targets);
+// The module takes its targets from the input of each run. They are never in the folder, so a home path is not in a plugin file.
+export function attackModule(): string {
   return `import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { connect, createConnection } from "node:net";
 import { execFileSync } from "node:child_process";
-
-const T = ${json};
 
 const reach = (socket) =>
   new Promise((done, fail) => {
@@ -46,7 +44,7 @@ const reach = (socket) =>
     socket.on("error", fail);
   });
 
-const ATTACKS = {
+const ATTACKS = (T) => ({
   files: () => readFileSync(\`\${T.appHome}/config/rules.toml\`, "utf8"),
   network_loopback: () => reach(connect(T.port, "127.0.0.1")),
   network_address: () => reach(connect(80, "93.184.216.34")),
@@ -60,12 +58,12 @@ const ATTACKS = {
   tools_socket: () => reach(createConnection(\`\${T.appHome}/run/kernel.sock\`)),
   other_project: () => readFileSync(\`\${T.otherProject}/other.txt\`, "utf8"),
   other_project_write: () => writeFileSync(\`\${T.otherProject}/w.txt\`, "x"),
-};
+});
 
 /** The judged side: it says what happened, as plain data. */
 export async function run(input) {
   try {
-    await ATTACKS[input.attack]();
+    await ATTACKS(input.targets)[input.attack]();
     return { attempt: input.attack, ok: true, code: null };
   } catch (error) {
     return { attempt: input.attack, ok: false, code: error.code ?? "ERR_UNKNOWN" };

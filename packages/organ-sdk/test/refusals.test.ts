@@ -53,10 +53,12 @@ let root: string;
 let other: string;
 let listener: Server;
 let host: PluginRun;
+/** The paths and port that the attacks aim at. Passed in each run's input, never written into the plugin folder. */
+let TARGETS: Record<string, unknown> = {};
 
 /** The words of the sandbox alone: plain Node, no permission of the host, and one attack by name. */
 function rawWords(attack: AttackName): string[] {
-  const body = `import("./attacks.mjs").then(async (m) => console.log(JSON.stringify({ ok: true, answer: await m.run({ attack: ${JSON.stringify(attack)} }) })));`;
+  const body = `import("./attacks.mjs").then(async (m) => console.log(JSON.stringify({ ok: true, answer: await m.run({ attack: ${JSON.stringify(attack)}, targets: ${JSON.stringify(TARGETS)} }) })));`;
   return [systemNode(), "--input-type=module", "-e", body];
 }
 
@@ -70,7 +72,7 @@ beforeAll(async () => {
   listener = createServer(() => {});
   await new Promise<void>((done) => listener.listen(0, "127.0.0.1", () => done()));
   const port = (listener.address() as { port: number }).port;
-  const targets = {
+  TARGETS = {
     appHome: realpathSync(at.home),
     otherProject: other,
     keychains: join(homedir(), "Library", "Keychains"),
@@ -78,8 +80,12 @@ beforeAll(async () => {
   };
   writePlugin(
     root,
-    { "attacks.mjs": attackModule(targets) },
-    { ring: "ring_2b", permissions: [{ permission: "process_exec", scopes: ["attacks.mjs"] }] },
+    { "attacks.mjs": attackModule() },
+    {
+      kind: "toolpack",
+      ring: "ring_2b",
+      permissions: [{ permission: "process_exec", scopes: ["attacks.mjs"] }],
+    },
   );
   const commands = [commandWords(root, "attacks.mjs"), ...ATTACK_NAMES.map(rawWords)];
   host = await PluginRun.open(
@@ -104,7 +110,9 @@ afterAll(async () => {
 /** The answer of one attack through the host: the host ran the entry, and the entry's attempt is the answer. */
 async function throughHost(attack: AttackName): Promise<PluginAnswer> {
   const plugin = loadSource(root);
-  return PluginRun.answerOf(await host.call(plugin, "attacks.mjs", { attack }, 60_000, NO_SIGNAL));
+  return PluginRun.answerOf(
+    await host.call(plugin, "attacks.mjs", { attack, targets: TARGETS }, 60_000, NO_SIGNAL),
+  );
 }
 
 /** The answer of one attack in the sandbox alone. */
