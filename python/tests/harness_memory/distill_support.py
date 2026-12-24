@@ -8,7 +8,6 @@ import json
 import sys
 import tempfile
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +24,7 @@ from harness_memory.distill import (
     distill,
     read_lesson,
 )
-from harness_memory.distill.author import Request, Written
+from harness_memory.distill.author import CommandAuthor, Request, Written
 from harness_memory.distill.purse import LimitPurse, Need
 from harness_memory.vault.index import Json
 from tests.harness_eval.arena.arena_kit import CODE_FILE, READ, SOLVED, code_draft
@@ -145,19 +144,26 @@ def program(root: Path, code: str, *, text: str = SKILL) -> list[str]:
     return [sys.executable, "-m", "harness_memory.distill", "run", *options]
 
 
-# stands in: the model that writes the skill. `test_lesson.py` has an author that is a program.
-@dataclass
-class Scripted:
+# What an author does here in the place of a model: it says the text of this round, if there is one.
+SAYS = """import json, sys
+request, texts = json.load(sys.stdin), json.loads(sys.argv[1])
+text = texts[request["round"] - 1]
+print(json.dumps({"text": text, "tokens": 500, "cost_usd": 0.05}))
+"""
+
+
+class Scripted(CommandAuthor):  # watches: what the author of the program is asked
     """An author that gives these texts, one in each round."""
 
-    texts: list[str]
-    asked: list[Request] = field(default_factory=list)
-    before: Callable[[], None] = lambda: None
+    def __init__(self, texts: list[str], before: Callable[[], None] = lambda: None) -> None:
+        super().__init__([sys.executable, "-c", SAYS, json.dumps(texts)])
+        self.asked: list[Request] = []
+        self._before = before
 
     def write(self, request: Request) -> Written:
-        self.before()
+        self._before()
         self.asked.append(request)
-        return Written(self.texts[request.round - 1], tokens=500, cost_usd=0.05)
+        return super().write(request)
 
 
 class Pocket(LimitPurse):  # watches: what the real purse sets aside and settles

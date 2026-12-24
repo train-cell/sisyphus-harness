@@ -80,15 +80,15 @@ moves. `packages/cli/test/tui/terminal.test.ts` has the real desk there. "Open" 
 | `packages/orchestrator` | 0 | 2 | 10 | 0 | 2 | 0 | 0 | 0 |
 | `packages/protocol` | 0 | 0 | 2 | 0 | 0 | 0 | 2 | 0 |
 | `packages/router` | 0 | 0 | 2 | 0 | 0 | 0 | 2 | 0 |
-| `packages/runtime` | 0 | 4 | 75 | 0 | 26 | 1 | 36 | 11 |
+| `packages/runtime` | 0 | 4 | 75 | 0 | 28 | 1 | 34 | 11 |
 | `packages/testkit` | 0 | 1 | 1 | 0 | 1 | 1 | 0 | 0 |
 | `packages/tools` | 0 | 0 | 31 | 0 | 8 | 0 | 19 | 0 |
-| `python/tests/harness_eval` | 20 | 16 | 88 | 26 | 0 | 15 | 35 | 3 |
-| `python/tests/harness_memory` | 5 | 0 | 13 | 5 | 3 | 0 | 5 | 0 |
+| `python/tests/harness_eval` | 20 | 16 | 88 | 26 | 1 | 15 | 34 | 3 |
+| `python/tests/harness_memory` | 5 | 0 | 13 | 5 | 4 | 0 | 4 | 0 |
 | `python/tests/harness_protocol` | 0 | 1 | 2 | 0 | 0 | 0 | 3 | 0 |
 | `python/tests/harness_voice` | 3 | 4 | 5 | 3 | 0 | 4 | 4 | 0 |
 | `scripts/tests` | 1 | 4 | 13 | 1 | 0 | 4 | 4 | 0 |
-| all | 29 | 36 | 356 | 35 | 56 | 27 | 165 | 19 |
+| all | 29 | 36 | 356 | 35 | 60 | 27 | 161 | 19 |
 
 Test files that can start the real kernel, before and after. Each of them takes in the helper that starts
 it, by itself or through another helper. Not every one has to use it, so this is an upper limit:

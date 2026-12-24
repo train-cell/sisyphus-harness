@@ -64,7 +64,7 @@ def test_a_run_that_was_stopped_goes_on_where_it_was(tmp_path: Path) -> None:
     who = student(stops + LEARNS)
     # Stopped when the author is asked for the second time.
     author = Scripted([first])
-    with pytest.raises(IndexError):
+    with pytest.raises(MemoryFailure, match="the author ended with 1"):
         distill(work, a_lesson(), suite, who, author, pocket, LIMITS)
     with pytest.raises(Stopped):
         distill(work, a_lesson(), suite, who, Scripted([], before=stop), pocket, LIMITS)
