@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 64 reads, 60 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 65 reads, 62 writes with a
 `command_id`, one same-key write and seven `not_safe` methods.
 
-- `command_id` (60 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (62 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -368,8 +368,8 @@ cannot be read. Whatever would start such a job is refused at `/job_id` with tha
 Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "Storage limits"):
 
 - Diagnostics are shed first: telemetry, spans and stream frames. A wrapper checks for low disk before it opens the write, so a shed
-  diagnostic is not refused: `ledger.record_telemetry` and `ledger.write_span` answer `null`, and `ledger.append_stream_event` answers
-  `{"written": 0}`.
+  diagnostic is not refused: `ledger.record_telemetry` and `ledger.write_span` answer `null`, `ledger.append_stream_event` answers
+  `{"written": 0}`, and `ledger.keep_findings` answers `{"is_kept": false}` and leaves the observer where it was.
 - Nothing new begins: every other write is refused with `ERR_LOW_DISK` before it starts.
 - What has begun can end, because the reserve is kept for it (`Space::Reserve` in `harness-ledger`): the receipt of a run (`run.cancel`, a
   finish), the outcome of an effect (`run.reconcile`), the outcome of a delivery (`ledger.outbox_ack`: a lost one would be delivered
@@ -567,6 +567,126 @@ terminal has a short code from a message, or nothing but "the thing I did yester
 
 A caller that says that it works for one project gets the runs of that project from `run.list`, and is refused for another one. `trust.approval_list` gives it the questions of that project.
 
+## The yes of the automatic review
+
+Plan §6.2 lets a separate model answer some of the questions that the rules leave open, and Appendix B knows only the answer of a person. M2.4 adds
+one method.
+
+| Method | What it does |
+|---|---|
+| `trust.review_allow` | The yes of the automatic review to one command, with the model that read it and its reason (at most 600 characters). The answer is an approval that is approved already, for exactly this command, for 15 minutes and for one use. `run.review` shows it among the answers with `answered_by` = `system`/`auto-review` and with `review` |
+
+The kernel cannot know whether a model has read the action, or what it was told. So the word of the review counts only where nothing worse than
+ordinary work of the run can come of it:
+
+- The rules of now judge the action again. A `deny` stays one (`ERR_DENIED`, `ERR_RING0`). A question that only a person may answer is
+  `ERR_APPROVAL_REQUIRED`.
+- The run is open, the caller holds its lease, and its mode is `worktree` or `accept_edits`. In `ask`, `plan` and `sandbox_eval` a review has no word.
+- The switch `trust.auto_review` is on. It is off by default. Flags whose names begin with `trust.` or `record.` are set only over a connection of
+  the owner, and for every model (`*`): the harness cannot turn them on by itself. A yes belongs to the switch as it was then, so off and on again
+  makes it void.
+- The review has read what will run (see below).
+- **The person has not said no in this task, and no question of it waits for them.** After a no every command that no rule allows is theirs
+  (`ERR_APPROVAL_REQUIRED`), whatever it is, and so it is while they are asked (`ERR_COMMAND_CONFLICT`). A yes that a review has given before does not
+  start anything then either. Nobody compares commands: the same thing can be written in too many ways, and a script can do it. The task is every run
+  that hangs together: the lead, the helpers, and whoever has taken over. It ends with the next message of the person, which begins a run of its own.
+  When a row of one of these runs was changed by somebody, that counts as a no.
+- When the command starts, all of it is asked again: the rules, the switch, the seal, the base, the exact action. The yes of a review never counts
+  for the yes of a person, also when the rules became stricter in between.
+
+**The list says what a review may answer, not what it may not** (`crates/harness-trust/src/rules/known.rs`). A list of dangerous commands is never
+complete, so there is none that anything rests on. Every part of a command has to be a program that the list knows, with words and options that it
+knows. Everything else is for a person: an unknown program, subcommand, option or wrapper, a word that only the shell knows, a program that is written
+into the command (`-c`, `-e`, a here-document, a pipe into an interpreter), `make` and what is like it, what brings packages into the project, and an
+option that names more code or more options (`@file`, a reporter that the tool does not bring itself).
+`review.rs` beside it gives the person a better reason than "nobody knows it", and keeps nothing back by itself. A line that somebody forgets costs a
+question.
+
+**What only the project can say, the kernel looks up** (`looks.rs` and `programs.rs` in `crates/harness-trust/src/permission/command/`). A file that
+the command starts has to be named literally and is read: at most 32 KiB, 64 KiB and 16 files for one command, no hidden signs. A shell script is
+judged part by part by the same rules, and what it starts too, four steps deep. A program in Python or JavaScript is searched for words that reach
+beyond it, and it loads no other file of the project, also not by the name of its package, by a name that it puts together, or instead of a module of
+Python. Of `npm run X` (`pnpm`, `yarn`, `bun`) the text of X is judged, with what runs before and after it. What is there is not written over: a
+target of `cp`, `mv`, `tee` or `>` that exists is for a person, unless a build makes it again, and nothing is moved into a folder that goes away
+without a question. The same holds for `rm`: a file or a folder is deleted by the yes of a person only, unless a build makes it again. A command that
+changes files and starts one is for a person, because nobody has read what will run, and so is one that starts a program out of `dist` or a folder
+like it after another command that can build it again. Files of Ring 0 and Ring 2B are for a person as targets and as programs, by the ring map that
+the file tools use.
+
+**What git does not have stays as it is** (`permission/saved.rs`). A list cannot know everything that a program does, so the sandbox does not ask. When a
+review has said yes, and no person and no rule, the command runs with a tighter plan:
+
+- No file is written, renamed or deleted whose content git does not have: changed or new, and not left out by `.gitignore`. The kernel asks git when
+  it looks at the command, when the review says yes, and once more right before the start. Git runs in the sandbox too, reads only, and gets none of
+  the settings that would let it trust a file too easily. What was added (`git add`) and not changed since then counts as saved.
+- The project does not say what git answers. No filter and no monitor of it is started (`--attr-source` with the empty tree, `core.fsmonitor=false`),
+  and no list but `.gitignore` and git's own `info/exclude` leaves a file out (`core.excludesFile=/dev/null`). Git reads its own `info/attributes`
+  whatever it is told, so with a filter in there a person is asked. The same with a git older than 2.41, which does not know `--attr-source`.
+  The index of the project remembers which files were the same when somebody has looked, and a filter could have said so. So git gets a copy that
+  remembers nothing and reads every file: 0.4 seconds for 3,000 files that nobody has read before, and a person is asked after 30.
+- Another checkout below the project stays as it is, with all that is in it: every submodule of the index, every worktree of this repository, and every
+  folder with a `.git` of its own. So does every folder with a `pyvenv.cfg`, whatever its name. Git does not speak of them when they lie in a folder
+  that it leaves out, so the kernel looks for them on the disk (`permission/nested.rs`): at most 1,000,000 names and 10 seconds, about a third of a second for 200,000
+  files. A person is asked when that is not enough, and when the project is a virtual environment itself.
+- Nothing is written in the places whose files start later by themselves: `.git`, all of Ring 2B (`.husky`, `.github/workflows`, `.vscode` …), and the
+  folders of packages (`FROZEN` in `rules/review.rs`: `node_modules`, `.venv`, `site-packages` …), at any depth, also when they are not there yet.
+  Five folders for results in `node_modules` stay open (`.cache`, `.tmp`, `.vite`, `.vite-temp`, `.vitest-cache`). Tried with the real programs: without
+  them `vite build`, `vitest run` and `tsc -b` end with an error. `biome`, `tsc --noEmit`, `npm run`, `pnpm run` and `uv run` need nothing there.
+- What git has can be written, renamed and deleted. Formatters, `sed -i`, code generators and `mv` need it, `git diff` shows it, and git has the content.
+  What git leaves out can be written by a program too, because builds and tests keep their results there. When the text of the command names such a
+  file or folder to change it (`sed -i … config.local.json`), a person is asked, unless it lies in a folder with a name of `MADE_AGAIN` in
+  `rules/review.rs` (`dist`, `build`, `coverage` …; `tmp` and `temp` are none, people keep their own files there). When it names a pattern
+  (`./*.json`), whatever git leaves out in that folder stays as it is, and the command fails there.
+- The plan holds a new `.DS_Store`, and a new file that no command can read (`.env`), like every other new file. They are no reason to ask a person when
+  a formatter goes through the whole folder.
+- A person is asked when git gives no clear answer: no git, broken data, more than 1000 such files (a plan with a thousand names starts 0.4 s later), a
+  name that no plan can hold, a project that an outer repository leaves out as a whole. They are asked too when the text of the command says already that it changes such a file, or that it throws away a folder
+  that git does not leave out: `src/build` can be written by hand. Under a `.gitignore` that is new, changed or only staged nobody knows which folders a
+  build makes, so everything that it leaves out is held like a new file until somebody commits it. Five caches that bring a list of
+  their own (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.hypothesis`, `htmlcov`) are an exception, or the second `ruff check` would fail.
+
+`git add` and `git commit` go to a person at once: they write in `.git`, and the sandbox keeps that closed for every command, also after the yes of a
+person. The other commands that write there (`git switch`, `git stash`, `git merge` …) can still get the yes of a review, and then they fail.
+
+The price: after a formatter has changed a file, git does not have the new state, and the next command that changes the same file asks a person until
+somebody adds or commits it. The results of a build that `.gitignore` does not name are new files like others, so the second build cannot write over
+them. A script that nobody can see through fails there with "Operation not permitted".
+
+**What a yes is bound to.** `trust.check_permission` with `files` gives every file that the command names or starts, with the SHA-256 of its content;
+`runs` says that the command starts it. The review gives the same list back. `ERR_APPROVAL_DRIFT` says that one of them is another one by now. When
+the kernel cannot read one of them, or only the shell knows its name, a person is asked.
+
+**A person has the last word.** `trust.approval_create` voids every unused yes of a review to this command (the same words in the same folder), before
+anybody has answered. The yeses to other commands wait until the person has answered, and count again when that was a yes. The unused
+yes of a person to exactly this action is the answer, and the method gives it back with the status `approved`; a yes of a person to another state of
+the files stays a yes to that state alone. A rule that the owner has written with `decision = "ask"` is a question to the owner, and a review never
+answers it. A review never starts a server for tools (`tool_class` `mcp`), because that program runs outside the sandbox. Everything else about these
+servers is as it was before there was a review.
+
+**What this does not hold.** All of it is honest work of the kernel and no proof:
+
+- Between the last look at a file and the start of the command there is a moment, and whoever writes in the project then changes what runs. The same is
+  true for the yes of a person. It cannot be closed from here: the shell opens the file by its name, and a copy in another place would be another
+  program. The sandbox holds whatever runs then.
+- What a tool loads by itself is not in the command, so nobody has read it and no yes is bound to it: the settings and the tests of the project,
+  a configuration of a linter or of a package manager, everything in `node_modules`.
+- The search of a program for words finds what is written plainly. A program can hide what it does.
+- Between the answer of git and the start there is a moment too. What a person writes then, or while the command runs, is not in the plan.
+- A file that somebody has written by hand and that `.gitignore` or `.git/info/exclude` leaves out (`config.local.json`) looks like a result of a build.
+  A script that a review has allowed can write over it. Where the text of the command names it, a person is asked.
+- In a folder of results that git leaves out (`dist`, `build`, `coverage` …, also `src/build` when the list says so) every file counts as made again. It
+  can be written over and deleted without a person, also one that somebody has put there by hand, and also when the text of the command names it.
+- The no of a person to a change of a file lives in the program, because the kernel asks nobody about these. It counts for the whole task, but a
+  program that goes on after this one was killed does not know it. The no to a command is in the kernel and stays.
+- A result that git leaves out can be started later (`dist`, `__pycache__`, the folders for results in `node_modules`), and a command that a review has allowed can write there.
+  A command that starts such a file is judged by what is in it then.
+- On Linux nothing can be bound over a name that is not there. So a new `node_modules` can be made there, and a link that git does not have is a
+  question for a person.
+- A pattern (`*.md`) or a folder that a program walks through by itself can reach a file of Ring 0 or Ring 2B. The sandbox keeps these closed for
+  every command.
+
+There is no method for the no of a review. A no needs no record in the kernel: without a yes the command does not start.
+
 ## What this computer can do
 
 Appendix J1 lets `sisyphus bench hardware` measure the computer, and Appendix B has no place for the result. M1.9 adds two methods, a contract
@@ -715,6 +835,64 @@ meet. The limits of the run above count for all of them together (see above).
 means the task, and not the talk of a part of it. A session in which a task has begun stays in the list, also when a helper works in it later.
 `ledger.session_get` reads all of them.
 
+## What the observer of the self-upgrade engine sees
+
+Step 1 of the cycle (plan §10.1) looks at failures, repeats, slow steps, costs and missing abilities, by numbers only and without a word of a
+conversation. `run.list`, `run.get` and `run.events` all give words. M4.1 adds two methods for the system, so nobody has to be trusted with leaving
+the words out.
+
+| Method | What it does |
+|---|---|
+| `ledger.observe` | The oldest runs that have ended and that the observer has not looked at (at most 50, and fewer when they were very long), in codes and numbers: the state and its reason, times, tokens, cost, the kind of task, the model and the digest of the settings behind its choice, how the checks ended, which tools ended with which code and how long they took, repeats, refused answers, shortenings, and what the run came from |
+| `ledger.keep_findings` | Writes the telemetry events of such a page and the place where it ended, in one transaction. A page that begins anywhere but at the place where the last one ended is `ERR_STALE_BASE`, so of two observers one keeps its findings, a stop loses nothing, and nothing is counted twice |
+
+**A name has to look like one.** A model can ask for a tool that does not exist, so the name of a tool can be any text. A name, code or reason that
+has another form than those of the harness is told as `other`. For a tool that is there this is the form that every provider takes. The name of a tool
+that never began is the model's own text, so it has to look like a name: words, each with at most three digits at its end. A path, a number, a key and
+a digest do not. Of each run at most 64 kinds of steps, retries and refused answers are told apart, and the others are counted as `other`, so a page
+always fits a line. Words that the kernel compares itself (whether two runs were asked for the same thing, whether they took the same steps) come out
+as the ID of the first run that was like it. No digest leaves the kernel either, because a short word can be guessed from one. A name that looks like
+a name is passed on: it is how a missing ability is known. The reason of a retry, the reason with which a run ended and the tools that a script says
+it has called have to look like names too: the worker writes all of them.
+
+**A call that never ran is no step.** When a task is stopped, or when one call of an answer is no use, the runtime writes a result for the other calls too, without a
+`failure_key`. That says nothing about their tools, so it is left out.
+
+**A bad value costs only itself.** The same page comes again until it was kept, so nothing in it may make it fail. A value in the store that has
+another type than it should is `null` (a tool, a mode or a state is `other`, and a time of the end that nobody can read is the last change of the
+run). The other values of the run and the other runs of the page are told as always. Only a run whose event of the end itself cannot be read is never
+told, and one with two ends is told at its first. Two token counts whose sum is above 2^53 - 1, the largest number that every program reads as the
+same one, have no sum: `prompt_tokens` is `null`. A sum of times stops at that number, and a time below zero is zero.
+
+**Whose work it was.** `came_from` has the origins of everything that was said in the conversation of the run, before that was forked, and in the
+conversations of the runs above any of its runs: whoever writes next to the helper of a trial writes into a trial. It has `eval_run` and `cron_run`
+for the sessions without a person and `unknown` for an origin that nobody wrote down. A run that did not come from a person is never compared with
+another one: it has no `same_request_as` and no `same_work_as`, and no other run names it there. The same holds for a helper. The parts of a large
+task are no requests of a person and no habits, and two hundred of them would push everything else out of what is compared. The learning asks the same
+question in `packages/runtime/src/learning/origin.ts`, and a test compares both answers. There is one difference: the learning sees at most 500 runs
+of a conversation and calls a longer one not known.
+
+**The place** is that of the event with which a run ended. It is no time, so a clock that is set back hides nothing. The table `observed_runs` keeps
+for each run that was looked at which earlier run asked for the same thing and which one took the same steps. The same request is looked for among the
+newest 200 of the project that began a conversation, without helpers. A follow-up is a request of its own, because what `go on` asks for depends on
+the conversation. The same steps are at least three calls that did something, with the same arguments and in the same order. What a change writes into
+a file is left out of that, because it differs each time.
+
+**A page has one bound.** The ledger is held while a page is read, so its time must not grow with the history of a project. A page reads at most
+60,000 events: those of its own runs (at most 20,000 of them, or one run of any length) and with the rest those of earlier runs whose steps it
+compares, the newest ones first and at most 200 of each number of steps. An earlier run that is too long for what is left is passed over. A reader
+sees no sign of the bound: a run whose steps were taken before by a run behind it is told as the first of its kind (`same_work_as` is its own ID). So
+a habit can be found later than it could be, or be missed. It is never made up.
+
+**What the system is trusted with.** Both methods are for the system alone, and the kernel does not check whether the caller has really read what it
+says. `through` can name any end that nobody has looked at yet, up to the 50th after the last place, also when the page that the caller got was
+shorter. The runs up to it are then never told again. The findings are written down as the caller gives them, also when they name a run that is not there. Whoever
+holds the token of the system can so hide failures from the observer or invent some. They can start no change by that: what the findings lead to is
+only tried on synthetic examples, and automatic promotion is off.
+
+`ledger.query_telemetry` answers now also with the origin, the hashed session, the project, the provider and the metadata of an event. Without the origin nobody could leave out what
+a trial has caused.
+
 ## What a worker writes
 
 Appendix B names no method with which the runtime writes about its run. M1.3 adds six (the table test lists them by name, and refuses
@@ -799,6 +977,8 @@ them in the transaction of the event. The body of an entry stays the text for pe
   forces a run from a living worker: a person cancels the run instead. One call at a time gives a run away (`workers::giving`), because the
   sign of life of a new lease begins only after its commit. What still runs in the sandbox for the old lease is ended, also by `run.resume`,
   `run.close` and `run.finish`: otherwise it would change the project under the eyes of the next worker. A repeat of the call ends nothing.
+- **What the lost worker has asked a person** is over when its run goes to another one, by `run.take_over` or by `run.resume`: nobody would hear the
+  answer. The question ends as `expired`, which is no answer of the person, and the next worker asks again. What a person has said before stays.
 - **`run.resume`** is the same for a run that waits or is paused: a worker that waits still holds its run, so the answer is
   `ERR_WORKER_ALIVE` while it lives. What it had prepared or dispatched becomes `unknown`, and the run then goes to `reconciling` with the
   reason `worker_lost`; without such an effect it goes to `queued`.
@@ -815,14 +995,18 @@ them in the transaction of the event. The body of an entry stays the text for pe
   at work stays `dispatched` until the command has ended, and the places of its run are taken until then, also when somebody cancels the run
   in between. The kernel then marks it `unknown`, whoever has the lease by that time, so the next worker looks at it before it goes on.
 - **A command that the kernel runs** is settled by the kernel. `run.settle_effect` for its effect is refused with `ERR_PAUSED` while it runs:
-  a worker that says "confirmed" would free a place in which its command still writes. When the kernel could not write the outcome down, the
-  worker can say it afterwards.
+  a worker that says "confirmed" would free a place in which its command still writes. When the kernel could not write the outcome down,
+  because another program held the ledger, the worker can say it afterwards. The kernel tries again every five seconds and marks it `unknown` when
+  nobody has said anything until then.
 - **A run that has ended** has no worker to give it to, but its effects can be open: a cancel does not undo what was dispatched, and the
   worker may still say what came of it. Once it is lost, the kernel marks what is still prepared or dispatched as `unknown` by itself and
   ends the lease, so that `run.reconcile` works without a new start. The run keeps its end, its receipt and its last event. A command of the
   run that is still ending in the sandbox is waited for, because it writes down its own outcome. A charge that was only reserved becomes
   uncertain in the same step, also when no effect was open. When the ledger is busy the kernel tries again every five seconds. The list of
   these runs is in memory only: a start does the same for all.
+
+An attempt of these waits up to five seconds for a busy ledger. So they run in a thread of their own, one after the other, and a new caller gets
+in at once in that time. A kernel that is asked to stop waits for one of them at most. What is unwritten then is marked by the next start.
 
 ## An unused kernel
 
@@ -871,7 +1055,7 @@ Nothing had landed when these changes were made, so the first migration carries 
 The fourth one (`0004_memory.sql`) and the fifth one (`0005_organs.sql`) belong to the memory and to the accounts of the skills.
 The sixth one (`0006_cron.sql`) adds `cron_jobs.asked_utc` and an index over the executions that run. The seventh one
 (`0007_interaction.sql`) adds the run and the exact message of an entry and the folder of a run, and the eighth one (`0008_hardware.sql`) the
-measurements of the computer.
+measurements of the computer. The twelfth one (`0012_observed.sql`) adds the runs that the observer has read.
 
 Changes to the schema of Appendix A:
 

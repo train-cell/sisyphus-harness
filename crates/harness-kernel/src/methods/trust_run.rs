@@ -6,13 +6,14 @@
 
 use super::guarded::at_once;
 use super::sandbox_settings::SandboxSettings;
-use super::trust::{Addressee, Command, Judge, wrong};
+use super::trust::{Addressee, Command, Judge, sandbox, wrong};
+use super::trust_approvals::{SWITCH, nobody_else_has_the_word, review_switch};
 use super::{Context, command_key, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::fault;
 use crate::guards::Entry;
 use crate::room::{self, Place, WAIT_FOR_PLACE};
-use crate::trust::call;
+use crate::trust::{answerer_of, call};
 use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::{LedgerError, blobs, runs, sealed_approvals};
@@ -24,7 +25,7 @@ use harness_trust::approvals::{Action, Effect};
 use harness_trust::permission::{Answerer, Request};
 use harness_trust::redact::Redactor;
 use harness_trust::rules::Verdict;
-use harness_trust::sandbox::{End, Outcome, Prepared, Sandbox, Stop, Warden};
+use harness_trust::sandbox::{End, Outcome, Prepared, Stop};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -81,16 +82,29 @@ fn prepare(
         entry.opens(opened.iter().flat_map(SandboxSettings::folders).collect());
         opened
     };
-    let decision = judge.engine.check(&request);
+    let mut decision = judge.engine.check(&request);
     let (approval, decision) = match (decision.verdict, &ask.approval_id) {
         (Verdict::Ask, Some(approval_id)) => {
             let stored = sealed_approvals::load(&app.ledger, approval_id)?
                 .ok_or_else(|| harness_ledger::LedgerError::NotFound("approval".into()))?;
             let to = Addressee::of(&stored.row.record);
-            let action = judge.action(&ask.command, &to, decision.ring, opened.as_ref())?;
-            // Whether it is a yes, and to this, is decided when it is used, before the command starts.
+            let mut action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
+            // Whether it is a yes, and to this, is decided when it is used, before the command starts. The yes of a review counts only
+            // while the rules leave the action to a review.
+            let by = answerer_of(stored.row)?;
+            if by == Answerer::Review {
+                let switch = review_switch(&app.ledger)?;
+                action.payload.insert(SWITCH.into(), json!(switch));
+                // As git has it now, right before the start, and not as it was when the review said yes.
+                decision = judge.with_saved(context, decision, stop);
+                // What is no yes any more has its own reason (`Approvals::consume`).
+                let approvals = app.trust.approvals()?;
+                if call(|| approvals.is_yes(&Id(approval_id.clone())))? {
+                    nobody_else_has_the_word(context, &ask.command.run_id)?;
+                }
+            }
             let approval = (Id(approval_id.clone()), action);
-            (Some(approval), decision.answered(Answerer::Person, true))
+            (Some(approval), decision.answered(by, true).into_result()?)
         }
         (Verdict::Allow, Some(_)) => {
             return Err(KernelError::contract_rule(
@@ -112,9 +126,7 @@ fn prepare(
         redactor: app.trust.redactor()?,
         approval,
     };
-    let sandbox =
-        Sandbox::of_this_machine(Warden::of_this_program()?)?.also_closed(app.home.root())?;
-    Ok((ready, sandbox.prepare(&spec, stop)?))
+    Ok((ready, sandbox(context)?.prepare(&spec, stop)?))
 }
 
 /// `trust.run_sandboxed`: once for its command. A repeat gets the first answer; while the command runs it is told so.
@@ -323,7 +335,9 @@ fn act(
                 written => written.map(|_| ()),
             };
             if let Err(unwritten) = written {
-                let text = format!("an effect stays open: {}", unwritten.code());
+                app.guards.keep_end(effect_id);
+                let code = unwritten.code();
+                let text = format!("an effect stays open, and the kernel tries again: {code}");
                 crate::logs::line(&app.home, &text);
             }
             return Err(error);

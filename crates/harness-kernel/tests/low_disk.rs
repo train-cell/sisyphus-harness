@@ -93,6 +93,38 @@ fn diagnostics_are_shed_and_a_repeat_gets_the_stored_answer() {
     assert_eq!(shed["written"], json!(0));
 }
 
+/// The observer reads the same page again when there is room.
+#[test]
+fn the_observer_stays_where_it_was_when_its_findings_are_shed() {
+    let world = World::new();
+    let mut system = world.session("system.token");
+    let mut owner = world.session("owner.token");
+    call(
+        &mut owner,
+        "run.cancel",
+        json!({"command_id": "cmd-end", "run_id": RUN}),
+    );
+    let page = call(&mut system, "ledger.observe", json!({"limit": 10}));
+    let findings = json!({"command_id": "cmd-found", "after": page["after"], "through": page["through"], "events": []});
+    world.app.ledger.set_min_free_bytes(u64::MAX);
+    let kept = call(&mut system, "ledger.keep_findings", findings.clone());
+    assert_eq!(kept, json!({"is_kept": false}));
+    assert_eq!(
+        call(&mut system, "ledger.observe", json!({"limit": 10})),
+        page
+    );
+    world.app.ledger.set_min_free_bytes(0);
+    for _again in 0..2 {
+        let kept = call(&mut system, "ledger.keep_findings", findings.clone());
+        assert_eq!(kept, json!({"is_kept": true}));
+    }
+    let next = call(&mut system, "ledger.observe", json!({"limit": 10}));
+    assert_eq!(
+        (&next["after"], &next["runs"]),
+        (&page["through"], &json!([]))
+    );
+}
+
 #[test]
 fn what_has_begun_can_end_and_the_cleanup_still_runs() {
     let world = World::new();

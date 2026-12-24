@@ -28,6 +28,8 @@ it("lists every flag of the program, all off", async () => {
     "context.output_filters",
     "context.read_cache",
     "context.triggered_rules",
+    "evolve.observe",
+    "evolve.propose",
     "hooks.enabled",
     "orchestration.critic",
     "orchestration.external",
@@ -41,6 +43,7 @@ it("lists every flag of the program, all off", async () => {
     "tools.code_mode",
     "tools.deferral",
     "tools.shortlist",
+    "trust.auto_review",
   ]);
   expect(listed.every(({ value }) => value === false || value === 0)).toBe(true);
 });

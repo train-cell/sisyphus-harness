@@ -375,6 +375,7 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
         &[CREATE],
         without(&ways(&plan.unwritable), &tops, Reach::Folder),
     ));
+    lines.push(deny(&[WRITE], without(&plan.frozen, &tops, Reach::Wide)));
     lines.push(deny(
         &[WRITE],
         patterns(

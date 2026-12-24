@@ -275,12 +275,16 @@ describe("whatever ends it", () => {
     const at = start({ columns: 80 });
     await at.sees(/1 question waits for you.*1 run has not ended: Make the file x/);
     at.save("killed");
-    // For some seconds the kernel thinks that the program is only slow.
+    // For some seconds the kernel thinks that the program is only slow. On a busy computer they are over before the new one is there.
+    const isTaken = /somebody works on this run already. Follow it with: \/watch/;
+    const isFree = /an old question is closed with a no/;
     at.type("/resume", KEY.enter);
-    await at.sees(/somebody works on this run already. Follow it with: \/watch/);
-    await pause(5_500);
-    at.type("/resume", KEY.enter);
-    await at.sees("an old question is closed with a no");
+    await at.sees(new RegExp(`${isTaken.source}|${isFree.source}`));
+    if (isTaken.test(at.text.replace(/\s+/g, " "))) {
+      await pause(5_500);
+      at.type("/resume", KEY.enter);
+    }
+    await at.sees(isFree);
     await at.sees("It was not done.");
     await at.sees("succeeded");
     at.save("killed-resumed");

@@ -7,6 +7,7 @@ use crate::session::HOME_PROJECT;
 use harness_ledger::entries::NewEntry;
 use harness_ledger::error::LedgerError;
 use harness_ledger::handoffs::NewHandoff;
+use harness_ledger::observe::{self, Findings};
 use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::snapshots::NewSnapshot;
 use harness_ledger::spans::NewSpan;
@@ -146,6 +147,36 @@ pub fn query_telemetry(context: &Context<'_>, params: &Value) -> Result<Value, K
     ledger_call(context, params, |ledger, request: TelemetryQuery| {
         telemetry::query(ledger, request.kind, &request.since_utc, request.limit)
     })
+}
+
+#[derive(Serialize, Deserialize)]
+struct ObserveRequest {
+    limit: u32,
+}
+
+/// `ledger.observe`: the runs that have ended and that the observer has not looked at, in codes and numbers.
+pub fn observe(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: ObserveRequest| {
+        observe::unread(ledger, request.limit)
+    })
+}
+
+/// `ledger.keep_findings`: what the observer found, and the place where it goes on. On low disk both stay as they were, so nothing is lost.
+pub fn keep_findings(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let nothing = json!({"is_kept": false});
+    if let Some(answer) = shed(context, "ledger.keep_findings", params, nothing)? {
+        return Ok(answer);
+    }
+    write_with(
+        Space::Diagnostic,
+        context,
+        "ledger.keep_findings",
+        params,
+        |ledger, tx, request: Findings| {
+            observe::keep_in(ledger, tx, &request)?;
+            Ok(json!({"is_kept": true}))
+        },
+    )
 }
 
 #[derive(Serialize, Deserialize)]

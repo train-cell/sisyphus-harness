@@ -172,16 +172,16 @@ with its exact members) and the notifications with their `type`. `params` and `r
 `[T]` for a list. `params` is `null` only for the eleven methods that take nothing; `result` is `none` for
 `store.approve_and_promote`, which never answers (its `note` says why). `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 64
-methods are reads, 60 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 65
+methods are reads, 62 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
 `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server` and the two of `provider.*` are not safe to repeat.
 
-Registered now, by namespace (132 methods):
+Registered now, by namespace (135 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), `record_model` (system only).
 - `kernel.*`: `ping`, `version`, `health`, `resource_status`, `away_mode_set`, `away_mode_status`, `shutdown`. `kernel.handshake` is the protocol's own
   method and is not in the table.
-- `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device),
+- `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device), `review_allow` (system only),
   `run_sandboxed` (system only), `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
   `device_revoke`.
 - `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`.
@@ -191,7 +191,7 @@ Registered now, by namespace (132 methods):
   `append_event`, `dispatch_effect`, `settle_effect`, `finish`; for a run whose worker is lost `take_over`, `close`.
 - `tokenizer.*` (system only): `count`, `compress_tool_output`, `discover_local`, `list_profiles`, `tokenize_search`.
 - `ledger.*` (system only, but the owner may also call `session_search`, `get_entry`, `organ_accounts` and `organ_usage`): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
-  `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `write_span`, `query_trace`,
+  `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `observe`, `keep_findings`, `write_span`, `query_trace`,
   `save_turn_snapshot`, `get_turn_snapshots`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`, `outbox_pending`,
   `outbox_ack`, `save_handoff`, `get_latest_handoff`, `append_entry`, `get_entry`, `get_branch`, `session_entries`, `prune_expired`,
   `record_organ`, `organ_accounts`, `organ_usage`, `pin_organ` (owner only).
@@ -252,15 +252,18 @@ Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.se
 `docs/decisions/guards.md` has the reasons. The order for a command:
 
 1. `trust.check_permission` answers `allow`, `ask` or `deny` with the reason, and says who may answer (`review` or `person`). It writes nothing.
+   With `files: true` it has asked git too: where something would be lost that git does not have, only a person may answer.
 2. When a person has to answer, `trust.approval_create` gives the question and its short code. `run.review` shows what waits: `approvals.questions`,
    and in `approvals.tampered` the ID of every open row that somebody changed. Show these to the person; a changed row is never shown as a question.
+   When a person has said yes to exactly this action and nobody has used it, that approval is the answer, with the status `approved`.
    `owner_devices` of a question has the devices that may answer it for the owner. `approvals.answers` has what was answered, by whom, and when it was used.
 3. `trust.approval_resolve` takes the contract `ApprovalDecision` from the owner, from the device that was asked, or from a device in `owner_devices`. The first answer counts.
 4. `trust.run_sandboxed` with the same request, `wall_ms` and `approval_id` uses the yes once. Anything that is different from what was asked is
    `ERR_APPROVAL_DRIFT`. Its `command_id` is required. The answer has `end` (`exited`, `signal`, `deadline`, `output_limit`, `stopped`), `code`, and the
    digests of the two outputs, which `store.get_blob` reads. The call lasts as long as the command: use a connection of its own.
 5. `trust.kill_sandbox` stops what runs, and so does everything that ends a run or gives it to another worker: `run.cancel`, `run.finish`,
-   `run.close`, `run.take_over` and `run.resume`. The call of the command still gets its answer.
+   `run.close`, `run.take_over` and `run.resume`. The call of the command still gets its answer. The last two also end the open questions of the run
+   (`expired`), because whoever has asked is gone. Read them with `run.review` before, to say so to the person.
 
 `trust.device_pair` has three forms: `{acts_for_owner?}` from the owner gives an invitation, `{invitation, name}` pairs the device and gives its token once,
 and `{device_id, acts_for_owner}` from the owner gives or takes the right to answer for the owner. Only the owner may use `acts_for_owner`.

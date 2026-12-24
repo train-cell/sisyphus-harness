@@ -95,6 +95,11 @@ pub struct SandboxSpec {
     /// Patterns of files that stay as they are, with their exceptions (`Engine::unwritable`). What nobody reads is one of them, unless
     /// the same pattern stands here with other exceptions.
     pub unwritable: Vec<Pattern>,
+    /// Files and folders of `writable` that stay as they are, each by the name that the disk has. A link is held itself, and not what it
+    /// leads to.
+    pub unsaved: Vec<PathBuf>,
+    /// Names of files and folders that nobody makes, changes or moves, at any depth. Behind each are the folders in it that stay open.
+    pub frozen: Vec<(&'static str, &'static [&'static str])>,
     /// Only names from the list in `plan.rs` are accepted.
     pub environment: BTreeMap<String, String>,
     /// The port of the recording proxy on the loopback address. Without it there is no network at all.
@@ -118,6 +123,8 @@ impl SandboxSpec {
             hidden: Vec::new(),
             unreadable: Vec::new(),
             unwritable: Vec::new(),
+            unsaved: Vec::new(),
+            frozen: Vec::new(),
             environment: BTreeMap::new(),
             proxy_port: None,
             input: Vec::new(),

@@ -31,7 +31,7 @@ fn place() -> Place {
 
 fn command(id: &str, head: &str, prefix: &str) -> String {
     format!(
-        "[[command]]\nid = \"{id}\"\n{head}\nprefix = {prefix}\nreason = \"why {id}\"\nmatch = [\"make install\"]\nnot_match = [\"ls\"]\n"
+        "[[command]]\nid = \"{id}\"\n{head}\nprefix = {prefix}\nreason = \"why {id}\"\nmatch = [\"touch install\"]\nnot_match = [\"ls\"]\n"
     )
 }
 
@@ -132,7 +132,7 @@ fn the_strictest_rule_decides_in_every_order() {
             command(
                 &format!("c{number}"),
                 head,
-                ["[\"make\"]", "[\"make\", \"install\"]"][number % 2],
+                ["[\"touch\"]", "[\"touch\", \"install\"]"][number % 2],
             )
         });
         let paths = rules(&|number, head| {
@@ -143,7 +143,7 @@ fn the_strictest_rule_decides_in_every_order() {
             )
         });
         for files in files(&commands) {
-            let decision = decide(&place, RunMode::Worktree, &files, &shell("make install"));
+            let decision = decide(&place, RunMode::Worktree, &files, &shell("touch install"));
             assert_eq!(says(&decision), expected, "{files:#?}");
         }
         for files in files(&paths) {
@@ -175,15 +175,15 @@ fn two_allowances_give_what_both_give() {
     let reads = command(
         "reads",
         "decision = \"allow\"\nreads_only = true",
-        "[\"make\"]",
+        "[\"touch\"]",
     );
-    let allows = command("allows", "decision = \"allow\"", "[\"make\", \"install\"]");
+    let allows = command("allows", "decision = \"allow\"", "[\"touch\", \"install\"]");
     for (mode, alone, both) in [
         (RunMode::Plan, Verdict::Allow, Verdict::Deny),
         (RunMode::Ask, Verdict::Allow, Verdict::Ask),
         (RunMode::Worktree, Verdict::Allow, Verdict::Allow),
     ] {
-        let request = shell("make install");
+        let request = shell("touch install");
         assert_eq!(
             decide(&place, mode, std::slice::from_ref(&reads), &request).verdict,
             alone
@@ -204,9 +204,9 @@ fn the_first_of_equal_rules_gives_the_reason() {
     let place = place();
     for decision in ["allow", "ask", "deny"] {
         let head = format!("decision = \"{decision}\"");
-        let [one, two] = ["one", "two"].map(|id| command(id, &head, "[\"make\"]"));
+        let [one, two] = ["one", "two"].map(|id| command(id, &head, "[\"touch\"]"));
         for files in [vec![format!("{one}{two}")], vec![one, two]] {
-            let decision = decide(&place, RunMode::Worktree, &files, &shell("make install"));
+            let decision = decide(&place, RunMode::Worktree, &files, &shell("touch install"));
             assert_eq!(
                 (decision.rule_id.as_str(), decision.reason.as_str()),
                 ("one", "why one")
@@ -220,7 +220,7 @@ fn only_a_question_can_be_for_a_person() {
     for decision in ["allow", "deny"] {
         let head = format!("decision = \"{decision}\"\nring_2b = true");
         for rule in [
-            command("odd", &head, "[\"make\"]"),
+            command("odd", &head, "[\"touch\"]"),
             path("odd", &head, "docs/**"),
         ] {
             let error = RuleSet::parse(&format!("{HEAD}{rule}")).unwrap_err();
@@ -233,7 +233,7 @@ fn only_a_question_can_be_for_a_person() {
     }
     let head = "decision = \"ask\"\nring_2b = true";
     for rule in [
-        command("own", head, "[\"make\"]"),
+        command("own", head, "[\"touch\"]"),
         path("own", head, "docs/**"),
     ] {
         RuleSet::parse(&format!("{HEAD}{rule}")).unwrap();
@@ -244,9 +244,9 @@ fn only_a_question_can_be_for_a_person() {
 #[test]
 fn a_hook_that_asks_again_does_not_ask_the_review() {
     let place = place();
-    let own = command("own", "decision = \"ask\"\nring_2b = true", "[\"make\"]");
+    let own = command("own", "decision = \"ask\"\nring_2b = true", "[\"touch\"]");
     for (files, text, ring) in [
-        (vec![own], "make install", Ring::Ring2b),
+        (vec![own], "touch install", Ring::Ring2b),
         (Vec::new(), "git push", Ring::Ring3),
     ] {
         let first = decide(&place, RunMode::Worktree, &files, &shell(text));

@@ -53,7 +53,16 @@ fn a_fresh_home_gets_private_folders_token_files_and_a_private_socket() {
         let path = home.path().join("run").join(file);
         assert_eq!(mode_of(&path), 0o600, "mode of {}", path.display());
     }
-    assert_eq!(mode_of(&home.socket()), 0o600);
+    // It answers a moment before its mode is the last one. Nobody else can open it in that moment either.
+    assert_eq!(mode_of(&home.socket()) & 0o077, 0);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while mode_of(&home.socket()) != 0o600 {
+        assert!(
+            std::time::Instant::now() < until,
+            "the socket never got its mode"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     assert!(home.path().join("state").join("ledger.sqlite").is_file());
     assert_eq!(kernel.stop(), Some(0));
 }

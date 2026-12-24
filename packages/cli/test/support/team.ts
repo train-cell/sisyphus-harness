@@ -28,6 +28,7 @@ export const flat = ({ out, err }: Pick<Said, "out" | "err">): string =>
 
 export interface Lines {
   readonly run_id: string;
+  readonly goal: string;
   readonly session_id: string;
   readonly parent_run_id: string | null;
   readonly state: string;

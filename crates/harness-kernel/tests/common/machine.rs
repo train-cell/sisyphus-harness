@@ -277,7 +277,7 @@ pub fn person_with_run(home: &Home, run: &str, caps: Value) {
     );
 }
 
-fn git(root: &std::path::Path, arguments: &[&str]) {
+pub fn git(root: &std::path::Path, arguments: &[&str]) {
     let done = std::process::Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-C"])
         .arg(root)
@@ -302,4 +302,28 @@ pub fn copy_of(home: &Home, root: &std::path::Path, name: &str) -> PathBuf {
         &["worktree", "add", "-q", "--detach", copy.to_str().unwrap()],
     );
     copy.canonicalize().unwrap()
+}
+
+/// Somebody changes an approval in the ledger itself, behind the back of the kernel: its record (`record_json`) or what is sealed beside it
+/// (`bound_json`).
+pub fn rewrite(home: &Home, id: &Value, column: &str, change: impl Fn(&mut Value)) {
+    let ledger = rusqlite::Connection::open(home.path().join("state/ledger.sqlite")).unwrap();
+    let id = id.as_str().unwrap();
+    let text: String = ledger
+        .query_row(
+            &format!("SELECT {column} FROM sealed_approvals WHERE approval_id = ?1"),
+            [id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut kept: Value = serde_json::from_str(&text).unwrap();
+    change(&mut kept);
+    let text = harness_protocol::canonical::canonical_json(&kept);
+    let changed = ledger
+        .execute(
+            &format!("UPDATE sealed_approvals SET {column} = ?2 WHERE approval_id = ?1"),
+            [id, &text],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
 }
