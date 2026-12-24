@@ -5,6 +5,7 @@
 //! bytes, not only the same run.
 
 use super::{Context, id_param, only_keys, write_with};
+use crate::app::App;
 use crate::errors::KernelError;
 use crate::project_folder;
 use crate::room;
@@ -218,12 +219,24 @@ pub fn cancel(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     .map_err(KernelError::from)?;
     // Nothing new starts in a run that has ended, and what runs of it stops now.
     context.app.guards.stop_commands(&request.run_id.0);
-    let app = context.app;
-    app.workers
+    context
+        .app
+        .workers
         .ended(&answer.value.run_id, answer.value.lease_epoch);
+    stop_below(context.app, &answer.value.run_id)?;
     // Its worker may be lost already.
-    crate::workers::abandon_ended(app);
+    crate::workers::abandon_ended(context.app);
     Ok(json!({"run": to_value(&answer.value)?}))
+}
+
+/// The runs below a run have ended with it, in the same transaction. Here their commands stop too, with every process of them.
+pub(super) fn stop_below(app: &App, run_id: &str) -> Result<(), KernelError> {
+    for below in runs::below(&app.ledger, run_id).map_err(KernelError::from)? {
+        app.guards.stop_commands(&below);
+        let record = runs::get(&app.ledger, &below).map_err(KernelError::from)?;
+        app.workers.ended(&below, record.lease_epoch);
+    }
+    Ok(())
 }
 
 /// `run.resume`: parameters `{command_id, run_id}`. A waiting run becomes runnable again, once per command.

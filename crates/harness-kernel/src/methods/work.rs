@@ -260,6 +260,7 @@ pub fn finish(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         .app
         .workers
         .ended(&answer.value.run_id, answer.value.lease_epoch);
+    super::run::stop_below(context.app, &answer.value.run_id)?;
     // Nothing goes on in a run that has ended.
     let guards = &context.app.guards;
     guards.end_commands(&lease.run_id, lease.lease_epoch, || {})?;
@@ -308,6 +309,7 @@ pub fn close(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
         .map_err(KernelError::from)?;
     drop(giving);
     let (guards, run) = (&context.app.guards, &answer.value);
+    super::run::stop_below(context.app, &run.run_id)?;
     guards.end_commands(&run.run_id, run.lease_epoch, || {})?;
     Ok(json!({"run": to_value(&answer.value)?}))
 }

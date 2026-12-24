@@ -245,7 +245,7 @@ fn end_run(
         correlation_id: None,
     };
     super::insert_event(tx, record, &draft, None, now)?;
-    Ok(())
+    super::below::end_below(tx, &record.run_id, now)
 }
 
 /// What the receipt of a worker says about the run must be what the ledger knows: the open effects with their states, the

@@ -84,6 +84,10 @@ impl World {
         if let Some(deadline) = deadline {
             contract["deadline_utc"] = json!(deadline);
         }
+        // The helpers of these tests change nothing, so any number of them can work at once.
+        if parent.is_some() {
+            contract["editable_scope"] = json!([]);
+        }
         let contract: TaskContract = serde_json::from_value(contract).unwrap();
         let request = SubmitRun {
             key: CommandKey {

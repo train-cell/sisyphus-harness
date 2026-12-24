@@ -167,7 +167,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 |---|---|---|
 | -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_CODE_QUESTION`, `ERR_EDIT_INVALID`, `ERR_EDIT_OVERLAP`, `ERR_EDIT_ENCODING`, `ERR_INTERNAL` |
 | -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED` |
-| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER` |
+| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE` |
 | -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
@@ -628,6 +628,29 @@ run with two routes is a proof for neither of them, one that a person has stoppe
 (§8.5), with no number unless the owner writes one. All attempts of a turn count together, so a call that is made again uses what is left of its turn. A
 reservation that names no turn has to fit into the limit of a turn alone. The helpers of a run count against the limits of the run above them,
 and each of them has its own turns. A month is one of the calendar in UTC, and a clock that is set back does not give it a second time.
+
+## A run below another one
+
+A run can name the run above it (`parent_run_id`). It is a helper of that task, or it goes on for a run that failed. M2.3 (decision D32) gives
+such runs three rules. The ledger holds them in the transaction that makes or ends a run, so no caller can forget them, and two helpers that
+begin in the same moment cannot both pass.
+
+1. **It may do nothing that the run above it may not.** It belongs to the same project, asks at least as often (`plan` least of all, then `ask`,
+   `worktree`, `accept_edits`; `sandbox_eval` only below itself), changes no other places, has no other kinds of tools, sends its words to
+   nobody else, and has a deadline that is no later when the run above it has one. The refusal is `ERR_CONTRACT_RULE` with the member.
+2. **Two runs of one task that work at once never may change the same place.** Asked are all open runs of the task but the ones above the new
+   one, which wait for it. The later one is refused with `ERR_WRITE_TAKEN` (-32002) and the ID of the run that has the place; when that one has
+   ended, the place is free. Places are compared by their names without case and in one form of Unicode, so another spelling is no other
+   place. A link is no way around it, because the permissions change nothing behind a link. A `plan` changes nothing and takes no place.
+3. **It does not outlive the run above it.** Whatever ends a run (its worker, a cancel, a close, the kernel itself) ends every open run below
+   it in the same transaction, as `cancelled` with the reason `above_ended`. The kernel then stops the commands of each of them, with all
+   their processes. An effect that a helper had begun stays in its receipt as an open one. Nothing begins below a cancelled run.
+
+What each helper really writes is held by the permissions of its own run, as for every run: this section only makes sure that these rights do not
+meet. The limits of the run above count for all of them together (see above).
+
+`ledger.session_list` leaves out the session of a helper that has one of its own: whoever goes on with the last conversation of a project
+means the task, and not the talk of a part of it. `ledger.session_get` still reads it.
 
 ## What a worker writes
 

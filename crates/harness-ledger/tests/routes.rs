@@ -39,6 +39,10 @@ impl World {
     fn run_in(&self, session: &str, run: &str, parent: Option<&str>, privacy: &Value) {
         let mut contract = contract(run, session, "Διόρθωσε το test", &[("tests", true)]);
         contract.privacy = serde_json::from_value(privacy.clone()).unwrap();
+        // The helpers of these tests change nothing, so any number of them can work at once.
+        if parent.is_some() {
+            contract.editable_scope.clear();
+        }
         let request = SubmitRun {
             key: key(&format!("cmd-{run}")),
             contract,

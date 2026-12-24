@@ -4,6 +4,7 @@
 //! state that the receipt ends, `events` the run events with their state changes and effects, `lost` a run without its
 //! worker.
 
+mod below;
 mod commands;
 mod events;
 mod finish;
@@ -15,6 +16,7 @@ mod origins;
 mod transitions;
 
 pub use crate::stream::{Feed, feed};
+pub use below::{ABOVE_ENDED, WRITE_TAKEN, below};
 pub use commands::{Answer, CommandKey};
 pub use events::{
     EventDraft, EventReceipt, RunEventRequest, append_event, append_event_with, events_after,
@@ -147,10 +149,11 @@ pub fn submit_in(
             return Err(LedgerError::CommandConflict);
         }
         check_session(tx, &request.contract)?;
-        if let Some(parent) = &request.parent_run_id
-            && !exists(tx, "runs", "run_id", parent)?
-        {
-            return Err(LedgerError::NotFound(format!("parent run {parent}")));
+        if let Some(parent) = &request.parent_run_id {
+            if !exists(tx, "runs", "run_id", parent)? {
+                return Err(LedgerError::NotFound(format!("parent run {parent}")));
+            }
+            below::check(tx, &request.contract, parent)?;
         }
         let project_id = request.contract.project.project_id.0.clone();
         let base_revision = request.contract.base_revision.clone();

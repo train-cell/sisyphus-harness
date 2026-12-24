@@ -5,7 +5,9 @@
 mod common;
 
 use common::Home;
-use common::machine::{decision, ok, project, refused, run_in, start_calm, submitted_in};
+use common::machine::{
+    contract, decision, ok, project, refused, run_in, session, start_calm, submit, submitted_in,
+};
 use common::sandbox::{RUN, approved, effects, wait_for, wish};
 use common::work;
 use serde_json::{Value, json};
@@ -100,6 +102,46 @@ fn a_cancelled_run_has_no_command_that_goes_on() {
     assert_eq!(effects(&mut system)[0]["state"], json!("confirmed"));
     let lease = 0;
     let late = system.call("trust.run_sandboxed", wish("cmd-late", lease, "ls"));
+    assert!(late.get("error").is_some(), "{late}");
+}
+
+/// A helper works in a folder of its own. Whoever stops the task means the helper too.
+#[test]
+fn the_end_of_a_task_stops_the_commands_of_its_helpers() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    submitted_in(&mut system, "run-lead", &root, "accept_edits");
+    let copy = home.marker("αντίγραφο");
+    std::fs::create_dir(&copy).unwrap();
+    session(&mut system, "sess-helper", "tui");
+    let caps = json!({"max_tokens": 1000});
+    let mut below = contract(RUN, "sess-helper", copy.to_str().unwrap(), caps);
+    below["mode"] = json!("worktree");
+    let helper = submit(&mut system, below, json!({"parent_run_id": "run-lead"}));
+    let mut worker = work::worker(&home, helper["run_token"].as_str().unwrap());
+    let command = "touch began; sleep 50; touch ended";
+    let mut request = wish("cmd-1", 0, command);
+    request["approval_id"] = approved(&home, "cmd-q", 0, command);
+    let answer = std::thread::scope(|scope| {
+        let running = scope.spawn(|| {
+            system.wait_up_to(Duration::from_secs(120));
+            system.call("trust.run_sandboxed", request)
+        });
+        wait_for(&copy.join("began"));
+        let cancel = json!({"command_id": "cmd-c", "run_id": "run-lead"});
+        ok(&mut home.owner(), "run.cancel", cancel);
+        running.join().unwrap()
+    });
+    assert_eq!(answer["result"]["end"], json!("stopped"), "{answer}");
+    assert!(!copy.join("ended").exists());
+    let run = ok(&mut home.system(), "run.get", json!({"run_id": RUN}));
+    assert_eq!(
+        (&run["state"], &run["state_reason"]),
+        (&json!("cancelled"), &json!("above_ended"))
+    );
+    let late = worker.call("run.append_event", work::moves(RUN, "running"));
     assert!(late.get("error").is_some(), "{late}");
 }
 

@@ -391,7 +391,8 @@ fn two_helpers_at_once_cannot_go_past_the_limit_of_the_task_above_them() {
     let mut system = home.system();
     for helper in helpers {
         let caps = json!({"max_tokens": 1000});
-        let below = contract(helper, "sess-person", "/Users/example/project", caps);
+        let mut below = contract(helper, "sess-person", "/Users/example/project", caps);
+        below["editable_scope"] = json!([helper]);
         submit(&mut system, below, json!({"parent_run_id": RUN}));
     }
     let gate = Arc::new(Barrier::new(helpers.len()));
