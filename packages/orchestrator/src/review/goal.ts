@@ -30,7 +30,18 @@ const THERE_IS = new RegExp(
 /** Where one part of a condition ends. A sign within a command or a path is no end. */
 const BETWEEN = /\s*(?:[;\n]|\.(?=\s|$)|,(?:\s+(?:and|και)(?=\s))?(?=\s)|\s(?:and|και)\s)\s*/iu;
 
-const MOST_LETTERS = 4_000;
+/** A command that speaks of tests is one, also when no file of the project says so. */
+const OF_TESTS = /test|spec|check/i;
+/** Stands for a part that is kept whole. */
+const SIGN = "\u0001";
+
+/** The condition is about tests, and nobody knows how they are run. To leave them out would make it easier than it is. */
+export class UnknownTests extends Error {
+  constructor() {
+    super("nobody knows the command for the tests of this project");
+    this.name = "UnknownTests";
+  }
+}
 
 export interface GoalParts {
   readonly commands: readonly string[];
@@ -63,8 +74,11 @@ export function partsOf(condition: string): GoalParts {
 /** Commands and names in backticks stay whole, whatever stands in them. */
 function split(condition: string): string[] {
   const kept: string[] = [];
-  const text = condition.replace(/`[^`\n]*`/g, (quoted) => `\u0001${kept.push(quoted) - 1}\u0001`);
+  const text = condition
+    .replaceAll(SIGN, "")
+    .replace(/`[^`\n]*`/g, (quoted) => `${SIGN}${kept.push(quoted) - 1}${SIGN}`);
   return text
+    .normalize("NFC")
     .split(BETWEEN)
     .map((part) =>
       // biome-ignore lint/suspicious/noControlCharactersInRegex: the sign that stands for a kept part, and no text has it
@@ -75,10 +89,11 @@ function split(condition: string): string[] {
 
 /**
  * The checks of a condition, the cheap and certain ones first. The tests of the project are always among them when there are any: whatever
- * else is reached, it does not count while they fail.
+ * else is reached, it does not count while they fail. When no file names them, a command of the person about tests takes their place.
  */
 export function goalChecks(condition: string, tests: string | null): AcceptanceCheck[] {
-  const { commands, files, open } = partsOf(condition);
+  const { commands, files, open, wantsTests } = partsOf(condition);
+  if (wantsTests && tests === null) throw new UnknownTests();
   const fixed = files.map((file, at) => ({
     ...{ check_id: `goal-file-${at + 1}`, kind: "file" as const, target: file },
     description: `${oneLine(file, 200)} is there`,
@@ -86,7 +101,8 @@ export function goalChecks(condition: string, tests: string | null): AcceptanceC
   const named = commands
     .filter((command) => command !== tests)
     .map((command, at) => ({
-      ...{ check_id: `goal-command-${at + 1}`, kind: "command" as const, target: command },
+      ...{ check_id: `goal-command-${at + 1}`, target: command },
+      kind: tests === null && OF_TESTS.test(command) ? ("test" as const) : ("command" as const),
       description: "The command that you have named passes",
     }));
   const own =
@@ -105,7 +121,8 @@ export function goalChecks(condition: string, tests: string | null): AcceptanceC
       : [
           {
             ...{ check_id: OPINION, kind: "model" as const },
-            target: open.join("; ").slice(0, MOST_LETTERS).toWellFormed(),
+            // Between two parts stood at least one sign, so this is never longer than the condition and nothing has to be cut.
+            target: open.join("\n").toWellFormed(),
             description: "A model that has not done the work finds the rest of your condition met",
           },
         ];

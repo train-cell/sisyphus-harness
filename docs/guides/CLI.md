@@ -104,6 +104,9 @@ back to the model that works, at most three times. The tests that were there whe
 was changed, deleted or switched off counts as failed, also when it passes. New tests are welcome. When a test itself is wrong, open its
 file by its exact name: `--scope tests/total.test.ts --scope src`. This needs a project with git and at least one commit.
 
+When no file of the project says how it is tested, "the tests pass" cannot be measured, and the run does not begin. Name the command in
+place of these words, in backquotes: ``--until '`sh check.sh` passes'``.
+
 **Budget.** A run ends when one limit is reached. The money counts only for a model with a price.
 
 | `--budget` | Tokens | Turns | Minutes | USD |

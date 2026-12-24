@@ -52,7 +52,7 @@ export {
 } from "./review/approver.ts";
 export { commandIn, REVIEW_FLAG } from "./review/command.ts";
 export { decisionIn, type ReviewDecision } from "./review/decision.ts";
-export { GOAL_TESTS, goalChecks, OPINION, partsOf } from "./review/goal.ts";
+export { GOAL_TESTS, goalChecks, OPINION, partsOf, UnknownTests } from "./review/goal.ts";
 export { type Opinion, opinionIn, opinionResult, opinionStep } from "./review/opinion.ts";
 export { namedIn, type TestsBefore, testsBefore, testsChanged } from "./review/tests-kept.ts";
 export { REVIEW_PROMPT, type ReadFile, reviewText } from "./review/words.ts";

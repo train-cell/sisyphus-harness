@@ -31,7 +31,7 @@ not_match = ["${other}"]
 `;
 const RULES = `version = 1
 policy_version = "1.0.1"
-${rule("own-tests", ["make", "test"], "make test", "make all")}${rule("own-copy", ["cp"], "cp a b", "mv a b")}`;
+${rule("own-tests", ["make", "test"], "make test", "make all")}${rule("own-copy", ["cp"], "cp a b", "mv a b")}${rule("own-check", ["sh", "check.test.sh"], "sh check.test.sh", "sh a.sh")}`;
 const EDITS = ["--mode", "accept-edits"];
 const done = says(text("Έτοιμο."));
 const finds = (met: boolean, why: string) =>
@@ -154,6 +154,27 @@ describe("an end condition", () => {
     await small.goOn(cassetteOf([done]));
     const ran = await shop.cli(["run", "Κάτι ακόμα;", "--continue", "--json"]);
     expect(checksOf(ran)).toMatchObject([{ check_id: "goal-tests", outcome: "passed" }]);
+  });
+
+  it("about tests is refused in a project whose tests nobody knows, and begins nothing", async () => {
+    const { small } = await scene([writes("a.txt", "x\n"), done]);
+    shop.git("rm", "--quiet", "Makefile");
+    shop.git("commit", "--quiet", "-m", "no tests that a file names");
+    for (const until of ["a.txt exists and all tests pass", "τα τεστ περνάνε"]) {
+      const ran = await shop.cli(["run", "Διόρθωσε", ...EDITS, "--until", until]);
+      expect(ran.exit, flat(ran)).toBe(2);
+      expect(flat(ran)).toContain(
+        "the program knows no command for the tests of this project, so nothing could measure that they pass. Name the command in place of these words: --until '`COMMAND` passes'",
+      );
+    }
+    expect(small.player.requests).toHaveLength(0);
+    // Named, it is measured, and what it measures with stays as it was.
+    const back = bash("cp kept check.test.sh", "k1");
+    const now = small.goOn(cassetteOf([BEND, done, back, REPAIR, done]));
+    const until = "`sh check.test.sh` passes";
+    const ran = await shop.cli(["run", "Διόρθωσε", ...EDITS, "--until", until]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(heard(now, 2)).toContain("check.test.sh: it was changed");
   });
 
   it("is refused where it cannot be kept", async () => {

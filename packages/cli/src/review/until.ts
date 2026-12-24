@@ -1,5 +1,5 @@
 /** `run --until CONDITION` (plan §7.6): the words of the person about the end, and the checks that come of them. */
-import { goalChecks } from "@harness/orchestrator";
+import { goalChecks, UnknownTests } from "@harness/orchestrator";
 import type { AcceptanceCheck } from "@harness/runtime";
 import { type Given, textOf } from "../arguments.ts";
 import { UsageError } from "../errors.ts";
@@ -34,17 +34,29 @@ export function untilChecks(
   until: string,
   tests: string | null,
 ): AcceptanceCheck[] {
-  const goal = goalChecks(until, tests);
+  const goal = measured(until, tests);
   const known = new Set(goal.map(({ target }) => target));
   const first = named.filter((command) => !known.has(command));
   return first.length === 0 ? goal : [...checksFor("ask", first, null), ...goal];
+}
+
+function measured(until: string, tests: string | null): AcceptanceCheck[] {
+  try {
+    return goalChecks(until, tests);
+  } catch (error) {
+    if (!(error instanceof UnknownTests)) throw error;
+    throw new UsageError(
+      "the program knows no command for the tests of this project, so nothing could measure that they pass. Name the command in place of these words: --until '`COMMAND` passes'",
+    );
+  }
 }
 
 /** The person sees how the words were understood before anything begins. */
 export function untilText(checks: readonly AcceptanceCheck[]): string {
   const lines = checks.map(({ kind, target }) => {
     if (kind === "file") return `${target} is there`;
-    if (kind === "model") return `a model finds this met, which is an opinion: ${target}`;
+    if (kind === "model")
+      return `a model finds this met, which is an opinion: ${target.replaceAll("\n", "; ")}`;
     return kind === "test" ? `the tests pass, unchanged: ${target}` : `this passes: ${target}`;
   });
   return `done when ${lines.join("; and ")}`;

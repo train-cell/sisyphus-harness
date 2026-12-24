@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, realpathSync, rmSync, unlinkSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { GOAL_TESTS, goalChecks, OPINION, partsOf } from "../src/review/goal.ts";
+import { GOAL_TESTS, goalChecks, OPINION, partsOf, UnknownTests } from "../src/review/goal.ts";
 import { opinionIn, opinionResult, opinionStep } from "../src/review/opinion.ts";
 import { namedIn, partsIn, testsBefore, testsChanged } from "../src/review/tests-kept.ts";
 import { git, put, read } from "./support/site.ts";
@@ -68,6 +68,35 @@ describe("a condition", () => {
     // Named by the person and found by the program, it is one check, and the one that looks at the tests too.
     expect(goalChecks("`npm test` passes", "npm test").map(({ kind }) => kind)).toEqual(["test"]);
     expect(goalChecks("`npm run lint`", null).map(({ kind }) => kind)).toEqual(["command"]);
+  });
+
+  it("loses no part on the way to the model, however long it is, and shows it on one line", () => {
+    const parts = Array.from({ length: 1_990 }, (_, at) => (at === 1_989 ? "ω" : "α"));
+    const condition = parts.join("\n");
+    expect(condition.length).toBeLessThan(4_000);
+    const [check] = goalChecks(condition, null);
+    expect(check?.target.split("\n")).toEqual(parts);
+    // The sign with which the program itself marks a kept part is nothing that a person could take a part away with.
+    expect(partsOf("\u00017\u0001 is right and the guide is clear").open).toEqual([
+      "7 is right",
+      "the guide is clear",
+    ]);
+    expect(partsOf("the guide is \u00010\u0001 clear").open).toEqual(["the guide is 0 clear"]);
+    // Some programs write an accent as a letter of its own.
+    expect(partsOf("όλα τα τεστ περνάνε".normalize("NFD")).wantsTests).toBe(true);
+  });
+
+  it("speaks of tests that nobody knows, and then it says so instead of leaving them out", () => {
+    for (const text of [
+      "a.md exists and all tests pass",
+      "τα τεστ περνάνε",
+      "`make lint`; the tests pass",
+    ])
+      expect(() => goalChecks(text, null), text).toThrow(UnknownTests);
+    // A command that speaks of tests is one, so nobody may bend what it measures.
+    expect(goalChecks("`bash check.sh` passes", null)).toMatchObject([
+      { check_id: "goal-command-1", kind: "test", target: "bash check.sh" },
+    ]);
   });
 });
 
