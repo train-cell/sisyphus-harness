@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import date
@@ -12,13 +13,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.arena import draft as draft_module
 from harness_eval.arena.accounting import report as report_of
 from harness_eval.arena.adapters import ADAPTERS, GenericAdapter
 from harness_eval.arena.adapters.base import AdapterReport, Arm
-from harness_eval.arena.adapters.foreign import ClaudeCodeAdapter
 from harness_eval.arena.draft import Draft, record_of
 from harness_eval.arena.record import Attempt
+from harness_eval.arena.runner import RunSummary
 from harness_eval.arena.task import load_suite
 from harness_eval.usage import (
     DIALECTS,
@@ -201,8 +201,9 @@ def test_numbers_are_collected_for_one_attempt_only() -> None:
 # ---- whole runs
 
 
-def claude(**more: Any) -> str:
-    """The output of a program that reports its own usage, as an arm of ours prints it."""
+def claude(bench: Bench, **more: Any) -> dict[str, Any]:
+    """An arm with the adapter of that program, and a stand-in that solves the task and prints
+    what the program prints at its end."""
     model = {
         "inputTokens": 10, "outputTokens": 5, "thinkingTokens": 0, "cacheReadInputTokens": 0,
         "cacheCreationInputTokens": 0, "cacheCreationEphemeral5mInputTokens": 0,
@@ -210,31 +211,19 @@ def claude(**more: Any) -> str:
     }  # fmt: skip
     result = {"type": "result", "subtype": "success", "is_error": False, "num_turns": 2}
     models = {"modelUsage": {"m": model | more.pop("model", {})}}
-    return json.dumps(result | {"result": "done"} | models | more)
+    said = json.dumps(result | {"result": "done"} | models | more)
+    return bench.agent("claude_code", GOOD + f"print({said!r})")
 
 
-@pytest.fixture
-def reads_claude(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Our scripted arm speaks like that program, so the runner reads real numbers. The program
-    itself never starts."""
-    real = ClaudeCodeAdapter()
-
-    def parse(self: GenericAdapter, stdout: str, stderr: str, code: int | None) -> AdapterReport:
-        return real.parse(stdout, stderr, code)
-
-    monkeypatch.setattr(GenericAdapter, "parse", parse)
+def go(bench: Bench, entry: dict[str, Any], prices: PriceTable | None = None) -> RunSummary:
+    return bench.run(entry, prices=prices, env=bench.env, live=("one",))
 
 
-def says(text: str, **more: Any) -> dict[str, Any]:
-    return arm("one", GOOD + f"print({text!r})", model_id="model-large", **more)
-
-
-@pytest.mark.usefixtures("reads_claude")
 def test_ten_billion_tokens_with_a_price_end_no_run(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
-    entry = says(claude(model={"outputTokens": 10**10}))
+    entry = claude(bench, model={"outputTokens": 10**10})
 
-    summary = bench.run(entry, prices=PRICES)
+    summary = go(bench, entry, PRICES)
 
     (end,) = bench.ends()
     usage = end["result"]["record"]["usage"]
@@ -244,14 +233,13 @@ def test_ten_billion_tokens_with_a_price_end_no_run(tmp_path: Path) -> None:
     # The count itself fits, so the limit of the task still holds.
     assert bench.outcomes() == ["failed"]
     assert summary.valid
-    assert bench.run(entry, prices=PRICES).attempts_run == 0
+    assert go(bench, entry, PRICES).attempts_run == 0
 
 
-@pytest.mark.usefixtures("reads_claude")
 def test_two_attempts_whose_sum_is_too_large_still_get_a_report(tmp_path: Path) -> None:
     bench = Bench(tmp_path, "sum-one", "sum-two")
 
-    summary = bench.run(says(claude(model={"outputTokens": MAX_COUNT}, num_turns=MAX_COUNT)))
+    summary = go(bench, claude(bench, model={"outputTokens": MAX_COUNT}, num_turns=MAX_COUNT))
 
     assert summary.valid
     group = bench.report()["groups"]["one"]
@@ -263,11 +251,10 @@ def test_two_attempts_whose_sum_is_too_large_still_get_a_report(tmp_path: Path) 
     assert len(bench.runs()[0]["attempts"]) == 2
 
 
-@pytest.mark.usefixtures("reads_claude")
 def test_more_turns_than_a_record_holds_are_unknown(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
 
-    assert bench.run(says(claude(num_turns=10**20, ttft_ms=-1))).valid
+    assert go(bench, claude(bench, num_turns=10**20, ttft_ms=-1)).valid
 
     (end,) = bench.ends()
     assert bench.outcomes() == ["solved"]
@@ -275,34 +262,38 @@ def test_more_turns_than_a_record_holds_are_unknown(tmp_path: Path) -> None:
     assert [text.split()[1] for text in end["incidents"]] == ["num_turns", "ttft_ms"]
 
 
+class ForgetsACheck(GenericAdapter):
+    """stands in: an adapter of ours with a fault, because each real one checks every number."""
+
+    def __init__(self) -> None:
+        super().__init__([sys.executable, "-c", GOOD], "prompt")
+
+    def read(self, stdout: str) -> AdapterReport:
+        return replace(super().read(stdout), turns=-5)
+
+
 def test_a_report_that_fits_no_record_is_left_out_and_the_attempt_stays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # An adapter that forgets a check is a fault of ours, and still no arm can end the runner.
-    odd = AdapterReport(
-        complete=True, usage=None, turns=-5, tool_errors=None, final_text="", notes=()
-    )
-    monkeypatch.setattr(GenericAdapter, "parse", lambda *_: odd)
+    # stands in: that adapter in the list of adapters, because no real one has the fault
+    monkeypatch.setitem(ADAPTERS, "odd", ForgetsACheck)
     bench = Bench(tmp_path)
+    entry = {"name": "one", "version": "1.0.0", "adapter": "odd", "model_id": "model-large"}
 
-    summary = bench.run(arm("one", GOOD))
+    summary = bench.run(entry)
 
     assert (bench.outcomes(), summary.valid) == (["crashed"], True)
     assert "ERR_RECORD: " in bench.incidents()
     assert bench.ends()[0]["result"]["record"]["turns"] is None
 
 
-def test_an_error_in_the_record_without_a_report_is_not_hidden(
-    monkeypatch: pytest.MonkeyPatch, some_task: Any
-) -> None:
-    def broken(*_: Any, **__: Any) -> Usage:
-        raise RuntimeError("a fault of ours")
-
-    monkeypatch.setattr(draft_module, "cost_of", broken)
+def test_an_error_in_the_record_without_a_report_is_not_hidden(some_task: Any) -> None:
     who = Arm("one", "1.0.0", GenericAdapter(["x"], None), model_id="model-large")
 
-    with pytest.raises(RuntimeError):
-        record_of(who, some_task, 0, 1, PRICES, Draft([]))
+    # Attempts count from 1, so this number is a fault of ours, and no report is to blame.
+    with pytest.raises(ValueError, match="attempt"):
+        record_of(who, some_task, 0, 0, PRICES, Draft([]))
 
 
 def test_an_output_of_only_digits_is_read_in_no_time(tmp_path: Path) -> None:

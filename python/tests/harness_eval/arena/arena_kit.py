@@ -1,24 +1,28 @@
 """What the arena tests share: small suites in the real task format, scripted arms, short reads.
 
-The arms are our own few lines of Python. No program of anybody else is started, and the grader is
-the real one of `harness_eval.graders`.
+The arms are our own few lines of Python. The program of another agent never starts: that would be
+a paid call, so a stand-in with its name prints what that agent prints. The runner, the adapters and
+the grader are the real ones.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import resource
+import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from harness_eval.arena import grade as grade_module
-from harness_eval.arena import runner as runner_module
+from harness_eval.arena import processes as processes_module
 from harness_eval.arena.adapters import load_arms
 from harness_eval.arena.journal import JOURNAL
 from harness_eval.arena.plan import RunLabels, RunSettings
@@ -27,6 +31,7 @@ from harness_eval.arena.runner import REPORT, RUNS, RunSummary, run_suite
 from harness_eval.arena.task import Suite, load_suite
 from harness_eval.graders.authoring import write_task
 from harness_eval.usage import PriceTable
+from harness_protocol.brand_generated import COMMAND
 
 SETTINGS = RunSettings(seed=7, repeat=1, grace_s=0.5, output_limit=1 << 20)
 CODE_FILE = "calc/total.py"
@@ -157,6 +162,22 @@ class Bench:
         self.out = root / "out"
         self.tmp = root / "tmp"
         self.arms = root / "arms.json"
+        self.programs = root / "programs"
+
+    @property
+    def env(self) -> dict[str, str]:
+        """A computer that has only the stand-ins of `agent` and what comes with the system."""
+        return {"PATH": f"{self.programs}:/usr/bin:/bin"}
+
+    def agent(self, adapter: str, code: str, **more: Any) -> dict[str, Any]:
+        """An arm of a real adapter; it needs `env=bench.env` and `live=(name,)`. The program that
+        the adapter starts is a stand-in, because the real one asks a paid model."""
+        program = {"ours": COMMAND, "claude_code": "claude"}.get(adapter, adapter)
+        stand_in_program(self.programs, program, f"exec '{sys.executable}' \"$0.py\"")
+        (self.programs / f"{program}.py").write_text(code, encoding="utf-8")
+        route = {"terms_url": "https://example.com/terms", "read_on": "2026-01-01", "allows": "all"}
+        base = {"name": "one", "version": "1.0.0", "adapter": adapter, "model_id": "model-large"}
+        return base | {"permitted_route": route} | more
 
     def run(
         self,
@@ -169,13 +190,14 @@ class Bench:
         labels: RunLabels | None = None,
         prices: PriceTable | None = None,
         tell: Callable[[str], None] | None = None,
+        live: tuple[str, ...] = (),
     ) -> RunSummary:
         return run_suite(
             with_limits(load_suite(self.suite_dir), seconds=seconds, tokens=tokens),
             load_arms(arms_file(self.arms, *entries)),
             out=self.out,
             settings=settings,
-            allow_live=frozenset(),
+            allow_live=frozenset(live),
             tmp_base=self.tmp,
             host_env=dict(os.environ) if env is None else env,
             watch=watch,
@@ -216,6 +238,75 @@ class Bench:
         return data
 
 
+PROGRAM = Path(__file__).parents[1] / "stand_in_program.sh"
+
+
+def stand_in_program(folder: Path, name: str, does: str) -> Path:
+    """A program with this name in this folder. `does` are lines for the shell; `$real` is the
+    real program of this name, if the computer has one."""
+    folder.mkdir(parents=True, exist_ok=True)
+    link = folder / name
+    if not link.is_symlink():
+        link.symlink_to(PROGRAM)
+    real = shutil.which(name, path="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin") or ""
+    (folder / f"{name}.does").write_text(f"real='{real}'\n{does}\n", encoding="utf-8")
+    return link
+
+
+class Tools:
+    """The tools of the system as the runner finds them: the real ones, until a test breaks one."""
+
+    def __init__(self, patch: pytest.MonkeyPatch, folder: Path) -> None:
+        self.folder = folder
+        env = processes_module.TOOL_ENV
+        # stands in: `ps` and `lsof` of a computer that has no process or no time left for them
+        patch.setitem(env, "PATH", f"{folder}:{env['PATH']}")
+
+    def does(self, name: str, lines: str) -> None:
+        stand_in_program(self.folder, name, lines)
+
+    def says(self, name: str, text: str) -> None:
+        """It gives this answer, whatever it is asked."""
+        (self.folder / f"{name}.says").write_text(text, encoding="utf-8")
+        self.does(name, '/bin/cat "$0.says"')
+
+    def broken_while(self, name: str, test: str) -> None:
+        """It gives no answer while this is true for the shell, and else the real one works."""
+        self.does(name, f'if {test}; then exit 1; fi\nexec "$real" "$@"')
+
+
+class Disk:
+    """What the system says about the room on the disk. What we do about it is real."""
+
+    def __init__(self, patch: pytest.MonkeyPatch, free: Callable[[Path], int]) -> None:
+        self._free = free
+        self._real = shutil.disk_usage
+        self.asked: list[Path] = []
+        # stands in: a disk that gets full, because no test fills the one that others use too
+        patch.setattr(shutil, "disk_usage", self)
+
+    def __call__(self, place: Path) -> Any:
+        self.asked.append(place)
+        # A folder that is gone or shut gives the error that it always gives.
+        return self._real(place)._replace(free=self._free(place))
+
+
+@contextmanager
+def few_processes(room: int) -> Iterator[None]:
+    """This program and what it starts may only make so many more processes of this user. The limit
+    is the real one of the system, and it holds for nobody else."""
+    kind = resource.RLIMIT_NPROC
+    before, _ = resource.getrlimit(kind)
+    command = ["ps", "-U", str(os.getuid()), "-o", "pid="]
+    now = len(subprocess.run(command, capture_output=True, check=True).stdout.splitlines())
+    resource.setrlimit(kind, (now + room, resource.getrlimit(kind)[1]))
+    try:
+        yield
+    finally:
+        # The system may have made the upper limit smaller, so it is read again.
+        resource.setrlimit(kind, (before, resource.getrlimit(kind)[1]))
+
+
 def alive(pid: int) -> bool:
     """Whether a process with this number runs. One that has ended and waits does not."""
     done = subprocess.run(
@@ -235,6 +326,18 @@ def wait_for(ready: Callable[[], bool], what: str) -> None:
         time.sleep(0.05)
 
 
+def our_receipt(**more: Any) -> str:
+    """What our own command prints with `--json` when a run has ended."""
+    return json.dumps({
+        "run_id": "run-1", "terminal_state": "succeeded", "checks": [], "evidence": [],
+        "base_revision": None, "approvals": [], "outstanding_effects": [],
+        "started_utc": "2026-01-01T00:00:00Z", "finished_utc": "2026-01-01T00:01:00Z",
+        "usage": {"input_uncached_tokens": 800, "input_cached_tokens": 200, "output_tokens": 90,
+                  "cost_usd": None},
+        "corrections": [], "rollback_available": False,
+    } | more)  # fmt: skip
+
+
 def receipt(verdict: str, **more: Any) -> str:
     """A complete receipt, as a stand-in for the grader prints it."""
     check = {"name": "cases", "status": verdict, "detail": "a stand-in"}
@@ -242,13 +345,20 @@ def receipt(verdict: str, **more: Any) -> str:
     return json.dumps(base | {"scorer_sha256": "", "isolation": None} | more)
 
 
+# Before a run the grader is asked whether it works at all, and then it is the real one.
+SOUND_AT_THE_START = (
+    "import sys\nfrom pathlib import Path\n"
+    "if 'evidence' not in Path(sys.argv[sys.argv.index('--workspace') + 1]).parts:\n"
+    "    import runpy\n    runpy.run_module('harness_eval.graders', run_name='__main__')\n"
+)
+
+
 def stand_in(patch: pytest.MonkeyPatch, root: Path, code: str) -> None:
-    """Put this program in the place of the grader. The check at the start of a run is left out,
-    because it would refuse a grader that does not work."""
+    """Put this program in the place of the grader when it judges what an arm left."""
     path = root / "stand_in.py"
-    path.write_text(code, encoding="utf-8")
+    path.write_text(SOUND_AT_THE_START + code, encoding="utf-8")
+    # stands in: a grader that breaks, hangs or lies, because ours does not do that when it is asked
     patch.setattr(grade_module, "GRADER", [str(path), "grade"])
-    patch.setattr(runner_module, "check_judge", lambda *args: [])
 
 
 def lasting(leader: int, count: int) -> list[int]:
