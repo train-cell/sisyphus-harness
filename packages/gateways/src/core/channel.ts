@@ -36,17 +36,17 @@ export async function startChannel(parts: ChannelParts): Promise<RunningChannel>
   };
   const pause = (): Promise<void> =>
     new Promise((done) => {
-      if (isWoken || closed) {
-        isWoken = false;
-        done();
-        return;
-      }
-      const timer = setTimeout(done, pauseMs);
-      wake = () => {
+      let timer: NodeJS.Timeout | undefined;
+      const end = (): void => {
         clearTimeout(timer);
+        // The pause is over, so a message that comes from now on is for the next one: this one must not take it.
+        wake = () => undefined;
         isWoken = false;
         done();
       };
+      if (isWoken || closed) return end();
+      timer = setTimeout(end, pauseMs);
+      wake = end;
     });
   const step = async (work: () => Promise<unknown>): Promise<void> => {
     try {
