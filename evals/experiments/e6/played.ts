@@ -8,7 +8,7 @@ import { type Cassette, parseCassette } from "../../../packages/testkit/src/inde
 import { ExperimentError } from "../lib/errors.ts";
 import { type ModelServer, startModelServer } from "../lib/model-server.ts";
 import { setUp } from "../lib/models.ts";
-import { readModels } from "../lib/settings.ts";
+import { type PlayedModel, readModels } from "../lib/settings.ts";
 
 /** Calls of tools, one answer after the other, and then the last words. */
 export interface Way {
@@ -24,6 +24,8 @@ export interface Player {
   readonly heeds: readonly string[];
   readonly told: Way;
   readonly untold: Way;
+  /** A smaller window than usual, so that a conversation has to be shortened soon. */
+  readonly window?: Pick<PlayedModel, "context_window" | "max_output_tokens">;
 }
 
 /** Its window and its made-up prices are those of this played model of the experiments. */
@@ -31,11 +33,15 @@ const LIKE = "small";
 /** When a check has failed the harness asks once more. The model has nothing better to say then. */
 const AGAIN = 4;
 
+/** A whole comparison sets something aside for about two thousand attempts. The prices are made up, as the money is. */
+const ALLOWED_USD = 1_000;
+
 /** The model behind its address, and written down in `home` as its owner would do it. */
 export async function play(player: Player, home: string): Promise<ModelServer> {
   const { id, heeds } = player;
-  const about = readModels().get(LIKE);
-  if (about === undefined) throw new ExperimentError("ERR_SETTINGS_INVALID", `no model ${LIKE}`);
+  const like = readModels().get(LIKE);
+  if (like === undefined) throw new ExperimentError("ERR_SETTINGS_INVALID", `no model ${LIKE}`);
+  const about = { ...like, ...player.window };
   const server = await startModelServer({
     ...{ model: id, contextWindow: about.context_window, heeds },
     cassette: recordingOf(player),
@@ -44,14 +50,20 @@ export async function play(player: Player, home: string): Promise<ModelServer> {
     { path: home },
     { models: new Map([[id, about]]), defaultModel: id, routing: [] },
     new Map([[id, server]]),
+    ALLOWED_USD,
   );
   return server;
 }
 
-function recordingOf({ id, told, untold }: Player): Cassette {
+function recordingOf({ id, heeds, told, untold }: Player): Cassette {
+  // Whoever heeds nothing works in one way.
+  const turns =
+    heeds.length === 0
+      ? turnsOf(untold, "[alone]")
+      : [...turnsOf(told, "[told]"), ...turnsOf(untold, "[untold]")];
   return parseCassette({
     ...{ cassette_version: 1, name: `played-${id}`, model: { id, provider: "played" } },
-    turns: [...turnsOf(told, "[told]"), ...turnsOf(untold, "[untold]")],
+    turns,
   });
 }
 

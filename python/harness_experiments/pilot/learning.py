@@ -1,0 +1,267 @@
+"""E6 (plan §11.6): one weakness on its way from two failures of a person to a change that is kept,
+taken back or refused. The engine, the gate and the kernel are asked in the way in which the program
+asks them, and nothing here decides anything.
+
+Every step is written down when it is done, so after a stop the same command goes on where it was.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+import shutil
+import sys
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from harness_eval.arena.journal import write_atomically
+from harness_evolve.suites import OPEN_SUITES
+
+from harness_experiments.errors import ExperimentError
+from harness_experiments.kernel import kernel_binary, serving
+from harness_experiments.pilot.person import Json, Person, Talk, Work, node
+from harness_experiments.pilot.stories import E6, Stories, Story
+
+WEAKNESS: Final = "wrong_project"
+# Before anything goes wrong the person has worked a while.
+BEFORE: Final[tuple[Work, ...]] = ("usual", "weak", "usual", "weak", "usual")
+# `policy/promotion.json`: what the kernel wants to see before it goes on.
+WATCHED, TRIED = 5, 20
+# One conversation of five gets the new version, so nobody has to wait longer than this for enough.
+MOST_TALKS: Final = 400
+# In a conversation of the canary: every fourth one is about the weakness.
+EVERY_WEAK: Final = 4
+SEED: Final = "exam-seed"
+# The kernel allows no work in the background while the computer has a lot to do. The engine comes
+# again later then, and so does the pilot.
+RESTS: Final = "rests"
+REST_S: Final = 30
+
+
+@dataclass(frozen=True)
+class Bench:
+    """Where the stories are played. `base` is a folder with a short name for the kernels."""
+
+    out: Path
+    base: Path
+    tell: Callable[[str], None]
+
+
+class Steps:
+    """What has happened in one story, one file for each step."""
+
+    def __init__(self, folder: Path) -> None:
+        self._folder = folder
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+    def once(self, name: str, do: Callable[[], Any]) -> Any:
+        """Does it, or says what it gave when it was done before."""
+        place = self._folder / f"{name}.json"
+        if not place.is_file():
+            write_atomically(place, json.dumps(do(), ensure_ascii=False, indent=1) + "\n")
+        return json.loads(place.read_text(encoding="utf-8"))
+
+
+class Learning:
+    """One story in a home of its own."""
+
+    def __init__(self, stories: Stories, story: Story, bench: Bench) -> None:
+        self._story = story
+        self._model: Json = {**story.model, "heeds": list(stories.heeds)}
+        self._bench = bench
+        self._folder = bench.out / story.id
+        self._steps = Steps(self._folder / "steps")
+
+    def tell(self) -> Json:
+        """The whole story, and what every step has given."""
+        after = self._story.after
+        if after is not None:
+            self._steps.once("home", lambda: self._goes_on_from(self._bench.out / after))
+        seed = self._folder / SEED
+        if not seed.is_file():
+            write_atomically(seed, secrets.token_hex(32))
+        with self._served() as person:
+            self._steps.once("begin", lambda: self._begins(person))
+            found = self._finds(person)
+            [case] = [one for one in found["cases"]["cases"] if one["cause"] == WEAKNESS]
+            made = self._steps.once("proposed", lambda: self._proposes(person, case["case_id"]))
+            name = made["candidate_id"]
+            word = self._steps.once("word", lambda: self._proves(person, name))
+        is_accepted = word["decision"]["decision"] == "accept"
+        if is_accepted and after is None:
+            self._steps.once("kept-home", self._keeps_home)
+        with self._served() as person:
+            if is_accepted:
+                self._comes_into_use(person, name)
+            end: Json = self._steps.once("end", lambda: self._ends(person, name))
+        return end
+
+    @contextmanager
+    def _served(self) -> Iterator[Person]:
+        # Only a debug kernel lets a played model know the exercises of its exam.
+        binary = kernel_binary(("debug",))
+        env = {"HARNESS_EXAM_SEED": str(self._folder / SEED)}
+        with serving(self._folder / "home", self._bench.base, binary, env) as (home, system):
+            yield Person(home, system, self._person(), binary)
+
+    # ---------- the home ----------
+
+    def _person(self) -> Path:
+        """The folder of the person. A story that goes on from another one has the same person."""
+        return self._bench.out / (self._story.after or self._story.id) / "person"
+
+    def _goes_on_from(self, first: Path) -> str:
+        """The home as it was when the gate had spoken, and what had happened in it until then."""
+        kept = first / "accepted"
+        if not kept.is_dir():
+            raise ExperimentError("ERR_PILOT_STORY", f"{first.name} has no word of the gate yet")
+        shutil.copytree(kept / "home", self._folder / "home", symlinks=True, dirs_exist_ok=True)
+        for step in (kept / "steps").iterdir():
+            shutil.copy2(step, self._folder / "steps")
+        return first.name
+
+    def _keeps_home(self) -> str:
+        """A copy for the story that goes on from here. No kernel serves the home meanwhile."""
+        kept = self._folder / "accepted"
+        beside = self._folder / "accepted.new"
+        shutil.rmtree(beside, ignore_errors=True)
+        shutil.copytree(self._folder / "home", beside / "home", symlinks=True, ignore=_at_work)
+        shutil.copytree(self._folder / "steps", beside / "steps")
+        with suppress(FileNotFoundError):
+            shutil.rmtree(kept)
+        beside.rename(kept)
+        return kept.name
+
+    # ---------- the steps ----------
+
+    def _begins(self, person: Person) -> Json:
+        """A fresh home changes nothing, and says why."""
+        person.begins()
+        before = person.engine("observe")
+        fresh = person.says("evolve")
+        now = person.says("evolve", "on")
+        return {"observed": before, "fresh": fresh, "on": now}
+
+    def _finds(self, person: Person) -> Json:
+        for number, work in enumerate(BEFORE, start=1):
+            self._talk(person, number, work)
+        found: Json = self._steps.once("found", lambda: self._looks(person))
+        return found
+
+    def _looks(self, person: Person) -> Json:
+        return {
+            "observed": person.engine("observe"),
+            "cases": person.engine("cases"),
+            "ranked": person.engine("rank"),
+        }
+
+    def _proposes(self, person: Person, case_id: str) -> Json:
+        nothing = self._folder / "nothing-learned"
+        nothing.mkdir(exist_ok=True)
+        arm = self._arm(person, str(nothing))
+        made: Json = person.engine("propose", "--case", case_id, "--arm", str(arm))
+        while made.get("code") == RESTS:
+            self._bench.tell(f"{self._story.id}: {made['reason']}")
+            time.sleep(REST_S)
+            made = person.engine("propose", "--case", case_id, "--arm", str(arm))
+        if not made["proposed"]:
+            raise ExperimentError("ERR_PILOT_STORY", f"nothing was proposed: {made}")
+        return made
+
+    def _proves(self, person: Person, name: str) -> Any:
+        critic = self._folder / "critic.json"
+        write_atomically(critic, json.dumps([node(), str(E6 / "critic.ts"), str(person.home)]))
+        seed = (self._folder / SEED).read_text(encoding="utf-8")
+        words = ("--candidate", name, "--arm", str(self._arm(person, "{part}")))
+        self._bench.tell(f"{self._story.id}: the trial begins")
+        return person.engine(
+            "prove", *words, "--critic", str(critic), env={"PILOT_EXAM_SEED": seed}
+        )
+
+    def _comes_into_use(self, person: Person, name: str) -> None:
+        asked = self._steps.once("asked", lambda: person.engine("rollout"))
+        if _status(asked, name) == "awaiting_approval":
+            self._steps.once("yes", lambda: person.says("evolve", "approve", name, "--yes"))
+        number = len(BEFORE)
+        self._steps.once("shadow", lambda: person.engine("rollout"))
+        for _ in range(WATCHED):
+            number += 1
+            self._talk(person, number, "usual")
+        self._steps.once("canary", lambda: person.engine("rollout"))
+        new = 0
+        while new < TRIED and number < MOST_TALKS and self._is_tried(person, name, number):
+            number += 1
+            new += self._talk(person, number, "usual" if number % EVERY_WEAK else "weak").is_told
+        self._steps.once("last", lambda: person.engine("rollout"))
+
+    def _is_tried(self, person: Person, name: str, number: int) -> bool:
+        """The kernel looks at the canary when a conversation begins, and can end it then."""
+        if (self._folder / "steps" / f"{_talk(number + 1)}.json").is_file():
+            return True
+        story = person.system.call("promotion.rollout", {"candidate_id": name})
+        return bool(story["status"] == "canary")
+
+    def _ends(self, person: Person, name: str) -> Json:
+        return {
+            "story": person.system.call("promotion.rollout", {"candidate_id": name}),
+            "shown": person.says("evolve", "show", name),
+            "costs": person.says("evolve", "costs"),
+        }
+
+    # ---------- small things ----------
+
+    def _talk(self, person: Person, number: int, work: Work) -> Talk:
+        def do() -> Json:
+            told = self._story.work_when_told if work == "usual" else "right"
+            if work == "weak" and not self._model["is_cured"]:
+                told = "wrong"
+            done = person.works(number, work, self._model, told)
+            self._bench.tell(f"{self._story.id}: conversation {number} {done.state}")
+            return asdict(done)
+
+        return Talk(**self._steps.once(_talk(number), do))
+
+    def _arm(self, person: Person, part: str) -> Path:
+        """The arm of the arena. `part` is the folder with one version of the part."""
+        evals = self._folder / "home" / "evals"
+        told = self._folder / "told.json"
+        tasks = [str(root / "tasks" / "*") for root in OPEN_SUITES]
+        tasks += [
+            str(evals / "cases" / "*" / "suite" / "tasks" / "*"),
+            str(evals / "trials" / "*" / "examples" / "tasks" / "*"),
+            str(evals / "batches" / "*" / "evals" / "*" / "tasks" / "*"),
+        ]
+        # The kernel of an attempt gets its short name where the pilot takes all names away again.
+        about = {"tasks": tasks, "model": self._model, "names": str(self._bench.base)}
+        write_atomically(told, json.dumps(about))
+        name = self._model["id"]
+        arm = {
+            "name": "now",
+            "version": "pilot-1",
+            "adapter": "generic",
+            "command": [sys.executable, "-I", str(E6 / "arm.py"), part, str(told)],
+            "stdin": "prompt",
+            "usage_dialect": "openai_chat",
+            "model_id": f"{name}/{name}",
+            "local": True,
+        }
+        place = self._folder / ("arm-now.json" if part != "{part}" else "arm.json")
+        write_atomically(place, json.dumps(arm))
+        return place
+
+
+def _talk(number: int) -> str:
+    return f"talk-{number:03}"
+
+
+def _status(steps: Any, name: str) -> str | None:
+    return next((one["status"] for one in steps if one["candidate_id"] == name), None)
+
+
+def _at_work(_folder: str, names: list[str]) -> list[str]:
+    """What belongs to a kernel at work, and not to what it has written down."""
+    return [name for name in names if name == "run"]

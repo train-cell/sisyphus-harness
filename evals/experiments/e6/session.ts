@@ -10,25 +10,23 @@ interface Session {
   readonly home: string;
   readonly project: string;
   readonly goal: string;
-  readonly checks: readonly string[];
   readonly options: readonly string[];
   readonly player: Player;
 }
 
 await toItsEnd("session", async (opened, signal) => {
-  const { home, project, goal, checks, options, player } = await asked<Session>();
+  const { home, project, goal, options, player } = await asked<Session>();
   const server = await play(player, home);
   opened.push(() => server.close());
   const { exit, result, notes } = await runProduct(
-    [
-      ...["run", "-", "--json", "--mode", "accept-edits", "--no-servers"],
-      ...checks.flatMap((command) => ["--check", command]),
-      ...options,
-    ],
+    ["run", "-", "--json", "--no-servers", ...options],
     { goal, env: { ...process.env, APP_HOME: home }, cwd: project, signal },
   );
   const { calls } = server;
   const requests = calls.length;
   const gaps = calls.filter(({ is_recorded }) => !is_recorded).length;
-  process.stdout.write(`${JSON.stringify({ exit, result, notes, requests, gaps })}\n`);
+  const is_told = calls.some((call) => call.is_told);
+  const last = server.last();
+  const said = { exit, result, notes, requests, gaps, is_told, last };
+  process.stdout.write(`${JSON.stringify(said)}\n`);
 });

@@ -273,10 +273,11 @@ class Proposer:
 
     def _expected(self, case: Case) -> Amount:
         """What the comparison will probably cost: as much for each attempt as the earlier trials
-        with this model have really used, and never more than is set aside."""
+        with this model have really used, or else as the tasks of the case, and never more than is
+        set aside."""
         most, seen = self._comparison(case), each_attempt(self._home, case.model_id)
         if seen is None or seen.tokens is None or most.tokens is None:
-            return most
+            return self._comparison(case, least=0)
         likely = seen.times(self._attempts(case))
         assert likely.tokens is not None
         dollars = most.dollars if likely.dollars is None else likely.dollars
@@ -284,10 +285,11 @@ class Proposer:
             dollars = min(dollars, most.dollars)
         return Amount(dollars, min(likely.tokens, most.tokens), most.minutes)
 
-    def _comparison(self, case: Case) -> Amount:
+    def _comparison(self, case: Case, least: int = A_TASK_TOKENS) -> Amount:
         """What is set aside for it. Each attempt is taken for as expensive as the most expensive
-        task that was seen, or as a task of the arena may be, and none gets more. One that nobody
-        has counted can have been any of them, so it counts as an ordinary one."""
+        task that was seen, or as an ordinary one when the person has only had small ones: the tasks
+        of the arena are other tasks. None gets more, and none needs more than such a task may use.
+        One that nobody has counted can have been any of them, so it counts as an ordinary one."""
         attempts = self._attempts(case)
         if attempts == 0:
             return Amount.of(0.0, 0, 0.0)
@@ -296,7 +298,7 @@ class Proposer:
         known = [cost for cost in dollars if cost is not None]
         dearest = max(known) if known and len(known) == len(dollars) else None
         seen = max(tokens, default=0) or A_TASK_TOKENS
-        most = min(seen, largest_limit(), MOST_TOKENS // attempts)
+        most = min(max(seen, least), largest_limit(), MOST_TOKENS // attempts)
         if dearest is not None:
             dearest *= most / seen
         return Amount.of(dearest, most, 0.0).times(attempts)

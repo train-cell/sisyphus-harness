@@ -3,7 +3,8 @@ of a part, and a played model behind an address.
 
     python -I arm.py <folder of the parts> <told.json>
 
-`told.json` says which played model it is and where the tasks lie. The model knows the right answer
+`told.json` says which played model it is, with patterns where the tasks lie, and in which folder
+the kernel gets a short name for its home. The model knows the right answer
 of each task, as `evals/dev/arms/scripted.py` does, so its numbers say nothing about any real one.
 What it does with the answer depends on what the harness has sent: `arm.ts` looks for the words of
 the change in the request itself, and never in the folder of the parts.
@@ -14,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+from glob import glob
 from pathlib import Path
 
 from harness_eval.graders.model import Answer
@@ -42,7 +44,7 @@ def files_of(answer: Answer, work: Path) -> list[dict[str, str]]:
 def main(parts: Path, told: Path) -> int:
     given = json.loads(told.read_text(encoding="utf-8"))
     prompt, work = sys.stdin.read(), Path.cwd()
-    folders = (one for root in given["roots"] for one in sorted(Path(root).glob("tasks/*")))
+    folders = (Path(one) for pattern in given["tasks"] for one in sorted(glob(pattern)))
     found = [one for one in folders if (one / "prompt.md").read_text(encoding="utf-8") == prompt]
     if not found:
         print("no task has this prompt", file=sys.stderr)
@@ -61,6 +63,7 @@ def main(parts: Path, told: Path) -> int:
         "ways": ways,
         "model": given["model"],
         "parts": str(parts),
+        "names": given["names"],
     }
     node = shutil.which("node")
     if node is None:
