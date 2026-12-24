@@ -127,12 +127,28 @@ impl Scene {
                 maker.set_modified(then).unwrap();
             }
         }
-        harness_trust::sandbox::warden::end_left_runs(&self.boxes);
-        for folder in folders() {
-            let files = std::fs::read_dir(&folder).unwrap().count();
-            assert_eq!(files, 0, "{} is still there", folder.display());
+        // A program that the killed kernel was just starting can have a copy of its lock until it runs, and on a busy computer that takes a
+        // moment. So long the folder is not free, and a kernel lets it alone.
+        let names = |folder: &std::path::PathBuf| {
+            let all = std::fs::read_dir(folder).unwrap();
+            all.map(|entry| entry.unwrap().file_name())
+                .collect::<Vec<_>>()
+        };
+        let since = Instant::now();
+        loop {
+            harness_trust::sandbox::warden::end_left_runs(&self.boxes);
+            let full = folders().into_iter().map(|folder| (names(&folder), folder));
+            let full: Vec<_> = full.filter(|(names, _)| !names.is_empty()).collect();
+            if full.is_empty() {
+                return left.len();
+            }
+            let time = since.elapsed();
+            assert!(
+                time < Duration::from_secs(20),
+                "still there after {time:?}: {full:?}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
         }
-        left.len()
     }
 
     /// Waits until nothing is left, and says when a program of the command was seen for the last time. It looks on until the warden and

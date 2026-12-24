@@ -1,0 +1,97 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.15, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/example/demo/py
+configfile: /dev/null
+collected 405 items
+
+tests/test_totals.py ................................................... [ 12%]
+........................................................................ [ 30%]
+........................................................................ [ 48%]
+........................................................................ [ 65%]
+........................................................................ [ 83%]
+.............................................................FFFFE       [100%]
+
+==================================== ERRORS ====================================
+________________________ ERROR at setup of test_fixture ________________________
+
+    @pytest.fixture
+    def broken():
+>       raise RuntimeError("δεν υπάρχει βάση")
+E       RuntimeError: δεν υπάρχει βάση
+
+tests/test_totals.py:36: RuntimeError
+=================================== FAILURES ===================================
+__________________________________ test_total __________________________________
+
+    def test_total():
+        prices = [100, 250, 900]
+        print("οι τιμές είναι", prices)
+>       assert total(prices) == 1250
+E       assert 350 == 1250
+E        +  where 350 = total([100, 250, 900])
+
+tests/test_totals.py:19: AssertionError
+----------------------------- Captured stdout call -----------------------------
+οι τιμές είναι [100, 250, 900]
+__________________________________ test_label __________________________________
+
+    def test_label():
+>       assert label("Άννα") == "Σύνολο για Άννα Μ."
+E       AssertionError: assert 'Σύνολο για Άννα' == 'Σύνολο για Άννα Μ.'
+E         
+E         - Σύνολο για Άννα Μ.
+E         ?                ---
+E         + Σύνολο για Άννα
+
+tests/test_totals.py:23: AssertionError
+__________________________________ test_dict ___________________________________
+
+    def test_dict():
+>       assert {"a": 1, "b": [1, 2, 3], "c": "x"} == {"a": 1, "b": [1, 2, 4], "c": "x"}
+E       AssertionError: assert {'a': 1, 'b':... 3], 'c': 'x'} == {'a': 1, 'b':... 4], 'c': 'x'}
+E         
+E         Omitting 2 identical items, use -vv to show
+E         Differing items:
+E         {'b': [1, 2, 3]} != {'b': [1, 2, 4]}
+E         Use -v to get more diff
+
+tests/test_totals.py:27: AssertionError
+__________________________________ test_error __________________________________
+
+    def test_error():
+>       json.loads("{broken")
+
+tests/test_totals.py:31: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/opt/homebrew/Cellar/python@3.12/3.12.15/Frameworks/Python.framework/Versions/3.12/lib/python3.12/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15/Frameworks/Python.framework/Versions/3.12/lib/python3.12/json/decoder.py:338: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x106457da0>, s = '{broken', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+>           obj, end = self.scan_once(s, idx)
+                       ^^^^^^^^^^^^^^^^^^^^^^
+E           json.decoder.JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+
+/opt/homebrew/Cellar/python@3.12/3.12.15/Frameworks/Python.framework/Versions/3.12/lib/python3.12/json/decoder.py:354: JSONDecodeError
+=========================== short test summary info ============================
+FAILED tests/test_totals.py::test_total - assert 350 == 1250
+FAILED tests/test_totals.py::test_label - AssertionError: assert 'Σύνολο για ...
+FAILED tests/test_totals.py::test_dict - AssertionError: assert {'a': 1, 'b':...
+FAILED tests/test_totals.py::test_error - json.decoder.JSONDecodeError: Expec...
+ERROR tests/test_totals.py::test_fixture - RuntimeError: δεν υπάρχει βάση
+==================== 4 failed, 400 passed, 1 error in 0.11s ====================

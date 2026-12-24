@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import type { ShortenOutput } from "../src/core/bash-tool.ts";
 import { ToolError } from "../src/errors.ts";
 import { ALL_OFF } from "../src/settings.ts";
 import { removeFolders, world } from "./support/world.ts";
@@ -67,6 +68,44 @@ describe("bash", () => {
     expect(text.includes("\ufffd")).toBe(false);
     const whole = await call("read", { path: `evidence://${sha256}`, from: 1_500, lines: 1 });
     expect(whole.text).toContain("1500|γραμμή 1499");
+  });
+
+  it("asks for a shorter output of each stream, and cuts the ones that nobody shortens", async () => {
+    const asked: { sha256: string; bytes: number; room: number }[] = [];
+    const shorten: ShortenOutput = async ({ sha256, bytes }, room) => {
+      asked.push({ sha256, bytes, room });
+      return bytes > 20_000 ? "[pytest: 1 of 3000 lines]\n\u001b[31mFAILED\u001b[0m a.py\n" : null;
+    };
+    const { call, kernel } = await world({
+      settings: { ...ALL_OFF, outputBytes: 4_000 },
+      shorten,
+    });
+    const out = Array.from({ length: 3_000 }, (_, index) => `γραμμή ${index}`).join("\n");
+    const err = "e".repeat(9_000);
+    kernel.onCommand = async () => kernel.end({ out, err, code: 1 });
+    const { text } = await call("bash", { command: "pytest" });
+    expect(text).toContain(
+      "[exit 1, 1.2 s]\n[pytest: 1 of 3000 lines]\nFAILED a.py\n[stderr]\neee",
+    );
+    expect(text).toContain(`All of it: read evidence://${kernel.keep(err).sha256}]`);
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(4_000);
+    expect(asked.map(({ sha256, bytes }) => [sha256, bytes])).toEqual([
+      [kernel.keep(out).sha256, Buffer.byteLength(out)],
+      [kernel.keep(err).sha256, 9_000],
+    ]);
+    // Together they have the room that one answer has.
+    expect(asked.reduce((sum, { room }) => sum + room, 0)).toBeLessThanOrEqual(4_000);
+  });
+
+  it("gives a script the output as it is, whatever could shorten it", async () => {
+    const { call, kernel } = await world({
+      settings: { ...ALL_OFF, codeMode: true },
+      shorten: async () => "short",
+    });
+    kernel.onCommand = async () => kernel.end({ out: "ένα\n" });
+    expect((await call("bash", { command: "x" })).text).toContain("short");
+    const script = 'return (await tools.bash({ command: "x" })).stdout';
+    expect((await call("code", { script })).text).toContain("ένα");
   });
 
   it("takes out colors and lines that were written over", async () => {

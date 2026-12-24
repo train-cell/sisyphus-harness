@@ -4,6 +4,7 @@
 
 use super::encoder::{Counted, Encoder};
 use super::files::{self, Found, Mark, SearchError};
+use crate::filters::{self, Filtered};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -24,6 +25,10 @@ pub trait Reader: std::fmt::Debug + Send + Sync {
 
     /// Counts texts with the tokenizer that has this digest. Another content of the file is refused.
     fn count(&self, path: &Path, sha256: &str, texts: &[&str]) -> Result<Vec<Counted>, ReadError>;
+
+    /// The output of a tool within `room` bytes (`filters`). It belongs to somebody else too, and it can be long. `sha256` is the
+    /// digest of what is stored.
+    fn filter(&self, sha256: &str, output: &str, room: usize) -> Result<Filtered, ReadError>;
 }
 
 /// Does the work in this process, and keeps the tokenizers that it used last.
@@ -53,6 +58,10 @@ impl Reader for Here {
             .map(|text| encoder.count(text))
             .collect::<Result<_, _>>()
             .map_err(|error| ReadError::Failed(error.to_string()))
+    }
+
+    fn filter(&self, _: &str, output: &str, room: usize) -> Result<Filtered, ReadError> {
+        Ok(filters::filter(output, room))
     }
 }
 

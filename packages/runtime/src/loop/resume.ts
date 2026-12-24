@@ -7,7 +7,7 @@ import { RuntimeError } from "../errors.ts";
 import type { JsonRecord, OpenedRun, RunEvent, RunStore } from "../kernel/run-store.ts";
 import type { ModelInfo } from "../providers/types.ts";
 import { estimateTokens } from "../providers/weight.ts";
-import type { Journal } from "./journal.ts";
+import { type Journal, STOPPED_BY_RULE } from "./journal.ts";
 import type { TaskContract, ToolSpec } from "./ports.ts";
 import type { CountedAnswer, RefusedAnswers } from "./refused.ts";
 import type { Repeats } from "./repeats.ts";
@@ -48,6 +48,8 @@ export interface Recorded {
   readonly answers: readonly CountedAnswer[];
   /** Repeats of a request, which share one ceiling. */
   readonly retries: number;
+  /** Answers that somebody who read along has ended. */
+  readonly stops: number;
   /** Rounds in which a failed check was given back to the model. */
   readonly repairs: number;
 }
@@ -61,6 +63,7 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
   let unfinishedRequest = false;
   const answers: CountedAnswer[] = [];
   let retries = 0;
+  let stops = 0;
   let repairs = 0;
   let answer: AssistantMessage | null = null;
   let answered = new Map<number, ToolResultMessage>();
@@ -100,7 +103,11 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
       unfinishedRequest = true;
     } else if (payload.phase === "retry") {
       uses.push(payload.use as AttemptUse);
-      retries += 1;
+      if (payload.reason === STOPPED_BY_RULE) {
+        stops += 1;
+        // The next request is another one, and it is written down before it begins.
+        unfinishedRequest = false;
+      } else retries += 1;
       // The next attempt of this request may have been on its way.
     } else if (payload.phase === "answer") {
       closeAnswer();
@@ -139,6 +146,7 @@ export async function readRecorded(opened: OpenedRun, store: RunStore): Promise<
     lastRefused,
     answers,
     retries,
+    stops,
     repairs,
   };
 }

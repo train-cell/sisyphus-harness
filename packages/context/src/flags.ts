@@ -13,6 +13,10 @@ export const CONTEXT_FLAGS = {
     flag_id: "context.compaction",
     what: "Compacts a session when the window fills up to the point of the policy",
   },
+  background_compaction: {
+    flag_id: "context.background_compaction",
+    what: "Writes the summary of a compaction beside the conversation, so that nobody waits for it",
+  },
   model_summary: {
     flag_id: "context.model_summary",
     what: "Lets a model write the summary of a compaction, instead of the rules",
@@ -21,6 +25,10 @@ export const CONTEXT_FLAGS = {
     flag_id: "context.evidence_lines",
     what: "Shows the lines of a long output that matter, instead of its beginning and its end",
   },
+  output_filters: {
+    flag_id: "context.output_filters",
+    what: "Shortens test logs, builds, traces, diffs, JSON and logs by what they are, with the whole output behind a handle",
+  },
   read_cache: {
     flag_id: "context.read_cache",
     what: "Gives the result of a read again while nothing has changed",
@@ -28,6 +36,10 @@ export const CONTEXT_FLAGS = {
   follow_up_rules: {
     flag_id: "context.follow_up_rules",
     what: "Asks or changes the project when a message says so, instead of always going on with the open task",
+  },
+  triggered_rules: {
+    flag_id: "context.triggered_rules",
+    what: "Stops an answer in which the words of a rule appear, adds the rule once and asks again",
   },
 } as const satisfies Record<string, { readonly flag_id: string; readonly what: string }>;
 

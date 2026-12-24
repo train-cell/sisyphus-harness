@@ -292,6 +292,11 @@ describe("the typed table against the real kernel", () => {
       length: 2,
     });
     await step("tokenizer.count", { text: "Δες γιατί σπάει το τεστ", text_class: "greek" });
+    await step("tokenizer.compress_tool_output", {
+      run_id: "run-none",
+      sha256: DIGEST,
+      room: 4_000,
+    });
     await step("tokenizer.discover_local", { root: home });
     await step("tokenizer.list_profiles", {});
     await step("store.list_artifacts", {});
