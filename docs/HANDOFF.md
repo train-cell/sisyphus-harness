@@ -36,7 +36,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M3.4 | Skills and Curator | §9.3, H9 | done | 1859fc5c0213 |
 | M3.5 | Show me once | §9.2 | done | c560e8d3a3e2 |
 | M3.6 | Distillation | §9.4 | done | 4d3fc6541040 |
-| M4.1 | Observer | §10.1, H10 | not started | - |
+| M4.1 | Observer | §10.1, H10 | done | 7e652aabe43e |
 | M4.2 | Change contracts | §10.1, H10 | not started | - |
 | M4.3 | Promotion gate | §10.3, §11.4, H11 | not started | - |
 | M4.4 | Shadow mode, canary, automatic promotion, automatic rollback, drift check | §10.1, §10.4, A, B | not started | - |
