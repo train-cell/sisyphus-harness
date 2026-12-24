@@ -117,6 +117,15 @@ describe("a provider that is down", () => {
     expect((await shop.cli(["explain", "last"])).out).toContain("it took over from run ");
     const why = await shop.cli(["explain", first.run_id]);
     expect(why.out).toContain(`another model went on with the task in run ${next.run_id}`);
+    const shown = async (id: string) =>
+      (await shop.cli(["inspect", id])).out.replaceAll(/\s+/g, " ");
+    expect(await shown(first.run_id)).toContain(`went on with the task in run ${next.run_id}`);
+    const second = await shown(next.run_id);
+    expect(second).toContain(
+      `took over from run ${first.run_id}: small/replay-model is overloaded`,
+    );
+    // Nobody asked for it as for the work of a helper.
+    expect(second).not.toContain("asked for by run");
     const seen = await shop.cli(["watch", first.run_id]);
     expect([seen.exit, seen.out]).toEqual([0, expect.stringContaining("Το b.txt υπάρχει.")]);
   });
