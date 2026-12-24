@@ -214,6 +214,28 @@ write('node_modules/.cache/x.json')
     assert!(!root.join("dist").exists() && !root.join("b.md").exists());
 }
 
+/// A formatter names the whole project. A new file that it could change is a reason to ask a person, and one that nobody can read is none.
+#[test]
+fn a_formatter_for_everything_needs_a_person_only_for_real_work() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    put(&root, "a.ts", "saved\n");
+    repository(&root);
+    put(&root, ".DS_Store", "x");
+    put(&root, ".env", "KEY=x\n");
+    let (mut system, _lease) = begun(&home, &root, "accept_edits");
+    let mut who = |text: &str| {
+        let question = json!({"run_id": RUN, "request": shell(text), "files": true});
+        ok(&mut system, "trust.check_permission", question)["answered_by"].clone()
+    };
+    assert_eq!(who("npx prettier --write ."), json!("review"));
+    put(&root, "νέο.md", "mine\n");
+    assert_eq!(who("npx prettier --write ."), json!("person"));
+    assert_eq!(who("npx prettier --write a.ts"), json!("review"));
+    assert_eq!(who("npx prettier --check ."), json!("review"));
+}
+
 /// What lies here is started later by a command that names something else, or by itself.
 #[test]
 fn nothing_is_put_where_it_starts_by_itself() {

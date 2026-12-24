@@ -7,8 +7,8 @@
 //! What git leaves out (`.gitignore`) can be written too, because builds and tests keep their results there.
 
 use super::{Decision, Engine};
-use crate::paths::spelled;
-use crate::rules::{is_cache, is_frozen, is_made_again};
+use crate::paths::{Access, spelled};
+use crate::rules::{Verdict, is_cache, is_frozen, is_made_again};
 use crate::sandbox::{End, Outcome, SandboxSpec};
 use crate::text::fold;
 use std::collections::HashMap;
@@ -47,6 +47,9 @@ pub struct Saved {
     root: PathBuf,
     /// Files and folders whose content git does not have, as the disk spells them.
     unsaved: Vec<PathBuf>,
+    /// Those of them that count when a command goes through a whole folder: nobody misses a `.DS_Store`, and what no command can read none can
+    /// change. The plan holds these too.
+    missed: Vec<PathBuf>,
     /// Those that it has, below the top of the checkout.
     tracked: Vec<PathBuf>,
     /// Folders with a new or changed list of what git leaves out. For all that is in them nobody knows whether a build has made it, or whether
@@ -142,7 +145,7 @@ impl Saved {
             found.map(|path| name(path))
         };
         let mut rewrites = touched.rewrites.iter();
-        if let Some(name) = rewrites.find_map(|place| meets(place, self.unsaved.iter())) {
+        if let Some(name) = rewrites.find_map(|place| meets(place, self.missed.iter())) {
             return Some(format!(
                 "it changes {name}, and git does not have what is in it now"
             ));
@@ -274,8 +277,13 @@ impl Engine {
                 return Err(format!("more than {MOST_UNSAVED} files are new or changed"));
             }
         }
+        let is_missed = |path: &&PathBuf| {
+            path.file_name() != Some(".DS_Store".as_ref())
+                && self.judge_path(path, Access::Read, None).verdict != Verdict::Deny
+        };
         Ok(Saved {
             root: self.guard.root().to_path_buf(),
+            missed: names.found.iter().filter(is_missed).cloned().collect(),
             unsaved: names.found,
             tracked,
             relisted,
