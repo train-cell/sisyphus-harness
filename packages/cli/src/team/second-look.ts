@@ -12,6 +12,7 @@ import {
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { EFFORTS } from "@harness/router";
 import { messageOf } from "../cause.ts";
+import { wishOf } from "../runs.ts";
 import { type Job, newRunId } from "../work/begin.ts";
 import { changedIn } from "../work/changed.ts";
 import { storedFlags } from "../work/flags.ts";
@@ -54,7 +55,8 @@ export async function secondLook(options: SecondLookOptions): Promise<SecondLook
     return null;
   const changes = await changedIn(contract);
   if (changes === null) return null;
-  const { goal, acceptance_checks: checks } = contract;
+  const { acceptance_checks: checks, project } = contract;
+  const goal = await wishOf(system, run.run_id);
   const reasons = [
     ...(isWanted && changes.files.length > 0 ? ["you want this one to be thorough"] : []),
     ...reasonsForCritic({ goal, files: changes.files, checks }),
@@ -72,7 +74,7 @@ export async function secondLook(options: SecondLookOptions): Promise<SecondLook
   try {
     const { outcome, why, answer } = await oneLook(
       { around, env, system, lead: run, worker: model.name, planner },
-      criticStep(contract, changes, reasons),
+      criticStep({ goal, project }, changes, reasons),
       signal,
       run_id,
     );

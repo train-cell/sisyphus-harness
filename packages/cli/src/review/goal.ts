@@ -19,6 +19,7 @@ import {
 import type { KernelClient } from "@harness/protocol";
 import type { AcceptanceCheck, CheckResult, RunStore, TaskContract } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
+import { wishOf } from "../runs.ts";
 import { changedIn } from "../work/changed.ts";
 import { eventsIn, heldTests, LEFT, looksAtTests, PHASE } from "./tests-held.ts";
 
@@ -76,6 +77,8 @@ export interface GoalParts {
   readonly before: TestsBefore | null;
   readonly ask: GoalAround["ask"];
   readonly store: Pick<RunStore, "append">;
+  /** What the person wants, in their words. */
+  readonly wish: () => Promise<string>;
 }
 
 export class GoalChecks {
@@ -112,8 +115,9 @@ export class GoalChecks {
   }
 
   async opinion({ check_id, target }: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult> {
-    const { contract, ask } = this.#parts;
-    const said = await ask(opinionStep(contract, target, await changedIn(contract)), signal);
+    const { contract, ask, wish } = this.#parts;
+    const task = { goal: await wish(), project: contract.project };
+    const said = await ask(opinionStep(task, target, await changedIn(contract)), signal);
     return "problem" in said
       ? { check_id, outcome: "missing", detail: `No model could say it: ${said.problem}` }
       : opinionResult(check_id, opinionIn(said.text), said.model);
@@ -129,7 +133,8 @@ export async function goalFor(
 ): Promise<GoalChecks | null> {
   if (around === undefined || !(looksAtTests(contract) || asksForOpinion(contract))) return null;
   const before = await keptTests(store, system, contract, around.before);
-  return new GoalChecks({ contract, before, ask: around.ask, store });
+  const wish = () => wishOf(system, contract.run_id);
+  return new GoalChecks({ contract, before, ask: around.ask, store, wish });
 }
 
 /** A file or, with a stroke at the end, a folder of the project. */

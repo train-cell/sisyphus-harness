@@ -56,6 +56,13 @@ async function firstOf(kernel: Pick<KernelClient, "call">, run: Run): Promise<Ru
   return at;
 }
 
+/**
+ * What the person wants, in their words. The goal of an agent, and of whoever took a task over, has words of other agents and of tools in it,
+ * and whoever judges must not read those as the wish of the person.
+ */
+export const wishOf = async (kernel: Pick<KernelClient, "call">, run_id: string): Promise<string> =>
+  (await firstOf(kernel, await kernel.call("run.get", { run_id }))).contract.goal;
+
 /** The run for which this one did a part of a task, or null. Whoever takes a run over begins when that one has ended. */
 export async function leaderOf(
   kernel: Pick<KernelClient, "call">,

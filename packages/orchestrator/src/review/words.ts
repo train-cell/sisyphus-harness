@@ -34,15 +34,16 @@ export interface ReadFile {
   readonly text: string | null;
 }
 
-/** The same text for the same action. */
+/** The same text for the same action. The goal of the contract is left out, because an agent may have written it. */
 export function reviewText(
+  wish: string,
   { contract, request, reason }: Question,
   files: readonly ReadFile[],
 ): string {
-  const { goal, editable_scope, mode } = contract;
+  const { editable_scope, mode } = contract;
   return JSON.stringify(
     {
-      task: shortGoal(goal),
+      task: shortGoal(wish),
       places_that_may_change: editable_scope,
       mode,
       command: commandIn(request),

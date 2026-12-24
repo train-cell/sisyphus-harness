@@ -42,6 +42,8 @@ export interface PersonApprover extends Approver {
 
 /** What a review needs from the program around it. */
 export interface ReviewDesk {
+  /** What the person wants, in their words and with nothing that an agent has written. */
+  wish(question: Question): Promise<string>;
   /** The files that the command names. A text says why they cannot be judged. */
   files(question: Question, signal: AbortSignal): Promise<readonly ReadFile[] | string>;
   /** One answer of a model that sees these two texts and nothing else. */
@@ -98,7 +100,7 @@ export class ReviewingApprover implements Approver {
   async #review(question: Question, signal: AbortSignal): Promise<Answer> {
     const files = await this.#desk.files(question, signal);
     if (typeof files === "string") return this.#leave(question, null, files, signal);
-    const text = reviewText(question, files);
+    const text = reviewText(await this.#desk.wish(question), question, files);
     const known = this.#known.get(text);
     if (known?.isAllowed === true) return this.#allow({ question, files, ...known }, text, signal);
     if (known !== undefined) return this.#deny(question, known);

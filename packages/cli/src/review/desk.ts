@@ -14,6 +14,7 @@ import type { Line, NewEvent, RunGrant } from "@harness/runtime";
 import type { Approver, Question } from "@harness/tools";
 import { messageOf } from "../cause.ts";
 import { readModels } from "../models/settings.ts";
+import { wishOf } from "../runs.ts";
 import { EVERY_MODEL, type FeatureFlag } from "../work/flags.ts";
 import { chooseModel, type KnownModel, meet } from "../work/provider.ts";
 import { askAlone } from "./alone.ts";
@@ -51,9 +52,17 @@ export function reviewedBy(options: ReviewOptions, person: PersonApprover): Appr
 export class KernelReviewDesk implements ReviewDesk {
   readonly #options: ReviewOptions;
   #reviewer: Promise<KnownModel> | null = null;
+  #wish: string | null = null;
 
   constructor(options: ReviewOptions) {
     this.#options = options;
+  }
+
+  async wish({ contract }: Question): Promise<string> {
+    const { system, run } = this.#options;
+    if (run.parent_run_id === undefined) return contract.goal;
+    this.#wish ??= await wishOf(system, run.run_id);
+    return this.#wish;
   }
 
   files(question: Question): Promise<readonly ReadFile[] | string> {
