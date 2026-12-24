@@ -4,10 +4,12 @@
 
 mod common;
 
-use common::evolving::{Lab, PILOT, Task, text};
-use common::machine::{ok, refused};
+use common::evolving::{Lab, PILOT, Task, code_of, text};
+use common::machine::{contract, ok, refused, submit};
+use common::work::{moves, token_of, worker};
 use serde_json::json;
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 const PART: &str = "rule.follow-up";
 
@@ -181,4 +183,54 @@ fn an_owner_who_says_no_in_the_middle_is_heard_at_once() {
     assert_eq!(again["result"]["status"], "rolled_back", "{again}");
     let files: Vec<String> = lab.live_files().into_values().collect();
     assert_eq!(files, [text("Κράτα το έργο.")]);
+}
+
+/// The first step of this change waits, for this reason and no other one. The kernel looks at the machine every few seconds only.
+fn waits(lab: &mut Lab, id: &str, reason: &str) {
+    let wanted = format!("background work waits: {reason}");
+    let until = Instant::now() + Duration::from_secs(60);
+    loop {
+        let answer = lab.try_step("promotion.start_shadow", id);
+        assert_eq!(code_of(&answer), "ERR_PAUSED", "{answer}");
+        if answer["error"]["message"] == json!(wanted) {
+            return;
+        }
+        assert!(Instant::now() < until, "{answer}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn what_goes_by_itself_waits_for_a_computer_with_nothing_better_to_do() {
+    let mut lab = Lab::new();
+    lab.accepted("cand-1", PART, "Κράτα το έργο.");
+    lab.propose("cand-2", "rule.other", "Κράτα τον κλάδο.", |_| {});
+    lab.decide("cand-2", "accept", "owner", 0.0);
+    lab.approve("cand-2");
+    let shadow = "promotion.start_shadow";
+    let full = "MemTotal: 16384000 kB\nMemAvailable: 81920 kB\n";
+    lab.home.machine("proc/meminfo", full);
+    waits(&mut lab, "cand-1", "memory");
+    lab.home
+        .machine("proc/loadavg", "4000.00 0.05 0.01 1/500 12345\n");
+    waits(&mut lab, "cand-1", "memory, load");
+    // A person waits for their task.
+    let session = json!({"session_id": "sess-mine", "surface": "tui", "mode": "ask", "model_profile": "default", "project_id": PILOT});
+    ok(&mut lab.system, "ledger.session_create", session);
+    let caps = json!({"max_tokens": 1_000});
+    let wish = contract("run-mine", "sess-mine", "/Users/example/project", caps);
+    let token = token_of(&json!({"result": submit(&mut lab.system, wish, json!({}))}));
+    let mut mine = worker(&lab.home, &token);
+    ok(&mut mine, "run.append_event", moves("run-mine", "running"));
+    lab.home.calm();
+    waits(&mut lab, "cand-1", "foreground");
+    assert_eq!(lab.status("cand-1"), "evaluating");
+    // What the owner has said yes to is no background work.
+    assert_eq!(lab.step(shadow, "cand-2")["status"], "shadow");
+    ok(
+        &mut lab.owner,
+        "run.cancel",
+        json!({"command_id": "stop-mine", "run_id": "run-mine", "reason": "user_cancelled"}),
+    );
+    assert_eq!(lab.step(shadow, "cand-1")["status"], "shadow");
 }
