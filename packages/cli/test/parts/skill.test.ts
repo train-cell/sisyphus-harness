@@ -98,12 +98,12 @@ describe("a skill of the store", () => {
   });
 
   it("is used from the next conversation on, and one that has begun keeps what it had", async () => {
-    const first = await changes.taught("lesson-1", "skill.tides", skillOf("Πρώτη έκδοση."));
+    const first = await changes.tried("cand-1", "skill.tides", skillOf("Πρώτη έκδοση."));
     const old = await run("Πότε έχει παλίρροια;");
     expect(old.requests[0]).toContain("Πρώτη έκδοση.");
     expect(old.parts).toEqual([{ id: "skill.tides", sha256: first, arm: "live" }]);
 
-    const second = await changes.taught("lesson-2", "skill.tides", skillOf("Δεύτερη έκδοση."));
+    const second = await changes.tried("cand-2", "skill.tides", skillOf("Δεύτερη έκδοση."));
     const goesOn = await run("Και αύριο, παλίρροια;", "--session", old.session_id);
     expect(goesOn.parts).toEqual([{ id: "skill.tides", sha256: first, arm: "kept" }]);
     expect(goesOn.requests[0]).not.toContain("Δεύτερη έκδοση.");

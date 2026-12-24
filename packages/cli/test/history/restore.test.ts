@@ -38,7 +38,7 @@ it("brings every part back in one step, with every switch off and no model", asy
   const kept = await shop.cli(["evolve", "keep"], answers(["as the last good one?", "y"]));
   expect(kept.exit, kept.err).toBe(0);
   await changes.taught("lesson-worse", RULE, ruleOf("Γράφε μεγάλα κείμενα"));
-  await changes.taught("lesson-setting", SETTING, settingOf(0.6, 900));
+  await changes.tried("cand-setting", SETTING, settingOf(0.6, 900));
 
   await shop.cli(["evolve", "off"]);
   // No model is configured at all.
@@ -63,7 +63,7 @@ it("brings every part back in one step, with every switch off and no model", asy
 
 it("leaves what a person has edited, shows it, and brings the rest back", async () => {
   await changes.taught("lesson-third", RULE, ruleOf("Από το πρόγραμμα"));
-  await changes.taught("lesson-fourth", SETTING, settingOf(0.7, 900));
+  await changes.tried("cand-fourth", SETTING, settingOf(0.7, 900));
   const file = changes.liveFile(RULE, "RULE.md");
   chmodSync(file, 0o644);
   appendFileSync(file, "- Από μένα\n");

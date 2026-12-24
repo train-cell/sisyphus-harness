@@ -76,7 +76,7 @@ describe("undo", () => {
       answers(["Take all of this back?", "yes"]),
     );
     expect(asked.exit, asked.err).toBe(0);
-    expect(asked.err).toMatch(/go with it:\n {2}lesson-last .*\n {2}lesson-next /);
+    expect(asked.err).toMatch(/go with it:\n {2}lesson-last: .*\n {2}lesson-next: /);
     expect(asked.json()).toMatchObject({ status: "rolled_back", reason: "δεν βοηθά" });
     for (const id of ["lesson-next", "lesson-last"]) expect(await statusOf(id)).toBe("rolled_back");
     // The one before stands again.
@@ -123,30 +123,30 @@ describe("undo", () => {
 
 describe("/undo", () => {
   it("asks on the screen with the change and what goes with it, and one key takes them back", async () => {
-    await changes.taught("lesson-key", SETTING, settingOf(0.7, 900));
-    await changes.taught("lesson-key2", SETTING, settingOf(0.7, 1_200));
+    await changes.tried("cand-key", SETTING, settingOf(0.7, 900));
+    await changes.tried("cand-key2", SETTING, settingOf(0.7, 1_200));
     const at = new Opened(shop);
     await at.desk.open();
     await at.desk.submit("/undo");
     expect(at.lines.at(-1)).toContain("/history shows them");
-    const undoing = at.desk.submit("/undo lesson-key2");
+    const undoing = at.desk.submit("/undo cand-key2");
     expect(await at.asks()).toContain(`Part: setting for a model, ${SETTING}`);
     expect(at.question?.shown.title).toBe("Take this back?");
     at.answers(false);
     await undoing;
     expect(at.lines.at(-1)).toContain("nothing was changed");
-    expect(await statusOf("lesson-key2")).toBe("promoted");
+    expect(await statusOf("cand-key2")).toBe("promoted");
 
-    const wanted = shop.at.system.call("promotion.rollout", { candidate_id: "lesson-key" });
-    expect((await wanted).later).toEqual(["lesson-key2"]);
+    const wanted = shop.at.system.call("promotion.rollout", { candidate_id: "cand-key" });
+    expect((await wanted).later).toEqual(["cand-key2"]);
     // The whole ID, although another one begins with it.
-    const both = at.desk.submit("/undo lesson-key");
+    const both = at.desk.submit("/undo cand-key");
     await at.asks();
-    expect(at.question?.shown.text).toMatch(/go with it:\n {2}lesson-key2 /);
+    expect(at.question?.shown.text).toMatch(/go with it:\n {2}cand-key2: /);
     at.answers(true);
     await both;
-    expect(await statusOf("lesson-key")).toBe("rolled_back");
-    expect(await statusOf("lesson-key2")).toBe("rolled_back");
+    expect(await statusOf("cand-key")).toBe("rolled_back");
+    expect(await statusOf("cand-key2")).toBe("rolled_back");
     expect(at.lines.join("\n")).toContain("✓ taken back");
     expect(await changes.live(SETTING)).toBeNull();
   });

@@ -2,21 +2,18 @@
  * What the person decides about the changes of the harness, on the screen and with one key: `/undo`, `/evolve approve` and `/evolve reject`
  * (plan §7.4, §10.4, H13). Everything that the word brings is shown first.
  */
-import type { Proposal } from "@harness/protocol";
-import type { Row } from "../art/card.ts";
-import { afterYes, sayNo, sayYes, waiting } from "../history/approval.ts";
+import { afterYes, readable, sayNo, sayYes, waiting } from "../history/approval.ts";
 import {
-  changeOf,
+  type AnyChange,
+  aboutOf,
   checkLines,
   findChange,
-  partName,
-  shortChange,
+  idOf,
   whatOf,
-  whyOf,
 } from "../history/changes.ts";
 import { languageOf } from "../history/language.ts";
 import { fileLines } from "../history/lines.ts";
-import { takeBack, undoOf } from "../history/undo.ts";
+import { laterLines, takeBack, undoOf } from "../history/undo.ts";
 import { type Words, wordsIn } from "../history/words.ts";
 import type { Desk } from "./desk.ts";
 import { themeOf } from "./theme.ts";
@@ -30,21 +27,20 @@ export async function undo(desk: Desk, [typed]: Typed): Promise<void> {
   const change = await findChange(owner, typed, words, ["promoted", "canary"]);
   const wish = await undoOf(owner, change, words);
   const { later } = wish;
-  const along = later.map((one) => `  ${shortChange(one.candidate.candidate_id)}  ${whatOf(one)}`);
   const title = later.length === 0 ? words.askUndo : words.askUndoAll;
-  const text = later.length === 0 ? null : [words.withLater, ...along].join("\n");
+  const text = later.length === 0 ? null : laterLines(later, words).join("\n");
   if (!(await agrees(desk, change, title, text))) return;
   const { isEdited } = await takeBack(owner, wish, undefined);
   if (isEdited) desk.view.note(words.edited, "bad");
-  else desk.view.note(`${words.undone(whatOf(change))}. ${words.undoneNow}`, "good");
+  else desk.view.note(`${words.undone(whatOf(change, words))}. ${words.undoneNow}`, "good");
 }
 
 export async function approve(desk: Desk, [typed]: Typed): Promise<void> {
   const words = wordsOf(desk);
   if (typed === undefined) return desk.say(words.nameOne("evolve approve"));
   const owner = await desk.kernel.owner();
-  const change = await waiting(owner, typed, words);
-  const { decision, files } = await changeOf(owner, desk.kernel.appHome, change);
+  const found = await readable(owner, desk.kernel.appHome, typed, words);
+  const { proposal: change, decision, files } = found;
   const look = themeOf({ width: desk.front.look().width, colors: "none" });
   const lines = [
     ...(await fileLines(files, words, look)),
@@ -53,7 +49,7 @@ export async function approve(desk: Desk, [typed]: Typed): Promise<void> {
   ];
   if (!(await agrees(desk, change, words.askYes, lines.join("\n")))) return;
   const story = await sayYes(owner, change);
-  desk.view.note(`${words.accepted(whatOf(change))}. ${afterYes(story, words)}`, "good");
+  desk.view.note(`${words.accepted(whatOf(change, words))}. ${afterYes(story, words)}`, "good");
 }
 
 export async function reject(desk: Desk, [typed]: Typed): Promise<void> {
@@ -63,7 +59,7 @@ export async function reject(desk: Desk, [typed]: Typed): Promise<void> {
   const change = await waiting(owner, typed, words);
   if (!(await agrees(desk, change, words.askNo, null))) return;
   await sayNo(owner, change, undefined);
-  desk.view.note(words.refusedNow(whatOf(change)), "good");
+  desk.view.note(words.refusedNow(whatOf(change, words)), "good");
 }
 
 const wordsOf = (desk: Desk): Words => wordsIn(languageOf(desk.env));
@@ -71,18 +67,14 @@ const wordsOf = (desk: Desk): Words => wordsIn(languageOf(desk.env));
 /** Nothing happens without a clear yes, and the person hears that. */
 async function agrees(
   desk: Desk,
-  change: Proposal,
+  change: AnyChange,
   title: string,
   text: string | null,
 ): Promise<boolean> {
   const words = wordsOf(desk);
-  const rows: Row[] = [
-    { name: words.what, text: whatOf(change) },
-    { name: words.why, text: whyOf(change) },
-    { name: words.part, text: partName(change, words) },
-  ];
+  const rows = aboutOf(change, words).map(([name, text]) => ({ name, text }));
   const shown = {
-    runId: change.candidate.candidate_id,
+    runId: idOf(change),
     ...{ title, rows: () => rows, change: null, text },
   };
   const yes = await desk.ask(shown, new AbortController().signal);

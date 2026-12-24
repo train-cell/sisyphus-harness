@@ -1,6 +1,6 @@
 /** Whether the harness changes itself now, who was stopped, and what waits for the person. */
 import { randomUUID } from "node:crypto";
-import type { KernelClient, MethodResults, Proposal } from "@harness/protocol";
+import type { KernelClient, MethodResults } from "@harness/protocol";
 import { type Look, table } from "../show/look.ts";
 import {
   EVERY_MODEL,
@@ -11,7 +11,7 @@ import {
   storedFlags,
   storeFlag,
 } from "../work/flags.ts";
-import { allChanges, changesText, standingOf } from "./changes.ts";
+import { type AnyChange, allChanges, changesText, standingOf } from "./changes.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";
 
@@ -21,7 +21,7 @@ export interface EvolveStatus {
   readonly features: { readonly observe: boolean; readonly propose: boolean };
   readonly brake: MethodResults["ability.brake"];
   /** Changes on their way, the newest first. */
-  readonly open: readonly Proposal[];
+  readonly open: readonly AnyChange[];
 }
 
 /** What the kernel says about a file that was never written. */
@@ -38,9 +38,8 @@ export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
     observe: isOn(OBSERVE, EVERY_MODEL, rows),
     propose: isOn(PROPOSE, EVERY_MODEL, rows),
   };
-  const open: Proposal[] = [];
-  for await (const one of allChanges(system))
-    if (OPEN.includes(one.candidate.status)) open.push(one);
+  const open: AnyChange[] = [];
+  for await (const one of allChanges(system)) if (OPEN.includes(standingOf(one))) open.push(one);
   return { switches, features, brake, open };
 }
 

@@ -69,6 +69,9 @@ const EN = {
   arms: (what: string, fresh: string, old: string) => `${what}: ${fresh} with it, ${old} without`,
   files: { new: "new", changed: "changed", deleted: "goes away" },
   edited: "A person has edited its files, so nothing here is written over.",
+  damagedOf: (part: string) => `a damaged change of ${part}`,
+  damaged: "A part of its record cannot be read any more. It goes no further, and you can undo it.",
+  onlyBack: (id: string) => `this change is damaged and takes no yes. Undo it: ${run} undo ${id}`,
   sayYes: (id: string) =>
     `take it: ${run} evolve approve ${id}   refuse it: ${run} evolve reject ${id}`,
   sayUndo: (id: string) => `take it back: ${run} undo ${id}`,
@@ -198,6 +201,10 @@ const EL: Words = {
   arms: (what, fresh, old) => `${what}: ${fresh} με αυτήν, ${old} χωρίς`,
   files: { new: "νέο", changed: "αλλάζει", deleted: "φεύγει" },
   edited: "Κάποιος άλλαξε τα αρχεία της με το χέρι, οπότε δεν γράφεται τίποτα από πάνω.",
+  damagedOf: (part) => `χαλασμένη αλλαγή στο ${part}`,
+  damaged:
+    "Ένα μέρος της καταγραφής της δεν διαβάζεται. Δεν προχωρά, και μπορείς να την αναιρέσεις.",
+  onlyBack: (id) => `η αλλαγή είναι χαλασμένη και δεν παίρνει ναι. Αναίρεση: ${run} undo ${id}`,
   sayYes: (id) => `ναι: ${run} evolve approve ${id}   όχι: ${run} evolve reject ${id}`,
   sayUndo: (id) => `αναίρεση: ${run} undo ${id}`,
   nameOne: (command) => `/${command} CHANGE. Το /history δείχνει τις αλλαγές`,

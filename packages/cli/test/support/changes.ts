@@ -7,7 +7,14 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { canonicalSha256, type KernelClient, type MethodParams } from "@harness/protocol";
+import { DatabaseSync } from "node:sqlite";
+import {
+  type ContractTypes,
+  canonicalSha256,
+  KernelClient,
+  type MethodParams,
+  Token,
+} from "@harness/protocol";
 import { kernelBinary } from "../../../protocol/test/client/support/real-kernel.ts";
 import { contractOf } from "../../../runtime/test/support/task.ts";
 import { policyId, ruleId } from "../../src/parts/rules.ts";
@@ -222,6 +229,72 @@ export class Changes {
     await this.yes(id);
     await this.step("promotion.start_shadow", id, project);
     return sha256;
+  }
+
+  /** The same, and then tried in conversations that all go well, until it is in use. */
+  async tried(id: string, artifact_id: string, texts: Texts): Promise<string> {
+    const project = "pilot";
+    const sha256 = await this.watched(id, artifact_id, texts, project);
+    while ((await this.story(id)).waits_for === "choices") await this.#conversation(project);
+    await this.step("promotion.start_canary", id);
+    while ((await this.story(id)).status === "canary") {
+      await this.#conversation(project);
+      await this.step("promotion.promote", id);
+    }
+    const { status, reason } = await this.story(id);
+    if (status !== "promoted") throw new Error(`${id} is ${status}: ${reason}`);
+    return sha256;
+  }
+
+  /** One conversation with one task that is solved. No model has a part in it: the kernel only sees how it ends. */
+  async #conversation(project_id: string): Promise<void> {
+    this.#number += 1;
+    const run_id = `run-talk-${this.#number}`;
+    const { session_id } = await this.#system.call("ledger.session_create", {
+      ...{ surface: "tui", mode: "ask", model_profile: "default", project_id },
+    });
+    const project = { ...contractOf().project, project_id };
+    const contract = contractOf({ run_id, session_id, project, caps: { max_tokens: 1_000 } });
+    const { run_token } = await this.#system.call("run.submit", { contract });
+    const { versions } = await this.#system.call("promotion.versions", { run_id });
+    for (const { arm, candidate_id } of versions)
+      if (arm === "shadow") {
+        const choices = [{ what: "compaction", old_choice: "no", new_choice: "yes" }];
+        await this.#system.call("promotion.note_shadow", { candidate_id, run_id, choices });
+      }
+    if (run_token == null) throw new Error("the run has begun without a token");
+    const socketPath = join(this.#home, "run", "kernel.sock");
+    const worker = await KernelClient.connectWith({ socketPath, token: new Token(run_token) });
+    try {
+      for (const next_state of ["running", "verifying"] as const) {
+        const payload = { note: "προχωρά" };
+        await worker.call("run.append_event", {
+          ...{ run_id, event_type: "status", payload, next_state },
+        });
+      }
+      const now = new Date().toISOString();
+      const receipt: ContractTypes["ResultReceipt"] = {
+        ...{ run_id, terminal_state: "succeeded", evidence: [], base_revision: null },
+        checks: [{ check_id: "note", outcome: "passed", detail: "seen" }],
+        ...{ approvals: [], outstanding_effects: [], corrections: [], rollback_available: false },
+        ...{ started_utc: now, finished_utc: now },
+        usage: {
+          ...{ input_uncached_tokens: null, input_cached_tokens: null },
+          ...{ output_tokens: null, cost_usd: null },
+        },
+      };
+      await worker.call("run.finish", { run_id, receipt });
+    } finally {
+      worker.close();
+    }
+  }
+
+  /** Somebody else writes into the ledger, for example a program that has no business there. `?` is the change. */
+  damage(id: string, sql: string): void {
+    const ledger = new DatabaseSync(join(this.#home, "state", "ledger.sqlite"), { timeout: 5_000 });
+    const { changes } = ledger.prepare(sql).run(id);
+    ledger.close();
+    if (changes !== 1) throw new Error(`nothing was damaged: ${sql}`);
   }
 
   story(id: string) {
