@@ -147,8 +147,8 @@ def killed_graders(bench: Bench, stage: str, most: int) -> Iterator[list[int]]:
     is_over = threading.Event()
 
     def kill() -> None:
-        # What it judges reaches a grader through standard input. On its command line stands only the
-        # folder in which it works itself, and no other program has one of this test there.
+        # What it judges reaches a grader through standard input. On its command line stands only
+        # the folder in which it works itself, and no other program has one of this test there.
         own = f"pycache_prefix={re.escape(str(bench.ground.tmp_base))}/.*/compiled"
         words = ["/usr/bin/pgrep", "-lf", f"{own} -m harness_eval.arena.judge"]
         # The grader of the look before a run has to live, or no run begins (`check_judge`).
