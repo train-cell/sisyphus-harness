@@ -1,0 +1,197 @@
+/**
+ * What the server and the page say to each other (plan Appendix C). The page imports this file, so nothing of Node may stand here. The
+ * types of the kernel are the ones of `@harness/protocol`.
+ */
+import type { ContractTypes, EffectRecord, MethodResults } from "@harness/protocol";
+
+export const API_VERSION = 1;
+export const DEFAULT_PORT = 7420;
+export const API = "/api/v1";
+export const STREAM_PATH = "/ws/v1/stream";
+/** The page names both when it opens the WebSocket. A ticket in the address would end up in logs, and this header does not. */
+export const STREAM_PROTOCOL = "stream.v1";
+export const TICKET_PREFIX = "ticket.";
+export const CSRF_HEADER = "x-csrf-token";
+
+export type Run = ContractTypes["Run"];
+export type RunEvent = ContractTypes["RunEvent"];
+export type Receipt = ContractTypes["ResultReceipt"];
+type Approval = ContractTypes["ApprovalRecord"];
+export type GivenAnswer = MethodResults["run.review"]["approvals"]["answers"][number];
+
+/** `never`: the same request fails again. `safe`: it can be sent again as it is. `after_reconcile`: look first at how things stand. */
+export type Retry = "never" | "safe" | "after_reconcile";
+
+export interface ApiFailure {
+  readonly code: string;
+  /** Safe to show. It names no secret and no content of another project. */
+  readonly message: string;
+  readonly retry: Retry;
+}
+
+export type Envelope<T> =
+  | { readonly v: typeof API_VERSION; readonly ok: true; readonly data: T }
+  | { readonly v: typeof API_VERSION; readonly ok: false; readonly error: ApiFailure };
+
+export interface SessionView {
+  readonly expires_at: string;
+  /** The project in which this page can begin a run, or null. */
+  readonly project: {
+    readonly id: string;
+    readonly name: string;
+    readonly branch: string | null;
+  } | null;
+  readonly command: string;
+}
+
+/**
+ * What signing in gives, and only that one time. A cookie knows no ports: this browser also shows it to another program on this computer
+ * that listens on 127.0.0.1 and that a person opens. The token never goes there, so the cookie alone reads nothing and changes nothing.
+ */
+export interface NewSession extends SessionView {
+  readonly csrf_token: string;
+}
+
+/** For opening one WebSocket, soon and once. */
+export interface NewTicket {
+  readonly ticket: string;
+}
+
+/** Everything that a yes covers. The one-use number and the seal of the record stay on the server: nobody decides by them. */
+export type Question = Omit<Approval, "nonce" | "receipt_mac"> & { readonly short_code: string };
+
+export interface OpenApprovals {
+  readonly questions: readonly Question[];
+  /** Questions that were changed after they were asked. They cannot be answered. */
+  readonly tampered: readonly string[];
+  readonly fault: string | null;
+  /** The clock of the server, because the one of the browser can be wrong. */
+  readonly now: string;
+}
+
+export interface RunView {
+  readonly run: Run;
+  /** The branch on which the run works, or null when nobody has written it down. */
+  readonly branch: string | null;
+  readonly effects: readonly EffectRecord[];
+  readonly approvals: OpenApprovals & {
+    readonly answers: readonly GivenAnswer[];
+    /**
+     * Questions were changed, and this session is not told which: the changed record cannot say to which project it belongs. One of this
+     * run may be among them.
+     */
+    readonly hasHidden: boolean;
+  };
+}
+
+export interface NewRun {
+  readonly command_id: string;
+  readonly goal: string;
+  readonly mode: RunMode;
+}
+export const RUN_MODES = ["ask", "plan", "worktree", "accept_edits"] as const;
+export type RunMode = (typeof RUN_MODES)[number];
+
+export interface Begun {
+  readonly run_id: string;
+  readonly session_id: string;
+}
+
+export interface CancelBody {
+  readonly command_id: string;
+  /** The `lease_epoch` of the run that the person saw. After a resume it is another one. */
+  readonly expected_revision: number;
+  readonly reason?: string;
+}
+
+export interface DecisionBody {
+  readonly command_id: string;
+  /** The `decision_revision` and the digest of the question that the person saw. */
+  readonly expected_revision: number;
+  readonly payload_sha256: string;
+}
+
+export interface Decided {
+  readonly approval_id: string;
+  readonly status: Approval["status"];
+  readonly decision_revision: number;
+}
+
+export interface DiffLine {
+  /** `~`: some equal lines are left out here. */
+  readonly sign: " " | "+" | "-" | "~";
+  readonly old: number | null;
+  readonly now: number | null;
+  readonly text: string;
+}
+
+export interface FileChange {
+  readonly path: string;
+  readonly how: "new" | "changed" | "deleted";
+  readonly added: number;
+  readonly removed: number;
+  readonly lines: readonly DiffLine[];
+  /** Why there are no lines, or not all of them. */
+  readonly why: string | null;
+}
+
+export interface DiffView {
+  readonly run_id: string;
+  /** The commit that the files are compared with. */
+  readonly base_revision: string | null;
+  /** `by_run`: the record of the run names this file. The others were changed by a command, or by somebody else. */
+  readonly files: readonly (FileChange & { readonly by_run: boolean })[];
+  /** Another diff has another digest. */
+  readonly revision: string;
+  /** The last event of the run when the files were read. */
+  readonly seq: number;
+}
+
+export interface BlobPart {
+  readonly sha256: string;
+  readonly offset: number;
+  readonly total: number;
+  readonly next_offset: number | null;
+  readonly data_base64: string;
+}
+
+export interface Health {
+  readonly status: "ok";
+  readonly api: typeof API_VERSION;
+}
+/** Only a session is told more than that the server lives. */
+export interface HealthInside extends Health {
+  readonly kernel:
+    | { readonly status: "ok"; readonly version: string }
+    | { readonly status: "unavailable"; readonly code: string };
+  /** Routes of the plan that this build does not have. */
+  readonly unavailable: readonly string[];
+}
+
+/**
+ * One message of a stream. `live`: everything up to the committed mark was given, and what follows happens now. `lost`: the kernel does
+ * not answer, and the server tries again. `reset`: the events up to `cursor` are not given, and `run` is how things stood at it.
+ */
+export type StreamMessage =
+  | { readonly type: "event"; readonly event: RunEvent }
+  | {
+      readonly type: "reset";
+      readonly why: ResetReason;
+      readonly cursor: number;
+      readonly run: Run;
+    }
+  | { readonly type: "live"; readonly cursor: number }
+  | { readonly type: "lost" }
+  | { readonly type: "ended"; readonly cursor: number }
+  | { readonly type: "failure"; readonly error: ApiFailure };
+
+/** `expired`: the events are gone. `overflow`: this reader was too slow for them, and they can be read again. */
+export type ResetReason = "expired" | "overflow";
+
+/** What a WebSocket carries: the same messages, each with its run. `alive`: nothing has happened, and the server is there. */
+export type SocketMessage =
+  | (StreamMessage & { readonly run_id: string | null })
+  | { readonly type: "alive"; readonly run_id: null };
+export type SocketRequest =
+  | { readonly type: "follow"; readonly run_id: string; readonly after: number }
+  | { readonly type: "leave"; readonly run_id: string };

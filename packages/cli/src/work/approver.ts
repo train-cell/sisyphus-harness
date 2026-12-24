@@ -11,6 +11,7 @@ import type { Answer, Approver, Question } from "@harness/tools";
 import { visible } from "@harness/tools/text";
 import { type Look, wrapped } from "../show/look.ts";
 import { questionText } from "../show/question.ts";
+import { everySign } from "../show/signs.ts";
 import { decisionOn } from "./decision.ts";
 
 /** Whoever sits at this surface. */
@@ -199,7 +200,7 @@ export class RunApprover implements Approver {
       ["asked by", tool],
     ];
     const body = lines.map(([name, text]) => {
-      const rows = wrapped(visible(text), look.width - 11).split("\n");
+      const rows = wrapped(everySign(text), look.width - 11).split("\n");
       return rows
         .map((row, at) => `${look.quiet((at === 0 ? name : "").padEnd(9))}${row}`)
         .join("\n");

@@ -1,8 +1,9 @@
 /** The question of a run on the screen: what it says, and which key counts as an answer (plan §6.2, H12, H13). */
 import type { ApprovalQuestion } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
+import { everySign } from "../../src/show/signs.ts";
 import { Answering, HOLD_MS, type Key, SETTLE_MS } from "../../src/tui/answering.ts";
-import { rowsOf } from "../../src/tui/question.ts";
+import { rowsOf, rowsOfAsk } from "../../src/tui/question.ts";
 import { asSigns, onlyColors } from "../../src/tui/signs.ts";
 
 const press = (text: string): Key => ({ name: null, text });
@@ -170,6 +171,17 @@ describe("the words of the question", () => {
     expect(textIn(rows, "command")).toBe("echo hi␛[2K␍‹U+202E›rm‹U+200B› x␊\nls␉-l");
   });
 
+  it("show signs that only look like a space, and pictures in their parts", () => {
+    const shell = "rm\u00a0-rf ma\u200din \u3164❤\ufe0f";
+    const shown = "rm‹U+00A0›-rf ma‹U+200D›in ‹U+3164›❤‹U+FE0F›";
+    const context = { reason: "", scope: ["."], now, isClose: false };
+    expect(textIn(rowsOf(question({ shell }), context), "command")).toBe(shown);
+    const asked = { tool: "write", summary: `write ${shell}`, reason: "", request: null };
+    expect(textIn(rowsOfAsk({ ...asked, inKernel: false } as never, ["."]), "what")).toBe(
+      `write ${shown}`,
+    );
+  });
+
   it("have the whole record for whoever looks closer", () => {
     const context = { reason: "", scope: ["."], now, isClose: true };
     const rows = rowsOf(question({ argv: ["rm", "a b", "Ωμέγα"] }), context);
@@ -188,6 +200,13 @@ describe("signs", () => {
     expect(shown).toContain("␀");
     expect(shown).toContain("‹U+009B›");
     expect(asSigns("Καλημέρα, ἄνθρωπε 漢字 e\u0301")).toBe("Καλημέρα, ἄνθρωπε 漢字 e\u0301");
+  });
+
+  it("leave a text whole that needs them, and an action never", () => {
+    const usual = "👨‍👩‍👧 ❤️ می‌خواهم «\u00a0oui\u00a0»";
+    expect(asSigns(usual)).toBe(usual);
+    expect(asSigns("ma\u200din")).toBe("ma‹U+200D›in");
+    expect(everySign("❤️ «\u00a0oui")).toBe("❤‹U+FE0F› «‹U+00A0›oui");
   });
 
   it("stand for accents that no language writes on one letter, and leave the ones of Greek", () => {
