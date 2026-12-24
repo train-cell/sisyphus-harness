@@ -52,7 +52,7 @@ pub struct Proposal {
     pub trial_id: String,
     pub change_key: String,
     pub authors: Vec<Author>,
-    /// Why it was rejected.
+    /// Why it was rejected, or why nobody could decide.
     pub reason: Option<String>,
 }
 
@@ -80,7 +80,7 @@ pub fn propose_in(ledger: &Ledger, tx: &Transaction<'_>, new: &NewProposal) -> R
     let run_id = check_trial(tx, new)?;
     check_authors(tx, new, &run_id)?;
     check_known(tx, new)?;
-    check_open(tx, &new.candidate.artifact_id)?;
+    check_open(tx, &new.candidate.artifact_id, "")?;
     let made = candidates::propose_in(ledger, tx, &new.candidate)?;
     tx.execute(
         "UPDATE evolution_candidates SET trial_id = ?2, change_key = ?3, authors_json = ?4 WHERE candidate_id = ?1",
@@ -205,12 +205,13 @@ fn check_known(tx: &Transaction<'_>, new: &NewProposal) -> Result<()> {
     })
 }
 
-fn check_open(tx: &Transaction<'_>, artifact_id: &str) -> Result<()> {
-    let open: Option<String> = tx
+/// One artifact has one open change. `own` is the candidate that wants to be it.
+pub(super) fn check_open(connection: &Connection, artifact_id: &str, own: &str) -> Result<()> {
+    let open: Option<String> = connection
         .query_row(
-            "SELECT candidate_id FROM evolution_candidates WHERE artifact_id = ?1 COLLATE NOCASE
+            "SELECT candidate_id FROM evolution_candidates WHERE artifact_id = ?1 COLLATE NOCASE AND candidate_id != ?2
                AND status IN ('staged', 'evaluating', 'shadow', 'canary', 'awaiting_approval', 'approved')",
-            [artifact_id],
+            [artifact_id, own],
             |row| row.get(0),
         )
         .optional()?;
@@ -236,13 +237,26 @@ pub fn reject_in(
             format!("a reason has between 1 and {LONGEST_REASON} letters"),
         ));
     }
-    let none = Evidence::default();
-    candidates::move_to_in(ledger, tx, candidate_id, CandidateStatus::Rejected, &none)?;
+    let (to, none) = (CandidateStatus::Rejected, Evidence::default());
+    end_in(ledger, tx, candidate_id, to, reason, &none)?;
+    load(tx, candidate_id)
+}
+
+/// Moves a candidate to where it stays, with the reason.
+pub(super) fn end_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    to: CandidateStatus,
+    reason: &str,
+    evidence: &Evidence,
+) -> Result<()> {
+    candidates::move_to_in(ledger, tx, candidate_id, to, evidence)?;
     tx.execute(
         "UPDATE evolution_candidates SET reason = ?2 WHERE candidate_id = ?1",
         [candidate_id, reason],
     )?;
-    load(tx, candidate_id)
+    Ok(())
 }
 
 /// One page of proposals, the newest first. The cursor is the last candidate of the page before.
@@ -291,7 +305,7 @@ pub fn page(
     })
 }
 
-fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
+pub(super) fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
     let candidate = candidates::load(connection, candidate_id)?;
     let missing = |what: &str| LedgerError::Corrupt(format!("{candidate_id} has no {what}"));
     let (trial_id, change_key, authors, reason): (

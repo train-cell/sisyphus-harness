@@ -3,19 +3,14 @@
 
 mod common;
 
+use common::candidates::{proposal, trial};
 use common::runs::{RUN, SESSION, key, submit_goal};
 use common::{fresh_clocked, hash_of, seed_session_on};
 use harness_ledger::budget::{self, Reservation};
-use harness_ledger::evolution::candidates::{
-    self, CandidateStatus as S, Evidence, Mode, NewCandidate, TrustRing,
-};
-use harness_ledger::evolution::contracts::ChangeContract;
-use harness_ledger::evolution::economics::Economics;
+use harness_ledger::evolution::candidates::{self, CandidateStatus as S, Evidence, Mode};
 use harness_ledger::evolution::proposals::{self, Author, Filter, NewProposal, Proposal};
 use harness_ledger::runs::{self, CancelRun};
-use harness_ledger::trials::{self, NewTrial};
 use harness_ledger::{FixedClock, Ledger, LedgerError};
-use serde_json::json;
 use std::sync::Arc;
 
 struct World {
@@ -38,16 +33,7 @@ fn world() -> World {
 
 impl World {
     fn trial(&self, artifact: &str, part: &str) -> String {
-        let new = NewTrial {
-            cluster_id: "case-1".into(),
-            artifact_id: artifact.into(),
-            part: part.into(),
-            run_id: RUN.into(),
-        };
-        let begun = self
-            .ledger
-            .write(|tx| trials::begin_in(&self.ledger, tx, &new, 0, |_| Ok(())));
-        begun.unwrap().trial_id
+        trial(&self.ledger, artifact, part)
     }
 
     fn propose(&self, new: &NewProposal) -> Result<Proposal, LedgerError> {
@@ -80,44 +66,6 @@ impl World {
             .into_iter()
             .map(|one| one.candidate.candidate_id)
             .collect()
-    }
-}
-
-fn proposal(id: &str, trial_id: &str, content: &str) -> NewProposal {
-    NewProposal {
-        trial_id: trial_id.into(),
-        change_key: hash_of(content),
-        authors: vec![],
-        candidate: NewCandidate {
-            candidate_id: Some(id.into()),
-            mode: Mode::RepairOptimize,
-            cluster_id: "case-1".into(),
-            artifact_id: "rule.greek".into(),
-            organ_kind: None,
-            artifact_type: "prompt_module".into(),
-            trust_ring: TrustRing::Ring2a,
-            baseline_sha256: Some(hash_of("v1")),
-            candidate_sha256: hash_of(content),
-            summary: json!({}),
-        },
-        contract: ChangeContract {
-            candidate_id: id.into(),
-            mode: Mode::RepairOptimize,
-            weakness: "Χάνει το έργο μετά τη σύμπτυξη".into(),
-            change: "Κρατά το έργο πριν από τη σύνοψη".into(),
-            expected_fixes: vec![json!({"task_id": "follow-up-el", "outcome": "solved"})],
-            expected_risks: vec![],
-            expected_cost_delta: None,
-            expected_time_delta: None,
-            undo: vec![json!({"step": 1, "action": "roll back to the version before"})],
-            result: None,
-        },
-        economics: Economics {
-            candidate_id: id.into(),
-            trial_cost_tokens: Some(120_000),
-            expected_saving_30d_tokens: Some(123_000),
-            ..Economics::default()
-        },
     }
 }
 

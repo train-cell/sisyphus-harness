@@ -4,12 +4,14 @@
 mod common;
 
 use common::fresh;
-use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult, Split, Usage};
+use harness_ledger::arena::{
+    self, Allowance, EndOfRun, Look, NewArenaRun, NewExperiment, NewResult, Split, Usage,
+};
 use harness_ledger::journal::{self, JournalState};
 use serde_json::json;
 
 #[test]
-fn an_experiment_is_registered_once_before_its_first_run_and_its_looks_are_counted() {
+fn an_experiment_is_registered_once_before_its_first_run() {
     let (_home, ledger) = fresh();
     let experiment = NewExperiment {
         experiment_id: "exp-greek".into(),
@@ -58,61 +60,116 @@ fn an_experiment_is_registered_once_before_its_first_run_and_its_looks_are_count
         ..early
     };
     arena::record_run(&ledger, &on_time).unwrap();
-    assert!(
-        arena::ask(
-            &ledger,
-            "exp-greek",
-            Split::PrivateValidation,
-            &common::hash_of("c1")
-        )
-        .is_ok()
-    );
-    assert!(
-        arena::ask(
-            &ledger,
-            "exp-greek",
-            Split::PrivateValidation,
-            &common::hash_of("c2")
-        )
-        .is_ok()
-    );
+}
+
+/// An experiment with this name, as the gate registers one.
+fn experiment(name: &str, max_attempts: i64) -> NewExperiment {
+    NewExperiment {
+        experiment_id: name.into(),
+        hypothesis: "h".into(),
+        primary_outcome: "tokens".into(),
+        margin: 0.1,
+        max_attempts,
+        stopping_rule: "s".into(),
+        scorer_sha256: common::hash_of("s"),
+        registered_utc: "2026-12-23T18:00:00.000Z".into(),
+        verdict: None,
+    }
+}
+
+#[test]
+fn looks_are_counted_over_all_experiments_for_the_version_and_for_the_batch() {
+    let (_home, ledger) = fresh();
+    for name in ["exp-a", "exp-b"] {
+        arena::register(&ledger, &experiment(name, 100)).unwrap();
+    }
+    arena::register(&ledger, &experiment("exp-one-look", 1)).unwrap();
+    let allowance = Allowance {
+        per_candidate: 1,
+        per_batch: 2,
+    };
+    let look = |experiment: &str, split: Split, candidate: &str, batch: &str| {
+        let look = Look {
+            experiment_id: experiment.into(),
+            split,
+            candidate_sha256: common::hash_of(candidate),
+            suite_sha256: common::hash_of(batch),
+        };
+        let asked = ledger.write(|tx| arena::look_in(&ledger, tx, &look, allowance));
+        asked.map_err(|error| (error.code(), error.to_string()))
+    };
+    let (private, sealed) = (Split::PrivateValidation, Split::SealedConfirmation);
+    assert_eq!(look("exp-a", private, "c1", "batch"), Ok(0));
+    // Another name for the experiment gives no new look, and neither does another batch.
+    for (experiment, batch) in [("exp-a", "batch"), ("exp-b", "batch"), ("exp-b", "other")] {
+        let (code, text) = look(experiment, private, "c1", batch).unwrap_err();
+        assert_eq!(code, "ERR_BUDGET_EXHAUSTED");
+        assert!(text.contains("this version"), "{text}");
+    }
+    // The sealed tasks are counted for themselves.
+    assert_eq!(look("exp-a", sealed, "c1", "sealed"), Ok(0));
+    assert_eq!(look("exp-b", private, "c2", "batch"), Ok(1));
+    let (_, text) = look("exp-b", private, "c3", "batch").unwrap_err();
+    assert!(text.contains("this batch of tasks"), "{text}");
+    assert_eq!(look("exp-one-look", private, "c4", "fresh"), Ok(0));
+    let (_, text) = look("exp-one-look", private, "c5", "fresh").unwrap_err();
+    assert!(text.contains("this experiment"), "{text}");
     assert_eq!(
-        arena::ask(
-            &ledger,
-            "exp-greek",
-            Split::PrivateValidation,
-            &common::hash_of("c3")
-        )
-        .unwrap_err()
-        .code(),
-        "ERR_BUDGET_EXHAUSTED",
-        "the third look is refused"
-    );
-    arena::ask(
-        &ledger,
-        "exp-greek",
-        Split::SealedConfirmation,
-        &common::hash_of("c1"),
-    )
-    .unwrap();
-    assert_eq!(
-        arena::ask(
-            &ledger,
-            "exp-greek",
-            Split::SealedConfirmation,
-            &common::hash_of("c1")
-        )
-        .unwrap_err()
-        .code(),
-        "ERR_BUDGET_EXHAUSTED",
-        "one sealed confirmation"
-    );
-    assert_eq!(
-        arena::ask(&ledger, "unknown", Split::PrivateValidation, "x")
-            .unwrap_err()
-            .code(),
+        look("unknown", private, "c6", "fresh").unwrap_err().0,
         "ERR_NOT_FOUND"
     );
+}
+
+#[test]
+fn a_run_ends_once_with_the_digest_of_its_journal() {
+    let (_home, ledger) = fresh();
+    arena::register(&ledger, &experiment("exp-end", 1)).unwrap();
+    let run = NewArenaRun {
+        arena_run_id: "run-end".into(),
+        experiment_id: Some("exp-end".into()),
+        purpose: "candidate".into(),
+        arm: "harness-v2".into(),
+        model_id: "model-one".into(),
+        suite_id: "suite-one".into(),
+        suite_sha256: common::hash_of("suite"),
+        settings: json!({}),
+        cache_state: "unknown".into(),
+        started_utc: "2026-12-23T19:00:00.000Z".into(),
+        finished_utc: None,
+        attempts: vec![],
+        report: None,
+    };
+    arena::record_run(&ledger, &run).unwrap();
+    let end = |id: &str, time: &str, journal: &str| {
+        let end = EndOfRun {
+            arena_run_id: id.into(),
+            finished_utc: time.into(),
+            journal_sha256: journal.into(),
+            report: Some(json!({"ok": true})),
+        };
+        arena::finish_run(&ledger, &end)
+    };
+    let (good, late) = (common::hash_of("journal"), "2026-12-23T20:00:00.000Z");
+    for (id, time, journal, code) in [
+        (
+            "run-end",
+            "2026-12-23T18:59:59.999Z",
+            good.as_str(),
+            "ERR_CONTRACT_RULE",
+        ),
+        ("run-end", late, "short", "ERR_SCHEMA_LENGTH"),
+        ("run-none", late, good.as_str(), "ERR_NOT_FOUND"),
+    ] {
+        assert_eq!(
+            end(id, time, journal).unwrap_err().code(),
+            code,
+            "{id} {time}"
+        );
+    }
+    assert_eq!(end("run-end", late, &good).unwrap().journal_sha256, good);
+    // Another journal for the same run would be another story about it.
+    let again = end("run-end", late, &common::hash_of("a better one"));
+    assert_eq!(again.unwrap_err().code(), "ERR_COMMAND_CONFLICT");
 }
 
 #[test]
@@ -191,26 +248,16 @@ fn arena_results_count_every_attempt_per_arm_and_an_outcome_is_one_of_four() {
     let counts = arena::outcome_counts(&ledger, "exp-count").unwrap();
     assert!(counts.contains(&("arm-a".into(), "failed".into(), 2)));
     assert!(counts.contains(&("arm-a".into(), "solved".into(), 1)));
-    arena::finish_run(
-        &ledger,
-        "run-a",
-        "2026-12-23T20:00:00.000Z",
-        &json!({ "ok": true }),
-    )
-    .unwrap();
-    assert_eq!(
-        arena::finish_run(&ledger, "run-a", "2026-12-23T20:01:00.000Z", &json!({}))
-            .unwrap_err()
-            .code(),
-        "ERR_COMMAND_CONFLICT"
-    );
-    arena::set_verdict(&ledger, "exp-count", "undecided").unwrap();
-    assert_eq!(
-        arena::set_verdict(&ledger, "exp-count", "better")
-            .unwrap_err()
-            .code(),
-        "ERR_COMMAND_CONFLICT"
-    );
+    // An undecided one may still be decided, and a decided one stays.
+    for (verdict, wanted) in [
+        ("undecided", None),
+        ("better", None),
+        ("worse", Some("ERR_COMMAND_CONFLICT")),
+        ("undecided", Some("ERR_COMMAND_CONFLICT")),
+    ] {
+        let set = arena::set_verdict(&ledger, "exp-count", verdict);
+        assert_eq!(set.err().map(|error| error.code()), wanted, "{verdict}");
+    }
 }
 
 #[test]
