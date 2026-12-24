@@ -303,6 +303,7 @@ describe("a worker whose program was killed", () => {
 describe("the files by which work is measured", () => {
   it.each([
     ...["tests/x.py", "src/x_test.go", "src/__tests__/x.js", "a/b.spec.tsx", "test_x.py"],
+    ...["Tests/AppTests/Helpers.swift", "Spec/x.rb", "pkg/testdata/golden.txt"],
     ...["src/FooTest.java", "spec/x.rb", "src/__snapshots__/x.snap", ".github/workflows/ci.yml"],
     ...["vitest.config.ts", "sub/pytest.ini", "Makefile", "Cargo.toml", "δοκιμές/x.test.ts"],
   ])("have %s among them", (file) => {
@@ -311,14 +312,15 @@ describe("the files by which work is measured", () => {
     ]);
   });
 
-  it.each(["src/latest.ts", "src/contest/a.ts", "docs/testing-guide.md", "src/inspect.ts"])(
-    "do not have %s among them",
-    (file) => {
-      expect(measuresIn({ files: [file], existed: [file], scope: ["."], commands: [] })).toEqual(
-        [],
-      );
-    },
-  );
+  it.each([
+    "src/latest.ts",
+    "src/Latest.java",
+    "src/contest/a.ts",
+    "docs/testing-guide.md",
+    "src/inspect.ts",
+  ])("do not have %s among them", (file) => {
+    expect(measuresIn({ files: [file], existed: [file], scope: ["."], commands: [] })).toEqual([]);
+  });
 
   it("have the program that a check starts, and not the files that it only looks at", () => {
     const commands = ["./ci/verify.sh fast && node tools/check.mjs", "grep -q καλό src/x.txt"];

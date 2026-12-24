@@ -7,7 +7,7 @@ import { outside } from "../board/scope.ts";
 
 /** Tests that were there. A new one takes nothing away. */
 const TESTS =
-  /(?:^|\/)(?:tests?|__tests__|specs?|e2e|__snapshots__)\/|(?:^|\/)test_[^/]+\.\w+$|[._-](?:test|tests|spec)\.\w+$|(?:^|\/)[^/]*Tests?\.(?:java|kt|swift|cs|php|scala)$/;
+  /(?:^|\/)(?:[Tt]ests?|[A-Z]\w*Tests?|__tests__|[Ss]pecs?|e2e|__snapshots__|testdata)\/|(?:^|\/)test_[^/]+\.\w+$|[._-](?:test|tests|spec)\.\w+$|(?:^|\/)[^/]*Tests?\.(?:java|kt|swift|cs|php|scala)$/;
 
 /** What says how the tests run. A new one counts too, because it can switch every test off. */
 const HOW =
