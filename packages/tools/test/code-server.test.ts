@@ -100,6 +100,9 @@ describe("after an edit", () => {
       ].join("\n"),
     );
     expect(intel.asked).toMatchObject([{ paths: names }]);
+    // One is enough, here a file that is longer than any that the index reads.
+    const one = { path: "m0.py", before: long + long, after: text("m0.py") };
+    expect(await watch.after([one], go)).toContain("what is gone from 1 of the changed ones");
   });
 
   it("a language without a server, and a file without a language, cost nothing", async () => {
