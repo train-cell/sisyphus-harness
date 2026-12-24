@@ -21,6 +21,7 @@ from harness_evolve.propose import NoProposal, Proposal, Proposer
 from harness_evolve.propose.writer import CommandWriter, Model
 from harness_protocol.client import KernelClient, Token
 from tests.harness_evolve.observe.evolve_support import (
+    CORRECTIONS,
     OBSERVE,
     PROPOSE,
     TEMPLATE,
@@ -129,6 +130,8 @@ def desk() -> Iterator[Desk]:
     for work in a_work():
         work.switch(OBSERVE)
         work.switch(PROPOSE)
+        # Learning is on, as `learn on` leaves it: a lesson is proposed with it.
+        work.switch(CORRECTIONS)
         made = Desk(work)
         made.switches(True, True)
         yield made

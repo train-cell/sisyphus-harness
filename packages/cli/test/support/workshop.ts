@@ -19,11 +19,15 @@ import {
 } from "../../../runtime/test/support/replay.ts";
 import { type Around, cli, type Said } from "./terminal.ts";
 
-/** The files that the kernel reads for the sensors of a machine, for one that has room and is not busy. */
-export function idleMachine(folder: string): string {
+/** The files that the kernel reads for the sensors of a machine: its memory and its load. */
+function writeSensors(folder: string, busy: boolean): string {
   mkdirSync(join(folder, "proc"), { recursive: true });
-  writeFileSync(join(folder, "proc/meminfo"), "MemTotal: 16777216 kB\nMemAvailable: 12582912 kB\n");
-  writeFileSync(join(folder, "proc/loadavg"), "0.10 0.05 0.01 1/500 12345\n");
+  const [available, load] = busy ? [524288, "64.00 60.00 50.00"] : [12582912, "0.10 0.05 0.01"];
+  writeFileSync(
+    join(folder, "proc/meminfo"),
+    `MemTotal: 16777216 kB\nMemAvailable: ${available} kB\n`,
+  );
+  writeFileSync(join(folder, "proc/loadavg"), `${load} 1/500 12345\n`);
   mkdirSync(join(folder, "sys/class/power_supply"), { recursive: true });
   return folder;
 }
@@ -42,8 +46,10 @@ export class Workshop {
       APP_HOME: at.home,
       HARNESS_KERNEL_BIN: kernelBinary(),
       HOME: join(at.home, ".."),
-      // The load of the machine that runs the tests decides nothing in them, so the kernel sees an idle one.
-      HARNESS_SENSORS: idleMachine(join(at.home, "sensors")),
+      // The kernel of these tests is started by the test, which gives it its own quiet folder beside the home (`startKernel`),
+      // so `sensors` writes there. This folder is for a kernel that a CLI process starts; it is idle, so the load of the machine
+      // that runs the tests decides nothing.
+      HARNESS_SENSORS: writeSensors(join(at.home, "sensors"), false),
     };
     mkdirSync(join(at.home, "config"), { recursive: true, mode: 0o700 });
   }
@@ -97,6 +103,11 @@ export class Workshop {
 
   models(file: unknown): void {
     writeFileSync(join(this.at.home, "config", "models.json"), JSON.stringify(file));
+  }
+
+  /** Makes the machine the kernel sees busy (little memory free, a high load) or idle again, without a new kernel. */
+  sensors(state: "busy" | "idle"): void {
+    writeSensors(`${this.at.home}-machine`, state === "busy");
   }
 
   /** What the owner allows in a turn, a day and a month. */

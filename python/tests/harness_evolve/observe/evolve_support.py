@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from harness_evolve.clock import SimClock
 from harness_evolve.observe import Look, Observer, Overview, open_cases
-from harness_evolve.switches import OBSERVE, PROPOSE
+from harness_evolve.switches import CORRECTIONS, OBSERVE, PROPOSE
 from harness_protocol.client import KernelClient, Token
 from tests.harness_memory.memory_support import Lab, a_lab
 from tests.harness_protocol.client_support import CASE_FILE
@@ -218,6 +218,7 @@ def work() -> Iterator[Work]:
 
 
 __all__ = [
+    "CORRECTIONS",
     "LONG_AGO",
     "MISSED",
     "OBSERVE",

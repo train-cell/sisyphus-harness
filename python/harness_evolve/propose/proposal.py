@@ -42,7 +42,7 @@ from harness_evolve.propose.rank import (
     weigh,
     with_upkeep,
 )
-from harness_evolve.propose.runs import GONE, NOBODY, tidy, writes_of
+from harness_evolve.propose.runs import GONE, NOBODY, OF_A_LESSON, tidy, writes_of
 from harness_evolve.propose.stage import stage
 from harness_evolve.propose.trial import Refused, Trial, Writing
 from harness_evolve.propose.words import (
@@ -57,7 +57,7 @@ from harness_evolve.propose.words import (
 )
 from harness_evolve.propose.writer import UNFIT, Writer, draft_from, wish_for
 from harness_evolve.suites import OPEN_SUITE, largest_limit, tasks_in
-from harness_evolve.switches import PROPOSE, is_on
+from harness_evolve.switches import CORRECTIONS, PROPOSE, is_on
 
 # When nobody has counted what a task of this kind uses.
 A_TASK_TOKENS: Final = 30_000
@@ -238,8 +238,10 @@ class Proposer:
     ) -> Proposal | NoProposal:
         """A change that somebody else has made, on the same way. `is_staged`: the store has this
         version already."""
-        if not is_on(self._system, PROPOSE):
-            raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is proposed")
+        # A lesson is said by the person: learning is enough for it. Anything else needs proposals.
+        switch = CORRECTIONS if case.case_id.startswith(OF_A_LESSON) else PROPOSE
+        if not is_on(self._system, switch):
+            raise EvolveFailure("ERR_EVOLVE_OFF", f"{switch} is off, so nothing is proposed")
         self._tidy()
         # A person reads the lines of a rule and decides, so nothing is compared. A skill goes
         # through the gate (`runs.is_taught`).

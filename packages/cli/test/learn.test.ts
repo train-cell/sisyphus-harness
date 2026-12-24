@@ -1,6 +1,6 @@
 /** `learn`, `learn on` and `learn off`, `learn yes` and the look after each run, in a real kernel, with a played model (plan §9.2, H12). */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { learningFlagRows } from "@harness/runtime";
@@ -8,6 +8,7 @@ import type { ReplayServer } from "@harness/testkit";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { LEARNING_FLAGS } from "../src/work/flags.ts";
+import { startRun } from "./support/cut-off.ts";
 import { allow } from "./support/stand-ins.ts";
 import type { Around, Said } from "./support/terminal.ts";
 import { bash, Workshop } from "./support/workshop.ts";
@@ -528,4 +529,188 @@ describe("a Ctrl-C in the middle of a try leaves nothing behind", () => {
     const { runs } = await shop.at.owner.call("run.list", { origin_id: "replay", limit: 500 });
     expect(runs.filter(({ state }: { state: string }) => state === "running")).toEqual([]);
   }, 120_000);
+});
+
+describe("learn on is enough for a lesson: the switch of proposals stays off", () => {
+  // Each test has a kernel of its own, as the other describes here have.
+  let original = shop;
+  beforeEach(async () => {
+    original = shop;
+    shop = await Workshop.open();
+  });
+  afterEach(async () => {
+    await shop.close();
+    shop = original;
+  });
+
+  for (const { name, correction, lesson, ask, env } of LANGUAGES) {
+    it(`${name}: the proposal of a lesson comes and yes puts it in use, with evolve.propose off`, async () => {
+      const { model, second } = await trialConversation(undefined, correction, lesson);
+      const told = `${second.out}${second.err}`;
+      const [, artifact_id = "", digest = ""] = /learn yes (\S+) ([0-9a-f]{64})/.exec(told) ?? [];
+      expect(artifact_id).not.toBe("");
+      expect(await flagValue("evolve.propose")).not.toBe(true);
+      const yes = await shop.cli(["learn", "yes", artifact_id, digest], answering(env, ask));
+      expect(yes.exit).toBe(0);
+      expect(await hasLessonNow(model, "Εγκατάστησε τις εξαρτήσεις ξανά.", lesson)).toBe(true);
+    });
+
+    it(`${name}: with learning off, yes is refused and says how to switch it on`, async () => {
+      const { second } = await trialConversation(undefined, correction, lesson);
+      const [, artifact_id = "", digest = ""] =
+        /learn yes (\S+) ([0-9a-f]{64})/.exec(`${second.out}${second.err}`) ?? [];
+      expect(artifact_id).not.toBe("");
+      expect((await shop.cli(["learn", "off"])).exit).toBe(0);
+      const yes = await shop.cli(["learn", "yes", artifact_id, digest], answering(env, ask));
+      expect(yes.exit).not.toBe(0);
+      const said = `${yes.out}${yes.err}`;
+      expect(said).toContain("learn on");
+      expect(said).toMatch(name === "in Greek" ? /Η μάθηση είναι κλειστή/ : /Learning is off/);
+      expect(await flagValue("learning.corrections")).not.toBe(true);
+    });
+  }
+});
+
+describe("a busy computer makes the trial wait, say it is paused, and lose nothing", () => {
+  // Each test has a kernel of its own, as the other describes here have.
+  let original = shop;
+  beforeEach(async () => {
+    original = shop;
+    shop = await Workshop.open();
+  });
+  afterEach(async () => {
+    await shop.close();
+    shop = original;
+  });
+
+  const PAUSED: Record<string, string> = {
+    "in Greek":
+      "Η δοκιμή είναι σε παύση, γιατί ο υπολογιστής δεν έχει χώρο γι' αυτήν τώρα: δεν δοκιμάστηκε τίποτα και δεν προτείνεται τίποτα.",
+    "in English":
+      "The trial is paused, because the computer has no room for it now: nothing was tried and nothing is proposed.",
+  };
+
+  for (const { name, correction, lesson } of LANGUAGES) {
+    it(`${name}: a trial that waits for the one place says it is paused, and the same learn works afterwards`, async () => {
+      // Learning on would try the correction by itself, so the learn command is the only try.
+      expect((await shop.cli(["learn", "on"])).exit).toBe(0);
+      expect((await shop.cli(["flags", "set", "learning.corrections", "off"])).exit).toBe(0);
+      await shop.scene([bash("npm install"), says(text("Έγινε."))]);
+      expect((await runWithYes(["run", "Εγκατάστησε τις εξαρτήσεις.", "--json"])).exit).toBe(0);
+      // The computer is busy: one place in all. A person's command holds that place while `sleep 50` runs. The model answers
+      // in this order: the holder's command, the trial's command, and then the rest.
+      shop.sensors("busy");
+      const answers = await shop.modelSays([
+        bash("sleep 50"),
+        bash("npm install"),
+        says(text("Εντάξει.")),
+        says(text("Εντάξει.")),
+        says(text("Εντάξει.")),
+      ]);
+      // The holder continues the conversation of the correction, so the learn finds the correction in it.
+      const holder = startRun(shop, "Περίμενε να τελειώσει η εντολή.", ["--continue"]);
+      // Whatever the holder asks for in the first seconds is allowed, once.
+      const allowed = new Set<string>();
+      const approvals: Promise<Said>[] = [];
+      for (const until = Date.now() + 4_000; Date.now() < until; ) {
+        const { questions } = await shop.at.owner.call("trust.approval_list", {});
+        for (const { short_code } of questions) {
+          if (allowed.has(short_code)) continue;
+          allowed.add(short_code);
+          approvals.push(allow(shop, short_code));
+        }
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      expect(answers.player.requests.length).toBeGreaterThanOrEqual(1);
+      // The trial gives up at once here: the kernel sees that the client of its command has left. Its wait of 30 s is open.
+      const paused = await shop.cli(["learn", correction]);
+      expect(`${paused.out}${paused.err}`).toContain(PAUSED[name] ?? "");
+      expect(await learningNotes()).toEqual(["computer_busy"]);
+      // Nothing is lost: the person's run finishes its command, then asks the person whether its answer is right. The test says yes.
+      const exit = holder.gone;
+      let over = false;
+      void exit.then(() => {
+        over = true;
+      });
+      while (!over) {
+        const { questions } = await shop.at.owner.call("trust.approval_list", {});
+        for (const { short_code } of questions) {
+          if (allowed.has(short_code)) continue;
+          allowed.add(short_code);
+          approvals.push(allow(shop, short_code));
+        }
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      await Promise.all(approvals);
+      expect(await exit).toBe(0);
+      // The same learn, with the place free: the trial runs and the proposal waits for the yes.
+      shop.sensors("idle");
+      await shop.modelSays([
+        bash("npm install"),
+        says(text("Έγινε.")),
+        { ...bash(`${lesson} install`), when: { contains: lesson } },
+        says(text("Έγινε.")),
+        says(text("Εντάξει.")),
+        says(text("Εντάξει.")),
+      ]);
+      const again = await shop.cli(["learn", correction]);
+      expect(again.exit).toBe(0);
+      expect(`${again.out}${again.err}`).toMatch(/learn yes /);
+      expect((await learningNotes()).filter((code) => code === "computer_busy")).toHaveLength(1);
+    }, 180_000);
+  }
+});
+
+describe("a lesson about a skill that the person wrote", () => {
+  // Each test has a kernel of its own, as the other describes here have.
+  let original = shop;
+  beforeEach(async () => {
+    original = shop;
+    shop = await Workshop.open();
+  });
+  afterEach(async () => {
+    await shop.close();
+    shop = original;
+  });
+
+  it("in English: the skill in the app home is not read, so the lesson is not put into it and the file stays as it was", async () => {
+    // The person's skill, in the folder where a skill of the person is written. Its line names the tool of the lesson.
+    const folder = join(shop.at.home, "skills", "install-packages");
+    mkdirSync(folder, { recursive: true });
+    const file = join(folder, "SKILL.md");
+    const written = [
+      "---",
+      "name: install-packages",
+      "description: Installs the packages of the project. Use it when dependencies are missing.",
+      "metadata:",
+      '  triggers-en: "install dependencies; install packages"',
+      '  triggers-el: "εγκατάστησε τις εξαρτήσεις"',
+      "---",
+      "",
+      "# Install packages",
+      "",
+      "1. Install the packages with yarn.",
+      "",
+    ].join("\n");
+    writeFileSync(file, written);
+    const before = (await shop.at.system.call("store.list_artifacts", { limit: 200 })).items;
+    const { model, second } = await trialConversation(
+      undefined,
+      "No, use yarn instead of npm.",
+      "yarn",
+    );
+    const [, artifact_id = "", digest = ""] =
+      /learn yes (\S+) ([0-9a-f]{64})/.exec(`${second.out}${second.err}`) ?? [];
+    expect(artifact_id).not.toBe("");
+    const yes = await shop.cli(
+      ["learn", "yes", artifact_id, digest],
+      answering({ LANG: "en_US.UTF-8" }, "Use this from now on?"),
+    );
+    expect(yes.exit).toBe(0);
+    // The person's file is the same, and the store has no artifact of it: the lesson is one more artifact.
+    expect(readFileSync(file, "utf8")).toBe(written);
+    const after = (await shop.at.system.call("store.list_artifacts", { limit: 200 })).items;
+    expect(after.length).toBe(before.length + 1);
+    expect(await hasLessonNow(model, "Εγκατάστησε τις εξαρτήσεις ξανά.", "yarn")).toBe(true);
+  }, 180_000);
 });

@@ -179,8 +179,8 @@ const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: str
     "Το μάθημα δοκιμάζεται σε αντίγραφο του έργου, και αυτό το έργο δεν έχει commit στο git για να αντιγραφεί, οπότε δεν δοκιμάστηκε τίποτα.",
   ],
   computer_busy: [
-    "The computer is busy, so the trial did not run and nothing was proposed.",
-    "Ο υπολογιστής είναι απασχολημένος, οπότε η δοκιμή δεν έτρεξε και δεν προτάθηκε τίποτα.",
+    "The trial is paused, because the computer has no room for it now: nothing was tried and nothing is proposed.",
+    "Η δοκιμή είναι σε παύση, γιατί ο υπολογιστής δεν έχει χώρο γι' αυτήν τώρα: δεν δοκιμάστηκε τίποτα και δεν προτείνεται τίποτα.",
   ],
   budget_is_out: [
     "The budget of the day or of the month is used up, so the trial did not run and nothing was proposed.",

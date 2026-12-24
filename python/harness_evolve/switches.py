@@ -11,6 +11,8 @@ from harness_evolve.errors import EvolveFailure
 
 OBSERVE: Final = "evolve.observe"
 PROPOSE: Final = "evolve.propose"
+# Learning from the words of the person: a lesson needs this switch and nothing else to be proposed.
+CORRECTIONS: Final = "learning.corrections"
 EVERY_MODEL: Final = "*"
 
 

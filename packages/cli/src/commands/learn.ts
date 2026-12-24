@@ -11,7 +11,7 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { afterYes, sayYes, waiting } from "../history/approval.ts";
 import { mustAgree } from "../history/ask.ts";
 import { allChanges, changeOf, changeText, isDamaged, whatOf } from "../history/changes.ts";
-import { languageOf } from "../history/language.ts";
+import { type Language, languageOf } from "../history/language.ts";
 import { setFlagsAll } from "../history/status.ts";
 import { type Words, wordsIn } from "../history/words.ts";
 import { readModels } from "../models/settings.ts";
@@ -164,6 +164,14 @@ async function yesCommand(invocation: Invocation): Promise<ExitCode> {
  * The proposal of this artifact at this digest. A lesson that the store has staged but nobody has proposed yet is proposed by the
  * engine, as `python -m harness_evolve learned` does. A wrong digest finds nothing, and is refused.
  */
+const CORRECTIONS_FLAG = "learning.corrections";
+
+function learningOffWords(language: Language): string {
+  return language === "el"
+    ? `Η μάθηση είναι κλειστή, οπότε δεν προτείνεται τίποτα. Άνοιξέ τη με: ${BRAND.command} learn on`
+    : `Learning is off, so nothing is proposed. Turn it on with: ${BRAND.command} learn on`;
+}
+
 async function proposalOf(
   { io, kernel }: Invocation,
   artifact_id: string,
@@ -178,9 +186,11 @@ async function proposalOf(
     io,
   });
   if (made.code !== 0) {
-    throw new UsageError(
-      refusalIn("evolve", made.err)?.words ?? words.noChange(`${artifact_id} ${digest}`),
-    );
+    const refusal = refusalIn("evolve", made.err);
+    // Learning is switched on by `learn on`, and that is what the person must hear, in the language of the words.
+    if (refusal?.words.includes(CORRECTIONS_FLAG) === true)
+      throw new UsageError(learningOffWords(languageOf(io.env)));
+    throw new UsageError(refusal?.words ?? words.noChange(`${artifact_id} ${digest}`));
   }
   const after = await proposalIn(owner, artifact_id, digest);
   if (after === null) throw new UsageError(words.noChange(`${artifact_id} ${digest}`));
