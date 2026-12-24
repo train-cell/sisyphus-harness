@@ -176,6 +176,29 @@ test.describe("text of tools and models", () => {
   });
 });
 
+test.describe("a long command in a question", () => {
+  test("is shown to its last line before the answers, and nothing has to be found by scrolling a box", async ({
+    page,
+  }) => {
+    const worker = await lab.run("run-long-command");
+    const lines = Array.from({ length: 60 }, (_, at) => `echo step ${at + 1}`);
+    await lab.question("run-long-command", [...lines, "git push --force origin main"].join("\n"));
+    await opens(page, "run-long-command");
+    const card = page.getByRole("article");
+    const command = card.getByRole("region", { name: "Command" });
+    await expect(command).toContainText("git push --force origin main");
+    const hidden = await command.evaluate((box) => box.scrollHeight - box.clientHeight);
+    expect(hidden).toBeLessThanOrEqual(1);
+    const [box, allow] = await Promise.all([
+      command.boundingBox(),
+      card.getByRole("button", { name: "Allow once" }).boundingBox(),
+    ]);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThan(allow?.y ?? 0);
+    await isAccessible(page);
+    await worker.ends();
+  });
+});
+
 test.describe("a small or enlarged page", () => {
   for (const language of ["el", "en"])
     test(`needs no scrolling to the side with 320 pixels, ${language}`, async ({

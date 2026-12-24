@@ -81,10 +81,8 @@ function Asked({ run, question, step, deciding, checks, files, offset, onSeeChan
         <Icon sign="ask" className="translate-y-[0.15em] text-warn" />
         {words.question.kinds[question.kind] ?? words.question.otherKind}
       </h3>
-      <Box
-        label={words.question.command}
-        className="max-h-72 rounded-md border border-strong bg-canvas"
-      >
+      {/* As high as its text. A box that ends before the command does would hide the rest of what the yes allows. */}
+      <Box label={words.question.command} className="rounded-md border border-strong bg-canvas">
         <pre className="p-3 font-mono whitespace-pre-wrap">{shown}</pre>
       </Box>
       {shown !== (command ?? question.summary) && (
