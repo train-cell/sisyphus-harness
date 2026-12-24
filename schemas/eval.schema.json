@@ -335,10 +335,14 @@
         },
         "value": {
           "type": ["number", "null"],
+          "minimum": -1000000000,
+          "maximum": 1000000000,
           "description": "The number that decided, or null when none did."
         },
         "needed": {
           "type": ["number", "null"],
+          "minimum": -1000000000,
+          "maximum": 1000000000,
           "description": "What it was compared with, or null."
         }
       },
