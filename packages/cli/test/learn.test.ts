@@ -609,10 +609,10 @@ describe("a busy computer makes the trial wait, say it is paused, and lose nothi
       ]);
       // The holder continues the conversation of the correction, so the learn finds the correction in it.
       const holder = startRun(shop, "Περίμενε να τελειώσει η εντολή.", ["--continue"]);
-      // Whatever the holder asks for in the first seconds is allowed, once.
+      // Whatever the holder asks for is allowed, once. Its first request starts its command, which holds the one place.
       const allowed = new Set<string>();
       const approvals: Promise<Said>[] = [];
-      for (const until = Date.now() + 4_000; Date.now() < until; ) {
+      const allowNew = async () => {
         const { questions } = await shop.at.owner.call("trust.approval_list", {});
         for (const { short_code } of questions) {
           if (allowed.has(short_code)) continue;
@@ -620,8 +620,17 @@ describe("a busy computer makes the trial wait, say it is paused, and lose nothi
           approvals.push(allow(shop, short_code));
         }
         await new Promise((done) => setTimeout(done, 100));
+      };
+      // The wait is for the request, not for a time: a loaded machine can take a long while to start the holder.
+      for (
+        const until = Date.now() + 90_000;
+        answers.player.requests.length < 1 && Date.now() < until;
+      ) {
+        await allowNew();
       }
       expect(answers.player.requests.length).toBeGreaterThanOrEqual(1);
+      // The command starts a moment after its request, and the place is taken then.
+      for (const settled = Date.now() + 3_000; Date.now() < settled; ) await allowNew();
       // The trial gives up at once here: the kernel sees that the client of its command has left. Its wait of 30 s is open.
       const paused = await shop.cli(["learn", correction]);
       expect(`${paused.out}${paused.err}`).toContain(PAUSED[name] ?? "");
