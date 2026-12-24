@@ -1,0 +1,198 @@
+/** What came of a message, a `/learn` or a hard task: a stable code, a sentence for the person, and the note in the record. */
+import { createHash } from "node:crypto";
+import { canonicalSha256, type KernelClient } from "@harness/protocol";
+import type { Refusal } from "./guard.ts";
+import type { Language } from "./lesson.ts";
+import type { PlaceReason } from "./place.ts";
+import type { LessonTest } from "./trial.ts";
+
+export type LearnedCode =
+  /** Not looked at, and not noted either. */
+  | "learning_is_off"
+  | "not_of_a_person"
+  | "no_correction"
+  /** Noted, and nothing is written. */
+  | "unclear_correction"
+  | "nothing_to_learn"
+  | `not_reusable_${Refusal}`
+  | "no_clean_example"
+  | "already_known"
+  | "already_waiting"
+  | "your_file_says_it"
+  | "your_file_says_the_opposite"
+  | "switched_off"
+  | "works_without_it"
+  | "does_not_help"
+  | "learning_failed"
+  /** A candidate waits for the gate. */
+  | "proposed";
+
+export type Way = "correction" | "learn" | "experience";
+
+export interface Proposal {
+  readonly artifact_id: string;
+  readonly version: string;
+  readonly sha256: string;
+  readonly kind: "prompt_module" | "skill";
+  readonly is_new: boolean;
+  /** Why this text and no other was changed, or why a new one was made. */
+  readonly reason: PlaceReason;
+  /** The line that is new, and the ones that went away for it. */
+  readonly line: string;
+  readonly instead_of: readonly string[];
+  readonly test: LessonTest;
+}
+
+export interface Learned {
+  readonly code: LearnedCode;
+  readonly way: Way;
+  /** The sentence for the person, in the language of the person. */
+  readonly explanation: string;
+  /** Why the message was taken as it was: the reason of the recognition. */
+  readonly reason: string | null;
+  /** The turn that taught it. */
+  readonly source: string | null;
+  /** The artifact or the file with its line that already has the word. */
+  readonly where: string | null;
+  readonly proposal: Proposal | null;
+  /** The code of the error when learning failed. */
+  readonly error: string | null;
+}
+
+export interface NoteAbout {
+  readonly session_id: string;
+  readonly project_id: string;
+  readonly model_id: string;
+  readonly provider_id: string;
+}
+
+/**
+ * Notes it in the telemetry: codes only, and no word of the conversation. The same thing twice has the same command, so it
+ * counts once.
+ */
+export async function note(
+  system: KernelClient,
+  learned: Learned,
+  about: NoteAbout,
+): Promise<void> {
+  const { proposal, code, way } = learned;
+  const params = {
+    origin_id: "user",
+    session_hash: createHash("sha256").update(about.session_id).digest("hex"),
+    project_id: about.project_id,
+    model_id: about.model_id,
+    provider_id: about.provider_id,
+    // A task that needed several tries is no correction of the person.
+    kind: way === "experience" ? ("retry" as const) : ("user_correction" as const),
+    failure_class: code,
+    artifact_versions: proposal === null ? {} : { [proposal.artifact_id]: proposal.version },
+    metadata: {
+      way,
+      reason: learned.reason,
+      source: learned.source,
+      where: proposal === null ? null : proposal.reason,
+      test_id: proposal?.test.test_id ?? null,
+      error: learned.error,
+    },
+  };
+  const command_id = `learned-${canonicalSha256(params).slice(0, 32)}`;
+  await system.call("ledger.record_telemetry", { ...params, command_id });
+}
+
+const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: string] } = {
+  learning_is_off: ["Learning is off.", "Η μάθηση είναι κλειστή."],
+  not_of_a_person: [
+    "This run is not the work of a person, so nothing is learned from it.",
+    "Αυτή η εκτέλεση δεν είναι δουλειά ανθρώπου, οπότε δεν μαθαίνω τίποτα από αυτήν.",
+  ],
+  no_correction: ["There was no correction.", "Δεν υπήρχε διόρθωση."],
+  unclear_correction: [
+    "I am not sure that this was a correction, so I wrote nothing.",
+    "Δεν είναι σαφές ότι ήταν διόρθωση, οπότε δεν έγραψα τίποτα.",
+  ],
+  nothing_to_learn: [
+    "I found nothing that could be used again, so I wrote nothing.",
+    "Δεν βρήκα κάτι που να ξαναχρησιμεύει, οπότε δεν έγραψα τίποτα.",
+  ],
+  not_reusable_one_time: [
+    "This counts for one time only, so I wrote nothing.",
+    "Αυτό ισχύει για μία φορά μόνο, οπότε δεν έγραψα τίποτα.",
+  ],
+  not_reusable_personal: [
+    "This names a person or an address, so I wrote nothing.",
+    "Αυτό έχει προσωπικά στοιχεία, οπότε δεν έγραψα τίποτα.",
+  ],
+  not_reusable_secret: [
+    "This looks like a secret, so I wrote nothing.",
+    "Αυτό μοιάζει με μυστικό, οπότε δεν έγραψα τίποτα.",
+  ],
+  not_reusable_private: [
+    "This is marked as private, so I wrote nothing.",
+    "Αυτό είναι ιδιωτικό, οπότε δεν έγραψα τίποτα.",
+  ],
+  not_reusable_too_vague: [
+    "This names nothing that I could check, so I wrote nothing.",
+    "Αυτό δεν ονομάζει κάτι που να μπορώ να ελέγξω, οπότε δεν έγραψα τίποτα.",
+  ],
+  no_clean_example: [
+    "The request may have private things in it, such as a name, so it cannot be a test, and I wrote nothing.",
+    "Το αίτημα ίσως έχει ιδιωτικά στοιχεία, όπως ένα όνομα, και δεν γίνεται τεστ, οπότε δεν έγραψα τίποτα.",
+  ],
+  already_known: [
+    "This rule is there already. I did not keep to it, and a second one would not help.",
+    "Αυτός ο κανόνας υπάρχει ήδη. Δεν τον τήρησα, και ένας δεύτερος δεν θα βοηθούσε.",
+  ],
+  already_waiting: ["The same proposal waits already.", "Η ίδια πρόταση περιμένει ήδη."],
+  your_file_says_it: [
+    "A file of yours says this already. I did not keep to it.",
+    "Ένα δικό σου αρχείο το λέει ήδη. Δεν το τήρησα.",
+  ],
+  your_file_says_the_opposite: [
+    "A file of yours says the opposite. I do not change your files, so please change that line.",
+    "Ένα δικό σου αρχείο λέει το αντίθετο. Δεν αλλάζω τα αρχεία σου, άλλαξε εσύ εκείνη τη γραμμή.",
+  ],
+  switched_off: [
+    "You have not allowed me to write rules or skills myself, so I wrote nothing.",
+    "Δεν μου έχεις επιτρέψει να γράφω κανόνες ή δεξιότητες, οπότε δεν έγραψα τίποτα.",
+  ],
+  works_without_it: [
+    "In a second try it worked without a new rule, so I wrote nothing.",
+    "Σε δεύτερη δοκιμή πέτυχε και χωρίς νέο κανόνα, οπότε δεν έγραψα τίποτα.",
+  ],
+  does_not_help: [
+    "The rule did not help in a second try, so I wrote nothing.",
+    "Ο κανόνας δεν βοήθησε σε δεύτερη δοκιμή, οπότε δεν έγραψα τίποτα.",
+  ],
+  learning_failed: [
+    "Learning broke off. No rule and no skill in use has changed.",
+    "Η μάθηση διακόπηκε. Κανένας κανόνας και καμία δεξιότητα σε χρήση δεν άλλαξε.",
+  ],
+  proposed: [
+    "I made a proposal and a test for it. It counts only after it was checked.",
+    "Έκανα μια πρόταση και ένα τεστ γι' αυτήν. Ισχύει μόνο αφού ελεγχθεί.",
+  ],
+};
+const PLACES: { readonly [reason in PlaceReason]: readonly [en: string, el: string] } = {
+  says_the_opposite: [
+    "It replaces a line that said the opposite.",
+    "Αντικαθιστά μια γραμμή που έλεγε το αντίθετο.",
+  ],
+  same_subject: [
+    "It changes the rule on the same subject.",
+    "Αλλάζει τον κανόνα για το ίδιο θέμα.",
+  ],
+  same_kind_of_work: [
+    "It goes into the skill for this kind of work.",
+    "Μπαίνει στη δεξιότητα για αυτό το είδος δουλειάς.",
+  ],
+  nothing_fits: [
+    "It is new, because no rule and no skill fits.",
+    "Είναι νέα, γιατί κανένας κανόνας και καμία δεξιότητα δεν ταιριάζει.",
+  ],
+};
+
+export function explain(code: LearnedCode, language: Language, reason: PlaceReason | null): string {
+  const side = language === "el" ? 1 : 0;
+  const place = reason === null ? "" : ` ${PLACES[reason][side]}`;
+  return `${SENTENCES[code][side]}${place}`;
+}

@@ -1,0 +1,261 @@
+/** Conversations in a real kernel, and a learner over them with the real memory program. */
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import type { KernelClient } from "@harness/protocol";
+import {
+  kernelBinary,
+  killKernel,
+  type RunningKernel,
+  removeHomes,
+  startKernel,
+} from "../../../protocol/test/client/support/real-kernel.ts";
+import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
+import { learningFlagRows } from "../../src/learning/flags.ts";
+import { type KeptLesson, LESSONS_FILE } from "../../src/learning/kept.ts";
+import type { Learned } from "../../src/learning/learned.ts";
+import { Learner, type LearnerDeps } from "../../src/learning/learner.ts";
+import type { OriginOf } from "../../src/learning/origin.ts";
+import { MemoryProgram } from "../../src/learning/skill-desk.ts";
+import { replayIn } from "../../src/learning/trial.ts";
+import type { TaskContract } from "../../src/loop/ports.ts";
+import { runTask } from "../../src/loop/run-task.ts";
+import type { KernelHome } from "../support/kernel-run.ts";
+import { replay } from "../support/replay.ts";
+import { allowAll, contractOf, passes, TestClock } from "../support/task.ts";
+import { answers, bash, CONTRACT, type Habit, rooms, Shop } from "./support.ts";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+export const never = new AbortController().signal;
+
+/** Reads the origin that the kernel keeps for a run. No method of the kernel shows it yet. */
+export function originIn(home: string): OriginOf {
+  return async (runId) => {
+    const ledger = new DatabaseSync(join(home, "state", "ledger.sqlite"), { readOnly: true });
+    try {
+      const row = ledger.prepare("SELECT origin_id FROM run_origins WHERE run_id = ?").get(runId);
+      return typeof row?.origin_id === "string" ? row.origin_id : null;
+    } finally {
+      ledger.close();
+    }
+  };
+}
+
+let numbers = 0;
+
+/** A person who talks with the harness: every message is a run that goes on from the one before. */
+export class Talk {
+  readonly runs: string[] = [];
+  readonly project_id: string;
+  readonly #at: KernelHome;
+  readonly #surface: "tui" | "eval";
+  #session: string | null = null;
+  #goal: string | null = null;
+
+  constructor(at: KernelHome, project_id: string, surface: "tui" | "eval" = "tui") {
+    this.#at = at;
+    this.project_id = project_id;
+    this.#surface = surface;
+  }
+
+  async say(
+    words: string,
+    turns: unknown[],
+    more: { readonly shop?: Shop; readonly origin_id?: string } = {},
+  ): Promise<string> {
+    const { system, home } = this.#at;
+    this.#session ??= (
+      await system.call("ledger.session_create", {
+        surface: this.#surface,
+        mode: "accept_edits",
+        model_profile: "replay",
+        project_id: this.project_id,
+      })
+    ).session_id;
+    const run_id = `talk-${++numbers}`;
+    const goal: string = this.#goal === null ? words : `${this.#goal}\n\n${words}`;
+    this.#goal = goal;
+    const { project } = contractOf();
+    const contract: TaskContract = contractOf({
+      ...CONTRACT,
+      run_id,
+      session_id: this.#session,
+      goal,
+      project: { ...project, project_id: this.project_id },
+    });
+    const parent = this.runs.at(-1);
+    const { origin_id } = more;
+    const grant = await system.call("run.submit", {
+      contract,
+      ...(parent === undefined ? {} : { parent_run_id: parent }),
+      ...(origin_id === undefined ? {} : { origin_id }),
+    });
+    const store = await KernelRunStore.connect({ appHome: home, grant });
+    try {
+      const { adapter } = await replay("openai", turns);
+      await runTask(contract, {
+        provider: adapter,
+        modelId: "replay-model",
+        systemPrompt: "Είσαι βοηθός.",
+        host: more.shop ?? new Shop(),
+        gate: allowAll,
+        checks: passes,
+        clock: new TestClock(),
+        random: () => 0.5,
+        projectExists: async () => true,
+        store,
+      });
+    } finally {
+      await store.close();
+    }
+    this.runs.push(run_id);
+    return run_id;
+  }
+}
+
+export const MODEL = { model_id: "replay-model", provider_id: "local-replay" };
+/** Both flags of this part, on for every model. */
+export const ON = learningFlagRows("2026-03-02T10:00:00.000Z").map((row) => ({
+  ...row,
+  value: { kind: "switch", value: true } as const,
+}));
+
+export const memoryProgram = (home: string) =>
+  new MemoryProgram({
+    command: join(ROOT, ".venv/bin/python"),
+    args: ["-m", "harness_memory", "--app-home", home],
+    cwd: join(ROOT, "python"),
+  });
+
+export function learnerFor(
+  at: KernelHome,
+  project_id: string,
+  habit: Habit,
+  more: Partial<LearnerDeps> = {},
+): { learner: Learner; deps: LearnerDeps; prompts: readonly string[]; left: () => number } {
+  const place = rooms(habit);
+  const deps: LearnerDeps = {
+    system: at.system,
+    appHome: at.home,
+    project: { project_id, root: contractOf().project.root },
+    model: MODEL,
+    originOf: originIn(at.home),
+    redact: (text) => text.replaceAll(/sk-live-A+/g, "[secret]"),
+    replay: replayIn(place),
+    skills: null,
+    digestNow: async () => undefined,
+    flags: ON,
+    ...more,
+  };
+  return { learner: new Learner(deps), deps, prompts: place.prompts, left: place.left };
+}
+
+/** What the store has of an artifact: its versions, oldest first, with their files. */
+export async function versionsOf(at: KernelHome, artifactId: string) {
+  const folder = join(at.home, "store", "artifacts", artifactId);
+  if (!existsSync(folder)) return [];
+  const found = [];
+  for (const name of await readdir(join(folder, "manifests"))) {
+    const sha256 = name.replace(".json", "");
+    const manifest = await at.system.call("store.get_manifest", {
+      artifact_id: artifactId,
+      sha256,
+    });
+    const texts: Record<string, string> = {};
+    for (const { path } of manifest.files) {
+      texts[path] = await readFile(join(folder, "versions", sha256, path), "utf8");
+    }
+    found.push({ manifest, texts });
+  }
+  return found.sort((a, b) => a.manifest.version.localeCompare(b.manifest.version));
+}
+
+export const artifactsOf = async (system: KernelClient) =>
+  (await system.call("store.list_artifacts", { limit: 200 })).items;
+
+export const candidatesIn = async (home: string): Promise<string[]> => {
+  const folder = join(home, "candidates");
+  return existsSync(folder) ? readdir(folder) : [];
+};
+
+/** The codes that the record has, newest first or not, for these notes only. */
+export async function notedIn(system: KernelClient, code: Learned["code"]): Promise<number> {
+  const records = await system.call("ledger.query_telemetry", {
+    since_utc: "2000-01-01T00:00:00.000Z",
+    limit: 500,
+  });
+  return records.filter((record) => record.failure_class === code).length;
+}
+
+/** Makes a version live as the gate will do it, while no kernel runs. */
+export async function promoted(
+  at: KernelHome,
+  artifactId: string,
+  sha256: string,
+): Promise<RunningKernel> {
+  await killKernel(at.kernel);
+  const probe = join(dirname(kernelBinary()), "store-probe");
+  const done = spawnSync(probe, [join(at.home, "store"), "promote", artifactId, sha256], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  if (done.status !== 0) throw new Error(`the version was not promoted: ${done.stderr}`);
+  return startKernel(at.home);
+}
+
+/** The owner's two switches: the harness may make new parts, and it may change parts that are in use. */
+export const switches = (
+  at: KernelHome,
+  growth_enabled: boolean,
+  evolution_enabled = growth_enabled,
+) => at.owner.call("guards.set_killswitch", { growth_enabled, evolution_enabled });
+
+export async function endOf(at: KernelHome): Promise<void> {
+  at.system.close();
+  at.owner.close();
+  await killKernel(at.kernel);
+  await removeHomes();
+}
+
+export const INSTALL = "Εγκατάστησε τις εξαρτήσεις.";
+export const PNPM = "Χρησιμοποίησε `pnpm`, όχι `npm`.";
+/** The turns of a model that runs one command and says that it is done. */
+export const runs = (command: string) => () => [bash(command), answers("Έγινε.")];
+export const habit = (rule: string, right: string, wrong = "npm install"): Habit => ({
+  knows: [rule],
+  taught: runs(right),
+  otherwise: runs(wrong),
+});
+export const pnpm = habit(PNPM, "pnpm install");
+
+/** A person who gets npm and corrects it. */
+export async function correctedIn(
+  at: KernelHome,
+  project: string,
+  words = "Όχι, βάλε pnpm αντί για npm.",
+): Promise<Talk> {
+  const talk = new Talk(at, project);
+  await talk.say(INSTALL, runs("npm install")());
+  await talk.say(words, runs("pnpm install")());
+  return talk;
+}
+
+/** Every artifact whose newest text has a lesson of this project. */
+export async function rulesIn(at: KernelHome, project: string) {
+  const found = [];
+  for (const { artifact_id, current_sha256 } of await artifactsOf(at.system)) {
+    const versions = await versionsOf(at, artifact_id);
+    const newest = versions.at(-1);
+    const { lessons } = JSON.parse(newest?.texts[LESSONS_FILE] ?? '{"lessons":[]}') as {
+      lessons: KeptLesson[];
+    };
+    const mine = lessons.filter((lesson) => lesson.project_id === project);
+    if (mine.length === 0) continue;
+    const lines = mine.map((lesson) => lesson.line);
+    found.push({ artifact_id, isLive: current_sha256 !== null, versions: versions.length, lines });
+  }
+  return found;
+}
