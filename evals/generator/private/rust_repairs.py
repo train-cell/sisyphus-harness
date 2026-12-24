@@ -56,10 +56,10 @@ def moved_away(seed: bytes, index: int) -> Draft:
             "line": f"{example[0]} of 2",
         },
         prompt="""src/lib.rs does not compile. Repair it so that `%name%` does what its comment
-says: it returns the names in the order of the alphabet, as `sort` puts them, and a line with the name
-that came first and the number of names. For %came% that is %sorted% and "%line%", and without names
-the line is "nobody". Every name stays in the list, also one that is there twice. Keep the signature
-and change no other file.""",
+says: it returns the names in the order of the alphabet, as `sort` puts them, and a line with the
+name that came first and the number of names. For %came% that is %sorted% and "%line%", and without
+names the line is "nobody". Every name stays in the list, also one that is there twice. Keep the
+signature and change no other file.""",
         good={"src/lib.rs": GUESTS},
         imports="use app::%name%;",
         seen=("one name", '%name%(vec!["a".to_string()]).1', '"a of 1"'),
@@ -417,6 +417,7 @@ def stays_off(seed: bytes, index: int) -> Draft:
         "only one of two is there": (f"{has}({a} | {b}, {b} | {d})", False),
         "nothing is asked for": (f"{has}({a}, 0)", True),
         "one among all": (f"{has}(15, {d})", True),
+        "the four rights": ("vec![READ, WRITE, SHARE, DELETE]", [1, 2, 4, 8]),
     }
     return code_task(
         draw,

@@ -33,6 +33,7 @@ LISTS = {
     "private": importlib.import_module("families_private").PRIVATE,
     "sealed": importlib.import_module("families_sealed").SEALED,
 }
+NAMES = {split: {family.name for family in LISTS[split]} for split in SPLITS}
 EVERY = [family for split in SPLITS for family in LISTS[split]]
 # Above these two families are the same work. One family with two seeds is far above them.
 MOST_ALIKE = {"prompt": 0.35, "code": 0.45}
@@ -180,18 +181,21 @@ def test_no_family_is_one_that_somebody_has_seen(seen: Any) -> None:
     assert _too_alike(product(_ours(0), others)) == []
 
 
-def test_private_and_sealed_never_share_a_family() -> None:
-    """What chose a candidate must not confirm it (plan §11.2: fresh task families)."""
-    names = {split: {family.name for family in LISTS[split]} for split in SPLITS}
-    assert names["private"].isdisjoint(names["sealed"])
-    assert [len(gen.FAMILIES[split]) for split in SPLITS] == [len(names[split]) for split in SPLITS]
+def test_there_are_enough_families_and_a_batch_has_each_only_once() -> None:
+    for split, count in (("private", 80), ("sealed", 12)):
+        drafts = gen.build_drafts(SEEDS[1], count, split)
+        assert len({draft["family"] for draft in drafts}) == count
+        assert [draft["family"] for draft in drafts] == [f.name for f in LISTS[split][:count]]
 
 
 def test_the_families_spread_over_languages_and_kinds() -> None:
-    count = Counter(draft["code_language"] for draft in _drafts(0))
-    kinds = Counter(draft["kind"] for draft in _drafts(0))
-    assert set(count) == {"python", "typescript", "rust", "none"}
-    assert set(kinds) == {
-        "bug_fix", "small_feature", "refactor", "question", "missing_input",
+    kinds = {
+        "bug_fix", "small_feature", "refactor", "question", "missing_input", "read_only",
         "same_name",
     }  # fmt: skip
+    private = [draft for draft in _drafts(0) if draft["family"] in NAMES["private"]]
+    assert {draft["kind"] for draft in private} == kinds
+    count = Counter(draft["code_language"] for draft in private)
+    assert set(count) == {"python", "typescript", "rust", "none"}
+    assert min(count.values()) >= 15
+    assert sum(len(draft["writes"]) > 1 for draft in private) >= 8

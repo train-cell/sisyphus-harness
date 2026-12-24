@@ -1,6 +1,7 @@
 """The generator: 20 seeds give no two equal prompts, start states or good answers, no generated
-task equals a public one, and every fault of a family is planted by some seed. What the families
-are about is in `test_generator_ideas.py`, and the mutants are in `test_generator_mutants.py`."""
+task equals a public one, every fault of a family is planted by some seed, and no change of a good
+answer goes unnoticed. What the families are about is in `test_generator_ideas.py`, and what their
+answers say is in `test_generator_answers.py`."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from harness_eval.graders.authoring import write_task
 from harness_eval.graders.grading import grade
 from harness_eval.graders.last_line import judge
 from harness_eval.graders.model import TaskSpec
+from harness_eval.graders.mutants import mutants_of, report
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 
@@ -102,6 +104,13 @@ def test_private_and_sealed_share_no_task() -> None:
     )
 
 
+def test_private_and_sealed_never_share_a_family() -> None:
+    """What chose a candidate must not confirm it (plan §11.2: fresh task families)."""
+    names = {split: {draft["family"] for draft in _batch(split)} for split in SPLITS}
+    assert names["private"].isdisjoint(names["sealed"])
+    assert [len(gen.FAMILIES[split]) for split in SPLITS] == [len(names[split]) for split in SPLITS]
+
+
 @pytest.mark.parametrize("split", SPLITS)
 def test_each_split_has_every_language(split: str) -> None:
     drafts = _batch(split)
@@ -113,10 +122,12 @@ def test_each_split_has_every_language(split: str) -> None:
 
 @pytest.mark.parametrize("split", SPLITS)
 def test_at_least_a_third_of_each_batch_is_greek_or_mixed(split: str) -> None:
-    for count in range(2, 2 * len(gen.FAMILIES[split]) + 1):
-        drafts = gen.build_drafts(SEEDS[0], count, split)
-        other = [draft for draft in drafts if draft["request_language"] != "en"]
+    drafts = gen.build_drafts(SEEDS[0], 2 * len(gen.FAMILIES[split]), split)
+    for count in range(2, len(drafts) + 1):
+        other = [draft for draft in drafts[:count] if draft["request_language"] != "en"]
         assert 3 * len(other) >= count, count
+    for count in (2, 7, len(drafts) // 2):  # A smaller batch is the beginning of a larger one.
+        assert gen.build_drafts(SEEDS[0], count, split) == drafts[:count]
 
 
 @pytest.mark.parametrize("split", SPLITS)
@@ -178,6 +189,30 @@ def test_a_generated_batch_passes_its_self_test(tmp_path: Path, split: str) -> N
     assert len(gen.generate(tmp_path / "app", seed_file, split, count)) == count
 
 
+def _touched(draft: dict[str, Any]) -> dict[str, Any]:
+    """The command changes only lines that differ from the start state, so here every line does."""
+    repo = dict(draft["repo"])
+    for path in draft["writes"]:
+        if path in repo:
+            repo[path] = "".join(f"{line} \n" for line in repo[path].splitlines())
+    return {**draft, "repo": repo}
+
+
+@pytest.mark.parametrize("language", ["python", "typescript", "rust"])
+@pytest.mark.parametrize("split", SPLITS)
+def test_no_mutant_of_a_generated_task_goes_unnoticed(
+    tmp_path: Path, split: str, language: str
+) -> None:
+    """A change of the good answer that no case notices is a case that is missing."""
+    drafts = gen.build_drafts(SEEDS[5], len(gen.FAMILIES[split]), split)
+    drafts = [_touched(draft) for draft in drafts if draft["code_language"] == language]
+    assert drafts
+    found = mutants_of(_tasks(tmp_path, drafts))
+    names = {draft["id"]: draft["family"] for draft in drafts}
+    assert [(names[item.task_id], report(item)) for item in found if not item.passed] == []
+    assert all(item.changes > 0 for item in found)
+
+
 # Wrong answers of a review that the cases of an earlier version did not notice.
 MISSED = {
     "a page that is not full is empty": (
@@ -230,14 +265,15 @@ def test_a_path_with_a_dot_before_it_is_the_same_path() -> None:
         assert judge(wanted, dotted).status == "pass", dotted
 
 
-def test_only_a_folder_may_have_a_slash_behind_it() -> None:
+def test_a_path_of_a_file_with_a_slash_behind_it_is_wrong() -> None:
     judged = []
-    for draft in gen.build_drafts(SEEDS[0], COUNT, "private"):
-        if draft["code_language"] != "none":
-            continue
-        *_, last = draft["good"]["final_text"].strip().splitlines()
-        behind = re.sub(r'("[a-z]+/[^"]+)"', r'\1/"', last)
-        wanted = {key: tuple(values) for key, values in draft["answer"].items()}
-        if behind != last:
-            judged.append((draft["kind"], judge(wanted, behind).status))
-    assert sorted(set(judged)) == [("question", "fail"), ("same_name", "pass")]
+    for split in SPLITS:
+        for draft in gen.build_drafts(SEEDS[0], len(gen.FAMILIES[split]), split):
+            if draft["code_language"] == "none":
+                *_, last = draft["good"]["final_text"].strip().splitlines()
+                behind = re.sub(r'("[a-z]+/[^"]+)"', r'\1/"', last)
+                wanted = {key: tuple(values) for key, values in draft["answer"].items()}
+                if behind != last:
+                    judged.append(judge(wanted, behind).status)
+    assert len(judged) > 5
+    assert set(judged) == {"fail"}

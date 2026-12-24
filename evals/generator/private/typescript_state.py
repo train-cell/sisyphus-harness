@@ -450,7 +450,7 @@ newest text too. Keep the names and the types.""",
 
 # ---------- a state is replaced and never changed ----------
 
-TODO = """// The list of %feature%. A view draws only what is another object than before.
+TASKS = """// The list of %feature%. A view draws only what is another object than before.
 export interface Item {
   id: number;
   title: string;
@@ -471,7 +471,7 @@ export function %name%(items: Item[], action: Action): Item[] {
   return items.map((item) => (item.id === action.id ? { ...item, done: !item.done } : item));
 }
 """
-TODO_CASES = """
+TASKS_CASES = """
 const START = [
   { id: %a%, title: "%one%", done: false },
   { id: %b%, title: "%two%", done: true },
@@ -534,14 +534,14 @@ puts a new item at the end that is not done, `remove` takes the item with this `
 inside the old list. Repair src/items.ts so that each action returns a new array, and the old array
 and the items in it stay as they were. An item that an action does not change has to be the same
 object in the new array, or the view draws too much. Change no other file.""",
-        good={"src/items.ts": TODO},
+        good={"src/items.ts": TASKS},
         imports='import { %name%, type Action, type Item } from "./src/items.ts";',
         seen=(
             "the first item",
             '%name%([], { type: "add", id: 1, title: "a" })',
             '[{ id: 1, title: "a", done: false }]',
         ),
-        helpers=TODO_CASES,
+        helpers=TASKS_CASES,
         calls={
             "one more": (f"step({add})", [[*start, more], start, True, [True] * 3 + [False]]),
             "one is done": (
