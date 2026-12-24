@@ -10,7 +10,7 @@ import { cassetteOf, closeReplays, says, text } from "../../runtime/test/support
 import { cutOff } from "./support/cut-off.ts";
 import { flat, runsIn } from "./support/team.ts";
 import type { Said } from "./support/terminal.ts";
-import { twoModels } from "./support/two-models.ts";
+import { Thinking, twoModels } from "./support/two-models.ts";
 import { bash, Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -27,7 +27,7 @@ afterAll(async () => {
 
 const EDITS = ["--mode", "accept-edits", "--check", "true"];
 const QUESTION = "Allow this once?";
-const REVIEWER = { routing: { reviewer: "large/replay-model" }, takesTime: true };
+const REVIEWER = { routing: { reviewer: "large/replay-model" } };
 const done = (after_ms = 0) => says(text("Έτοιμο.", after_ms));
 const leaves = (after_ms = 0) => says(text('{"decision":"ask","reason":"δεν ξέρω"}', after_ms));
 const isMade = (name: string) => existsSync(shop.inProject(name));
@@ -58,9 +58,9 @@ async function other() {
 }
 /** The model has got so many questions. A busy computer takes its time. */
 const isAsked = (model: ReplayServer, times: number) =>
-  expect.poll(() => model.player.requests.length, { interval: 10, timeout: 60_000 }).toBe(times);
-/** So long a model thinks, while the test asks the kernel as another program. */
-const THINKS_MS = 4_000;
+  expect.poll(() => model.player.requests.length, { interval: 10 }).toBe(times);
+/** A turn with a time waits until the test lets it go on, so that the test can ask the kernel as another program. */
+const WAITS = 1;
 const refusal = (work: Promise<unknown>) =>
   work.then(
     () => "nothing",
@@ -69,12 +69,12 @@ const refusal = (work: Promise<unknown>) =>
 
 describe("a person who is asked after a review", () => {
   it("answers although several answers of the review were never used", async () => {
-    // The model of the review thinks long enough for the other ones, and the last words come late enough to look before the run is over.
+    const thinking = new Thinking();
     const { small, large } = await twoModels(
       shop,
-      [bash("mkdir α"), done(THINKS_MS)],
-      [leaves(THINKS_MS)],
-      REVIEWER,
+      [bash("mkdir α"), done(WAITS)],
+      [leaves(WAITS)],
+      { ...REVIEWER, takesTime: thinking },
     );
     const running = run("y");
     await isAsked(large, 1);
@@ -82,8 +82,10 @@ describe("a person who is asked after a review", () => {
     const old = await byReview("mkdir α");
     await byReview("mkdir b");
     await byReview("mkdir c");
+    thinking.goOn();
     await isAsked(small, 2);
     expect(await refusal(start("mkdir α", old))).toBe("ERR_APPROVAL_EXPIRED");
+    thinking.goOn();
     const ran = await running;
     expect([ran.exit, questions(ran), isMade("α")], flat(ran)).toEqual([0, 1, true]);
     const [used, ...more] = (await answers()).filter((one) => typeof one.used_at === "string");
@@ -110,8 +112,12 @@ describe("a person who is asked after a review", () => {
   });
 
   it("says no, and no review says yes to anything of this task later", async () => {
-    const worker = [bash("mkdir e"), done(THINKS_MS)];
-    const { small } = await twoModels(shop, worker, [leaves()], REVIEWER);
+    const worker = [bash("mkdir e"), done(WAITS)];
+    const thinking = new Thinking();
+    const { small } = await twoModels(shop, worker, [leaves()], {
+      ...REVIEWER,
+      takesTime: thinking,
+    });
     const running = run("n");
     await isAsked(small, 2);
     const heard = small.player.requests[1]?.request.messages.map((one) => one.text).join("\n");
@@ -119,6 +125,7 @@ describe("a person who is asked after a review", () => {
     const { byReview } = await other();
     expect(await refusal(byReview("mkdir e"))).toBe("ERR_APPROVAL_REQUIRED");
     expect(await refusal(byReview("mkdir f"))).toBe("ERR_APPROVAL_REQUIRED");
+    thinking.goOn();
     const ran = await running;
     expect([ran.exit, isMade("e")], flat(ran)).toEqual([0, false]);
   });

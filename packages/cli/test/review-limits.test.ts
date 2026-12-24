@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cassetteOf, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { cutOff } from "./support/cut-off.ts";
 import { at, flat, partOf, runsIn, switchOn } from "./support/team.ts";
-import { twoModels, UNASKED } from "./support/two-models.ts";
+import { Thinking, twoModels, UNASKED } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -24,6 +24,8 @@ const EDITS = ["--mode", "accept-edits"];
 const NONE = ["--check", "true"];
 const done = says(text("Έτοιμο."));
 const allows = says(text('{"decision":"allow","reason":"ordinary"}'));
+/** An answer with a time waits until the test lets the model go on. */
+const WAITS = 1;
 const PRICE = {
   ...{ input_per_mtok: 1, cached_input_per_mtok: 1, output_per_mtok: 1 },
   as_of: "2026-12-01",
@@ -33,13 +35,15 @@ const isMade = (name = "νέο.txt") => existsSync(shop.inProject(name));
 
 describe("a review", () => {
   it("holds only for the script that was read, not for one that took its place meanwhile", async () => {
-    const slow = says(text('{"decision":"allow","reason":"ordinary"}', 1_500));
-    const choices = { ...REVIEWER, takesTime: true };
+    const slow = says(text('{"decision":"allow","reason":"ordinary"}', WAITS));
+    const thinking = new Thinking();
+    const choices = { ...REVIEWER, takesTime: thinking };
     const { large } = await twoModels(shop, [bash("sh a.sh"), done], [slow], choices);
     writeFileSync(shop.inProject("a.sh"), "echo 1 > one.txt\n");
     const running = shop.cli(["run", "Τρέξε το", ...EDITS, ...NONE]);
     while (large.player.requests.length === 0) await new Promise((next) => setTimeout(next, 10));
     writeFileSync(shop.inProject("a.sh"), "echo 2 > two.txt\n");
+    thinking.goOn();
     const ran = await running;
     expect([isMade("one.txt"), isMade("two.txt")], flat(ran)).toEqual([false, false]);
     expect(flat(ran)).toContain("one question of this run had no answer");
@@ -176,17 +180,25 @@ describe("a review", () => {
       at("the person said no", says(text("Ένα."))),
       at("the person said no", says(text("Δύο."))),
     ];
-    // Whichever agent is the first: the review takes longer than the other one needs for its question.
-    const slow = says(text('{"decision":"allow","reason":"ordinary"}', 5_000));
-    await twoModels(shop, both, [slow], { ...REVIEWER, takesTime: true });
+    const slow = says(text('{"decision":"allow","reason":"ordinary"}', WAITS));
+    const thinking = new Thinking();
+    const { small } = await twoModels(shop, both, [slow], { ...REVIEWER, takesTime: thinking });
     const parts = ["--part", ".husky: write .husky/pre-commit", "--part", "δύο: write δύο/x"];
-    const ran = await shop.cli(["run", "Δύο φάκελοι", ...EDITS, ...parts], {
+    const running = shop.cli(["run", "Δύο φάκελοι", ...EDITS, ...parts], {
       isTerminal: true,
       replies: [
         ["Allow this once?", "n"],
         ["Allow this once?", "n"],
       ],
     });
+    // Whichever agent is the first: the review has its answer when the person has said no to the other one.
+    const hasHeardNo = () =>
+      small.player.requests.some(({ request }) =>
+        request.messages.some((one) => one.text.includes("the person said no")),
+      );
+    await expect.poll(hasHeardNo).toBe(true);
+    thinking.goOn();
+    const ran = await running;
     expect(ran.screen.split("Allow this once?"), flat(ran)).toHaveLength(3);
     expect(flat(ran)).not.toContain("has allowed this in your place");
   });

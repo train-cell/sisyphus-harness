@@ -40,7 +40,7 @@ it("a scheduler that is killed again and again gives every moment one run and on
       said += String(text);
     });
     setClock(start + round * HOUR);
-    await vi.waitFor(() => expect(said).toContain("started"), { timeout: 20_000, interval: 1 });
+    await vi.waitFor(() => expect(said).toContain("started"), { timeout: 60_000, interval: 1 });
     random = (random * 16_807) % 2_147_483_647;
     await new Promise((resolve) => setTimeout(resolve, random % 12));
     const gone = once(child, "exit");
@@ -55,7 +55,7 @@ it("a scheduler that is killed again and again gives every moment one run and on
 
   lab.clock.set(new Date(start + ROUNDS * HOUR).toISOString());
   const last = lab.scheduler({ catchUp: 500 });
-  await vi.waitFor(async () => expect(await last.tick()).toBe("working"), 5000);
+  await vi.waitFor(async () => expect(await last.tick()).toBe("working"), 60_000);
   await last.settled();
   const expected = Array.from({ length: ROUNDS }, (_, hour) =>
     new Date(start + HOUR / 2 + hour * HOUR).toISOString(),

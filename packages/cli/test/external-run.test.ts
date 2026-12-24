@@ -258,9 +258,7 @@ describe("a start that never happens", () => {
     const before = await set({ does: "sleep 3", isLost: true });
     const running = shop.cli([...wordsOf({ does: "" }), "--wait-minutes", "2"]);
     expect((await allow(shop, await shop.questionCode())).exit).toBe(0);
-    await expect
-      .poll(async () => (await outsideSince(shop, before))[0]?.begins, { timeout: 30_000 })
-      .toBeDefined();
+    await expect.poll(async () => (await outsideSince(shop, before))[0]?.begins).toBeDefined();
     expect((await shop.cli(["external", "off", "claude"])).exit).toBe(0);
     const ran = await running;
     bothOn(shop, programs);

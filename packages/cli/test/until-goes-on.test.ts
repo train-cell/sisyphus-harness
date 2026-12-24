@@ -81,7 +81,7 @@ describe("a test that was bent in one task", () => {
     const { small } = await sceneOf(shop, [BEND, slow], undefined, { takesTime: true });
     const { child, gone } = startRun(shop, "Διόρθωσε", [...EDITS, ...UNTIL]);
     try {
-      await expect.poll(() => small.player.requests.length, { timeout: 20_000 }).toBe(2);
+      await expect.poll(() => small.player.requests.length).toBe(2);
     } finally {
       child.kill("SIGINT");
       await gone;
@@ -109,7 +109,7 @@ describe("a test that was bent in one task", () => {
     const { child, gone } = startRun(shop, "Διόρθωσε", [...EDITS, ...UNTIL]);
     const now = () => readFileSync(shop.inProject("check.test.sh"), "utf8");
     try {
-      await expect.poll(now, { timeout: 30_000 }).toBe("true\n");
+      await expect.poll(now).toBe("true\n");
     } finally {
       child.kill("SIGINT");
       await gone;

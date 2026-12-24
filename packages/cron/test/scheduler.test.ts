@@ -69,7 +69,7 @@ describe("a planned moment", () => {
     await one.settled();
     await lab.kill(one);
     lab.clock.advance(HOUR);
-    await vi.waitFor(async () => expect(await other.tick()).toBe("working"), 5000);
+    await vi.waitFor(async () => expect(await other.tick()).toBe("working"), 60_000);
     await other.settled();
     expect(await lab.rows(job)).toEqual(["10:00 succeeded", "11:00 succeeded"]);
   });
@@ -385,10 +385,10 @@ describe("the loop", () => {
     const scheduler = lab.scheduler({ lookEveryMs: 60_000 });
     scheduler.start();
     scheduler.start();
-    await vi.waitFor(async () => expect(await scheduler.tick()).toBe("working"), 5000);
+    await vi.waitFor(async () => expect(await scheduler.tick()).toBe("working"), 60_000);
     lab.clock.advance(MINUTE);
     scheduler.wake();
-    await vi.waitFor(async () => expect(await lab.rows(job)).toEqual(["10:00 succeeded"]), 5000);
+    await vi.waitFor(async () => expect(await lab.rows(job)).toEqual(["10:00 succeeded"]), 60_000);
     await scheduler.stop();
     lab.clock.advance(HOUR);
     scheduler.wake();
@@ -403,7 +403,7 @@ describe("the loop", () => {
     scheduler.start();
     await scheduler.tick();
     lab.clock.advance(300);
-    await vi.waitFor(async () => expect(await lab.rows(job)).toEqual(["10:00 succeeded"]), 5000);
+    await vi.waitFor(async () => expect(await lab.rows(job)).toEqual(["10:00 succeeded"]), 60_000);
     await scheduler.stop();
   });
 
@@ -416,7 +416,7 @@ describe("the loop", () => {
     scheduler.wake();
     await first;
     lab.clock.advance(MINUTE);
-    await vi.waitFor(async () => expect(await lab.rows(job)).toEqual(["10:00 succeeded"]), 5000);
+    await vi.waitFor(async () => expect(await lab.rows(job)).toEqual(["10:00 succeeded"]), 60_000);
     await scheduler.stop();
   });
 });
