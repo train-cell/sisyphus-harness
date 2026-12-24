@@ -1,7 +1,8 @@
-//! JSON keeps its shape: every object shows its members, long lists show their first elements and those that say what is wrong,
-//! and long texts lose their middle. Numbers and names are copied as they were written, never read and written again.
+//! JSON keeps its shape: long lists and large objects show their first parts and those that say what is wrong, and long texts lose
+//! their middle. Numbers and names are copied as they were written, never read and written again.
 
 use super::letters::shortened;
+use super::signs::{Level, level};
 use super::{Filtered, Format, LeftOut};
 use serde::de::IgnoredAny;
 use std::fmt::Write as _;
@@ -35,7 +36,7 @@ enum Node<'a> {
 
 struct Item<'a> {
     node: Node<'a>,
-    /// Something in it speaks of an error.
+    /// It speaks of an error, by its name or by something in it.
     is_trouble: bool,
 }
 
@@ -135,9 +136,9 @@ impl<'a> Reader<'a> {
                     let name = reader.string()?;
                     reader.peek().filter(|sign| *sign == b':')?;
                     reader.at += 1;
-                    let item = reader.item(depth + 1)?;
-                    is_trouble =
-                        is_trouble || item.is_trouble || speaks_of_trouble(name, &item.node);
+                    let mut item = reader.item(depth + 1)?;
+                    item.is_trouble = item.is_trouble || speaks_of_trouble(name, &item.node);
+                    is_trouble = is_trouble || item.is_trouble;
                     members.push((name, item));
                     Some(())
                 })?;
@@ -151,10 +152,8 @@ impl<'a> Reader<'a> {
                     self.word()
                 };
                 let node = Node::Leaf(leaf);
-                Some(Item {
-                    node,
-                    is_trouble: false,
-                })
+                let is_trouble = sign == b'"' && level(leaf) == Level::Error;
+                Some(Item { node, is_trouble })
             }
         }
     }
@@ -252,13 +251,13 @@ impl Page {
                 self.fits()
             }
             Node::List(items) => {
-                let chosen = chosen(items, self.list);
+                let chosen = chosen(items, self.list, |item| item.is_trouble);
                 self.group(('[', ']'), depth, items.len(), &chosen, |page, at| {
                     page.item(&items[at], depth + 1)
                 })
             }
             Node::Object(members) => {
-                let chosen: Vec<usize> = (0..members.len().min(self.object)).collect();
+                let chosen = chosen(members, self.object, |(_, item)| item.is_trouble);
                 self.group(('{', '}'), depth, members.len(), &chosen, |page, at| {
                     let (name, item) = &members[at];
                     page.leaf(name);
@@ -347,16 +346,17 @@ impl Page {
     }
 }
 
-/// Up to `most` places of a list, in their order: the first element, then those that speak of trouble, then the next ones.
-fn chosen(items: &[Item<'_>], most: usize) -> Vec<usize> {
+/// Up to `most` places of a list or an object, in their order: the first one, then those that speak of trouble, then the next
+/// ones.
+fn chosen<Part>(items: &[Part], most: usize, is_trouble: impl Fn(&Part) -> bool) -> Vec<usize> {
     if items.len() <= most {
         return (0..items.len()).collect();
     }
-    let trouble = (1..items.len()).filter(|at| items[*at].is_trouble);
+    let trouble = (1..items.len()).filter(|at| is_trouble(&items[*at]));
     let mut places: Vec<usize> = std::iter::once(0).chain(trouble).take(most).collect();
     let mut next = 1;
     while places.len() < most {
-        if !items[next].is_trouble {
+        if !is_trouble(&items[next]) {
             places.push(next);
         }
         next += 1;

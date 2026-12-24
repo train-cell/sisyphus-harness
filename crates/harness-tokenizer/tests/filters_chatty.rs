@@ -134,3 +134,46 @@ fn a_failing_check_of_node_is_shown_with_its_name_among_the_totals_that_others_p
         .find(|left| left.what == "passed tests");
     assert_eq!(passed.map(|left| left.count), Some(600));
 }
+
+#[test]
+fn a_failing_check_in_an_object_with_one_member_for_each_name_is_shown() {
+    let checks = |bad: &str| {
+        let member = |at: usize| match at {
+            300 => format!("\"test_μνήμη\": {bad}"),
+            _ => format!("\"test_{at}\": {{\"status\": \"passed\", \"message\": \"\"}}"),
+        };
+        let members: Vec<String> = (0..500).map(member).collect();
+        format!("{{\"tests\": {{{}}}}}", members.join(", "))
+    };
+    // The member itself can say it, or what is in it.
+    for bad in [
+        "{\"status\": \"failed\", \"message\": \"assert 3 == 4\"}",
+        "[{\"error\": \"assert 3 == 4\"}]",
+    ] {
+        says(
+            &checks(bad),
+            Format::Json,
+            &["\"test_0\"", "\"test_μνήμη\"", "assert 3 == 4"],
+        );
+    }
+    let last = format!(
+        "{{{}\"errors\": [\"assert 3 == 4\"]}}",
+        each(500, |at| format!("\"name_{at}\": \"τιμή {at}\","))
+    );
+    says(&last, Format::Json, &["\"name_0\"", "assert 3 == 4"]);
+}
+
+#[test]
+fn an_error_in_a_list_of_sentences_is_shown() {
+    let rows = |from: usize| each(500, |at| format!("\"row {} is there\",", at + from));
+    let text = format!(
+        "[{}\"ERROR: ο δίσκος γέμισε\",{}\"end\"]",
+        rows(0),
+        rows(500)
+    );
+    says(
+        &text,
+        Format::Json,
+        &["\"row 0 is there\"", "ERROR: ο δίσκος γέμισε"],
+    );
+}
