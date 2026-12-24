@@ -120,7 +120,8 @@ say({ action: "modify", reason: "μια σειρά", changed_arguments: { path, 
     const numbers = `${Array.from({ length: count }, (_, index) => index).join(",")},`;
     expect(answer.values).toEqual({ path: "src/a", text: numbers });
     expect(log.executions(0)).toHaveLength(count);
-  });
+    // A hundred programs in the sandbox, one after the other.
+  }, 900_000);
 
   it("leaves out a hook for other tools", async () => {
     const { hooks, runner } = await hooksOf([

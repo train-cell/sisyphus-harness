@@ -3,7 +3,7 @@
  * runs, with refused answers, long outputs, steering, errors and repeats in them. The random numbers come from a seed, so
  * a failure can be repeated.
  */
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { FlagSet } from "../../src/flags/registry.ts";
 import {
   args,
@@ -17,6 +17,8 @@ import {
 } from "../support/replay.ts";
 import { closePlaces, closeTasks, run } from "../support/task.ts";
 
+// Each test is 60 whole runs with the real record. That is much work, and nobody waits for anything in it.
+vi.setConfig({ testTimeout: 900_000 });
 afterEach(closeReplays);
 afterEach(closePlaces);
 afterAll(closeTasks);
