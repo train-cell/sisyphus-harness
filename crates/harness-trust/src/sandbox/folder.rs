@@ -153,13 +153,15 @@ pub(super) fn remove_empty(top: &Path) {
     }
 }
 
+/// The locks of a folder. Who has them may remove it.
+const LAST: [&str; 2] = ["held", MAKER];
+
 /// The names in a folder of a run, in the order in which they are removed. Whoever removes it can be killed after each one, and the next
 /// kernel must be able to go on. First the pipe, because without it nobody looks for programs of this run any more. Then the file that says
 /// who belongs to the run, before the one that keeps everybody else out: without `member` nobody looks like a program of the run, and without
-/// `canary` everybody could. The two locks go last.
+/// `canary` everybody could. The two locks go last, and only when nothing else is left: without them no kernel comes for the folder again.
 fn order(top: &Path) -> Vec<PathBuf> {
     const FIRST: [&str; 3] = ["ready", "life", "member"];
-    const LAST: [&str; 2] = ["held", MAKER];
     let entries = fs::read_dir(top).into_iter().flatten().flatten();
     let others = entries
         .map(|entry| entry.path())
@@ -177,10 +179,22 @@ fn order(top: &Path) -> Vec<PathBuf> {
 fn remove(top: &Path) {
     open_folders(top);
     for path in order(top) {
+        let is_lock = LAST.iter().any(|name| path.ends_with(name));
+        if is_lock && holds_more(top) {
+            return;
+        }
         remove_one(&path);
     }
-    // intentionally ignored: what cannot be removed stays in the folder for temporary files, which the system clears.
+    // intentionally ignored: an empty folder that stays goes with a later kernel.
     let _ = fs::remove_dir(top);
+}
+
+/// True when something beside the locks is there, or when nobody can say so.
+fn holds_more(top: &Path) -> bool {
+    let is_lock = |entry: fs::DirEntry| LAST.iter().any(|name| entry.path().ends_with(name));
+    fs::read_dir(top).map_or(true, |mut entries| {
+        !entries.all(|entry| entry.is_ok_and(is_lock))
+    })
 }
 
 fn remove_one(path: &Path) {

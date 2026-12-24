@@ -188,6 +188,8 @@ fn a_folder_of_which_only_a_part_is_left_goes_with_the_next_kernel() {
             let names = order(&place);
             assert_eq!(names.len(), fs::read_dir(&place).unwrap().count());
             names[..removed].iter().for_each(|path| remove_one(path));
+            // Without the canary everybody could look like a program of this run.
+            assert!(place.join("canary").exists() || !place.join("member").exists());
             grow_old(&place);
             super::super::warden::end_left_runs(&boxes);
             // A program that another test starts at this moment holds a copy of every open file until its own code runs.
