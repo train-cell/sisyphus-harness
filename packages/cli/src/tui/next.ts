@@ -7,8 +7,11 @@ import { PersonNeeded } from "../errors.ts";
 import type { Io } from "../io.ts";
 import { readModels } from "../models/settings.ts";
 import { shortId } from "../runs.ts";
+import { type Cast, castFor } from "../team/cast.ts";
+import { wayText } from "../team/ways.ts";
 import type { Job } from "../work/begin.ts";
 import { type Copy, copyFor, dropCopy, leftOut } from "../work/copy.ts";
+import { storedFlags } from "../work/flags.ts";
 import type { FoundProject } from "../work/project.ts";
 import { mustBeUsable } from "../work/provider.ts";
 import {
@@ -51,10 +54,10 @@ export async function startNext(given: Given): Promise<Next | null> {
   const { system, sessionId, choices, env, appHome, note } = given;
   const { mode, caps, last, preference } = choices;
   const { widerChecks: isWide } = EFFORTS[preference];
-  let chosen: Chosen | null = null;
+  let cast: Cast | null = null;
   const choose = async (goal: string): Promise<Chosen["privacy"]> => {
-    chosen = await chosenFor(given, goal);
-    return chosen.privacy;
+    cast = await castIn(given, goal);
+    return cast.chosen.privacy;
   };
   let copy: { readonly from: string; readonly made: Copy } | null = null;
   const inCopy = async (project: FoundProject, runId: string): Promise<FoundProject> => {
@@ -84,8 +87,8 @@ export async function startNext(given: Given): Promise<Next | null> {
   if (found === null) return null;
   const { message, contract, grant } = found;
   const run = { messageId: message.id, text: message.text, runId: contract.run_id };
-  if (grant === null || chosen === null) return { ...run, job: null };
-  const by: Chosen = chosen;
+  if (grant === null || cast === null) return { ...run, job: null };
+  const { chosen: by, way, planner }: Cast = cast;
   await system.call("route.record", recordOfChoice(by, contract.run_id, 0));
   const { nodes } = await new SessionTrees(system).read(sessionId);
   return {
@@ -98,33 +101,44 @@ export async function startNext(given: Given): Promise<Next | null> {
       after: nodes.findLast((node) => node.run_id !== contract.run_id)?.entry.entry_id ?? null,
       hasServers: contract.tool_classes.includes("mcp"),
       goalMessage: message.id,
+      ...(planner === null ? {} : { planner }),
+      ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
     },
   };
 }
 
-/** The same choice that `run` makes for a conversation that goes on. */
-async function chosenFor(given: Given, goal: string): Promise<Chosen> {
+/** The same choices that `run` makes for a conversation that goes on: who does it, and who plans and reviews when a flag says so. */
+async function castIn(given: Given, goal: string): Promise<Cast> {
   const { system, choices, appHome, note, tell } = given;
   const { mode, caps, last, named, preference } = choices;
   const { root } = last.contract.project;
   const story = await storyOf(system, last.contract.run_id);
   const [setup, own] = [await readProject(root), await readOwn(appHome)];
+  const file = await readModels(appHome);
+  const changes = mode !== "plan";
+  // What a conversation holds stays on this computer until the person names another place for it.
+  const localOnly = named === undefined && last.contract.privacy.local_only;
+  // Each server has its own time to answer.
+  const { signal } = new AbortController();
   const chosen = await chooseForRun({
-    ...{ system, appHome, file: await readModels(appHome), root, goal, caps, preference, note },
-    changes: mode !== "plan",
+    ...{ system, appHome, file, root, goal, caps, preference, note, changes, localOnly, signal },
     places: [],
     ...(named === undefined ? {} : { named }),
     before: { model: last.model, tokens: await heldIn(system, last.contract, story) },
-    // What a conversation holds stays on this computer until the person names another place for it.
-    localOnly: named === undefined && last.contract.privacy.local_only,
     wordBytes: bytesOf([...own.instructions, ...setup.instructions]),
-    // Each server has its own time to answer.
-    signal: new AbortController().signal,
   });
   mustBeUsable(chosen.model);
   const what =
     named !== undefined || story.setup === null ? null : whatChanged(story.setup, chosen.model);
   if (what !== null) throw new PersonNeeded(`${what}. The message waits. ${waysOn(chosen.model)}`);
   tell(announced(chosen, caps));
-  return chosen;
+  const { contract, scope } = last;
+  const cast = await castFor({
+    ...{ chosen, file, goal, localOnly, note, signal, changes, cwd: root },
+    ...{ given: { options: {} }, goesOn: true, isCommitted: false },
+    rows: await storedFlags(system),
+    contract: { project: contract.project, editable_scope: [...scope] },
+  });
+  if (cast.way.plan !== null) tell(wayText(cast.way.choice, cast.planner, chosen.model.name));
+  return cast;
 }

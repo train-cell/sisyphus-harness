@@ -42,7 +42,7 @@ ${Object.values(ORCHESTRATION_FLAGS)
   .join("\n")}`;
 
 /** The way that somebody has typed, or null. */
-export function askedWay(given: Given): Way | null {
+export function askedWay(given: Pick<Given, "options">): Way | null {
   const { options } = given;
   const isTyped = (name: keyof typeof WAY_OPTIONS) => {
     const value = options[name];
@@ -62,7 +62,8 @@ export function askedWay(given: Given): Way | null {
 }
 
 export interface WayWanted {
-  readonly given: Given;
+  /** What the person has typed. */
+  readonly given: Pick<Given, "options">;
   /** The folder in which the person is. */
   readonly cwd: string;
   readonly modelId: string;
@@ -164,7 +165,7 @@ export async function listedParts(
 
 const MOST_LETTERS = 200_000;
 
-async function scriptIn(given: Given, cwd: string): Promise<string> {
+async function scriptIn(given: Pick<Given, "options">, cwd: string): Promise<string> {
   const file = textOf(given, "script") ?? "";
   let script: string;
   try {
