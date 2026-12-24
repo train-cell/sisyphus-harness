@@ -302,6 +302,87 @@ fn a_run_that_waits_or_has_ended_is_not_taken_over() {
     );
 }
 
+/// A cancel does not undo what was dispatched, and its worker can still say what came of it. Once it is lost nobody can.
+#[test]
+fn what_a_lost_worker_left_open_in_an_ended_run_becomes_unknown_once() {
+    let (home, ledger) = setup();
+    running(&ledger);
+    let sent = effects::prepare(&ledger, RUN, 0, &write_effect("α.txt")).unwrap();
+    effects::dispatch(&ledger, &sent.effect_id, 0).unwrap();
+    let state = |id: &str| effects::get(&ledger, id).unwrap().state;
+    assert!(!runs::abandon_ended(&ledger, RUN, LOST).unwrap());
+    assert_eq!(
+        state(&sent.effect_id),
+        EffectState::Dispatched,
+        "the run goes on"
+    );
+    let cancel = CancelRun {
+        key: key("cancel"),
+        run_id: RUN.into(),
+        reason: "user_cancelled".into(),
+        note: None,
+    };
+    runs::cancel(&ledger, &cancel).unwrap();
+    let events = count(&home, "stream_events");
+    assert!(!runs::abandon_ended(&ledger, RUN, ALIVE).unwrap());
+    assert_eq!(state(&sent.effect_id), EffectState::Dispatched);
+
+    assert!(runs::abandon_ended(&ledger, RUN, LOST).unwrap());
+    assert_eq!(state(&sent.effect_id), EffectState::Unknown);
+    let run = runs::get(&ledger, RUN).unwrap();
+    assert_eq!((run.state, run.lease_epoch), (RunState::Cancelled, 1));
+    assert_eq!(
+        count(&home, "stream_events"),
+        events,
+        "the last event stays the last"
+    );
+    assert_eq!(
+        code(effects::confirm(&ledger, &sent.effect_id, 0)),
+        "ERR_STALE_LEASE"
+    );
+    assert!(!runs::abandon_ended(&ledger, RUN, LOST).unwrap());
+    assert_eq!(
+        runs::get(&ledger, RUN).unwrap(),
+        run,
+        "nothing is left to do"
+    );
+    effects::reconcile(&ledger, &sent.effect_id).unwrap();
+}
+
+/// A worker can be lost while it waits for a model, with a charge and no effect. The charge stays counted, and it is reserved no more.
+#[test]
+fn the_charge_of_an_ended_run_whose_worker_is_lost_is_no_longer_reserved() {
+    let (_home, ledger) = setup();
+    running(&ledger);
+    let ask = Reservation {
+        run_id: RUN.into(),
+        attempt: 1,
+        provider_id: "local".into(),
+        tokens_high: 100,
+        cost_usd_high: None,
+    };
+    let entry = budget::reserve(&ledger, &ask).unwrap();
+    let cancel = CancelRun {
+        key: key("cancel"),
+        run_id: RUN.into(),
+        reason: "user_cancelled".into(),
+        note: None,
+    };
+    runs::cancel(&ledger, &cancel).unwrap();
+    let kind = || budget::get(&ledger, &entry.entry_id).unwrap().kind;
+    assert!(!runs::abandon_ended(&ledger, RUN, ALIVE).unwrap());
+    assert_eq!(kind(), BudgetEntryKind::Reserved);
+    assert!(runs::abandon_ended(&ledger, RUN, LOST).unwrap());
+    assert_eq!(kind(), BudgetEntryKind::Uncertain);
+    assert_eq!(runs::get(&ledger, RUN).unwrap().lease_epoch, 1);
+    assert_eq!(
+        code(budget::refund(&ledger, &entry.entry_id, 0)),
+        "ERR_STALE_LEASE",
+        "nobody may say any more that it was not used"
+    );
+    assert!(!runs::abandon_ended(&ledger, RUN, LOST).unwrap());
+}
+
 #[test]
 fn the_charge_of_a_lost_worker_stays_counted() {
     let (_home, ledger) = setup();

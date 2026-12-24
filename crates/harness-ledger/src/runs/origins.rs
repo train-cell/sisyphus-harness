@@ -5,9 +5,11 @@
 use crate::codec::{enum_of, text_of};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
+use crate::runs::is_terminal;
 use harness_protocol::contracts_generated::run_generated::Surface;
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use std::collections::BTreeSet;
 
 /// Writes the origin of a new run. A run that says nothing comes from what its parent comes from, and without a parent from
 /// what its session is for.
@@ -62,16 +64,17 @@ fn recorded(connection: &Connection, run_id: &str) -> Result<(OriginId, Option<S
     Ok((enum_of(&origin)?, parent))
 }
 
-/// The origin of a run, then those of every run above it. A run in a session of an evaluation is work of an evaluation,
-/// whatever it said.
+/// The origin of a run, then those of every run above it. A run in a session of an evaluation or of the calendar is work of an
+/// evaluation or of the calendar, whatever it said.
 pub fn origins_in(connection: &Connection, run_id: &str) -> Result<Vec<OriginId>> {
     let mut origins = Vec::new();
     let mut next = Some(run_id.to_owned());
     while let Some(run_id) = next {
         let (origin, parent) = recorded(connection, &run_id)?;
         origins.push(origin);
-        if origin != OriginId::EvalRun && surface_of(connection, &run_id)? == Surface::Eval {
-            origins.push(OriginId::EvalRun);
+        let of_session = of_surface(surface_of(connection, &run_id)?);
+        if of_session != OriginId::User && of_session != origin {
+            origins.push(of_session);
         }
         next = parent;
     }
@@ -96,4 +99,57 @@ pub fn foreground(ledger: &Ledger, since_utc: &str) -> Result<usize> {
         )?)
     })?;
     Ok(usize::try_from(count).unwrap_or(usize::MAX))
+}
+
+/// Whether a person asked for a run that is about to be created, or for a run above it. The other ones wait for room. A session
+/// that is not there counts as one of a person, because the submit refuses it with its own answer.
+pub fn is_for_a_person(
+    ledger: &Ledger,
+    session_id: &str,
+    parent_run_id: Option<&str>,
+    stated: Option<OriginId>,
+) -> Result<bool> {
+    ledger.read(|connection| {
+        let surface: Option<String> = connection
+            .query_row(
+                "SELECT surface FROM sessions WHERE session_id = ?1",
+                [session_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(surface) = surface else {
+            return Ok(true);
+        };
+        let mut origins = match parent_run_id {
+            Some(parent) => origins_in(connection, parent)?,
+            None => Vec::new(),
+        };
+        origins.extend(stated);
+        origins.push(of_surface(enum_of(&surface)?));
+        Ok(origins.iter().all(|origin| *origin == OriginId::User))
+    })
+}
+
+/// Which of these runs work: they have not ended, and none of the runs below them is among these. A run waits for the one below it.
+pub fn working(ledger: &Ledger, run_ids: &[String]) -> Result<Vec<String>> {
+    let ids = serde_json::json!(run_ids).to_string();
+    let rows: Vec<(String, Option<String>, String)> = ledger.read(|connection| {
+        let mut rows = connection.prepare(
+            "SELECT run_id, parent_run_id, state FROM runs WHERE run_id IN (SELECT value FROM json_each(?1))",
+        )?;
+        let rows = rows.query_map([&ids], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    })?;
+    let mut open = Vec::new();
+    for (run_id, parent, state) in rows {
+        if !is_terminal(enum_of(&state)?) {
+            open.push((run_id, parent));
+        }
+    }
+    let waiting: BTreeSet<String> = open
+        .iter()
+        .filter_map(|(_, parent)| parent.clone())
+        .collect();
+    let all = open.into_iter().map(|(run_id, _)| run_id);
+    Ok(all.filter(|run_id| !waiting.contains(run_id)).collect())
 }

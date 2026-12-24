@@ -20,8 +20,8 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M1.5 | Tools | §7.2, §7.4, H4 | done | df9c1dd92936 |
 | M1.6 | Edits and code intelligence | §7.5, H4 | done | 930b34fc0653 |
 | M1.7 | Hooks | H5 | done | 6d631830ec95 |
-| M1.8 | Interaction | §7.6 | not started | - |
-| M1.9 | Entry points | §7.7, H12 | not started | - |
+| M1.8 | Interaction | §7.6 | building | - |
+| M1.9 | Entry points | §7.7, H12 | done | c28846286520 |
 | M2.1 | Model profiles | §8.1 | not started | - |
 | M2.2 | Router | §8.2, §8.5, H8 | not started | - |
 | M2.3 | Orchestration modes | §8.3, H4 | not started | - |
@@ -92,28 +92,34 @@ Decision of the owner on 2026-12-23. It replaces the team table and the agent li
 
 ## Work in progress
 
-State of 2026-12-24, 00:35. Build gate M0 has passed (tag `m0-build`), 14 of 61 chunks are on main, M1.6 is the last one.
-The order of landing is M3.1 with M3.2 and M3.4, M3.6, M6.1 (all by decision D27), then M1.8, M1.9 and M2.1.
+State of 2026-12-24, 02:35. Build gate M0 has passed (tag `m0-build`), 19 of 61 chunks are on main, M6.1 is the last one.
+The order of landing is M1.9, M3.3, M2.1, M3.5, M2.5, M2.2 (by decision D27 where a card names a chunk that is not on main yet).
 
-- M3.1, M3.2, M3.4 (`build/M3.1`, one branch, because their reviewed repairs cannot be separated) and M3.6 (`build/M3.6`): reviewed
-  and repaired. An agent joins them with main.
-- M6.1 (`build/M6.1`, scheduler): the second reviewer looks at the repairs. The feature flag and the start by the daemon come after M1.9.
-- M1.8 (`build/M1.8`, interaction): the finished part is reviewed twice and repaired (5aa6b9c). It has to be joined with main. Jobs,
-  rewind and the renewal of a token are not built, see "Waits for the owner".
-- M1.9 (`build/M1.9`, entry points): the terminal interface and the hardware bench of Appendix J are joined into it. An agent reviews the
-  terminal interface. Then: join main and M1.8, measure the speed on a quiet computer (R26), full check, second review of its Ring 0
-  part. The questions as a real terminal shows them after repair 3a4178b were not seen: the permission system refused
-  that check, and nobody repeats it in another form.
-- M2.1 (`build/M2.1`, stacked on M1.9): built, with `bench model` (J2), the levels in the kernel (J3), the profiles and the requests with a
-  key. Open: the full check, two reviews, the join with M1.9, and new numbers for its migrations.
+- M1.9 (`build/M1.9`, entry points): joined with main and with the finished part of M1.8 (D30), reviewed twice in its Ring 0 part and
+  repaired, full check green. It lands now.
+- M3.3 (`build/M3.3`, corrections and `/learn`): built, reviewed, repaired, joined with main. It lands after M1.9.
+- M3.5 (`build/M3.5`, show me once): built. An agent reviews and repairs it.
+- M2.1 (`build/M2.1`, model profiles, Appendix J2 and J3): both reviews are done. An agent repairs what the second one found. Then: a short
+  look at the repairs of Ring 0, the join with M1.9, the next free number for its migration, `.cache/fix-digest.sh`, full check.
+- M2.5 (`build/M2.5`, background compaction, stacked on M1.9): an agent builds it.
+- M2.2 (`build/M2.2`, router, stacked on M2.1): the choice, the detours, the costs and the recipe work from end to end. Open: `resume --model`,
+  the interface of the terminal after the join with M1.9, the guide, decision D31, the trace, two reviews.
+- M1.8 (`build/M1.8`, interaction): the finished part lands with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
+  "Waits for the owner".
+
+That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9).
 
 ## Waits for the owner
 
-The permission system of the build refused three steps of M1.8 on 2026-12-23, and nobody does them in another form before the
-owner has allowed them: (1) the change of `crates/harness-kernel/src/table.rs` for background jobs, with the stop of one command and the
-renewal of a run token; (2) the pick of commit 0b1fa28 and the new file `packages/runtime/src/interaction/rewind.ts`; (3) the snapshots of
-the work tree with their tests. The rows M1.8-R2, R3 and R15 stay open until then, so M1.8 and everything that depends on it cannot
-land. The unfinished text lies in `.cache/scratch/M1.8/`.
+The permission system of the build refused these steps, and nobody does them in another form before the owner has allowed them:
+
+- Three steps of M1.8 (2026-12-23): (1) the change of `crates/harness-kernel/src/table.rs` for background jobs, with the stop of one command
+  and the renewal of a run token; (2) the pick of commit 0b1fa28 and the new file `packages/runtime/src/interaction/rewind.ts`; (3) the
+  snapshots of the work tree with their tests. The rows M1.8-R2, R3 and R15 stay open until then, so M1.8, gate M1 and what depends on
+  them cannot be finished. The unfinished text lies in `.cache/scratch/M1.8/`.
+- One step of the review of M2.1 (2026-12-24): to end judged code together with its judge (`python/harness_eval/graders/processes.py` and a
+  handler for the end signal in `python/harness_eval/ability/__main__.py`). Without it, judged code that never ends can live longer than the
+  examiner when the examiner is stopped from outside. A test that shows it lies in `.cache/scratch/M2.1-review/`.
 
 ## Incident of 2026-12-23, 16:24
 

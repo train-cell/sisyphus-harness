@@ -31,6 +31,7 @@ export interface OpenQuestion {
   readonly request: ActionRequest | null;
   readonly answer: PermissionAnswer | null;
   readonly hookAsk: string | null;
+  readonly wallMs?: number | undefined;
 }
 
 /**
@@ -39,7 +40,7 @@ export interface OpenQuestion {
  */
 export async function askSomebody(
   { contract, approver }: Omit<Judges, "kernel">,
-  { tool, summary, request, answer, hookAsk }: OpenQuestion,
+  { tool, summary, request, answer, hookAsk, wallMs }: OpenQuestion,
   inKernel: boolean,
   signal: AbortSignal,
   whom?: "person",
@@ -50,6 +51,7 @@ export async function askSomebody(
   }
   const answeredBy = answer?.answered_by ?? "review";
   const ring = answer?.ring ?? null;
+  const isCommand = inKernel && request?.permission === "process_exec";
   const given = await approver.ask(
     {
       contract,
@@ -59,11 +61,12 @@ export async function askSomebody(
       reason,
       answeredBy: whom ?? answeredBy,
       ring,
+      inKernel: isCommand,
+      ...(wallMs === undefined ? {} : { wallMs }),
     },
     signal,
   );
   if (!given.yes) return no("ERR_APPROVAL_DENIED", `it was not allowed: ${given.reason}`);
-  const isCommand = inKernel && request?.permission === "process_exec";
   if (!isCommand && (request === null || answeredBy !== "person")) return { allow: true };
   // What only a person may allow has to be in the kernel: a yes that this process claims is no yes of a person.
   if (given.approvalId === undefined || !isCommand) {

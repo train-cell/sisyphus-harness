@@ -28,16 +28,22 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
 /// Methods that Appendix B does not have, with the chunk that added each one. Decision 0002 says what they do and why the
 /// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
 const ADDED: &[(&str, &str)] = &[
+    ("ability.hardware", "M1.9"),
+    ("ability.record_hardware", "M1.9"),
     ("codeidx.changes", "M1.6"),
     ("codeidx.open_server", "M1.6"),
     ("codeidx.read", "M1.6"),
     ("codeidx.talk_server", "M1.6"),
+    ("ledger.outbox_pending", "M1.8"),
+    ("ledger.session_entries", "M1.8"),
     ("ledger.get_entry", "M3.2"),
     ("ledger.record_organ", "M3.4"),
     ("ledger.organ_accounts", "M3.4"),
     ("ledger.pin_organ", "M3.4"),
     ("ledger.organ_usage", "M3.4"),
     ("run.append_event", "M1.3"),
+    ("run.list", "M1.9"),
+    ("trust.approval_list", "M1.9"),
     ("run.close", "M1.3"),
     ("run.dispatch_effect", "M1.3"),
     ("run.finish", "M1.3"),
@@ -225,7 +231,13 @@ fn every_method_names_its_types_and_every_named_type_exists() {
             );
         }
     }
+    let mut names = std::collections::BTreeSet::new();
     for shape in SHAPES {
+        assert!(
+            names.insert(shape.name),
+            "{} is described twice",
+            shape.name
+        );
         for (member, ty) in shape.fields {
             assert!(
                 known_type(ty, types),

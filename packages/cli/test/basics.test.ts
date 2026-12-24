@@ -1,0 +1,201 @@
+/** Arguments, exit codes, widths and the one result: what no kernel is needed for (plan H12). */
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BRAND, type KernelClient, KernelError } from "@harness/protocol";
+import { describe, expect, it } from "vitest";
+import { commandIn, readArguments } from "../src/arguments.ts";
+import { COMMANDS } from "../src/commands.ts";
+import { EXIT, EXIT_MEANING, exitOfError, exitOfRun } from "../src/exit.ts";
+import { findRun } from "../src/runs.ts";
+import { cells, duration, fit, table, wrapped } from "../src/show/look.ts";
+import { cli } from "./support/terminal.ts";
+
+const shape = {
+  name: "do",
+  places: ["RUN", "MORE?"],
+  options: { after: { type: "string" } },
+} as const;
+
+describe("arguments", () => {
+  it("are read, with a dash for the standard input and Greek words", () => {
+    const given = readArguments(shape, ["-", "ναι", "--after", "3", "--jsonl"]);
+    expect([given.places, given.options.after, given.form]).toEqual([["-", "ναι"], "3", "jsonl"]);
+    expect(readArguments(shape, ["a", "--", "--after"]).places).toEqual(["a", "--after"]);
+  });
+
+  it.each([
+    [[], "do needs RUN"],
+    [["a", "b", "c"], 'do does not take "c"'],
+    [["a", "--unknown"], "Unknown option '--unknown'"],
+    [["a", "--after"], "--after"],
+    [["a", "--json", "--jsonl"], "not both"],
+    [["a", "--json=yes"], "--json"],
+  ])("%j are refused, and the message says why", (words, why) => {
+    expect(() => readArguments(shape, words)).toThrow(why);
+  });
+
+  it("find the longer name first", () => {
+    const [one, two] = [
+      { ...shape, name: "eval" },
+      { ...shape, name: "eval compare" },
+    ];
+    expect(commandIn(["eval", "compare", "a"], [one, two])).toEqual({ command: two, rest: ["a"] });
+    expect(commandIn(["eval", "other"], [one, two])).toEqual({ command: one, rest: ["other"] });
+    expect(commandIn(["other"], [one, two])).toBeNull();
+  });
+});
+
+describe("exit codes", () => {
+  it("are the published ones", () => {
+    expect(Object.keys(EXIT_MEANING).map(Number)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 130]);
+    expect(Object.values(EXIT).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 130]);
+  });
+
+  it.each([
+    ["succeeded", null, 0],
+    ["failed", "check_failed", 1],
+    ["failed", "repeated_failure", 1],
+    ["failed", "provider_unreachable", 6],
+    ["failed", "provider_not_allowed", 4],
+    ["failed", "effect_unknown", 7],
+    ["cancelled", "user_cancelled", 130],
+    ["budget_exhausted", "turn_limit", 5],
+    ["waiting_approval", null, 3],
+    ["waiting_input", null, 3],
+    ["reconciling", "worker_lost", 7],
+    ["running", null, 0],
+  ])("%s (%s) is %i", (state, state_reason, exit) => {
+    expect(exitOfRun({ state, state_reason })).toBe(exit);
+  });
+
+  it.each([
+    ["ERR_SCHEMA_TYPE", 2],
+    ["ERR_NOT_FOUND", 2],
+    ["ERR_SCHEMA_TOO_NEW", 6],
+    ["ERR_APPROVAL_REQUIRED", 3],
+    ["ERR_DENIED", 4],
+    ["ERR_PATH_OUTSIDE", 4],
+    ["ERR_PAUSED", 4],
+    ["ERR_BUDGET_EXHAUSTED", 5],
+    ["ERR_KERNEL_NOT_RUNNING", 6],
+    ["ERR_LEDGER_CORRUPT", 6],
+    ["ERR_STALE_BASE", 7],
+    ["ERR_NEEDS_REVIEW", 7],
+  ])("the error %s is %i", (code, exit) => {
+    expect(exitOfError(new KernelError({ code, message: "x", outcome: "answered" }))).toBe(exit);
+  });
+
+  it("an answer that never came is no failure: nobody knows what happened", () => {
+    const lost = { code: "ERR_CONNECTION_LOST", message: "x", outcome: "unknown_outcome" } as const;
+    expect(exitOfError(new KernelError(lost))).toBe(7);
+    expect(exitOfError(new Error("a mistake in this program"))).toBe(1);
+  });
+});
+
+it("the last run is the last one of the person, however many the clock has started since", async () => {
+  const run = (run_id: string, origin_id: string) => ({ run_id, origin_id });
+  const all = [
+    ...Array.from({ length: 600 }, (_, n) => run(`run-cron-${n}`, "cron_run")),
+    run("run-mine", "user"),
+  ];
+  const call = async (_method: string, asked: { limit: number; origin_id: string }) => ({
+    runs: all.filter(({ origin_id }) => origin_id === asked.origin_id).slice(0, asked.limit),
+  });
+  expect(await findRun({ call } as unknown as KernelClient, "last")).toBe("run-mine");
+});
+
+describe("the look", () => {
+  it("counts columns, not letters", () => {
+    // The second one has its accent as a sign of its own.
+    expect([cells("καλημέρα"), cells("καλημε\u0301ρα"), cells("日本"), cells("👍")]).toEqual([
+      8, 8, 4, 2,
+    ]);
+    expect(fit("Διόρθωσε το αρχείο", 10)).toBe("Διόρθωσε…");
+    expect(fit("a\u001b[31mb\nc", 80)).toBe("a[31mb c");
+    expect(wrapped("ένα δύο τρία τέσσερα", 10)).toBe("ένα δύο\nτρία\nτέσσερα");
+  });
+
+  it.each([40, 60, 80, 120])("a table keeps to %i columns", (width) => {
+    const goal =
+      "Διόρθωσε το τεστ που αποτυγχάνει και γράψε τι ήταν λάθος, με λίγα λόγια και παράδειγμα";
+    const rows = [
+      ["0123456789ab", "2026-12-23 20:15", "✓ succeeded", goal],
+      ["ab", "2026-12-23 20:15", "? waiting approval", "x"],
+    ];
+    const lines = table(rows, width).split("\n");
+    expect(Math.max(...lines.map(cells))).toBeLessThanOrEqual(width);
+    expect(lines.join(" ")).toContain("Διόρθωσε το τεστ");
+  });
+
+  it("says times in words", () => {
+    expect([duration(400), duration(59_000), duration(200_000), duration(7_500_000)]).toEqual([
+      "0.4 s",
+      "59 s",
+      "3 min 20 s",
+      "2 h 5 min",
+    ]);
+  });
+});
+
+describe("the program", () => {
+  it("lists its commands and says what one takes, for people and for programs", async () => {
+    for (const words of [[], ["--help"], ["help"]]) {
+      const { exit, out } = await cli(words);
+      expect(exit).toBe(0);
+      for (const { name, isHidden } of COMMANDS) expect(out.includes(name)).toBe(isHidden !== true);
+      expect(out).toContain("130  interrupted");
+    }
+    const one = await cli(["approve", "--help"]);
+    expect(one.out).toContain(`${BRAND.command} approve ID [options]`);
+    expect((await cli(["--help", "--json"])).json()).toMatchObject({
+      exit_codes: { 5: "the budget is used up" },
+    });
+    expect((await cli(["--version", "--json"])).json()).toEqual({
+      name: BRAND.command,
+      version: "0.1.0",
+    });
+  });
+
+  it("refuses what it does not know, and a program gets one JSON value for that too", async () => {
+    const said = await cli(["dance"]);
+    expect([said.exit, said.out]).toEqual([2, ""]);
+    expect(said.err).toContain('there is no command "dance"');
+    const json = await cli(["dance", "--json"]);
+    expect([json.exit, json.json()]).toEqual([
+      2,
+      { error: { code: "ERR_USAGE", message: expect.stringContaining("dance"), exit_code: 2 } },
+    ]);
+    expect((await cli(["history", "--limit", "many", "--json"])).exit).toBe(2);
+  });
+
+  it("names no home folder of the person when it fails, also when the folder is behind a link", async () => {
+    const top = mkdtempSync(join(tmpdir(), "home-"));
+    const [real, link] = [join(top, "άτομο"), join(top, "link")];
+    mkdirSync(real);
+    symlinkSync(real, link);
+    try {
+      for (const place of [join(link, "nothing"), join(realpathSync(real), "nothing")]) {
+        const { exit, out, err } = await cli(["import", place, "--json"], { env: { HOME: link } });
+        expect(exit).toBe(2);
+        expect(out + err).not.toContain(top);
+        expect(JSON.parse(out).error.message).toContain("~/nothing is no folder");
+      }
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  });
+
+  it("begins no home when somebody only looks", async () => {
+    const env = { APP_HOME: "/nowhere/at/all" };
+    const said = await cli(["history"], { env });
+    expect([said.exit, said.out]).toEqual([0, expect.stringContaining("Nothing here yet")]);
+    expect((await cli(["sessions", "--json"], { env })).json()).toEqual({ sessions: [] });
+  });
+
+  it("says what to do when the kernel is not there", async () => {
+    const env = { APP_HOME: "/nowhere/at/all", HARNESS_KERNEL_BIN: "/nowhere/kernel" };
+    const said = await cli(["watch", "last"], { env });
+    expect([said.exit, said.err]).toEqual([6, expect.stringContaining("cargo build")]);
+  });
+});

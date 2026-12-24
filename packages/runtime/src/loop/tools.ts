@@ -15,6 +15,7 @@ import { CallOrder } from "./order.ts";
 import { shorten } from "./output.ts";
 import type {
   GateDecision,
+  Inbox,
   PlannedCall,
   TaskContract,
   ToolCall,
@@ -40,6 +41,7 @@ export interface ToolRunnerOptions extends Looker {
   readonly repeats: Repeats;
   readonly maxOutputBytes: number;
   readonly width: number;
+  readonly inbox?: Inbox;
 }
 
 interface Job {
@@ -54,10 +56,16 @@ interface Batch {
   /** The IDs as the conversation has them, in the order of the calls. */
   readonly ids: readonly string[];
   readonly order: CallOrder;
-  readonly recorded: Set<string>;
+  /** What was written down for each call that has a result, by the ID of the call. */
+  readonly recorded: Map<string, ToolResultMessage>;
 }
 
 const NOT_RUN = "Not run, because the run has ended.";
+const HELD: ToolOutcome = {
+  ok: false,
+  code: "ERR_HELD_FOR_MESSAGE",
+  text: "Not run: the user has written meanwhile. Read the message first, then decide whether this call is still right.",
+};
 
 export class ToolRunner {
   readonly #options: ToolRunnerOptions;
@@ -85,7 +93,7 @@ export class ToolRunner {
     const ids = message.content.flatMap((part) => (part.type === "toolCall" ? [part.id] : []));
     const changes = checked.calls.map((call) => this.#byName.get(call.name)?.changes ?? true);
     const order = new CallOrder(changes, this.#options.width);
-    this.#batch = { turn, checked, ids, order, recorded: new Set() };
+    this.#batch = { turn, checked, ids, order, recorded: new Map() };
   }
 
   /** Null when the calls of the answer may run. Otherwise the text for each of them, and none runs. */
@@ -106,16 +114,20 @@ export class ToolRunner {
     return (callId) => texts.get(callId) ?? correctionFor(undefined, defect);
   }
 
-  /** Records a result that the loop made itself: of a refused call, or of one that a cancel kept from running. */
-  async recordUnrun(message: ToolResultMessage): Promise<void> {
+  /**
+   * Records a result that the loop made itself: of a refused call, or of one that a cancel kept from running. Gives the result as it was
+   * written down. The loop makes a message of its own for a call that ran, with another time in it.
+   */
+  async recordUnrun(message: ToolResultMessage): Promise<ToolResultMessage> {
     const batch = this.#current();
-    if (batch.recorded.has(message.toolCallId)) return;
+    const written = batch.recorded.get(message.toolCallId);
+    if (written !== undefined) return written;
     const index = batch.ids.indexOf(message.toolCallId);
     const call = batch.checked.calls[index];
     const code = call?.defect?.code ?? batch.checked.defect?.code ?? "ERR_RUN_STOPPED";
     const key = call === undefined ? callKey(message.toolName, "") : refusedCallKey(call);
     const own = call?.defect ?? null;
-    batch.recorded.add(message.toolCallId);
+    batch.recorded.set(message.toolCallId, message);
     await this.#options.journal.result(message, {
       turn: batch.turn,
       index,
@@ -124,6 +136,7 @@ export class ToolRunner {
       callKey: key,
       ...(own === null ? {} : { failureKey: failureKey(key, own.code, "") }),
     });
+    return message;
   }
 
   #current(): Batch {
@@ -142,7 +155,8 @@ export class ToolRunner {
       const { control } = this.#options;
       if (control.stop !== null) return resultOf(NOT_RUN, true);
       try {
-        const outcome = await this.#perform(batch.turn, { index, checked, tool });
+        const held = tool.changes && (await this.#mustReadFirst());
+        const outcome = held ? HELD : await this.#perform(batch.turn, { index, checked, tool });
         if (outcome === null) return resultOf(NOT_RUN, true);
         return await this.#record(batch, callId, { index, checked, tool }, outcome);
       } catch (error) {
@@ -151,6 +165,12 @@ export class ToolRunner {
         return resultOf(NOT_RUN, true);
       }
     });
+  }
+
+  /** Words of the user come after the call that runs now. So a change that has not begun does not begin before them. */
+  async #mustReadFirst(): Promise<boolean> {
+    const waiting = (await this.#options.inbox?.()) ?? [];
+    return waiting.some(({ holds }) => holds);
   }
 
   /** Null when the run ended before the call began. */
@@ -259,8 +279,10 @@ export class ToolRunner {
     let text = shorten(whole, maxOutputBytes, output ?? []).text;
     const key = callKey(job.tool.name, job.checked.values);
     const code = (outcome.code ?? "ERR_TOOL_FAILED").toWellFormed();
-    const failed = outcome.ok ? null : failureKey(key, code, whole);
-    if (failed === null) repeats.worked(key);
+    // A call that waited for the user did not fail, and the model may make it again.
+    const failed = outcome.ok || outcome === HELD ? null : failureKey(key, code, whole);
+    if (outcome === HELD) text = `${code}: ${text}`;
+    else if (failed === null) repeats.worked(key);
     else text = this.#counted(key, failed, batch.turn, `${code}: ${text}`);
     const note: ToolResultNote = {
       turn: batch.turn,
@@ -268,21 +290,19 @@ export class ToolRunner {
       ok: outcome.ok,
       ...(outcome.ok ? {} : { code }),
       ...(output === undefined ? {} : { output }),
-      callKey: key,
+      callKey: outcome === HELD ? "" : key,
       ...(failed === null ? {} : { failureKey: failed }),
     };
-    batch.recorded.add(callId);
-    await journal.result(
-      {
-        role: "toolResult",
-        toolCallId: callId,
-        toolName: job.tool.name,
-        content: [{ type: "text", text }],
-        isError: !outcome.ok,
-        timestamp: this.#options.clock.now(),
-      },
-      note,
-    );
+    const message: ToolResultMessage = {
+      role: "toolResult",
+      toolCallId: callId,
+      toolName: job.tool.name,
+      content: [{ type: "text", text }],
+      isError: !outcome.ok,
+      timestamp: this.#options.clock.now(),
+    };
+    batch.recorded.set(callId, message);
+    await journal.result(message, note);
     return resultOf(text, !outcome.ok);
   }
 

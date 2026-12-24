@@ -116,6 +116,17 @@ fn every_record_method_answers_a_valid_call_with_its_type() {
         "ledger.fork_session",
         json!({"source_id": "sess-7", "at_turn": 0, "new_id": null}),
     );
+    let tree = ok(
+        &mut system,
+        "ledger.session_entries",
+        json!({"session_id": "sess-7", "after": 0, "limit": 10}),
+    );
+    let first = &tree["nodes"][0]["entry"];
+    ok(
+        &mut system,
+        "ledger.fork_session",
+        json!({"source_id": "sess-7", "at_turn": first["turn_index"], "at_entry": first["entry_id"]}),
+    );
     ok(
         &mut system,
         "ledger.save_turn_snapshot",
@@ -141,6 +152,12 @@ fn every_record_method_answers_a_valid_call_with_its_type() {
         "ledger.outbox_enqueue",
         json!({"target": "telegram", "key": "msg-1", "payload": {"text": "hi"}, "next_retry_utc": "2026-12-23T11:00:00.000Z"}),
     );
+    let waiting = ok(
+        &mut system,
+        "ledger.outbox_pending",
+        json!({"target": "telegram", "limit": 10}),
+    );
+    assert_eq!(waiting[0], queued["outbox"]);
     ok(
         &mut system,
         "ledger.outbox_ack",

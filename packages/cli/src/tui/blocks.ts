@@ -1,0 +1,198 @@
+/** The parts of a conversation as lines. Each state is a sign or a word, and a color only helps to find it (plan H15). */
+import { broken } from "../art/card.ts";
+import { cells, count, duration, fit, lettersOf } from "../show/look.ts";
+import { type Receipt, usageText } from "../show/receipt.ts";
+import type { DiffLine, FileChange } from "./changes.ts";
+import { asSigns } from "./signs.ts";
+import type { Theme } from "./theme.ts";
+import type { Block, Tone } from "./view.ts";
+
+type Of<K extends Block["kind"]> = Extract<Block, { kind: K }>;
+export function blockLines(
+  block: Block,
+  theme: Theme,
+  isOpen: (path: string) => boolean,
+): string[] {
+  switch (block.kind) {
+    case "person":
+      return personLines(block, theme);
+    case "call":
+      return callLines(block, theme);
+    case "note":
+      return noteLines(block.text, block.tone, theme);
+    case "check":
+      return hanging(`${signOf(block.outcome, theme)} `, `${block.name}: ${block.detail}`, theme);
+    case "changes":
+      return changesLines(block.files, theme, isOpen);
+    case "receipt":
+      return receiptLines(block.receipt, theme);
+    case "text":
+    case "page":
+      return block.text.split("\n").flatMap((line) => broken(asSigns(line), theme.width));
+  }
+}
+
+/** The first line begins with the sign, and the others below its words. */
+function hanging(
+  sign: string,
+  text: string,
+  theme: Theme,
+  paint: (line: string) => string = (line) => line,
+): string[] {
+  const room = theme.width - 2;
+  return text
+    .split("\n")
+    .flatMap((line) => broken(line, room))
+    .map((line, at) => `${at === 0 ? sign : "  "}${paint(line)}`.trimEnd());
+}
+
+function personLines({ how, text }: Of<"person">, theme: Theme): string[] {
+  const words = how === "goal" ? text : `${text} (while it worked)`;
+  return hanging(theme.amber("❯ "), oneByOne(words), theme, theme.strong);
+}
+
+/** What a person has pasted may have signs that a terminal obeys. */
+const oneByOne = (text: string): string =>
+  text.replaceAll("\t", "  ").split("\n").map(asSigns).join("\n");
+
+const NOTE_SIGNS: Readonly<Record<Tone, string>> = { quiet: "·", good: "✓", bad: "✗", warn: "!" };
+
+export function noteLines(text: string, tone: Tone, theme: Theme): string[] {
+  return hanging(theme[tone](`${NOTE_SIGNS[tone]} `), oneByOne(text), theme, theme[tone]);
+}
+
+const signOf = (outcome: string, theme: Theme): string => {
+  if (outcome === "passed") return theme.good("✓");
+  return outcome === "failed" ? theme.bad("✗") : theme.warn("?");
+};
+
+function callLines({ summary, isInside, state, code, ms }: Of<"call">, theme: Theme): string[] {
+  const sign = {
+    running: theme.amber("…"),
+    done: theme.good("✓"),
+    failed: theme.bad("✗"),
+    unknown: theme.warn("?"),
+  }[state];
+  const end =
+    state === "unknown"
+      ? " · not known how it ended"
+      : state === "failed"
+        ? ` · ${code}`
+        : ms === null || ms < 1_000
+          ? ""
+          : ` · ${duration(ms)}`;
+  const before = isInside ? "  " : "";
+  const [first = "", ...more] = summary.split("\n");
+  const words = more.length === 0 ? first : `${first} …`;
+  const paint = { running: theme.quiet, done: theme.quiet, failed: theme.bad, unknown: theme.warn }[
+    state
+  ];
+  const all = theme.width - before.length - 2;
+  // On a narrow terminal the end goes below the words, because it says what became of them.
+  if (cells(end) > all / 2)
+    return [
+      `${before}${sign} ${fit(asSigns(words), all)}`,
+      `${before}  ${paint(fit(end.slice(3), all))}`,
+    ];
+  return [`${before}${sign} ${fit(asSigns(words), all - cells(end))}${paint(end)}`];
+}
+
+/** The same words as `receiptText`, and here a long line goes on below itself. */
+function receiptLines(receipt: Receipt, theme: Theme): string[] {
+  const { terminal_state, state_reason: reason, checks, approvals } = receipt;
+  const isGood = terminal_state === "succeeded";
+  const why = reason === undefined ? "" : `: ${reason.replaceAll("_", " ")}`;
+  const time = Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc);
+  const used = approvals.length === 0 ? "" : ` · ${count(approvals.length, "approval")} used`;
+  const tone = isGood ? theme.good : theme.bad;
+  const below = { ...theme, width: theme.width - 2 };
+  const more = [
+    ...checks.flatMap((one) =>
+      hanging(`${signOf(one.outcome, theme)} `, `${one.check_id}: ${oneByOne(one.detail)}`, below),
+    ),
+    ...receipt.outstanding_effects.flatMap(({ kind, target }) =>
+      hanging(theme.warn("! "), `not known: ${kind} ${asSigns(target)}`, below, theme.warn),
+    ),
+    ...broken(`${duration(time)} · ${usageText(receipt.usage)}${used}`, below.width).map(
+      theme.quiet,
+    ),
+  ];
+  return [
+    ...hanging(
+      tone(isGood ? "✓ " : "✗ "),
+      `${terminal_state.replaceAll("_", " ")}${why}`,
+      theme,
+      tone,
+    ),
+    ...more.map((line) => `  ${line}`),
+  ];
+}
+
+const lineCount = ({ added, removed }: { readonly added: number; readonly removed: number }) =>
+  [...(added > 0 ? [`+${added}`] : []), ...(removed > 0 ? [`−${removed}`] : [])].join(" ");
+
+export function changesLines(
+  files: readonly FileChange[],
+  theme: Theme,
+  isOpen: (path: string) => boolean,
+): string[] {
+  const added = files.reduce((sum, file) => sum + file.added, 0);
+  const removed = files.reduce((sum, file) => sum + file.removed, 0);
+  const all = lineCount({ added, removed });
+  const head = `${count(files.length, "file")}${all === "" ? "" : `, ${all}`}`;
+  return [
+    `${theme.amber("±")} ${theme.strong(head)}`,
+    ...files.flatMap((file) => fileLines(file, theme, isOpen(file.path))),
+  ];
+}
+
+function fileLines(file: FileChange, theme: Theme, isOpen: boolean): string[] {
+  const { path, how, why, lines } = file;
+  const end = [how, lineCount(file), ...(why === null ? [] : [`(${why})`])]
+    .filter((word) => word !== "")
+    .join(" ");
+  const sign = lines.length === 0 ? "·" : isOpen ? "▾" : "▸";
+  const name = asSigns(path);
+  const head =
+    cells(name) + cells(end) + 6 <= theme.width
+      ? [`  ${sign} ${name}  ${theme.quiet(end)}`]
+      : [
+          ...broken(name, theme.width - 4).map((line, at) => `  ${at === 0 ? sign : " "} ${line}`),
+          ...broken(end, theme.width - 4).map((line) => `    ${theme.quiet(line)}`),
+        ];
+  return isOpen ? [...head, ...diffLines(lines, theme, 4)] : head;
+}
+
+/** Lines of a file with their numbers. A long one goes on below itself: a cut one could hide what matters. */
+export function diffLines(lines: readonly DiffLine[], theme: Theme, before: number): string[] {
+  const numbers = lines.map(({ now, old }) => now ?? old ?? 0);
+  const digits = String(Math.max(1, ...numbers)).length;
+  const room = Math.max(6, theme.width - before - digits - 3);
+  const margin = " ".repeat(before);
+  return lines.flatMap(({ sign, text }, at) => {
+    if (sign === "~") return [`${margin}${theme.quiet("⋯")}`];
+    const paint = sign === "+" ? theme.good : sign === "-" ? theme.bad : (same: string) => same;
+    // A tab is a space here, not a hidden sign: files of many languages are full of them.
+    return piecesOf(asSigns(text.replaceAll("\t", "  ")), room).map((piece, part) => {
+      const number = part === 0 ? String(numbers[at]).padStart(digits) : " ".repeat(digits);
+      return `${margin}${theme.quiet(number)} ${paint(`${part === 0 ? sign : " "} ${piece}`)}`.trimEnd();
+    });
+  });
+}
+
+/** Cuts at the edge, not between words: in a file each space counts. */
+function piecesOf(text: string, width: number): string[] {
+  const pieces: string[] = [];
+  let open = "";
+  let used = 0;
+  for (const segment of lettersOf(text, width)) {
+    const size = cells(segment);
+    if (used + size > width) {
+      pieces.push(open);
+      [open, used] = ["", 0];
+    }
+    open += segment;
+    used += size;
+  }
+  return [...pieces, open];
+}

@@ -1,0 +1,100 @@
+{
+  "type": "HardwareProfile",
+  "expect": {
+    "code": "ERR_SCHEMA_TYPE",
+    "path": "/limits/sandboxes"
+  },
+  "value": {
+    "format": "hardware_profile/1",
+    "machine": {
+      "os": "macos",
+      "os_version": "25.6.0",
+      "arch": "arm64",
+      "cores": 18,
+      "memory_bytes": 137438953472
+    },
+    "measured_utc": "2026-12-23T19:30:00.000Z",
+    "harness_version": "0.1.0",
+    "readings": [
+      {
+        "reading_id": "cpu_one_core",
+        "value": 1410.5,
+        "unit": "million_steps_per_second",
+        "spread": 22.1
+      },
+      {
+        "reading_id": "disk_write",
+        "value": 2285.4,
+        "unit": "mb_per_second",
+        "spread": 310.0
+      },
+      {
+        "reading_id": "sandbox_start",
+        "value": 58.2,
+        "unit": "milliseconds",
+        "spread": 12.4
+      },
+      {
+        "reading_id": "sandboxes_at_once",
+        "value": 12.0,
+        "unit": "count",
+        "spread": 2.0
+      },
+      {
+        "reading_id": "test_jobs_at_once",
+        "value": 14.0,
+        "unit": "count",
+        "spread": 0.0
+      },
+      {
+        "reading_id": "battery_before",
+        "value": 81.0,
+        "unit": "percent",
+        "spread": null
+      },
+      {
+        "reading_id": "memory_total",
+        "value": 137438953472.0,
+        "unit": "bytes",
+        "spread": null
+      }
+    ],
+    "limits": {
+      "runs": 6,
+      "sandboxes": 2.5,
+      "test_jobs": 14,
+      "cron_jobs": 3,
+      "local_model_bytes": 68719476736
+    },
+    "reasons": [
+      {
+        "limit": "sandboxes",
+        "reading_id": "sandboxes_at_once",
+        "text": "12 commands in a sandbox ran at once before each took half as long again."
+      },
+      {
+        "limit": "test_jobs",
+        "reading_id": "test_jobs_at_once",
+        "text": "14 heavy programs ran at once before each took half as long again."
+      },
+      {
+        "limit": "runs",
+        "reading_id": "sandboxes_at_once",
+        "text": "Each run needs room for two commands in a sandbox."
+      },
+      {
+        "limit": "cron_jobs",
+        "reading_id": null,
+        "text": "Half of the runs, so that a person always finds room."
+      },
+      {
+        "limit": "local_model_bytes",
+        "reading_id": "memory_total",
+        "text": "Half of the memory stays free for everything else."
+      }
+    ],
+    "heat_before": "normal",
+    "heat_after": "normal",
+    "power": "mains"
+  }
+}

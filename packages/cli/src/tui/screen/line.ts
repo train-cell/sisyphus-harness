@@ -1,0 +1,187 @@
+/** The line for words, and what each key means while it is there. Every key works without Option or Meta. */
+import {
+  type Component,
+  decodePrintableKey,
+  type Editor,
+  type Focusable,
+  matchesKey,
+} from "@earendil-works/pi-tui";
+import type { Answering, Key } from "../answering.ts";
+import type { QuestionBox } from "./box.ts";
+
+export interface OpenQuestion {
+  readonly box: QuestionBox;
+  readonly answering: Answering;
+  answer(yes: boolean): void;
+}
+
+export interface KeyMeanings {
+  question(): OpenQuestion | null;
+  isWorking(): boolean;
+  /** Esc or Ctrl-C. False: nothing works that could stop. */
+  stop(): boolean;
+  /** Words for after the task. */
+  queue(text: string): void;
+  toggleChanges(): void;
+  leave(): void;
+  /** Gives the terminal back to the shell for a while. */
+  suspend(): void;
+  say(text: string | null): void;
+  /** Asks the question for its answer when no other key has followed. */
+  hold(question: OpenQuestion): void;
+}
+
+/** A key that is held down comes again and again. It is meant once. */
+const SAME_PRESS_MS = 250;
+/** So long a Ctrl-C is remembered. */
+const TWICE_MS = 5_000;
+
+export class MessageLine implements Component, Focusable {
+  lastKeyAt = 0;
+  readonly #editor: Editor;
+  readonly #means: KeyMeanings;
+  #lastStop: { readonly key: string; readonly at: number } | null = null;
+  #saidLeave = 0;
+
+  constructor(editor: Editor, means: KeyMeanings) {
+    this.#editor = editor;
+    this.#means = means;
+  }
+
+  get focused(): boolean {
+    return this.#editor.focused;
+  }
+  set focused(isOn: boolean) {
+    this.#editor.focused = isOn;
+  }
+  /** PageUp and PageDown are for the question as long as one is there. */
+  get capturesViewportInput(): boolean {
+    return this.#means.question() !== null || this.#editor.capturesViewportInput;
+  }
+  get hasDraft(): boolean {
+    return this.#editor.getText() !== "";
+  }
+
+  render(width: number): string[] {
+    return this.#editor.render(width);
+  }
+  invalidate(): void {
+    this.#editor.invalidate();
+  }
+
+  handleInput(data: string): void {
+    this.#means.say(null);
+    const question = this.#means.question();
+    if (matchesKey(data, "ctrl+c")) this.#interrupt(data);
+    else if (matchesKey(data, "escape")) this.#escape(data);
+    else if (matchesKey(data, "ctrl+z")) this.#means.suspend();
+    else if (matchesKey(data, "ctrl+o")) this.#means.toggleChanges();
+    else if (matchesKey(data, "ctrl+d") && !this.hasDraft) this.#means.leave();
+    else if (question !== null) this.#atQuestion(question, data);
+    else this.#words(data);
+    this.lastKeyAt = Date.now();
+  }
+
+  #words(data: string): void {
+    const text = this.#editor.getExpandedText();
+    const isOffered = this.#editor.isShowingAutocomplete();
+    const isForLater =
+      matchesKey(data, "tab") &&
+      this.#means.isWorking() &&
+      text.trim() !== "" &&
+      !text.trimStart().startsWith("/") &&
+      !isOffered;
+    if (!isForLater) {
+      this.#editor.handleInput(data);
+      // Enter takes what Tab offers. When that is what stands there already, the person means to send it.
+      const isSame = text !== "" && this.#editor.getExpandedText() === text;
+      if (isOffered && isSame && matchesKey(data, "enter")) this.#editor.handleInput(data);
+      return;
+    }
+    this.#editor.setText("");
+    this.#editor.addToHistory(text);
+    this.#means.queue(text);
+  }
+
+  #atQuestion(question: OpenQuestion, data: string): void {
+    const { box, answering } = question;
+    box.hint = null;
+    const key = keyOf(data);
+    if (key.name === "pageUp" || key.name === "pageDown") {
+      box.scroll(key.name);
+      return;
+    }
+    const meaning = answering.take(key, this.hasDraft);
+    if (answering.released !== null) this.#editor.handleInput(answering.released);
+    switch (meaning) {
+      case "message":
+        box.isFront = false;
+        this.#words(data);
+        break;
+      case "front":
+        box.isFront = true;
+        break;
+      case "held":
+        this.#means.hold(question);
+        break;
+      case "closer":
+        box.closer();
+        break;
+      case "early":
+        box.hint = "read it first";
+        break;
+      case "hint":
+        box.hint = "one key answers";
+        break;
+      default:
+        box.scroll(meaning);
+    }
+  }
+
+  #escape(data: string): void {
+    if (this.#editor.isShowingAutocomplete()) this.#editor.handleInput(data);
+    else this.#stop(data);
+  }
+
+  #interrupt(data: string): void {
+    if (this.#stop(data)) return;
+    if (this.hasDraft) {
+      this.#editor.addToHistory(this.#editor.getExpandedText());
+      this.#editor.setText("");
+    } else if (Date.now() - this.#saidLeave < TWICE_MS) this.#means.leave();
+    else {
+      this.#saidLeave = Date.now();
+      this.#means.say("Ctrl-C again leaves");
+    }
+  }
+
+  /** True when the key was for something that works. */
+  #stop(key: string): boolean {
+    const at = Date.now();
+    const last = this.#lastStop;
+    if (last !== null && last.key === key && at - last.at < SAME_PRESS_MS) return true;
+    if (!this.#means.stop()) return false;
+    this.#lastStop = { key, at };
+    return true;
+  }
+}
+
+const NAMES = {
+  enter: "enter",
+  tab: "tab",
+  up: "up",
+  down: "down",
+  pageUp: "pageUp",
+  pageDown: "pageDown",
+} as const;
+const PASTE = "\u001b[200~";
+
+function keyOf(data: string): Key {
+  if (data.startsWith(PASTE)) return { name: "paste", text: null };
+  for (const [id, name] of Object.entries(NAMES))
+    if (matchesKey(data, id as keyof typeof NAMES)) return { name, text: null };
+  const text = decodePrintableKey(data) ?? (/^\P{C}+$/u.test(data) ? data : null);
+  // More than one sign in one piece was not typed.
+  if (text !== null && [...text].length > 1) return { name: "paste", text: null };
+  return text === null ? { name: "other", text: null } : { name: null, text };
+}

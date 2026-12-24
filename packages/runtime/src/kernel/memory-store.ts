@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import { decode, type EffectOutcome } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
+import type { Inbox, WaitingMessage } from "../loop/ports.ts";
 import { withWholeLetters } from "../text.ts";
 import {
   digestIn,
@@ -53,6 +54,7 @@ interface MemoryRecord {
   readonly effects: Map<string, EffectRef>;
   readonly entries: StoredEntry[];
   readonly blobs: Map<string, Buffer>;
+  readonly waiting: Map<string, WaitingMessage & { taken: boolean }>;
 }
 
 export class MemoryRunStore implements RunStore {
@@ -126,10 +128,12 @@ export class MemoryRunStore implements RunStore {
     }
     if (event.effects !== undefined && event.effects.length > 0) this.#mayAct();
     if (event.nextState !== undefined) this.#move(event.nextState, event.reason);
+    if (event.message?.delivers !== undefined) this.#deliver(event.message.delivers);
     const names = event.message === undefined ? {} : this.#keepMessage(event.message);
     const seq = this.#write(event.type, {
       ...event.payload,
       ...names,
+      ...(event.follows === undefined ? {} : { follows: event.follows }),
       ...(event.nextState === undefined ? {} : { state: event.nextState }),
       ...(event.reason === undefined ? {} : { state_reason: event.reason }),
     });
@@ -149,12 +153,36 @@ export class MemoryRunStore implements RunStore {
     return { seq, effectIds, names };
   }
 
-  #keepMessage({ content, entry }: KeptMessage): MessageNames {
-    const message = this.#keep(content);
-    if (entry === undefined) return { message };
+  #keepMessage({ content, entry, delivers }: KeptMessage): MessageNames {
+    const names = { message: this.#keep(content), ...(delivers === undefined ? {} : { delivers }) };
+    if (entry === undefined) return names;
     const id = `entry-${this.entries.length + 1}`;
     this.entries.push({ ...entry, id });
-    return { message, entry_id: id };
+    return { ...names, entry_id: id };
+  }
+
+  /** Puts a message in line for this run, as somebody outside does. */
+  put(text: string, holds = true): string {
+    const id = `waiting-${this.#record.waiting.size + 1}`;
+    this.#record.waiting.set(id, { id, text, holds, taken: false });
+    return id;
+  }
+
+  /** Whoever wrote it takes it back. */
+  withdraw(id: string): void {
+    this.#deliver(id);
+  }
+
+  /** What waits for this run, oldest first. */
+  readonly inbox: Inbox = async () =>
+    [...this.#record.waiting.values()].filter(({ taken }) => !taken);
+
+  #deliver(id: string): void {
+    const message = this.#record.waiting.get(id);
+    if (message === undefined || message.taken) {
+      throw new RuntimeError("ERR_NOT_FOUND", `no message waits with the ID ${id}`);
+    }
+    message.taken = true;
   }
 
   async text(text: string): Promise<void> {
@@ -367,5 +395,6 @@ function newRecord(contract: Run["contract"], nowMs: number): MemoryRecord {
     effects: new Map(),
     entries: [],
     blobs: new Map(),
+    waiting: new Map(),
   };
 }

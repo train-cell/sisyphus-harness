@@ -1,0 +1,185 @@
+/**
+ * A session as a tree (plan 7.6 "Session tree"). Every entry names the one before it, so a person can go back to any of them and
+ * go on from there. Nothing is taken away: what came after stays where it was, as another branch.
+ *
+ * To go somewhere is to begin the next run there (`RunDeps.history`). Files are another matter: `Snapshots.rewind` brings them back.
+ */
+import type { Message } from "@earendil-works/pi-ai";
+import type { EntryNode, KernelClient } from "@harness/protocol";
+import { type Clock, systemClock } from "../clock.ts";
+import { RuntimeError } from "../errors.ts";
+import { digestIn } from "../kernel/run-store.ts";
+import { wholeUpTo } from "../loop/conversation.ts";
+import type { History } from "../loop/ports.ts";
+
+const PAGE = 500;
+/** A summary is short. The whole branch stays in the session. */
+const MAX_SUMMARY_CHARS = 8_000;
+
+export class SessionTree {
+  readonly sessionId: string;
+  /** Every entry of every branch, in the order in which they were written. */
+  readonly nodes: readonly EntryNode[];
+  /** Runs that have not ended. */
+  readonly openRuns: readonly string[];
+  readonly #byId: ReadonlyMap<string, EntryNode>;
+  readonly #children: ReadonlyMap<string | null, readonly EntryNode[]>;
+
+  constructor(sessionId: string, nodes: readonly EntryNode[], openRuns: readonly string[]) {
+    this.sessionId = sessionId;
+    this.nodes = nodes;
+    this.openRuns = openRuns;
+    this.#byId = new Map(nodes.map((node) => [node.entry.entry_id, node]));
+    this.#children = Map.groupBy(nodes, ({ entry }) => entry.parent_entry_id);
+  }
+
+  get(entryId: string): EntryNode {
+    const node = this.#byId.get(entryId);
+    if (node !== undefined) return node;
+    throw new RuntimeError("ERR_NOT_FOUND", `the session has no entry ${entryId}`);
+  }
+
+  /** The entries right after this one, or with null the beginnings of the session. */
+  after(entryId: string | null): readonly EntryNode[] {
+    return this.#children.get(entryId) ?? [];
+  }
+
+  /** The end of each branch. */
+  get leaves(): readonly EntryNode[] {
+    return this.nodes.filter(({ entry }) => !this.#children.has(entry.entry_id));
+  }
+
+  /** Where the session is: its newest entry. */
+  get last(): EntryNode | null {
+    return this.nodes.at(-1) ?? null;
+  }
+
+  /** From the beginning to this entry. */
+  path(entryId: string): readonly EntryNode[] {
+    const path: EntryNode[] = [];
+    for (let at: string | null = entryId; at !== null; at = this.get(at).entry.parent_entry_id) {
+      path.push(this.get(at));
+    }
+    return path.reverse();
+  }
+
+  /** What is left behind when somebody goes from one entry to another: the entries that the new place does not have. */
+  between(from: string, to: string): readonly EntryNode[] {
+    const stays = new Set(this.path(to).map(({ entry }) => entry.entry_id));
+    return this.path(from).filter(({ entry }) => !stays.has(entry.entry_id));
+  }
+}
+
+export class SessionTrees {
+  readonly #kernel: Pick<KernelClient, "call">;
+  readonly #clock: Clock;
+
+  /** `kernel` is a connection of the system. */
+  constructor(kernel: Pick<KernelClient, "call">, clock: Clock = systemClock) {
+    this.#kernel = kernel;
+    this.#clock = clock;
+  }
+
+  async read(sessionId: string): Promise<SessionTree> {
+    const nodes: EntryNode[] = [];
+    for (;;) {
+      const page = await this.#kernel.call("ledger.session_entries", {
+        session_id: sessionId,
+        after: nodes.at(-1)?.seq ?? 0,
+        limit: PAGE,
+      });
+      nodes.push(...page.nodes);
+      if (page.nodes.length < PAGE) return new SessionTree(sessionId, nodes, page.open_runs);
+    }
+  }
+
+  /**
+   * The place from which the next run goes on. `summary` tells the model in a few words what happened on the branch that is
+   * left. It becomes an entry of its own behind the target, so the branch and the target stay as they were.
+   */
+  async goTo(tree: SessionTree, entryId: string, summary?: string): Promise<History> {
+    const { entry } = tree.get(entryId);
+    if (summary === undefined) return this.#place(tree, entryId);
+    if (summary.trim() === "" || summary.length > MAX_SUMMARY_CHARS) {
+      throw new RuntimeError(
+        "ERR_SUMMARY_INVALID",
+        `the summary of a branch has 1 to ${MAX_SUMMARY_CHARS} characters`,
+      );
+    }
+    const project = await this.#projectOf(tree.sessionId);
+    const added = await this.#kernel.call("ledger.append_entry", {
+      session_id: tree.sessionId,
+      parent_entry_id: entryId,
+      turn_index: entry.turn_index,
+      role: "summary",
+      body: summary,
+      project_id: project,
+    });
+    return this.#place(await this.read(tree.sessionId), added.entry_id);
+  }
+
+  /**
+   * A session of its own that begins with the way to this entry. It has the words and none of the rights: approvals and effects
+   * belong to the runs of the first session, so every run of the fork asks for its own.
+   */
+  async fork(
+    tree: SessionTree,
+    entryId: string,
+  ): Promise<{ readonly sessionId: string; readonly history: History }> {
+    const { entry } = tree.get(entryId);
+    const session = await this.#kernel.call("ledger.fork_session", {
+      source_id: tree.sessionId,
+      at_turn: entry.turn_index,
+      at_entry: entryId,
+    });
+    const fork = await this.read(session.session_id);
+    const { last } = fork;
+    if (last === null) throw new RuntimeError("ERR_RECORD_GONE", "the fork has no entries");
+    return {
+      sessionId: session.session_id,
+      history: await this.#place(fork, last.entry.entry_id),
+    };
+  }
+
+  async #place(tree: SessionTree, entryId: string): Promise<History> {
+    const project = await this.#projectOf(tree.sessionId);
+    const messages: Message[] = [];
+    for (const node of tree.path(entryId)) messages.push(await this.#message(node, project));
+    return {
+      entry: entryId,
+      // Behind the turns of every branch: the session has one snapshot for each turn (`ledger.save_turn_snapshot`).
+      turn: tree.nodes.reduce((last, { entry }) => Math.max(last, entry.turn_index), 0),
+      messages: wholeUpTo(messages, this.#clock.now()),
+    };
+  }
+
+  /** The message as the model had it, or the text of an entry that never was one. */
+  async #message({ entry, message }: EntryNode, project: string): Promise<Message> {
+    if (message !== null) {
+      const pieces = [];
+      for (const handle of message) pieces.push(await this.#blob(digestIn(handle), project));
+      return JSON.parse(Buffer.concat(pieces).toString("utf8")) as Message;
+    }
+    const text = (await this.#blob(entry.content_sha256, project)).toString("utf8");
+    const content =
+      entry.role === "summary"
+        ? `The user went back to this point. What happened on the branch that was left:\n${text}`
+        : text;
+    return { role: "user", content, timestamp: Date.parse(entry.created_at) };
+  }
+
+  async #blob(sha256: string, project_id: string): Promise<Buffer> {
+    const pieces: Buffer[] = [];
+    for (let offset = 0; ; ) {
+      const part = await this.#kernel.call("store.get_blob", { sha256, project_id, offset });
+      pieces.push(Buffer.from(part.data_hex, "hex"));
+      offset += part.length;
+      if (offset >= part.total) return Buffer.concat(pieces);
+    }
+  }
+
+  async #projectOf(session_id: string): Promise<string> {
+    const { project_id } = await this.#kernel.call("ledger.session_get", { session_id });
+    return project_id ?? "home";
+  }
+}

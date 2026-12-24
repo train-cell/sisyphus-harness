@@ -59,6 +59,16 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "cron",
         sql: include_str!("../schema/0006_cron.sql"),
     },
+    Migration {
+        version: 7,
+        name: "interaction",
+        sql: include_str!("../schema/0007_interaction.sql"),
+    },
+    Migration {
+        version: 8,
+        name: "hardware",
+        sql: include_str!("../schema/0008_hardware.sql"),
+    },
 ];
 
 /// The record of the applied migrations. The runner creates it before any migration, in the same transaction.

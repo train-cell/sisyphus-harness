@@ -1,0 +1,115 @@
+/** The events of a run as lines for a person, one after the other. The same events go out as JSON with `--jsonl`. */
+import type { ContractTypes, JsonValue } from "@harness/protocol";
+import { oneLine, visible } from "@harness/tools/text";
+import type { Output } from "../output.ts";
+import { duration, fit, type Look } from "./look.ts";
+
+export type RunEvent = ContractTypes["RunEvent"];
+type Payload = { readonly [name: string]: JsonValue | undefined };
+
+export class EventLines {
+  readonly #output: Output;
+  readonly #look: Look;
+  /** Text of the model is being written, and its line has no end yet. */
+  #isInText = false;
+
+  constructor(output: Output, look: Look) {
+    this.#output = output;
+    this.#look = look;
+  }
+
+  show(event: RunEvent): void {
+    this.#output.event(event);
+    if (this.#output.form !== "human") return;
+    const payload = event.payload as Payload;
+    if (event.event_type === "token_delta") {
+      const text = visible(textOf(payload.text));
+      if (text === "") return;
+      this.#isInText = !text.endsWith("\n");
+      this.#output.piece(text);
+      return;
+    }
+    const line = this.#lineOf(event.event_type, payload);
+    if (line === null) return;
+    this.endText();
+    this.#output.text(line);
+  }
+
+  /** Ends the line of the model's text, if it is open. */
+  endText(): void {
+    if (this.#isInText) this.#output.piece("\n");
+    this.#isInText = false;
+  }
+
+  #lineOf(type: RunEvent["event_type"], payload: Payload): string | null {
+    const { width, bad, warn, quiet } = this.#look;
+    switch (type) {
+      case "tool_start":
+        return fit(`· ${textOf(payload.summary) || textOf(payload.tool)}`, width);
+      case "tool_result": {
+        if (payload.ok === true) return null;
+        return bad(fit(`✗ ${textOf(payload.tool)}: ${textOf(payload.code) || "failed"}`, width));
+      }
+      case "diff_preview":
+        return visible(textOf(payload.text) || textOf(payload.diff)) || null;
+      case "approval_needed":
+        return warn(fit(`? an approval is needed: ${textOf(payload.summary)}`, width));
+      case "status":
+        return this.#statusLine(payload);
+      case "done":
+      case "error": {
+        // The receipt comes after this one, and it says how the run ended.
+        if (textOf(payload.terminal_state) !== "") return null;
+        return bad(fit(`✗ ${textOf(payload.message) || "error"}`, width));
+      }
+      default:
+        return quiet(`· ${oneLine(type, 40)}`);
+    }
+  }
+
+  #statusLine(payload: Payload): string | null {
+    const { width, good, bad, warn, quiet } = this.#look;
+    switch (payload.phase) {
+      case "resumed":
+        return quiet("· the run goes on");
+      case "retry": {
+        const wait = typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : "";
+        const why = textOf(payload.reason).replaceAll("_", " ");
+        return warn(fit(`· the answer did not come through (${why}), once more${wait}`, width));
+      }
+      case "answer":
+        return typeof payload.refused === "string"
+          ? warn(fit(`· the answer was refused: ${payload.refused}`, width))
+          : null;
+      case "check": {
+        const line = `${textOf(payload.check_id)}: ${textOf(payload.detail)}`;
+        if (payload.outcome === "passed") return good(fit(`✓ ${line}`, width));
+        const isRequired = payload.required === true;
+        const sign = payload.outcome === "failed" ? "✗" : "?";
+        return (isRequired ? bad : quiet)(fit(`${sign} ${line}`, width));
+      }
+      default:
+        return this.#stateLine(payload);
+    }
+  }
+
+  /** States in which somebody has to do something. */
+  #stateLine(payload: Payload): string | null {
+    const { warn } = this.#look;
+    switch (payload.state) {
+      case "waiting_approval":
+        return warn("? the run waits for an approval");
+      case "waiting_input":
+        return warn("? the run waits for an answer");
+      case "paused":
+        return warn("‖ the run is paused");
+      case "reconciling":
+        return warn("! nobody knows what became of a change. The run looks at it first");
+      default:
+        return null;
+    }
+  }
+}
+
+export const textOf = (value: JsonValue | undefined): string =>
+  typeof value === "string" ? value : "";

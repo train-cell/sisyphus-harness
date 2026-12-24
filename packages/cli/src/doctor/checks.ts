@@ -1,0 +1,276 @@
+/**
+ * What the program needs, and what it has (plan §7.7, H12). Each check looks at one thing, changes nothing, and names the next step when
+ * something is missing. No check starts a model, sends a credential or asks a computer outside of this one.
+ */
+import { execFile } from "node:child_process";
+import { statfs } from "node:fs/promises";
+import { promisify } from "node:util";
+import { BRAND, PROTOCOL_VERSION } from "@harness/protocol";
+import { messageOf } from "../cause.ts";
+import { type KernelDoor, kernelBinary } from "../kernel.ts";
+import { lookAt } from "../look-at.ts";
+import { askPorts } from "../models/ask-port.ts";
+import { type ModelsFile, readModels } from "../models/settings.ts";
+import { hiddenPrograms, readSandbox } from "../work/sandbox-file.ts";
+import { measuredText, NOT_MEASURED } from "./measured.ts";
+
+/** `missing`: nothing works without it. `limited`: the program works, with less. */
+export type State = "ok" | "missing" | "limited";
+
+export interface Finding {
+  readonly id: string;
+  readonly name: string;
+  readonly state: State;
+  readonly says: string;
+  /** What to do about it. */
+  readonly next?: string;
+}
+
+export interface Around {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly kernel: KernelDoor;
+  readonly signal: AbortSignal;
+  /** Whether model servers of this computer may be asked for their list. */
+  readonly asksServers: boolean;
+}
+
+type Answer = Omit<Finding, "id" | "name">;
+interface Check {
+  readonly id: string;
+  readonly name: string;
+  look(around: Around): Promise<Answer>;
+}
+
+const WAIT_MS = 10_000;
+const GB = 1024 ** 3;
+const run = promisify(execFile);
+
+const ok = (says: string): Answer => ({ state: "ok", says });
+const missing = (says: string, next: string): Answer => ({ state: "missing", says, next });
+const limited = (says: string, next: string): Answer => ({ state: "limited", says, next });
+
+/** What projects are built and tested with. */
+const TOOLS = ["node", "npm", "pnpm", "yarn", "python3", "uv", "cargo", "go", "make"];
+
+const CHECKS: readonly Check[] = [
+  {
+    id: "node",
+    name: "Node.js",
+    look: async () => {
+      const { node } = process.versions;
+      return Number.parseInt(node, 10) >= 26
+        ? ok(node)
+        : missing(`${node} is too old`, "install Node.js 26 or newer");
+    },
+  },
+  {
+    id: "git",
+    name: "Git",
+    look: async ({ env, signal }) => {
+      const said = await answerOf("git", ["--version"], env, signal);
+      return said === null
+        ? missing("it is not installed", "install Git: runs work in a copy of your branch")
+        : ok(said.replace(/^git version /, ""));
+    },
+  },
+  {
+    id: "kernel",
+    name: "Kernel",
+    look: async ({ env, kernel, signal }) => {
+      const binary = kernelBinary(env);
+      if (binary === null)
+        return missing("it is not built", "in a checkout: cargo build --release -p harness-kernel");
+      const said = await answerOf(binary, ["--version"], env, signal);
+      if (said === null) return missing(`${binary} does not start`, "build or install it again");
+      if (!kernel.hasHome) return ok(`${said}, starts with the first run`);
+      const { server_version, protocol } = await (await kernel.system()).call("kernel.version", {});
+      const { major, minor } = protocol;
+      return ok(
+        `${server_version} answers, protocol ${major}.${minor} (this program: ${PROTOCOL_VERSION.major}.${PROTOCOL_VERSION.minor})`,
+      );
+    },
+  },
+  {
+    id: "sandbox",
+    name: "Sandbox",
+    look: async ({ env, signal }) => {
+      const [program, words] = SANDBOX[process.platform] ?? [];
+      if (program === undefined || words === undefined)
+        return missing(
+          `there is none for ${process.platform}`,
+          "commands of a run are refused here",
+        );
+      return (await answerOf(program, words, env, signal)) === null
+        ? missing(
+            `${program} does not work`,
+            SANDBOX_HELP[process.platform] ?? "commands of a run are refused without it",
+          )
+        : ok(`${program} works: commands of a run have no network and write only in the project`);
+    },
+  },
+  {
+    id: "programs",
+    name: "Programs",
+    look: async ({ env, kernel }) => {
+      const hidden = await hiddenPrograms(TOOLS, env.PATH, await readSandbox(kernel.appHome));
+      return hidden.length === 0
+        ? ok("commands of a run find what this terminal finds")
+        : limited(
+            `commands of a run do not find ${hidden.join(", ")}, which this terminal finds`,
+            `${BRAND.command} sandbox open`,
+          );
+    },
+  },
+  {
+    id: "home",
+    name: "App folder",
+    look: async ({ kernel }) => {
+      const { appHome } = kernel;
+      const found = await lookAt(appHome);
+      if (found === null) return ok(`${appHome} begins with the first run`);
+      if (!found.isDirectory()) return missing(`${appHome} is no folder`, "move that file away");
+      if ((found.mode & 0o077) !== 0)
+        return missing(`others may look into ${appHome}`, `chmod 700 "${appHome}"`);
+      return ok(`${appHome}, only for you`);
+    },
+  },
+  {
+    id: "space",
+    name: "Free space",
+    look: async ({ kernel }) => {
+      const at = (await lookAt(kernel.appHome)) === null ? "/" : kernel.appHome;
+      const { bavail, bsize } = await statfs(at);
+      const free = (bavail * bsize) / GB;
+      const says = `${free.toFixed(0)} GB`;
+      return free >= 5
+        ? ok(says)
+        : limited(says, "make room: records and copies of projects need a few GB");
+    },
+  },
+  {
+    id: "measured",
+    name: "Room for work",
+    look: async ({ kernel }) =>
+      kernel.hasHome
+        ? measuredText(await (await kernel.owner()).call("ability.hardware", {}))
+        : NOT_MEASURED,
+  },
+  {
+    id: "switches",
+    name: "Learning",
+    look: async ({ kernel }) => {
+      if (!kernel.hasHome) return ok("off until you switch it on");
+      const switches = await (await kernel.system()).call("guards.killswitch_status", {});
+      const { evolution_enabled, growth_enabled, fault } = switches;
+      if (fault !== null)
+        return limited(`everything is off: ${fault}`, "repair or remove config/killswitch.json");
+      const word = (isOn: boolean) => (isOn ? "on" : "off");
+      return ok(`changes of itself ${word(evolution_enabled)}, new parts ${word(growth_enabled)}`);
+    },
+  },
+  { id: "models", name: "Models", look: modelsAnswer },
+  {
+    id: "keys",
+    name: "Keys",
+    look: async ({ kernel }) => {
+      const { providers } = await readModels(kernel.appHome);
+      const names = providers.flatMap(({ id, secret }) =>
+        secret === null ? [] : [{ id, secret }],
+      );
+      if (names.length === 0) return ok("no provider needs one");
+      if (!kernel.hasHome) return limited("none is stored yet", `${BRAND.command} key set NAME`);
+      const system = await kernel.system();
+      const absent: string[] = [];
+      for (const { id, secret } of names) {
+        const { is_set } = await system.call("trust.secret_status", { name: secret });
+        if (!is_set) absent.push(`${secret} (for ${id})`);
+      }
+      return absent.length === 0
+        ? ok(`${names.length} stored in the kernel`)
+        : limited(`missing: ${absent.join(", ")}`, `${BRAND.command} key set NAME`);
+    },
+  },
+];
+
+/** One harmless command inside of the wall, the same way the kernel builds it. */
+const SANDBOX: Partial<Record<NodeJS.Platform, readonly [string, readonly string[]]>> = {
+  darwin: [
+    "/usr/bin/sandbox-exec",
+    ["-p", "(version 1)(allow default)(deny network*)", "/usr/bin/true"],
+  ],
+  linux: [
+    "bwrap",
+    ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-all", "--", "true"],
+  ],
+};
+const SANDBOX_HELP: Partial<Record<NodeJS.Platform, string>> = {
+  linux: "install bubblewrap, and allow it to make user namespaces",
+};
+
+/** All checks in their order. One that breaks is a finding too, and the others go on. */
+export async function findingsOf(around: Around): Promise<Finding[]> {
+  const findings: Finding[] = [];
+  for (const { id, name, look } of CHECKS) {
+    around.signal.throwIfAborted();
+    try {
+      findings.push({ id, name, ...(await look(around)) });
+    } catch (error) {
+      around.signal.throwIfAborted();
+      findings.push({ id, name, ...missing(messageOf(error), "see the message") });
+    }
+  }
+  return findings;
+}
+
+async function modelsAnswer({ kernel, asksServers, signal }: Around): Promise<Answer> {
+  const settings = await readModels(kernel.appHome);
+  if (settings.default !== null) return ok(`${settings.default} is used, ${known(settings)}`);
+  if (settings.providers.length > 0)
+    return limited(
+      `${known(settings)}, none is chosen`,
+      `${BRAND.command} models use PROVIDER/MODEL`,
+    );
+  const demo = `${BRAND.command} demo --offline needs none`;
+  if (!asksServers) return limited("none is set up", demo);
+  const servers = await askPorts(settings.ask_ports, signal);
+  if (servers.length === 0)
+    return limited(
+      "none is set up, and no model server answers on this computer",
+      `start Ollama, LM Studio, llama.cpp or another server, then: ${BRAND.command} models find. ${demo}`,
+    );
+  const places = servers.map(({ port, models, needsKey }) =>
+    needsKey ? `port ${port} (wants a key)` : `port ${port} (${models.length})`,
+  );
+  return limited(
+    `none is set up, but a server answers: ${places.join(", ")}`,
+    `${BRAND.command} models find`,
+  );
+}
+
+function known({ providers }: ModelsFile): string {
+  const models = providers.reduce((sum, { models }) => sum + models.length, 0);
+  return `${models} known from ${providers.length} ${providers.length === 1 ? "provider" : "providers"}`;
+}
+
+/** The first line that a program answers, or null when it does not start or fails. */
+async function answerOf(
+  program: string,
+  words: readonly string[],
+  env: Around["env"],
+  signal: AbortSignal,
+): Promise<string | null> {
+  try {
+    const { stdout } = await run(program, [...words], {
+      timeout: WAIT_MS,
+      signal,
+      // A program for a short question gets nothing of the environment but the places of programs.
+      env: { PATH: env.PATH ?? "/usr/bin:/bin", HOME: env.HOME ?? "/" },
+    });
+    return stdout.split("\n")[0] ?? "";
+  } catch (error) {
+    signal.throwIfAborted();
+    // Not there, not allowed, or ended with an error: for this question it is all the same.
+    if (error instanceof Error) return null;
+    throw error;
+  }
+}

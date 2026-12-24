@@ -13,6 +13,9 @@ type TaskContract = ContractTypes["TaskContract"];
 type ResultReceipt = ContractTypes["ResultReceipt"];
 type CancelRequest = ContractTypes["CancelRequest"];
 type EffectState = ContractTypes["EffectState"];
+type OriginId = ContractTypes["OriginId"];
+type RunMode = ContractTypes["RunMode"];
+type RunState = ContractTypes["RunState"];
 
 /** An effect that a run prepares, as the ledger writes it. */
 export interface EffectRecord {
@@ -26,6 +29,35 @@ export interface EffectRecord {
   readonly state: EffectState;
   readonly updated_at: string;
 }
+
+/** A run without its contract and its receipt. The goal is its beginning. */
+export interface RunSummary {
+  readonly run_id: string;
+  readonly session_id: string;
+  readonly parent_run_id: string | null;
+  readonly project_id: string;
+  readonly goal: string;
+  readonly mode: RunMode;
+  readonly origin_id: OriginId;
+  readonly state: RunState;
+  readonly state_reason: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+const runSummary = object<RunSummary>({
+  run_id: str,
+  session_id: str,
+  parent_run_id: nullable(str),
+  project_id: str,
+  goal: str,
+  mode: contract("RunMode"),
+  origin_id: contract("OriginId"),
+  state: contract("RunState"),
+  state_reason: nullable(str),
+  created_at: str,
+  updated_at: str,
+});
 
 export interface RunMethods {
   "run.submit": {
@@ -58,6 +90,16 @@ export interface RunMethods {
   "run.review": {
     params: { run_id: string };
     result: { run: Run; effects: EffectRecord[]; approvals: WaitingApprovals };
+  };
+  "run.list": {
+    params: {
+      project_id?: string;
+      session_id?: string;
+      open?: boolean;
+      origin_id?: OriginId;
+      limit?: number;
+    };
+    result: { runs: RunSummary[] };
   };
   "run.receipt": {
     params: { run_id: string };
@@ -152,6 +194,20 @@ export const runSpecs: Specs<RunMethods> = {
       effects: list(effectRecord),
       approvals: waitingApprovals,
     }),
+  },
+  "run.list": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "RunQuery", result: "RunPage" },
+    params: object<RunMethods["run.list"]["params"]>({
+      project_id: optional(contract("Id")),
+      session_id: optional(contract("Id")),
+      open: optional(bool),
+      origin_id: optional(contract("OriginId")),
+      limit: optional(int),
+    }),
+    result: object<RunMethods["run.list"]["result"]>({ runs: list(runSummary) }),
   },
   "run.receipt": {
     principals: WORKER_READ,

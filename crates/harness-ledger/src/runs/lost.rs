@@ -129,6 +129,36 @@ pub fn close(
     })
 }
 
+/// Marks what the lost worker of an ended run left open as `unknown`, so that somebody can look at it, and its charges as uncertain. The
+/// run keeps its end and gets no event after its last one. Its lease ends, as in every other case of a lost worker. True when something was open.
+pub fn abandon_ended(
+    ledger: &Ledger,
+    run_id: &str,
+    lost: impl FnOnce(&RunRecord) -> bool,
+) -> Result<bool> {
+    // It works on low disk, as the cancel before it did.
+    ledger.write_with(Space::Reserve, |tx| {
+        let record = load(tx, run_id)?;
+        // A charge as well: the worker can be lost while it waits for a model.
+        let is_open = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM effects WHERE run_id = ?1 AND state IN ('prepared', 'dispatched'))
+                 OR EXISTS (SELECT 1 FROM budget_entries WHERE run_id = ?1 AND kind = 'reserved')",
+            [run_id],
+            |row| row.get(0),
+        )?;
+        if !(is_terminal(record.state) && is_open && lost(&record)) {
+            return Ok(false);
+        }
+        abandon_effects(tx, run_id, &ledger.now())?;
+        tx.execute(
+            "UPDATE runs SET lease_epoch = lease_epoch + 1 WHERE run_id = ?1",
+            [run_id],
+        )?;
+        crate::budget::abandon_reservations(tx, Some(run_id))?;
+        Ok(true)
+    })
+}
+
 /// Marks what a lost worker had prepared or dispatched as `unknown`, as the start after a crash does.
 pub(super) fn abandon_effects(tx: &Transaction<'_>, run_id: &str, now: &str) -> Result<()> {
     tx.execute(

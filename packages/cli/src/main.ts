@@ -1,0 +1,121 @@
+/** The command line program (plan H12): finds the command, gives it what it needs and answers with a published exit code. */
+import { setImmediate as nextLook } from "node:timers/promises";
+import { BRAND } from "@harness/protocol";
+import { commandIn, formIn, readArguments } from "./arguments.ts";
+import { codeOf } from "./cause.ts";
+import type { Command } from "./command.ts";
+import { COMMANDS } from "./commands.ts";
+import { Interrupted, UsageError } from "./errors.ts";
+import { EXIT, EXIT_MEANING, type ExitCode, exitOfError } from "./exit.ts";
+import type { Io } from "./io.ts";
+import { KernelDoor } from "./kernel.ts";
+import { Output } from "./output.ts";
+import { lookOf } from "./show/look.ts";
+import { hasTerminal, tui } from "./tui/command.ts";
+import { VERSION } from "./version.ts";
+
+/** What a person can call. */
+const LISTED = COMMANDS.filter(({ isHidden }) => isHidden !== true);
+
+export async function main(typed: readonly string[], io: Io): Promise<ExitCode> {
+  // Without a command a person gets the interface, and a program gets the list of commands.
+  const isBare = typed.every((word) => word === "--plain" || word === "--no-banner");
+  const words = isBare && hasTerminal(io) ? [tui.name, ...typed] : typed;
+  const output = new Output(formIn(words), io.stdout, io.stderr, io.env.HOME);
+  let kernel: KernelDoor | null = null;
+  let exit: ExitCode;
+  try {
+    const early = beforeCommands(words, output);
+    if (early !== null) exit = early;
+    else {
+      const found = commandIn(words, COMMANDS);
+      if (found === null) throw new UsageError(unknown(words));
+      const given = readArguments(found.command, found.rest);
+      if (given.help) {
+        output.result(helpValue(found.command), () => helpText(found.command));
+        exit = EXIT.success;
+      } else {
+        kernel = new KernelDoor(io.env);
+        exit = await found.command.run({
+          given,
+          io,
+          output,
+          kernel,
+          look: lookOf(io, given.plain),
+        });
+      }
+    }
+  } catch (error) {
+    // Ctrl-C also reaches the programs that this one has started. Their failure can be here before the news of the key.
+    await nextLook();
+    const isStopped = io.interrupted.aborted;
+    exit = isStopped ? EXIT.interrupted : exitOfError(error);
+    // What a stopped part says of itself helps nobody, unless it is an error with a name.
+    const isNamed = !["ERR_INTERNAL", "ABORT_ERR"].includes(codeOf(error));
+    output.failure(isStopped && !isNamed ? new Interrupted("it was stopped") : error, exit);
+  }
+  await kernel?.close();
+  await output.flush();
+  return exit;
+}
+
+function beforeCommands(words: readonly string[], output: Output): ExitCode | null {
+  const [first] = words.filter(
+    (word) => !["--json", "--jsonl", "--plain", "--no-banner"].includes(word),
+  );
+  if (first === "--version" || first === "-V") {
+    output.result({ name: BRAND.command, version: VERSION }, () => `${BRAND.command} ${VERSION}`);
+    return EXIT.success;
+  }
+  if (first === undefined || first === "--help" || first === "-h" || first === "help") {
+    output.result({ commands: LISTED.map(helpValue), exit_codes: EXIT_MEANING }, listText);
+    return EXIT.success;
+  }
+  return null;
+}
+
+function unknown(words: readonly string[]): string {
+  const typed = words.find((word) => !word.startsWith("-"));
+  const first = typed ?? words[0] ?? "";
+  const parts = LISTED.filter(({ name }) => name.startsWith(`${first} `)).map(({ name }) => name);
+  if (parts.length > 0) return `choose one of: ${parts.join(", ")}`;
+  return `there is no command "${first}". See: ${BRAND.command} --help`;
+}
+
+const usageOf = (command: Command): string =>
+  [
+    BRAND.command,
+    command.name,
+    ...command.places.map((place) => (/\?$/.test(place) ? `[${place.slice(0, -1)}]` : place)),
+    ...(Object.keys(command.options).length === 0 ? [] : ["[options]"]),
+  ].join(" ");
+
+const helpValue = (command: Command) => ({
+  name: command.name,
+  usage: usageOf(command),
+  summary: command.summary,
+  options: Object.keys(command.options),
+});
+
+const helpText = (command: Command): string =>
+  `${usageOf(command)}\n\n${command.summary}\n\n${command.help}\n\nWith every command: --json, --jsonl, --plain, --no-banner`.replace(
+    /\n{3,}/g,
+    "\n\n",
+  );
+
+function listText(): string {
+  const longest = Math.max(...LISTED.map(({ name }) => name.length));
+  const codes = Object.entries(EXIT_MEANING).map(
+    ([code, text]) => `  ${code.padStart(3)}  ${text}`,
+  );
+  return [
+    `${BRAND.name}: ${BRAND.tagline}`,
+    "",
+    ...LISTED.map(({ name, summary }) => `  ${name.padEnd(longest)}  ${summary}`),
+    "",
+    "Exit codes",
+    ...codes,
+    "",
+    `More about one command: ${BRAND.command} COMMAND --help`,
+  ].join("\n");
+}

@@ -3,11 +3,13 @@
 //! the connection. A caller brings only the action itself.
 
 use super::guarded::once;
+use super::sandbox_settings::SandboxSettings;
 use super::{Context, id_param, only_keys};
 use crate::errors::KernelError;
+use crate::project_folder;
 use crate::session::HOME_PROJECT;
 use crate::trust::OWNER;
-use harness_ledger::runs::{self, RunRecord};
+use harness_ledger::runs::{self, Folder, RunRecord};
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalKind, ApprovalRecord, ApprovalScope,
 };
@@ -32,6 +34,8 @@ const SHOWN: usize = 300;
 pub(super) struct Judge {
     pub run: RunRecord,
     pub engine: Engine,
+    /// The real folder of the project, which is still the one that the run was made for.
+    pub folder: Folder,
 }
 
 impl Judge {
@@ -39,46 +43,57 @@ impl Judge {
     pub fn of(context: &Context<'_>, run_id: &str) -> Result<Self, KernelError> {
         let app = context.app;
         let run = runs::get(&app.ledger, run_id)?;
+        // The guard holds the folder that it has found, and refuses every path when another one is there later.
         let guard = PathGuard::new(Path::new(&run.contract.project.root))?;
+        let folder = project_folder::of_run(app, &run, guard.root())?;
         let rules = app.trust.rules(app.home.root())?;
         let engine = Engine::new(guard, rules, RunRights::of(&run.contract))?;
-        Ok(Self { run, engine })
+        Ok(Self {
+            run,
+            engine,
+            folder,
+        })
     }
 
     pub fn project(&self) -> &str {
         self.run.project_id.as_deref().unwrap_or(HOME_PROJECT)
     }
 
-    /// The command as a person is asked about it, with the ring that the rules see in it. The kernel builds it again right before the
-    /// command runs, and a difference is a drift.
+    /// The command as a person is asked about it, with the ring that the rules see in it and with what the owner has opened for every
+    /// command. The kernel builds it again right before the command runs, and a difference is a drift.
     pub fn action(
         &self,
         command: &Command,
         to: &Addressee,
         ring: Option<Ring>,
+        opened: Option<&SandboxSettings>,
     ) -> Result<Action, KernelError> {
         let contract = &self.run.contract;
         let request = Request::parse(&command.request)?;
-        let files = crate::named_files::of(self.engine.guard(), &request);
+        let results = opened.and_then(|opened| opened.results_of(&self.run));
+        let files = crate::named_files::of(self.engine.guard(), results.as_ref(), &request);
         let mut payload = Map::new();
         payload.insert("request".into(), command.request.clone());
         payload.insert("files".into(), Value::Object(files));
         payload.insert("wall_ms".into(), command.wall_ms().into());
         payload.insert("root".into(), contract.project.root.clone().into());
+        payload.insert("folder".into(), json!(self.folder));
         payload.insert("mode".into(), json!(contract.mode));
         payload.insert("editable_scope".into(), json!(contract.editable_scope));
         payload.insert(
             "contract_revision".into(),
             contract.contract_revision.into(),
         );
-        let base_revision =
-            crate::base::revision(Path::new(&contract.project.root)).map_err(|_| {
-                KernelError::new(
-                    -32002,
-                    "ERR_STALE_BASE",
-                    "the revision of the project cannot be read",
-                )
-            })?;
+        if let Some(opened) = opened {
+            payload.insert("sandbox".into(), json!(opened));
+        }
+        let base_revision = crate::base::revision(Path::new(&self.folder.path)).map_err(|_| {
+            KernelError::new(
+                -32002,
+                "ERR_STALE_BASE",
+                "the revision of the project cannot be read",
+            )
+        })?;
         Ok(Action {
             session_id: contract.session_id.clone(),
             project_id: Id(self.project().to_owned()),

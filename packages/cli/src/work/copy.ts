@@ -1,0 +1,78 @@
+/** A copy of the project for one run: a git worktree with a branch of its own, beside the project (plan §1.4, H12 `--mode worktree`). */
+import { existsSync } from "node:fs";
+import { rmdir } from "node:fs/promises";
+import { dirname } from "node:path";
+import { gitIn } from "@harness/context";
+import { BRAND } from "@harness/protocol";
+import { messageOf } from "../cause.ts";
+import { UsageError } from "../errors.ts";
+import { count } from "../show/look.ts";
+import { type FoundProject, projectAt } from "./project.ts";
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+export interface Copy {
+  readonly project: FoundProject;
+  readonly branch: string;
+  readonly folder: string;
+}
+
+/** What the copy of a project does not have, or null. */
+export function leftOut({ changed }: Pick<FoundProject, "changed">): string | null {
+  if (changed.length === 0) return null;
+  const files = count(changed.length, "changed file is", "changed files are");
+  return `${files} in no commit, so the copy does not have ${changed.length === 1 ? "it" : "them"}`;
+}
+
+/** `beside` is the project itself. `original` can be a copy of it, and then the new one begins with the commit of that copy. */
+export async function copyFor(
+  original: FoundProject,
+  name: string,
+  env: Env,
+  beside = original.ref.root,
+): Promise<Copy> {
+  const { ref, base, isGit } = original;
+  if (!isGit) throw new UsageError(`${ref.root} has no git, so it can have no copy with a branch`);
+  if (base === null)
+    throw new UsageError(`${ref.root} has no commit yet, so there is nothing to copy`);
+  const folder = `${beside}-${BRAND.command}/${name}`;
+  const branch = `${BRAND.command}/${name}`;
+  if (existsSync(folder)) throw new UsageError(`${folder} is there already`);
+  // Hooks of the repository are programs. Nobody has allowed them, and a copy needs none.
+  const words = ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "-b", branch];
+  try {
+    await gitIn(ref.root)([...words, "--", folder, base]);
+  } catch (error) {
+    // Git makes the branch first, so a copy that was cut off can leave it.
+    await dropCopy(ref.root, { folder, branch });
+    throw new UsageError(`git could not make the copy: ${messageOf(error)}`);
+  }
+  const copy = await projectAt(folder, env);
+  // It is the same project: its sessions and what was learned about it belong together.
+  return {
+    project: {
+      ...copy,
+      ref: { ...copy.ref, project_id: ref.project_id, display_name: ref.display_name },
+    },
+    branch,
+    folder,
+  };
+}
+
+/**
+ * Takes away a copy that no run has worked in, and the folder around the copies when it was the only one. Git does it without force, so a
+ * copy with a change and a branch with a commit of its own stay.
+ */
+export async function dropCopy(
+  root: string,
+  { folder, branch }: Pick<Copy, "folder" | "branch">,
+): Promise<void> {
+  const git = gitIn(root);
+  const steps = [
+    () => git(["worktree", "remove", "--", folder]),
+    () => git(["branch", "-d", "--", branch]),
+    () => rmdir(dirname(folder)),
+  ];
+  // intentionally ignored: what is not there needs no taking away, and the reason why no run began is what the person has to read
+  for (const step of steps) await step().catch(() => undefined);
+}
