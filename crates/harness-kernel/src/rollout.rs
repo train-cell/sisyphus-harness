@@ -330,7 +330,11 @@ impl<'a> Way<'a> {
                 &self.candidate.artifact_id,
                 &self.candidate.candidate_sha256,
             );
-            app.store.artifacts.promote_for(part, version, Some(id))?;
+            if let Err(error) = app.store.artifacts.promote_for(part, version, Some(id)) {
+                // The ledger is asked once more when the switch begins. When it was the one that said no, its answer is the better one.
+                ledger.read(|connection| rollout::check_step(connection, id, Status::Promoted))?;
+                return Err(error.into());
+            }
             crate::fault::point("kernel.promote.after_switch");
         }
         Ok(())

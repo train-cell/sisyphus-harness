@@ -57,7 +57,8 @@ pub fn allowed(from: JournalState, to: JournalState) -> bool {
     )
 }
 
-/// Writes the intent of a switch before it runs.
+/// Writes the intent of a switch before it runs. A switch that brings a change is only begun when the change may still take this step: whoever
+/// has said no since the last check is heard here. A switch without a change goes back, and that works on low disk too.
 pub fn prepare(
     ledger: &Ledger,
     artifact_id: &str,
@@ -67,7 +68,15 @@ pub fn prepare(
 ) -> Result<JournalRow> {
     let now = ledger.now();
     let id = ledger.new_id("journal");
-    ledger.write(|tx| {
+    let space = if candidate_id.is_some() {
+        Space::Normal
+    } else {
+        Space::Reserve
+    };
+    ledger.write_with(space, |tx| {
+        if let Some(candidate_id) = candidate_id {
+            rollout::check_switch(tx, candidate_id, artifact_id, old_sha256, new_sha256)?;
+        }
         tx.execute(
             "INSERT INTO promotion_journal (journal_id, artifact_id, candidate_id, old_sha256, new_sha256, state, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, 'prepared', ?6)",
@@ -80,6 +89,19 @@ pub fn prepare(
 /// Moves a row to a new state, if the table allows it. When a switch is done, the change that it brought or took away has its new state in
 /// the same transaction, so a program that is killed never leaves the two apart.
 pub fn move_to(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<JournalRow> {
+    settle(ledger, journal_id, to).map(|settled| settled.row)
+}
+
+/// What a move of a row has met.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settled {
+    pub row: JournalRow,
+    /// The changes that were moved by their columns alone, because something else in their record does not read.
+    pub unreadable: Vec<String>,
+}
+
+/// `move_to`, for whoever tells people what does not read.
+pub fn settle(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<Settled> {
     let now = ledger.now();
     // The switch has begun: its row can be settled on low disk too.
     ledger.write_with(Space::Reserve, |tx| {
@@ -94,11 +116,31 @@ pub fn move_to(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<Jo
             "UPDATE promotion_journal SET state = ?2, updated_at = ?3 WHERE journal_id = ?1",
             params![journal_id, text_of(&to)?, now],
         )?;
-        if to == JournalState::Finalized {
-            rollout::switched_in(ledger, tx, &current)?;
-        }
-        load(tx, journal_id)
+        let unreadable = if to == JournalState::Finalized {
+            rollout::switched_in(ledger, tx, &current)?
+        } else {
+            Vec::new()
+        };
+        Ok(Settled {
+            row: load(tx, journal_id)?,
+            unreadable,
+        })
     })
+}
+
+/// The state of the switch that brings this change, while it is not at its end.
+pub fn open_for(
+    connection: &rusqlite::Connection,
+    candidate_id: &str,
+) -> Result<Option<JournalState>> {
+    let state: Option<String> = connection
+        .query_row(
+            "SELECT state FROM promotion_journal WHERE candidate_id = ?1 AND state NOT IN ('finalized', 'reverted') ORDER BY rowid DESC LIMIT 1",
+            [candidate_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    state.map(|state| enum_of(&state)).transpose()
 }
 
 /// Compares an open row with the digest found on disk and moves it: new digest → switched; old digest →
@@ -202,6 +244,11 @@ pub fn were_live_on(
 /// `line_on`, for whoever holds no connection.
 pub fn line(ledger: &Ledger, artifact_id: &str) -> Result<Vec<Live>> {
     ledger.read(|connection| line_on(connection, artifact_id))
+}
+
+/// One row.
+pub fn get(ledger: &Ledger, journal_id: &str) -> Result<JournalRow> {
+    ledger.read(|connection| load_on(connection, journal_id))
 }
 
 /// The rows that are not settled yet. Recovery looks at these first.

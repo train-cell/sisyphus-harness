@@ -9,7 +9,7 @@
 
 use crate::clock::{contract_millis, utc_text};
 use crate::codec::{canonical, digest, parse_stored, to_json};
-use crate::error::{LedgerError, Result};
+use crate::error::{LedgerError, Result, is_unreadable};
 use crate::evolution::brake::{self, Outcome, is_lesson};
 use crate::evolution::canary::Verdict;
 use crate::evolution::candidates::{self, CandidateRecord, CandidateStatus as Status, Evidence};
@@ -248,6 +248,26 @@ pub fn check_step(
     to: Status,
 ) -> Result<CandidateRecord> {
     candidates::check_step(connection, candidate_id, to)
+}
+
+/// Asked once more in the transaction in which the switch begins, because the last question was before it. The version that comes has to be
+/// the one that was judged, in the place of the one that it was compared with.
+pub(crate) fn check_switch(
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    artifact_id: &str,
+    old_sha256: Option<&str>,
+    new_sha256: &str,
+) -> Result<()> {
+    let candidate = check_step(tx, candidate_id, Status::Promoted)?;
+    let is_same = candidate.artifact_id == artifact_id
+        && candidate.candidate_sha256 == new_sha256
+        && candidate.baseline_sha256.as_deref() == old_sha256;
+    if is_same {
+        Ok(())
+    } else {
+        Err(LedgerError::StaleBase)
+    }
 }
 
 fn step(ledger: &Ledger, tx: &Transaction<'_>, candidate_id: &str, to: Status) -> Result<()> {
@@ -588,13 +608,12 @@ pub fn take_back_in(
     reason: &str,
 ) -> Result<()> {
     proposals::check_reason(reason)?;
-    let candidate = candidates::load(tx, candidate_id)?;
-    let to = match candidate.status {
+    let to = match candidates::must_have(tx, candidate_id)?.status {
         Status::Shadow | Status::Canary | Status::Approved => Status::RolledBack,
         _ => Status::Rejected,
     };
-    proposals::end_in(ledger, tx, candidate_id, to, reason, &Evidence::default())?;
-    brake::note_in(ledger, tx, &candidate, Outcome::Failed)
+    let before = proposals::end_anyway(ledger, tx, candidate_id, to, reason)?;
+    brake::note_in(ledger, tx, &before, Outcome::Failed)
 }
 
 /// Too few sessions came in time. Nothing is known against the change, so it may be tried again later.
@@ -604,8 +623,7 @@ pub fn give_up_in(
     candidate_id: &str,
     reason: &str,
 ) -> Result<()> {
-    let none = Evidence::default();
-    proposals::end_in(ledger, tx, candidate_id, Status::Undecided, reason, &none)?;
+    proposals::end_anyway(ledger, tx, candidate_id, Status::Undecided, reason)?;
     proposals::may_come_again(tx, candidate_id)
 }
 
@@ -629,60 +647,85 @@ pub fn intend_undo_in(
 }
 
 /// The live version of a part is another one now. In the same transaction in which the switch is written down as done, the change that it
-/// brought is in use, or the changes that it took away are no longer.
-pub(crate) fn switched_in(ledger: &Ledger, tx: &Transaction<'_>, row: &JournalRow) -> Result<()> {
-    let now = ledger.now();
-    end_overtaken(ledger, tx, row)?;
+/// brought is in use, or the changes that it took away are no longer. Only one thing can still refuse it: the change that it brought has ended
+/// meanwhile, and then the store puts the version from before back. The files have moved, so a record that does not read stops nothing. The
+/// answer names the changes with such a record.
+pub(crate) fn switched_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    row: &JournalRow,
+) -> Result<Vec<String>> {
+    let mut moved = end_overtaken(ledger, tx, row)?;
     if let Some(id) = &row.candidate_id {
-        let candidate = candidates::load(tx, id)?;
-        candidates::settle_in(ledger, tx, id, Status::Promoted)?;
-        tx.execute(
-            "UPDATE rollouts SET promoted_at = ?2, sessions_there = ?3 WHERE candidate_id = ?1",
-            params![id, now, newest_session(tx)?],
-        )?;
-        return brake::note_in(ledger, tx, &candidate, Outcome::Promoted);
-    }
-    for id in brought_since(tx, row)? {
-        let candidate = candidates::load(tx, &id)?;
-        if candidate.status != Status::Promoted {
-            continue;
+        if let Some(candidate) = candidates::columns_on(tx, id)? {
+            candidates::settle_in(ledger, tx, &candidate, Status::Promoted)?;
+            tx.execute(
+                "UPDATE rollouts SET promoted_at = ?2, sessions_there = ?3 WHERE candidate_id = ?1",
+                params![id, ledger.now(), newest_session(tx)?],
+            )?;
+            brake::note_in(ledger, tx, &candidate, Outcome::Promoted)?;
         }
-        candidates::settle_in(ledger, tx, &id, Status::RolledBack)?;
-        tx.execute(
-            "UPDATE evolution_candidates SET reason = coalesce(
-               (SELECT undo_reason FROM rollouts WHERE candidate_id = ?1), 'an older version of the part was put back')
-             WHERE candidate_id = ?1",
-            [&id],
-        )?;
-        let sql = "SELECT undone_with IS NOT NULL FROM rollouts WHERE candidate_id = ?1";
-        let goes_with: Option<bool> = tx.query_row(sql, [&id], |row| row.get(0)).optional()?;
-        let outcome = if goes_with == Some(true) {
-            Outcome::Undone
-        } else {
-            Outcome::Failed
-        };
-        brake::note_in(ledger, tx, &candidate, outcome)?;
+        moved.push(id.clone());
+    } else {
+        for id in brought_since(tx, row)? {
+            take_away_in(ledger, tx, &id)?;
+            moved.push(id);
+        }
     }
-    Ok(())
+    let mut unreadable = Vec::new();
+    for id in moved {
+        match proposals::load(tx, &id) {
+            Ok(_) => {}
+            Err(error) if is_unreadable(&error) => unreadable.push(id),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(unreadable)
+}
+
+/// A change that was in use and is not any more, with the reason that was written down before the switch.
+fn take_away_in(ledger: &Ledger, tx: &Transaction<'_>, id: &str) -> Result<()> {
+    let Some(candidate) = candidates::columns_on(tx, id)? else {
+        return Ok(());
+    };
+    if candidate.status != Status::Promoted {
+        return Ok(());
+    }
+    candidates::settle_in(ledger, tx, &candidate, Status::RolledBack)?;
+    let sql = "SELECT undo_reason, undone_with IS NOT NULL FROM rollouts WHERE candidate_id = ?1";
+    let intended: Option<(Option<String>, bool)> = tx
+        .query_row(sql, [id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    let (reason, goes_with) = intended.unwrap_or((None, false));
+    let reason = reason.unwrap_or_else(|| "an older version of the part was put back".into());
+    proposals::keep_reason(tx, id, &reason)?;
+    let outcome = if goes_with {
+        Outcome::Undone
+    } else {
+        Outcome::Failed
+    };
+    brake::note_in(ledger, tx, &candidate, outcome)
 }
 
 /// An open change of the same part starts from a version that is not the live one any more. Nobody works with that version from here on,
-/// and nothing that was measured says anything about the new one.
-fn end_overtaken(ledger: &Ledger, tx: &Transaction<'_>, row: &JournalRow) -> Result<()> {
+/// and nothing that was measured says anything about the new one. The answer is which ones ended.
+fn end_overtaken(ledger: &Ledger, tx: &Transaction<'_>, row: &JournalRow) -> Result<Vec<String>> {
     let mut statement = tx.prepare_cached(
         "SELECT candidate_id FROM evolution_candidates WHERE artifact_id = ?1 AND candidate_id IS NOT ?2
-           AND status IN ('awaiting_approval', 'approved', 'shadow', 'canary') AND baseline_sha256 IS NOT ?3",
+           AND status IN ('awaiting_approval', 'approved', 'shadow', 'canary') AND baseline_sha256 IS NOT ?3
+           AND NOT EXISTS (SELECT 1 FROM promotion_journal j WHERE j.candidate_id = evolution_candidates.candidate_id
+                           AND j.state NOT IN ('finalized', 'reverted'))",
     )?;
     let live = (!journal::is_nothing(&row.new_sha256)).then_some(&row.new_sha256);
     let ids = statement.query_map(params![row.artifact_id, row.candidate_id, live], |found| {
         found.get(0)
     })?;
     let ids: Vec<String> = ids.collect::<rusqlite::Result<_>>()?;
-    for id in ids {
+    for id in &ids {
         let reason = "another version has become the live one meanwhile";
-        give_up_in(ledger, tx, &id, reason)?;
+        give_up_in(ledger, tx, id, reason)?;
     }
-    Ok(())
+    Ok(ids)
 }
 
 /// The changes that this switch takes away: all that came after the version that is live again.
@@ -711,9 +754,13 @@ pub struct Before {
 }
 
 /// `None` when the change is not in use.
-pub fn before_on(connection: &Connection, candidate: &CandidateRecord) -> Result<Option<Before>> {
-    let line = journal::line_on(connection, &candidate.artifact_id)?;
-    let mine = |one: &journal::Live| one.candidate_id.as_ref() == Some(&candidate.candidate_id);
+pub fn before_on(
+    connection: &Connection,
+    artifact_id: &str,
+    candidate_id: &str,
+) -> Result<Option<Before>> {
+    let line = journal::line_on(connection, artifact_id)?;
+    let mine = |one: &journal::Live| one.candidate_id.as_deref() == Some(candidate_id);
     let Some(place) = line.iter().rposition(mine) else {
         return Ok(None);
     };
@@ -767,7 +814,7 @@ pub fn story_on(connection: &Connection, candidate_id: &str) -> Result<Story> {
     let candidate = candidates::load(connection, candidate_id)?;
     let sql = "SELECT reason FROM evolution_candidates WHERE candidate_id = ?1";
     let reason = connection.query_row(sql, [candidate_id], |row| row.get(0))?;
-    let before = before_on(connection, &candidate)?;
+    let before = before_on(connection, &candidate.artifact_id, candidate_id)?;
     let (before_sha256, later) = before.map_or((None, Vec::new()), |it| (it.sha256, it.later));
     Ok(Story {
         candidate_id: candidate.candidate_id,

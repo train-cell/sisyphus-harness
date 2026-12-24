@@ -6,8 +6,8 @@
 //! change is none, and neither is a lesson of a person.
 
 use crate::codec::to_json;
-use crate::error::Result;
-use crate::evolution::candidates::CandidateRecord;
+use crate::error::{Result, is_unreadable};
+use crate::evolution::candidates::Columns;
 use crate::evolution::prediction;
 use crate::ledger::Ledger;
 use rusqlite::{Connection, Transaction, params};
@@ -64,14 +64,15 @@ pub struct Row {
     pub candidates: Vec<String>,
 }
 
-/// Writes down how a change has ended, and what it has brought.
+/// Writes down how a change has ended, and what it has brought. A contract or a word of the gate that does not read says nothing about what
+/// it brought, and it keeps nobody from ending the change.
 pub(super) fn note_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
-    candidate: &CandidateRecord,
+    candidate: &Columns,
     outcome: Outcome,
 ) -> Result<()> {
-    let outcome = if is_lesson(&candidate.cluster_id) {
+    let outcome = if candidate.is_lesson() {
         Outcome::Taught
     } else {
         outcome
@@ -80,7 +81,10 @@ pub(super) fn note_in(
         "INSERT INTO change_ends (candidate_id, outcome, ended_at) VALUES (?1, ?2, ?3)",
         params![candidate.candidate_id, outcome.word(), ledger.now()],
     )?;
-    prediction::compare_in(tx, candidate)
+    match prediction::compare_in(tx, &candidate.candidate_id) {
+        Err(error) if is_unreadable(&error) => Ok(()),
+        other => other,
+    }
 }
 
 /// The newest end.

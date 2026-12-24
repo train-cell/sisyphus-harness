@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[path = "../../../harness-guards/tests/common/checkout.rs"]
 pub mod checkout;
@@ -529,6 +530,12 @@ pub fn code_of(answer: &Value) -> &str {
 impl Lab {
     /// The kernel dies by SIGKILL at this point while it does what was asked, and the next one starts.
     pub fn killed_at(&mut self, point: &str, method: &str, ask: &Value) {
+        self.dead_at(point, method, ask);
+        self.next_kernel();
+    }
+
+    /// The same, and nobody has started the next one.
+    pub fn dead_at(&mut self, point: &str, method: &str, ask: &Value) {
         let marker = self.home.marker(&format!("marker-{point}"));
         std::fs::remove_file(&marker).ok();
         let armed = format!("{point}:1");
@@ -548,7 +555,64 @@ impl Lab {
         let status = wait_death(&mut self.kernel);
         assert!(killed_at_a_fault_point(status), "{point}: {status}");
         assert_proof(&marker, point, self.kernel.child.id());
+    }
+
+    pub fn next_kernel(&mut self) {
         self.kernel = begin(&self.home, &self.program, &[]);
         (self.system, self.owner) = (self.home.system(), self.home.owner());
+    }
+
+    /// Switches of a live version that are not at their end.
+    pub fn open_rows(&self) -> i64 {
+        self.count(
+            "SELECT count(*) FROM promotion_journal WHERE state NOT IN ('finalized', 'reverted')",
+        )
+    }
+
+    /// What this kernel could not do as it should, for whoever looks at its health.
+    pub fn troubles(&mut self) -> Vec<Value> {
+        let health = ok(&mut self.owner, "kernel.health", json!({}));
+        health["troubles"].as_array().unwrap().clone()
+    }
+
+    pub fn log(&self) -> String {
+        std::fs::read_to_string(self.home.path().join("logs/kernel.log")).unwrap()
+    }
+
+    /// A kernel that waits at this point until the test lets it go on. The call is sent, and the kernel is there now.
+    pub fn held_at(&mut self, point: &str, method: &str, ask: &Value) -> Held {
+        let number = self.next();
+        let file = self.home.marker(&format!("hold-{number}"));
+        let hold = format!("{point}:{}", file.to_str().unwrap());
+        self.again(&[("HARNESS_HOLD", &hold)]);
+        let mut caller = if method == "promotion.promote" {
+            self.home.system()
+        } else {
+            self.home.owner()
+        };
+        let call = json!({"jsonrpc": "2.0", "id": "held", "method": method, "params": ask});
+        caller.send_raw(&call.to_string());
+        let here = PathBuf::from(format!("{}.here", file.to_str().unwrap()));
+        let until = Instant::now() + Duration::from_secs(50);
+        while !here.exists() {
+            assert!(Instant::now() < until, "nobody came to {point}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Held { caller, file }
+    }
+}
+
+/// A call that waits in the middle.
+pub struct Held {
+    caller: Client,
+    file: PathBuf,
+}
+
+impl Held {
+    /// Lets it go on, and gives its answer.
+    pub fn go_on(mut self) -> Value {
+        std::fs::write(&self.file, "").unwrap();
+        let answer = self.caller.read_raw().expect("an answer");
+        serde_json::from_str(&answer).unwrap()
     }
 }

@@ -13,6 +13,7 @@ use crate::session::Principal;
 use harness_ledger::evolution::candidates::{self, CandidateStatus as Status};
 use harness_ledger::evolution::pages::{self, Filter};
 use harness_ledger::evolution::rollout::{self, Choice, Served};
+use harness_ledger::journal;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -238,6 +239,10 @@ pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
             .iter()
             .filter(|one| matches!(one.arm.as_str(), "old" | "new"))
         {
+            // Its files are switched right now. Whatever the sessions say, somebody can take it back when that is done.
+            if journal::open_for(tx, &one.candidate_id)?.is_some() {
+                continue;
+            }
             steps::look_in(app, tx, &one.candidate_id, rules)?;
             is_changed |= candidates::load(tx, &one.candidate_id)?.status != Status::Canary;
         }

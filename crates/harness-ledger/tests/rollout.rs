@@ -7,8 +7,9 @@ use common::hash_of;
 use common::rollouts::{BAD, DAY, Day, GOOD, PILOT, RULES, World, code};
 use harness_ledger::evolution::canary::{self, Verdict};
 use harness_ledger::evolution::candidates::{self, CandidateStatus as S, Evidence, TrustRing};
+use harness_ledger::evolution::proposals;
 use harness_ledger::evolution::rollout::{self, Choice, DecidedBy, NO_CHOICE};
-use harness_ledger::journal;
+use harness_ledger::journal::{self, JournalState as State};
 use harness_protocol::contracts_generated::run_generated::Surface;
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 
@@ -31,14 +32,14 @@ fn a_change_about_which_nobody_decides_goes_through_every_step_into_use() {
     assert_eq!(world.status("cand-1"), S::Shadow);
     world.canary("cand-1").unwrap();
     assert_eq!(world.status("cand-1"), S::Canary);
-    let early = world.switch(
-        PART,
-        Some("cand-1"),
-        Some(&hash_of("v1")),
-        &hash_of("cand-1"),
-    );
-    early.unwrap();
-    // The switch has happened, so the state follows it. Whoever switches asks `check_step` before.
+    let switch = || {
+        let (old, new) = (hash_of("v1"), hash_of("cand-1"));
+        world.switch(PART, Some("cand-1"), Some(&old), &new)
+    };
+    assert_eq!(code(switch()), "ERR_APPROVAL_REQUIRED", "too early");
+    assert!(journal::open_rows(&world.ledger).unwrap().is_empty());
+    world.well("cand-1");
+    switch().unwrap();
     assert_eq!(world.status("cand-1"), S::Promoted);
     let way = rollout::get(&world.ledger, "cand-1").unwrap().unwrap();
     assert_eq!(way.decided_by, DecidedBy::Automatic);
@@ -570,6 +571,7 @@ fn a_new_part_and_a_lesson_wait_for_the_next_session() {
     world.decide("cand-1", "accept", "automatic");
     world.shadow("cand-1").unwrap();
     world.canary("cand-1").unwrap();
+    world.well("cand-1");
     world
         .switch(PART, Some("cand-1"), None, &hash_of("cand-1"))
         .unwrap();
@@ -593,7 +595,7 @@ fn an_older_version_that_comes_back_takes_all_later_changes_with_it() {
     let later = |id: &str| {
         let candidate = world.candidate(id);
         world
-            .write(|tx| rollout::before_on(tx, &candidate))
+            .write(|tx| rollout::before_on(tx, &candidate.artifact_id, &candidate.candidate_id))
             .unwrap()
     };
     let way = later("cand-1").unwrap();
@@ -639,6 +641,7 @@ fn a_part_that_goes_away_takes_all_its_changes_with_it() {
     world.decide("cand-1", "accept", "automatic");
     world.shadow("cand-1").unwrap();
     world.canary("cand-1").unwrap();
+    world.well("cand-1");
     world
         .switch(PART, Some("cand-1"), None, &hash_of("cand-1"))
         .unwrap();
@@ -650,6 +653,72 @@ fn a_part_that_goes_away_takes_all_its_changes_with_it() {
         .unwrap();
     let states = ["cand-1", "cand-2"].map(|id| world.status(id));
     assert_eq!(states, [S::RolledBack, S::RolledBack]);
+    assert!(journal::line(&world.ledger, PART).unwrap().is_empty());
+}
+
+/// The switch begins for the version that was judged, in the place of the one that it was compared with, and for nothing else.
+#[test]
+fn a_switch_begins_only_for_what_was_judged() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    world.well("cand-1");
+    let (old, new) = (hash_of("v1"), hash_of("cand-1"));
+    for (part, old, new) in [
+        ("rule.other", &old, &new),
+        (PART, &hash_of("v0"), &new),
+        (PART, &old, &hash_of("something else")),
+    ] {
+        let begun = journal::prepare(&world.ledger, part, Some("cand-1"), Some(old), new);
+        assert_eq!(code(begun), "ERR_STALE_BASE");
+    }
+    journal::prepare(&world.ledger, PART, Some("cand-1"), Some(&old), &new).unwrap();
+}
+
+#[test]
+fn nobody_ends_a_change_while_its_files_are_switched() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    world.well("cand-1");
+    let (old, new) = (hash_of("v1"), hash_of("cand-1"));
+    let row = journal::prepare(&world.ledger, PART, Some("cand-1"), Some(&old), &new).unwrap();
+    let (ledger, id, why) = (&world.ledger, "cand-1", "Όχι");
+    let codes = || {
+        [
+            world.refused(|tx| proposals::reject_in(ledger, tx, id, why, true)),
+            world.refused(|tx| rollout::take_back_in(ledger, tx, id, why)),
+            world.refused(|tx| rollout::give_up_in(ledger, tx, id, why)),
+            world.refused(|tx| {
+                candidates::move_to_in(ledger, tx, id, S::RolledBack, &Evidence::default())
+            }),
+        ]
+    };
+    assert_eq!(codes(), ["ERR_SWITCH_UNDER_WAY"; 4]);
+    journal::move_to(ledger, &row.journal_id, State::Switched).unwrap();
+    assert_eq!(codes(), ["ERR_SWITCH_UNDER_WAY"; 4]);
+    // Nobody is switching any more. A person has to look at the files first.
+    journal::move_to(ledger, &row.journal_id, State::NeedsReview).unwrap();
+    assert_eq!(codes(), ["ERR_RECONCILE_REQUIRED"; 4]);
+    journal::move_to(ledger, &row.journal_id, State::Reverted).unwrap();
+    world
+        .write(|tx| proposals::reject_in(ledger, tx, id, why, true))
+        .unwrap();
+    assert_eq!(world.status(id), S::Rejected);
+}
+
+/// Another program can have written the no. Then the switch does not end well, and the store puts the old version back.
+#[test]
+fn a_change_that_has_ended_does_not_come_into_use_with_a_late_switch() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    world.well("cand-1");
+    let (old, new) = (hash_of("v1"), hash_of("cand-1"));
+    let row = journal::prepare(&world.ledger, PART, Some("cand-1"), Some(&old), &new).unwrap();
+    world.raw("UPDATE evolution_candidates SET status = 'rejected' WHERE candidate_id = 'cand-1'");
+    let end = |to| journal::move_to(&world.ledger, &row.journal_id, to);
+    end(State::Switched).unwrap();
+    assert_eq!(code(end(State::Finalized)), "ERR_INVALID_TRANSITION");
+    end(State::Reverted).unwrap();
+    assert_eq!(world.status("cand-1"), S::Rejected);
     assert!(journal::line(&world.ledger, PART).unwrap().is_empty());
 }
 
@@ -675,11 +744,6 @@ fn a_switch_and_the_state_of_its_change_are_never_apart() {
     let open = journal::open_rows(&world.ledger).unwrap();
     assert_eq!(open.len(), 1, "it is finished when the store recovers");
     world.raw("DROP TRIGGER no_end");
-    journal::move_to(
-        &world.ledger,
-        &open[0].journal_id,
-        journal::JournalState::Finalized,
-    )
-    .unwrap();
+    journal::move_to(&world.ledger, &open[0].journal_id, State::Finalized).unwrap();
     assert_eq!(world.status("cand-1"), S::Promoted);
 }

@@ -2173,6 +2173,16 @@ pub const SHAPES: &[Shape] = &[
             ("instance_id", "string"),
             ("server_version", "string"),
             ("clients", "integer"),
+            ("troubles", "[Trouble]"),
+        ],
+    },
+    Shape {
+        name: "Trouble",
+        fields: &[
+            ("code", "string"),
+            ("artifact_id", "string|null"),
+            ("candidate_id", "string|null"),
+            ("detail", "string"),
         ],
     },
     Shape {

@@ -42,6 +42,7 @@ pub mod session;
 pub mod store_ports;
 pub mod table;
 pub mod tokens;
+pub mod troubles;
 pub mod trust;
 pub mod workers;
 

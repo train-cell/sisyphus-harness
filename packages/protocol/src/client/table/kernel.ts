@@ -59,6 +59,15 @@ export interface Machine {
   readonly away: AwayMode;
 }
 
+/** Something that the kernel could not do as it should. It goes on, and a person should know of it. */
+export interface Trouble {
+  readonly code: string;
+  readonly artifact_id: string | null;
+  readonly candidate_id: string | null;
+  /** In English, for whoever looks for the cause. */
+  readonly detail: string;
+}
+
 export interface KernelMethods {
   "kernel.ping": { params: NoParams; result: { pong: true } };
   "kernel.version": {
@@ -72,6 +81,7 @@ export interface KernelMethods {
       instance_id: string;
       server_version: string;
       clients: number;
+      troubles: Trouble[];
     };
   };
   "kernel.shutdown": { params: NoParams; result: { stopping: true } };
@@ -155,6 +165,14 @@ export const kernelSpecs: Specs<KernelMethods> = {
       instance_id: str,
       server_version: str,
       clients: int,
+      troubles: list(
+        object<Trouble>({
+          code: str,
+          artifact_id: nullable(str),
+          candidate_id: nullable(str),
+          detail: str,
+        }),
+      ),
     }),
   },
   "kernel.shutdown": {

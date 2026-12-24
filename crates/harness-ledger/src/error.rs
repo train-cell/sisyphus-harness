@@ -130,6 +130,19 @@ impl LedgerError {
     }
 }
 
+/// True when a stored record does not read, or a record that belongs to it is not there. Nothing is wrong with the ledger as a whole then,
+/// so whoever takes something back goes on with the columns that do read.
+#[must_use]
+pub const fn is_unreadable(error: &LedgerError) -> bool {
+    matches!(
+        error,
+        LedgerError::Corrupt(_)
+            | LedgerError::NotFound(_)
+            | LedgerError::Schema { .. }
+            | LedgerError::ContractRule { .. }
+    )
+}
+
 impl From<ContractError> for LedgerError {
     fn from(error: ContractError) -> Self {
         Self::Schema {
@@ -156,6 +169,11 @@ impl From<rusqlite::Error> for LedgerError {
                 }
                 _ => Self::Internal(error.to_string()),
             },
+            // The table takes a value of any kind into a column, so only a change from outside of the ledger leaves a wrong one there.
+            rusqlite::Error::InvalidColumnType(..)
+            | rusqlite::Error::FromSqlConversionFailure(..)
+            | rusqlite::Error::IntegralValueOutOfRange(..)
+            | rusqlite::Error::Utf8Error(..) => Self::Corrupt(error.to_string()),
             _ => Self::Internal(error.to_string()),
         }
     }

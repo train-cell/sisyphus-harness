@@ -3,11 +3,11 @@
 //! rejected stays with its reason, so the same change is known when it comes again. Pages of them stand in `pages.rs`.
 
 use crate::budget;
-use crate::codec::{check_id, check_word, enum_of, from_stored, text_of, to_json};
+use crate::codec::{check_id, check_word, from_stored, text_of, to_json};
 use crate::error::{LedgerError, Result};
 use crate::evolution::brake::{self, Outcome};
 use crate::evolution::candidates::{
-    self, CandidateRecord, CandidateStatus, Evidence, Mode, NewCandidate,
+    self, CandidateRecord, CandidateStatus, Columns, Evidence, Mode, NewCandidate,
 };
 use crate::evolution::contracts::{self, ChangeContract, says_something};
 use crate::evolution::economics::{self, Economics};
@@ -282,15 +282,20 @@ pub fn reject_in(
     is_the_owner: bool,
 ) -> Result<Ended> {
     check_reason(reason)?;
-    let ended = end_anyway(ledger, tx, candidate_id, CandidateStatus::Rejected, reason)?;
+    let to = CandidateStatus::Rejected;
+    let before = end_anyway(ledger, tx, candidate_id, to, reason)?;
     if is_the_owner {
-        match candidates::load(tx, candidate_id) {
-            Ok(candidate) => brake::note_in(ledger, tx, &candidate, Outcome::Failed)?,
-            Err(LedgerError::Corrupt(_)) => {}
-            Err(error) => return Err(error),
-        }
+        brake::note_in(ledger, tx, &before, Outcome::Failed)?;
     }
-    Ok(ended)
+    Ok(ended(candidate_id, to, reason))
+}
+
+fn ended(candidate_id: &str, status: CandidateStatus, reason: &str) -> Ended {
+    Ended {
+        candidate_id: candidate_id.to_owned(),
+        status,
+        reason: reason.to_owned(),
+    }
 }
 
 /// Reads one proposal.
@@ -314,9 +319,9 @@ pub fn lapse_in(
         return Err(rule("/is_untried", "the gate has accepted this change"));
     }
     let to = CandidateStatus::Undecided;
-    let ended = end_anyway(ledger, tx, candidate_id, to, reason)?;
+    end_anyway(ledger, tx, candidate_id, to, reason)?;
     may_come_again(tx, candidate_id)?;
-    Ok(ended)
+    Ok(ended(candidate_id, to, reason))
 }
 
 /// Nothing is known against a candidate that has ended, so its reason does not stand in the way of the same change.
@@ -338,29 +343,20 @@ pub(super) fn check_reason(reason: &str) -> Result<()> {
     Ok(())
 }
 
-/// Ends a candidate, also one in whose row something does not read.
-fn end_anyway(
+/// Ends a candidate with this reason, also one in whose row something does not read. The answer is what it was before.
+pub(super) fn end_anyway(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     candidate_id: &str,
     to: CandidateStatus,
     reason: &str,
-) -> Result<Ended> {
-    match end_in(ledger, tx, candidate_id, to, reason, &Evidence::default()) {
-        Err(LedgerError::Corrupt(_)) => {
-            end_unreadable(ledger, tx, candidate_id, to)?;
-            keep_reason(tx, candidate_id, reason)?;
-        }
-        other => other?,
-    }
-    Ok(Ended {
-        candidate_id: candidate_id.to_owned(),
-        status: to,
-        reason: reason.to_owned(),
-    })
+) -> Result<Columns> {
+    let before = candidates::end_in(ledger, tx, candidate_id, to)?;
+    keep_reason(tx, candidate_id, reason)?;
+    Ok(before)
 }
 
-/// Moves a candidate to where it stays, with the reason.
+/// Moves a candidate to where it stays, with the reason and with what speaks for it.
 pub(super) fn end_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
@@ -373,36 +369,10 @@ pub(super) fn end_in(
     keep_reason(tx, candidate_id, reason)
 }
 
-fn keep_reason(tx: &Transaction<'_>, candidate_id: &str, reason: &str) -> Result<()> {
+pub(super) fn keep_reason(tx: &Transaction<'_>, candidate_id: &str, reason: &str) -> Result<()> {
     tx.execute(
         "UPDATE evolution_candidates SET reason = ?2, is_untried = 0 WHERE candidate_id = ?1",
         [candidate_id, reason],
-    )?;
-    Ok(())
-}
-
-/// The same move for a row in which something else does not read. Its state decides as always, when that reads.
-fn end_unreadable(
-    ledger: &Ledger,
-    tx: &Transaction<'_>,
-    candidate_id: &str,
-    to: CandidateStatus,
-) -> Result<()> {
-    let status: String = tx.query_row(
-        "SELECT status FROM evolution_candidates WHERE candidate_id = ?1",
-        [candidate_id],
-        |row| row.get(0),
-    )?;
-    let is_final = enum_of(&status).is_ok_and(|from| !candidates::allowed(from, to));
-    if is_final {
-        return Err(LedgerError::InvalidTransition {
-            from: status,
-            to: text_of(&to)?,
-        });
-    }
-    tx.execute(
-        "UPDATE evolution_candidates SET status = ?3, updated_at = ?2 WHERE candidate_id = ?1",
-        params![candidate_id, ledger.now(), text_of(&to)?],
     )?;
     Ok(())
 }

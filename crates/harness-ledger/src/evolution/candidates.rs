@@ -7,10 +7,14 @@ use crate::codec::{canonical, enum_of, fitting, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::evolution::rollout::{self, DecidedBy};
 use crate::evolution::{brake, canary};
+use crate::journal::{self, JournalState};
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+/// The code of a refusal that is over in a moment: the files of the change are switched right now.
+pub const SWITCH_UNDER_WAY: &str = "ERR_SWITCH_UNDER_WAY";
 
 /// The three modes of a candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +127,68 @@ pub struct CandidateRecord {
     pub summary: Value,
 }
 
+impl CandidateRecord {
+    /// Whether it is what a person has taught (`brake::is_lesson`).
+    #[must_use]
+    pub fn is_lesson(&self) -> bool {
+        brake::is_lesson(&self.cluster_id)
+    }
+}
+
+/// What the columns of a candidate say. They read also when a text in the row, or a record beside it, is damaged, so the end of a change
+/// needs nothing else: nobody has to keep a harmful one because of a damaged row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Columns {
+    pub candidate_id: String,
+    pub artifact_id: String,
+    pub cluster_id: String,
+    pub artifact_type: String,
+    pub status: CandidateStatus,
+    pub reason: Option<String>,
+}
+
+impl Columns {
+    /// Whether it is what a person has taught (`brake::is_lesson`).
+    #[must_use]
+    pub fn is_lesson(&self) -> bool {
+        brake::is_lesson(&self.cluster_id)
+    }
+}
+
+/// The columns of a candidate, or `None` when there is no row.
+pub fn columns_on(connection: &Connection, id: &str) -> Result<Option<Columns>> {
+    let found = connection
+        .query_row(
+            "SELECT artifact_id, cluster_id, artifact_type, status, reason FROM evolution_candidates WHERE candidate_id = ?1",
+            [id],
+            |row| {
+                let status: String = row.get(3)?;
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, status, row.get(4)?))
+            },
+        )
+        .optional()?;
+    let Some((artifact_id, cluster_id, artifact_type, status, reason)) = found else {
+        return Ok(None);
+    };
+    Ok(Some(Columns {
+        candidate_id: id.to_owned(),
+        artifact_id,
+        cluster_id,
+        artifact_type,
+        status: enum_of(&status)?,
+        reason,
+    }))
+}
+
+/// The same for a candidate that has to be there.
+pub(super) fn must_have(connection: &Connection, id: &str) -> Result<Columns> {
+    columns_on(connection, id)?.ok_or_else(|| missing(id))
+}
+
+fn missing(id: &str) -> LedgerError {
+    LedgerError::NotFound(format!("candidate {id}"))
+}
+
 /// True when the candidate table allows the move.
 #[must_use]
 pub fn allowed(from: CandidateStatus, to: CandidateStatus) -> bool {
@@ -209,7 +275,9 @@ pub fn move_to_in(
     evidence: &Evidence,
 ) -> Result<CandidateRecord> {
     check_step(tx, candidate_id, to)?;
-    write_move(ledger, tx, candidate_id, to, evidence)
+    check_no_switch(tx, candidate_id)?;
+    write_move(ledger, tx, candidate_id, to, evidence)?;
+    load(tx, candidate_id)
 }
 
 /// Whether the candidate may take this step now. It changes nothing.
@@ -219,29 +287,60 @@ pub(super) fn check_step(
     to: CandidateStatus,
 ) -> Result<CandidateRecord> {
     let current = load(connection, candidate_id)?;
-    check_move(&current, to)?;
+    check_move(current.status, to)?;
     check_gates(connection, &current, to)?;
     Ok(current)
 }
 
-/// Follows what has happened already: the live version is another one now. Nothing can refuse that any more, so the gates are asked before.
-pub(super) fn settle_in(
+/// Ends a candidate, also one in whose row something does not read. Its state decides as always.
+pub(super) fn end_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     candidate_id: &str,
     to: CandidateStatus,
-) -> Result<CandidateRecord> {
-    check_move(&load(tx, candidate_id)?, to)?;
-    write_move(ledger, tx, candidate_id, to, &Evidence::default())
+) -> Result<Columns> {
+    let before = must_have(tx, candidate_id)?;
+    check_move(before.status, to)?;
+    check_no_switch(tx, candidate_id)?;
+    write_move(ledger, tx, candidate_id, to, &Evidence::default())?;
+    Ok(before)
 }
 
-fn check_move(current: &CandidateRecord, to: CandidateStatus) -> Result<()> {
-    if allowed(current.status, to) {
+/// Follows what has happened already: the live version is another one now. The gates were asked before, and only the state can refuse it: a
+/// change that has ended meanwhile does not come into use, and the store puts its switch back.
+pub(super) fn settle_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    current: &Columns,
+    to: CandidateStatus,
+) -> Result<()> {
+    check_move(current.status, to)?;
+    write_move(ledger, tx, &current.candidate_id, to, &Evidence::default())
+}
+
+fn check_move(from: CandidateStatus, to: CandidateStatus) -> Result<()> {
+    if allowed(from, to) {
         return Ok(());
     }
     Err(LedgerError::InvalidTransition {
-        from: text_of(&current.status)?,
+        from: text_of(&from)?,
         to: text_of(&to)?,
+    })
+}
+
+/// While the files of its part are switched, nobody moves a candidate: the switch would bring it into use against a no.
+fn check_no_switch(connection: &Connection, candidate_id: &str) -> Result<()> {
+    let Some(state) = journal::open_for(connection, candidate_id)? else {
+        return Ok(());
+    };
+    if state == JournalState::NeedsReview {
+        let what = "a switch of this change was cut off, and somebody has edited the files of the part since";
+        return Err(LedgerError::ReconcileRequired(what.into()));
+    }
+    Err(LedgerError::Refused {
+        code: SWITCH_UNDER_WAY,
+        rpc: -32004,
+        message: "the files of this change are being switched now; ask again".into(),
     })
 }
 
@@ -251,7 +350,7 @@ fn write_move(
     candidate_id: &str,
     to: CandidateStatus,
     evidence: &Evidence,
-) -> Result<CandidateRecord> {
+) -> Result<()> {
     tx.execute(
         "UPDATE evolution_candidates SET status = ?2, updated_at = ?3,
              eval_receipt_sha256 = COALESCE(?4, eval_receipt_sha256),
@@ -272,8 +371,7 @@ fn write_move(
         &evidence.conformance_receipt_sha256,
     ];
     let receipts = receipts.into_iter().flatten().map(String::as_str);
-    blobs::refer(tx, "evidence", candidate_id, receipts)?;
-    load(tx, candidate_id)
+    blobs::refer(tx, "evidence", candidate_id, receipts)
 }
 
 /// Reads one candidate.
@@ -291,7 +389,7 @@ fn check_gates(
     if !matches!(to, AwaitingApproval | Approved | Shadow | Canary | Promoted) {
         return Ok(());
     }
-    let is_lesson = brake::is_lesson(&current.cluster_id);
+    let is_lesson = current.is_lesson();
     let is_short = matches!(
         (current.status, to),
         (CandidateStatus::Staged, AwaitingApproval) | (Approved, Promoted)
@@ -346,7 +444,7 @@ pub fn load(connection: &Connection, id: &str) -> Result<CandidateRecord> {
             |row| Ok(read(row, id)),
         )
         .optional()?;
-    row.unwrap_or_else(|| Err(LedgerError::NotFound(format!("candidate {id}"))))
+    row.unwrap_or_else(|| Err(missing(id)))
 }
 
 fn read(row: &Row<'_>, id: &str) -> Result<CandidateRecord> {
