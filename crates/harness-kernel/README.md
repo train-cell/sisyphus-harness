@@ -177,7 +177,7 @@ methods are reads, 63 writes take a `command_id`, `store.put_blob` is keyed by i
 `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
 
-Registered now, by namespace (144 methods):
+Registered now, by namespace (145 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), and the measurement of a model (system only):
   `exam_plan`, `begin_exam`, `next_exercise`, `judge`, `end_exam`.
@@ -185,7 +185,7 @@ Registered now, by namespace (144 methods):
   method and is not in the table.
 - `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device), `review_allow` (system only),
   `run_sandboxed` (system only), `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
-  `device_revoke`, `device_list`, `webhook_verify` (system only).
+  `device_revoke`, `device_list`, `webhook_verify` (system only), `redact` (system only).
 - `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`.
 - `route.*`: `record` (system only), `list`, `outcomes`.
 - `codeidx.*` (system only): `build_graph`, `changes`, `impact`, `search`, `read`, `propose_patch`, `open_server`, `talk_server`.
@@ -268,8 +268,9 @@ Then `run.dispatch_effect` with the effect ID, then the act itself, then `run.se
    `run.close`, `run.take_over` and `run.resume`. The call of the command still gets its answer. The last two also end the open questions of the run
    (`expired`), because whoever has asked is gone. Read them with `run.review` before, to say so to the person.
 
-`trust.device_pair` has three forms: `{acts_for_owner?}` from the owner gives an invitation, `{invitation, name}` pairs the device and gives its token once,
-and `{device_id, acts_for_owner}` from the owner gives or takes the right to answer for the owner. Only the owner may use `acts_for_owner`.
+`trust.device_pair` has four forms: `{acts_for_owner?}` from the owner gives an invitation, `{invitation, name}` pairs the device and gives its token once,
+`{device_id, acts_for_owner}` from the owner gives or takes the right to answer for the owner, and `{name}` from the owner makes a token for a program.
+That name begins with `api:`, and no invitation accepts such a name. Only the owner may use `acts_for_owner`.
 
 On macOS the kernel starts its own program again beside each command (`harness-kernel sandbox-warden FOLDER`). It ends the command when the kernel is
 gone. Nobody else starts it.

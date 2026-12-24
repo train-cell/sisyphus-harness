@@ -10086,6 +10086,33 @@
         }
       }
     },
+    "trust.redact": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "PlainText",
+        "result": "PlainText"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "text": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "text": {
+            "t": "str"
+          }
+        }
+      }
+    },
     "trust.review_allow": {
       "principals": [
         "system"

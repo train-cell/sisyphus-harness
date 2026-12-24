@@ -470,6 +470,18 @@ pub fn webhook_verify(context: &Context<'_>, params: &Value) -> Result<Value, Ke
     Ok(json!({"is_valid": is_valid}))
 }
 
+/// `trust.redact`: a whole text without the stored secrets of the owner. Whoever cuts a text for a channel asks first, because a secret that
+/// lies over a cut is whole in none of the parts. The answer says no more about a guess than any output does.
+pub fn redact(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: PlainText = decode(params)?;
+    Ok(json!({"text": context.app.trust.redactor()?.text(&ask.text)}))
+}
+
+#[derive(Serialize, Deserialize)]
+struct PlainText {
+    text: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

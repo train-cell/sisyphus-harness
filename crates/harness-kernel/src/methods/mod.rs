@@ -295,6 +295,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.secret_set" => Some(trust::secret_set),
         "trust.secret_delete" => Some(trust::secret_delete),
         "trust.webhook_verify" => Some(trust::webhook_verify),
+        "trust.redact" => Some(trust::redact),
         "trust.approval_create" => Some(trust_approvals::approval_create),
         "trust.review_allow" => Some(trust_approvals::review_allow),
         "trust.approval_list" => Some(trust_approvals::approval_list),

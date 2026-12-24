@@ -43,6 +43,7 @@ const ADDED: &[(&str, &str)] = &[
     ("ledger.outbox_pending", "M1.8"),
     ("trust.device_list", "M6.2"),
     ("trust.webhook_verify", "M6.2"),
+    ("trust.redact", "M6.2"),
     ("ledger.session_entries", "M1.8"),
     ("ledger.get_entry", "M3.2"),
     ("ledger.keep_findings", "M4.1"),

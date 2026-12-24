@@ -464,6 +464,13 @@ const webhookAnswer = object<WebhookAnswer>({
   is_valid: bool,
 });
 
+/** A text on its way out. The answer has `***` where a stored secret of the owner was. */
+export interface PlainText {
+  readonly text: string;
+}
+
+const plainText = object<PlainText>({ text: str });
+
 export interface PairedDevices {
   readonly devices: PairedDevice[];
 }
@@ -489,6 +496,7 @@ export interface TrustMethods {
   "trust.secret_set": { params: SecretValue; result: SecretState };
   "trust.secret_status": { params: SecretRef; result: SecretState };
   "trust.webhook_verify": { params: SignedWebhook; result: WebhookAnswer };
+  "trust.redact": { params: PlainText; result: PlainText };
 }
 
 export const trustSpecs: Specs<TrustMethods> = {
@@ -619,5 +627,13 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "SignedWebhook", result: "WebhookAnswer" },
     params: signedWebhook,
     result: webhookAnswer,
+  },
+  "trust.redact": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "PlainText", result: "PlainText" },
+    params: plainText,
+    result: plainText,
   },
 };

@@ -196,7 +196,7 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 70 reads, 63 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 71 reads, 63 writes with a
 `command_id`, one same-key write and ten `not_safe` methods.
 
 - `command_id` (63 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
@@ -226,7 +226,8 @@ The `commands` table is pruned after 30 days by the daily cleanup, which runs on
 (run-only) and `request_keys` (migration 2, removed); nothing had landed on a user's machine, so the first migration carries the table.
 
 The same cleanup removes the messages of the outbox that were delivered or given up 30 days ago, with the content that only they held: they
-carry the words of people, and so long the same message is known when it comes again. A message that waits, or of which nobody knows whether
+carry the words of people, and so long the same message is known when it comes again. The days count from the moment when the message was done,
+which then stands in `next_retry_utc`: one can wait for weeks before that, and the calendar writes its messages with a time of long ago. A message that waits, or of which nobody knows whether
 it arrived, stays until somebody has decided about it.
 
 ## Store intents and start recovery
@@ -1075,12 +1076,13 @@ step and hears so whether somebody else may have worked meanwhile.
 ## Webhooks and the programs that ask from this computer
 
 A webhook is let in when it is signed with the secret of its sender (plan H9), and a program that asks the local API when it shows a token (decision
-D42). Neither the secret nor a list of the tokens may lie in a file of the gateway. M6.2 adds two methods for that.
+D42). Neither the secret nor a list of the tokens may lie in a file of the gateway. M6.2 adds two methods for that, and one for what goes out.
 
 | Method | What it does |
 |---|---|
 | `trust.webhook_verify` | Whether one of the signatures `v1,<base64>` is the HMAC-SHA256 of `id.timestamp.body` with a key of the named secret. For the system alone. The answer is `is_valid` and nothing else |
 | `trust.device_list` | The devices that are paired now, as `trust.device_verify` shows one. `GET /api/v1/devices` of Appendix C needs it, and whoever wants to take a device back needs its ID |
+| `trust.redact` | A text without the stored secrets of the owner: `***` stands where one was. For the system alone |
 
 **The key does not leave the crate of the secrets.** The receiver gives the exact body, and the kernel answers yes or no. All keys and all signatures
 are compared, and each comparison takes the same time, so the time of the answer does not say how much of a signature was right. A secret holds
@@ -1091,6 +1093,16 @@ webhook. Of the signatures the first 16 of the version `v1` count.
 **An ID with a dot is refused.** The signature covers the three parts with dots between them, so with a dot in the ID or in the time one signature
 would fit two different webhooks. The time has only digits. Whether it is near now is for the receiver to say: it is a read, and the kernel keeps
 nothing of it. A webhook that comes twice is known by its ID in the outbox (`webhook/<name>`).
+
+**No message for the outside holds a stored secret** (Appendix B, "Redaction"). `ledger.outbox_enqueue` lets the redactor of the run output go over
+every text and every name in the payload before the row is written, so neither the ledger nor a channel, a question for the owner or an answer of this
+method has it. It works on the texts and not on their JSON, so the payload stays valid whatever signs a secret has. Only a target
+`session/<session ID>` is left as it was written: it is for the model of that session. The same message once more is the same row, also when a secret was
+stored in between: the first payload is then compared as it would be written now. A sender that cuts a long text asks `trust.redact` before the cut,
+because a secret that lies over a cut is whole in none of the parts.
+
+**What a token is for is never said by its holder.** The local API lets in a token whose name begins with `api:`. Only the owner makes one, with a call
+of its own that needs no invitation, and no invitation accepts such a name, on no connection. Before that a phone could call itself `api:…`.
 
 **The switches `gateway.*` belong to the owner**, as `trust.*` and `record.*` do: no program of the harness lets others in by itself.
 

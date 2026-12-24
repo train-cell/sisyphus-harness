@@ -325,6 +325,10 @@ pub const METHODS: &[Spec] = &[
     row("trust.webhook_verify", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("SignedWebhook"))
         .answers(Answer::Shape("WebhookAnswer")),
+    // Added to Appendix B by M6.2: a text goes through here before it is cut into parts for a channel.
+    row("trust.redact", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("PlainText"))
+        .answers(Answer::Shape("PlainText")),
     row("trust.approval_create", SYSTEM, Run, true, Registered)
         .takes(Params::Shape("ApprovalAsk"))
         .answers(Answer::Shape("ApprovalQuestion"))
@@ -2455,6 +2459,10 @@ pub const SHAPES: &[Shape] = &[
             ("request", "ActionRequest"),
             ("files", "?boolean"),
         ],
+    },
+    Shape {
+        name: "PlainText",
+        fields: &[("text", "string")],
     },
     Shape {
         name: "Pong",

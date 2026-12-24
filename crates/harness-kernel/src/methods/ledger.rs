@@ -291,23 +291,45 @@ struct OutboxRequest {
     next_retry_utc: String,
 }
 
+/// `ledger.outbox_enqueue`. A message leaves this computer or waits for a person, so no stored secret of the owner is in it (plan Appendix B,
+/// "Redaction"). Only what goes to a session stays as it was written: it is for the model of that session, and nothing delivers it outward.
 pub fn outbox_enqueue(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let target = params.get("target").and_then(Value::as_str).unwrap_or("");
+    let redactor = if target.starts_with(&outbox::session_target("")) {
+        None
+    } else {
+        Some(context.app.trust.redactor()?)
+    };
+    let clean = |payload: &Value| match &redactor {
+        Some(redactor) => redactor.value(payload),
+        None => payload.clone(),
+    };
     write(
         context,
         "ledger.outbox_enqueue",
         params,
         |ledger, tx, request: OutboxRequest| {
-            outbox::enqueue_in(
+            let payload = clean(&request.payload);
+            let (key, target) = (&request.key, &request.target);
+            let (record, repeated) = match outbox::enqueue_in(
                 ledger,
                 tx,
-                &request.target,
-                &request.key,
-                &request.payload,
+                target,
+                key,
+                &payload,
                 &request.next_retry_utc,
-            )
-            .and_then(|(record, repeated)| {
-                Ok(json!({"outbox": stored(&record)?, "created": !repeated}))
-            })
+            ) {
+                Err(LedgerError::CommandConflict) => {
+                    // The same words, and a secret that was stored after the first time: it still stands in that row.
+                    let first = outbox::under_key_in(tx, key)?;
+                    if first.target != *target || clean(&first.payload) != payload {
+                        return Err(LedgerError::CommandConflict);
+                    }
+                    (first, true)
+                }
+                done => done?,
+            };
+            Ok(json!({"outbox": stored(&record)?, "created": !repeated}))
         },
     )
 }
@@ -343,7 +365,7 @@ pub fn outbox_ack(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
         context,
         "ledger.outbox_ack",
         params,
-        |_, tx, request: OutboxAck| stored(&outbox::ack_in(tx, &request.outbox_id)?),
+        |ledger, tx, request: OutboxAck| stored(&outbox::ack_in(ledger, tx, &request.outbox_id)?),
     )
 }
 
