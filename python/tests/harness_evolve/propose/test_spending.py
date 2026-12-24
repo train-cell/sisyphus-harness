@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -37,26 +38,26 @@ def uses(usual: int, dear: int, flag: Path) -> str:
     )
 
 
-def a_trial(root: Path, *, is_local: bool) -> Path:
+def a_trial(root: Path, *, is_local: bool, stops: Callable[[], str | None] | None = None) -> Path:
     """Four attempts: one of 20,000 tokens and three of 2,000. Each may use 5,000."""
     bench, flag = Bench(root), root / "flag"
     flag.touch()
+    folder = root / "home" / "evals" / "trials" / f"open-{CANDIDATE}"
+    folder.mkdir(parents=True)
+    (folder / "arms.json").write_text(json.dumps([{"local": is_local}]))
+    _each(folder, 5_000)
     entry = arm("now", uses(2_000, 20_000, flag), usage_dialect="openai_responses", model_id=MODEL)
     run_suite(
         load_suite(bench.suite_dir),
         load_arms(arms_file(bench.arms, entry | {"local": is_local})),
-        out=bench.out,
+        out=folder / "usual-regression-0",
         settings=replace(SETTINGS, repeat=4),
         allow_live=frozenset({"now"}),
         tmp_base=bench.tmp,
         host_env=dict(os.environ),
         prices=PRICES,
+        stops=stops,
     )
-    folder = root / "home" / "evals" / "trials" / f"open-{CANDIDATE}"
-    folder.mkdir(parents=True)
-    bench.out.rename(folder / "usual-regression-0")
-    (folder / "arms.json").write_text(json.dumps([{"local": is_local}]))
-    _each(folder, 5_000)
     return folder
 
 
@@ -101,10 +102,20 @@ def test_money_has_a_part_for_each_attempt_too(tmp_path: Path) -> None:
 
 
 def test_a_journal_that_grows_is_read_again(tmp_path: Path) -> None:
-    """The same one is asked before each attempt, and a trial gets another name in between."""
-    folder = a_trial(tmp_path, is_local=True)
+    """The runner asks the same one before each attempt, as in a trial."""
     caps = {"max_tokens": 56_000, "max_cost_usd": None}
     watch = Spending(tmp_path / "home", CANDIDATE, caps, 10)
+    answers: list[str | None] = []
+
+    def ask() -> None:
+        answers.append(watch.is_too_much())
+
+    folder = a_trial(tmp_path, is_local=True, stops=ask)
+    # After the dear one 36,000 tokens are left, and nine more attempts may use 45,000.
+    assert [answer is None for answer in answers] == [True, False, False, False]
+    assert "20,000 of the 56,000 tokens" in str(answers[1])
+    assert "24,000 of the 56,000 tokens" in str(answers[3])
+    # The other three have used so little that it fits again, until the next run is dear too.
     assert watch.is_too_much() is None
     more = Bench(tmp_path / "more")
     entry = arm("now", uses(9_000, 1, tmp_path / "no"), usage_dialect="openai_responses")
