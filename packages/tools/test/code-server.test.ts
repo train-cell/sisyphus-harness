@@ -77,6 +77,31 @@ describe("after an edit", () => {
     );
   });
 
+  it("more old text than one question can carry does not hide who uses the rest", async () => {
+    // Each of these files is one that the index reads. All of them together are too much for one line to the kernel.
+    const long = `# ${"μ".repeat(450_000)}\n`;
+    const names = Array.from({ length: 6 }, (_, index) => `m${index}.py`);
+    const text = (name: string) => `${long}def of_${name.slice(0, 2)}(): pass\n`;
+    const { root, watch, intel } = await codeWorld({
+      files: {
+        ...Object.fromEntries(names.map((name) => [name, text(name)])),
+        "user.py": "from m0 import of_m0\nof_m0()\n",
+      },
+    });
+    const changes = names.map((path) => ({
+      ...{ path, before: text(path), after: text(path).replace("def of_", "def new_") },
+    }));
+    for (const { path, after } of changes) writeFileSync(join(root, path), after);
+    expect(await watch.after(changes, go)).toBe(
+      [
+        "New problems after this change:",
+        "user.py:2:1 error [fake 7]: nobody has of_m0",
+        "[Not looked at: files that use what is gone from 3 of the changed ones, because there is too much old text. They can have new problems.]",
+      ].join("\n"),
+    );
+    expect(intel.asked).toMatchObject([{ paths: names }]);
+  });
+
   it("a language without a server, and a file without a language, cost nothing", async () => {
     const files = { ...FILES, Makefile: "x" };
     const { edit, servers, intel } = await codeWorld({ files, servers: "none" });
