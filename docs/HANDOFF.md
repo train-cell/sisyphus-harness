@@ -20,8 +20,8 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M1.5 | Tools | §7.2, §7.4, H4 | done | df9c1dd92936 |
 | M1.6 | Edits and code intelligence | §7.5, H4 | done | 930b34fc0653 |
 | M1.7 | Hooks | H5 | done | 6d631830ec95 |
-| M1.8 | Interaction | §7.6 | not started | - |
-| M1.9 | Entry points | §7.7, H12 | not started | - |
+| M1.8 | Interaction | §7.6 | building | - |
+| M1.9 | Entry points | §7.7, H12 | done | c28846286520 |
 | M2.1 | Model profiles | §8.1 | not started | - |
 | M2.2 | Router | §8.2, §8.5, H8 | not started | - |
 | M2.3 | Orchestration modes | §8.3, H4 | not started | - |
