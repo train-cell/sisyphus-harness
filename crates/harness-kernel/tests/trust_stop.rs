@@ -6,7 +6,8 @@ mod common;
 
 use common::Home;
 use common::machine::{
-    contract, decision, ok, project, refused, run_in, session, start_calm, submit, submitted_in,
+    contract, copy_of, decision, ok, project, refused, repository, run_in, session, start_calm,
+    submit, submitted_in,
 };
 use common::sandbox::{RUN, approved, effects, wait_for, wish};
 use common::work;
@@ -112,9 +113,9 @@ fn the_end_of_a_task_stops_the_commands_of_its_helpers() {
     let _kernel = start_calm(&home);
     let mut system = home.system();
     let root = project(&home);
+    repository(&root);
     submitted_in(&mut system, "run-lead", &root, "accept_edits");
-    let copy = home.marker("αντίγραφο");
-    std::fs::create_dir(&copy).unwrap();
+    let copy = copy_of(&home, &root, "αντίγραφο");
     session(&mut system, "sess-helper", "tui");
     let caps = json!({"max_tokens": 1000});
     let mut below = contract(RUN, "sess-helper", copy.to_str().unwrap(), caps);

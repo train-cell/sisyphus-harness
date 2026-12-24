@@ -53,34 +53,56 @@ fn is_revision(text: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// The folder of git for a project: `.git`, or the place that a `.git` file of a worktree names. The project can be a part of
+/// The folder that git keeps, and its data: `.git`, or the place that a `.git` file of a worktree names. The project can be a part of
 /// what git keeps, so the folders above it count too.
-fn git_folder(root: &Path) -> io::Result<Option<PathBuf>> {
+fn git_folder(root: &Path) -> io::Result<Option<(&Path, PathBuf)>> {
     for folder in root.ancestors() {
         let own = folder.join(".git");
         if own.is_dir() {
-            return Ok(Some(own));
+            return Ok(Some((folder, own)));
         }
         if let Some(named) = text(&own)? {
             let place = named
                 .strip_prefix("gitdir:")
                 .ok_or_else(|| wrong("the file .git names no folder"))?;
-            return Ok(Some(folder.join(place.trim())));
+            return Ok(Some((folder, folder.join(place.trim()))));
         }
     }
     Ok(None)
 }
 
-/// The revision of the project now. `None` when it has no git or no commit yet.
-pub fn revision(root: &Path) -> io::Result<Option<String>> {
-    let Some(own) = git_folder(root)? else {
+/// The data that all worktrees of a repository share. A worktree has its own HEAD and shares the refs.
+fn shared_data(own: &Path) -> io::Result<PathBuf> {
+    Ok(match text(&own.join("commondir"))? {
+        Some(place) => own.join(place.trim()),
+        None => own.to_path_buf(),
+    })
+}
+
+/// Where a folder lies in what git keeps.
+#[derive(Debug)]
+pub struct Checkout<'a> {
+    /// The folder with the `.git`.
+    pub top: &'a Path,
+    /// The real place of the data that all worktrees of the repository share.
+    pub shared: PathBuf,
+}
+
+/// The checkout to which a folder belongs, by what its files say. `None` when it has no git.
+pub fn checkout_of(root: &Path) -> io::Result<Option<Checkout<'_>>> {
+    let Some((top, own)) = git_folder(root)? else {
         return Ok(None);
     };
-    // A worktree has its own HEAD and shares the refs.
-    let shared = match text(&own.join("commondir"))? {
-        Some(place) => own.join(place.trim()),
-        None => own.clone(),
+    let shared = shared_data(&own)?.canonicalize()?;
+    Ok(Some(Checkout { top, shared }))
+}
+
+/// The revision of the project now. `None` when it has no git or no commit yet.
+pub fn revision(root: &Path) -> io::Result<Option<String>> {
+    let Some((_, own)) = git_folder(root)? else {
+        return Ok(None);
     };
+    let shared = shared_data(&own)?;
     if shared.join("reftable").is_dir() {
         return Err(wrong("this build does not read a reftable"));
     }
