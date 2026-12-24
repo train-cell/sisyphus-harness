@@ -62,10 +62,12 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `undo CHANGE` | takes back a change that the harness has made in itself |
 | `restore --last-good` | brings every part back to the last state that was known to be good |
 | `evolve` | whether the harness improves itself, who was stopped, and what waits for you |
-| `evolve on`, `evolve off` | whether it looks for improvements at all. It is off until you say so |
-| `evolve auto on\|off` | whether harmless changes that passed every test come into use without your yes |
+| `evolve on` | lets the harness look for improvements of itself. It does not until you say so |
+| `evolve off` | ends that. What is in use stays |
+| `evolve auto` | with `on` or `off` behind it: whether harmless changes that passed every test come into use without your yes |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
-| `evolve approve CHANGE`, `evolve reject CHANGE` | your yes or no to a change that waits for you |
+| `evolve approve CHANGE` | your yes to a change that waits for you |
+| `evolve reject CHANGE` | your no |
 | `evolve keep` | keeps the present state as the last good one |
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
