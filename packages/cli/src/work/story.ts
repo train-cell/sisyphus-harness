@@ -1,5 +1,11 @@
 /** What a run did, turn by turn, read back from its record. Nothing here is guessed: what the record does not say stays null. */
-import { type BoardChange, type Evidence, readPart, type WayChoice } from "@harness/orchestrator";
+import {
+  type BoardChange,
+  type Evidence,
+  isOutside,
+  readPart,
+  type WayChoice,
+} from "@harness/orchestrator";
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
 import type { Added } from "./adds.ts";
@@ -128,6 +134,18 @@ export async function storyOf(kernel: Pick<KernelClient, "call">, run_id: string
     after_seq = page.last_seq;
     if (page.events.length === 0 || after_seq >= page.head_seq) return tell(events);
   }
+}
+
+/**
+ * Whether what a conversation holds stays on this computer until the person names another place for it. A part that went to a program of
+ * somebody else opened the way for that program only, and where the model of the task works says what was true for the rest.
+ */
+export function staysHere(
+  { privacy }: Pick<ContractTypes["TaskContract"], "privacy">,
+  { setup }: Pick<Story, "setup">,
+): boolean {
+  const { local_only, allowed_providers } = privacy;
+  return local_only || (allowed_providers.some(isOutside) && setup?.is_local === true);
 }
 
 /** Tokens of a conversation: what its last answer was asked with, and the answer itself. */

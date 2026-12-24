@@ -6,6 +6,7 @@
 
 import { systemNode } from "@harness/hooks";
 import {
+  commandsOf,
   type Ended,
   type Errand,
   type ExternalName,
@@ -200,7 +201,7 @@ export class ExternalHands implements Pick<Hands, "work" | "goOn"> {
       const worked = await workOutside({
         ...{ contract, store, kernel, approver, checks, worker: workerOf(name) },
         ready: () => this.#ready(name),
-        commands: lead.contract.acceptance_checks.map(({ target }) => target),
+        commands: commandsOf(lead.contract.acceptance_checks),
         signal: stop.signal,
       });
       this.#unanswered += approver.unanswered;

@@ -214,7 +214,7 @@ sisyphus external off claude
   on), and `--give` with the name of the part. No model can give a part away, and `--split` never does.
 - **You are asked before each start**, with the whole command. A no counts for the rest of the task, and an agent of ours does the part.
 - **What it gets:** the words of its part, a copy of the project, and the program folders that you have opened. It can write only in the
-  places of its part. It has none of the variables of your terminal, so also no key. After its time it is ended with everything that it has started:
+  places of its part. It has none of the variables of your terminal, so also no key. The rest of the conversation goes to no other place because of it. After its time it is ended with everything that it has started:
   20 minutes (`--minutes`), and at most half of what the task has left.
 - **What counts:** the change that it leaves behind, and nothing that it says. Your checks run over it, so a task with such a part needs
   one (`--check`, or the tests of the project). After them an agent of ours reads the change, and without its verdict nothing is taken.

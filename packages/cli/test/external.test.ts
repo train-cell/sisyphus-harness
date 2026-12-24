@@ -166,6 +166,35 @@ describe("a part that goes to it", () => {
     expect(JSON.stringify(costs.report)).not.toContain('"usd":0,');
   });
 
+  it("opens the way for that program only: the conversation goes to no other place by itself", async () => {
+    const [task] = await runsIn(shop);
+    const privacyOf = async (run_id = "") =>
+      (await shop.at.system.call("run.get", { run_id })).contract.privacy;
+    expect(await privacyOf(task?.run_id)).toMatchObject({ local_only: false });
+    // Since then the owner lets tasks go to a model far away. This conversation was here, and one part of it went to one program.
+    const { url } = await shop.modelSays([says(text("Δύο αρχεία."))]);
+    const size = { context_window: 128_000, max_output_tokens: 4_096 };
+    const price = {
+      ...{ input_per_mtok: 1, cached_input_per_mtok: 0.1, output_per_mtok: 5 },
+      as_of: "2026-12-01",
+    };
+    const far = { id: "far", dialect: "openai", base_url: "https://models.example/v1" };
+    const here = { id: "replay", dialect: "openai", base_url: `${url}/v1` };
+    shop.models({
+      default: "replay/replay-model",
+      providers: [
+        { ...here, models: [{ id: "replay-model", ...size }] },
+        { ...far, secret: "far", models: [{ id: "big", ...size, price }] },
+      ],
+      routing: { local_only: false, models: ["replay/replay-model", "far/big"] },
+    });
+    const ran = await shop.cli(["run", "Πόσα έγιναν;", "--session", task?.session_id ?? ""]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    const next = (await runsIn(shop)).at(-1);
+    expect(next?.session_id).toBe(task?.session_id);
+    expect(await privacyOf(next?.run_id)).toMatchObject({ local_only: true });
+  });
+
   it("is the same with the other program, which is talked to while it works", async () => {
     await agreeTo(shop, programs, "codex");
     await shop.scene([...OURS, verdict()]);

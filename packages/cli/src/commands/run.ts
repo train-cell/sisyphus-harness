@@ -28,7 +28,7 @@ import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
-import { heldIn, storyOf } from "../work/story.ts";
+import { heldIn, staysHere, storyOf } from "../work/story.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -129,7 +129,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   // What a conversation holds stays on this computer until the person names another place for it.
   const localOnly =
     given.options["local-only"] === true ||
-    (byName === undefined && before?.contract.privacy.local_only === true);
+    (byName === undefined &&
+      before !== null &&
+      story !== null &&
+      staysHere(before.contract, story));
   const note = (text: string) => output.note(look.quiet(`· ${text}`));
   const one = await chooseForRun({
     system,
