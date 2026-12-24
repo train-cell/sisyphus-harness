@@ -1,9 +1,10 @@
-"""The examiner as a program: one JSON object in each line of stdin, one answer in each of stdout.
+"""The examiner as a program that the kernel starts: one JSON object on stdin, one on stdout.
 
-The first line opens it: `{"do": "open", "seed": "<hex>"}`. The seed comes this way and not as an
-argument, because every process of the user can read the arguments of the others. After that:
-`exercise {family, index}` and `grade {family, index, work, final_text, ended, calls_together}`.
-An answer is `{"ok": …}` or `{"error": CODE, "detail": …}`. The end of stdin ends the program.
+`{"do": "check" | "suite" | "exercise" | "grade", "seed": "<hex>", …}`. The seed comes this way and
+not as an argument, because every process of the user can read the arguments of the others. Beside
+it, `exercise` has {family, index} and `grade` {family, index, work, final_text, ended,
+calls_together}. The answer has "suite" and "ok", or "suite", "error" (a code) and "detail". The
+kernel compares the suite with the one that its rules name, each time.
 """
 
 from __future__ import annotations
@@ -16,7 +17,10 @@ from pathlib import Path
 from typing import Any
 
 from harness_eval.ability.examiner import Attempt, ExamError, Examiner
+from harness_eval.ability.suite import VERSION, suite_digest
 
+# The longest last answer of a model is far below this.
+MOST_LETTERS = 4 << 20
 Request = dict[str, Any]
 
 
@@ -28,16 +32,13 @@ def _value(request: Request, name: str, kind: type) -> Any:
     return found
 
 
-def _open(request: Request) -> Examiner:
-    if request.get("do") != "open":
-        raise ExamError("ERR_EXAM_CLOSED", "the first request has to be `open`")
-    try:
-        seed = bytes.fromhex(_value(request, "seed", str))
-    except ValueError as error:
-        raise ExamError("ERR_EXAM_SEED", "the seed is no hexadecimal text") from error
-    examiner = Examiner(seed)
+def _families(examiner: Examiner, _request: Request) -> Any:
+    return {"families": examiner.families()}
+
+
+def _check(examiner: Examiner, request: Request) -> Any:
     examiner.check()
-    return examiner
+    return _families(examiner, request)
 
 
 def _exercise(examiner: Examiner, request: Request) -> Any:
@@ -58,44 +59,45 @@ def _grade(examiner: Examiner, request: Request) -> Any:
 
 
 ANSWERS: dict[str, Callable[[Examiner, Request], Any]] = {
+    "check": _check,
+    "suite": _families,
     "exercise": _exercise,
     "grade": _grade,
 }
 
 
-def _read(line: str) -> Request:
+def _read(text: str) -> Request:
     try:
-        request = json.loads(line)
+        request = json.loads(text)
     except ValueError as error:
-        raise ExamError("ERR_EXAM_REQUEST", "a request is one line of JSON") from error
+        raise ExamError("ERR_EXAM_REQUEST", "a request is one JSON object") from error
     if not isinstance(request, dict):
-        raise ExamError("ERR_EXAM_REQUEST", "a request is a JSON object")
+        raise ExamError("ERR_EXAM_REQUEST", "a request is one JSON object")
     return request
 
 
-def _answer(examiner: Examiner | None, line: str) -> tuple[Examiner, Any]:
-    request = _read(line)
-    if examiner is None:
-        examiner = _open(request)
-        return examiner, examiner.suite()
-    what = ANSWERS.get(str(request.get("do")))
+def _answer(question: str) -> Any:
+    request = _read(question)
+    what = ANSWERS.get(_value(request, "do", str))
     if what is None:
-        raise ExamError("ERR_EXAM_REQUEST", "`do` has to be exercise or grade")
-    return examiner, what(examiner, request)
+        raise ExamError("ERR_EXAM_REQUEST", f"`do` has to be one of {', '.join(ANSWERS)}")
+    text = _value(request, "seed", str)
+    try:
+        seed = bytes.fromhex(text)
+    except ValueError as error:
+        raise ExamError("ERR_EXAM_SEED", "the seed is no hexadecimal text") from error
+    return what(Examiner(seed), request)
 
 
 def main() -> int:
     # Python would print a warning for each odd line of code that a model wrote.
     warnings.simplefilter("ignore")
-    examiner = None
-    for line in sys.stdin:
-        said: dict[str, Any]
-        try:
-            examiner, value = _answer(examiner, line)
-            said = {"ok": value}
-        except ExamError as error:
-            said = {"error": error.code, "detail": error.detail}
-        print(json.dumps(said, ensure_ascii=False), flush=True)
+    said: dict[str, Any] = {"suite": {"version": VERSION, "sha256": suite_digest()}}
+    try:
+        said["ok"] = _answer(sys.stdin.read(MOST_LETTERS))
+    except ExamError as error:
+        said |= {"error": error.code, "detail": error.detail}
+    print(json.dumps(said, ensure_ascii=False))
     return 0
 
 

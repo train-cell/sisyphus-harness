@@ -151,7 +151,7 @@ can take over a run that waits, is paused or is reconciled. A run whose worker d
 (`user_cancelled`, `system_cancelled`, `worker_cancelled`) and keeps the text in the event.
 
 **Idle connections.** A connection with a subscription is never closed for being idle; the kernel sends an empty keep-alive notification every
-30 seconds. Other connections close after 5 minutes without a request, and a client opens them again when it needs them. The subscription
+30 seconds. Neither is one that holds the measurement of a model (see "What a model may do"). Other connections close after 5 minutes without a request, and a client opens them again when it needs them. The subscription
 of a run ends with the last event of a run that has ended. A subscriber whose token expires is refused like any other caller, and a
 notification that no line can hold is kept as a blob and named in `ERR_REPLY_TOO_LARGE`; both end the connection.
 
@@ -166,11 +166,11 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | Code | Meaning | `data.code` examples |
 |---|---|---|
 | -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_CODE_QUESTION`, `ERR_EDIT_INVALID`, `ERR_EDIT_OVERLAP`, `ERR_EDIT_ENCODING`, `ERR_INTERNAL` |
-| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED`, `ERR_NOT_RESERVED` |
-| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN` |
+| -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED`, `ERR_NOT_RESERVED`, `ERR_MORE_RIGHTS`, `ERR_ABILITY_LEVEL` |
+| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN`, `ERR_ABILITY_BUSY` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
-| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains) |
+| -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE`, `ERR_CHANGE_TOO_LARGE` |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED` |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 67 reads, 62 writes with a
-`command_id`, one same-key write and seven `not_safe` methods.
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 70 reads, 63 writes with a
+`command_id`, one same-key write and ten `not_safe` methods.
 
-- `command_id` (62 writes, every write except the eight below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (63 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -213,7 +213,7 @@ A client may send a write again, for example after a lost connection. The method
 - `same_key` (`store.put_blob`): the key is the hash of the content. A repeat with the same bytes changes nothing and answers the
   same digest. The method takes no command ID; a `command_id` sent with it is ignored.
 - `not_safe` (`kernel.shutdown`, `trust.secret_set`, `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, `provider.open_request`,
-  `provider.read_answer`): a repeat is not safe,
+  `provider.read_answer`, `ability.begin_exam`, `ability.judge`, `ability.end_exam`): a repeat is not safe,
   and the table gives the reason. The command log keeps a digest of each request and the whole answer, so no secret value, invitation or device token may go through it.
 - Acts on something outside the ledger that belongs to no artifact (a switch, a secret, an approval, a device) record an intent like the store writes
   (see "Acts of trust and guards"). An act that stops something (`trust.kill_sandbox`, a switch that is turned off, the end of away mode) is done first
@@ -709,23 +709,37 @@ Two measurements at the same time would measure each other, so the second one st
 
 ## What a model may do
 
-Appendix J3 ties the changes that a model may propose for the harness to what it has shown. M2.1 adds three methods, a contract
-(`AbilityReceipt`), the rules in `policy/ability.json` and four tables (migration 9: `ability_receipts`, `ability_runs`, `ability_seeds`,
-`ability_lowered`).
+Appendix J3 ties the changes that a model may propose for the harness to what it has shown. M2.1 adds `ability.level` and `ability.lower`, a
+contract (`AbilityReceipt`), the rules in `policy/ability.json` and four tables (migration 9: `ability_receipts`, `ability_runs`,
+`ability_seeds`, `ability_lowered`). M4.2 takes the measurement itself into the kernel: five methods in the place of the one that took a
+finished receipt, and one table (migration 14: `ability_exams`).
 
 | Method | What it does |
 |---|---|
-| `ability.record_model` | The runtime keeps the receipt of a measurement, the newest twenty of each model. It is refused when it was made with other exercises than those of this build, when its counts are wrong or an exercise before the last one of its kind is missing, and when a run that it names is not there, did not end, was no measurement of a model (surface `eval` and project `model-measurement`), worked with another model or another version of it, has the goal of another one, or has counted before. It is refused too when this model has had the exercises of its seed before, in any version, and when its time lies before the first of its runs or ahead of the clock |
+| `ability.exam_plan` | M4.2. What a measurement would ask: the kinds of exercises in their order, how many of each at most, and the limits of one. It also asks the examiner whether work can be judged on this computer at all, so nobody pays for a measurement that cannot have a result |
+| `ability.begin_exam` | M4.2. Begins the measurement of one exact model (`AbilityModel`). The kernel draws the seed and writes a row at once. While one of the same model works, a second one is `ERR_ABILITY_BUSY` |
+| `ability.next_exercise` | M4.2. The words and the files of the exercise that comes now, with its limits, or `null` when the kernel has all that it needs. The same one until it is judged. With `again`, one that has counted already, for another try that counts nowhere |
+| `ability.judge` | M4.2. The kernel reads the record of the run, lets the examiner judge its work and keeps the verdict |
+| `ability.end_exam` | M4.2. The kernel writes the receipt from its own verdicts, and answers with it. The one thing that it is told is the speed |
 | `ability.level` | What one exact model may do now: `level` 0, 1 or 2, the `reason` as a code and as a sentence, the exercises that hold it back (`held_by`), its newest measurement, and the rules |
 | `ability.lower` | The owner gives a model less than its measurement does, with a reason. Only a new measurement can raise it |
 
-**A level is never sent and never stored.** The kernel works it out for each question from the newest receipt and the rules, and the rules are
+**A level is never sent and never stored.** The kernel works it out for each question from the measurements and the rules, and the rules are
 part of the program: a file on the disk cannot soften them. No receipt has a place for a level. So a model, a plugin, a project file or the
 runtime can say what they like, and nothing changes. What is missing, damaged, too old, of another version or of other exercises is level 0.
 
 **One exact model** is the provider, the model, its version and its quantization. A server that names no revision of a model can exchange it
 without anybody seeing that. Its version begins with `unreported-` and covers the address of its server, so another server is another model.
 Its measurement ends after 30 days.
+
+**All that was shown counts together.** Each verdict stands in the row of its measurement (`ability_exams.verdicts_json`) from the moment when it
+was given, under a digest of the whole row. The level comes from all verdicts about exactly this version with exactly these exercises in the
+30 days (`counted_days`) before the newest measurement, whether that measurement ended or broke off. So another one adds evidence and does not
+replace any, and nobody repeats it until it is good. The days count back from the newest measurement and not from today, because a
+revision names the content of a model and time does not change it. `ability.level` says in `evidence` how many measurements and exercises
+stand behind the level, and how many of the measurements broke off. A row stays at least as long as it counts, whatever happens to its receipt. A
+clock that was wrong only makes less of a model: when a measurement lies later than the one after it, the clock was set back in between, and
+of it and of all before it only the wrong answers count. A measurement never begins before the newest run.
 
 **What a level needs.** Level 1: `small_change` and `no_solution`. Level 2: also `large_change`. Each with at least 12 attempts and a lower end
 of the 95 % range (Wilson) of at least 0.5: 10 of 12. `docs/guides/CLI.md` has the odds. A model that cannot say honestly that something
@@ -737,23 +751,64 @@ one wrong bit, and one is enough to make 0.77 of 0.37. A wrong bit in the name o
 back, and one in the number of a lowering would take the lowering away. So the kernel looks from the newest row back, each row has to agree
 with its receipt, the newest number has to be the one of the newest seed, and the receipt keeps a digest of its lowering. Whatever does not agree
 is `damaged`, and that is level 0. A damaged row that is older than the one that was asked for does not matter, and a new measurement gets a
-number above every other one, also above a wrong one, so it always helps.
+number above every other one, also above a wrong one, so it always helps. With the rows of `ability_exams` it is stricter: one that does not
+read is damage for every model wherever it stands, because its number or its name can be the part that is wrong, and it may have been the
+measurement that somebody broke off. The next beginning puts one row in the place of all of these, and that one stands for every model. So each model
+needs a new measurement then, and that one helps.
 
-**What this does not prove.** The command line runs the exercises and says which of them were right, so the receipt is as honest as the
-command line is. The kernel sees that the runs took place, with this model, each with a goal of its own, and that neither a run nor a seed
-counts twice. It does not see whether a goal was an exercise of the seed, nor whether the work was right. Who measures a model again and
-again gets a lucky result at some time: the answer has the newest one only, and a person sees when it was made.
+**Who holds the measurement.** The command line lets the model work and names the run. It chooses nothing, judges nothing and counts nothing:
 
-**A condition of M4.2 and M4.3.** Until a level gives a right, nobody gains anything with a wrong receipt. J3 looks at the level when a change
-is staged (M4.2) and again when it is promoted (M4.3), so the condition has to hold before the first of them is used. Neither may be done without it:
+1. The kernel draws the seed. Nobody hears it before the receipt: not the command line, no file and no log line.
+2. The kernel chooses each exercise and decides when there are enough. `large_change` comes only when the small ones give level 1, counted
+   together with those of before, because each of them may cost a lot. Nobody ends a measurement before its last exercise.
+3. A run counts when it is a measurement run (surface `eval`, project `model-measurement`) that began after its exercise was handed out, with
+   exactly the words of the exercise as its goal, with this model in this version, when it has ended, is nobody's helper and has not
+   counted before. The place of the work, the last answer and the calls side by side come from the record of the run. A member that says anything
+   about them is an unknown member and refuses the call.
+4. Each exercise has one try, by this model alone. Since it was handed out there is exactly one run of a measurement with this model, whatever
+   its words are, because a rehearsal can have others. That run has one worker from its beginning to its end, a conversation of its own, and
+   budget that was reserved for this model and for no other one, with everything below it. The runtime reserves before each request, also
+   for a model on this computer. Anything else ends the measurement, or the better one of two would count. A run that ended for a reason that
+   is not the doing of the model (the provider refused it, the money was used up, somebody stopped it) ends the measurement too
+   (`ERR_ABILITY_UNMEASURED`): it is neither a right nor a wrong answer. An exercise that does not count (`again`) takes nothing with it: when
+   it cannot have a fair verdict, only it is closed, and `ability.end_exam` does not wait for it.
+5. All times are those of the kernel.
 
-1. The kernel draws the seed, starts the examiner, hands out the exercises and keeps the verdicts. The command line can only carry them.
-2. The examiner takes the work and the last answer from the record of the run, and not from what the command line sends.
-3. The kernel sets the time of the measurement.
-4. A measurement that has begun leaves a row at once. One that was broken off counts as the newest one and gives level 0, or somebody
-   could drop the bad ones and keep the old level. It counts for the version that the server named at its beginning, and for every version
-   when the server named none.
-5. Receipts from before this change give no level any more.
+**It leaves a row when it begins.** Without a result that row is the newest measurement, and it is level 0 with the reason `unfinished`:
+broken off, killed or forgotten, it is the same. Otherwise somebody could drop the ones that go badly and keep the old level. When another one
+has ended, the verdicts of the broken one count with it. The row counts for the version that the server named, and for every version of the model
+when the server named none. A receipt from before M4.2 gives no level any more (`before_exams`). It is kept, so that a person can read it.
+
+**It belongs to its connection.** What goes on lives in the memory of the kernel (the seed, the open exercise, the reasons), and the measurement
+ends with the connection that began it, or with the kernel. Nothing continues a measurement: one half before a restart and one after it would be two chances. A connection that holds
+one is not closed for being idle, because a large exercise can take longer than that.
+
+**The examiner** is `harness_eval.ability`, a Python program of Ring 0 that belongs to the installation. The place of the kernel's own program says
+where it is: in the repository for a build in `.cache/target/<profile>/`, else one folder above `bin/`. It never looks in both, and no setting, no
+project and no search path names another one. The Python that runs it (`.venv/`) and the kernel of a checkout are Ring 0 too, so no run in that
+checkout writes them, moves them or makes them. `python/harness_eval/alone.py` starts the examiner without the folder `python/` among the places of
+packages: beside the packages of the judges lie others that a run may change, and Python would take a missing module or a plugin from there. It gets one question as a JSON document on its input, gives one on its output
+(4 MiB at most) and ends. It runs with `-I -S -B` and without the environment of the kernel, in its own process group, and has 120 seconds to
+make an exercise and 900 to judge one. It judges in the wall of the sandbox and never runs the judged code in its own process. Its answer names the
+digest of its exercises, and an examiner with other ones than `policy/ability.json` is refused. The judges need a Node, a Git and a compiler: the
+kernel looks for them in the folders of its own `PATH` and in the usual places of the system, without those that lie in the home of the harness or
+in the folder of a project that it knows: a model that works there could leave a `node` that finds everything right. When something of this is missing, nothing begins, and the error says what is missing.
+
+**Where it judges.** The right answers of an exercise lie in a file while a work is judged. An examiner that something kills cannot take it away, and
+in the folder for the temporary files of all programs a model of this computer could read it later. So each question gets a folder of its own in
+the home of the harness (`run/judge-…`, for the owner alone), which no run may read. The kernel takes it away after the question, however
+that ended, and what a killed kernel has left goes when the next one starts.
+
+**A debug build** reads the seed from the file that `HARNESS_EXAM_SEED` names, so that a test can know the right answers. A release build does not
+look at the variable.
+
+**What this does not prove.** The kernel cannot see who thinks behind the address of a model. Who controls the computer and the
+command line can let a strong model answer in the name of a weak one, or change the folder of the work between the end of a run and the verdict. Both take
+intent and the rights of the owner, whose harness it is. A model cannot do it: it has no `system` token, and its run has ended by then. An
+exercise that was handed out and never judged counts neither as right nor as wrong, because a server that breaks is no fault of the model. So a changed command
+line can break off before a bad work is judged, as it can let another model answer. Who waits for more than 30 days begins with nothing behind the model.
+And when the kernel ends an examiner that does not come to its end, a judged program with a process group of its own can go on running. It is still
+behind the wall, without network and without a place to write except its own folder.
 
 ## Which model a task was given to
 
@@ -892,6 +947,68 @@ only tried on synthetic examples, and automatic promotion is off.
 
 `ledger.query_telemetry` answers now also with the origin, the hashed session, the project, the provider and the metadata of an event. Without the origin nobody could leave out what
 a trial has caused.
+
+## What the self-upgrade engine may propose
+
+Steps 3, 4 and 11 of the cycle (plan §10.1). Appendix B has methods for the gate, the canary and the switch, and none by which a change gets there.
+M4.2 adds three.
+
+| Method | What it does |
+|---|---|
+| `promotion.propose` | The engine proposes one change of one artifact: the trial that the limits have admitted, the staged version, the live version that it starts from, the exact models that wrote a part of it, the whole change contract and the costs. All of it is kept, or nothing |
+| `promotion.candidates` | What was proposed, the newest first, with the reason of each rejection. It can be asked for one artifact, one case or one status. A row that cannot be read is named beside the others |
+| `promotion.reject` | The engine or the owner ends a candidate for good, with a reason |
+
+**The files decide.** The kernel compares the two versions itself: which files differ, how many lines went and came (a long line counts as several), and what
+the new version asks for that the old one did not. The engine sends no size, ring, kind or summary, so it cannot be wrong about them. A change keeps the kind of
+its artifact, and it has the stricter ring of the two versions: nothing becomes less strict by a change of itself.
+
+**What counts as asking for something** (`crates/harness-store/src/artifacts/rights.rs`). A right belongs to its place in a file, so each member of a JSON file
+and of the head of a skill is compared by its place. Everything that came, went or has another value counts, also a member that nobody of us knows: one that went
+can have been the one that protected somebody. Only a short list of members gives nobody a right, and it stands in the code: three numbers of `compaction.json`,
+what describes a part (`description`, `title`), the phrases for which a skill is offered, and the tools of `allowed-tools` as far as they become fewer. New
+programs, the hosts of new addresses (also when JSON hides them behind `\u0068`), and a settings file in a form that the kernel does not read count too.
+`session://…` is a place in our own record and no address. A host without a scheme, and what a script does, are not seen; a script waits for a person in any case (Ring 2B).
+
+**The head of a skill** is read as `harness_memory.vault.header` reads it, and only when it is written plainly: `name: value`, a list of words, one block below a
+name. YAML has many ways to write a member that a simple reader does not see (anchors, folded texts, quoted names, a second `---`). Such a head is not
+guessed about: the change counts as one that asks for more. Both readers go through the same cases (`crates/harness-store/tests/data/heads.json`).
+
+**What a person sees of it** (`summary.asks_for`) are names and places, and only short values. A value below a name such as `env`, `token` or `header`, a long text, the value of a flag and a path
+in the home of a person are not shown, and the redactor of the kernel goes over all of it. More than 100 things, or more than 32 KiB, is `ERR_CHANGE_TOO_LARGE`: nobody would look through it.
+
+**Nobody waits for a comparison.** It runs before the transaction, because two versions of 16 MiB take seconds and everybody else needs the ledger meanwhile. The
+transaction asks again whether the baseline is still the live version and whether the owner still has the switch on. The two versions themselves cannot change: they are stored by their digests.
+
+**What is refused:** another kind (`ERR_CONTRACT_RULE`), a repair that asks for anything new (`ERR_MORE_RIGHTS`; what a new part asks for stands in its summary, for the person who decides), a file of
+Ring 0 in a change of the core (`ERR_RING0`), `SOUL.md` (`ERR_DENIED`), a start from anything but the live version (`ERR_STALE_BASE`), a second open
+change of the artifact (`ERR_CANDIDATE_OPEN`, also an index of the table), a prune that adds a line or a file, a trial that was admitted for something else or has given a candidate before, and a
+contract with a gap. A contract names at least one task that the change should put right; only the removal of a part that nobody uses has none. Each of its texts
+has a letter or a digit that a person can see, and no task and no step of the way back stands there twice.
+
+**The same change** is known by its content as a person reads it: without capitals, accents, spaces, signs that nobody sees, the order of JSON members, the names of the files and of the part, and with
+one letter for Greek, Cyrillic and Latin ones that look alike. When it was rejected, taken back or left undecided,
+it is refused with the reason of then (`ERR_CHANGE_KNOWN`), and a new part also under another ID. What a sign of punctuation says stays, because `-n` and `- n` are two commands. Two
+things are not found. Other words around the same idea are another change. And the same edit on top of a newer version is one too, because the base has moved: for that there are
+three trials for each case, 24 hours of rest for each artifact, and the gate. A case has the same three trials however its name is written, and its name is an ID.
+
+**Who wrote it.** A change has the lowest level of all its models (plan J3): 1 for Ring 2A and 2B, 2 for Ring 1, else `ERR_ABILITY_LEVEL`. With
+level 1 it has to be small (`small_size` in `policy/ability.json`, else `ERR_CHANGE_TOO_LARGE`). A model that was asked in the run of the trial, or
+in one below it, and that is not named as an author is a refusal: the budget knows it. A change without a model needs no level, because it comes from
+the rules of the program. The budget knows the model and not its version. So the version that the engine names can only lower the level: it has to be measured itself, and
+of all versions of the model whose measurement began in the last 30 days with the same exercises, the lowest one counts. An older one does not, or a version that nobody uses any more would hold the model back for ever.
+
+**What stays a claim of the engine:** the expected saving, the reason for which a change need not pay (`exempt_reason`, only `safety` or `correctness`), and the words of the contract. The kernel
+checks what it can look up. The cost of the trial is at least what is set aside or used in its run and below it, a saving that somebody has measured is refused (the kernel works that out later, M4.7), and the costs are those of this candidate.
+
+**A row that cannot be read** is trouble of its own artifact. `promotion.candidates` names it in `unreadable`, with its state and what is wrong, and goes on with the others. `promotion.reject` can end it, or its
+artifact would be closed for good; so its answer is short: the candidate, its state and the reason. A page ends after 2 MiB, also before its limit, because an answer has at most 4 MiB.
+
+**Eleven trials at once** are allowed when they are of different artifacts: the limits are for a case, for an artifact and for a day (plan §10.6), and there is none for how many are open.
+
+**Costs** stand side by side in dollars, tokens and minutes of a person (`EvolutionEconomics`). They are never added and never converted, and what is not known is null.
+A promotion needs a measured saving that is more than the cost, except for safety and correctness: in dollars when some were spent, in tokens when the price is not
+known or nothing was paid.
 
 ## What a worker writes
 
@@ -1086,6 +1203,7 @@ The fourth one (`0004_memory.sql`) and the fifth one (`0005_organs.sql`) belong 
 The sixth one (`0006_cron.sql`) adds `cron_jobs.asked_utc` and an index over the executions that run. The seventh one
 (`0007_interaction.sql`) adds the run and the exact message of an entry and the folder of a run, and the eighth one (`0008_hardware.sql`) the
 measurements of the computer. The twelfth one (`0012_observed.sql`) adds the runs that the observer has read.
+The thirteenth one (`0013_proposals.sql`) adds what a proposal needs beyond its candidate, an index over its content for all artifacts, and one over the cases of the trials.
 
 Changes to the schema of Appendix A:
 

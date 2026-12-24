@@ -37,7 +37,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M3.5 | Show me once | §9.2 | done | c560e8d3a3e2 |
 | M3.6 | Distillation | §9.4 | done | 4d3fc6541040 |
 | M4.1 | Observer | §10.1, H10 | done | 7e652aabe43e |
-| M4.2 | Change contracts | §10.1, H10 | not started | - |
+| M4.2 | Change contracts | §10.1, H10 | done | b76f669a6c92 |
 | M4.3 | Promotion gate | §10.3, §11.4, H11 | not started | - |
 | M4.4 | Shadow mode, canary, automatic promotion, automatic rollback, drift check | §10.1, §10.4, A, B | not started | - |
 | M4.5 | Flag lab | §10.2 | not started | - |
@@ -90,25 +90,24 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-24, evening. Build gate M0 has passed (tag `m0-build`), 31 of 61 chunks are on main, M2.8 is the last one. All chunks of
-M2 and M3 are on main, so their build gates can be built. The order of landing is M4.2, then M4.3 and M4.4 (by decision D27 where a card names a chunk that is not on main yet), then M4.5,
-M4.6 and M4.7. Before each landing the branch gets main merged in.
+State of 2026-12-24, 20:20. Build gate M0 has passed (tag `m0-build`), 32 of 61 chunks are on main, M4.2 is the last one. All chunks of
+M2 and M3 are on main, so their build gates can be built. Decision D27: a reviewed chunk may land before one that its card names, when it
+holds nothing of it. The order of landing is M4.3, M4.4, M4.7, then M4.5, M4.6 and M4.8. Before each landing the branch gets main merged in.
 
-- Real tests (`build/real-tests`): the owner wants no test that replaces a function of ours. All finished chunks are gone through, and a
-  check (`test-doubles`) turns red when a new stand-in has no reason beside it. A reviewer-fixer works on it. It is joined into the next
-  branch that lands after that.
-- M4.2 (`build/M4.2-exam`, which holds `build/M4.2`): built, with the measurement of a model in the kernel (migration 14). Two reviews are
-  done, and a reviewer-fixer repairs what they found (`.cache/briefs/M4.2-A-findings.md`, `M4.2-B-findings.md`). Then its full check. The
-  branch `build/M4.2` has to be moved to it before the landing.
-- M4.3 (`build/M4.3`, stacked on it): the gate, its evidence, the blind critic, the prover and the 80 families of unseen tasks are built
-  (migration 15). The first review runs. Missing: one run of full size, the full check and the second review.
-- M4.4 (`build/M4.4`, stacked on it): shadow, canary, promotion, way back, brake, last good state, drift check, command line and a month on the
-  moved clock are built (migration 16, D40). Missing: a comparison of full size by hand, the full check and two reviews.
-- M4.7 (`build/M4.7`, stacked on M4.4): the accounts of the kernel, the pause after a month that did not pay and the two commands are built
-  (migration 17, D41). Missing: the trace, the full check and two reviews.
-- M4.6 (`build/M4.6`, radar) and M6.2 (`build/M6.2`, channels): the first builder has finished. A reviewer-fixer has to complete the open rows
-  of their traces (`.cache/briefs/review-M4.6.md`, `review-M6.2.md`).
-- M4.5 (`build/M4.5`, flag lab) and M5.1 (`build/M5.1`, plugins), both stacked on M4.4, are being built.
+- Real tests (`build/real-tests`): the owner wants no test that replaces a function of ours. The first review is done and the full check was
+  green. Next: main has to be merged in (12 files of tests), then a second reviewer reads it. It lands inside the next chunk.
+- A repair of the sandbox (`build/sandbox-leftovers`, Ring 0): folders of runs whose kernel was killed while it removed them are taken away by
+  the next kernel. Under its first review; it needs a second one, and lands inside the next chunk too.
+- Gate M2 (`build/gate-M2`): being built. Then gate M3.
+- M4.3 (`build/M4.3`): the first review found that the gate believed times that it was told, that a change could get a second trial, and that a
+  single unlucky task ended a good change. A fixer repairs these (`.cache/briefs/M4.3-fix.md`, decisions D45 and D46). Then the second
+  review, one comparison of full size by hand, and the landing.
+- M4.4 (`build/M4.4`, already joined with M4.3 in the worktree `join2`): the first of its two reviews runs in `M4.4-B`.
+- M4.7 (`build/M4.7`, joined with both in `join3`): built, waits for its two reviews.
+- M4.5 (`build/M4.5`, flag lab), M4.6 (`build/M4.6`, radar) and M5.1 (`build/M5.1`, plugins): the first builder has finished. Each waits for a
+  reviewer who also completes it (`.cache/briefs/review-M4.5.md`, `review-M4.6.md`, `review-M5.1.md`).
+- M4.8 (`build/M4.8`, pilot): the orchestrator builds it. The five stories of E6 run with the real program and played models.
+- M6.2 (`build/M6.2`, channels): the first reviewer completes it. M8.4 (`build/M8.4`, final report): being built.
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
 

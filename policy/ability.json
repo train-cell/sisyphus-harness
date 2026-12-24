@@ -2,11 +2,13 @@
   "format": "ability_policy/1",
   "suite": {
     "version": "2",
-    "sha256": "646be274e5f29b5f5d24ce6858a1954c7e6297025b4a422cdb87c62a6bdd5b7a"
+    "sha256": "1f3f9cbcd162b8dd908661be1560426e0e10c66cb231113c33cd487fe6d894b0"
   },
   "min_attempts": 12,
   "least_bound": 0.5,
   "unreported_version_days": 30,
+  "counted_days": 30,
   "small": ["small_change", "no_solution"],
-  "large": ["large_change"]
+  "large": ["large_change"],
+  "small_size": { "files": 4, "lines": 200 }
 }

@@ -1,6 +1,7 @@
 """Sealing needs a person; the seal notices every change; the hook protects sealed files."""
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -88,6 +89,13 @@ def test_seal_notices_changed_missing_and_new_files(sandbox_repo: Path) -> None:
         # Tests of the judge judge the judge.
         ("python/tests/harness_eval/test_stub_audit.py", True),
         ("python/tests/harness_memory/test_search.py", False),
+        # The Python that judges, and the kernel that starts it. A run can still build.
+        (".venv", True),
+        (".venv/lib/python3.12/site-packages/zz.pth", True),
+        (".cache/target/debug/harness-kernel", True),
+        (".cache/target/release/Harness-Kernel", True),
+        (".cache/target/debug/harness-code", False),
+        (".cache/target/debug/deps/a.o", False),
     ],
 )
 def test_ring0_paths(name: str, expected: bool) -> None:
@@ -202,6 +210,25 @@ def test_hook_lets_other_files_pass_after_sealing(sealed: Path) -> None:
     (sealed / "docs/note.md").write_text("fine\n", encoding="utf-8")
     done = commit(sealed)
     assert "Ring 0" not in done.stderr
+
+
+def test_the_programs_that_judge_are_protected_and_not_in_the_seal(sandbox_repo: Path) -> None:
+    """Git does not hold them, because each computer has its own ones. So they break no seal."""
+    shutil.copy(REPO / ".gitignore", sandbox_repo / ".gitignore")
+    seal_copy(sandbox_repo)
+    stage(sandbox_repo, "add", "-A")
+    stage(sandbox_repo, "commit", "-q", "-m", "seal")
+    python = sandbox_repo / ".venv/bin/python"
+    kernel = sandbox_repo / ".cache/target/debug/harness-kernel"
+    for place in (python, kernel):
+        place.parent.mkdir(parents=True)
+    python.symlink_to("/usr/bin/true")
+    kernel.write_text("built here", encoding="utf-8")
+    assert ring0.differences(sandbox_repo) == []
+    assert "Ring 0" not in commit(sandbox_repo).stderr
+    # Whoever makes git hold one of them changes Ring 0.
+    stage(sandbox_repo, "add", "-f", str(kernel))
+    assert ".cache/target/debug/harness-kernel" in commit(sandbox_repo, everything=False).stderr
 
 
 def test_hook_refuses_a_secret(sandbox_repo: Path) -> None:

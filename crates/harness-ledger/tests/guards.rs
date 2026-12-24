@@ -311,10 +311,8 @@ fn candidate() -> NewCandidate {
 fn costs(candidate: &str, trial: f64) -> Economics {
     Economics {
         candidate_id: candidate.into(),
-        trial_cost_usd: trial,
-        expected_saving_30d_usd: None,
-        measured_saving_30d_usd: None,
-        exempt_reason: None,
+        trial_cost_usd: Some(trial),
+        ..Economics::default()
     }
 }
 
@@ -329,7 +327,7 @@ fn a_candidate_is_proposed_once_and_its_records_need_it() {
     let twice = candidates::propose(&ledger, &candidate());
     assert_eq!(code(twice), "ERR_COMMAND_CONFLICT");
     let negative = economics::set(&ledger, &costs("cand-one", -1.0));
-    assert_eq!(refused_member(negative), "/trial_cost_usd");
+    assert_eq!(code(negative), "ERR_SCHEMA_RANGE");
 }
 
 #[test]

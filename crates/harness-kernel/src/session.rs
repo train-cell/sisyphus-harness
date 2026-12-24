@@ -147,6 +147,8 @@ pub type IsGone = Box<dyn Fn() -> bool + Send>;
 impl Drop for Session {
     fn drop(&mut self) {
         self.app.guards.release_all(self.connection);
+        // Its row stays, so the model has no level until another measurement has a result.
+        self.app.exams.leave(self.connection);
     }
 }
 
@@ -170,6 +172,11 @@ impl Session {
     /// True after a successful handshake.
     pub fn is_ready(&self) -> bool {
         self.principal.is_some()
+    }
+
+    /// Whether a measurement of a model goes on. It ends with its connection, and a slow model can work long on one exercise.
+    pub fn holds_an_exam(&self) -> bool {
+        self.app.exams.is_held_by(self.connection)
     }
 
     /// True when this connection is a subscriber of `run.events` with `follow: true`.

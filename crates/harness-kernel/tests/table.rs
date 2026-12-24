@@ -27,10 +27,14 @@ const MISSING_UNTIL: &[(&str, &str)] = &[
 /// Methods that Appendix B does not have, with the chunk that added each one. Decision 0002 says what they do and why the
 /// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
 const ADDED: &[(&str, &str)] = &[
+    ("ability.begin_exam", "M4.2"),
+    ("ability.end_exam", "M4.2"),
+    ("ability.exam_plan", "M4.2"),
     ("ability.hardware", "M1.9"),
+    ("ability.judge", "M4.2"),
     ("ability.level", "M2.1"),
     ("ability.lower", "M2.1"),
-    ("ability.record_model", "M2.1"),
+    ("ability.next_exercise", "M4.2"),
     ("ability.record_hardware", "M1.9"),
     ("codeidx.changes", "M1.6"),
     ("codeidx.open_server", "M1.6"),
@@ -47,6 +51,9 @@ const ADDED: &[(&str, &str)] = &[
     ("ledger.organ_accounts", "M3.4"),
     ("ledger.pin_organ", "M3.4"),
     ("ledger.organ_usage", "M3.4"),
+    ("promotion.candidates", "M4.2"),
+    ("promotion.propose", "M4.2"),
+    ("promotion.reject", "M4.2"),
     ("provider.open_request", "M2.1"),
     ("provider.read_answer", "M2.1"),
     ("guards.owner_budget", "M2.2"),
@@ -200,10 +207,14 @@ fn every_registered_method_has_a_handler_and_every_missing_one_has_none() {
 fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     let offered = offered_namespaces();
     assert!(offered.contains(&"kernel"));
-    assert!(
-        !offered.contains(&"promotion"),
-        "nobody has built one of its methods yet"
-    );
+    assert!(!offered.contains(&"nobody"));
+    let is_built = |name: &str| {
+        let own = METHODS
+            .iter()
+            .filter(|spec| spec.name.split('.').next() == Some(name));
+        own.clone().any(|spec| spec.state == State::Registered)
+    };
+    assert!(offered.iter().all(|name| is_built(name)), "{offered:?}");
     assert!(find("kernel.ping").is_some());
 }
 
@@ -288,7 +299,8 @@ fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
     // A write says what a repeat does; a read is a plain read. Every write takes a command ID, except the one
     // whose key is its content (`store.put_blob`), the one that ends the kernel, the two that carry a secret, because the log of
     // commands keeps a digest of each request and the whole answer, the two that talk with a program which remembers what was said,
-    // and the two that talk with a provider, which would bill the same question again.
+    // the two that talk with a provider, which would bill the same question again, and the three of a measurement, which lives in the
+    // memory of its connection.
     let not_safe: Vec<&str> = METHODS
         .iter()
         .filter(|spec| matches!(spec.repeat, Repeat::NotSafe(_)))
@@ -298,6 +310,9 @@ fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
         not_safe,
         vec![
             "kernel.shutdown",
+            "ability.begin_exam",
+            "ability.judge",
+            "ability.end_exam",
             "trust.secret_set",
             "trust.device_pair",
             "codeidx.open_server",

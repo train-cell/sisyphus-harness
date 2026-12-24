@@ -1,5 +1,132 @@
 {
   "methods": {
+    "ability.begin_exam": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "not_safe",
+      "deadline_ms": 150000,
+      "types": {
+        "params": "AbilityModel",
+        "result": "ExamBegun"
+      },
+      "params": {
+        "t": "contract",
+        "name": "AbilityModel"
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "exam_id": {
+            "t": "str"
+          },
+          "began_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "ability.end_exam": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "not_safe",
+      "types": {
+        "params": "ExamEnd",
+        "result": "ExamResult"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "exam_id": {
+            "t": "str"
+          },
+          "speed": {
+            "t": "contract",
+            "name": "AbilitySpeed"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "receipt": {
+            "t": "contract",
+            "name": "AbilityReceipt"
+          },
+          "receipt_sha256": {
+            "t": "str"
+          },
+          "recorded_at": {
+            "t": "str"
+          },
+          "kept": {
+            "t": "int"
+          }
+        }
+      }
+    },
+    "ability.exam_plan": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "deadline_ms": 930000,
+      "types": {
+        "params": null,
+        "result": "ExamPlan"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "suite": {
+            "t": "object",
+            "fields": {
+              "version": {
+                "t": "str"
+              },
+              "sha256": {
+                "t": "str"
+              }
+            }
+          },
+          "families": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "name": {
+                  "t": "contract",
+                  "name": "AbilityFamily"
+                },
+                "time_limit_s": {
+                  "t": "int"
+                },
+                "token_limit": {
+                  "t": "int"
+                },
+                "attempts": {
+                  "t": "int"
+                },
+                "decides": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "ability.hardware": {
       "principals": [
         "owner",
@@ -99,6 +226,53 @@
         }
       }
     },
+    "ability.judge": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "not_safe",
+      "deadline_ms": 930000,
+      "types": {
+        "params": "JudgeRequest",
+        "result": "ExerciseVerdict"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "exam_id": {
+            "t": "str"
+          },
+          "run_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "task_family": {
+            "t": "contract",
+            "name": "AbilityFamily"
+          },
+          "exercise": {
+            "t": "int"
+          },
+          "counts": {
+            "t": "bool"
+          },
+          "passed": {
+            "t": "bool"
+          },
+          "why": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "ability.level": {
       "principals": [
         "owner",
@@ -146,6 +320,8 @@
               "lowered",
               "not_measured",
               "another_version",
+              "unfinished",
+              "before_exams",
               "other_exercises",
               "too_old",
               "damaged",
@@ -159,6 +335,41 @@
             "t": "list",
             "of": {
               "t": "str"
+            }
+          },
+          "evidence": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "measurements": {
+                  "t": "int"
+                },
+                "broken_off": {
+                  "t": "int"
+                },
+                "exercises": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "task_family": {
+                        "t": "contract",
+                        "name": "AbilityFamily"
+                      },
+                      "attempts": {
+                        "t": "int"
+                      },
+                      "passed": {
+                        "t": "int"
+                      },
+                      "lower_bound": {
+                        "t": "num"
+                      }
+                    }
+                  }
+                }
+              }
             }
           },
           "newest": {
@@ -224,6 +435,9 @@
                 "unreported_version_days": {
                   "t": "int"
                 },
+                "counted_days": {
+                  "t": "int"
+                },
                 "small": {
                   "t": "list",
                   "of": {
@@ -234,6 +448,17 @@
                   "t": "list",
                   "of": {
                     "t": "str"
+                  }
+                },
+                "small_size": {
+                  "t": "object",
+                  "fields": {
+                    "files": {
+                      "t": "int"
+                    },
+                    "lines": {
+                      "t": "int"
+                    }
                   }
                 }
               }
@@ -298,6 +523,8 @@
               "lowered",
               "not_measured",
               "another_version",
+              "unfinished",
+              "before_exams",
               "other_exercises",
               "too_old",
               "damaged",
@@ -311,6 +538,41 @@
             "t": "list",
             "of": {
               "t": "str"
+            }
+          },
+          "evidence": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "measurements": {
+                  "t": "int"
+                },
+                "broken_off": {
+                  "t": "int"
+                },
+                "exercises": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "task_family": {
+                        "t": "contract",
+                        "name": "AbilityFamily"
+                      },
+                      "attempts": {
+                        "t": "int"
+                      },
+                      "passed": {
+                        "t": "int"
+                      },
+                      "lower_bound": {
+                        "t": "num"
+                      }
+                    }
+                  }
+                }
+              }
             }
           },
           "newest": {
@@ -376,6 +638,9 @@
                 "unreported_version_days": {
                   "t": "int"
                 },
+                "counted_days": {
+                  "t": "int"
+                },
                 "small": {
                   "t": "list",
                   "of": {
@@ -387,6 +652,101 @@
                   "of": {
                     "t": "str"
                   }
+                },
+                "small_size": {
+                  "t": "object",
+                  "fields": {
+                    "files": {
+                      "t": "int"
+                    },
+                    "lines": {
+                      "t": "int"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ability.next_exercise": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "deadline_ms": 150000,
+      "types": {
+        "params": "ExerciseRequest",
+        "result": "ExerciseAnswer"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "exam_id": {
+            "t": "str"
+          },
+          "again": {
+            "t": "optional",
+            "of": {
+              "t": "object",
+              "fields": {
+                "task_family": {
+                  "t": "contract",
+                  "name": "AbilityFamily"
+                },
+                "exercise": {
+                  "t": "int"
+                }
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "exercise": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "task_family": {
+                  "t": "contract",
+                  "name": "AbilityFamily"
+                },
+                "exercise": {
+                  "t": "int"
+                },
+                "counts": {
+                  "t": "bool"
+                },
+                "prompt": {
+                  "t": "str"
+                },
+                "files": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "path": {
+                        "t": "str"
+                      },
+                      "text": {
+                        "t": "str"
+                      }
+                    }
+                  }
+                },
+                "language": {
+                  "t": "str"
+                },
+                "time_limit_s": {
+                  "t": "int"
+                },
+                "token_limit": {
+                  "t": "int"
                 }
               }
             }
@@ -416,39 +776,6 @@
         "t": "object",
         "fields": {
           "profile_sha256": {
-            "t": "str"
-          },
-          "recorded_at": {
-            "t": "str"
-          },
-          "kept": {
-            "t": "int"
-          }
-        }
-      }
-    },
-    "ability.record_model": {
-      "principals": [
-        "system"
-      ],
-      "writes": true,
-      "repeat": "command_id",
-      "types": {
-        "params": "AbilityReceipt",
-        "result": "ModelRecorded"
-      },
-      "params": {
-        "t": "command",
-        "of": {
-          "t": "contract",
-          "name": "AbilityReceipt"
-        },
-        "keeps": false
-      },
-      "result": {
-        "t": "object",
-        "fields": {
-          "receipt_sha256": {
             "t": "str"
           },
           "recorded_at": {
@@ -6483,6 +6810,327 @@
       "result": {
         "t": "contract",
         "name": "ModelProfile"
+      }
+    },
+    "promotion.candidates": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "CandidatesRequest",
+        "result": "ProposalPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "int"
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "artifact_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "cluster_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "status": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "contract",
+                "name": "CandidateStatus"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "candidate": {
+                  "t": "contract",
+                  "name": "EvolutionCandidate"
+                },
+                "contract": {
+                  "t": "contract",
+                  "name": "ChangeContract"
+                },
+                "economics": {
+                  "t": "contract",
+                  "name": "EvolutionEconomics"
+                },
+                "trial_id": {
+                  "t": "str"
+                },
+                "change_key": {
+                  "t": "str"
+                },
+                "authors": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "provider_id": {
+                        "t": "str"
+                      },
+                      "model_id": {
+                        "t": "str"
+                      },
+                      "version": {
+                        "t": "str"
+                      },
+                      "quantization": {
+                        "t": "optional",
+                        "of": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "str"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          },
+          "unreadable": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "candidate_id": {
+                  "t": "str"
+                },
+                "artifact_id": {
+                  "t": "str"
+                },
+                "cluster_id": {
+                  "t": "str"
+                },
+                "candidate_sha256": {
+                  "t": "str"
+                },
+                "status": {
+                  "t": "str"
+                },
+                "problem": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "promotion.propose": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ProposeRequest",
+        "result": "Proposal"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "trial_id": {
+              "t": "str"
+            },
+            "cluster_id": {
+              "t": "str"
+            },
+            "artifact_id": {
+              "t": "str"
+            },
+            "sha256": {
+              "t": "str"
+            },
+            "baseline_sha256": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            },
+            "authors": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "provider_id": {
+                    "t": "str"
+                  },
+                  "model_id": {
+                    "t": "str"
+                  },
+                  "version": {
+                    "t": "str"
+                  },
+                  "quantization": {
+                    "t": "optional",
+                    "of": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "str"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "contract": {
+              "t": "contract",
+              "name": "ChangeContract"
+            },
+            "economics": {
+              "t": "contract",
+              "name": "EvolutionEconomics"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "candidate": {
+            "t": "contract",
+            "name": "EvolutionCandidate"
+          },
+          "contract": {
+            "t": "contract",
+            "name": "ChangeContract"
+          },
+          "economics": {
+            "t": "contract",
+            "name": "EvolutionEconomics"
+          },
+          "trial_id": {
+            "t": "str"
+          },
+          "change_key": {
+            "t": "str"
+          },
+          "authors": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "provider_id": {
+                  "t": "str"
+                },
+                "model_id": {
+                  "t": "str"
+                },
+                "version": {
+                  "t": "str"
+                },
+                "quantization": {
+                  "t": "optional",
+                  "of": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "promotion.reject": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "CandidateRejection",
+        "result": "EndedCandidate"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            },
+            "reason": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "candidate_id": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "CandidateStatus"
+          },
+          "reason": {
+            "t": "str"
+          }
+        }
       }
     },
     "provider.open_request": {

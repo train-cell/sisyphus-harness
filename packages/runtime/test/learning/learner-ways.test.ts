@@ -13,7 +13,10 @@ import {
   artifactsOf,
   correctedIn,
   endOf,
+  HARD,
+  HARD_HABIT,
   habit,
+  hardShop,
   INSTALL,
   learnerFor,
   memoryProgram,
@@ -28,7 +31,7 @@ import {
   Talk,
   versionsOf,
 } from "./kernel-support.ts";
-import { answers, bash, edit, type Habit, Shop } from "./support.ts";
+import { answers, edit, type Habit } from "./support.ts";
 
 let at: KernelHome;
 const folders: string[] = [];
@@ -91,37 +94,11 @@ describe("/learn", () => {
 });
 
 describe("a hard task that worked in the end", () => {
-  const hard = [
-    bash("make all"),
-    bash("make all"),
-    bash("make gen"),
-    bash("make all"),
-    answers("Έτοιμο."),
-  ];
-  /** `make all` fails until `make gen` has run. */
-  const shopOf = () => {
-    const shop = new Shop();
-    let isMade = false;
-    shop.acts.set("bash", (call) => {
-      const command = String(call.values.command);
-      if (command === "make gen") isMade = true;
-      const ok = command !== "make all" || isMade;
-      return ok ? { ok, text: "ok" } : { ok, code: "ERR_COMMAND", text: "no rule for gen.h" };
-    });
-    return shop;
-  };
-  const taught: Habit = {
-    knows: ["`make gen`"],
-    taught: () => [bash("make gen"), bash("make all"), answers("Έτοιμο.")],
-    otherwise: () => [bash("make all"), bash("make gen"), bash("make all"), answers("Έτοιμο.")],
-    broken: [],
-  };
-
   it("becomes a skill draft with the step that made the difference", async () => {
     const talk = new Talk(at, "hard");
-    await talk.say("Χτίσε το project.", hard, { shop: shopOf() });
+    await talk.say("Χτίσε το project.", HARD, { shop: hardShop() });
     // In the rooms the first `make all` fails too.
-    const { learner } = learnerFor(at, "hard", { ...taught, shop: shopOf });
+    const { learner } = learnerFor(at, "hard", { ...HARD_HABIT, shop: hardShop });
     const learned = await learner.watch(talk, never);
     expect(learned).toMatchObject({
       code: "proposed",

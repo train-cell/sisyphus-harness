@@ -159,7 +159,8 @@ async function stageOf(system: System, run: Run, way: WayChoice["way"] | null) {
 
 function setupOf({ model, own, setup, reviewer }: WorkOptions, planner: string): JsonRecord {
   const said: Setup = {
-    ...{ model: model.name, model_version: model.facts.version, planner, is_local: model.isLocal },
+    ...{ model: model.name, model_version: model.facts.version },
+    ...{ model_quantization: model.facts.quantization, planner, is_local: model.isLocal },
     ...(reviewer === undefined ? {} : { reviewer }),
     ...{ instructions: setup.instructions.map(({ path }) => path) },
     ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },

@@ -108,6 +108,7 @@ fn the_params_are_null_only_for_a_method_that_takes_nothing_and_every_type_is_na
     assert_eq!(
         takes_nothing,
         vec![
+            "ability.exam_plan",
             "ability.hardware",
             "guards.killswitch_status",
             "kernel.away_mode_status",

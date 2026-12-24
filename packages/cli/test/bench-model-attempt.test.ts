@@ -12,7 +12,7 @@ import { chooseModel, type KnownModel, meet } from "../src/work/provider.ts";
 import { type Student, strong, student } from "./support/student.ts";
 import { Workshop } from "./support/workshop.ts";
 
-const EXERCISE = { prompt: "Say yes.", files: { "a.txt": "ένα\n" }, language: "en" } as const;
+const EXERCISE = { prompt: "Say yes.", files: [{ path: "a.txt", text: "ένα\n" }] };
 const LIMITS = { time_limit_s: 60, token_limit: 40_000, cost: null };
 
 let shop: Workshop;

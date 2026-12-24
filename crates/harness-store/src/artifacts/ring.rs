@@ -59,7 +59,7 @@ fn extension_of(path: &str) -> Option<String> {
 
 /// The least ring one file can have. `has_shebang` is true when its first bytes are `#!`, so a
 /// renamed script keeps its ring.
-fn file_floor(path: &str, executable: bool, has_shebang: bool) -> TrustRing {
+pub(super) fn file_floor(path: &str, executable: bool, has_shebang: bool) -> TrustRing {
     let extension = extension_of(path);
     let is_host = extension
         .as_deref()

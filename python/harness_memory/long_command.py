@@ -7,7 +7,7 @@ import json
 import os
 import signal
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from types import FrameType
 from typing import Final, NoReturn
 
@@ -16,18 +16,18 @@ FROM_PIPE: Final = "--arguments-from-pipe"
 MAX_HIDDEN: Final = 8000
 
 
-def begin(module: str, command: str, main: Callable[[list[str]], int]) -> NoReturn:
-    """`module` is started with `python -m`, and `command` is the one that lets others work."""
+def begin(module: str, commands: Sequence[str], main: Callable[[list[str]], int]) -> NoReturn:
+    """`module` is started with `python -m`, and `commands` are the ones that let others work."""
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, _stop)
-    raise SystemExit(main(_arguments(module, command)))
+    raise SystemExit(main(_arguments(module, commands)))
 
 
 def _stop(number: int, frame: FrameType | None) -> NoReturn:
     raise KeyboardInterrupt
 
 
-def _arguments(module: str, command: str) -> list[str]:
+def _arguments(module: str, commands: Sequence[str]) -> list[str]:
     """The arguments of this program, taken out of the list of processes.
 
     Whoever works in the arena can read that list, and the arguments say where the examples with
@@ -40,7 +40,7 @@ def _arguments(module: str, command: str) -> list[str]:
             hidden: list[str] = json.load(pipe)
         return hidden
     raw = json.dumps(given).encode()
-    if command not in given or len(raw) > MAX_HIDDEN:
+    if not set(commands).intersection(given) or len(raw) > MAX_HIDDEN:
         return given
     reader, writer = os.pipe()
     os.write(writer, raw)

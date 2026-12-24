@@ -1,5 +1,6 @@
 //! The state of one running kernel: its home, its tokens, its instance ID and its stop flag.
 
+use crate::exam::Exams;
 use crate::guards::Guards;
 use crate::home::Home;
 use crate::logs;
@@ -36,6 +37,8 @@ pub struct App {
     pub guards: Guards,
     /// The programs that answer questions about the code of a run.
     pub servers: Servers,
+    /// The measurements of models that go on now.
+    pub exams: Exams,
     pub flights: Flights,
     pub instance_id: String,
     pub tokens: Tokens,
@@ -64,6 +67,7 @@ impl App {
         passphrase_file: Option<PathBuf>,
     ) -> io::Result<Self> {
         let tokens = Tokens::create(&home.run_dir())?;
+        crate::exam::place::sweep(&home);
         let instance_id = format!("kernel-{:016x}", random::<u64>());
         let ledger = Arc::new(
             Ledger::open(
@@ -111,6 +115,7 @@ impl App {
             trust,
             guards,
             servers: Servers::default(),
+            exams: Exams::default(),
             flights: Flights::default(),
             instance_id,
             tokens,
