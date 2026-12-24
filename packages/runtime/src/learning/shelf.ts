@@ -139,22 +139,28 @@ export class StoreShelf implements Shelf {
 
   async #version(manifest: Manifest): Promise<Version> {
     const { artifact_id, sha256, version } = manifest;
-    const folder = join(this.#artifacts, artifact_id, "versions", sha256);
-    const files = await filesBelow(
-      folder,
-      manifest.files.map((file) => file.path),
-    );
-    for (const file of manifest.files) {
-      const bytes = files.get(file.path) ?? Buffer.alloc(0);
-      if (createHash("sha256").update(bytes).digest("hex") !== file.sha256) {
-        throw new RuntimeError("ERR_LEARN_DRIFT", `${artifact_id} is not what its manifest says`);
-      }
-    }
+    const files = await versionFiles(this.#artifacts, manifest);
     const kind = manifest.kind === "skill" ? "skill" : "prompt_module";
     const lessons = readLessons(files.get(LESSONS_FILE));
     return { artifact_id, kind, version, sha256, files, lessons };
   }
 }
+
+/** The files of one version in the store. `artifacts` is the folder `store/artifacts` of the app home. */
+export async function versionFiles(artifacts: string, manifest: Manifest): Promise<Files> {
+  const { artifact_id, sha256 } = manifest;
+  const paths = manifest.files.map((file) => file.path);
+  const files = await filesBelow(join(artifacts, artifact_id, "versions", sha256), paths);
+  for (const file of manifest.files) {
+    if (!isAsListed(file, files.get(file.path)))
+      throw new RuntimeError("ERR_LEARN_DRIFT", `${artifact_id} is not what its manifest says`);
+  }
+  return files;
+}
+
+/** Whether a file has the content that the manifest names. */
+export const isAsListed = (file: Manifest["files"][number], bytes: Buffer | undefined): boolean =>
+  bytes !== undefined && createHash("sha256").update(bytes).digest("hex") === file.sha256;
 
 async function filesBelow(folder: string, paths: readonly string[]): Promise<Map<string, Buffer>> {
   const files = new Map<string, Buffer>();

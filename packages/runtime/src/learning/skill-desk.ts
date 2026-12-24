@@ -10,10 +10,13 @@ export interface OpenedSkill {
   readonly files: readonly string[];
 }
 
+/** By the ID of a skill: the digest of the version that a session has in place of the live one, or an empty text for none of the store. */
+export type SkillVersions = Readonly<Record<string, string>>;
+
 export interface SkillDesk {
   /** The ID of the skill, or null when none fits. */
-  choose(request: string, projectRoot: string): Promise<string | null>;
-  open(skill: string, projectRoot: string): Promise<OpenedSkill>;
+  choose(request: string, projectRoot: string, versions?: SkillVersions): Promise<string | null>;
+  open(skill: string, projectRoot: string, versions?: SkillVersions): Promise<OpenedSkill>;
 }
 
 export interface MemoryCommand {
@@ -40,16 +43,23 @@ export class MemoryProgram implements SkillDesk {
     this.#start = start;
   }
 
-  async choose(request: string, projectRoot: string): Promise<string | null> {
-    const answer = (await this.#ask("choose_skill", { request, project_root: projectRoot })) as {
-      skill?: unknown;
-    };
+  async choose(
+    request: string,
+    projectRoot: string,
+    versions: SkillVersions = {},
+  ): Promise<string | null> {
+    const asked = { request, project_root: projectRoot, versions };
+    const answer = (await this.#ask("choose_skill", asked)) as { skill?: unknown };
     if (typeof answer?.skill !== "string") throw strange("choose_skill");
     return answer.skill === "" ? null : answer.skill;
   }
 
-  async open(skill: string, projectRoot: string): Promise<OpenedSkill> {
-    const answer = await this.#ask("open_skill", { skill, project_root: projectRoot });
+  async open(
+    skill: string,
+    projectRoot: string,
+    versions: SkillVersions = {},
+  ): Promise<OpenedSkill> {
+    const answer = await this.#ask("open_skill", { skill, project_root: projectRoot, versions });
     const { source, folder, files } = (answer ?? {}) as Partial<OpenedSkill>;
     const isKnown = source === "built-in" || source === "installed" || source === "project";
     if (!isKnown || typeof folder !== "string" || !Array.isArray(files))
@@ -66,7 +76,7 @@ export class MemoryProgram implements SkillDesk {
     await ended;
   }
 
-  #ask(op: string, members: { readonly [name: string]: string }): Promise<unknown> {
+  #ask(op: string, members: object): Promise<unknown> {
     const child = this.#running();
     const id = String(++this.#asked);
     return new Promise((resolve, reject) => {

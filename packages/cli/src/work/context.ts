@@ -42,6 +42,8 @@ export interface RunContextOptions {
   readonly firstTurn: number;
   /** The hooks that ran in a turn of this run, turn 0 being everything before the first request. */
   readonly hooksIn: (turn: number) => readonly ContractTypes["HookExecution"][];
+  /** Before each request: how full the window is, and the policy that decides about it. */
+  readonly onRoom?: (room: Room, policy: CompactionPolicy) => void;
   /** Writes the summary of a compaction beside the conversation. Without it the rules do. */
   readonly writer?: SummaryWriter;
 }
@@ -140,6 +142,7 @@ export function runContext(options: RunContextOptions): RunContext {
       included: [],
       omitted: [],
     });
+    options.onRoom?.(room, policy);
     const input = {
       conversation,
       turnIndex: firstTurn + turn,

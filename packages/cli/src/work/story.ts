@@ -8,6 +8,7 @@ import {
 } from "@harness/orchestrator";
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
+import type { UsedPart } from "../parts/in-use.ts";
 import type { Added } from "./adds.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
@@ -36,6 +37,8 @@ export interface Setup {
   readonly on_the_shelf: readonly string[];
   /** What each source adds to every request. Absent in the record of an older program. */
   readonly adds?: readonly Added[];
+  /** The parts of the harness itself that the run worked with, each with its version. */
+  readonly parts?: readonly UsedPart[];
 }
 
 export interface Call {

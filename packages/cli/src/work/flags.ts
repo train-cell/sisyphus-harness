@@ -6,6 +6,7 @@ import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { RECIPES_FLAG } from "@harness/router";
 import { RUNTIME_FLAGS } from "@harness/runtime";
 import { TOOL_FLAGS } from "@harness/tools";
+import { SKILLS_FLAG } from "../parts/skill.ts";
 
 export type FeatureFlag = ContractTypes["FeatureFlag"];
 export type FlagValue = ContractTypes["FlagValue"];
@@ -50,7 +51,17 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
   HOOKS,
   asSwitch(RECIPES_FLAG),
+  asSwitch(SKILLS_FLAG),
 ].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
+
+/** Whether a switch is on for a model: its own row, else the one for every model, else off. */
+export function isOn(flag_id: string, modelId: string, rows: readonly FeatureFlag[]): boolean {
+  const mine = rows.filter((row) => row.flag_id === flag_id);
+  const row =
+    mine.find(({ model_id }) => model_id === modelId) ??
+    mine.find(({ model_id }) => model_id === EVERY_MODEL);
+  return row?.value.kind === "switch" && row.value.value;
+}
 
 /** Every row that is stored, for all packages. */
 export async function storedFlags(system: KernelClient): Promise<FeatureFlag[]> {

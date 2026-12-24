@@ -76,7 +76,7 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
 async function aroundOf(surface: Surface, job: Job, lines?: Lines): Promise<Around> {
   const { io, output, kernel, look, stage } = surface;
   const { appHome } = kernel;
-  const { preference, patienceMs } = job;
+  const { preference, patienceMs, parts } = job;
   const shown = lines ?? stage ?? new EventLines(output, look, false);
   const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
   return {
@@ -84,6 +84,7 @@ async function aroundOf(surface: Surface, job: Job, lines?: Lines): Promise<Arou
     asking: { owner: () => kernel.owner(), sitting, look, patienceMs },
     note: (text) => output.note(look.quiet(`· ${text}`)),
     ...(preference === undefined ? {} : { preference }),
+    ...(parts === undefined ? {} : { parts }),
   };
 }
 
