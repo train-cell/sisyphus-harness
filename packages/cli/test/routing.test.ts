@@ -1,5 +1,5 @@
 /** What the owner can set about the choice of a model, and what is said when a file or a limit is in the way (plan §8.2, §8.5, H8). */
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -16,7 +16,8 @@ beforeAll(async () => {
 });
 afterEach(async () => {
   shop.limits({});
-  for (const name of [RULES_FILE, TRIAL_FILE]) rmSync(join(shop.at.home, name), { force: true });
+  for (const name of [RULES_FILE, TRIAL_FILE])
+    rmSync(join(shop.at.home, name), { recursive: true, force: true });
   await closeReplays();
 });
 afterAll(() => shop.close());
@@ -110,6 +111,17 @@ describe("rules on trial", () => {
       expect.stringContaining(`the rules on trial are not used: ${TRIAL_FILE}`),
     ]);
     expect(await routeOf()).not.toHaveProperty("shadow_choice");
+  });
+
+  it("that nobody can read stop no task either", async () => {
+    await shop.scene([says(text("Ναι."))]);
+    mkdirSync(join(shop.at.home, TRIAL_FILE));
+    const done = await shop.cli(["run", "Τι κάνει;"]);
+    expect([done.exit, done.err]).toEqual([
+      0,
+      expect.stringContaining(`the rules on trial are not used: ${TRIAL_FILE} cannot be read`),
+    ]);
+    expect(done.err).not.toContain(shop.at.home);
   });
 });
 
