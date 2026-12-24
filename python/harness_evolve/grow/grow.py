@@ -100,10 +100,31 @@ class NoGrowth:
 Outcome = Grown | NoGrowth
 
 
-def growth_is_on(system: KernelClient) -> bool:
-    """Both switches must say yes. A status that cannot be read says no (fails closed)."""
-    status = system.call("guards.killswitch_status")
-    return status.get("evolution_enabled") is True and status.get("growth_enabled") is True
+_OFF_FILE: Final[Say] = (
+    "growth is switched off, because the kill switch file cannot be read ({fault}), so nothing is grown",
+    "η αύξηση είναι κλειστή, επειδή το αρχείο του διακόπτη δεν διαβάζεται ({fault}), άρα δεν φτιάχνεται τίποτα",
+)
+_OFF: Final[Say] = (
+    "growth is switched off, so nothing is grown",
+    "η αύξηση είναι κλειστή, άρα δεν φτιάχνεται τίποτα",
+)
+_PROPOSE_OFF: Final[Say] = (
+    "evolve.propose is switched off, so nothing is grown",
+    "το evolve.propose είναι κλειστό, άρα δεν φτιάχνεται τίποτα",
+)
+
+
+def growth_status(system: KernelClient) -> Json:
+    """Both switches of the kernel's kill switch, and the fault of its file when it has one."""
+    found: Json = system.call("guards.killswitch_status")
+    return found
+
+
+def _off_why(status: Json, language: str | None) -> str:
+    """Why growth is off, in the language of the case. A file that cannot be read says which fault."""
+    if status.get("fault"):
+        return say(_OFF_FILE, language).format(fault=status["fault"])
+    return say(_OFF, language)
 
 
 def grow_for(
@@ -119,10 +140,12 @@ def grow_for(
 ) -> Outcome:
     """One plugin for the case, or the reason why there is none. `wish` is what the owner said, and
     it is their words: it goes to the model and to no other place."""
-    if not growth_is_on(system):
-        return NoGrowth(OFF, "growth is switched off, so nothing is grown")
+    status = growth_status(system)
+    # Both switches must say yes: a status that does not say so fails closed.
+    if not (status.get("evolution_enabled") is True and status.get("growth_enabled") is True):
+        return NoGrowth(OFF, _off_why(status, case.language))
     if not is_on(system, PROPOSE):
-        return NoGrowth(OFF, "evolve.propose is switched off, so nothing is grown")
+        return NoGrowth(OFF, say(_PROPOSE_OFF, case.language))
     capability = wish.strip() or case.at or case.case_id
     if (named := protected_in(capability)) is not None:
         return NoGrowth(PROTECTED, f"the wish names {named}, which only a person changes")
