@@ -243,6 +243,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
             appHome: kernel.appHome,
             project: { project_id: kept.ref.project_id, root: kept.ref.root },
             model: { model_id: model.info.id, provider_id: model.provider.id },
+            trial: { env: io.env, look, note },
           },
           before.contract.run_id,
         );

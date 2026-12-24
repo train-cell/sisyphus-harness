@@ -86,6 +86,7 @@ async function lookAfterRun(surface: Surface, job: Job, model: KnownModel): Prom
     appHome: kernel.appHome,
     project: { project_id: run.contract.project.project_id, root: run.contract.project.root },
     model: { model_id: model.info.id, provider_id: model.provider.id },
+    trial: { env: io.env, look, note: (text) => output.note(look.quiet(`· ${text}`)) },
   };
   const runs = await runsOf(system, run.contract.session_id);
   const undone = job.undone === undefined ? {} : { undone: job.undone };

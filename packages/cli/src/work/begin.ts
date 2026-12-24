@@ -55,15 +55,22 @@ export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
   readonly tree?: SessionTree;
   /** The copy of the project in which the run works. */
   readonly copy?: { readonly folder: string; readonly branch: string; readonly original: string };
+  /** Who the conversation is with. A trial has nobody at it, so it is not a conversation of the person (D47). */
+  readonly surface?: ContractTypes["Surface"];
+  /** Where the run comes from. A trial is `replay`, and nothing it does teaches anything (D47). */
+  readonly origin?: ContractTypes["OriginId"];
 }
 
+/** The conversation that a trial has is marked `eval`, so `--continue` never goes on with it. */
+export const TRIAL_SURFACE = "eval";
+
 export async function begin(system: KernelClient, given: NewRun): Promise<RunGrant> {
-  const { project, chosen, mode, tree, copy } = given;
+  const { project, chosen, mode, tree, copy, surface = "tui", origin } = given;
   const sessionId =
     tree?.sessionId ??
     (
       await system.call("ledger.session_create", {
-        surface: "tui",
+        surface,
         mode,
         model_profile: chosen.model.name,
         project_id: project.ref.project_id,
@@ -73,7 +80,7 @@ export async function begin(system: KernelClient, given: NewRun): Promise<RunGra
       })
     ).session_id;
   const contract = contractOf({ ...given, sessionId, privacy: chosen.privacy });
-  return submit(system, contract, recordOfChoice(chosen, contract.run_id, 0));
+  return submit(system, contract, recordOfChoice(chosen, contract.run_id, 0), undefined, origin);
 }
 
 /** The run and the decision who does it. The decision stands in the record before anything is asked. */
@@ -82,10 +89,17 @@ export async function submit(
   contract: TaskContract,
   decision: ContractTypes["RouteDecision"],
   parent_run_id?: string,
+  origin_id?: ContractTypes["OriginId"],
 ): Promise<RunGrant> {
   const { run_id } = contract;
   const above = parent_run_id === undefined ? {} : { parent_run_id };
-  const grant = await system.call("run.submit", { contract, command_id: run_id, ...above });
+  const origin = origin_id === undefined ? {} : { origin_id };
+  const grant = await system.call("run.submit", {
+    contract,
+    command_id: run_id,
+    ...above,
+    ...origin,
+  });
   await system.call("route.record", decision);
   return grant;
 }
@@ -114,9 +128,10 @@ export async function earlier(
     ...(typed === null ? { project_id: projectId } : {}),
     limit: 500,
   });
+  // A trial is not a conversation of the person, so the newest one that is theirs is the one that goes on (D47).
   const like =
     typed === null
-      ? sessions.slice(0, 1)
+      ? sessions.filter(({ surface }) => surface !== TRIAL_SURFACE).slice(0, 1)
       : sessions.filter((one) => one.session_id.startsWith(typed));
   const [session, second] = like;
   if (session === undefined) {
