@@ -47,9 +47,10 @@ class Tried:
         """What a model on this computer uses has no price."""
         return self.arm.get("local") is not True
 
+    # intentionally empty: a part of the store needs nothing
     def prepare(self, folder: Path, places: Places, old: Files, new: Files) -> None:
         """Whatever the versions need beside their files, before the first attempt and again after a
-        stop. A part of the store needs nothing."""
+        stop."""
 
     def where(self, place: str) -> str:
         """What stands for `{part}` when the files of a version lie in this folder."""
