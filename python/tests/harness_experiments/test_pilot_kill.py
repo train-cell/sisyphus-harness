@@ -67,7 +67,14 @@ def test_a_story_goes_on_after_a_kill_at_each_of_its_steps(tmp_path: Path) -> No
 
     # The person says yes, and is asked for it once.
     the_gate_says_yes(out / STORY)
+    # The copy for the story that goes on from here is made, and once more by the next start.
+    _killed_at("kept-home.json", out)
+    kept = out / STORY / "accepted"
+    assert (kept / "home" / "state" / "ledger.sqlite").is_file()
+    (kept / "half").touch()
     _killed_at("yes.json", out)
+    assert (noted("kept-home"), (kept / "half").exists()) == ("accepted", False)
+    assert (kept / "steps" / "word.json").is_file()
     _killed_at("shadow.json", out)
     assert noted("yes")["status"] == "approved"
 
