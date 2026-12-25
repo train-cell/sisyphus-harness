@@ -25,6 +25,15 @@ export class Interrupted extends Error {
   readonly code = "ERR_INTERRUPTED";
 }
 
+/** The request is right, and the work is in a state that refuses it: the code names the reason, the message says what to do. */
+export class Refused extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
 /** A part that this command needs is not there. The message names the next step. */
 export class NotAvailable extends Error {
   readonly code = "ERR_UNAVAILABLE";

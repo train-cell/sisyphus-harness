@@ -22,7 +22,7 @@ import {
 import { numberOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
-import { PersonNeeded, UsageError } from "../errors.ts";
+import { PersonNeeded, Refused, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { findRun, shortId } from "../runs.ts";
@@ -63,18 +63,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const owner = await kernel.owner();
   const system = await kernel.system();
   const where = await whereOf(owner, system, typed);
-  const open = await owner.call("run.list", {
-    open: true,
-    limit: 5,
-    ...(where.project.project_id === undefined
-      ? { session_id: where.session }
-      : { project_id: where.project.project_id }),
-  });
-  if (open.runs.length > 0) {
-    throw new UsageError(
-      `a run of this project is open (${shortId(open.runs[0] ?? { run_id: "" })}): rewind it after that run has ended`,
-    );
-  }
+  const [busy] = await openOthers(owner, where, null);
+  if (busy !== undefined) throw inUse(busy.run_id);
   const target: Target = {
     session: where.session,
     run: where.run,
@@ -96,7 +86,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     if (!(await askYes(io, "Bring these files back?", UNCHANGED)))
       throw new PersonNeeded(UNCHANGED);
   }
-  const done = await applying(where, system, kernel.appHome, plan);
+  const done = await applying(where, owner, system, kernel.appHome, plan);
   output.result(done, () => doneText(done, look));
   return done.failed.length > 0 ? EXIT.failedCheck : EXIT.success;
 }
@@ -104,6 +94,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
 /** The run of the rewind: a run of its own in the session, whose record holds the changes of the rewind. */
 async function applying(
   where: Where,
+  owner: Owner,
   system: KernelClient,
   appHome: string,
   plan: Plan,
@@ -133,6 +124,16 @@ async function applying(
     caps: {},
   };
   const grant = await system.call("run.submit", { contract, command_id: runId });
+  // Two rewinds that start together both see each other here, and both refuse: a run that sees another open run gives way.
+  const [busy] = await openOthers(owner, where, runId);
+  if (busy !== undefined) {
+    await system.call("run.cancel", {
+      command_id: `${runId}.cancel`,
+      run_id: runId,
+      reason: "another run of the project is open, so this rewind gives way",
+    });
+    throw inUse(busy.run_id);
+  }
   const store = await KernelRunStore.connect({ appHome, grant });
   try {
     await store.open();
@@ -167,6 +168,29 @@ async function applying(
   } finally {
     await store.close();
   }
+}
+
+/** The open runs of the project (of the session, when the project has no id) except `own`: a rewind may not write beside one. */
+async function openOthers(
+  owner: Owner,
+  where: Where,
+  own: string | null,
+): Promise<{ run_id: string }[]> {
+  const listed = await owner.call("run.list", {
+    open: true,
+    limit: 5,
+    ...(where.project.project_id === undefined
+      ? { session_id: where.session }
+      : { project_id: where.project.project_id }),
+  });
+  return listed.runs.filter((run) => run.run_id !== own);
+}
+
+function inUse(run_id: string): Refused {
+  return new Refused(
+    "ERR_IN_USE",
+    `a run of this project is open (${shortId({ run_id })}): rewind it after that run has ended`,
+  );
 }
 
 /** The folder, session and run where a rewind starts: the newest run of a session that changed a file, or the run named. */

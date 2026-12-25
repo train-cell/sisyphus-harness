@@ -63,7 +63,7 @@ describe("rewind", () => {
     const code = await shop.questionCode();
     const [open] = (await shop.at.owner.call("run.list", { open: true, limit: 5 })).runs;
     const refused = await shop.cli(["rewind", open?.run_id ?? "", "--yes"]);
-    expect(refused.exit).toBe(2);
+    expect(refused.exit).toBe(4);
     expect(refused.err).toContain("is open");
     expect((await shop.cli(["approve", code, "--yes"])).exit).toBe(0);
     expect((await going).exit).toBe(0);
