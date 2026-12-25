@@ -38,8 +38,8 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M3.6 | Distillation | §9.4 | done | 4d3fc6541040 |
 | M4.1 | Observer | §10.1, H10 | done | 7e652aabe43e |
 | M4.2 | Change contracts | §10.1, H10 | done | b76f669a6c92 |
-| M4.3 | Promotion gate | §10.3, §11.4, H11 | not started | - |
-| M4.4 | Shadow mode, canary, automatic promotion, automatic rollback, drift check | §10.1, §10.4, A, B | not started | - |
+| M4.3 | Promotion gate | §10.3, §11.4, H11 | done | 57e64c43f2f9 |
+| M4.4 | Shadow mode, canary, automatic promotion, automatic rollback, drift check | §10.1, §10.4, A, B | done | 2fe937655834 |
 | M4.5 | Flag lab | §10.2 | not started | - |
 | M4.6 | Radar | §10.2 | not started | - |
 | M4.7 | Economics | §10.5, H10 | not started | - |
