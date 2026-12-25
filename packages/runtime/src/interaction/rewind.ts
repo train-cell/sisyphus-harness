@@ -19,7 +19,15 @@ import {
   partsOf,
   type Unknown,
 } from "./file-log.ts";
-import { isSame, lookStraight, type MaybeFile, putBack, type Seen, takeAway } from "./files.ts";
+import {
+  dropPart,
+  isSame,
+  lookStraight,
+  type MaybeFile,
+  putBack,
+  type Seen,
+  takeAway,
+} from "./files.ts";
 import { keptOf } from "./snapshots.ts";
 import { type KeyOf, keysOn, otherSpelling } from "./spelling.ts";
 
@@ -94,6 +102,13 @@ export function logOf(runs: readonly RunRecord[], target: Target, keyOf?: KeyOf)
     log.add(run.runId, events);
   }
   return log;
+}
+
+/** Takes the half written files away that a killed rewind has left beside the files of the project. */
+export async function dropParts(root: string, runs: readonly RunRecord[]): Promise<void> {
+  const log = new FileLog();
+  for (const { runId, events } of runs) log.add(runId, events);
+  for (const { path, call_id } of log.cut) await dropPart(root, path, call_id);
 }
 
 const UNKNOWN: Readonly<Record<Unknown["reason"], (summary: string) => string>> = {
@@ -210,26 +225,41 @@ export async function applyRewind(
     };
     await record.append({ type: "status", payload: begin });
   }
-  for (const action of ready) {
+  const outcomes = new Map<Action, FileChange | Note | null>();
+  const one = async (action: Action): Promise<void> => {
     const was = before.get(action.path) ?? null;
     try {
       if (action.to === null) {
         if (action.now !== null) await takeAway(root, action.path, action.now);
-        removed.push(action.path);
       } else {
         const content = await applying.read(action.to.content ?? []);
-        await putBack(root, action.path, action.now, { state: action.to, content });
-        restored.push(action.path);
+        await putBack(root, action.path, action.now, { state: action.to, content }, rewindId);
       }
       const is = await lookStraight(root, action.path);
       const after = isSame(is?.state ?? null, action.to) ? action.to : await keptOf(record, is);
-      if (!isSame(was, after)) changes.push({ path: action.path, before: was, after });
+      outcomes.set(action, isSame(was, after) ? null : { path: action.path, before: was, after });
     } catch (error) {
-      failed.push({
-        path: action.path,
-        why: `${codeOf(error, "ERR_REWIND")}: ${messageOf(error)}`,
-      });
+      const why = `${codeOf(error, "ERR_REWIND")}: ${messageOf(error)}`;
+      outcomes.set(action, { path: action.path, why });
     }
+  };
+  // Nothing is put back before the last one is taken away: it can stand in the place of a folder.
+  await sideBySide(
+    ready.filter(({ to }) => to === null),
+    one,
+  );
+  await sideBySide(
+    ready.filter(({ to }) => to !== null),
+    one,
+  );
+  for (const action of ready) {
+    const outcome = outcomes.get(action) ?? null;
+    if (outcome !== null && "why" in outcome) {
+      failed.push(outcome);
+      continue;
+    }
+    (action.to === null ? removed : restored).push(action.path);
+    if (outcome !== null) changes.push(outcome);
   }
   const endParts = partsOf(changes);
   for (const [index, part] of endParts.entries()) {
@@ -243,6 +273,17 @@ export async function applyRewind(
     await record.append({ type: "status", payload: end });
   }
   return { rewind: rewindId, restored, removed, kept: plan.kept, unknown: plan.unknown, failed };
+}
+
+/** Each file waits for the disk, and several can wait together. A file has at most 16 MiB, so that is also what the memory holds. */
+const AT_ONCE = 8;
+
+async function sideBySide<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
+  const waiting = items[Symbol.iterator]();
+  const worker = async () => {
+    for (const item of waiting) await work(item);
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, worker));
 }
 
 /**

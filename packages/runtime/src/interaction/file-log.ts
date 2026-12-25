@@ -94,6 +94,8 @@ export class FileLog {
   readonly #files = new Map<string, Step[]>();
   readonly #keyOf: KeyOf;
   readonly unknown: Unknown[] = [];
+  /** The files of the changes that were cut off and had named them. */
+  readonly cut: { readonly call_id: string; readonly path: string }[] = [];
 
   constructor(keyOf: KeyOf = (path) => path) {
     this.#keyOf = keyOf;
@@ -128,7 +130,10 @@ export class FileLog {
     for (const step of steps) this.#push(step);
     for (const { begin } of open.values()) {
       const { call_id, summary, files, covered, background } = begin;
-      if (files !== null) continue;
+      if (files !== null) {
+        this.cut.push(...files.map(({ path }) => ({ call_id, path })));
+        continue;
+      }
       const reason = background === true ? "background" : covered ? "cut" : "large";
       this.unknown.push({ run_id: runId, call_id, summary, reason });
     }

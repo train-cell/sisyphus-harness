@@ -2,7 +2,7 @@
  * The kernel gives a lost run away about five seconds after its worker is gone; then the next rewind of its target finishes what it
  * did, and a rewind of the cut run itself undoes what it did. */
 import { type ChildProcess, spawn } from "node:child_process";
-import { statSync, writeFileSync } from "node:fs";
+import { readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -16,8 +16,9 @@ beforeAll(async () => {
 afterAll(() => shop.close());
 
 const PROGRAM = join(import.meta.dirname, "../src/bin.ts");
-const FILES = ["big0.txt", "big1.txt", "big2.txt", "big3.txt", "big4.txt", "big5.txt"];
-const BIG = 2_000_000;
+/** Many more than a rewind brings back side by side. */
+const FILES = Array.from({ length: 32 }, (_, index) => `big${index}.txt`);
+const BIG = 1_000_000;
 /** The kernel gives a lost run away five seconds after its worker is gone. */
 const LOST_MS = 5_500;
 
@@ -34,11 +35,14 @@ function startRewind(runId: string): { child: ChildProcess; gone: Promise<number
 const restored = (): number =>
   FILES.filter((file) => statSync(shop.inProject(file)).size === BIG).length;
 
-/** Kills the rewind as soon as the first file is back and before the last one: the state is part of the rewind, and partly done. */
+/** What a rewind writes before it gives it the name of the file. */
+const parts = (): string[] => readdirSync(shop.root).filter((name) => name.endsWith(".part"));
+
+/** Kills the rewind when the first file is back and another one is half written: the state is part of the rewind, and partly done. */
 async function killedMidway(runId: string): Promise<void> {
   const { child, gone } = startRewind(runId);
   const deadline = Date.now() + 60_000;
-  while (restored() === 0) {
+  while (restored() === 0 || parts().length === 0) {
     if (child.exitCode !== null || Date.now() > deadline) break;
     await new Promise((done) => setImmediate(done));
   }
@@ -46,6 +50,7 @@ async function killedMidway(runId: string): Promise<void> {
   await gone;
   expect(restored()).toBeGreaterThan(0);
   expect(restored()).toBeLessThan(FILES.length);
+  expect(parts()).not.toEqual([]);
 }
 
 /** A run that changes six big files: they are the person's before the run, and the run makes them small. */
@@ -71,6 +76,7 @@ describe("a rewind cut off in the middle", () => {
     const back = await shop.cli(["rewind", target, "--yes", "--json"]);
     expect(back.exit).toBe(0);
     for (const file of FILES) expect(statSync(shop.inProject(file)).size).toBe(BIG);
+    expect(parts()).toEqual([]);
     const { contract } = await shop.at.system.call("run.get", { run_id: target });
     const open = (
       await shop.at.owner.call("run.list", {

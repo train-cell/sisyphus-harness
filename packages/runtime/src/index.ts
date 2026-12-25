@@ -28,6 +28,7 @@ export {
   applyRewind,
   copyFiles,
   type Done,
+  dropParts,
   logOf,
   type Note,
   type Plan,

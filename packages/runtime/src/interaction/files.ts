@@ -2,7 +2,7 @@
  * The state of one file of a project, and the two ways to bring it back: put a state in its place, or take the file away. Both do
  * so only when the file still is what the caller believes it is. Paths are relative to the project, with `/`.
  */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, constants as fs } from "node:fs";
 import {
   link,
@@ -108,18 +108,32 @@ async function digestOfLong(absolute: string): Promise<string> {
   return hash.digest("hex");
 }
 
-/** Puts `next` in the place of `now`, in one step: whoever reads sees the old state or the new one. */
+/** The name under which a change writes a file before the file gets its own. It says nothing, and the record of the change is enough to find it. */
+const partOf = (change: string, path: string): string =>
+  `.${sha256Of(Buffer.from(`${change}\0${path}`)).slice(0, 16)}.part`;
+
+/** Takes away what a change that was killed has written beside a file and never given its name. */
+export async function dropPart(root: string, path: string, change: string): Promise<void> {
+  const absolute = placeIn(root, path);
+  if ((await crooked(root, path)) !== null) return;
+  await unlink(join(dirname(absolute), partOf(change, path))).catch((error: unknown) => {
+    if (!["ENOENT", "ENOTDIR"].includes(systemCode(error))) throw error;
+  });
+}
+
+/** Puts `next` in the place of `now`, in one step: whoever reads sees the old state or the new one. `change` is an ID that comes once. */
 export async function putBack(
   root: string,
   path: string,
   now: MaybeFile,
   next: Seen & { readonly content: Buffer },
+  change: string = randomUUID(),
 ): Promise<void> {
   const absolute = placeIn(root, path);
   await mustBeStraight(root, path);
   await removeEmptyFolders(absolute);
   await mkdir(dirname(absolute), { recursive: true });
-  const part = join(dirname(absolute), `.${randomBytes(8).toString("hex")}.part`);
+  const part = join(dirname(absolute), partOf(change, path));
   try {
     if (next.state.kind === "link") await symlink(next.content.toString("utf8"), part);
     else await writeNew(part, next.content, next.state.mode);

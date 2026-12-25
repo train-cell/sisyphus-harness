@@ -8,6 +8,7 @@ import {
   applyRewind,
   BEGIN,
   type Done,
+  dropParts,
   END,
   JOIN_TURN,
   KernelRunStore,
@@ -85,6 +86,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     throw new UsageError(
       `${shortId({ run_id: where.run })} was done in parts and has no turns. Without --turn all of it is brought back`,
     );
+  await dropParts(where.root, records);
   const plan = await planRewind(where.root, records, target);
   if (plan.actions.length === 0) {
     const said = summaryOf(plan);
