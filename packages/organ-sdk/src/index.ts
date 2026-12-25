@@ -70,6 +70,7 @@ export {
   writeRules,
 } from "./run.ts";
 export { decodeText, type Finding, findingsOf, hiddenIn, scanBytes } from "./scan.ts";
+export { type PluginSession, PluginShelf, type ShelfOptions } from "./shelf.ts";
 export {
   type Admission,
   type AdmitOptions,

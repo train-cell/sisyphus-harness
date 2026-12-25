@@ -19,6 +19,8 @@ afterAll(async () => {
 
 const WAIT = 120_000;
 const LONG = 60_000;
+/** Longer than a test may take: what ends such a program is never its own limit. */
+const FOREVER = 600_000;
 const EXEC = { permission: "process_exec", scopes: ["entry.mjs"] };
 const WRITE = { permission: "fs_write", scopes: ["."] };
 
@@ -244,7 +246,7 @@ export async function run({ name }) {
     "ends the program that runs with it at once, and the run starts nothing more",
     async () => {
       const { run, root } = await started(STAYS, [EXEC, WRITE]);
-      const going = codeOf(run.call({ name: "pid.txt" }, LONG));
+      const going = codeOf(run.call({ name: "pid.txt" }, FOREVER));
       const pid = await pidIn(join(root, "pid.txt"));
       expect(isAlive(pid)).toBe(true);
       await run.withdraw("fs_write");
@@ -261,7 +263,7 @@ export async function run({ name }) {
     async () => {
       const one = await started(STAYS, [EXEC, WRITE]);
       const other = await started(STAYS, [EXEC, WRITE]);
-      const going = codeOf(other.run.call({ name: "pid.txt" }, LONG));
+      const going = codeOf(other.run.call({ name: "pid.txt" }, FOREVER));
       const pid = await pidIn(join(other.root, "pid.txt"));
       await one.run.withdraw("process_exec");
       await other.run.withdraw("fs_read");

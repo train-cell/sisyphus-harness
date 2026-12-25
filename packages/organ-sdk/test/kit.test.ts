@@ -104,6 +104,7 @@ if ((await run({ text: "Γεια" })).letters !== 4) process.exit(1);
     async () => {
       const root = goodSkill(projectFolder());
       const scratch = shortScratch();
+      // stands in: the clock of the computer, because a fixed moment has to come back in the report
       const clock = { ...systemClock, now: () => Date.UTC(2026, 11, 24, 12, 0, 0) };
       const conformance = await checkPlugin(loadSource(root), { scratch, clock });
       expect(conformance.checked_utc).toBe("2026-12-24T12:00:00.000Z");

@@ -60,7 +60,10 @@ describe("strangers", () => {
       goodSkill(folder, change);
       // The files are the same, so the kernel's digest of the content is the same too.
       expect(loadSource(folder).digest).toBe(digest);
-      expect(codeOf(() => admitStranger(folder, { pin, origin: "human" }))).toBe("ERR_DIGEST");
+      for (const wrong of [pin, digest])
+        expect(codeOf(() => admitStranger(folder, { pin: wrong, origin: "human" }))).toBe(
+          "ERR_DIGEST",
+        );
     }
   });
 
