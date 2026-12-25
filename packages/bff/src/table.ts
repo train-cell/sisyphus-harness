@@ -47,7 +47,7 @@ export interface Entry {
 }
 
 /** A port that the command gives to the server, and that a route cannot do without. */
-export type Need = "system" | "continue" | "device" | "project" | "site";
+export type Need = "system" | "continue" | "talk" | "device" | "project" | "site";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -95,6 +95,7 @@ export const NEEDS: Readonly<Record<Need, string>> = {
   system:
     "this server has no system connection to the kernel; the command that starts it gives one",
   continue: "this server has no way to continue a session; the command that starts it gives one",
+  talk: "this server has no way to speak to a session; the command that starts it gives one",
   device:
     "this server has no way to reach the kernel as a paired device; the command that starts it gives one",
   project:
@@ -111,6 +112,7 @@ export function missingOf(
   ports: {
     readonly openSystem?: unknown;
     readonly continueRun?: unknown;
+    readonly talk?: unknown;
     readonly openDevice?: unknown;
     readonly project?: unknown;
     readonly root?: unknown;
@@ -121,6 +123,7 @@ export function missingOf(
   for (const need of entry.needs) {
     if (need === "system" && ports.openSystem === undefined) return NEEDS.system;
     if (need === "continue" && ports.continueRun === undefined) return NEEDS.continue;
+    if (need === "talk" && ports.talk === undefined) return NEEDS.talk;
     if (need === "device" && ports.openDevice === undefined) return NEEDS.device;
     if (need === "project" && (!ports.project || !ports.root)) return NEEDS.project;
     if (need === "site" && ports.site === undefined) return NEEDS.site;
@@ -154,9 +157,9 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/doctor", "system", "session", {
     scope: "person",
-    answer: "Doctor",
-    via: ["kernel.health", "kernel.resource_status"],
-    missing: KERNEL_NO("a doctor report"),
+    answer: "SiteDoctor: is_ready and the checks, as the doctor command prints them",
+    needs: ["site"],
+    via: ["kernel.version"],
   }),
   // The code of the terminal signs in at this computer only: the home-network listener does not serve this route.
   row("POST", "/api/v1/auth/session", "auth", "public", {
@@ -324,11 +327,11 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/sessions/:id/compact", "sessions", "session", {
     scope: "project",
+    body: ["command_id"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO(
-      "compacting a session: the runtime compacts it, and the page has no way to ask",
-    ),
+    answer: "{ run_id }: the run that does it before its next request, or null for the next run",
+    needs: ["system", "talk"],
+    via: ["ledger.session_get", "run.list", "ledger.outbox_enqueue"],
   }),
   row("POST", "/api/v1/sessions/:id/cancel", "sessions", "session", {
     scope: "project",
@@ -487,32 +490,41 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/skills", "organs", "session", {
     scope: "person",
-    answer: "none",
-    missing: KERNEL_NO("the skill catalog (it is the curator's, in Python)"),
+    answer: "the listing of the prompt, the skills and what is wrong with them",
+    needs: ["site"],
+    via: ["store.list_organs", "ledger.organ_accounts"],
   }),
   row("POST", "/api/v1/skills/:id/pin", "organs", "local", {
     scope: "person",
+    body: ["command_id"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("pinning a skill (the curator keeps skills)"),
+    answer: "OrganAccount, as the curator keeps it",
+    needs: ["site"],
+    via: ["ledger.pin_organ"],
   }),
   row("POST", "/api/v1/skills/:id/unpin", "organs", "local", {
     scope: "person",
+    body: ["command_id"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("unpinning a skill (the curator keeps skills)"),
+    answer: "OrganAccount, as the curator keeps it",
+    needs: ["site"],
+    via: ["ledger.pin_organ"],
   }),
   row("POST", "/api/v1/skills/:id/archive", "organs", "local", {
     scope: "person",
+    body: ["command_id"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("archiving a skill (the curator keeps skills)"),
+    answer: "OrganAccount, as the curator keeps it",
+    needs: ["site"],
+    via: ["store.archive_organ", "ledger.record_organ"],
   }),
   row("POST", "/api/v1/skills/:id/restore", "organs", "local", {
     scope: "person",
+    body: ["command_id"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("restoring a skill (the curator keeps skills)"),
+    answer: "OrganAccount, as the curator keeps it",
+    needs: ["site"],
+    via: ["store.restore_organ", "ledger.record_organ"],
   }),
   row("GET", "/api/v1/hooks", "organs", "session", {
     scope: "person",
@@ -522,8 +534,9 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/context-policies", "organs", "session", {
     scope: "person",
-    answer: "none",
-    missing: KERNEL_NO("the context policies"),
+    answer: "SitePolicies: the default, and what each model has",
+    needs: ["site"],
+    via: ["profiles.list", "store.list_artifacts"],
   }),
   // The persona file: the page reads and writes it whole. The context does not read it yet (nothing in packages/context takes the persona),
   // so a change here does not reach a run until the context has a slot for it.
@@ -550,7 +563,7 @@ export const TABLE: readonly Entry[] = [
     body: ["command_id", "model_id"],
     command: true,
     answer: "none",
-    missing: KERNEL_NO("calibrating a tokenizer (tokenizer.calibrate_drift is in Appendix B only)"),
+    missing: KERNEL_NO("calibrating a tokenizer (tokenizer.calibrate_drift comes with M5.6)"),
   }),
 
   // Providers, secrets, MCP and webhooks
@@ -589,41 +602,44 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/mcp", "providers", "session", {
     scope: "person",
-    answer: "none",
-    missing: KERNEL_NO("the MCP servers"),
+    answer: "SiteToolServers: the servers of the person and of the project, and what was left out",
+    needs: ["site"],
   }),
   row("POST", "/api/v1/mcp", "providers", "local", {
     scope: "person",
-    body: ["command_id"],
+    body: ["command_id", "name", "settings", "replaces"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("the MCP servers"),
+    answer: "SiteToolServers",
+    needs: ["site"],
   }),
   row("DELETE", "/api/v1/mcp", "providers", "local", {
     scope: "person",
-    body: ["command_id"],
+    body: ["command_id", "name"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("the MCP servers"),
+    answer: "SiteToolServers",
+    needs: ["site"],
   }),
   row("GET", "/api/v1/webhooks", "providers", "session", {
     scope: "person",
-    answer: "none",
-    missing: KERNEL_NO("the stored webhooks (the kernel only verifies a signature)"),
+    answer: "{ items: SiteSender[] }",
+    needs: ["site"],
+    via: ["trust.secret_status", "ledger.outbox_pending"],
   }),
   row("POST", "/api/v1/webhooks", "providers", "local", {
     scope: "person",
-    body: ["command_id"],
+    body: ["command_id", "name", "event", "secret"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("the stored webhooks (the kernel only verifies a signature)"),
+    answer: "the sender; value has a secret that was made here, and it is shown this one time",
+    needs: ["site"],
+    via: ["trust.secret_set"],
   }),
   row("DELETE", "/api/v1/webhooks", "providers", "local", {
     scope: "person",
-    body: ["command_id"],
+    body: ["command_id", "name"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("the stored webhooks (the kernel only verifies a signature)"),
+    answer: "{ items: SiteSender[] }",
+    needs: ["site"],
+    via: ["trust.secret_delete"],
   }),
 
   // Memory and galaxy
@@ -724,13 +740,13 @@ export const TABLE: readonly Entry[] = [
     scope: "person",
     command: true,
     answer: "none",
-    missing: KERNEL_NO("speech to text (the voice part of M6.3 has no kernel method)"),
+    missing: "speech to text (M6.3) joins the page with M6.4",
   }),
   row("POST", "/api/v1/voice/speak", "voice", "session", {
     scope: "person",
     command: true,
     answer: "none",
-    missing: KERNEL_NO("text to speech (the voice part of M6.3 has no kernel method)"),
+    missing: "text to speech (M6.3) joins the page with M6.4",
   }),
 
   // Telemetry and hardware
@@ -814,8 +830,9 @@ export const TABLE: readonly Entry[] = [
     scope: "project",
     body: ["command_id", "text"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("steering a run while it works"),
+    answer: "{ run_id }",
+    needs: ["system", "talk"],
+    via: ["ledger.session_get", "run.list", "ledger.outbox_enqueue"],
   }),
   row("GET", "/api/v1/jobs", "sessions", "session", {
     scope: "person",

@@ -19,6 +19,7 @@ export {
   SessionMessages,
 } from "./interaction/messages.ts";
 export { type ContractFor, type NextTask, runOf, SessionQueue } from "./interaction/queue.ts";
+export { ShortenWishes } from "./interaction/shorten.ts";
 export { SessionTree, SessionTrees } from "./interaction/tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
 export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";

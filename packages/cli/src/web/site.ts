@@ -21,6 +21,7 @@ import { changeModels } from "../models/write.ts";
 import { writePrivate } from "../private-file.ts";
 import { hooksOf } from "./hooks.ts";
 import { memoryProgramOf, memorySiteOf } from "./memory.ts";
+import { setupSiteOf } from "./setup.ts";
 
 const SOUL_FILE = "SOUL.md";
 
@@ -117,8 +118,17 @@ function oneAtATime<T>(appHome: string, job: () => Promise<T>): Promise<T> {
   return turn;
 }
 
+/** What the site needs beside the app home: how the kernel is found, and the folder of the project of the page. */
+export interface SiteAround {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly root: string | null;
+}
+
 /** The site port for the app home of this person. */
-export function siteOf(appHome: string): Site & { close(): Promise<void> } {
+export function siteOf(
+  appHome: string,
+  { env, root }: SiteAround = { env: { APP_HOME: appHome }, root: null },
+): Site & { close(): Promise<void> } {
   // One program of the memory for the page: it starts with the first question, and `close` ends it.
   const program = memoryProgramOf(appHome);
   return {
@@ -163,6 +173,7 @@ export function siteOf(appHome: string): Site & { close(): Promise<void> } {
       }),
     // A checkout without Python says so as the reason of the memory answers.
     ...memorySiteOf(program),
+    ...setupSiteOf({ appHome, env, root, program, oneAtATime: (job) => oneAtATime(appHome, job) }),
     close: () => program?.close() ?? Promise.resolve(),
     hooks: () => hooksOf(appHome),
   };

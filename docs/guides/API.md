@@ -16,7 +16,7 @@ in its message, and it never answers with an empty success.
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/health` | nobody (no session) | yes | none | no | no | Health | `kernel.ping` | built |
-| `GET /api/v1/doctor` | a signed-in session | no | none | no | no | Doctor | `kernel.health`, `kernel.resource_status` | unavailable: the kernel has no method for a doctor report |
+| `GET /api/v1/doctor` | a signed-in session | no | none | no | no | SiteDoctor: is_ready and the checks, as the doctor command prints them | `kernel.version` | built |
 | `GET /api/v1/away` | a signed-in session | no | none | no | no | AwayMode | `kernel.away_mode_status` | built |
 | `POST /api/v1/away` | a session started at this computer | no | `command_id`, `enabled`, `reason`, `until_utc`, `may_run`, `max_tokens`, `max_cost_usd` | yes | no | AwayMode | `kernel.away_mode_set` | built |
 | `GET /api/v1/killswitch` | a signed-in session | no | none | no | no | Switches | `guards.killswitch_status` | built |
@@ -61,11 +61,11 @@ in its message, and it never answers with an empty success.
 | `POST /api/v1/sessions` | a signed-in session | no | `command_id`, `project_id`, `mode`, `model_profile`, `worktree` | yes | no | Session | `ledger.session_create` | built |
 | `GET /api/v1/sessions/:id` | a signed-in session | yes | none | no | no | Session | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/messages` | a signed-in session | no | `command_id`, `text` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
-| `POST /api/v1/sessions/:id/compact` | a signed-in session | no | none | yes | no | none | none | unavailable: the kernel has no method for compacting a session: the runtime compacts it, and the page has no way to ask |
+| `POST /api/v1/sessions/:id/compact` | a signed-in session | no | `command_id` | yes | no | { run_id }: the run that does it before its next request, or null for the next run | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
 | `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `ledger.session_get`, `run.list`, `run.cancel` | built |
 | `GET /api/v1/sessions/:id/events` | a signed-in session | yes | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
 | `GET /api/v1/sessions/search` | a signed-in session | no | none | no | no | Page of EntryHit | `ledger.session_search` | built |
-| `POST /api/v1/sessions/:id/steer` | a signed-in session | no | `command_id`, `text` | yes | no | none | none | unavailable: the kernel has no method for steering a run while it works |
+| `POST /api/v1/sessions/:id/steer` | a signed-in session | no | `command_id`, `text` | yes | no | { run_id } | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
 | `GET /api/v1/jobs` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for background jobs (M1.8) |
 
 ## Approvals
@@ -110,13 +110,13 @@ in its message, and it never answers with an empty success.
 | `POST /api/v1/organs/:id/disable` | a session started at this computer | no | `command_id` | yes | no | OrganArchived | `store.disable_organ` | built |
 | `POST /api/v1/organs/:id/archive` | a session started at this computer | no | `command_id` | yes | no | ArchivedOrgan | `store.archive_organ` | built |
 | `POST /api/v1/organs/:id/restore` | a session started at this computer | no | `command_id` | yes | no | RestoredOrgan | `store.restore_organ` | built |
-| `GET /api/v1/skills` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the skill catalog (it is the curator's, in Python) |
-| `POST /api/v1/skills/:id/pin` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for pinning a skill (the curator keeps skills) |
-| `POST /api/v1/skills/:id/unpin` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for unpinning a skill (the curator keeps skills) |
-| `POST /api/v1/skills/:id/archive` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for archiving a skill (the curator keeps skills) |
-| `POST /api/v1/skills/:id/restore` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for restoring a skill (the curator keeps skills) |
+| `GET /api/v1/skills` | a signed-in session | no | none | no | no | the listing of the prompt, the skills and what is wrong with them | `store.list_organs`, `ledger.organ_accounts` | built |
+| `POST /api/v1/skills/:id/pin` | a session started at this computer | no | `command_id` | yes | no | OrganAccount, as the curator keeps it | `ledger.pin_organ` | built |
+| `POST /api/v1/skills/:id/unpin` | a session started at this computer | no | `command_id` | yes | no | OrganAccount, as the curator keeps it | `ledger.pin_organ` | built |
+| `POST /api/v1/skills/:id/archive` | a session started at this computer | no | `command_id` | yes | no | OrganAccount, as the curator keeps it | `store.archive_organ`, `ledger.record_organ` | built |
+| `POST /api/v1/skills/:id/restore` | a session started at this computer | no | `command_id` | yes | no | OrganAccount, as the curator keeps it | `store.restore_organ`, `ledger.record_organ` | built |
 | `GET /api/v1/hooks` | a signed-in session | no | none | no | no | SiteHooks: is_on and the hooks, each with its state | `flags.list` | built |
-| `GET /api/v1/context-policies` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the context policies |
+| `GET /api/v1/context-policies` | a signed-in session | no | none | no | no | SitePolicies: the default, and what each model has | `profiles.list`, `store.list_artifacts` | built |
 | `GET /api/v1/soul` | a session started at this computer | no | none | no | no | SoulText | none | built |
 | `PUT /api/v1/soul` | a session started at this computer | no | `command_id`, `expected_revision`, `text` | yes | no | SoulText | none | built |
 
@@ -125,7 +125,7 @@ in its message, and it never answers with an empty success.
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/tokenizer/status` | a signed-in session | no | none | no | no | { items: TokenizerReport[] } | `tokenizer.list_profiles` | built |
-| `POST /api/v1/tokenizer/calibrate` | a session started at this computer | no | `command_id`, `model_id` | yes | no | none | none | unavailable: the kernel has no method for calibrating a tokenizer (tokenizer.calibrate_drift is in Appendix B only) |
+| `POST /api/v1/tokenizer/calibrate` | a session started at this computer | no | `command_id`, `model_id` | yes | no | none | none | unavailable: the kernel has no method for calibrating a tokenizer (tokenizer.calibrate_drift comes with M5.6) |
 
 ## Providers, secrets, MCP and webhooks
 
@@ -134,12 +134,12 @@ in its message, and it never answers with an empty success.
 | `GET /api/v1/providers` | a signed-in session | no | none | no | no | ModelsView | `trust.secret_status` | built |
 | `PUT /api/v1/providers` | a session started at this computer | no | `command_id`, `expected_revision`, `default`, `providers` | yes | no | ModelsView | none | built |
 | `GET /api/v1/providers/models` | a signed-in session | no | none | no | no | { items: ProviderModel[] } | none | built |
-| `GET /api/v1/mcp` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the MCP servers |
-| `POST /api/v1/mcp` | a session started at this computer | no | `command_id` | yes | no | none | none | unavailable: the kernel has no method for the MCP servers |
-| `DELETE /api/v1/mcp` | a session started at this computer | no | `command_id` | yes | no | none | none | unavailable: the kernel has no method for the MCP servers |
-| `GET /api/v1/webhooks` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the stored webhooks (the kernel only verifies a signature) |
-| `POST /api/v1/webhooks` | a session started at this computer | no | `command_id` | yes | no | none | none | unavailable: the kernel has no method for the stored webhooks (the kernel only verifies a signature) |
-| `DELETE /api/v1/webhooks` | a session started at this computer | no | `command_id` | yes | no | none | none | unavailable: the kernel has no method for the stored webhooks (the kernel only verifies a signature) |
+| `GET /api/v1/mcp` | a signed-in session | no | none | no | no | SiteToolServers: the servers of the person and of the project, and what was left out | none | built |
+| `POST /api/v1/mcp` | a session started at this computer | no | `command_id`, `name`, `settings`, `replaces` | yes | no | SiteToolServers | none | built |
+| `DELETE /api/v1/mcp` | a session started at this computer | no | `command_id`, `name` | yes | no | SiteToolServers | none | built |
+| `GET /api/v1/webhooks` | a signed-in session | no | none | no | no | { items: SiteSender[] } | `trust.secret_status`, `ledger.outbox_pending` | built |
+| `POST /api/v1/webhooks` | a session started at this computer | no | `command_id`, `name`, `event`, `secret` | yes | no | the sender; value has a secret that was made here, and it is shown this one time | `trust.secret_set` | built |
+| `DELETE /api/v1/webhooks` | a session started at this computer | no | `command_id`, `name` | yes | no | { items: SiteSender[] } | `trust.secret_delete` | built |
 
 ## Secrets
 
@@ -180,8 +180,8 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `POST /api/v1/voice/transcribe` | a signed-in session | no | none | yes | no | none | none | unavailable: the kernel has no method for speech to text (the voice part of M6.3 has no kernel method) |
-| `POST /api/v1/voice/speak` | a signed-in session | no | none | yes | no | none | none | unavailable: the kernel has no method for text to speech (the voice part of M6.3 has no kernel method) |
+| `POST /api/v1/voice/transcribe` | a signed-in session | no | none | yes | no | none | none | unavailable: speech to text (M6.3) joins the page with M6.4 |
+| `POST /api/v1/voice/speak` | a signed-in session | no | none | yes | no | none | none | unavailable: text to speech (M6.3) joins the page with M6.4 |
 
 ## Telemetry and hardware
 

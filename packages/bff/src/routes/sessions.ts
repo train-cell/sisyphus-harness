@@ -86,6 +86,49 @@ export function sessionRoutes(app: App, server: Server): void {
     return answer(c, begun, 201);
   });
 
+  route(app, server, "POST", "/api/v1/sessions/:id/steer", async (c, session, input) => {
+    const { session_id } = await sessionFor(server, session, idOf(idIn(c)));
+    const text = textIn(input.fields, "text", LONGEST_TEXT);
+    const { talk } = server.ports;
+    if (talk === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.talk);
+    const done = await server.commands.once(
+      session,
+      input.commandId,
+      { act: "steer", session_id, text },
+      "asks",
+      async () => {
+        const run_id = await openRunOf(session, session_id);
+        // The run is in the key: words that a run has left unread are no message for the next one.
+        const key = `${input.commandId}/${run_id}`;
+        if (!(await talk.steer({ session_id, run_id, text, key })))
+          throw noOpenRun("the run had ended before it could read this. Send it as a message");
+        return { run_id };
+      },
+    );
+    return answer(c, done);
+  });
+
+  route(app, server, "POST", "/api/v1/sessions/:id/compact", async (c, session, input) => {
+    const { session_id } = await sessionFor(server, session, idOf(idIn(c)));
+    const { talk } = server.ports;
+    if (talk === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.talk);
+    const done = await server.commands.once(
+      session,
+      input.commandId,
+      { act: "compact", session_id },
+      "asks",
+      async () => {
+        await talk.compact({ session_id, key: input.commandId });
+        const { runs } = await read(session.kernel, (kernel) =>
+          kernel.call("run.list", { session_id, open: true }),
+        );
+        return { run_id: runs.length === 1 ? (runs[0]?.run_id ?? null) : null };
+      },
+    );
+    // Nothing is shorter yet: that comes with the next request to the model.
+    return answer(c, done, 202);
+  });
+
   route(app, server, "POST", "/api/v1/sessions/:id/cancel", async (c, session, input) => {
     const record = await sessionFor(server, session, idOf(idIn(c)));
     const reason = reasonIn(input);
@@ -98,19 +141,7 @@ export function sessionRoutes(app: App, server: Server): void {
       { act: "stop", session_id: record.session_id, expected, ...reason },
       "asks",
       async () => {
-        const open = await read(session.kernel, (kernel) =>
-          kernel.call("run.list", { session_id: record.session_id, open: true }),
-        );
-        if (open.runs.length === 0)
-          throw new ApiError(409, "ERR_NO_OPEN_RUN", "this session has no run that is open");
-        const only = open.runs[0];
-        if (open.runs.length > 1 || only === undefined)
-          throw new ApiError(
-            409,
-            "ERR_AMBIGUOUS_RUN",
-            "this session has more than one open run; stop one of them by its run ID",
-          );
-        const run_id = only.run_id;
+        const run_id = await openRunOf(session, record.session_id);
         if ((await runFor(session, run_id)).lease_epoch !== expected)
           throw new ApiError(409, "ERR_STALE_BASE", "the run changed meanwhile. Look at it again");
         return change(session.kernel, (kernel) =>
@@ -120,6 +151,24 @@ export function sessionRoutes(app: App, server: Server): void {
     );
     return answer(c, { run }, 200, run.lease_epoch);
   });
+}
+
+const noOpenRun = (words: string) => new ApiError(409, "ERR_NO_OPEN_RUN", words);
+
+/** The one run that works in the session now. */
+async function openRunOf(session: Session, session_id: string): Promise<string> {
+  const { runs } = await read(session.kernel, (kernel) =>
+    kernel.call("run.list", { session_id, open: true }),
+  );
+  const [only] = runs;
+  if (only === undefined) throw noOpenRun("this session has no run that is open");
+  if (runs.length > 1)
+    throw new ApiError(
+      409,
+      "ERR_AMBIGUOUS_RUN",
+      "this session has more than one open run; name one of them by its run ID",
+    );
+  return only.run_id;
 }
 
 /**

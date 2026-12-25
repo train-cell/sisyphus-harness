@@ -24,6 +24,7 @@ import { fileRoutes } from "./routes/files.ts";
 import { providerRoutes } from "./routes/providers.ts";
 import { runRoutes } from "./routes/runs.ts";
 import { sessionRoutes } from "./routes/sessions.ts";
+import { setupRoutes } from "./routes/setup.ts";
 import { snapshotRoutes } from "./routes/snapshots.ts";
 import { surfaceRoutes } from "./routes/surfaces.ts";
 import { systemRoutes } from "./routes/system.ts";
@@ -243,6 +244,7 @@ function appOf(server: Server, page: Page): App {
   authRoutes(app, server);
   runRoutes(app, server);
   evolveRoutes(app, server);
+  setupRoutes(app, server);
   surfaceRoutes(app, server);
   deviceRoutes(app, server);
   sessionRoutes(app, server);

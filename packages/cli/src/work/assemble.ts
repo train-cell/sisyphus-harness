@@ -38,6 +38,7 @@ import {
   type RunResult,
   runTask,
   SessionMessages,
+  ShortenWishes,
   type Steering,
   settingsOf,
   type TaskContract,
@@ -348,6 +349,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       firstTurn: options.history?.turn ?? 0,
       hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
       onRoom: (room, policy) => parts.look(room, policy),
+      wishes: new ShortenWishes(system, contract.session_id),
     }),
     close,
   );

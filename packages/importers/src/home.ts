@@ -11,7 +11,7 @@ import { type Place, placeOf, replaceFile, sha256Of } from "@harness/tools";
 import { commandsOf } from "./commands.ts";
 import { isPrivateFile, withoutCredentials } from "./credentials.ts";
 import { instructionsIn } from "./instructions.ts";
-import { serversOf } from "./servers.ts";
+import { serverOf, serversOf } from "./servers.ts";
 import { sameName, skillAt } from "./skills.ts";
 import { below, type Note, Source } from "./source.ts";
 
@@ -441,18 +441,25 @@ async function privateFolder(path: string): Promise<void> {
 
 type Servers = { [name: string]: object };
 
-async function ownServers(appHome: string): Promise<{ servers: Servers; before: string | null }> {
+async function ownServers(
+  appHome: string,
+): Promise<{ all: Readonly<Record<string, unknown>>; servers: Servers; before: string | null }> {
   const bytes = await contentOf(join(appHome, OWN.servers));
-  if (bytes === null) return { servers: {}, before: null };
-  let servers: unknown;
+  if (bytes === null) return { all: {}, servers: {}, before: null };
+  let all: unknown;
   try {
-    servers = (JSON.parse(bytes.toString("utf8")) as { mcpServers?: unknown } | null)?.mcpServers;
+    all = JSON.parse(bytes.toString("utf8"));
   } catch {
     // intentionally ignored: the line below says it, without a piece of the file in the message
   }
+  const servers = (all as { mcpServers?: unknown } | null | undefined)?.mcpServers;
   if (typeof servers !== "object" || servers === null || Array.isArray(servers))
     throw new Error(`${OWN.servers} in the app home is no JSON with a member mcpServers`);
-  return { servers: servers as Servers, before: sha256Of(bytes) };
+  return {
+    all: all as Record<string, unknown>,
+    servers: servers as Servers,
+    before: sha256Of(bytes),
+  };
 }
 
 async function addServer(
@@ -461,15 +468,55 @@ async function addServer(
   replaces: boolean,
   signal: AbortSignal,
 ): Promise<void> {
-  const { servers, before } = await ownServers(appHome);
-  if (servers[settings.name] !== undefined && !replaces)
-    throw new Error(`${OWN.servers} has a server ${settings.name} by now`);
-  const all = { mcpServers: { ...servers, [settings.name]: entryOf(settings) } };
+  await changeServers(appHome, signal, (servers) => {
+    if (Object.hasOwn(servers, settings.name) && !replaces)
+      throw new ServerExists(`${OWN.servers} has a server ${settings.name} by now`);
+    return { ...servers, [settings.name]: entryOf(settings) };
+  });
+}
+
+/** Everything else in the file stays. Refused when somebody has changed the file since it was read. */
+async function changeServers(
+  appHome: string,
+  signal: AbortSignal,
+  change: (servers: Servers) => Servers,
+): Promise<void> {
+  const { all, servers, before } = await ownServers(appHome);
+  const bytes = Buffer.from(
+    `${JSON.stringify({ ...all, mcpServers: change(servers) }, null, 2)}\n`,
+  );
   const place = await placeOf(appHome, OWN.servers);
   await privateFolder(dirname(place.absolute));
-  // Refused when somebody has changed the file since it was read.
-  const bytes = Buffer.from(`${JSON.stringify(all, null, 2)}\n`);
   await replaceFile({ place, bytes, before, mode: 0o600 }, signal);
+}
+
+class ServerExists extends Error {
+  readonly code = "ERR_EXISTS";
+}
+
+/**
+ * Writes a server that a person has named into their own file. It is checked like one that is read from there, and one with a credential
+ * is refused, because the file is plain text and every program of the person can read it. Nothing is started.
+ */
+export async function setOwnServer(
+  appHome: string,
+  name: string,
+  settings: Readonly<Record<string, unknown>>,
+  { replaces = false, signal = new AbortController().signal }: CopyOptions = {},
+): Promise<void> {
+  await addServer(appHome, serverOf(name, settings), replaces, signal);
+}
+
+/** Takes a server out of the person's own file. */
+export async function dropOwnServer(appHome: string, name: string): Promise<void> {
+  await changeServers(appHome, new AbortController().signal, (servers) => {
+    const { [name]: _gone, ...rest } = servers;
+    if (!Object.hasOwn(servers, name))
+      throw Object.assign(new Error(`${OWN.servers} has no server ${name}`), {
+        code: "ERR_NOT_FOUND",
+      });
+    return rest;
+  });
 }
 
 /** In the form that MCP clients share. */

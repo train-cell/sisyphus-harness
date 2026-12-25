@@ -12,15 +12,22 @@ import { MemoryProgram, RuntimeError } from "@harness/runtime";
 
 export const ROOT = resolve(fileURLToPath(import.meta.url), "../../../../..");
 
-const NOT_SET_UP = "the memory program is not set up in this checkout: scripts/setup.sh sets it up";
+export const NOT_SET_UP =
+  "the memory program is not set up in this checkout: scripts/setup.sh sets it up";
 
-/** The client of the memory program of this app home, or null where Python is not set up. No program runs until a question is asked. */
-export function memoryProgramOf(appHome: string): MemoryProgram | null {
+/**
+ * The client of the memory program of this app home, or null where Python is not set up. No program runs until a question is asked. Only
+ * one that is started `asOwner` may do what a person decides, and it lives for that one answer: the program of the searches never may.
+ */
+export function memoryProgramOf(
+  appHome: string,
+  { asOwner = false }: { readonly asOwner?: boolean } = {},
+): MemoryProgram | null {
   const command = resolve(ROOT, ".venv/bin/python");
   return existsSync(command)
     ? new MemoryProgram({
         command,
-        args: ["-m", "harness_memory", "--app-home", appHome],
+        args: ["-m", "harness_memory", "--app-home", appHome, ...(asOwner ? ["--as-owner"] : [])],
         cwd: ROOT,
       })
     : null;
@@ -30,7 +37,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** One question as the page may use it: the value, or the reason why the program could not give one. */
-async function asked<T>(
+export async function asked<T>(
   program: MemoryProgram | null,
   answer: (program: MemoryProgram) => Promise<T>,
 ): Promise<SiteMemory<T>> {

@@ -8,7 +8,7 @@ import { createInterface } from "node:readline";
 import type { HomeOptions, Ports, Site, WebOptions, WebServer } from "@harness/bff";
 import { DEFAULT_PORT } from "@harness/bff/wire";
 import { isForOutside } from "@harness/orchestrator";
-import { BRAND } from "@harness/protocol";
+import { BRAND, type KernelClient } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
 import { codeOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
@@ -77,7 +77,7 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   };
   const home = await homeOf(given);
   // The setup of the person, and the memory program of the page: a program starts with its first question and ends with the page.
-  const site = siteOf(appHomeOf(io.env));
+  const site = siteOf(appHomeOf(io.env), { env: io.env, root: found?.ref.root ?? null });
   server = await open(startWeb, {
     ports: portsOf(io, found, site),
     page: await readPage(PAGE_FOLDER),
@@ -245,6 +245,7 @@ function portsOf(io: Io, found: FoundProject | null, site: Site): Ports {
           continueRun: ({ session_id, goal }) =>
             askForRun(io, found.ref.root, ["--session", session_id], goal),
         }),
+    talk: talkTo(io),
     changes: async ({ contract }, written, signal) => {
       // No other command waits for the files of the interface in the terminal.
       const [{ Before }, { whyOf }] = await Promise.all([
@@ -261,6 +262,33 @@ function portsOf(io: Io, found: FoundProject | null, site: Site): Ports {
         throw new NotAvailable(`the files of the project cannot be read: ${why}`);
       }
     },
+  };
+}
+
+/** What the terminal says to a session too. Its own connection each time: one that was kept would not survive another kernel. */
+function talkTo(io: Io): NonNullable<Ports["talk"]> {
+  const withSystem = async <T>(act: (system: KernelClient) => Promise<T>): Promise<T> => {
+    const kernel = new KernelDoor(io.env);
+    try {
+      return await act(await kernel.system());
+    } finally {
+      await kernel.close();
+    }
+  };
+  return {
+    steer: ({ session_id, run_id, text, key }) =>
+      withSystem(async (system) => {
+        const { SessionMessages } = await import("@harness/runtime");
+        const messages = new SessionMessages(system, session_id);
+        const sent = await messages.steer(run_id, text, key);
+        // A run that had ended leaves them unread, and nobody else would read them.
+        return sent.kind === "steer" || !(await messages.withdraw(sent.id));
+      }),
+    compact: ({ session_id, key }) =>
+      withSystem(async (system) => {
+        const { ShortenWishes } = await import("@harness/runtime");
+        await new ShortenWishes(system, session_id).ask(key);
+      }),
   };
 }
 
