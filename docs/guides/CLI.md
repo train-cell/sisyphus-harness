@@ -70,6 +70,10 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `undo CHANGE` | takes back a change that the harness has made in itself |
 | `restore --last-good` | brings every part back to the last state that was known to be good |
+| `plugins` | what each plugin was used for in 30 days, what it costs, and which ones nobody needs |
+| `plugins review` | counts now, and marks the ones that nobody uses |
+| `plugins archive ID` | puts one away with every byte, after your yes |
+| `plugins restore ID` | brings it back as it was |
 | `evolve` | whether the harness improves itself, who was stopped, and what waits for you |
 | `evolve on` | lets the harness look for improvements of itself. It does not until you say so |
 | `evolve off` | ends that. What is in use stays |
@@ -699,6 +703,7 @@ number is a candidate for going away.
 | `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
 | `evolve.observe` | looks for what fails, repeats or costs too much in the work that has ended, by codes and numbers and never by your words |
 | `evolve.propose` | tries out with made-up examples what failed more than once, and suggests changes. Nothing that is in use changes by this alone |
+| `evolve.homeostasis` | counts for 30 days what each plugin is used for and costs, and marks the ones that nobody uses. Putting one away takes the gate or your yes |
 | `gateway.api` | `sisyphus gateway` opens the local API, in the form of the OpenAI API, for programs that have a token of yours |
 | `gateway.webhooks` | `sisyphus gateway` takes signed webhooks, and they make jobs of the calendar due |
 | `hooks.enabled` | runs the hooks that you have approved |
@@ -738,8 +743,8 @@ A correction that you gave twice, or a weakness that comes again and again, can 
 another moment for a skill. Nothing of it comes into use before you have said yes, unless you have switched on `evolve auto on` for the
 harmless ones. How such a change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 
-- **`evolve on`** is one switch for four: the features `evolve.observe` and `evolve.propose`, and both halves of the kill switch that the
-  kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once. `evolve.radar` reads pages in the
+- **`evolve on`** is one switch for five: the features `evolve.observe`, `evolve.propose` and `evolve.homeostasis`, and both halves of the
+  kill switch that the kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once. `evolve.radar` reads pages in the
   network, so `evolve on` leaves it as it is (`flags set evolve.radar on`), and `evolve off` turns it off too.
 - **A conversation keeps the version with which it began.** A change counts from the next conversation on. Only what is taken back goes at
   once: from the next answer on nobody works with it.
@@ -774,6 +779,34 @@ also pick a skill by the words of your task and send it along. That flag is off,
 
 `run --parts FOLDER` is for trials: the run takes its parts from this folder and not from the store. Below it stands one folder for each
 part, for example `rule.for-…/RULE.md`.
+
+## Plugins that nobody needs
+
+A plugin that nobody uses still takes room in the prompts, and one more thing to keep an eye on. `plugins` shows for each one what the work
+of the last 30 days says about it: how it stands, and why it stays or should go.
+
+```
+context.for-c93b4c53fa4d55f84e24fa13  setting for a model · in use · used in 5
+                                      runs in 30 days
+rule.for-c93b4c53fa4d55f84e24fa13     learned lines · in 5 runs there was no
+                                      room for these lines
+```
+
+- **Only real work counts**, yours and that of your jobs. Trials and tests are no use. Without `evolve.observe` nobody looks at the work that
+  has ended, so nothing is known, and what is not known never speaks against a plugin.
+- **A new one has 30 days** before anything is said about it. After that, when at least five runs had it at hand and none used it, a tool pack
+  leaves the prompt (it can still be found), and any other plugin is marked as unused. It comes back at its next use.
+- **After 30 more days without use** it goes into the archive, but only when it is nothing but text and you have switched on `evolve auto on`
+  in a sealed checkout. In every other case it stands below "Yours to decide", with the command. One that runs code, one that you have edited
+  and one that often fails are always yours.
+- **These stay in any case:** one that is pinned, one that may use a secret, one that a job of the calendar has used within 400 days, and what
+  you name in `config/homeostasis.json` of the home: `{"protected": ["my-plugin"]}`. A file that cannot be read stops every decision.
+- **The archive deletes nothing.** `plugins restore ID` brings back every byte, also after a year, also with every switch off. A plugin whose
+  files somebody has changed in the archive does not come back.
+- **A plugin that a run may be working with is not put away**, by nobody.
+
+`plugins` changes nothing; `plugins review` writes the numbers down and takes the steps, and needs the flag `evolve.homeostasis`. Skills are
+looked after by the memory program in the same way (`docs/guides/SKILLS.md`).
 
 ## Rules that sleep
 

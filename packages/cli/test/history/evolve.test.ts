@@ -32,6 +32,7 @@ describe("before anything has changed", () => {
         "The harness looks for what goes wrong in its work  off",
         "It changes parts that are there, after your yes    off",
         "It adds new parts, after your yes                  off",
+        "It marks plugins that nobody uses                  off",
         "Harmless changes come into use without your yes    off",
         "",
         "No model is stopped.",
@@ -46,7 +47,7 @@ describe("before anything has changed", () => {
 
   it("the switches go on and off, and no change can come without a yes while Ring 0 is not sealed", async () => {
     expect((await shop.cli(["evolve", "on"], inGreek())).out).toMatch(
-      /ψάχνει τι πάει στραβά στη δουλειά του +ναι\n.* ναι\n.* ναι\n/,
+      /ψάχνει τι πάει στραβά στη δουλειά του +ναι\n.* ναι\n.* ναι\n.* ναι\n/,
     );
     // It is one switch for the person, and each of the ones below it is on.
     const before = (await shop.cli(["flags", "--json"])).json() as {
@@ -54,6 +55,7 @@ describe("before anything has changed", () => {
     };
     const engine = before.flags.filter(({ flag_id }) => flag_id.startsWith("evolve."));
     expect(engine.map(({ flag_id, value }) => [flag_id, value])).toEqual([
+      ["evolve.homeostasis", true],
       ["evolve.observe", true],
       ["evolve.propose", true],
       // It reads the network, so nobody gets it without its name.
@@ -62,10 +64,12 @@ describe("before anything has changed", () => {
     await shop.cli(["flags", "set", "evolve.radar", "on"]);
     // A feature that is off alone is told.
     await shop.cli(["flags", "set", "evolve.propose", "off"]);
-    expect((await shop.cli(["evolve"])).out).toMatch(/its work +on\n.*yes +off\n.*yes +off\n/);
+    expect((await shop.cli(["evolve"])).out).toMatch(
+      /its work +on\n.*yes +off\n.*yes +off\n.*uses +on\n/,
+    );
     const off = await shop.cli(["evolve", "off", "--json"]);
     expect(off.json()).toMatchObject({
-      features: { observe: false, propose: false },
+      features: { observe: false, propose: false, homeostasis: false },
       switches: { evolution_enabled: false, growth_enabled: false },
     });
     const after = (await shop.cli(["flags", "--json"])).json() as typeof before;

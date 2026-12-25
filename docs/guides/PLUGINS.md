@@ -160,6 +160,18 @@ uninstall steps:
 Copy a template folder, change `organ_id`, `owner` and `purpose`, then run the kit. The templates of ring 1 (gateway, backend, surface,
 memory context) ship the decision program that the kit can run; the host adapter is not part of a template.
 
+## A plugin that nobody uses
+
+The harness keeps an account of 30 days for each plugin: the runs that used it and how they ended, the runs that had it at hand, its time, its
+tokens in every prompt, and what it costs. From these numbers and fixed rules follows whether it stays. The rules stand in
+`python/harness_evolve/homeostasis/rules.py`, and `docs/guides/CLI.md` ("Plugins that nobody needs") tells what the owner sees and does. What
+that means for you who write one:
+
+- Say honestly in `organ.json` what it is for. Two plugins of one kind that say nearly the same are shown to the owner together.
+- Nothing that a plugin says about itself changes the decision. Only the kernel's ring says whether it runs code, and only its granted
+  right (`secret_use`) that it may use a secret.
+- When it is archived, all versions, modes and rights stay, and `plugins restore` brings them back byte for byte.
+
 ## What is not enforced yet
 
 These gaps are open. They are not claimed as done anywhere in the SDK.

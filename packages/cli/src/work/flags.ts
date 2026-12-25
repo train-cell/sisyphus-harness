@@ -36,6 +36,7 @@ export const HOOKS: KnownFlag = asSwitch(HOOKS_FLAG);
 export const OBSERVE = "evolve.observe";
 export const PROPOSE = "evolve.propose";
 export const RADAR = "evolve.radar";
+export const HOMEOSTASIS = "evolve.homeostasis";
 export const EVOLVE_FLAGS: readonly KnownFlag[] = [
   {
     flag_id: OBSERVE,
@@ -48,6 +49,10 @@ export const EVOLVE_FLAGS: readonly KnownFlag[] = [
   {
     flag_id: RADAR,
     what: "Reads the public release pages of six other agent programs once a day, and keeps short idea cards. It sends nothing about you",
+  },
+  {
+    flag_id: HOMEOSTASIS,
+    what: "Counts for 30 days what each plugin is used for and costs, and marks the ones that nobody uses. Putting one away takes the gate or your yes",
   },
 ].map(asSwitch);
 

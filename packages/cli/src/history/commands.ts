@@ -236,7 +236,8 @@ export const evolveOn = switching(
   true,
   "let the harness look for improvements of itself",
   `It looks for what goes wrong, by codes and numbers and never by your words, and tests a change on examples of its own.
-It is the same as ${BRAND.command} flags set evolve.observe on and evolve.propose on, with the kill switch of the kernel.`,
+It also counts what each plugin is used for (${BRAND.command} plugins). It is the same as ${BRAND.command} flags set with
+evolve.observe, evolve.propose and evolve.homeostasis, and the kill switch of the kernel.`,
 );
 export const evolveOff = switching(
   "evolve off",

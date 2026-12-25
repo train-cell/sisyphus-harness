@@ -1,0 +1,177 @@
+/** `plugins`: what each plugin is used for in 30 days and what follows from it, in the hands of the person (plan §10.7, H3, H12). */
+import { BRAND } from "@harness/protocol";
+import type { Command, Invocation } from "../command.ts";
+import { Refused, UsageError } from "../errors.ts";
+import { EXIT } from "../exit.ts";
+import { mustAgree, YES } from "../history/ask.ts";
+import { languageOf } from "../history/language.ts";
+import { wordsIn } from "../history/words.ts";
+import { facts, type Look, wrapped } from "../show/look.ts";
+import { engineSays, type Moved, type Plugin, type Reviewed } from "./engine.ts";
+import { pluginWords } from "./words.ts";
+
+type Words = ReturnType<typeof pluginWords>;
+
+const wordsFor = ({ io }: Invocation): Words => pluginWords(languageOf(io.env));
+const ID = `ID is the name of a plugin, as ${BRAND.command} plugins shows it.`;
+
+export const plugins: Command = {
+  name: "plugins",
+  places: [],
+  options: {},
+  summary: "what each plugin is used for and costs, and which ones nobody needs",
+  help: `It counts the last 30 days of real work and changes nothing.
+  ${BRAND.command} plugins review        count now, and mark what nobody uses (needs the flag evolve.homeostasis)
+  ${BRAND.command} plugins archive ID    put one away, with every byte
+  ${BRAND.command} plugins restore ID    bring it back`,
+  async run(invocation) {
+    const { output, kernel, look } = invocation;
+    const words = wordsFor(invocation);
+    const seen = kernel.hasHome ? await engineSays<Reviewed>(invocation, "accounts") : NOTHING;
+    output.result(seen, () => reviewedText(seen, words, look));
+    return EXIT.success;
+  },
+};
+
+export const pluginsReview: Command = {
+  name: "plugins review",
+  places: [],
+  options: {},
+  summary: "count what the plugins were used for, and mark the ones that nobody uses",
+  help: `It needs the flag evolve.homeostasis. A tool pack that nobody uses leaves the prompt and can still be found; every other plugin is
+only marked. After 30 more days without use one that is only text goes into the archive when you have switched on
+${BRAND.command} evolve auto. In every other case you decide.`,
+  async run(invocation) {
+    const { output, look } = invocation;
+    const words = wordsFor(invocation);
+    const seen = await engineSays<Reviewed>(invocation, "review");
+    output.result(seen, () =>
+      [reviewedText(seen, words, look), changedText(seen, words, look)].join("\n\n"),
+    );
+    return EXIT.success;
+  },
+};
+
+export const pluginsArchive: Command = {
+  name: "plugins archive",
+  places: ["ID"],
+  options: YES,
+  summary: "put a plugin away with every byte it has",
+  help: `${ID}
+  -y, --yes       do not ask again. Needed where there is no terminal
+One that is pinned stays, and so does one that a run works with at this moment.`,
+  async run(invocation) {
+    const { given, io, output, look } = invocation;
+    const [id = ""] = given.places;
+    const words = wordsFor(invocation);
+    const { accounts } = await engineSays<Reviewed>(invocation, "accounts");
+    const found = accounts.find(({ organ_id }) => organ_id === id);
+    if (found === undefined) throw new UsageError(refusal("ERR_NOT_FOUND", id, words));
+    const shown = [
+      facts([[id, saidOf(found, words)]], look.width),
+      wrapped(words.ask(id, found.ring !== "ring_2a"), look.width),
+    ].join("\n");
+    await mustAgree(invocation, shown, words.askYes, wordsIn(languageOf(io.env)));
+    const done = await asked(invocation, words, "--archive", id);
+    output.result(done, () => `${look.good(words.away(id))}\n${words.wayBack(id)}`);
+    return EXIT.success;
+  },
+};
+
+export const pluginsRestore: Command = {
+  name: "plugins restore",
+  places: ["ID"],
+  options: {},
+  summary: "bring a plugin back out of the archive",
+  help: `${ID}
+It comes back byte for byte, works with every switch off, and gets 30 days before anybody judges it again.`,
+  async run(invocation) {
+    const { given, output, look } = invocation;
+    const [id = ""] = given.places;
+    const words = wordsFor(invocation);
+    const done = await asked(invocation, words, "--restore", id);
+    output.result(done, () => look.good(words.back(id)));
+    return EXIT.success;
+  },
+};
+
+export const PLUGINS: readonly Command[] = [plugins, pluginsReview, pluginsArchive, pluginsRestore];
+
+const NOTHING: Reviewed = {
+  switched_on: false,
+  automatic: false,
+  accounts: [],
+  steps: [],
+  proposals: [],
+  problems: [],
+};
+
+const refusal = (code: string, id: string, words: Words): string =>
+  words.refused[code]?.(id) ?? words.refused.ERR_NOT_FOUND?.(id) ?? code;
+
+/** An act of the owner. What the engine refuses is said in the language of the person. */
+async function asked(
+  invocation: Invocation,
+  words: Words,
+  act: "--archive" | "--restore",
+  id: string,
+): Promise<Moved> {
+  try {
+    return await engineSays<Moved>(invocation, "review", act, id);
+  } catch (error) {
+    if (!(error instanceof Refused) || words.refused[error.code] === undefined) throw error;
+    const said = refusal(error.code, id, words);
+    if (error.code === "ERR_NOT_FOUND" || error.code === "ERR_NO_PLUGIN")
+      throw new UsageError(said);
+    throw new Refused(error.code, said);
+  }
+}
+
+const reasonIn = ({ reason, numbers }: Pick<Plugin, "reason" | "numbers">, words: Words): string =>
+  words.reasons[reason]?.(numbers) ?? reason;
+
+function saidOf(plugin: Plugin, words: Words): string {
+  const state = words.states[plugin.state] ?? plugin.state;
+  const isRule = plugin.kind === null && plugin.state === "active";
+  const kind = isRule ? words.rule : (words.kinds[plugin.kind ?? ""] ?? "");
+  return [kind, state, reasonIn(plugin, words)].filter((part) => part !== "").join(" · ");
+}
+
+function reviewedText(seen: Reviewed, words: Words, look: Look): string {
+  const { accounts, proposals, problems } = seen;
+  const parts: string[] = [];
+  if (accounts.length === 0 && problems.length === 0) return words.none;
+  if (accounts.length > 0)
+    parts.push(
+      facts(
+        accounts.map((one) => [one.organ_id, saidOf(one, words)]),
+        look.width,
+      ),
+    );
+  if (proposals.length > 0)
+    parts.push(
+      [
+        look.strong(words.waits),
+        ...proposals.map((one) => {
+          const does = words.proposals[one.kind]?.(one.organ_id, one.with_.join(", ")) ?? one.kind;
+          const why = `${one.organ_id}: ${reasonIn(one, words)}`;
+          return `${wrapped(why, look.width)}\n${look.quiet(wrapped(does, look.width, "  "))}`;
+        }),
+      ].join("\n"),
+    );
+  if (problems.length > 0)
+    parts.push(
+      look.warn([words.notes, ...problems.map((one) => wrapped(one, look.width, "  "))].join("\n")),
+    );
+  if (!seen.switched_on) parts.push(look.quiet(wrapped(words.isOff, look.width)));
+  return parts.join("\n\n");
+}
+
+function changedText({ steps }: Reviewed, words: Words, look: Look): string {
+  if (steps.length === 0) return words.nothingChanged;
+  const lines = steps.map(({ organ_id, after, ...why }): [string, string] => [
+    organ_id,
+    `${words.states[after] ?? after} · ${reasonIn(why, words)}`,
+  ]);
+  return `${look.strong(words.changed)}\n${facts(lines, look.width)}`;
+}
