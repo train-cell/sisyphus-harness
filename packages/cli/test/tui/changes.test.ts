@@ -13,8 +13,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Before, compared, type FileChange } from "../../src/tui/changes.ts";
+import { inFolder } from "../../src/tui/held-file.ts";
 
 let root = "";
 let kept = "";
@@ -38,6 +39,7 @@ beforeEach(() => {
   git("commit", "--quiet", "-m", "first");
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const folder of [root, kept, out]) rmSync(folder, { recursive: true, force: true });
 });
 
@@ -163,6 +165,38 @@ describe("the changes of a run", () => {
       await ended;
     }
   }, 60_000);
+
+  it("are found also for a name that is a link at one moment and a folder at the next", async () => {
+    const stop = join(kept, "stop");
+    const turns =
+      'until [ -e "$2" ]; do ln -s "$1" name; rm name; mkdir name; rmdir name; done 2>/dev/null';
+    const child = spawn("/bin/sh", ["-c", turns, "sh", out, stop], { cwd: root, stdio: "ignore" });
+    const ended = new Promise((done) => child.once("exit", done));
+    const seen = new Set<string>();
+    try {
+      // Enough looks that one of them falls between the look at the link and the look at where it leads.
+      for (let look = 0; look < 3_000; look += 1)
+        seen.add((await inFolder(root, "name", 100)).kind);
+    } finally {
+      writeFileSync(stop, "");
+      await ended;
+    }
+    for (const kind of ["nothing", "folder", "link"]) expect(seen).toContain(kind);
+  });
+
+  it("say why they cannot be shown, and leave nothing behind, when one file ends the look in the middle", async () => {
+    const own = join(kept, "tmp");
+    mkdirSync(own);
+    vi.stubEnv("TMPDIR", own);
+    const base = git("rev-parse", "HEAD").toString().trim();
+    const names = Array.from({ length: 24 }, (_, at) => `n${at}.txt`);
+    for (const name of names) put(name, "x\n");
+    const before = Before.clean(root, base);
+    // Nothing on a disk has this name. The other files are copied at the same time, each time a little further.
+    for (let look = 0; look < 30; look += 1)
+      await expect(before.changes([`n1${look % 10}\0`, ...names])).rejects.toThrow(/null bytes/);
+    expect(readdirSync(own)).toEqual([]);
+  });
 
   it("are not looked at any more when nobody waits for them", async () => {
     const end = new AbortController();
