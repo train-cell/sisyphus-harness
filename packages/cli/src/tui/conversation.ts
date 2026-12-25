@@ -39,12 +39,3 @@ export async function findConversation(system: KernelClient, typed: string): Pro
     waiting: waiting.flatMap(({ id, text, kind }) => (kind === "job" ? [] : [{ id, text, kind }])),
   };
 }
-
-const HAS_ENDED: ReadonlySet<string> = new Set([
-  "succeeded",
-  "failed",
-  "cancelled",
-  "budget_exhausted",
-]);
-
-export const hasEnded = ({ state }: Pick<RunSummary, "state">): boolean => HAS_ENDED.has(state);

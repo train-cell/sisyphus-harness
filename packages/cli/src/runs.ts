@@ -16,6 +16,15 @@ const REWIND = "Rewind of run ";
 export const rewindGoal = (run: Pick<RunSummary, "run_id">): string => `${REWIND}${shortId(run)}`;
 export const isRewind = ({ goal }: Pick<RunSummary, "goal">): boolean => goal.startsWith(REWIND);
 
+const HAS_ENDED: ReadonlySet<string> = new Set([
+  "succeeded",
+  "failed",
+  "cancelled",
+  "budget_exhausted",
+]);
+
+export const hasEnded = ({ state }: Pick<RunSummary, "state">): boolean => HAS_ENDED.has(state);
+
 /** `last` is the last work of the person. `wanted` says what else it can mean: a rewind is a run too, and no work. */
 export async function findRun(
   kernel: KernelClient,
