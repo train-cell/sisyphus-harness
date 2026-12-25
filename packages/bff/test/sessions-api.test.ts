@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Ports } from "../src/ports.ts";
 import { NEEDS } from "../src/table.ts";
 import type { Begun, RunView } from "../src/wire.ts";
-import { Lab } from "./support/lab.ts";
+import { isType, Lab, seqsIn, until } from "./support/lab.ts";
 import { ALL, Browser, codeOf, dataOf, serve } from "./support/web.ts";
 
 interface Shown {
@@ -157,6 +157,11 @@ describe("the stop of a session's one open run", () => {
     for (const answer of answers)
       expect(dataOf<{ run: { state: string } }>(answer).run.state).toBe("cancelled");
     expect((await browser.read<RunView>("/runs/run-session-stop")).run.state).toBe("cancelled");
+    // A stop without its command ID is refused before the kernel is asked.
+    const bare = await browser.post(`/sessions/${id}/cancel`, {
+      expected_revision: run.lease_epoch,
+    });
+    expect([bare.status, codeOf(bare)]).toEqual([400, "ERR_INVALID_REQUEST"]);
   });
 
   it("refuses when the session has no open run, and when it has more than one", async () => {
@@ -183,5 +188,20 @@ describe("the stop of a session's one open run", () => {
       expected_revision: 0,
     });
     expect([none.status, codeOf(none)]).toEqual([409, "ERR_NO_OPEN_RUN"]);
+  });
+});
+
+describe("the events of a session", () => {
+  it("follows its one run from the cursor, and refuses when it has two runs", async () => {
+    const worker = await lab.run("run-events-s");
+    await worker.says("α", "β");
+    const server = await withPort();
+    const browser = await Browser.signIn(server);
+    const id = await sessionOf(browser, "run-events-s");
+    const after = await until(browser.followSession(id, 1), isType("live"));
+    expect(seqsIn(after)).toEqual([2]);
+    await lab.run("run-events-two", "demo", id);
+    const several = await browser.get(`/sessions/${id}/events`);
+    expect([several.status, codeOf(several)]).toEqual([409, "ERR_AMBIGUOUS_RUN"]);
   });
 });

@@ -162,9 +162,18 @@ export class Browser {
   }
 
   /** Follows a run like the page does. Leaving the loop closes the connection. */
-  async *follow(runId: string, after = 0): AsyncGenerator<StreamMessage, void, undefined> {
+  follow(runId: string, after = 0): AsyncGenerator<StreamMessage, void, undefined> {
+    return this.#stream(`/runs/${runId}/events`, after);
+  }
+
+  /** Follows the one run of a session, the same way. */
+  followSession(sessionId: string, after = 0): AsyncGenerator<StreamMessage, void, undefined> {
+    return this.#stream(`/sessions/${sessionId}/events`, after);
+  }
+
+  async *#stream(path: string, after: number): AsyncGenerator<StreamMessage, void, undefined> {
     const leave = new AbortController();
-    const response = await fetch(`${this.server.origin}/api/v1/runs/${runId}/events`, {
+    const response = await fetch(`${this.server.origin}/api/v1${path}`, {
       headers: { ...this.#shown, "last-event-id": String(after) },
       signal: leave.signal,
     });

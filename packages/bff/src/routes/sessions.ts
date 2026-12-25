@@ -6,8 +6,9 @@ import { textIn } from "../body.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, idOf, read, runFor } from "../kernel.ts";
 import { allows, type KernelLine, type Session } from "../sessions.ts";
+import { cursorIn } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
-import { idIn, modeIn, reasonIn, requireRevision } from "./runs.ts";
+import { idIn, modeIn, reasonIn, requireRevision, stream } from "./runs.ts";
 import { type App, answer, type Request, route, type Server } from "./web.ts";
 
 const LONGEST_TEXT = 200_000;
@@ -52,6 +53,12 @@ export function sessionRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/sessions/:id", async (c, session) =>
     answer(c, await sessionFor(server, session, idOf(idIn(c)))),
   );
+
+  route(app, server, "GET", "/api/v1/sessions/:id/events", async (c, session) => {
+    const record = await sessionFor(server, session, idOf(idIn(c)));
+    const run_id = await oneRunOf(session, record.session_id);
+    return stream(server, session, run_id, cursorIn(c.req.header("last-event-id")));
+  });
 
   route(app, server, "POST", "/api/v1/sessions/:id/messages", async (c, session, input) => {
     const record = await sessionFor(server, session, idOf(idIn(c)));
@@ -109,6 +116,29 @@ export function sessionRoutes(app: App, server: Server): void {
     );
     return answer(c, { run }, 200, run.lease_epoch);
   });
+}
+
+/**
+ * The run that a shortcut means: the one open run of the session, or else its one run. Several runs are asked for by their IDs,
+ * because a shortcut never picks one of them.
+ */
+async function oneRunOf(session: Session, session_id: string): Promise<string> {
+  const open = await read(session.kernel, (kernel) =>
+    kernel.call("run.list", { session_id, open: true }),
+  );
+  const runs =
+    open.runs.length > 0
+      ? open.runs
+      : (await read(session.kernel, (kernel) => kernel.call("run.list", { session_id }))).runs;
+  const only = runs[0];
+  if (only === undefined) throw notFound();
+  if (runs.length > 1)
+    throw new ApiError(
+      409,
+      "ERR_AMBIGUOUS_RUN",
+      "this session has more than one run; ask for one of them by its run ID",
+    );
+  return only.run_id;
 }
 
 /** The ledger's system connection. A route that needs it is unavailable without it, so this is reached only with one. */

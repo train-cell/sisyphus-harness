@@ -183,13 +183,13 @@ describe("the routes", () => {
     const changes = TABLE.filter(
       (entry) => entry.command && missingOf(entry, NO_PORTS) === null && entry.method !== "GET",
     );
-    // Without the system connection and the port for a message, the rows that need them are not in this list.
+    // Without the system connection and the port for a message, the rows that need them are not in this list
+    // (the stop of a session needs the system connection, and is refused without it in the list of routes above).
     expect(changes.map((entry) => `${entry.method} ${entry.path}`)).toEqual([
       "POST /api/v1/runs",
       "POST /api/v1/runs/:id/cancel",
       "POST /api/v1/runs/:id/resume",
       "POST /api/v1/runs/:id/reconcile",
-      "POST /api/v1/sessions/:id/cancel",
       "POST /api/v1/approvals/:id/approve",
       "POST /api/v1/approvals/:id/deny",
     ]);

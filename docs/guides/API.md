@@ -61,8 +61,8 @@ in its message, and it never answers with an empty success.
 | `GET /api/v1/sessions/:id` | a signed-in session | no | none | no | no | Session | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/messages` | a signed-in session | no | `command_id`, `text` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/compact` | a signed-in session | no | none | yes | no | none | none | unavailable: the kernel has no method for compacting a session: the runtime compacts it, and the page has no way to ask |
-| `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `run.list`, `run.cancel` | built |
-| `GET /api/v1/sessions/:id/events` | a signed-in session | yes | none | no | no | stream of RunEvent | `run.list`, `run.events` | unavailable: not built yet (M7.1 step 4) |
+| `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `ledger.session_get`, `run.list`, `run.cancel` | built |
+| `GET /api/v1/sessions/:id/events` | a signed-in session | yes | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
 | `GET /api/v1/sessions/search` | a signed-in session | no | none | no | no | Page of EntryHit | `ledger.session_search` | unavailable: not built yet (M7.1 step 5) |
 | `POST /api/v1/sessions/:id/steer` | a signed-in session | no | `command_id`, `text` | yes | no | none | none | unavailable: the kernel has no method for steering a run while it works |
 | `GET /api/v1/jobs` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for background jobs (M1.8) |

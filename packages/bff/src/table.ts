@@ -255,13 +255,14 @@ export const TABLE: readonly Entry[] = [
     command: true,
     revision: true,
     answer: "Run",
-    via: ["run.list", "run.cancel"],
+    needs: ["system"],
+    via: ["ledger.session_get", "run.list", "run.cancel"],
   }),
   row("GET", "/api/v1/sessions/:id/events", "sessions", "session", {
     answer: "stream of RunEvent",
-    via: ["run.list", "run.events"],
+    via: ["ledger.session_get", "run.list", "run.events"],
+    needs: ["system"],
     mobile: true,
-    missing: LATER(4),
   }),
   row("GET", "/api/v1/approvals", "approvals", "session", {
     answer: "OpenApprovals",

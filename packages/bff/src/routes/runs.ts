@@ -141,7 +141,8 @@ export function modeIn(value: unknown): RunMode {
   return mode;
 }
 
-function stream(server: Server, session: Session, runId: string, after: number): Response {
+/** The events of one run from a cursor, as server-sent events. Used by the run and by a session that has one run. */
+export function stream(server: Server, session: Session, runId: string, after: number): Response {
   const giveBack = server.places.take(session);
   const end = new AbortController();
   end.signal.addEventListener("abort", giveBack, { once: true });
