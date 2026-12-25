@@ -14,6 +14,12 @@ import type { AddressInfo } from "node:net";
 export type SendOutcome =
   "ok" | "lost" | "answer-lost" | "refused" | "down" | "late" | `slow:${number}`;
 
+/**
+ * What a sound does: `ok` arrives and answers; `lost` never arrives and gives no answer; `answer-lost` arrives and gives no answer;
+ * `hang` neither arrives nor answers, until the channel closes (a sound in flight when the gateway is killed).
+ */
+export type SoundOutcome = "ok" | "lost" | "answer-lost" | "hang";
+
 export interface Delivery {
   readonly key: string;
   readonly chat_id: string;
@@ -41,8 +47,12 @@ export interface FakeChannel {
   arrived(): readonly Delivery[];
   /** Every sound that arrived, in order: its key, its chat, its form and its bytes. */
   sounds(): readonly Sound[];
-  /** Sounds are refused (the channel cannot send them) when true. Text is not affected. */
+  /** Sounds are refused (the channel says `refused` to each one) when true. Text is not affected. */
   refuseSounds(on: boolean): void;
+  /** The next sends of sound get these outcomes, in order. A sound after the list is `ok`. */
+  soundScript(outcomes: readonly SoundOutcome[]): void;
+  /** How many sound requests have come, whatever their outcome. */
+  soundsSeen(): number;
   /** How many times a key arrived. More than one means a second copy. */
   countOf(key: string): number;
   /** An inbound message from the channel, as the owner sends it. */
@@ -62,6 +72,9 @@ export async function startFakeChannel(): Promise<FakeChannel> {
   const sounds: Sound[] = [];
   const mediaByRef = new Map<string, Uint8Array>();
   let refusingSounds = false;
+  const soundOutcomes: SoundOutcome[] = [];
+  const heldSounds: ServerResponse[] = [];
+  let soundRequests = 0;
   const outcomes: SendOutcome[] = [];
   const late: Delivery[] = [];
   const inbound: Array<{ seq: number; message: Record<string, unknown> }> = [];
@@ -124,18 +137,33 @@ export async function startFakeChannel(): Promise<FakeChannel> {
         mimetype: string;
         audio_base64: string;
       };
-      if (refusingSounds) return reply(response, 503, { error: "down" });
+      soundRequests += 1;
+      // A refused sound is the channel's word `refused`, as for a text: nothing was sent, so the text may go in its place.
+      if (refusingSounds) return reply(response, 200, { result: "refused" });
       if (
         arrivals.some((item) => item.key === body.key) ||
         sounds.some((item) => item.key === body.key)
       )
         return reply(response, 409, { result: "refused", error: "this ID is taken" });
+      const soundOutcome = soundOutcomes.shift() ?? "ok";
+      if (soundOutcome === "hang") {
+        heldSounds.push(response);
+        return;
+      }
+      if (soundOutcome === "lost") {
+        request.socket.destroy();
+        return;
+      }
       sounds.push({
         key: body.key,
         chat_id: body.chat_id,
         mimetype: body.mimetype,
         bytes: new Uint8Array(Buffer.from(body.audio_base64, "base64")),
       });
+      if (soundOutcome === "answer-lost") {
+        request.socket.destroy();
+        return;
+      }
       return reply(response, 200, { result: "delivered" });
     }
     if (request.method === "GET" && url.pathname === "/media") {
@@ -197,6 +225,12 @@ export async function startFakeChannel(): Promise<FakeChannel> {
     },
     refuseSounds(on) {
       refusingSounds = on;
+    },
+    soundScript(outcomes) {
+      soundOutcomes.push(...outcomes);
+    },
+    soundsSeen() {
+      return soundRequests;
     },
     countOf(key) {
       return arrivals.filter((item) => item.key === key).length;

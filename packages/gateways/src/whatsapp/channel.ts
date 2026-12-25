@@ -53,7 +53,10 @@ import { languageOf, say } from "./words.ts";
 export const CHANNEL = "whatsapp";
 
 /** The key of the sound of a part: its own ID, so that the text of the part keeps its ID (a real account keeps one message for one ID). */
+/** The key of the sound of a part that is sent as sound only: the lookup of the text finds it, so no memory is needed after a restart. */
 const soundKeyOf = (textKey: string): string => `${textKey}/sound`;
+/** The key of the sound that comes beside a text part (`both`): another key, so that the lookup of the text never takes it for the text. */
+const bothKeyOf = (textKey: string): string => `${textKey}/both`;
 /** What WhatsApp takes in one message, as the channel counts it: characters, and at most this many. */
 export const TRAITS: ChannelTraits = { counts: "characters", most: 4_000, settle_ms: 60_000 };
 
@@ -205,20 +208,17 @@ class CommandTransport implements ChannelTransport {
   readonly #spell: (raw: unknown) => unknown;
   readonly #route: (spelled: unknown) => Promise<unknown>;
   readonly #sendPart: (message: OutboundMessage, index: number) => Promise<DeliveryResult>;
-  readonly #audioOnly: (key: string) => boolean;
 
   constructor(
     inner: ChannelTransport,
     spell: (raw: unknown) => unknown,
     route: (spelled: unknown) => Promise<unknown>,
     sendPart: (message: OutboundMessage, index: number) => Promise<DeliveryResult>,
-    audioOnly: (key: string) => boolean,
   ) {
     this.#inner = inner;
     this.#spell = spell;
     this.#route = route;
     this.#sendPart = sendPart;
-    this.#audioOnly = audioOnly;
   }
 
   get traits(): ChannelTraits {
@@ -233,9 +233,14 @@ class CommandTransport implements ChannelTransport {
   send(message: OutboundMessage, index: number): Promise<DeliveryResult> {
     return this.#sendPart(message, index);
   }
-  /** A part that was sent as sound only has its sound under its own key: the text is not there, and that is not a loss. */
-  lookup(key: string): Promise<LookupResult> {
-    return this.#inner.lookup(this.#audioOnly(key) ? soundKeyOf(key) : key);
+  /**
+   * A part that was sent as sound only has its sound under the audio key, and its text is not there: that is not a loss. So when the text
+   * is not there, the sound is asked for. A part sent with its text and a sound has the other key, which this lookup never asks for.
+   */
+  async lookup(key: string): Promise<LookupResult> {
+    const text = await this.#inner.lookup(key);
+    if (text !== "absent") return text;
+    return this.#inner.lookup(soundKeyOf(key));
   }
   onMessage(handler: (message: InboundMessage) => unknown): void {
     this.#inner.onMessage(async (raw) => {
@@ -325,15 +330,12 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       },
       clock,
     );
-  // The parts that were sent as sound only, by their text key: a lookup asks for their sound.
-  const audioOnly = new Set<string>();
   // Both the outbox and the inbound messages go through this transport: its parts may come with a sound (see `sendPart`).
   const wrapped = new CommandTransport(
     transport,
     (raw) => spelledAs(raw, aliases),
     (spelled) => routeMessage(spelled),
     (message, index) => sendPart(message, index),
-    (key) => audioOnly.has(key),
   );
   const worker = new OutboxWorker({
     kernel,
@@ -625,23 +627,28 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     if (reply.note !== undefined)
       note({ what: "answer_failed", code: "ERR_VOICE_OUT", detail: reply.note });
     if (reply.sound === undefined) return transport.send(message, index);
+    const soundKey =
+      choice === "audio" ? soundKeyOf(partKey(message, index)) : bothKeyOf(partKey(message, index));
     const sent = await sounds.turn(reply.sound.data, (bytes) =>
       transport.sendSound(
         message.channel,
         message.chat_id,
-        soundKeyOf(partKey(message, index)),
+        soundKey,
         bytes,
         mimetypeOf(reply.sound?.form ?? "ogg"),
       ),
     );
+    // A sound that is not confirmed may be there. The part is then uncertain, and the channel is asked before any new try; nothing goes
+    // out as text in its place, so the owner does not get the same answer twice.
+    if (sent === "uncertain") {
+      note({ what: "answer_failed", code: "ERR_VOICE_OUT", detail: "the sound was not confirmed" });
+      return "uncertain";
+    }
     if (sent !== "delivered") {
       note({ what: "answer_failed", code: "ERR_VOICE_OUT", detail: "the sound was not sent" });
       return transport.send(message, index);
     }
-    if (choice === "audio") {
-      audioOnly.add(partKey(message, index));
-      return "delivered";
-    }
+    if (choice === "audio") return "delivered";
     return transport.send(message, index);
   };
 
