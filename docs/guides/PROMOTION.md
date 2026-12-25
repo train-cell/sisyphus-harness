@@ -56,8 +56,8 @@ computer, and nothing on it can tell what they make up from something real (`doc
 head). These are the ways that we know:
 
 - They write a whole false journal, line by line and in the right order of time, and tell the kernel the same.
-- They keep an attempt with a bad result from the kernel, take it out of the journal and make it again. The kernel knows only what it is
-  told.
+- They keep an attempt with a bad result from the kernel, take it out of the journal and make it again, or change it there. The kernel
+  knows only what it is told, and it hears of an attempt when the next one is about to begin. Until then the last one can be changed.
 - They change what the same words lead to while the new version works: another program behind the name in the command, another model behind
   the name of a model on this computer, or other files in the folder of the part. The driver compares that folder with the store after
   every stage. The gate does not.

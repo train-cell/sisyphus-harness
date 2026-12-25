@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 import pytest
+from harness_eval.arena.journal import HEAD
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.propose import Proposal
 from harness_evolve.prove.prover import REGISTERED
@@ -153,7 +154,13 @@ def _killed_in(bench: Bench, run: str, ended: int = 1) -> Path:
 
 
 def _is_there(journal: Path, ended: int) -> bool:
-    text = journal.read_text("utf-8")
+    """The runner writes a line first and its digest into the head after it. Before that nobody can
+    see that somebody changed the line, so only lines that the head covers count here."""
+    head = journal.with_name(HEAD)
+    if not head.exists():
+        return False
+    covered = json.loads(head.read_bytes())["lines"]
+    text = "\n".join(journal.read_text("utf-8").split("\n")[:covered])
     return SOLVED in text and text.count('"event": "end"') >= ended
 
 
