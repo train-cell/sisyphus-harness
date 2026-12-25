@@ -88,8 +88,8 @@ impl Live {
         self.0.get().is_some()
     }
 
-    /// What the command has written to its output after the first `skip` bytes. Its complaints go to the same stream, because
-    /// the caller starts it with `2>&1`.
+    /// What the command has written after the first `skip` bytes. Its complaints stand between the rest, in the order in which they came:
+    /// a command that is shown has one pipe for both, and its `Outcome::stderr` is empty.
     #[must_use]
     pub fn output(&self, skip: usize) -> Vec<u8> {
         self.0
@@ -126,21 +126,35 @@ fn start(
     argv: &[String],
     limit: usize,
     talk: Option<&Talk>,
+    live: Option<&Live>,
 ) -> Result<(Child, Arc<Captured>)> {
+    let refused = |error: std::io::Error| {
+        io_error(
+            Code::SandboxUnavailable,
+            "the sandbox does not start",
+            &error,
+        )
+    };
     let mut ready = wall.command(argv.iter().map(String::as_str))?;
     ready
         .command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = ready.command.spawn().map_err(|error| {
-        io_error(
-            Code::SandboxUnavailable,
-            "the sandbox does not start",
-            &error,
-        )
-    })?;
+    let mut both = None;
+    if live.is_some() {
+        let (from, to) = std::io::pipe().map_err(refused)?;
+        ready.command.stdout(to.try_clone().map_err(refused)?);
+        ready.command.stderr(to);
+        both = Some(from);
+    }
+    let mut child = ready.command.spawn().map_err(refused)?;
+    // The ends for writing go with it. While one of them is open here, the pipe of both streams never ends.
+    drop(ready);
     let captured = Arc::new(Captured::up_to(limit));
+    if let Some(stream) = both {
+        captured.read(0, stream);
+    }
     if let Some(stream) = child.stdout.take() {
         match talk {
             Some(talk) => captured.pass_on(talk, stream),
@@ -173,7 +187,7 @@ fn check(
         "-".to_owned(),
     ];
     let argv = with_quotas(folder, limits, processes, &argv);
-    let (mut child, captured) = start(wall, &argv, 4096, None)?;
+    let (mut child, captured) = start(wall, &argv, 4096, None, None)?;
     let deadline = Instant::now() + CHECK;
     // Either it complains about the second file, or it printed it.
     let has_answer = || {
@@ -393,6 +407,7 @@ fn run_watched(
         &with_quotas(folder, &plan.limits, processes, &argv),
         plan.limits.output_bytes,
         talk,
+        live,
     )?;
     if let Some(live) = live {
         // intentionally ignored: a `Live` is given to one run only, and the first one keeps it.

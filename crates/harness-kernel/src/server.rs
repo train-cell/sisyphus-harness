@@ -154,6 +154,7 @@ pub fn serve_with(app: &Arc<App>, idle: Option<Duration>, rhythm: Rhythm) -> io:
 /// one of them: while it works, the kernel goes on to look after the commands in the sandbox.
 fn write_beside(app: &App, rhythm: Rhythm) {
     let mut expired = Instant::now();
+    let mut kept = Instant::now();
     let mut cleanup = Schedule::new(rhythm, Instant::now());
     while !app.stopping() {
         if expired.elapsed() >= EXPIRE_EVERY {
@@ -166,6 +167,9 @@ fn write_beside(app: &App, rhythm: Rhythm) {
         }
         if !app.stopping() {
             app.guards.write_ends(&app.ledger);
+        }
+        if !app.stopping() {
+            crate::jobs::Jobs::keep(app, &mut kept);
         }
         let now = Instant::now();
         let has_run = || !app.workers.live(now).is_empty();

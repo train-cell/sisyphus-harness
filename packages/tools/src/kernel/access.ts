@@ -132,7 +132,6 @@ export class KernelTools implements KernelAccess {
       throw new ToolError("ERR_TOOL_STOPPED", "it was stopped before the job began", "none");
     }
     const { run_id, lease_epoch } = this.#run;
-    const wallMs = this.#untilDeadline(ask.wallMs);
     const before = await this.#openCommands();
     try {
       return await this.#commands.call(
@@ -141,10 +140,11 @@ export class KernelTools implements KernelAccess {
           run_id,
           lease_epoch,
           request: ask.request,
-          wall_ms: wallMs,
+          // As the person was asked. The kernel ends a job at the deadline of its run, when that comes first.
+          wall_ms: ask.wallMs,
           ...(ask.approvalId === undefined ? {} : { approval_id: ask.approvalId }),
         },
-        { deadlineMs: wallMs + AFTER_WALL_MS },
+        { deadlineMs: ask.wallMs + AFTER_WALL_MS },
       );
     } catch (error) {
       const effect = await this.#fate(error, before);
@@ -175,13 +175,6 @@ export class KernelTools implements KernelAccess {
       );
     }
     return (await this.#questions.call("jobs.stop", { job_id: jobId })).stopped;
-  }
-
-  /** A job ends with its run: it has no more time than the run has until its deadline, when the run has one that is nearer. */
-  #untilDeadline(wallMs: number): number {
-    const deadline = this.#run.deadline_utc;
-    if (deadline === undefined) return wallMs;
-    return Math.max(1, Math.min(wallMs, Math.floor(Date.parse(deadline) - Date.now())));
   }
 
   #ofThisSession(job: JobRecord): void {

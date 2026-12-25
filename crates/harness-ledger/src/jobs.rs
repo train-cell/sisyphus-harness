@@ -4,6 +4,7 @@
 use crate::blobs;
 use crate::codec::{from_stored, text_of};
 use crate::error::{LedgerError, Result};
+use crate::fault;
 use crate::ledger::{Ledger, Space};
 use crate::outbox;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -205,6 +206,7 @@ fn close_in(
         "log_bytes": job.log.iter().map(|piece| piece.bytes).sum::<u64>(),
         "tail": tail,
     });
+    fault::point("ledger.job.before_message");
     let target = outbox::session_target(&job.session_id);
     outbox::enqueue_in(
         ledger,

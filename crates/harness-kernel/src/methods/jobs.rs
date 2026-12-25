@@ -9,11 +9,12 @@ use super::trust::{command_line, value_of, wrong};
 use super::trust_run::{self, RunAsk};
 use super::{Context, command_key, decode, id_param, only_keys};
 use crate::errors::KernelError;
+use crate::fault;
 use crate::jobs::{Jobs, follow, new_job};
-use harness_ledger::Space;
 use harness_ledger::commands::Begun;
 use harness_ledger::effects;
 use harness_ledger::jobs::{self, JobRecord};
+use harness_ledger::{LedgerError, Space};
 use harness_protocol::error::Code;
 use harness_trust::sandbox::Stop;
 use serde::{Deserialize, Serialize};
@@ -81,6 +82,7 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
     {
         return Ok(answer);
     }
+    fault::point("kernel.job.after_intent");
     let effect_id = match trust_run::begin(context, &ask, &ready, &key, true, &entry.stop) {
         Ok(Some(effect_id)) => {
             entry.is_effect(&effect_id);
@@ -98,7 +100,9 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
     let lease_epoch = ask.command.lease_epoch;
     let title = command_line(&ask.command.request);
     let started = (|| -> Result<Value, KernelError> {
+        fault::point("kernel.job.after_effect");
         effects::dispatch(&app.ledger, &effect_id, lease_epoch)?;
+        fault::point("kernel.job.after_dispatch");
         let record = new_job(
             &job_id,
             &ask.command.run_id,
@@ -107,6 +111,7 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
             &effect_id,
         );
         jobs::start(&app.ledger, &record)?;
+        fault::point("kernel.job.after_row");
         let running = Arc::clone(&place.job);
         let spawned = thread::Builder::new()
             .name("job".to_owned())
@@ -130,11 +135,13 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
                 Err(_) => Err(KernelError::internal()),
             };
         }
+        fault::point("kernel.job.after_start");
         // What the run is about to do has happened: the job runs. What becomes of it is written with the job.
         if let Err(error) = effects::confirm(&app.ledger, &effect_id, lease_epoch) {
             running.stop();
             return Err(error.into());
         }
+        fault::point("kernel.job.after_confirm");
         value_of(&jobs::get(&app.ledger, &job_id)?)
     })();
     match started {
@@ -143,10 +150,7 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
             Ok(answer)
         }
         Err(error) => {
-            if let Err(unwritten) = effects::mark_unknown(&app.ledger, &effect_id, lease_epoch) {
-                let text = format!("an effect stays open: {}", unwritten.code());
-                crate::logs::line(&app.home, &text);
-            }
+            trust_run::nobody_knows(app, &effect_id, lease_epoch);
             trust_run::leave(context, &key, true);
             Err(error)
         }
@@ -156,7 +160,9 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
 /// A job that the caller may see. One of another project is as if it was not there.
 fn find(context: &Context<'_>, job_id: &str) -> Result<JobRecord, KernelError> {
     let job = jobs::get(&context.app.ledger, job_id)?;
-    context.check_project_claim(&job.project_id)?;
+    if context.check_project_claim(&job.project_id).is_err() {
+        return Err(LedgerError::NotFound(format!("job {job_id}")).into());
+    }
     Ok(job)
 }
 

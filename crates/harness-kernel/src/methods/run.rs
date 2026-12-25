@@ -181,7 +181,7 @@ fn claims_of(record: &RunRecord) -> Result<RunClaims, KernelError> {
     })
 }
 
-fn unix_of(text: &str) -> Result<i64, KernelError> {
+pub(super) fn unix_of(text: &str) -> Result<i64, KernelError> {
     OffsetDateTime::parse(text, &Rfc3339)
         .map(|at| at.unix_timestamp())
         .map_err(|_| KernelError::internal())

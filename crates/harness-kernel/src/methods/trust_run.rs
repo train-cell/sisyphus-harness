@@ -5,10 +5,12 @@
 //! together with the use of the approval, then the command, then its outcome. After a crash the command is never run again by itself.
 
 use super::guarded::at_once;
+use super::run::unix_of;
 use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, sandbox, shared_git, wrong};
 use super::trust_approvals::{SWITCH, nobody_else_has_the_word, review_switch};
 use super::{Context, command_key, decode, id_param, only_keys};
+use crate::app::App;
 use crate::errors::KernelError;
 use crate::fault;
 use crate::guards::Entry;
@@ -117,6 +119,16 @@ pub(super) fn prepare(
     let mut spec = judge.engine.sandbox_spec(&request, decision)?;
     spec.limits.wall = Duration::from_millis(ask.command.wall_ms());
     if ask.command.background {
+        // The deadline of the run is the word of its owner, and maybe nobody is there any more who ends the job at that time.
+        if let Some(deadline) = &judge.run.deadline_utc {
+            let left = unix_of(deadline)? * 1000 - app.ledger.now_ms();
+            let left = u64::try_from(left).unwrap_or(0);
+            if left == 0 {
+                let text = "the run has reached its deadline";
+                return Err(KernelError::contract_rule("/deadline_utc", text));
+            }
+            spec.limits.wall = spec.limits.wall.min(Duration::from_millis(left));
+        }
         // A job may use the processor for as long as it runs, up to its time.
         spec.limits.cpu_seconds = spec.limits.wall.as_secs().max(1);
     }
@@ -339,17 +351,7 @@ fn act(
         (Ok(outcome), _) => outcome,
         (Err(error), None) => return Err(error),
         (Err(error), Some(effect_id)) => {
-            // Nobody knows how far it came, so the run waits until somebody has looked. The run can have changed hands meanwhile.
-            let written = match effects::mark_unknown(&app.ledger, effect_id, lease_epoch) {
-                Err(LedgerError::StaleLease) => effects::give_up(&app.ledger, effect_id),
-                written => written.map(|_| ()),
-            };
-            if let Err(unwritten) = written {
-                app.guards.keep_end(effect_id);
-                let code = unwritten.code();
-                let text = format!("an effect stays open, and the kernel tries again: {code}");
-                crate::logs::line(&app.home, &text);
-            }
+            nobody_knows(app, effect_id, lease_epoch);
             return Err(error);
         }
     };
@@ -370,6 +372,20 @@ fn act(
         "duration_ms": duration_ms,
         "effect_id": effect_id,
     }))
+}
+
+/// Nobody knows how far a command came, so its run waits until somebody has looked. The run can have changed hands meanwhile.
+pub(super) fn nobody_knows(app: &App, effect_id: &str, lease_epoch: i64) {
+    let written = match effects::mark_unknown(&app.ledger, effect_id, lease_epoch) {
+        Err(LedgerError::StaleLease) => effects::give_up(&app.ledger, effect_id),
+        written => written.map(|_| ()),
+    };
+    if let Err(unwritten) = written {
+        app.guards.keep_end(effect_id);
+        let code = unwritten.code();
+        let text = format!("an effect stays open, and the kernel tries again: {code}");
+        crate::logs::line(&app.home, &text);
+    }
 }
 
 /// Puts one stream into the store, for the project of the run and as long as the run is there.

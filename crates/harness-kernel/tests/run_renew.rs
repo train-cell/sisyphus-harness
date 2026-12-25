@@ -91,6 +91,27 @@ fn a_renewed_token_is_for_the_same_run_and_lease_only_to_the_holder() {
         ),
         "ERR_STALE_LEASE"
     );
+    // The run of somebody else has the same number of a lease, and the token is not for it.
+    submitted_in(&mut system, "run-other", &root, "ask");
+    let other = json!({"run_id": "run-other", "lease_epoch": lease});
+    assert_eq!(refused(&mut holder, "run.renew_token", other), "ERR_DENIED");
+    // A run that has ended gives nothing more to whoever worked on it.
+    let cancel = json!({"command_id": "cancel-1", "run_id": RUN, "reason": "no more"});
+    ok(&mut home.owner(), "run.cancel", cancel);
+    let late = worker_answer(&home, &second);
+    assert_eq!(late.as_deref(), Some("ERR_INVALID_TRANSITION"));
+}
+
+/// What a worker with this token hears when it asks for another one, or nothing when it is not let in.
+fn worker_answer(home: &Home, token: &str) -> Option<String> {
+    let mut client = Client::connect(&home.socket());
+    client.handshake(Some(token)).get("result")?;
+    let answer = renew(&mut client, 0);
+    assert!(
+        answer.get("result").is_none(),
+        "a closed run is renewed: {answer}"
+    );
+    Some(answer["error"]["data"]["code"].as_str().unwrap().to_owned())
 }
 
 #[test]

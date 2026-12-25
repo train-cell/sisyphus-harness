@@ -1262,15 +1262,21 @@ yes to a job only: a yes to a command starts no job, and a yes to a job runs no 
 not when it ends. A job of a run may run at most `MOST` (8) at once; the ninth is `ERR_PAUSED`, at once, and nothing is started.
 
 - The row of the job (`jobs`, migration 0020) and its effect are written before the program starts. A job is at most one day long (the
-  owner's approval may set less; the default is 8 hours), and its output is kept as blobs of the job's project in parts of 64 KiB, with
-  the end of 2,000 bytes in the report.
+  owner's approval may set less; the default is 8 hours), and never longer than the deadline of its run, which the kernel keeps itself: the
+  approval names the time that was asked for, and the deadline only shortens it. A run past its deadline starts no job.
+- What a job writes to both of its streams comes in one text, in the order in which it was written. It is kept as blobs of the job's project in
+  parts of 64 KiB, with the end of 2,000 bytes in the report. The thread that writes beside the callers keeps it every five seconds, so a
+  busy ledger holds nobody at the door. A last part that is not full is stored again as a whole, so that happens once a minute at most.
+  A killed kernel loses what came after that.
 - The end of a job is written in one transaction with its message to `session/<session ID>` (kind `job`, the outbox of "Messages that wait
   for a session"). So the report is told once, also when the worker is gone. `ledger.outbox_pending` shows it until a run takes it.
+- An end that finds the ledger busy or the disk full is written again every five seconds until it is there or the kernel stops. After a
+  stop the next start finds the job open and says `lost`.
 - `jobs.stop` ends one job with the stop of its sandbox (`End::Stopped`). The end is written once; a second stop changes nothing.
 - A killed kernel leaves its running jobs `lost`. The next start writes that end and tells the session the same way; a program of a killed
   kernel does not go on (it ends with the kernel, as in "A lost worker").
 - `jobs.read` gives the output in pages (`offset`, at most 1 MiB), running or ended. `jobs.list` gives the jobs of one session, at most 200.
-  Both are read methods. A job of a run that may not go on (the switches of growth and evolution, away mode, a pause) is stopped at the next
+  Both are read methods. A job of another project than the caller claims is `ERR_NOT_FOUND`, like one that never was. A job of a run that may not go on (the switches of growth and evolution, away mode, a pause) is stopped at the next
   look of the server, and its output up to then is kept.
 
 `trust.kill_sandbox` takes `call_id` (M1.8): with it, only the command of that call stops and the run stays open; without it, every program
@@ -1407,7 +1413,9 @@ debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `l
 `store.blob.after_write`, `store.blob.after_rename`, `store.blob.after_take`, `store.switch.after_prepare`, `store.switch.after_live`, `store.switch.after_replace`, `store.switch.after_switched`,
 `kernel.reply.before_send`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`,
 `kernel.guarded_intent.after_intent`, `kernel.guarded_intent.after_act`, `kernel.sandbox.after_intent`, `kernel.sandbox.after_effect`,
-`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.effect.after_dispatch`, `kernel.promote.before_switch`, `kernel.promote.after_switch`,
+`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.job.after_intent`, `kernel.job.after_effect`,
+`kernel.job.after_dispatch`, `kernel.job.after_row`, `kernel.job.after_start`, `kernel.job.after_confirm`, `kernel.job.after_run`,
+`kernel.job.after_output`, `kernel.job.after_end`, `ledger.job.before_message`, `kernel.effect.after_dispatch`, `kernel.promote.before_switch`, `kernel.promote.after_switch`,
 `kernel.roll_back.after_overwrite`, `kernel.roll_back.before_switch`, `kernel.restore.after_plan`, `kernel.restore.after_part`, `kernel.settle_drift.before_compare`, `kernel.settle_drift.before_act`. A list function returns all of them, and a test kills the kernel at each one. A crash around
 the mark `dispatched` leaves an unknown effect that is never dispatched again.
 

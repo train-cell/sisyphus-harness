@@ -6,8 +6,10 @@
 
 use crate::app::App;
 use crate::errors::KernelError;
+use crate::fault;
 use crate::guards::Entry;
 use crate::logs;
+use harness_ledger::LedgerError;
 use harness_ledger::jobs::{self, JobEnd, LogPiece, NewJob};
 use harness_store::{PutOptions, RetentionClass};
 use harness_trust::redact::{Redactor, Stream};
@@ -15,11 +17,19 @@ use harness_trust::sandbox::{End, Live, Outcome, Prepared, Stop};
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// Jobs that run at the same time, of all sessions together. A ninth one is refused at once.
 pub const MOST: usize = 8;
 /// The output goes to the store in parts of this size.
 const PIECE: usize = 64 * 1024;
+/// The output of the running jobs is kept this often, and an end that could not be written down is tried again after this time. While that
+/// waits for a busy ledger, nobody else in the kernel can write.
+const KEEP_EVERY: Duration = Duration::from_secs(5);
+/// A part that is not full is stored again as a whole with what came to it, and the old one stays for days until it is cleaned up. So a job
+/// that prints a line now and then has its last part kept this often.
+const PART_EVERY: Duration = Duration::from_secs(60);
 /// So much of the end of the output comes with the report.
 const TAIL: usize = 2_000;
 /// The answers of `Guards::allow_command` that end a job. A ledger that is busy for a moment ends none.
@@ -44,6 +54,10 @@ struct Log {
     clean: Vec<u8>,
     /// The parts in the store, in order, as the ledger has them.
     kept: Vec<LogPiece>,
+    /// When a part that was not full went to the store.
+    part: Option<Instant>,
+    /// The last attempt to keep it failed. That is told once, and not again and again while the disk is full.
+    is_late: bool,
 }
 
 /// A job that runs now.
@@ -90,9 +104,9 @@ impl Job {
         log
     }
 
-    /// Puts what is new into the store. The last part grows until it is full, so it is stored again with what came to it, and the
-    /// part that it replaces goes with the next cleanup. Nothing when there is nothing new.
-    fn keep(&self, app: &App, is_over: bool) -> Result<Option<Vec<LogPiece>>, KernelError> {
+    /// Puts what is new into the store, and gives all parts of the output. The last part grows until it is full, so it is stored again with
+    /// what came to it. Nothing when there is nothing new, or only a little and not at the end.
+    fn store(&self, app: &App, is_over: bool) -> Result<Option<Vec<LogPiece>>, KernelError> {
         let mut log = self.read(is_over);
         let is_full = |piece: &LogPiece| piece.bytes == PIECE as u64;
         let mut pieces: Vec<LogPiece> = log
@@ -102,10 +116,13 @@ impl Job {
             .cloned()
             .collect();
         let stored: u64 = log.kept.iter().map(|piece| piece.bytes).sum();
-        if stored == log.clean.len() as u64 {
+        let is_due = is_over || log.part.is_none_or(|at| at.elapsed() >= PART_EVERY);
+        let full = log.clean.len() / PIECE * PIECE;
+        let until = if is_due { log.clean.len() } else { full };
+        if until as u64 <= stored {
             return Ok(None);
         }
-        for part in log.clean[pieces.len() * PIECE..].chunks(PIECE) {
+        for part in log.clean[pieces.len() * PIECE..until].chunks(PIECE) {
             let options = PutOptions {
                 project: &self.project,
                 retention: RetentionClass::Evidence,
@@ -116,8 +133,27 @@ impl Job {
                 bytes: part.len() as u64,
             });
         }
-        log.kept.clone_from(&pieces);
+        if until > full {
+            log.part = Some(Instant::now());
+        }
         Ok(Some(pieces))
+    }
+
+    /// Keeps the output of a job that runs. Only what the ledger names counts as kept: another part would go with the next cleanup.
+    fn keep(&self, app: &App) -> Result<(), KernelError> {
+        if let Some(pieces) = self.store(app, false)? {
+            jobs::keep_log(&app.ledger, &self.id, &pieces)?;
+            let mut log = locked(&self.log);
+            log.kept = pieces;
+            log.is_late = false;
+        }
+        Ok(())
+    }
+
+    /// The output could not be kept. True when that is new, and the job has not written all of it by itself meanwhile.
+    fn is_newly_late(&self) -> bool {
+        let mut log = locked(&self.log);
+        log.stream.is_some() && !std::mem::replace(&mut log.is_late, true)
     }
 
     /// The last lines, for the report.
@@ -184,6 +220,8 @@ impl Jobs {
                 stream: Some(redactor.stream()),
                 clean: Vec::new(),
                 kept: Vec::new(),
+                part: None,
+                is_late: false,
             }),
         });
         all.insert(id.to_owned(), Arc::clone(&job));
@@ -193,19 +231,41 @@ impl Jobs {
         })
     }
 
-    /// Called again and again by the loop of the server: what the jobs have written so far goes to the store, so a killed kernel
-    /// leaves it behind. A job whose run may not go on any more is stopped here, as its next command would be refused.
-    pub fn look(app: &App) {
-        let all: Vec<Arc<Job>> = locked(&app.jobs.0).values().cloned().collect();
-        for job in all.iter().filter(|job| job.has_started()) {
-            let kept = job.keep(app, false).and_then(|log| {
-                log.map_or(Ok(()), |log| {
-                    jobs::keep_log(&app.ledger, &job.id, &log).map_err(KernelError::from)
-                })
-            });
-            if let Err(error) = kept {
-                note(app, job, "the output is not kept yet", &error);
+    fn started(app: &App) -> Vec<Arc<Job>> {
+        let all = locked(&app.jobs.0);
+        all.values()
+            .filter(|job| job.has_started())
+            .cloned()
+            .collect()
+    }
+
+    /// Called again and again by the thread that writes beside the callers: what the jobs have written so far goes to the store, so a killed
+    /// kernel leaves it behind. After a busy ledger the other jobs wait for the next time too.
+    pub fn keep(app: &App, last: &mut Instant) {
+        if last.elapsed() < KEEP_EVERY {
+            return;
+        }
+        for job in Self::started(app) {
+            // A kernel that was asked to stop waits for one of them at most.
+            if app.stopping() {
+                return;
             }
+            if let Err(error) = job.keep(app) {
+                if job.is_newly_late() {
+                    note(app, &job, "the output is not kept yet", &error);
+                }
+                if error.code == LedgerError::Locked.code() {
+                    break;
+                }
+            }
+        }
+        *last = Instant::now();
+    }
+
+    /// Called again and again by the loop of the server: a job whose run may not go on any more is stopped here, as its next command would
+    /// be refused. It only reads, because a new caller has to get in meanwhile.
+    pub fn look(app: &App) {
+        for job in &Self::started(app) {
             if let Err(error) = app.guards.allow_command(&app.ledger, &job.run_id)
                 && REFUSALS.contains(&error.code)
             {
@@ -226,6 +286,7 @@ fn note(app: &App, job: &Job, what: &str, error: &KernelError) {
 pub fn follow(place: Place, entry: Entry, prepared: Prepared) -> Result<(), KernelError> {
     let (app, job) = (Arc::clone(&place.app), Arc::clone(&place.job));
     let outcome = prepared.run_live(&job.stop, &job.live);
+    fault::point("kernel.job.after_run");
     if !job.has_started() {
         // It was refused, or stopped before its first moment. Whoever asked for it still waits and is told.
         return match outcome {
@@ -233,7 +294,7 @@ pub fn follow(place: Place, entry: Entry, prepared: Prepared) -> Result<(), Kern
             Err(error) => Err(error.into()),
         };
     }
-    let log = match job.keep(&app, true) {
+    let log = match job.store(&app, true) {
         Ok(log) => log,
         Err(error) => {
             note(&app, &job, "the end of the output is lost", &error);
@@ -241,17 +302,32 @@ pub fn follow(place: Place, entry: Entry, prepared: Prepared) -> Result<(), Kern
         }
     };
     let log = log.unwrap_or_else(|| locked(&job.log).kept.clone());
-    let written = match outcome {
-        Ok(outcome) => jobs::end(&app.ledger, &job.id, &end_of(&outcome), &log, &job.tail()),
-        Err(error) => {
-            note(&app, &job, "nobody saw its end", &error.into());
-            jobs::lose(&app.ledger, &job.id, &job.tail())
-        }
+    fault::point("kernel.job.after_output");
+    let outcome = outcome.map_err(|error| note(&app, &job, "nobody saw its end", &error.into()));
+    let tail = job.tail();
+    let write = || match &outcome {
+        Ok(outcome) => jobs::end(&app.ledger, &job.id, &end_of(outcome), &log, &tail),
+        Err(()) => jobs::lose(&app.ledger, &job.id, &tail),
     };
-    if let Err(error) = written {
-        // The next start finds it open, and says that it was lost.
-        note(&app, &job, "its end is not written down", &error.into());
+    let mut is_told = false;
+    while let Err(error) = write() {
+        // A session that is not told waits for ever. So it is tried again until the kernel stops, and then the next start finds the job open
+        // and says that it was lost.
+        if !is_told {
+            let text = format!(
+                "job {}: its end is not written down yet: {}",
+                job.id,
+                error.code()
+            );
+            logs::line(&app.home, &text);
+            is_told = true;
+        }
+        if app.stopping() || matches!(error, LedgerError::NotFound(_)) {
+            break;
+        }
+        thread::sleep(KEEP_EVERY);
     }
+    fault::point("kernel.job.after_end");
     drop(entry);
     drop(place);
     Ok(())

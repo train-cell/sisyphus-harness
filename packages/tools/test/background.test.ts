@@ -1,8 +1,11 @@
 /** Background jobs of the model, with the real kernel and the real sandbox: a job starts and its turn goes on, it is listed and read,
  * it is stopped, and its end is in the line of its session once, in the form that the runtime reads. */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { SessionMessages } from "@harness/runtime";
 import { afterEach, describe, expect, it } from "vitest";
 import { KernelTools } from "../src/kernel/access.ts";
+import type { Question } from "../src/run/approver.ts";
 import { removeFolders, world } from "./support/world.ts";
 
 afterEach(removeFolders);
@@ -169,6 +172,39 @@ describe("background jobs: reading, time and the words of the tools", () => {
     const [found] = await system.call("jobs.list", { session_id: grant.run.session_id, limit: 5 });
     expect(found?.job_id).toBe(id);
     expect(Date.parse(found?.ended_at ?? "")).toBeLessThanOrEqual(deadline.getTime() + 2_000);
+  });
+
+  it("a yes of a person to a job holds when the deadline of the run is sooner than the time of the job", async () => {
+    let approve: (question: Question) => Promise<string>;
+    const at = await world({
+      files: { "a.txt": "α\n" },
+      contract: { deadline_utc: new Date(Date.now() + 120_000).toISOString() },
+      // stands in: the person at the screen, who says yes in the real kernel to exactly what the question says.
+      approver: { ask: async (question) => ({ yes: true, approvalId: await approve(question) }) },
+    });
+    approve = async ({ request, wallMs, background }) => {
+      if (request === null) throw new Error("this question is not for the kernel");
+      const { approval } = await at.system.call("trust.approval_create", {
+        run_id: at.contract.run_id,
+        lease_epoch: (await at.store.open()).run.lease_epoch,
+        request,
+        ...(wallMs === undefined ? {} : { wall_ms: wallMs }),
+        ...(background === true ? { background } : {}),
+      });
+      const { approval_id, decision_revision } = approval;
+      await at.owner.call("trust.approval_resolve", {
+        ...{ approval_id, decision: "approved", decided_by: { kind: "owner", id: "owner" } },
+        ...{ decided_by_surface: "tui", decision_revision },
+        decided_utc: "2026-12-23T10:00:00.000Z",
+      });
+      // A person reads the question for a moment, and the deadline comes nearer.
+      await new Promise((done) => setTimeout(done, 20));
+      return approval_id;
+    };
+    at.rules.command("ask", ["cp"], { isForPerson: true });
+    const started = await at.call("bash", { command: "cp a.txt b.txt", background: true });
+    expect(started).toMatchObject({ ok: true });
+    await until(async () => existsSync(join(at.root, "b.txt")));
   });
 
   it("a job without its ID is refused with the code of wrong arguments", async () => {
