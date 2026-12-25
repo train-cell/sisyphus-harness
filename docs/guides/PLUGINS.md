@@ -94,9 +94,12 @@ When a change with a tool pack is in use, the kernel runs its program for a run 
   reads your project while you change your rules end at once.
 - It has the rights of `organ.json` and nothing more: no network, no home folder, no key, no other program.
 - `project` is the folder of the project when the manifest has `fs_read` for `.`, and null otherwise. It can only be read, and what your rules close stays closed.
+  So does what your rules want you to be asked about, because nobody asks you while a plugin works.
 - `fs_write` for `.` is the plugin's own copy of its files. That copy goes with the answer, so nothing is remembered between two questions.
-- It finds the files of its version without `cases.json`, as it does in the check, so it cannot tell one from the other.
-- It has 10 seconds unless the run gives it more, and at most two minutes. Its answer may be up to one megabyte.
+- It finds the files of its version without `cases.json`, as it does in the check. A program that wants to can still tell the two apart, for example
+  by the name of its folder, and answer differently in a run. No check sees that. What holds it then are its rights, which are the same in both, and
+  whoever reads it before the yes.
+- It has 10 seconds unless the run gives it more, and at most two minutes. Its answer may be up to one megabyte and 62 levels deep.
 
 ## The program
 
