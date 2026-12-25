@@ -40,9 +40,11 @@ import {
   SessionMessages,
   type Steering,
   settingsOf,
+  storeFor,
   type TaskContract,
   type ToolHost,
   type Values,
+  withSnapshots,
 } from "@harness/runtime";
 import {
   type Approver,
@@ -84,6 +86,8 @@ import { usedIn } from "./used.ts";
 
 export interface WorkOptions {
   readonly appHome: string;
+  /** False when the person has switched the snapshots off. */
+  readonly snapshots?: boolean;
   readonly grant: RunGrant;
   readonly model: KnownModel;
   /** What the project says to an agent. */
@@ -307,9 +311,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const messages = new SessionMessages(system, contract.session_id);
   const evidence = new KernelEvidence(system);
   const maxBytes = settings.outputBytes;
+  // The files before and after each change of the tools are kept, so that a rewind can bring them back: unless the person switched that off.
+  const recorded: ToolHost =
+    options.snapshots === false
+      ? tools
+      : withSnapshots(tools, { root, store: storeFor(appHome, root) });
   const cached = withReadCache({
     host: withEvidence({
-      host: filters === null ? tools : withFilters({ host: tools, filters, evidence, maxBytes }),
+      host:
+        filters === null ? recorded : withFilters({ host: recorded, filters, evidence, maxBytes }),
       evidence,
       flags: contextFlags,
       maxBytes,

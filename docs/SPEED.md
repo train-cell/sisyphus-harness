@@ -74,3 +74,11 @@ that a turn took 176 ms (p50) at load 25.
 What could still be saved, and is not done: the four events are four writes to the disk. Two of them could share one, if a crash
 between them is still told apart. The settings of git are read before each look, because a file of the project can name a program that
 git would start.
+
+## The copies of files before a change
+
+Each change that a tool may make (`bash`, `edit`, `write`) is bracketed by a walk of the project: every file is read and its digest
+taken, and a file whose content is not yet in the store is copied there. Measured with `packages/runtime/test/interaction/snapshots.test.ts`
+(the project of 5,000 files in 50 folders, on this computer, with other runs on it): the first walk takes 3,323 ms (it copies the
+content), the next one 589 ms (the content is there already). Each change is walked twice (before and after it), so a change costs about 1.2 s of this in a project of that size;
+`--no-snapshots` on `run` takes it away, and rewind then cannot bring the files back.

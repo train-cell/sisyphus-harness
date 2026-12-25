@@ -19,7 +19,23 @@ export {
   SessionMessages,
 } from "./interaction/messages.ts";
 export { type ContractFor, type NextTask, runOf, SessionQueue } from "./interaction/queue.ts";
+export {
+  applyRewind,
+  type Done,
+  latestRunOf,
+  type Plan,
+  planRewind,
+  type Target,
+} from "./interaction/rewind.ts";
 export { SessionTree, SessionTrees } from "./interaction/tree.ts";
+export {
+  type Entry,
+  MOST_FILES,
+  MOST_KEPT_BYTES,
+  Store,
+  storeFor,
+  withSnapshots,
+} from "./interaction/work-tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
 export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
 export { KernelRunStore, type RunGrant } from "./kernel/kernel-store.ts";

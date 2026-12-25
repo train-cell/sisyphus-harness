@@ -18,6 +18,8 @@ export interface Job {
   /** The entry of the session after which the run goes on, or null at its beginning. */
   readonly after: string | null;
   readonly hasServers: boolean;
+  /** False when the person has switched the snapshots off (`--no-snapshots`): then nothing before a change is kept. */
+  readonly snapshots?: boolean;
   /** How long a question waits for an answer from another surface when nobody sits at this one. */
   readonly patienceMs: number;
   readonly goalMessage?: string;

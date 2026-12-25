@@ -158,6 +158,7 @@ async function oneRun(
       ...{ ...around, grant: job.grant, model, signal: stop.signal },
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
+      snapshots: job.snapshots !== false,
       goal: goalOf({ around, env: io.env, system, job }, model.name),
       ...(history === null ? {} : { history }),
       ...(job.goalMessage === undefined ? {} : { goalMessage: job.goalMessage }),

@@ -195,7 +195,9 @@ describe("the judge", () => {
     const report = await played(data, (text) => {
       screen += text;
     });
-    expect(screen.match(/the conversation was shortened/g)).toHaveLength(2);
+    // Three, not two: the job tool is offered with bash now, and its definition makes each request longer, so the window fills one
+    // request sooner. The demo's story is the same: the conversation is shortened again and again, and nothing is lost.
+    expect(screen.match(/the conversation was shortened/g)).toHaveLength(3);
     expect(gradeOf(report, "correct")).toMatchObject({ grade: "pass", reasons: [] });
   });
 
