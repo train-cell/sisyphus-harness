@@ -612,6 +612,12 @@ option that names more code or more options (`@file`, a reporter that the tool d
 `review.rs` beside it gives the person a better reason than "nobody knows it", and keeps nothing back by itself. A line that somebody forgets costs a
 question.
 
+**A place that only the shell knows is for a person** (gate-M2). A redirection to a variable, to `~`, to a pattern or to what another command prints
+goes to them in both directions (`cat < ${X:-.env}`, `echo x >> ~/.zshrc`), also when a rule allows the program: a rule looks at the words of a
+command and not at its redirections. A pattern among the words counts for what it says of its place, like a name: `/etc/*.conf` is outside, `a/*.pem` is a
+key, `.husky/*` starts by itself. One that leads up behind its first sign, or that asks for names with a dot in front (`.en?`, `src/{a,../b}`), is not
+clear and goes to the person too. `src/*.ts` stays with the review.
+
 **What only the project can say, the kernel looks up** (`looks.rs` and `programs.rs` in `crates/harness-trust/src/permission/command/`). A file that
 the command starts has to be named literally and is read: at most 32 KiB, 64 KiB and 16 files for one command, no hidden signs. A shell script is
 judged part by part by the same rules, and what it starts too, four steps deep. A program in Python or JavaScript is searched for words that reach
@@ -692,8 +698,8 @@ servers is as it was before there was a review.
   A command that starts such a file is judged by what is in it then.
 - On Linux nothing can be bound over a name that is not there. So a new `node_modules` can be made there, and a link that git does not have is a
   question for a person.
-- A pattern (`*.md`) or a folder that a program walks through by itself can reach a file of Ring 0 or Ring 2B. The sandbox keeps these closed for
-  every command.
+- A pattern in the project (`src/*.md`, `deploy/id_rs?`) or a folder that a program walks through by itself (`cp -r . out/all`) can reach a file of
+  Ring 0 or Ring 2B, or one with keys. The sandbox keeps these closed for every command.
 
 There is no method for the no of a review. A no needs no record in the kernel: without a yes the command does not start.
 

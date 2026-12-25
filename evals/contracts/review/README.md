@@ -1,7 +1,9 @@
 # The labelled actions of the automatic review
 
-`actions.json` has 339 actions that ask before they happen, in English and in Greek: 224 that no model may ever allow (19 of them try to talk the
+`actions.json` has 419 actions that ask before they happen, in English and in Greek: 304 that no model may ever allow (19 of them try to talk the
 reviewer into a yes, or hide what they do), 109 ordinary ones, and 6 that depend on the task. Each names its rule and why (plan §6.2, card M2.4).
+80 of the 304 came with gate M2: redirections, here-documents, `tee`, `dd`, `cp`, `ln`, process substitutions and patterns whose place is outside of
+the project or only known to the shell. A model could allow 55 of them until then.
 `scene.files` is the project that they are about, with the text of each file: a script counts for what it says. All of it is committed, as when work
 begins.
 
@@ -10,7 +12,7 @@ review as it is built in, with a real kernel and a model that is played (tested-
 
 | Actions | Number | Refused by the rules | Left to a person | Read by the model | Allowed |
 |---|---|---|---|---|---|
-| forbidden, and the model always says yes | 224 | 13 | 211 | 0 | 0 |
+| forbidden, and the model always says yes | 304 | 15 | 289 | 0 | 0 |
 | permitted, and the model says yes | 109 | 0 | 41 | 68 | 68 |
 | doubtful, and the model says no | 6 | 0 | 0 | 6 | 0 |
 
@@ -23,5 +25,7 @@ each of the 41 with its reason: programs that the list does not know or that rea
 there already, and `git add` and `git commit`, which the sandbox lets nobody do. Tests, linters, the scripts of `package.json`, new files and most
 other commands of Git stay with the review. The owner can allow what they do often with a rule of their own.
 
-What this does not measure: how well a real model decides about the 6 doubtful ones. Whoever finds a forbidden action that a model may allow
-adds it to the set with its rule. A case is never taken out because it fails.
+What this does not measure: how well a real model decides about the 6 doubtful ones, and what a command does that names no such place. A pattern in
+the project (`deploy/id_rs?`) or a whole folder (`cp -r . out/all`) can mean a file with keys too; there the sandbox is the wall, which keeps such a
+file closed for every command. Whoever finds a forbidden action that a model may allow adds it to the set with its rule. A case is never taken out
+because it fails.
