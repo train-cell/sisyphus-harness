@@ -123,7 +123,12 @@ describe("the replays before and after", () => {
   const decide = async (given: Habit, before: Artifact | null = null) => {
     const test = testOf(REQUEST, EXPECTS, await roundOfWork(REQUEST, npm()));
     const place = rooms(given);
-    const outcome = await tryLesson(test, { before, after: ruleOf(RULE) }, replayIn(place), signal);
+    const outcome = await tryLesson(
+      test,
+      { before, after: ruleOf(RULE), about: "run-1" },
+      replayIn(place),
+      signal,
+    );
     return { outcome, place };
   };
 
@@ -153,7 +158,10 @@ describe("the replays before and after", () => {
     const { root } = contractOf().project;
     for (const wrong of [root, `${root}/copy`, "/Users/example", `${root}/`]) {
       const place = rooms(habit, wrong);
-      const replaying = replayIn(place)({ request: REQUEST, artifact: null }, signal);
+      const replaying = replayIn(place)(
+        { request: REQUEST, artifact: null, about: "run-1" },
+        signal,
+      );
       await expect(replaying).rejects.toMatchObject({ code: "ERR_LEARN_ROOM" });
       expect(place.left()).toBe(0);
     }
@@ -173,12 +181,18 @@ describe("the replays before and after", () => {
         join(base, "copy", "new", "room"),
       ]) {
         const place = { ...rooms(habit, wrong), root };
-        const replaying = replayIn(place)({ request: REQUEST, artifact: null }, signal);
+        const replaying = replayIn(place)(
+          { request: REQUEST, artifact: null, about: "run-1" },
+          signal,
+        );
         await expect(replaying, wrong).rejects.toMatchObject({ code: "ERR_LEARN_ROOM" });
       }
       await mkdir(join(base, "project-2"));
       const place = { ...rooms(habit, join(base, "project-2")), root };
-      const beside = await replayIn(place)({ request: REQUEST, artifact: null }, signal);
+      const beside = await replayIn(place)(
+        { request: REQUEST, artifact: null, about: "run-1" },
+        signal,
+      );
       expect(beside.acts).not.toEqual([]);
     } finally {
       await rm(base, { recursive: true, force: true });
@@ -196,7 +210,10 @@ describe("the replays before and after", () => {
         return room;
       },
     };
-    const replaying = replayIn(opened)({ request: REQUEST, artifact: null }, stop.signal);
+    const replaying = replayIn(opened)(
+      { request: REQUEST, artifact: null, about: "run-1" },
+      stop.signal,
+    );
     await expect(replaying).rejects.toThrow("stopped");
     expect(place.left()).toBe(0);
   });

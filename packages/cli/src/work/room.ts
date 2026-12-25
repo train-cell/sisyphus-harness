@@ -18,7 +18,7 @@ import {
   roundsOf,
 } from "@harness/runtime";
 import { messageOf } from "../cause.ts";
-import { readModels } from "../models/settings.ts";
+import { findModel, readModels } from "../models/settings.ts";
 import { storedParts } from "../parts/in-use.ts";
 import type { Look } from "../show/look.ts";
 import { PersonsWord } from "./approver.ts";
@@ -26,11 +26,12 @@ import { type WorkOptions, work } from "./assemble.ts";
 import { begin, newRunId, TRIAL_SURFACE } from "./begin.ts";
 import type { Caps } from "./budget.ts";
 import { checksFor } from "./checks.ts";
-import { type Copy, copyFor, dropCopy, leftOut } from "./copy.ts";
+import { type Copy, copyFor } from "./copy.ts";
 import { hookFolders } from "./hook-places.ts";
-import { projectAt } from "./project.ts";
-import { chooseModel, meet } from "./provider.ts";
-import { chooseForRun } from "./route.ts";
+import { type FoundProject, projectAt } from "./project.ts";
+import { type ChosenModel, chooseModel, meet } from "./provider.ts";
+import { chooseForRun, modelOfRun } from "./route.ts";
+import { dropTrial, partsOf, sweepTrials, trialName } from "./trial-copy.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -53,9 +54,36 @@ export interface RoomGiven {
   readonly appHome: string;
   readonly system: KernelClient;
   readonly project: { readonly project_id: string; readonly root: string };
-  /** The model of the run that went wrong. A try uses the same one. */
-  readonly model: { readonly model_id: string; readonly provider_id: string };
   readonly trial: Trial;
+}
+
+/** What two tries need: the project with its commit, and the model of the run that went wrong with the limits of its privacy. */
+export interface Ground {
+  readonly project: FoundProject;
+  readonly model: ChosenModel;
+  readonly isLocalOnly: boolean;
+}
+
+/** Reads it, or says by the code of its error what is missing. It costs nothing, so it is asked before the person hears of a try. */
+export async function groundOf(
+  { system, appHome, project: { root }, trial }: RoomGiven,
+  about: string,
+): Promise<Ground> {
+  const project = await projectAt(root, trial.env);
+  if (!project.isGit || project.base === null)
+    throw new RuntimeError("ERR_LEARN_ROOM", `${root} has no commit in git to copy`);
+  const [{ contract }, name] = await Promise.all([
+    system.call("run.get", { run_id: about }),
+    modelOfRun(system, about),
+  ]);
+  const isLocalOnly = contract.privacy.local_only;
+  const file = await readModels(appHome);
+  // Another model makes other mistakes, so the one of now cannot stand in for the one that is gone.
+  const isThere = name !== null && findModel(file.providers, name) !== null;
+  const model = isThere ? chooseModel(file, name) : null;
+  if (model === null || (isLocalOnly && !model.isLocal))
+    throw new RuntimeError("ERR_LEARN_MODEL", `${name ?? "the model of this run"} is not set up`);
+  return { project, model, isLocalOnly };
 }
 
 /**
@@ -64,22 +92,24 @@ export interface RoomGiven {
  * The copy and its folder of parts are taken away at the end, also after an error or a stop.
  */
 export function roomFor(given: RoomGiven): Replayer {
-  return async ({ request, artifact }, signal) => {
+  return async ({ request, artifact, about }, signal) => {
     signal.throwIfAborted();
     const { appHome, system, trial } = given;
-    const copy = await makeCopy(given, signal);
-    // Beside the copy and outside of it, so that the copy stays the only thing that the run sees.
-    const parts = `${copy.folder}.parts`;
+    const ground = await groundOf(given, about);
+    const { root } = given.project;
+    // The learner has the lock of this project's lessons, so what is there now is of a try that was killed.
+    await sweepTrials(system, given.project);
+    const name = trialName();
+    const copy = await makeCopy(given, ground, name, signal);
+    const parts = partsOf(root, name);
     const stop = new AbortController();
     const cancel = () => stop.abort(new Cancelled("user_cancelled"));
     if (signal.aborted) cancel();
     signal.addEventListener("abort", cancel, { once: true });
     try {
-      const leftOutText = leftOut(copy.project);
-      if (leftOutText !== null) trial.note(leftOutText);
-      const grant = await startRun(given, copy, request, stop.signal);
+      const grant = await startRun(given, ground, copy, request, stop.signal);
       await writePartsOf(parts, { system, appHome }, grant.run.run_id, artifact, stop.signal);
-      const model = await meet(chooseModel(await readModels(appHome), named(given)), stop.signal);
+      const model = await meet(ground.model, stop.signal);
       const setup = await readProject(copy.project.ref.root);
       const own = await readOwn(appHome);
       const options: WorkOptions = {
@@ -99,7 +129,7 @@ export function roomFor(given: RoomGiven): Replayer {
           trial: true,
         },
         parts,
-        note: trial.note,
+        note: unsaid,
         signal: stop.signal,
       };
       await work(options);
@@ -110,8 +140,7 @@ export function roomFor(given: RoomGiven): Replayer {
       return round;
     } finally {
       signal.removeEventListener("abort", cancel);
-      await rm(parts, { recursive: true, force: true });
-      await dropCopy(given.project.root, copy);
+      await dropTrial(root, name);
     }
   };
 }
@@ -148,28 +177,33 @@ async function writeFiles(folder: string, files: Files, signal: AbortSignal): Pr
   }
 }
 
-/** The copy of the project from its commit. A project without git or without a commit has none, and that is said in words. */
-async function makeCopy(given: RoomGiven, signal: AbortSignal): Promise<Copy> {
+/** What the program notes for whoever sits before a run. Nobody sits before a try: what a person has to know of it is said before it. */
+const unsaid = (): void => undefined;
+
+/** The copy of the project from its commit. */
+async function makeCopy(
+  { trial }: RoomGiven,
+  { project }: Ground,
+  name: string,
+  signal: AbortSignal,
+): Promise<Copy> {
   signal.throwIfAborted();
-  const project = await projectAt(given.project.root, given.trial.env);
   try {
-    return await copyFor(project, `replay-${newRunId().slice(4, 12)}`, given.trial.env);
+    return await copyFor(project, name, trial.env);
   } catch (error) {
-    throw new RuntimeError("ERR_LEARN_ROOM", messageOf(error));
+    throw new RuntimeError("ERR_LEARN_COPY", messageOf(error));
   }
 }
-
-const named = ({ model }: Pick<RoomGiven, "model">): string =>
-  `${model.provider_id}/${model.model_id}`;
 
 /** The run is begun in the kernel with origin `replay`, in a conversation of its own that is not the person's. */
 async function startRun(
   given: RoomGiven,
+  { model, isLocalOnly }: Ground,
   copy: Copy,
   goal: string,
   signal: AbortSignal,
 ): Promise<RunGrant> {
-  const { system, appHome, trial } = given;
+  const { system, appHome } = given;
   const runId = newRunId();
   const chosen = await chooseForRun({
     system,
@@ -181,10 +215,10 @@ async function startRun(
     places: ["."],
     caps: TRIAL_CAPS,
     preference: "balanced",
-    named: named(given),
-    localOnly: false,
+    named: model.name,
+    localOnly: isLocalOnly,
     wordBytes: 0,
-    note: trial.note,
+    note: unsaid,
     signal,
   });
   return begin(system, {

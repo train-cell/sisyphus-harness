@@ -26,7 +26,10 @@ export type LearnedCode =
   | "learning_failed"
   /** The trial has no copy of the project to run in: no git, or no commit. */
   | "no_room"
-  /** The text of the lesson is not put into a trial run yet, so nothing is tried. */
+  /** Git could have copied the project, and could not write the copy. */
+  | "no_copy"
+  /** The model that went wrong is not set up any more, and what another one does says nothing about it. */
+  | "model_is_gone"
   /** The computer is busy, so the trial did not run. */
   | "computer_busy"
   /** The budget of the day or of the month is used up, so the trial did not run. */
@@ -179,6 +182,14 @@ const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: str
   no_room: [
     "The lesson is tried in a copy of the project, and this project has no commit in git to copy, so nothing was tried.",
     "Το μάθημα δοκιμάζεται σε αντίγραφο του έργου, και αυτό το έργο δεν έχει commit στο git για να αντιγραφεί, οπότε δεν δοκιμάστηκε τίποτα.",
+  ],
+  no_copy: [
+    "The lesson is tried in a copy of the project, and the copy could not be made, so nothing was tried.",
+    "Το μάθημα δοκιμάζεται σε αντίγραφο του έργου, και το αντίγραφο δεν έγινε, οπότε δεν δοκιμάστηκε τίποτα.",
+  ],
+  model_is_gone: [
+    "The model that did it wrong is not set up any more, so the lesson was not tried.",
+    "Το μοντέλο που έκανε το λάθος δεν είναι πια ρυθμισμένο, οπότε το μάθημα δεν δοκιμάστηκε.",
   ],
   computer_busy: [
     "The trial is paused, because the computer has no room for it now: nothing was tried and nothing is proposed.",

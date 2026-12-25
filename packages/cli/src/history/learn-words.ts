@@ -17,6 +17,9 @@ export const LEARN_EN = {
   tries: "I try it in a copy of the project, once without it and once with it.",
   costs: (minutes: number, tokens: string, model: string) =>
     `That takes at most ${minutes} minutes and ${tokens} tokens of ${model}.`,
+  price: (dollars: string) =>
+    `It costs at most ${dollars} US dollars, at the price that you have set.`,
+  noPrice: "What that costs is not known, because no price is set for this model.",
   isFree: "Your files stay as they are. Ctrl-C ends only this try.",
   leftOut: (count: number) =>
     count === 1
@@ -53,6 +56,8 @@ export const LEARN_EL: LearnWords = {
   heard: "Κρατάω τη διόρθωσή σου ως μάθημα:",
   tries: "Το δοκιμάζω σε αντίγραφο του έργου, μία φορά χωρίς αυτό και μία με αυτό.",
   costs: (minutes, tokens, model) => `Ως ${minutes} λεπτά και ${tokens} tokens με το ${model}.`,
+  price: (dollars) => `Κοστίζει το πολύ ${dollars} δολάρια, με την τιμή που έχεις ορίσει.`,
+  noPrice: "Το κόστος δεν είναι γνωστό: δεν έχεις ορίσει τιμή για το μοντέλο.",
   isFree: "Τα αρχεία σου δεν αλλάζουν. Το Ctrl-C σταματά μόνο αυτή τη δοκιμή.",
   leftOut: (count) =>
     count === 1

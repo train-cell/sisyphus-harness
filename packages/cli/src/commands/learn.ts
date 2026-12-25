@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { isDamaged } from "@harness/bff/wire";
-import { BRAND, type KernelClient, type Proposal } from "@harness/protocol";
+import { BRAND, type ContractTypes, type KernelClient, type Proposal } from "@harness/protocol";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
@@ -15,21 +15,14 @@ import { allChanges, changeOf, changeText, whatOf } from "../history/changes.ts"
 import { type Language, languageOf } from "../history/language.ts";
 import { setFlagsAll } from "../history/status.ts";
 import { type Words, wordsIn } from "../history/words.ts";
-import { readModels } from "../models/settings.ts";
 import { findRun } from "../runs.ts";
 import { fit, wrapped } from "../show/look.ts";
 import { askPython, refusalIn } from "../trials/python.ts";
 import { EVERY_MODEL, isOn, LEARNING_FLAGS, storedFlags } from "../work/flags.ts";
-import {
-  type LearnPlace,
-  learnedLines,
-  NOT_TRIED,
-  quietly,
-  runsOf,
-  withLearner,
-} from "../work/learn.ts";
-import { chooseModel } from "../work/provider.ts";
+import { type LearnPlace, runsOf, withLearner } from "../work/learn.ts";
+import { learnedLines, NOT_TRIED, quietly } from "../work/learn-lines.ts";
 import type { Trial } from "../work/room.ts";
+import { modelOfRun } from "../work/route.ts";
 
 export const learn: Command = {
   name: "learn",
@@ -130,7 +123,7 @@ async function learnCommand({ given, output, kernel, io, look }: Invocation): Pr
   const system = await kernel.system();
   const run = await system.call("run.get", { run_id: await findRun(system, "last") });
   const trial = { env: io.env, look, note: quietly(output, look) };
-  const place = await placeOf(kernel.appHome, run, trial);
+  const place = await placeOf(system, kernel.appHome, run, trial);
   const learned = await withLearner(system, place, async (learner) =>
     learner.learn(
       { runs: await runsOf(system, run.session_id) },
@@ -221,22 +214,15 @@ async function proposalIn(
   return null;
 }
 
-/** The project of the run and the model that the command line has chosen. */
+/** The project of the run and the model that worked in it, by its record: the one of now can be another one. */
 async function placeOf(
+  system: KernelClient,
   appHome: string,
-  run: {
-    readonly contract: { readonly project: { readonly project_id: string; readonly root: string } };
-  },
+  { run_id, contract }: ContractTypes["Run"],
   trial: Trial,
 ): Promise<LearnPlace> {
-  const model = chooseModel(await readModels(appHome), undefined);
-  return {
-    appHome,
-    project: {
-      project_id: run.contract.project.project_id,
-      root: run.contract.project.root,
-    },
-    model: { model_id: model.info.id, provider_id: model.provider.id },
-    trial,
-  };
+  const { project_id, root } = contract.project;
+  const [provider_id = "", ...rest] = ((await modelOfRun(system, run_id)) ?? "").split("/");
+  const model = { model_id: rest.join("/"), provider_id };
+  return { appHome, project: { project_id, root }, model, trial };
 }

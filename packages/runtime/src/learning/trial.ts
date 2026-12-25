@@ -45,10 +45,10 @@ export function passes(test: LessonTest, done: Done): boolean {
 
 /**
  * Runs a request once, in a place where nothing real can be touched. `artifact` is the rule or skill that the run reads in place of
- * the store's copy, with its files. Null: the run reads what the store has.
+ * the store's copy, with its files. Null: the run reads what the store has. `about` is the run that went wrong: its model tries again.
  */
 export type Replayer = (
-  order: { readonly request: string; readonly artifact: Artifact | null },
+  order: { readonly request: string; readonly artifact: Artifact | null; readonly about: string },
   signal: AbortSignal,
 ) => Promise<Done>;
 
@@ -128,13 +128,15 @@ export type Outcome =
 
 export async function tryLesson(
   test: LessonTest,
-  { before, after }: { readonly before: Artifact | null; readonly after: Artifact },
+  given: { readonly before: Artifact | null; readonly after: Artifact; readonly about: string },
   replay: Replayer,
   signal: AbortSignal,
 ): Promise<Outcome> {
   const { request } = test;
-  if (passes(test, await replay({ request, artifact: before }, signal))) return "passes_without";
-  return passes(test, await replay({ request, artifact: after }, signal))
+  const { before, after, about } = given;
+  const order = { request, about };
+  if (passes(test, await replay({ ...order, artifact: before }, signal))) return "passes_without";
+  return passes(test, await replay({ ...order, artifact: after }, signal))
     ? "helps"
     : "does_not_help";
 }

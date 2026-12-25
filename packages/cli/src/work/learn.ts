@@ -4,29 +4,33 @@
  * answers for the person. The learner decides what counts. What it proposes waits for the yes of the person (`learn yes`).
  */
 import { readProject } from "@harness/importers";
-import { BRAND, type KernelClient } from "@harness/protocol";
+import type { KernelClient } from "@harness/protocol";
 import {
-  type Learned,
-  type LearnedCode,
   Learner,
   type LearnerDeps,
   learningIsOn,
+  lessonLock,
+  locked,
   type SkillDesk,
 } from "@harness/runtime";
 import { byForm } from "@harness/tools";
-import { codeOf } from "../cause.ts";
-import type { Language } from "../history/language.ts";
-import type { LearnWords } from "../history/learn-words.ts";
 import { wordsIn } from "../history/words.ts";
-import type { Output } from "../output.ts";
 import { memoryProgram } from "../parts/skill.ts";
-import { hung, type Look } from "../show/look.ts";
 import { storedFlags } from "./flags.ts";
-import { roomFor, TRIAL_CAPS, type Trial } from "./room.ts";
+import {
+  beforeLines,
+  brokeLines,
+  isWorthALine,
+  languageIn,
+  laterLines,
+  learnedLines,
+} from "./learn-lines.ts";
+import { groundOf, roomFor, type Trial } from "./room.ts";
+import { sweepTrials } from "./trial-copy.ts";
 
 type FeatureFlag = Awaited<ReturnType<typeof storedFlags>>[number];
 
-/** The project and the model that a lesson is about, and the surface that a trial of it talks through. */
+/** The project, the model that worked last, whose flags count, and the surface that a trial talks through. */
 export interface LearnPlace {
   readonly appHome: string;
   readonly project: { readonly project_id: string; readonly root: string };
@@ -34,18 +38,15 @@ export interface LearnPlace {
   readonly trial: Trial;
 }
 
-/** A line of the learner is only good to know. What belongs to the line above it stands below its words, so that it can be copied. */
-export const quietly =
-  (output: Output, look: Look): Trial["note"] =>
-  (text) =>
-    output.note(look.quiet(text.startsWith("  ") ? text : `· ${text}`));
-
 /** True when one of the two flags of learning is on for this model. Nothing is looked at while both are off. */
 export function learningWanted(rows: readonly FeatureFlag[], modelId: string): boolean {
   return learningIsOn("corrections", modelId, rows) || learningIsOn("experience", modelId, rows);
 }
 
-/** A learner for this place, with the memory program that opens skills. The program ends with the use of the learner. `onTry` hears the lesson that is tried. */
+/**
+ * A learner for this place, with the memory program that opens skills. The program ends with the use of the learner. `onTry` hears the
+ * lesson when it is tried.
+ */
 export async function withLearner<T>(
   system: KernelClient,
   place: LearnPlace,
@@ -68,35 +69,22 @@ async function learnerFor(
   onTry: (line: string) => void,
 ): Promise<Learner> {
   const { appHome, project, model, trial } = place;
+  const room = { appHome, system, project, trial };
   const deps: LearnerDeps = {
     ...{ system, appHome, project, model, skills },
     originOf: (runId) => originOf(system, runId),
     redact: byForm,
-    replay: roomFor({ appHome, system, project, model, trial }),
-    beforeTries: ({ line, language }) => {
-      onTry(line);
-      for (const text of beforeLines(line, language, model)) trial.note(text);
+    replay: roomFor(room),
+    beforeTries: async (lesson) => {
+      const ground = await groundOf(room, lesson.about);
+      onTry(lesson.line);
+      for (const text of beforeLines(lesson, ground)) trial.note(text);
     },
     ownFiles: async () =>
       (await readProject(project.root)).instructions.map(({ path, text }) => ({ path, text })),
     flags: await storedFlags(system),
   };
   return new Learner(deps);
-}
-
-/** Two tries, each with all its limits. */
-const TRIES = 2;
-const MINUTE = 60_000;
-
-/** What a person hears before anything is tried: the lesson, how long it takes at most and what it costs, and how to end it. */
-function beforeLines(line: string, language: Language, model: LearnPlace["model"]): string[] {
-  const words = wordsIn(language).learn;
-  const tokens = (TRIES * TRIAL_CAPS.max_tokens).toLocaleString(
-    language === "el" ? "el-GR" : "en-US",
-  );
-  const minutes = (TRIES * TRIAL_CAPS.max_wall_ms) / MINUTE;
-  const name = `${model.provider_id}/${model.model_id}`;
-  return [words.heard, `  ${line}`, words.tries, words.costs(minutes, tokens, name), words.isFree];
 }
 
 /** A task that has its result, and what the person took back before it began. */
@@ -125,6 +113,7 @@ export async function learnAfter(
     const system = await kernel.system();
     isWanted = learningWanted(await storedFlags(system), place.model.model_id);
     if (!isWanted) return;
+    await sweep(system, place, signal);
     const runs = await runsOf(system, session_id);
     const conversation = { runs, ...(undone === undefined ? {} : { undone }) };
     const watch = (learner: Learner) => learner.watch(conversation, signal);
@@ -145,6 +134,17 @@ export async function learnAfter(
   }
 }
 
+/** What a try has left whose program was killed goes with the next task, also when that one teaches nothing. */
+async function sweep(
+  system: KernelClient,
+  { project }: LearnPlace,
+  signal: AbortSignal,
+): Promise<void> {
+  const name = lessonLock(project.project_id);
+  // intentionally ignored: another try is at work now, or what is left cannot be taken away yet, and the next task looks again
+  await locked(system, name, signal, () => sweepTrials(system, project), 0).catch(() => undefined);
+}
+
 /** Before a new run: what the person has taken back since the run that came before. A run begins also when nobody can say it. */
 export async function takenBack(
   system: KernelClient,
@@ -162,19 +162,6 @@ export async function takenBack(
   }
 }
 
-/** The words of the lesson, so that `learn` can take them again. A shell runs what stands between backticks, so they are not in it. */
-const laterLines = (line: string, words: LearnWords): string[] => [
-  words.tryLater,
-  `  ${BRAND.command} learn '${line.replace(/[`'"]/g, "")}'`,
-];
-
-const languageIn = (text: string): Language => (/\p{Script=Greek}/u.test(text) ? "el" : "en");
-
-const brokeLines = (what: string, error: unknown, language: Language): string[] => [
-  what,
-  wordsIn(language).learn.forReport(codeOf(error)),
-];
-
 /** The runs of one conversation, oldest first. The learner takes the newest ones from the end. */
 export async function runsOf(system: KernelClient, session_id: string): Promise<string[]> {
   const { runs } = await system.call("run.list", { session_id, limit: 500 });
@@ -188,43 +175,3 @@ async function originOf(system: KernelClient, runId: string): Promise<string | n
   const { runs } = await system.call("run.list", { session_id, limit: 500 });
   return runs.find((run) => run.run_id === runId)?.origin_id ?? null;
 }
-
-/** An error that nobody expects has its code for a report. The other codes have a sentence that says it better. */
-const WITH_CODE: ReadonlySet<LearnedCode> = new Set<LearnedCode>(["learning_failed", "proposed"]);
-
-/** What came of a lesson, in the language of the person: the sentence, the text of the rule, and how to say yes to exactly that text. */
-export function learnedLines(learned: Learned, { width }: Pick<Look, "width">): string[] {
-  const { code, explanation, language, where, error, proposal } = learned;
-  const words = wordsIn(language).learn;
-  const lines = hung(explanation, width - 4).split("\n");
-  if (where !== null && proposal === null) lines.push(words.isAt(where));
-  if (error !== null && WITH_CODE.has(code)) lines.push(words.forReport(error));
-  if (proposal === null) return lines;
-  const { artifact_id, sha256, line, is_new, instead_of, kind } = proposal;
-  const isSkill = kind === "skill";
-  const title = is_new
-    ? [words.newRule, words.newSkill][Number(isSkill)]
-    : [words.changedRule, words.changedSkill][Number(isSkill)];
-  lines.push(title ?? "", ...line.split("\n").map((one) => `  ${one}`));
-  if (instead_of.length > 0) lines.push(words.insteadOf, ...instead_of.map((one) => `  ${one}`));
-  lines.push(words.sayYes, `  ${BRAND.command} learn yes ${artifact_id} ${sha256}`);
-  return lines;
-}
-
-/** Codes that are not worth a line after each run: nothing was asked, or nothing was there to look at. */
-const QUIET: ReadonlySet<LearnedCode> = new Set([
-  "learning_is_off",
-  "not_of_a_person",
-  "no_correction",
-]);
-
-/** Whether the answer after a run is worth a line. A run without a correction says nothing. */
-export const isWorthALine = ({ code }: Learned): boolean => !QUIET.has(code);
-
-/** Codes that say nothing was tried, so the command ends with a failed check. */
-export const NOT_TRIED: ReadonlySet<LearnedCode> = new Set<LearnedCode>([
-  "learning_failed",
-  "no_room",
-  "computer_busy",
-  "budget_is_out",
-]);

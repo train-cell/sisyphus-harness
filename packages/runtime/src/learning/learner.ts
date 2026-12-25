@@ -28,7 +28,7 @@ import {
   type Way,
 } from "./learned.ts";
 import type { Expectation, Language, Lesson } from "./lesson.ts";
-import { locked, STORE_LOCK } from "./lock.ts";
+import { lessonLock, locked, STORE_LOCK } from "./lock.ts";
 import { Lineage, type OriginOf } from "./origin.ts";
 import { type Decision, type OwnFile, placeFor } from "./place.ts";
 import { read } from "./reading.ts";
@@ -54,13 +54,21 @@ export interface LearnerDeps {
   /** Runs the example of a test in a copy of the project (trial.ts, `replayIn`). */
   readonly replay: Replayer;
   /** Called once before the first try: two tries take minutes and tokens, and the person hears of them before they begin. */
-  readonly beforeTries?: (lesson: Pick<Lead, "line" | "language">) => void;
+  readonly beforeTries?: (lesson: LessonToTry) => Promise<void>;
   /** Null when the memory program is not there. Then only rules are changed or made. */
   readonly skills: SkillDesk | null;
   /** The files in which the person keeps rules for the AI, such as `AGENTS.md`. They are only read. */
   readonly ownFiles?: () => Promise<readonly OwnFile[]>;
   readonly flags?: readonly ContractTypes["FeatureFlag"][];
   readonly digestNow?: DigestNow;
+}
+
+export interface LessonToTry {
+  readonly line: string;
+  /** The language of the person. */
+  readonly language: Language;
+  /** The run that went wrong. */
+  readonly about: string;
 }
 
 /** The runs of one conversation, oldest first. The last one has the newest message. */
@@ -280,7 +288,7 @@ export class Learner {
     if (example === null) return this.#ended("no_clean_example", lead);
     let came: Came;
     try {
-      const name = `learning.${project.project_id}`;
+      const name = lessonLock(project.project_id);
       came = await locked(this.#deps.system, name, signal, () =>
         this.#propose(lead, example, signal),
       );
@@ -304,8 +312,9 @@ export class Learner {
     const isAllowed = () => mayWrite(system, { ofLiveVersion: draft.live !== null, ofWhatIsInUse });
     // Two replays cost time, so the switches are asked first, and again after them.
     if (!(await isAllowed())) return ["switched_off", {}];
-    this.#deps.beforeTries?.({ line, language: lead.language });
-    const outcome = await tryLesson(test, draft.guidance, replay, signal);
+    const about = lead.about.run_id;
+    await this.#deps.beforeTries?.({ line, language: lead.language, about });
+    const outcome = await tryLesson(test, { ...draft.guidance, about }, replay, signal);
     if (outcome === "passes_without") return ["works_without_it", {}];
     if (outcome === "does_not_help") return ["does_not_help", {}];
     // Learners of other projects may have changed the same skill during the replays, so it is read again, by one at a time.
@@ -398,6 +407,8 @@ const languageOf = (text: string): Language => (isGreek(text) ? "el" : "en");
 /** The codes of a failed trial that have a sentence of their own. Any other failure is `learning_failed`. */
 const FAILED_AS: Readonly<Record<string, LearnedCode>> = {
   ERR_LEARN_ROOM: "no_room",
+  ERR_LEARN_COPY: "no_copy",
+  ERR_LEARN_MODEL: "model_is_gone",
   ERR_PAUSED: "computer_busy",
   ERR_BUDGET_EXHAUSTED: "budget_is_out",
 };
