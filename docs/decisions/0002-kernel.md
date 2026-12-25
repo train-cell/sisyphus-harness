@@ -1082,7 +1082,8 @@ told to end, and when the kernel dies it ends by itself, each time after its own
 kernel leaves is taken away at the next start of the same home. After the gate has accepted a version, no check changes that (`ERR_GATE_HAS_ACCEPTED`).
 The kit runs with all rights of the person, so it is Ring 0, and so is each file that it loads (D55): its own, the ones of `packages/protocol`, and zod. The
 links in `packages/*/node_modules/`, which say which real file a package is, are on the list for every package. `scripts/tests/test_kit_imports.py` follows the
-imports of the kit.
+imports of the kit, and goes red for a way to load a file that it cannot follow. Beside these files a run works as in any project: a folder that only a `*` of the
+list fits, such as `packages/hooks`, can be the one place of a run, and what the list names below it stays closed there.
 
 **A tool that the harness has grown answers in a run (M5.1, D51).** `trust.run_part` adds one method for the system. It names the run with its lease, the part, the
 version and the input. Nobody is asked: the yes to the change was the yes to exactly these files. So the kernel looks that the run works with this very version

@@ -1169,6 +1169,28 @@ fn ring_0_of_a_checkout_cannot_be_changed() {
     for name in ["policy", "crates", "crates/harness-trust"] {
         assert_eq!(ask(&["rename", &at(name), &at("moved")]), REFUSED, "{name}");
     }
+    // Beside Ring 0 people work: files there get another name and go, and so do folders.
+    fs::create_dir_all(place.project.join("crates/old/src")).unwrap();
+    for (from, to) in [
+        (
+            "crates/harness-edit/src/lib.rs",
+            "crates/harness-edit/src/new.rs",
+        ),
+        ("crates/old", "crates/new"),
+    ] {
+        assert_eq!(ask(&["rename", &at(from), &at(to)]), REACHED, "{from}");
+    }
+    let works = |command: &str| place.shell(command).end == End::Exited(0);
+    assert!(works(
+        "rm crates/harness-edit/src/new.rs && rm -r crates/new"
+    ));
+    for command in [
+        "rm crates/harness-trust/Cargo.toml",
+        "mv crates/harness-edit/src crates/harness-trust/src/more",
+        "mv crates/harness-trust/Cargo.toml crates/harness-edit/",
+    ] {
+        assert!(!works(command), "{command}");
+    }
     let mut spec = place.spec(&["/usr/bin/true"]);
     for name in ["policy", "crates", "crates/harness-trust/src"] {
         spec.writable = vec![place.project.join(name)];
