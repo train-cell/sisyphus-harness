@@ -493,22 +493,21 @@ fn newest(connection: &Connection, books: &mut Books, limit: i64) -> Result<Vec<
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
         let candidate_id: Option<String> = row.get(5)?;
-        let bill = books
-            .costs
-            .bill(&row.get::<_, String>(4)?, candidate_id.as_deref());
-        let status: Option<String> = row.get(6)?;
+        // What does not read hides neither its own costs nor the other trials.
+        let run_id = stored::text(row, 4).unwrap_or_default();
+        let bill = books.costs.bill(&run_id, candidate_id.as_deref());
+        let status = stored::text(row, 6);
         let was_read: bool = row.get(8)?;
         let of_change = |id: &str| books.savings.of(id, Window::ALL);
         let saving = candidate_id.as_deref().and_then(of_change);
         found.push(Account {
             trial_id: row.get(0)?,
-            // A name that does not read hides neither its own costs nor the other trials.
             cluster_id: stored::text(row, 1).unwrap_or_default(),
             artifact_id: stored::text(row, 2).unwrap_or_default(),
             begun_at: utc_text(stored::number(row, 3).unwrap_or(0)),
             candidate_id,
-            status: status.as_deref().map(enum_of).transpose()?,
-            exempt_reason: row.get(7)?,
+            status: status.and_then(|status| enum_of(&status).ok()),
+            exempt_reason: stored::text(row, 7),
             cost: bill.used,
             set_aside_tokens: bill.aside.tokens,
             reading_minutes: if was_read { READING_MINUTES } else { 0.0 },

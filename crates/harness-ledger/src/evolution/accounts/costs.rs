@@ -247,7 +247,7 @@ impl Costs {
                 None => {
                     let place = self.runs.len();
                     self.runs.push(Run::default());
-                    above.push(row.get::<_, Option<String>>(1)?);
+                    above.push(stored::text(row, 1));
                     self.place_of.insert(run_id, place);
                     place
                 }
@@ -305,7 +305,8 @@ fn trials_on(connection: &Connection) -> Result<Vec<Trial>> {
     )?;
     let rows = statement.query_map([], |row| {
         Ok(Trial {
-            run_id: row.get(0)?,
+            // Without its name a trial has no bill, and the month counts its runs by what they say themselves.
+            run_id: stored::text(row, 0).unwrap_or_default(),
             change: row.get(1)?,
             is_exempt: row.get(2)?,
         })

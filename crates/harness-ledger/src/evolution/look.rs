@@ -12,7 +12,7 @@
 use crate::codec::written;
 use crate::error::Result;
 use crate::evolution::canary::Verdict;
-use crate::observe;
+use crate::observe::{self, stored};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Entry;
@@ -273,9 +273,14 @@ struct Said {
 }
 
 impl Steps {
-    fn of(&mut self, connection: &Connection, run_id: String, last_seq: i64) -> Result<Said> {
+    fn of(
+        &mut self,
+        connection: &Connection,
+        run_id: String,
+        last_seq: Option<i64>,
+    ) -> Result<Said> {
         if let Some((through, said)) = self.0.get(&run_id)
-            && *through == last_seq
+            && Some(*through) == last_seq
         {
             return Ok(said.clone());
         }
@@ -290,7 +295,10 @@ impl Steps {
         if self.0.len() >= MOST_RUNS {
             self.0.clear();
         }
-        self.0.insert(run_id, (last_seq, said.clone()));
+        // Nobody can say whether something has come since, so it is read again the next time.
+        if let Some(last_seq) = last_seq {
+            self.0.insert(run_id, (last_seq, said.clone()));
+        }
         Ok(said)
     }
 }
@@ -347,7 +355,10 @@ fn session(
     let mut statement = connection.prepare_cached(
         "SELECT run_id, state FROM runs WHERE session_id = ?1 AND parent_run_id IS NULL ORDER BY rowid",
     )?;
-    let roots = statement.query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    // A state that does not read is no end, so the session stays open and decides nothing.
+    let roots = statement.query_map([session_id], |row| {
+        Ok((row.get(0)?, stored::text(row, 1).unwrap_or_default()))
+    })?;
     let roots: Vec<(String, String)> = roots.collect::<rusqlite::Result<_>>()?;
     let (mut found, mut tasks) = (Session::default(), 0_i64);
     let (mut errors, mut tokens) = (0_i64, 0_i64);
@@ -448,7 +459,7 @@ pub(super) fn end_of(connection: &Connection, run_id: &str) -> Result<Option<End
     let last = statement.query_row([run_id], |row| {
         Ok(End {
             run_id: row.get(0)?,
-            state: row.get(1)?,
+            state: stored::text(row, 1).unwrap_or_default(),
             updated_at: written(row, 2)?,
         })
     });
@@ -458,12 +469,14 @@ pub(super) fn end_of(connection: &Connection, run_id: &str) -> Result<Option<End
 const TREE: &str = "WITH RECURSIVE tree(run_id) AS (
    SELECT ?1 UNION SELECT r.run_id FROM runs r JOIN tree t ON r.parent_run_id = t.run_id)";
 
-/// The run and every run below it, each with the number of its last event.
-fn tree(connection: &Connection, run_id: &str) -> Result<Vec<(String, i64)>> {
+/// The run and every run below it, each with the number of its last event. `None`: it does not read.
+fn tree(connection: &Connection, run_id: &str) -> Result<Vec<(String, Option<i64>)>> {
     let mut statement = connection.prepare_cached(&format!(
         "{TREE} SELECT r.run_id, r.last_seq FROM tree t CROSS JOIN runs r USING (run_id)"
     ))?;
-    let runs = statement.query_map(params![run_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let runs = statement.query_map(params![run_id], |row| {
+        Ok((row.get(0)?, stored::number(row, 1)))
+    })?;
     Ok(runs.collect::<rusqlite::Result<_>>()?)
 }
 

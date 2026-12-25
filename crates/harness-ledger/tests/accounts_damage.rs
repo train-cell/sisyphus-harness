@@ -185,6 +185,42 @@ fn a_session_whose_tokens_do_not_read_is_left_out_and_the_others_count() {
     }
 }
 
+/// Another program has written into the file, without the rules that ours keeps there.
+fn breaks(books: &Books, sql: &str) {
+    let connection = rusqlite::Connection::open(books.0.home.ledger_path()).unwrap();
+    let off = "PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON;";
+    connection.execute_batch(off).unwrap();
+    assert_eq!(connection.execute(sql, []), Ok(1), "{sql}");
+}
+
+#[test]
+fn one_record_that_does_not_read_hides_no_other_one_and_stops_no_trial() {
+    for damage in [
+        "trials SET run_id = x'ff00' WHERE run_id = 'ask-broken'",
+        "evolution_candidates SET status = x'ff00' WHERE candidate_id = 'cand'",
+        "evolution_candidates SET status = 'of tomorrow' WHERE candidate_id = 'cand'",
+        "evolution_economics SET exempt_reason = x'ff00' WHERE candidate_id = 'cand'",
+        "runs SET parent_run_id = x'ff00' WHERE run_id = 'work-broken'",
+        "runs SET state = x'ff00' WHERE run_id = 'run-cand-0'",
+        "runs SET last_seq = x'ff00' WHERE run_id = 'run-cand-0'",
+    ] {
+        let books = Books::new();
+        books.tries("broken", 1_000, None);
+        books.in_use("cand", TEXT, EACH);
+        books.tries("other", 90_000, None);
+        breaks(&books, &format!("UPDATE {damage}"));
+        let told = books.read();
+        assert_eq!(told.accounts.len(), 3, "{damage}");
+        assert_eq!(told.accounts[0].cost.tokens, 90_000, "{damage}");
+        // What was used counts, also when nobody can say any more which trial it was for.
+        assert_eq!(told.last_30_days.spent.tokens, 91_000, "{damage}");
+        // The trials wait because of the month, and not because of the record.
+        books.days(31);
+        assert!(books.is_paused(), "{damage}");
+        assert!(books.goes_on() && !books.is_paused(), "{damage}");
+    }
+}
+
 #[test]
 fn a_change_whose_case_does_not_read_is_a_case_of_its_own() {
     let books = Books::new();
