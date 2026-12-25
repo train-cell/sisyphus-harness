@@ -9,6 +9,7 @@ import {
   startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import {
+  type Kernel,
   MAX_MESSAGE_CHARS,
   type SessionMessage,
   SessionMessages,
@@ -99,6 +100,33 @@ describe("a steering message", () => {
     expect(bodies[1]).toMatch(/πρώτα αυτό.*then that/s);
     expect(await said(contract.session_id)).toEqual(["πρώτα αυτό", "then that"]);
     expect(await messages.waiting()).toEqual([]);
+  });
+
+  it("for a run that ends at this very moment is told as one that waits, unless the run had read it", async () => {
+    for (const reads of [false, true]) {
+      const run_id = `run-ends-${reads}`;
+      const { contract } = await begin(run_id);
+      const end = () => at.owner.call("run.cancel", { command_id: `end-${run_id}`, run_id });
+      let written: string | null = null;
+      // Every call goes to the real kernel. Only the moment is chosen, at which the run ends: before the words are written down, or after
+      // it has taken them out of the line.
+      const call = (async (method: "run.get", params: never) => {
+        if ((method as string) === "ledger.outbox_enqueue") {
+          if (!reads) await end();
+          const reply = await at.system.call("ledger.outbox_enqueue", params);
+          written = reply.outbox.outbox_id;
+          if (!reads) return reply;
+          await at.system.call("ledger.outbox_ack", { outbox_id: written });
+          await end();
+          return reply;
+        }
+        return at.system.call(method, params);
+      }) as Kernel["call"];
+      const messages = new SessionMessages({ call }, contract.session_id);
+      const sent = await messages.steer(run_id, "και κάτι ακόμη");
+      expect(sent).toEqual({ id: written, kind: reads ? "steer" : "queue" });
+      expect(await messages.withdraw(sent.id)).toBe(!reads);
+    }
   });
 
   it("is only for its own run and session, and has words", async () => {
