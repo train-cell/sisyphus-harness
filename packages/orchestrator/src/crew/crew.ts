@@ -19,6 +19,7 @@ import {
 } from "../board/state.ts";
 import { boardTool } from "../board/tool.ts";
 import type { Look } from "../external/look.ts";
+import type { JoinJournal } from "../stage/journal.ts";
 import {
   type Copy,
   carryOver,
@@ -49,6 +50,8 @@ export interface CrewOptions {
   /** For the person: what cannot be done and stops nobody. */
   readonly note: (text: string) => void;
   readonly signal: AbortSignal;
+  /** Writes what each join changes in the folder into the record of the lead, so that a rewind can take it back. */
+  readonly journal?: JoinJournal;
 }
 
 export class Crew {
@@ -236,7 +239,7 @@ export class Crew {
 
   /** Tries the work together with everything that was accepted before. */
   async #decide(now: CardNow, stop: AbortSignal): Promise<void> {
-    const { board, stage, judge, look } = this.#options;
+    const { board, stage, judge, look, journal } = this.#options;
     const { card, commit, why } = now;
     const copy = copyOf(now);
     const work = workOf(now);
@@ -261,31 +264,40 @@ export class Crew {
     const there = await stage.holds(work, copy.base);
     if (there !== null) return accept(there);
     await stage.back();
+    // What the files of the folder were before the part. The record keeps them before the folder is changed.
+    const mark = journal === undefined ? null : await journal.before(files);
     const tried = await stage.put(commit, work);
     if ("conflicts" in tried)
       return this.#back(
         now,
         `it does not fit to what the others have changed in ${tried.conflicts.join(", ")}`,
       );
-    let wrong: string | null;
+    // The part is in the folder now. Its files are known, so the record says what they will be before the checks run.
+    await mark?.begin();
     try {
-      wrong = await judge(card.done, stop);
-      if (wrong === null && card.by !== undefined) {
-        // Its own code has run in the checks, and could have put something else there for whoever reads it.
-        await stage.asTried(tried.commit);
-        wrong = await look(now, tried.commit);
+      let wrong: string | null;
+      try {
+        wrong = await judge(card.done, stop);
+        if (wrong === null && card.by !== undefined) {
+          // Its own code has run in the checks, and could have put something else there for whoever reads it.
+          await stage.asTried(tried.commit);
+          wrong = await look(now, tried.commit);
+        }
+        stop.throwIfAborted();
+      } catch (error) {
+        await stage.back();
+        throw error;
       }
-      stop.throwIfAborted();
-    } catch (error) {
-      await stage.back();
-      throw error;
+      if (wrong !== null) {
+        await stage.back();
+        return await this.#back(now, wrong);
+      }
+      await stage.accept(tried.commit);
+      await accept(tried.commit);
+    } finally {
+      // The join is over, however it ended. The record says what the folder is now.
+      await mark?.end();
     }
-    if (wrong !== null) {
-      await stage.back();
-      return this.#back(now, wrong);
-    }
-    await stage.accept(tried.commit);
-    await accept(tried.commit);
   }
 
   async #back(now: CardNow, why: string): Promise<void> {

@@ -13,6 +13,7 @@ import { OrchestratorError } from "../errors.ts";
 import { lookWith } from "../external/look.ts";
 import { commandsOf, type RunCommand, stageJudge } from "../lead/judge.ts";
 import { Steps } from "../lead/steps.ts";
+import type { JoinJournal } from "../stage/journal.ts";
 import type { Stage } from "../stage/stage.ts";
 import { WORK_FAILED } from "./planned.ts";
 import { cardsOf, isClear, partsIn, splitStep } from "./split.ts";
@@ -26,6 +27,8 @@ export interface ParallelOptions {
   readonly parts: readonly NewCard[] | null;
   readonly width: number;
   readonly note: (text: string) => void;
+  /** Where each join of a part is written down for a rewind of the task. Without it a join is not written down. */
+  readonly journal?: JoinJournal;
 }
 
 export async function parallel(
@@ -78,12 +81,23 @@ export const restCard = (contract: TaskContract, why: string): Card => ({
 export function crewFor(
   at: Pick<Leading, "signal">,
   board: Board,
-  { contract, hands, stage, command, width, note }: Omit<ParallelOptions, "parts">,
+  { contract, hands, stage, command, width, note, journal }: Omit<ParallelOptions, "parts">,
 ): Crew {
   const judge = stageJudge(stage, commandsOf(contract.acceptance_checks), command);
   const { signal } = at;
   const look = lookWith(new Steps({ board, hands, signal }), stage, contract);
-  return new Crew({ goal: contract.goal, board, stage, hands, judge, look, width, note, signal });
+  return new Crew({
+    goal: contract.goal,
+    board,
+    stage,
+    hands,
+    judge,
+    look,
+    width,
+    note,
+    signal,
+    ...(journal === undefined ? {} : { journal }),
+  });
 }
 
 /** Puts parts on the board that are not there yet. */

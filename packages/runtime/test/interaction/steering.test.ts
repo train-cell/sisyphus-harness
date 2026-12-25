@@ -5,6 +5,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import type { CheckRunner, TaskContract } from "../../src/loop/ports.ts";
 import { eachDeath, killWorkers } from "../support/deaths.ts";
+import type { KernelHome } from "../support/kernel-run.ts";
 import {
   args,
   call,
@@ -15,7 +16,6 @@ import {
   says,
   text,
 } from "../support/replay.ts";
-import type { KernelHome } from "../support/kernel-run.ts";
 import { closePlaces, closeTasks, lines, Place, payloads, sharedKernel } from "../support/task.ts";
 import { EXTRAS } from "../support/worker-extras.ts";
 
@@ -55,7 +55,8 @@ function told(body: string | undefined): string[] {
  * A job that waits until the file go is there, then prints ready. The owner's rules read a plain command only, so a loop in the
  * command itself is refused (ERR_APPROVAL_REQUIRED): the loop stands in a script file, and the command is `perl wait.pl`.
  */
-const WAITS_FOR_GO = "$| = 1;\nuntil (-e \"go\") { select(undef, undef, undef, 0.1); }\nprint \"ready\\n\";\n";
+const WAITS_FOR_GO =
+  '$| = 1;\nuntil (-e "go") { select(undef, undef, undef, 0.1); }\nprint "ready\\n";\n';
 const WAIT_COMMAND = "perl wait.pl";
 const isJobReport = (text: string) => text.startsWith("<job>");
 

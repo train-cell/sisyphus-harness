@@ -39,7 +39,13 @@ interface Where {
   readonly session: string;
   readonly run: string;
   readonly project: TaskContract["project"];
+  /** A run that is a part of a task: its rewind covers its own folder only. What it joined into the task stays. */
+  readonly part: boolean;
 }
+
+/** Said of a part of a task, where a rewind of the part is not a rewind of the task. */
+const PART_NOTE =
+  "this run is a part of a task: only its own folder is brought back. What it joined into the task stays; rewind the task's lead to take that back";
 
 export const rewind: Command = {
   name: "rewind",
@@ -83,11 +89,12 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     if (!hasPerson(io))
       throw new PersonNeeded("nobody can be asked here. Look at the line above and add --yes");
     output.note(wrapped(`${where.run}: ${summaryOf(plan)}`, look.width));
+    if (where.part) output.note(wrapped(PART_NOTE, look.width));
     if (!(await askYes(io, "Bring these files back?", UNCHANGED)))
       throw new PersonNeeded(UNCHANGED);
   }
   const done = await applying(where, owner, system, kernel.appHome, plan);
-  output.result(done, () => doneText(done, look));
+  output.result(done, () => doneText(done, look, where.part));
   return done.failed.length > 0 ? EXIT.failedCheck : EXIT.success;
 }
 
@@ -246,6 +253,7 @@ async function whereOf(owner: Owner, system: KernelClient, typed: string): Promi
       session: typed,
       run: latest,
       project: run.contract.project,
+      part: isPart(run),
     };
   }
   const run_id = await findRun(system, typed);
@@ -255,6 +263,7 @@ async function whereOf(owner: Owner, system: KernelClient, typed: string): Promi
     session: run.session_id,
     run: run_id,
     project: run.contract.project,
+    part: isPart(run),
   };
 }
 
@@ -358,7 +367,11 @@ export function summaryOf(plan: Plan): string {
   return parts.length === 0 ? "nothing to bring back" : parts.join(", ");
 }
 
-function doneText(done: Done, look: Look): string {
+/** A run that a lead has begun for its task is a part of the task: the lead is its parent. */
+const isPart = (run: { readonly parent_run_id?: string | null | undefined }): boolean =>
+  (run.parent_run_id ?? null) !== null;
+
+function doneText(done: Done, look: Look, part: boolean): string {
   const lines = [
     look.good(
       `✓ brought back ${count(done.restored.length, "file")}, took away ${count(done.removed.length, "file")}. This rewind is ${done.rewind}: \`rewind ${done.rewind}\` brings those changes back.`,
@@ -375,6 +388,7 @@ function doneText(done: Done, look: Look): string {
       ),
     ),
     ...done.failed.map((note) => look.bad(wrapped(`✗ ${note.path}: ${note.why}`, look.width))),
+    ...(part ? [look.warn(wrapped(`! ${PART_NOTE}`, look.width))] : []),
   ];
   return lines.join("\n");
 }
