@@ -4,7 +4,7 @@
  * failures must be in it.
  */
 import type { ContextMessage } from "../messages.ts";
-import { isNotice, textOf } from "../messages.ts";
+import { isOfProgram, textOf } from "../messages.ts";
 import type { ContextLanguage, PinnedState } from "../state.ts";
 import { callsIn, type OpenFailure } from "./facts.ts";
 import { readStateMessage } from "./state-message.ts";
@@ -58,7 +58,7 @@ export const extractSummary: SummaryWriter = async (input) => {
   const own = messages.filter((message) => readStateMessage(message) === null);
   const [notes, users] = [true, false].map((isNote) =>
     own
-      .filter((message) => message.role === "user" && isNotice(message) === isNote)
+      .filter((message) => message.role === "user" && isOfProgram(message) === isNote)
       .map((message) => oneLine(textOf(message))),
   ) as [string[], string[]];
   const answer = own.findLast((message) => message.role === "assistant" && saidIn(message) !== "");
@@ -71,8 +71,8 @@ export const extractSummary: SummaryWriter = async (input) => {
   const room = Math.max(0, Math.min(maxChars, MOST_SUMMARY_CHARS) - facts.length - 600);
   const parts = [
     facts,
-    section(words.said, listed(users, room * 0.3, words.more ?? "")),
-    section(words.noted, listed(notes, room * 0.05, words.more ?? "")),
+    section(words.said, listed(users, room * 0.25, words.more ?? "")),
+    section(words.noted, listed(notes, room * 0.1, words.more ?? "")),
     section(words.done, listed(doneIn(own, words.failed ?? ""), room * 0.25, words.more ?? "")),
     section(words.answer, answer === undefined ? [] : [cut(saidIn(answer), room * 0.2)]),
     section(

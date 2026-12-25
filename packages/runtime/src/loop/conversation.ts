@@ -2,6 +2,15 @@
 import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import { RuntimeError } from "../errors.ts";
 
+/**
+ * The same message with the mark that the program says it and no person. No provider knows a role for that, so it goes to the model as a
+ * message of the user, and an adapter sends the words alone. Who reads the conversation later, as a summary does, finds the mark here.
+ */
+export const saidByProgram = (message: Message): Message & { readonly by: "program" } => ({
+  ...message,
+  by: "program",
+});
+
 const callsOf = (message: AssistantMessage) =>
   message.content.flatMap((part) => (part.type === "toolCall" ? [part] : []));
 

@@ -23,7 +23,7 @@ import { estimateTokens, type Weight } from "../providers/weight.ts";
 import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
 import { RunControl } from "./control.ts";
-import { mustBeWhole } from "./conversation.ts";
+import { mustBeWhole, saidByProgram } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
 import { type Attempted, streamAnswer } from "./model-call.ts";
@@ -668,7 +668,8 @@ class TaskRun {
 
   /** Writes the message down before the loop takes it, so the record has all of them in the order in which the model reads them. */
   async #say(content: string, role: "steer" | "program", delivers?: string): Promise<Message> {
-    const message: Message = { role: "user", content, timestamp: this.#clock.now() };
+    const words: Message = { role: "user", content, timestamp: this.#clock.now() };
+    const message = role === "program" ? saidByProgram(words) : words;
     await this.#journal.input(message, this.#spent().turns, role, { delivers });
     this.#recorded.add(message);
     return message;
