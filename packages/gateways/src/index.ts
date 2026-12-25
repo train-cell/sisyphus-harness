@@ -69,7 +69,13 @@ export {
   type WebhookOptions,
 } from "./webhooks/receiver.ts";
 export { type TakerOptions, takeWebhooks } from "./webhooks/taker.ts";
-export { startWhatsapp, type WhatsAppChannel, type WhatsAppOptions } from "./whatsapp/channel.ts";
+export {
+  OPTIONAL_PORTS,
+  type OptionalPort,
+  startWhatsapp,
+  type WhatsAppChannel,
+  type WhatsAppOptions,
+} from "./whatsapp/channel.ts";
 export { allowApprovals, denyApprovals } from "./whatsapp/device.ts";
 export { removePluginFolder } from "./whatsapp/folder.ts";
 export { canonicalId } from "./whatsapp/identity.ts";

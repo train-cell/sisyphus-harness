@@ -53,6 +53,39 @@ export const CHANNEL = "whatsapp";
 /** What WhatsApp takes in one message, as the channel counts it: characters, and at most this many. */
 export const TRAITS: ChannelTraits = { counts: "characters", most: 4_000, settle_ms: 60_000 };
 
+/**
+ * The ports that the owner's program may connect (the ones that are optional in `WhatsAppOptions`). The gateway command reports which of them it
+ * connected, and a test compares that list with this one: a new port that nobody connects is red. The type check below is red too, when a new
+ * option is added without a line here.
+ */
+export const OPTIONAL_PORTS = [
+  "aliases",
+  "bindings",
+  "memory",
+  "projects",
+  "review",
+  "subscriptions",
+  "timezone",
+  "voice",
+] as const;
+export type OptionalPort = (typeof OPTIONAL_PORTS)[number];
+/** The options that are not ports: they are always given, or they are for tests. */
+type Required =
+  | "kernel"
+  | "appHome"
+  | "env"
+  | "clock"
+  | "url"
+  | "account"
+  | "ownerChat"
+  | "rules"
+  | "answer"
+  | "note"
+  | "pauseMs";
+// Compile-time check: every optional option of WhatsAppOptions is either a port in OPTIONAL_PORTS or in Required.
+type Unlisted = Exclude<keyof WhatsAppOptions, Required | OptionalPort>;
+export const everyOptionListed: [Unlisted] extends [never] ? true : never = true;
+
 export interface WhatsAppOptions {
   readonly kernel: KernelClient;
   /** The home of the program. The folder of the plugin is made below it. */

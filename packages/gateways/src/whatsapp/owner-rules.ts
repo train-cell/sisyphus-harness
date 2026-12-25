@@ -18,12 +18,14 @@ export interface OwnerRules {
   readonly subscriptions: SubscriptionLimits | undefined;
   /** The owner's zone, by its name. */
   readonly timezone: string;
+  /** The owner's aliases for `@lid` identifiers: `lid:NUMBER` to the phone number of the person. Empty when none is set. */
+  readonly aliases: ReadonlyMap<string, string>;
 }
 
 /** The time zone of this computer: the default of the owner's zone, and the only one that the channel reads without the owner's file. */
 export const computerZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-const KEYS = new Set(["subscriptions", "timezone"]);
+const KEYS = new Set(["subscriptions", "timezone", "aliases"]);
 
 function refused(problem: string): GatewayError {
   return new GatewayError("ERR_OWNER_RULES", `${FILE} is not right: ${problem}`);
@@ -41,6 +43,19 @@ function subscriptionsOf(value: unknown): SubscriptionLimits | undefined {
   return { destinations, max_days: max_days as number };
 }
 
+function aliasesOf(value: unknown): ReadonlyMap<string, string> {
+  const found = new Map<string, string>();
+  if (value === undefined) return found;
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw refused("aliases must be an object");
+  for (const [lid, number] of Object.entries(value)) {
+    if (!/^lid:\d+$/.test(lid) || typeof number !== "string")
+      throw refused("aliases must map lid:NUMBER to a phone number");
+    found.set(lid, number);
+  }
+  return found;
+}
+
 /** The owner's rules as the file says them now. Nothing here is cached: the next start reads the file again. */
 export function ownerRulesOf(appHome: string): OwnerRules {
   const path = inside(appHome, FILE);
@@ -55,7 +70,7 @@ export function ownerRulesOf(appHome: string): OwnerRules {
     throw refused("it must be one object");
   const unknown = Object.keys(parsed).find((key) => !KEYS.has(key));
   if (unknown !== undefined) throw refused(`the key ${unknown} is not one that the owner can set`);
-  const { subscriptions, timezone } = parsed as Record<string, unknown>;
+  const { subscriptions, timezone, aliases } = parsed as Record<string, unknown>;
   const zone = timezone ?? computerZone();
   if (typeof zone !== "string") throw refused("timezone must be a name such as Europe/Athens");
   try {
@@ -64,5 +79,9 @@ export function ownerRulesOf(appHome: string): OwnerRules {
     if (error instanceof CronError) throw refused("timezone is not a time zone name");
     throw error;
   }
-  return { subscriptions: subscriptionsOf(subscriptions), timezone: zone };
+  return {
+    subscriptions: subscriptionsOf(subscriptions),
+    timezone: zone,
+    aliases: aliasesOf(aliases),
+  };
 }

@@ -15,6 +15,7 @@ import {
   listTokens,
   loadSocketLibrary,
   memoryPortOf,
+  type OptionalPort,
   type OwnerRules,
   ownerRulesOf,
   startLocalApi,
@@ -24,6 +25,7 @@ import {
   VoiceProgram,
   WHATSAPP_FLAG,
   type WhatsAppChannel,
+  type WhatsAppOptions,
 } from "@harness/gateways";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import type { MemoryProgram } from "@harness/runtime";
@@ -116,6 +118,7 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   const memory = hasWhatsapp ? memoryProgram(kernel.appHome) : null;
   const doors: Door[] = [];
   let whatsapp: WhatsAppChannel | null = null;
+  let whatsappPorts: readonly string[] = [];
   try {
     if (hasApi) {
       const found = await projectAt(textOf(given, "project") ?? io.cwd, io.env);
@@ -140,23 +143,32 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
     if (hasWhatsapp) {
       // The owner's free text is a run of the project that the gateway is started in, as for the API.
       const found = await projectAt(textOf(given, "project") ?? io.cwd, io.env);
-      whatsapp = await connectWhatsapp(io, system, kernel.appHome, clock, noteLine, {
+      const connected = await connectWhatsapp(io, system, kernel.appHome, clock, noteLine, {
         root: found.ref.root,
         words: wordsOf(given),
         localOnly: given.options["local-only"] === true,
         memory,
       });
+      whatsapp = connected.channel;
+      whatsappPorts = connected.ports;
     }
-    output.result({ api, webhooks, channels: whatsapp === null ? [] : ["whatsapp"] }, () =>
-      [
-        ...(api === null ? [] : [`${look.good("✓")} the local API is at ${look.strong(api)}`]),
-        ...(whatsapp === null
-          ? []
-          : [`${look.good("✓")} the WhatsApp channel is connected (mock mode)`]),
-        ...(webhooks === null
-          ? []
-          : [`${look.good("✓")} webhooks are taken at ${look.strong(`${webhooks}NAME`)}`]),
-      ].join("\n"),
+    output.result(
+      {
+        api,
+        webhooks,
+        channels: whatsapp === null ? [] : ["whatsapp"],
+        whatsapp_ports: whatsappPorts,
+      },
+      () =>
+        [
+          ...(api === null ? [] : [`${look.good("✓")} the local API is at ${look.strong(api)}`]),
+          ...(whatsapp === null
+            ? []
+            : [`${look.good("✓")} the WhatsApp channel is connected (mock mode)`]),
+          ...(webhooks === null
+            ? []
+            : [`${look.good("✓")} webhooks are taken at ${look.strong(`${webhooks}NAME`)}`]),
+        ].join("\n"),
     );
     if (api !== null && (await listTokens(system)).length === 0)
       output.note(look.warn(`no program has a token yet: ${BRAND.command} gateway token NAME`));
@@ -247,7 +259,7 @@ async function connectWhatsapp(
   clock: SystemClock,
   note: (line: string) => void,
   task: WhatsappTask,
-): Promise<WhatsAppChannel | null> {
+): Promise<{ channel: WhatsAppChannel; ports: readonly string[] }> {
   const owner = canonicalId(io.env.APP_WHATSAPP_OWNER ?? "");
   const account = canonicalId(io.env.APP_WHATSAPP_ACCOUNT ?? "");
   if (owner === undefined || account === undefined)
@@ -279,16 +291,29 @@ async function connectWhatsapp(
     flags: await voiceFlagsOf(system),
     fetchSound: (mediaRef: string) => soundOf(url, mediaRef),
   };
-  return startWhatsapp({
+  const ownerChat = `${owner}@s.whatsapp.net`;
+  // Every optional port that this command connects. The report of the gateway names them, and a test compares them with the package's list.
+  // Without the owner's subscription limits no destination is allowed: `/subscribe` then refuses every number.
+  const ports: { -readonly [Port in OptionalPort]?: WhatsAppOptions[Port] } = {
+    aliases: rules.aliases,
+    bindings: [
+      { channel: "whatsapp", account, chat_id: ownerChat, project_id: project.project_id },
+    ],
+    projects: async () => [{ project_id: project.project_id, name: basename(task.root) }],
+    review: reviewPort(system, appHome),
+    subscriptions: rules.subscriptions ?? { destinations: [], max_days: 1 },
+    timezone: rules.timezone,
+    voice,
+  };
+  if (task.memory !== null) ports.memory = memoryPortOf(task.memory);
+  const channel = await startWhatsapp({
     kernel: system,
     appHome,
     env: { APP_GATEWAY_MODE: "mock" },
     clock,
     url,
     account,
-    timezone: rules.timezone,
-    ...(rules.subscriptions === undefined ? {} : { subscriptions: rules.subscriptions }),
-    ownerChat: `${owner}@s.whatsapp.net`,
+    ownerChat,
     rules: {
       allowed_senders: [owner],
       groups_enabled: false,
@@ -306,10 +331,8 @@ async function connectWhatsapp(
         closing: io.interrupted,
       }),
     ),
-    review: reviewPort(system, appHome),
-    voice,
-    ...(task.memory === null ? {} : { memory: memoryPortOf(task.memory) }),
-    projects: async () => [{ project_id: project.project_id, name: basename(task.root) }],
     note: (event) => note(`! ${oneLine(`${event.code}: ${event.detail}`, 400)}`),
+    ...ports,
   });
+  return { channel, ports: Object.keys(ports) };
 }

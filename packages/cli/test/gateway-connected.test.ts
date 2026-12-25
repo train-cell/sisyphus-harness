@@ -5,7 +5,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { VOICE_FLAGS } from "@harness/gateways";
+import { OPTIONAL_PORTS, VOICE_FLAGS } from "@harness/gateways";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
@@ -97,6 +97,26 @@ const SPEECH_STAND_IN = resolve(
   import.meta.dirname,
   "../../gateways/test/support/speech-stand-in.mjs",
 );
+
+describe("the ports of the channel, all connected by the command", () => {
+  it("the gateway command connects every optional port of the channel: its report names exactly the ports of the package", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    const ports = await startFakeChannel();
+    try {
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: ports.url,
+        ...NUMBERS,
+      });
+      const report = (await gateway.first) as { whatsapp_ports?: string[] };
+      // A port that the command does not connect is missing from the report, and the test is red.
+      expect([...(report.whatsapp_ports ?? [])].sort()).toEqual([...OPTIONAL_PORTS].sort());
+      await gateway.stop();
+    } finally {
+      await ports.close();
+    }
+  });
+});
 
 describe("the voice of the owner, from the gateway command", () => {
   it("a voice note of the owner is heard by the speech program, and the words it hears are answered", async () => {
