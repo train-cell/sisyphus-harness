@@ -3,7 +3,15 @@
  * and a conversation of origin `test` has its tools. Nothing of that conversation counts as use, and no part goes into use.
  * stands in: the replay server, which says what the test wants, for a real model. Nothing else is replaced.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,6 +64,15 @@ function copyOf(name: string, change: Record<string, string>): string {
   return folder;
 }
 
+/** What a try could leave in the home: the folders for tries and for candidates, even when they are empty, and what is in them. */
+function leftovers(): string[] {
+  return ["try", "candidates"].flatMap((name) =>
+    existsSync(join(shop.at.home, name))
+      ? [name, ...readdirSync(join(shop.at.home, name)).map((entry) => `${name}/${entry}`)]
+      : [],
+  );
+}
+
 describe("plugin try: a folder is tried in a conversation of origin test, and is not put into use", () => {
   it("has its tools in a conversation of origin test, and the conversation counts nothing as use", async () => {
     const server = await shop.modelSays([
@@ -91,5 +108,57 @@ describe("plugin try: a folder is tried in a conversation of origin test, and is
     expect(done.exit, done.out + done.err).not.toBe(0);
     expect(done.out + done.err).toMatch(/prompt/);
     expect(await changes.live("echo-broken")).toBeNull();
+  });
+
+  it("tried twice, the folder is staged again with the same sentence; a changed program under the same version is staged too", async () => {
+    await shop.scene([says(text("Έτοιμο."))]);
+    const first = await shop.cli(["plugin", "try", FIXTURE, "Δοκίμασε"]);
+    expect(first.exit, first.out + first.err).toBe(0);
+    await shop.scene([says(text("Έτοιμο."))]);
+    const again = await shop.cli(["plugin", "try", FIXTURE, "Δοκίμασε"]);
+    expect(again.exit, again.out + again.err).toBe(0);
+    expect(again.err).toContain("echo-pack is in the store as a candidate");
+    // The store takes the new files under the same version: a candidate is replaced, and the sentence does not say that its files changed.
+    const changed = copyOf("same-version", {
+      "entry.mjs": `${readFileSync(join(FIXTURE, "entry.mjs"), "utf8")}\n// νέα γραμμή\n`,
+    });
+    await shop.scene([says(text("Έτοιμο."))]);
+    const other = await shop.cli(["plugin", "try", changed, "Δοκίμασε"]);
+    expect(other.exit, other.out + other.err).toBe(0);
+    expect(other.err).toContain("echo-pack is in the store as a candidate");
+    expect(await changes.live(PACK)).toBeNull();
+  });
+
+  it("a try that fails or is interrupted leaves nothing in the home's try and candidates folders", async () => {
+    // The replay is closed: the model cannot answer, so the run fails after the candidate is staged.
+    await closeReplays();
+    const failed = await shop.cli(["plugin", "try", FIXTURE, "Δοκίμασε"]);
+    expect(failed.exit, failed.out + failed.err).not.toBe(0);
+    expect(leftovers()).toEqual([]);
+    const interrupted = await shop.cli(["plugin", "try", FIXTURE, "Δοκίμασε"], {
+      interrupted: AbortSignal.abort(),
+    });
+    expect(interrupted.exit, interrupted.out + interrupted.err).not.toBe(0);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it("says the refusal in Greek when the person's language is Greek", async () => {
+    const folder = copyOf("broken-el", {
+      "organ.json": readFileSync(join(FIXTURE, "organ.json"), "utf8")
+        .replace('"organ_id": "echo-pack"', '"organ_id": "echo-broken"')
+        .replace('"prompt_cost_tokens": 505', '"prompt_cost_tokens": 100'),
+    });
+    const done = await shop.cli(["plugin", "try", folder, "Δοκίμασε"], {
+      env: { ...shop.env, LC_ALL: "", LC_MESSAGES: "", LANG: "el_GR.UTF-8" },
+    });
+    expect(done.exit, done.out + done.err).toBe(1);
+    expect(done.out).toContain("Το κιτ δεν περνά το echo-broken");
+  });
+
+  it("says that there is no such folder, and puts nothing anywhere", async () => {
+    const done = await shop.cli(["plugin", "try", join(scratch, "no-such-folder"), "Δοκίμασε"]);
+    expect(done.exit, done.out + done.err).toBe(2);
+    expect(done.out + done.err).toContain("there is no folder");
+    expect(leftovers()).toEqual([]);
   });
 });

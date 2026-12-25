@@ -4,7 +4,7 @@ import type { Command, Invocation } from "../command.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { tryFolder } from "../plugins/try.ts";
-import { pluginWords } from "../plugins/words.ts";
+import { tryWords } from "../plugins/try-words.ts";
 
 export const pluginTry: Command = {
   name: "plugin try",
@@ -43,7 +43,7 @@ async function switchTo(
   state: "off" | "on",
 ): Promise<ExitCode> {
   const { given, io, output, kernel } = invocation;
-  const words = pluginWords(languageOf(io.env));
+  const words = tryWords(languageOf(io.env));
   const artifact_id = given.places[0] ?? "";
   const owner = await kernel.owner();
   await owner.call(method, { artifact_id });

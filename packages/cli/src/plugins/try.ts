@@ -3,7 +3,16 @@
  * it; and a conversation of origin `test` has its tools. That conversation counts nothing as use, and passes no gate.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { checkPlugin, kernelKindOf, loadSource, OrganError } from "@harness/organ-sdk";
@@ -12,7 +21,7 @@ import type { Invocation } from "../command.ts";
 import { runTested } from "../commands/run.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
-import { pluginWords } from "./words.ts";
+import { tryWords } from "./try-words.ts";
 
 const GOAL = "Try what this plugin does.";
 /** The files of a version of a plugin, as the store takes them: each with its digest and its size, none of them executable. */
@@ -24,10 +33,15 @@ interface StoredFile {
 
 export async function tryFolder(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
-  const words = pluginWords(languageOf(io.env));
+  const words = tryWords(languageOf(io.env));
   const [typed = "", ...rest] = given.places;
   const folder = resolve(io.cwd, typed);
   const goal = rest.join(" ").trim() || GOAL;
+
+  if (!isFolder(folder)) {
+    output.result({ refused: "ERR_NO_FOLDER", folder }, () => look.warn(words.noFolder(folder)));
+    return EXIT.invalidRequest;
+  }
 
   let plugin: ReturnType<typeof loadSource>;
   try {
@@ -79,22 +93,26 @@ export async function tryFolder(invocation: Invocation): Promise<ExitCode> {
     })),
   };
   const system = await kernel.system();
-  const staged = join(kernel.appHome, "candidates", artifact_id);
+  const candidates = join(kernel.appHome, "candidates");
+  const staged = join(candidates, artifact_id);
   writeTree(staged, files);
   try {
     await system.call("store.stage_candidate", { candidate: artifact_id, manifest });
   } finally {
     rmSync(staged, { recursive: true, force: true });
+    removeIfEmpty(candidates);
   }
   output.note(look.quiet(`· ${words.staged(artifact_id)}`));
 
   // The run sees the folder's parts only, in the same layout as a trial: the version of the candidate, and nothing else of the store.
-  const parts = join(kernel.appHome, "try", randomUUID());
+  const tries = join(kernel.appHome, "try");
+  const parts = join(tries, randomUUID());
   writeTree(join(parts, artifact_id), files);
   try {
     return await runTested(invocation, parts, goal);
   } finally {
     rmSync(parts, { recursive: true, force: true });
+    removeIfEmpty(tries);
   }
 }
 
@@ -114,6 +132,24 @@ function storedFilesOf(
       sha256: createHash("sha256").update(bytes).digest("hex"),
     }))
     .sort((a, b) => (a.path < b.path ? -1 : 1));
+}
+
+/** A folder that a try made, and that nothing else is in, goes away with it: a try leaves nothing in the home when it ends. */
+function removeIfEmpty(folder: string): void {
+  try {
+    rmdirSync(folder);
+  } catch {
+    // intentionally ignored: something else is in it, or it is not there
+  }
+}
+
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    // intentionally ignored: a path that cannot be read is not a folder the person can try
+    return false;
+  }
 }
 
 function writeTree(root: string, files: readonly StoredFile[]): void {

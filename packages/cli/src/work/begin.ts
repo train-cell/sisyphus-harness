@@ -96,6 +96,7 @@ export async function submit(
 ): Promise<RunGrant> {
   const { run_id } = contract;
   const above = parent_run_id === undefined ? {} : { parent_run_id };
+  // An origin that the program gives is spread last, so it wins over one that the environment says (originIn, build/M5.3).
   const from = origin === undefined ? {} : { origin_id: origin };
   const grant = await system.call("run.submit", {
     contract,

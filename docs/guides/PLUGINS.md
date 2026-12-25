@@ -215,7 +215,7 @@ Nothing here needs an account or a server. The SDK opens no connection.
 `plugin try FOLDER GOAL` checks the folder with the kit first (`checkPlugin`, the same check as the one that runs on a plugin before it is stored). If the kit does not pass the folder,
 nothing of it is kept, and the checks that failed are said. If it passes, the folder goes into the store as a candidate. Nobody proposes it,
 so it passes no gate and no run is given it as a version in use. The conversation that follows is of origin `test`: its run is given the tools
-of this folder, and nothing that it does counts as use in the record of any part.
+of this folder, and nothing that it does counts as use in the record of any part. A try records no switch marks either: `usedIn` is not told for it.
 
 `plugin off ID` and `plugin on ID` put the plugin away and bring it back, with the owner's connection (`store.disable_organ` and
 `store.enable_organ`). While it is off, no run is given its tools; the next run after `plugin on` is given them again. A call that is open when
