@@ -3,6 +3,7 @@
 
 use crate::ability::{Policy, lowest_in};
 use crate::app::App;
+use crate::core_base;
 use crate::errors::{KernelError, short};
 use crate::methods::promotion::organ_kind;
 use crate::rollout::needed_level;
@@ -13,7 +14,7 @@ use harness_ledger::{LedgerError, Transaction};
 use harness_protocol::contracts_generated::artifact_generated::{
     ArtifactKind, ArtifactManifest, TrustRing as StoredRing,
 };
-use harness_store::{Change, stricter};
+use harness_store::{Change, ErrorCode, stricter};
 use harness_trust::paths::Ring0List;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -118,7 +119,7 @@ fn says_what_it_is(app: &App, new: &ArtifactManifest) -> Result<(), KernelError>
     ))
 }
 
-/// The change starts from what is live now, and the owner has this kind of change switched on. It is asked before the comparison, and
+/// The change starts from what is in use now (`core_base.rs`), and the owner has this kind of change switched on. It is asked before the comparison, and
 /// again in the transaction that keeps the candidate.
 pub fn starts_from_live(app: &App, wish: &Wish<'_>) -> Result<(), KernelError> {
     let is_new = wish.mode == Mode::OrganicGrowth;
@@ -128,9 +129,25 @@ pub fn starts_from_live(app: &App, wish: &Wish<'_>) -> Result<(), KernelError> {
         Part::Evolution
     };
     app.guards.kill_switch.allows(part)?;
-    let live = app.store.artifacts.current(wish.artifact_id)?;
-    if live.as_deref() != wish.baseline_sha256 || live.is_none() != is_new {
-        return Err(KernelError::from(LedgerError::StaleBase));
+    let artifacts = &app.store.artifacts;
+    let stale = || KernelError::from(LedgerError::StaleBase);
+    if wish.baseline_sha256.is_none() != is_new {
+        return Err(stale());
+    }
+    let new = artifacts.get_manifest(wish.artifact_id, wish.sha256)?;
+    let old = wish
+        .baseline_sha256
+        .map(|digest| artifacts.get_manifest(wish.artifact_id, digest));
+    let old = match old.transpose() {
+        Err(error) if error.code() == ErrorCode::NotFound => return Err(stale()),
+        found => found?,
+    };
+    // Whoever changes the judge hears that, and not that the judge has another text by now.
+    if let Some(judge) = old.iter().chain([&new]).find_map(core_base::judge_in) {
+        return Err(is_ring0(judge));
+    }
+    if !core_base::is_in_use(app, wish.baseline_sha256, old.as_ref(), &new)? {
+        return Err(stale());
     }
     Ok(())
 }

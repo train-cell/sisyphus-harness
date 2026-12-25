@@ -52,6 +52,12 @@ impl AutoPromote {
         }
     }
 
+    /// The checkout of this program. Its Ring 0 judges, and its files are the core.
+    #[must_use]
+    pub fn checkout(&self) -> Option<&Path> {
+        self.checkout.as_deref()
+    }
+
     fn seal(&self) -> Result<()> {
         let checkout = self.checkout.as_ref().ok_or_else(|| {
             GuardError::new(

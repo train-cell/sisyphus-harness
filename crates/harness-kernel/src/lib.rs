@@ -10,6 +10,7 @@ mod built_in;
 pub mod catalog;
 pub mod cli;
 pub mod clock;
+pub mod core_base;
 pub mod counting;
 pub mod envelope;
 pub mod errors;

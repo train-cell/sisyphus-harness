@@ -263,3 +263,43 @@ fn only_the_engine_proposes_and_a_worker_sees_nothing() {
         "ERR_NOT_FOUND"
     );
 }
+
+/// Plan §10.8, D57: the core has no version in the store. What it is stands in the checkout of the kernel, and here that is this repository.
+#[test]
+fn a_change_of_the_core_starts_from_the_checkout_of_the_kernel() {
+    let mut desk = Desk::new();
+    let path = "packages/runtime/src/clock.ts";
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let text = std::fs::read_to_string(checkout.join(path)).unwrap();
+    let better = format!("{text}\n// Καλύτερα.\n");
+    let core = |desk: &mut Desk, files: &[File<'_>]| {
+        desk.stage("core.clock", "core_code", "ring_1", files)
+    };
+    let new = core(&mut desk, &[(path, &better)]);
+
+    // Another text than the one that runs, also one that the engine has made live in the store.
+    let other = core(&mut desk, &[(path, "export {};\n")]);
+    let ask = desk.wish("cand-1", "core.clock", &other, &new);
+    assert_eq!(desk.refusal(ask), "ERR_STALE_BASE");
+    // A new file in a place where one stands is a change of that file, and says so.
+    let trial = desk.trial("core.clock", "growth");
+    let ask = wish("cand-1", "core.clock", None, &new, &trial);
+    assert_eq!(desk.refusal(ask), "ERR_STALE_BASE");
+
+    let old = core(&mut desk, &[(path, &text)]);
+    let ask = desk.wish("cand-1", "core.clock", &old, &new);
+    let made = call(&mut desk.system, "promotion.propose", ask);
+    let candidate = &made["candidate"];
+    assert_eq!(candidate["trust_ring"], "ring_1");
+    assert_eq!(candidate["summary"]["files"], json!([path]));
+
+    let files = [(
+        "packages/runtime/src/nothing-of-this-name.ts",
+        "export {};\n",
+    )];
+    let new = desk.stage("core.more", "core_code", "ring_1", &files);
+    let trial = desk.trial("core.more", "growth");
+    let ask = wish("cand-2", "core.more", None, &new, &trial);
+    let made = call(&mut desk.system, "promotion.propose", ask);
+    assert_eq!(made["candidate"]["trust_ring"], "ring_1");
+}
