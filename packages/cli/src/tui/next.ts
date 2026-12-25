@@ -62,7 +62,8 @@ export async function startNext(given: Given): Promise<Next | null> {
   };
   let copy: { readonly from: string; readonly made: Copy } | null = null;
   const inCopy = async (project: FoundProject, runId: string): Promise<FoundProject> => {
-    if (mode !== "worktree" || last.contract.mode === "worktree") return project;
+    const hasCopy = last.contract.mode === "worktree" || last.hasCopy === true;
+    if (mode !== "worktree" || hasCopy) return project;
     const { repo_root } = await system.call("ledger.session_get", { session_id: sessionId });
     const from = project.ref.root;
     copy = {

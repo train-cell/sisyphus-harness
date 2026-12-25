@@ -233,7 +233,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   // Two conversations never share a copy, so a fork gets its own.
   const needsCopy =
     needsParts(way.choice.way) ||
-    (mode === "worktree" && (before === null || before.isFork || modeIn(before) !== "worktree"));
+    (mode === "worktree" &&
+      before?.hasCopy !== true &&
+      (before === null || before.isFork || modeIn(before) !== "worktree"));
   const home = before?.home ?? found.ref.root;
   const copy = needsCopy ? await copyFor(kept, shortId({ run_id }), io.env, home) : null;
   const project = copy?.project ?? kept;
