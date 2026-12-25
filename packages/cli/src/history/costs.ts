@@ -27,7 +27,8 @@ export function accountsText(
       ? []
       : [
           monthText(
-            words.sinceMonth(numbers.day(since_last_costs.from_utc)),
+            // The months of the kernel begin in UTC, and west of it the day before would stand here.
+            words.sinceMonth(since_last_costs.from_utc.slice(0, 10)),
             since_last_costs,
             numbers,
             look,
@@ -94,10 +95,10 @@ class Numbers {
     return value.toLocaleString(this.#place, { maximumFractionDigits: 0 });
   }
 
-  /** Both measures, never their sum. Local work has no price, so it shows no dollars. */
+  /** Both measures, never their sum. Local work costs nothing, so it shows no dollars. A price that nobody knows is not nothing. */
   both({ tokens, cost_usd, is_cost_known }: Spent): string {
     const text = this.#tokens(tokens);
-    if (cost_usd === 0) return text;
+    if (cost_usd === 0) return is_cost_known ? text : `${text}, ${this.words.noPrice}`;
     const usd = this.#usd(cost_usd);
     return `${text}, ${is_cost_known ? usd : this.words.atLeast(usd)}`;
   }

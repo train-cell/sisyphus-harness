@@ -37,8 +37,12 @@ const inGreek = (around: Around = {}): Around => ({
   env: { ...shop.env, LANG: "el_GR.UTF-8" },
 });
 
-/** A run of the engine below the one that asks for its trials, and what it uses. */
-async function compares(run_id: string, tokens: number): Promise<void> {
+/** A run of the engine below the one that asks for its trials, and what it uses. `null`: nobody knows the price. */
+async function compares(
+  run_id: string,
+  tokens: number,
+  cost_usd: number | null = 0,
+): Promise<void> {
   const { system } = shop.at;
   const night = await system.call("run.get", { run_id: "run-night" });
   const contract = contractOf({
@@ -49,9 +53,9 @@ async function compares(run_id: string, tokens: number): Promise<void> {
   await system.call("run.submit", { ...wish, command_id: randomUUID() });
   const asks = { run_id, lease_epoch: 0, attempt: 1, provider_id: "local" };
   const { entry_id } = await system.call("guards.reserve", {
-    ...{ ...asks, tokens_high: tokens, cost_usd_high: 0 },
+    ...{ ...asks, tokens_high: tokens, cost_usd_high: cost_usd },
   });
-  const used = { outcome: "used", tokens, cost_usd: 0 } as const;
+  const used = { outcome: "used", tokens, ...(cost_usd === null ? {} : { cost_usd }) } as const;
   await system.call("guards.settle", { run_id, lease_epoch: 0, entry_id, ...used });
 }
 
@@ -103,6 +107,15 @@ describe("what the harness spends on itself", () => {
     const seen = await shop.cli(["evolve", "costs"]);
     expect(seen.out).toContain("! No new trial begins by itself");
     expect(seen.out).not.toContain("The first month ends");
+    // The month of the kernel begins at midnight in UTC, and at this moment it is still the day before in New York.
+    const { since_last_costs } = await costs();
+    const first = since_last_costs?.from_utc.slice(0, 10);
+    expect(first).toMatch(/^\d{4}-\d\d-01$/);
+    for (const zone of ["America/New_York", "Pacific/Auckland"]) {
+      vi.stubEnv("TZ", zone);
+      expect((await shop.cli(["evolve", "costs"])).out).toContain(`Since ${first}, the last month`);
+    }
+    vi.stubEnv("TZ", undefined);
     // One case.
     const one = await shop.cli(["evolve", "go-on", "case-cand-two"], inGreek());
     expect(one.out).toBe("✓ Μπορεί να ξεκινήσει μία δοκιμή για case-cand-two.\n");
@@ -137,5 +150,18 @@ describe("what the harness spends on itself", () => {
     expect([all.exit, all.out]).toEqual([0, expect.stringContaining("may try again")]);
     await four();
     expect((await shop.cli(["doctor", "--no-servers"])).out).toMatch(/Its own parts +in order/);
+  });
+
+  it("does not look free when nobody knows the price", async () => {
+    shop.limits({ day: { max_cost_usd: null }, month: { max_cost_usd: null } });
+    await compares("run-elsewhere", 10, null);
+    expect(await costs()).toMatchObject({
+      last_30_days: { spent: { tokens: 10, cost_usd: 0, is_cost_known: false } },
+    });
+    const seen = await shop.cli(["evolve", "costs"]);
+    expect(seen.out).toMatch(/ spent +10 tokens, price not known\n +saved +0 tokens\n/);
+    const greek = await shop.cli(["evolve", "costs"], inGreek({ columns: 48 }));
+    expect(greek.out).toMatch(/ ξόδεψε +10 tokens, άγνωστη τιμή\n/);
+    for (const line of greek.out.split("\n")) expect(cells(line)).toBeLessThanOrEqual(48);
   });
 });
