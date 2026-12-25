@@ -81,7 +81,9 @@ export class WorkTree {
       await Promise.all(Array.from({ length: AT_ONCE }, work));
     }
     this.#known = next;
-    return new Map([...next].map(([path, { state }]) => [path, state]));
+    // In one order, whichever file was read first: a repository can have one file under two names, and the first one counts.
+    const paths = [...next].map(([path, { state }]) => [path, state] as const);
+    return new Map(paths.sort(([one], [other]) => (one < other ? -1 : 1)));
   }
 
   /** The content of a state that a look has seen, or null when it was not kept. */

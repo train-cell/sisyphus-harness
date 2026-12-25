@@ -52,5 +52,6 @@ export async function otherSpelling(root: string, path: string): Promise<string 
   const keyOf = (name: string) => name.normalize("NFC").toLowerCase();
   if (folder === null || names.some((name) => name.normalize("NFC") === wanted)) return null;
   const name = names.find((one) => keyOf(one) === keyOf(wanted));
-  return name === undefined ? null : relative(root, join(folder, name));
+  // The folder has its real name here, so the project needs its own too: a link can stand above it.
+  return name === undefined ? null : relative(await realpath(root), join(folder, name));
 }

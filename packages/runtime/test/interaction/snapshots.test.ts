@@ -25,7 +25,13 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_KEPT_BYTES, putBack, sha256Of, takeAway } from "../../src/interaction/files.ts";
-import { applyRewind, type Done, type Plan, planRewind } from "../../src/interaction/rewind.ts";
+import {
+  applyRewind,
+  type Done,
+  dropParts,
+  type Plan,
+  planRewind,
+} from "../../src/interaction/rewind.ts";
 import { withSnapshots } from "../../src/interaction/snapshots.ts";
 import { WorkTree } from "../../src/interaction/work-tree.ts";
 import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
@@ -360,6 +366,20 @@ describe("a rewind", () => {
     expect(await textOf(join(root, "other", "x"))).toBe("other");
   });
 
+  it("says how the disk spells a name now, also when a link stands above the project", async () => {
+    const h = await setup();
+    const { root } = h;
+    const linked = join(root, "..", "linked");
+    await symlink(root, linked);
+    await writeFile(join(root, "a.txt"), "one");
+    await change(h, 1, "c1", () => rename(join(root, "a.txt"), join(root, "A.txt")));
+    for (const top of [root, linked]) {
+      const { kept, actions } = await planRewind(top, runsOf(h), { session: SESSION, run: RUN });
+      expect(actions).toEqual([]);
+      expect(kept).toEqual([{ path: "a.txt", why: "only the letters of its name: it is A.txt" }]);
+    }
+  });
+
   it("counts a change once when git has the file under two spellings of its name", async () => {
     const h = await setup();
     const { root } = h;
@@ -370,8 +390,9 @@ describe("a rewind", () => {
     // As a repository has it that was made on a disk where the two are two files.
     const { stdout } = await git("rev-parse", ":a.txt");
     await git("update-index", "--add", "--cacheinfo", `100644,${stdout.trim()},A.txt`);
-    await change(h, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
-    await change(h, 2, "c2", () => writeFile(join(root, "a.txt"), "three"));
+    // Often, because the two are read side by side and either can be ready first.
+    for (let turn = 1; turn <= 40; turn += 1)
+      await change(h, turn, `c${turn}`, () => writeFile(join(root, "a.txt"), `at ${turn}`));
     const done = await back(h);
     expect({ kept: done.kept, failed: done.failed }).toEqual({ kept: [], failed: [] });
     expect(await textOf(join(root, "a.txt"))).toBe("one");
@@ -553,6 +574,39 @@ describe("a rewind", () => {
 });
 
 describe("a look that fails, and a file that a person makes in the moment of a rewind", () => {
+  it("a rewind that is at work keeps its half written files", async () => {
+    const h = await setup();
+    const { root } = h;
+    const names = Array.from({ length: 24 }, (_, at) => `f${at}.txt`);
+    for (const name of names) await writeFile(join(root, name), Buffer.alloc(2_000_000, name));
+    await change(h, 1, "c1", async () => {
+      for (const name of names) await writeFile(join(root, name), "two");
+    });
+    const plan = await planOf(h);
+    const before = new Set(h.stores.keys());
+    const rewinding = applyOf(h, plan);
+    let ended = false;
+    void rewinding.finally(() => {
+      ended = true;
+    });
+    let seen = 0;
+    while (!ended) {
+      // What another rewind reads of it in this moment.
+      const open = runsOf(h).filter(({ runId }) => !before.has(runId));
+      await dropParts(
+        root,
+        open.map((run) => ({ ...run, isOpen: true })),
+      );
+      seen += (await readdir(root)).filter((name) => name.endsWith(".part")).length;
+    }
+    const done = await rewinding;
+    expect({ failed: done.failed, restored: done.restored.length }).toEqual({
+      failed: [],
+      restored: names.length,
+    });
+    expect(seen).toBeGreaterThan(0);
+  });
+
   it("a file that is another one by now is neither written over nor taken away", async () => {
     const { root } = await setup();
     const file = join(root, "a.txt");

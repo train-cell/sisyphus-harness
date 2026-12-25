@@ -27,7 +27,7 @@ import type { Command, Invocation } from "../command.ts";
 import { PersonNeeded, Refused, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
-import { findRun, isRewind, rewindGoal, shortId } from "../runs.ts";
+import { findRun, hasEnded, isRewind, rewindGoal, shortId } from "../runs.ts";
 import { count, type Look, wrapped } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
 import { newRunId } from "../work/begin.ts";
@@ -354,9 +354,10 @@ export async function recordsFrom(
   }
   const records: RunRecord[] = [];
   for (const { run_id } of listed.slice(start)) {
-    const { contract } = await system.call("run.get", { run_id });
-    if (contract.project.root !== root) continue;
-    records.push({ runId: run_id, events: await eventsOf(system, run_id) });
+    const run = await system.call("run.get", { run_id });
+    if (run.contract.project.root !== root) continue;
+    const isOpen = !hasEnded(run);
+    records.push({ runId: run_id, events: await eventsOf(system, run_id), isOpen });
   }
   return records;
 }

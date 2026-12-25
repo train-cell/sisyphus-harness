@@ -35,6 +35,8 @@ export interface Target {
 export interface RunRecord {
   readonly runId: string;
   readonly events: readonly RunEvent[];
+  /** It had not ended when somebody asked for its events, so it may be at work. */
+  readonly isOpen?: boolean;
 }
 
 export interface Action {
@@ -96,10 +98,10 @@ export function logOf(runs: readonly RunRecord[], target: Target, keyOf?: KeyOf)
   return log;
 }
 
-/** Takes the half written files away that a killed rewind has left beside the files of the project. */
+/** Takes the half written files away that a killed rewind has left beside the files of the project. One that is at work needs its own. */
 export async function dropParts(root: string, runs: readonly RunRecord[]): Promise<void> {
   const log = new FileLog();
-  for (const { runId, events } of runs) log.add(runId, events);
+  for (const { runId, events, isOpen } of runs) if (isOpen !== true) log.add(runId, events);
   for (const { path, call_id } of log.cut) await dropPart(root, path, call_id);
 }
 
