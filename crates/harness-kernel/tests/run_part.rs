@@ -6,163 +6,16 @@
 
 mod common;
 
-use common::Client;
-use common::candidates::written;
-use common::evolving::{Lab, Task, code_of, sha256};
-use common::installed::lab_with_kit;
-use common::machine::{contract, ok, project, refused, submit, submitted_in};
+use common::evolving::code_of;
+use common::machine::{ok, project, refused, submitted_in};
+use common::parts::{
+    LONG, METHOD, PART, READS, RUNS, Run, WRITES, comes_into_canary, files, in_use, lab, places,
+    staged, trying, until,
+};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
-
-const METHOD: &str = "trust.run_part";
-const PART: &str = "tool.words";
-const LONG: Duration = Duration::from_secs(120);
-const RUNS: &str = r#"{"permission": "process_exec", "scopes": ["entry.mjs"]}"#;
-const READS: &str = r#"{"permission": "fs_read", "scopes": ["."]}"#;
-const WRITES: &str = r#"{"permission": "fs_write", "scopes": ["."]}"#;
-/// A tool pack with a tool for each thing that a test wants to see.
-const TOOLS: &str = r#"
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { setTimeout as sleep } from "node:timers/promises";
-const refuse = (code) => Object.assign(new Error(`δεν γίνεται: ${code}`), { code });
-const seen = async (act) => { try { return await act(); } catch (error) { return `NO ${error.code ?? error.cause?.code ?? error.message}`; } };
-const TOOLS = {
-  count: ({ text }) => text.split(/\s+/u).filter(Boolean).length,
-  which: () => "VERSION",
-  say: ({ text }) => { console.log(`{"ok":true,"answer":"λάθος"}`); console.error("θόρυβος"); return text; },
-  nothing: () => undefined,
-  crash: () => process.exit(3),
-  long: () => "x".repeat(2 << 20),
-  wait: async () => { setInterval(() => {}, 1000); await sleep(60_000); return "τέλος"; },
-  leave: () => { setInterval(() => {}, 1000); return "έμεινε κάτι"; },
-  read: ({ path }) => seen(() => readFileSync(path, "utf8")),
-  write: ({ path }) => seen(() => { writeFileSync(path, "x"); return existsSync(path) ? "written" : "nothing"; }),
-  net: ({ port }) => seen(async () => (await fetch(`http://127.0.0.1:${port}/`)).status),
-  start: () => seen(async () => (await import("node:child_process")).execFileSync("/usr/bin/id").toString()),
-  env: () => Object.keys(process.env).sort(),
-  where: ({}, project) => ({ project, here: process.cwd() }),
-};
-export async function run({ tool, args }, { project }) {
-  if (!Object.hasOwn(TOOLS, tool)) throw refuse("ERR_TOOL");
-  return TOOLS[tool](args, project);
-}
-"#;
-
-/// Everything in it that is on the way of a part, with automatic promotion on.
-fn lab() -> Lab {
-    let mut lab = lab_with_kit();
-    let on = json!({"enabled": true});
-    ok(&mut lab.owner, "guards.set_autopromote", on);
-    lab
-}
-
-fn manifest(rights: &[&str]) -> String {
-    format!(
-        r#"{{"organ_id": "{PART}", "kind": "toolpack", "ring": "ring_2b", "permissions": [{}]}}"#,
-        rights.join(", ")
-    )
-}
-
-/// The files of a version that calls itself so.
-fn files(version: &str, rights: &[&str]) -> Vec<(&'static str, String)> {
-    vec![
-        ("entry.mjs", TOOLS.replace("VERSION", version)),
-        ("organ.json", manifest(rights)),
-    ]
-}
-
-/// Lays a version into the store. Nobody has accepted it yet.
-fn staged(lab: &mut Lab, id: &str, ring: &str, files: &[(&str, String)]) -> String {
-    let named: Vec<(&str, &str)> = files.iter().map(|(name, text)| (*name, &**text)).collect();
-    let manifest = written(&lab.home, id, "mcp_policy", ring, &named);
-    ok(
-        &mut lab.system,
-        "store.stage_candidate",
-        json!({"candidate": id, "manifest": manifest}),
-    );
-    manifest["sha256"].as_str().unwrap().to_owned()
-}
-
-/// A change with these files, with the word of the gate and the yes of the owner.
-fn accepted(lab: &mut Lab, change: &str, files: &[(&str, String)]) -> String {
-    let mut wish = lab.wish_as(change, PART, "mcp_policy", "ring_2b", change);
-    let sha256 = staged(lab, PART, "ring_2b", files);
-    wish["sha256"] = json!(sha256);
-    ok(&mut lab.system, "promotion.propose", wish);
-    let receipt = "a".repeat(64);
-    lab.raw(&format!("UPDATE evolution_candidates SET conformance_receipt_sha256 = '{receipt}' WHERE candidate_id = '{change}'"));
-    comes_into_canary(lab, change);
-    sha256
-}
-
-fn comes_into_canary(lab: &mut Lab, change: &str) {
-    lab.decide(change, "accept", "owner", 0.0);
-    lab.approve(change);
-    lab.step("promotion.start_shadow", change);
-    let story = lab.step("promotion.start_canary", change);
-    assert_eq!(story["status"], "canary", "{story}");
-}
-
-/// The same, and in use for everybody.
-fn in_use(lab: &mut Lab, change: &str, files: &[(&str, String)]) -> String {
-    let sha256 = accepted(lab, change, files);
-    lab.sessions(change, 20, |_| Task::Good);
-    let story = lab.step("promotion.promote", change);
-    assert_eq!(story["status"], "promoted", "{story}");
-    sha256
-}
-
-/// A run of a person in a real project.
-struct Run {
-    id: String,
-    root: PathBuf,
-    lease: i64,
-}
-
-impl Run {
-    fn new(lab: &mut Lab, id: &str) -> Self {
-        let root = project(&lab.home);
-        let made = submitted_in(&mut lab.system, id, &root, "ask");
-        Self {
-            id: id.to_owned(),
-            root,
-            lease: made["run"]["lease_epoch"].as_i64().unwrap(),
-        }
-    }
-
-    fn ask(&self, sha256: &str, tool: &str, args: Value) -> Value {
-        json!({"run_id": self.id, "lease_epoch": self.lease, "artifact_id": PART, "sha256": sha256,
-               "input": {"tool": tool, "args": args}})
-    }
-
-    fn answer(&self, system: &mut Client, sha256: &str, tool: &str, args: Value) -> Value {
-        let told = ok(system, METHOD, self.ask(sha256, tool, args));
-        assert_eq!(told["refusal"], Value::Null, "{told}");
-        assert_eq!(told["end"], "exited");
-        told["answer"].clone()
-    }
-
-    fn refusal(&self, system: &mut Client, sha256: &str, tool: &str) -> (String, String) {
-        let told = ok(system, METHOD, self.ask(sha256, tool, json!({})));
-        assert_eq!(told["answer"], Value::Null, "{told}");
-        let word = |value: &Value| value.as_str().unwrap().to_owned();
-        (word(&told["end"]), word(&told["refusal"]["code"]))
-    }
-}
-
-/// The folders in which parts of this home work.
-fn places(lab: &Lab) -> usize {
-    let home = lab.home.path().canonicalize().unwrap();
-    let prefix = format!("hk-{}-", &sha256(home.to_str().unwrap().as_bytes())[..6]);
-    let all = fs::read_dir(std::env::temp_dir()).unwrap();
-    all.filter(|entry| {
-        let name = entry.as_ref().unwrap().file_name();
-        name.to_string_lossy().starts_with(&prefix)
-    })
-    .count()
-}
+use std::time::Instant;
 
 #[test]
 fn a_tool_that_the_harness_has_grown_answers_in_a_run() {
@@ -476,27 +329,4 @@ fn a_part_without_a_right_or_a_program_is_refused_before_anything_starts() {
     let mut stale = trying(&mut lab, "replay", "shell").ask(&sha256, "which", json!({}));
     stale["lease_epoch"] = json!(7);
     assert_eq!(refused(&mut lab.system, METHOD, stale), "ERR_STALE_LEASE");
-}
-
-/// A run of another origin than a person, with this class of tools.
-fn trying(lab: &mut Lab, origin: &str, class: &str) -> Run {
-    let id = format!("run-{origin}-{class}");
-    let root = project(&lab.home);
-    let session = json!({"session_id": format!("sess-{id}"), "surface": "tui", "mode": "ask", "model_profile": "default", "project_id": "proj-alpha"});
-    ok(&mut lab.system, "ledger.session_create", session);
-    let caps = json!({"max_tokens": 1000});
-    let mut wish = contract(&id, &format!("sess-{id}"), root.to_str().unwrap(), caps);
-    wish["tool_classes"] = json!([class]);
-    let made = submit(&mut lab.system, wish, json!({"origin_id": origin}));
-    let lease = made["run"]["lease_epoch"].as_i64().unwrap();
-    Run { id, root, lease }
-}
-
-/// Sooner than the longest time of a part, so a program that ends by itself does not count as one that was ended.
-fn until(mut is_so: impl FnMut() -> bool) {
-    let end = Instant::now() + LONG / 2;
-    while !is_so() {
-        assert!(Instant::now() < end, "it never happens");
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }

@@ -24,6 +24,7 @@ pub mod kills;
 pub mod loss;
 pub mod machine;
 pub mod models;
+pub mod parts;
 pub mod provider;
 pub mod review;
 pub mod sandbox;
