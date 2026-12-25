@@ -93,7 +93,11 @@ describe("Proof", () => {
     socket.close();
     await expect.poll(() => server.streams, { timeout: 5_000 }).toBe(0);
 
-    // 6. A reader that does not read is too slow: the server gives it a reset, and then everything after the reset, once.
+    // 6. A reader that does not read is too slow. Whether the server gives it a reset depends on how fast the bytes leave the server, and
+    // this test does not decide that. It waits for the reader to reach the last event, or for a reset to the run as it stands, which
+    // already holds the last event. Then it checks what came: each event follows the one before it, each reset takes the reader to the
+    // run as it stands, and the reader ends at the last event. A reset that is given in the middle of the stream is what the server gives
+    // a reader that is too slow; the reset that is given while the reader waits for the kernel is tested in follow.test.ts.
     const tight = await lab.serve({
       follow: { limits: { events: 10, bytes: 1 << 20 }, pauseMs: () => 50 },
     });
@@ -102,21 +106,28 @@ describe("Proof", () => {
     await three.says("ζ");
     const slow = tightBrowser.follow("run-proof-3", 0);
     expect(seqsIn(await until(slow, isType("live")))).toEqual([1]);
-    // A reader that takes nothing fills the buffer of the server, as the follow tests show: two hundred events are enough for it.
     await three.says(...count(200));
     const rest = await until(
       slow,
-      (message) => message.type === "event" && message.event.run_seq >= 201,
+      (message) =>
+        (message.type === "event" && message.event.run_seq >= 201) ||
+        (message.type === "reset" && message.cursor >= 201),
     );
-    // What came before the reset is in order and has no gap. The reset may drop frames in the middle; after it, every event comes once.
-    const at = rest.findIndex(isType("reset"));
-    expect(at).toBeGreaterThan(0);
-    const before = seqsIn(rest.slice(0, at));
-    const after = seqsIn(rest.slice(at + 1));
-    expect(before).toEqual(from(2, 2 + before.length - 1));
-    expect(after.at(-1)).toBe(201);
-    expect(after).toEqual(from(after[0] ?? 0, 201));
-    expect(after[0] ?? 0).toBeGreaterThan(before.at(-1) ?? 0);
+    let held = 1;
+    for (const message of rest) {
+      if (message.type === "event") {
+        expect(message.event.run_seq).toBe(held + 1);
+        held = message.event.run_seq;
+      } else if (message.type === "reset") {
+        expect(message.cursor).toBeGreaterThanOrEqual(held);
+        held = message.cursor;
+      } else {
+        throw new Error(
+          `the slow reader heard ${message.type}, which is neither an event nor a reset`,
+        );
+      }
+    }
+    expect(held).toBe(201);
     await slow.return(undefined);
 
     // 7. Leaving the streams stops nothing: the run that was followed is still going, and it still takes what is written to it.
