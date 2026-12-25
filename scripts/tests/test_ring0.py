@@ -96,6 +96,13 @@ def test_seal_notices_changed_missing_and_new_files(sandbox_repo: Path) -> None:
         (".cache/target/release/Harness-Kernel", True),
         (".cache/target/debug/harness-code", False),
         (".cache/target/debug/deps/a.o", False),
+        # The kit that the kernel starts, with what it loads.
+        ("packages/organ-sdk/src/judge.ts", True),
+        ("node_modules/.pnpm/zod@4.6.7/node_modules/zod/index.js", True),
+        ("packages/protocol/node_modules/zod", True),
+        ("packages/organ-sdk/node_modules/@harness/protocol", True),
+        ("packages/hooks/src/runner.ts", False),
+        ("examples/one/node_modules/a.js", False),
     ],
 )
 def test_ring0_paths(name: str, expected: bool) -> None:

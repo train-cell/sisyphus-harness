@@ -177,7 +177,8 @@ The prompt cost counts every text but `organ.json`, `checksums.json` and `cases.
 more than a model will see.
 
 This report is for you. Nobody can hand it in. When the harness has proposed a part, the kernel starts the same check itself, on the version
-in its own store, and keeps the receipt that the gate reads (`promotion.check_part`).
+in its own store, and keeps the receipt that the gate reads (`promotion.check_part`). So the kit is Ring 0, like everything that it loads
+(`@harness/protocol` and zod): no run of the harness writes it, and it takes no other package.
 
 ## A plugin of a stranger
 

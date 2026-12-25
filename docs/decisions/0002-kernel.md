@@ -1080,6 +1080,9 @@ when both digests are those of now. One check runs at a time (`ERR_KIT_BUSY`). A
 minutes, or that was changed while it worked is `ERR_KIT_SILENT`, and nothing is written. The kit ends with whoever has asked: when the caller is gone it is
 told to end, and when the kernel dies it ends by itself, each time after its own kernel. A folder goes only when no kernel works in it any more. What a killed
 kernel leaves is taken away at the next start of the same home. After the gate has accepted a version, no check changes that (`ERR_GATE_HAS_ACCEPTED`).
+The kit runs with all rights of the person, so it is Ring 0, and so is each file that it loads (D55): its own, the ones of `packages/protocol`, and zod. The
+links in `packages/*/node_modules/`, which say which real file a package is, are on the list for every package. `scripts/tests/test_kit_imports.py` follows the
+imports of the kit.
 
 **A tool that the harness has grown answers in a run (M5.1, D51).** `trust.run_part` adds one method for the system. It names the run with its lease, the part, the
 version and the input. Nobody is asked: the yes to the change was the yes to exactly these files. So the kernel looks that the run works with this very version

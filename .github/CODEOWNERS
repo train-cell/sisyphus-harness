@@ -20,6 +20,9 @@
 /python/tests/harness_protocol/  @owner
 /.venv/                          @owner
 /.cache/target/*/harness-kernel  @owner
+/packages/organ-sdk/             @owner
+/node_modules/                   @owner
+/packages/*/node_modules/        @owner
 /Cargo.toml                      @owner
 /Cargo.lock                      @owner
 /package.json                    @owner

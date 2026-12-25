@@ -26,7 +26,8 @@ const KIT: Program = Program {
     who: "the plugin kit",
     code: "ERR_KIT_SILENT",
 };
-/// The files of the kit. All rules of a check stand in them. The packages that it uses only carry its commands to its kernel.
+/// The files of the kit. All rules of a check stand in them. The kernel client that it uses only carries its commands to its kernel. No run
+/// writes any of these files (decision D55).
 const FILES: &str = "packages/organ-sdk/src";
 /// It starts the program of a part, in a check and in a run.
 const HOST: &str = "packages/organ-sdk/src/host.mjs";
