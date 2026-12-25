@@ -130,3 +130,16 @@ fn the_order_of_things_says_what_came_after_an_undo_and_not_the_clock() {
     books.days(366);
     assert_eq!(books.saving().tasks, tasks + 5);
 }
+
+#[test]
+fn a_case_in_other_letters_is_the_same_case() {
+    let books = Books::new();
+    books.in_use("cand-1", TEXT, EACH);
+    books.in_use_with("cand-2", "rule.other", EACH, |new| {
+        new.candidate.cluster_id = "CASE-1".into();
+    });
+    let told = books.read();
+    let of_each = told.accounts.iter().filter_map(|one| one.saving);
+    let largest = of_each.map(|one| one.saved.tokens).max().unwrap();
+    assert_eq!(told.last_30_days.saved.tokens, largest);
+}

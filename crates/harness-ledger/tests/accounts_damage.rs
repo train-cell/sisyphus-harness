@@ -6,6 +6,7 @@ mod common;
 
 use common::books::{Books, TEXT};
 use harness_ledger::evolution::accounts::{self, Damage};
+use harness_ledger::evolution::economics;
 
 const EACH: (i64, i64) = (10_000, 7_000);
 
@@ -204,4 +205,28 @@ fn a_change_whose_case_does_not_read_is_a_case_of_its_own() {
         .0
         .raw("UPDATE trials SET cluster_id = x'ff00' WHERE rowid = 2");
     assert_eq!(books.read().accounts.len(), 2);
+}
+
+#[test]
+fn the_record_of_a_change_shows_never_less_than_what_was_used_and_what_is_put_aside() {
+    let books = Books::new();
+    let trial = books.tries("one", 400_000, Some(4.0));
+    books.0.propose("cand", "rule.one", "one", |new| {
+        new.trial_id = trial;
+        new.candidate.cluster_id = "case-one".into();
+        new.economics.trial_cost_tokens = Some(400_000);
+        new.economics.trial_cost_usd = Some(4.0);
+        new.economics.expected_saving_30d_tokens = Some(400_001);
+    });
+    let record = |books: &Books| {
+        books.is_paused();
+        let told = economics::get(&books.0.ledger, "cand").unwrap().unwrap();
+        (told.trial_cost_tokens, told.trial_cost_usd)
+    };
+    assert_eq!(record(&books), (Some(400_000), Some(4.0)));
+    books.reserves("work-one", 2, 1_000, Some(0.5));
+    assert_eq!(record(&books), (Some(401_000), Some(4.5)));
+    // Nobody knows what this one can cost at most.
+    books.reserves("work-one", 3, 1_000, None);
+    assert_eq!(record(&books), (Some(402_000), None));
 }

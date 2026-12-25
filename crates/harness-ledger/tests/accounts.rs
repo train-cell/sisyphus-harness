@@ -118,17 +118,17 @@ fn the_record_of_a_change_says_what_was_counted_and_no_longer_what_was_expected(
             .expect("a record")
     };
     common::candidates::trial(&world.ledger, TEXT, "evolution");
-    let open = books.reserves_below("trial", 90_000, Some(0.75));
     let tasks = books.in_use("cand", TEXT, (10_000, 7_000));
+    let open = books.reserves_below("trial", 90_000, Some(0.75));
     let expected = record("cand");
     assert!(!books.is_paused());
-    // The trial still has something put aside, so nobody knows its cost, and the guess stays.
+    // What is put aside can be spent in the next moment, so it stands in the record until the request has ended.
     assert_eq!(
         (
             record("cand").trial_cost_tokens,
             record("cand").trial_cost_usd
         ),
-        (expected.trial_cost_tokens, expected.trial_cost_usd)
+        (Some(90_000), Some(0.75))
     );
     budget::settle(&world.ledger, &open, 0, Some(50_000), Some(0.5)).unwrap();
     assert!(!books.is_paused());

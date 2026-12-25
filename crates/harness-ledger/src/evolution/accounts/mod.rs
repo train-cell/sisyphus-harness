@@ -388,11 +388,11 @@ pub fn record_cost_in(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
     keep_cost(tx, candidate_id, bill)
 }
 
-/// Writes down what a trial has cost, as soon as nothing is put aside for it any more. One that has asked nobody keeps the number that it came
-/// with.
+/// Writes down what a trial has cost, together with what is still put aside for it, because that can be spent in the next moment. One that has
+/// asked nobody keeps the number that it came with.
 fn keep_cost(tx: &Transaction<'_>, candidate_id: &str, bill: Bill) -> Result<()> {
-    let cost = bill.used;
-    if cost == Spent::NOTHING || bill.aside.tokens > 0 {
+    let cost = bill.used.plus(bill.aside);
+    if cost == Spent::NOTHING {
         return Ok(());
     }
     tx.execute(

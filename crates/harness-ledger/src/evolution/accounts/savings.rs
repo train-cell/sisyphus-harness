@@ -182,7 +182,9 @@ fn changes_on(connection: &Connection) -> Result<(BTreeMap<String, Change>, i64)
             part: stored::text(row, 1)
                 .unwrap_or_default()
                 .to_ascii_lowercase(),
-            case: stored::text(row, 2).unwrap_or_else(|| candidate_id.clone()),
+            case: stored::text(row, 2)
+                .unwrap_or_else(|| candidate_id.clone())
+                .to_ascii_lowercase(),
             is_exempt: row.get(3)?,
             each: each_task(connection, &candidate_id, &mut heard)?,
             had_it: had_it.collect::<rusqlite::Result<_>>()?,
