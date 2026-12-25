@@ -282,7 +282,10 @@ describe("the switch of the owner", () => {
   it("stops the proposal of what a person said while learning.corrections is off", async () => {
     const { learned } = await taught("switched-off");
     await letIt(false, "learning.corrections");
-    expect(() => proposals()).toThrow("ERR_EVOLVE_OFF: learning.corrections is off");
+    expect(about(learned)).toMatchObject({ proposed: false, code: "learning_off" });
+    expect(about(learned)?.reason).toBe(
+      "το learning.corrections είναι κλειστό, οπότε δεν προτείνεται τίποτα",
+    );
     await letIt(true, "learning.corrections");
     expect(await candidatesOf(learned)).toEqual([]);
     made(learned);

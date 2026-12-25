@@ -33,6 +33,8 @@ export type Decision =
         | "your_file_says_the_opposite";
       /** The artifact, or the file with its line. */
       readonly where: string;
+      /** Of the version that waits already. The person says yes to exactly this one. */
+      readonly digest?: string | null;
     }
   | {
       readonly kind: "update";
@@ -75,7 +77,8 @@ export async function placeFor(search: Search, shelf: Shelf): Promise<Decision> 
   }
   const same = near.find(({ relation }) => relation === "same");
   if (same !== undefined) {
-    return { kind: "stop", reason: "already_waiting", where: newestOf(same.item).artifact_id };
+    const { artifact_id, sha256 } = newestOf(same.item);
+    return { kind: "stop", reason: "already_waiting", where: artifact_id, digest: sha256 };
   }
   const opposite = near.find(({ relation }) => relation === "opposite");
   if (opposite !== undefined) {

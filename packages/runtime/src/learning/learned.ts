@@ -66,6 +66,8 @@ export interface Learned {
   readonly source: string | null;
   /** The artifact or the file with its line that already has the word. */
   readonly where: string | null;
+  /** Of the version that waits already, so that the person can say yes to exactly that one. */
+  readonly digest: string | null;
   readonly proposal: Proposal | null;
   /** The code of the error when learning failed, or when the record did not take the note about a proposal that stands. */
   readonly error: string | null;

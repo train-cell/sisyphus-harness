@@ -17,13 +17,18 @@ export const IN_GREEK = {
   correction: "Όχι, βάλε pnpm αντί για npm.",
   lesson: "pnpm",
   env: { LANG: "el_GR.UTF-8" },
+  ask: "Να μπει σε χρήση;",
+  undo: "Να αναιρεθεί;",
 } as const;
 export const IN_ENGLISH = {
   name: "in English",
   correction: "No, use yarn instead of npm.",
   lesson: "yarn",
   env: { LANG: "en_US.UTF-8" },
+  ask: "Use this from now on?",
+  undo: "Take this back?",
 } as const;
+export const LANGUAGES = [IN_GREEK, IN_ENGLISH] as const;
 
 /**
  * A run in which the person says yes to each command it asks for, at another terminal, as the approval tests do. The run
@@ -111,4 +116,44 @@ export async function untilTried(shop: Workshop, ms = 60_000): Promise<void> {
     if (Date.now() > end) throw new Error("no try has begun");
     await new Promise((done) => setTimeout(done, 5));
   }
+}
+
+/** The person at a terminal who says yes to the question that is asked there. */
+export const answering = (
+  shop: Workshop,
+  { env }: { readonly env: Readonly<Record<string, string>> },
+  question: string,
+  answer = "ναι",
+): Around => ({
+  env: { ...shop.env, ...env },
+  isTerminal: true,
+  columns: 200,
+  replies: [[question, answer]],
+});
+
+/** Whether a conversation that begins now has these words in its system prompt, where a rule in use stands. */
+export async function hasLessonNow(shop: Workshop, lesson: string): Promise<boolean> {
+  const { player } = await shop.modelSays([YES]);
+  expect((await shop.cli(["run", "Είσαι εδώ;", "--json"])).exit).toBe(0);
+  const messages = player.requests[0]?.request.messages ?? [];
+  return messages.some((one) => one.role === "system" && one.text.includes(lesson));
+}
+
+/** The codes that the learner has written to the record, the newest first. No word of the person is in them. */
+export async function notesOf(shop: Workshop): Promise<string[]> {
+  const asked = { since_utc: "2020-01-01T00:00:00.000Z", limit: 500 };
+  const records = await shop.at.system.call("ledger.query_telemetry", asked);
+  return records
+    .filter(({ metadata }) => isOfLearner(metadata))
+    .map(({ failure_class }) => failure_class ?? "");
+}
+
+/** Only the learner says in which way it has heard something. */
+const isOfLearner = (metadata: unknown): boolean =>
+  typeof metadata === "object" && metadata !== null && "way" in metadata;
+
+/** The tries that the kernel knows, the newest first. */
+export async function triesOf(shop: Workshop) {
+  const { runs } = await shop.at.owner.call("run.list", { origin_id: "replay", limit: 50 });
+  return Promise.all(runs.map(({ run_id }) => shop.at.owner.call("run.get", { run_id })));
 }

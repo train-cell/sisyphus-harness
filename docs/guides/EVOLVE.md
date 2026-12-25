@@ -74,6 +74,7 @@ The answer has a code and a sentence.
 | Code | Meaning |
 |---|---|
 | `off` | the kill switch is on for this kind of change |
+| `learning_off`, `proposals_off` | the switch that this kind of lesson needs is off: `learning.corrections` for what you have said, `evolve.propose` for a skill from a hard task |
 | `check_input`, `explain` | a file or a right was missing. That is explained to the person, and nothing is changed for it |
 | `grow`, `learn` | a new part or a new skill would help, and those are made in another way |
 | `not_shown` | the weakness did not show again on the examples, so it is only watched |

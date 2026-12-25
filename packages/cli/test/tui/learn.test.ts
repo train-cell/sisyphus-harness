@@ -35,22 +35,16 @@ describe("/learn in the interface", () => {
     const at = start();
     await at.sees("no run yet");
     at.type("/learn", KEY.enter);
-    await at.sees("learning is off");
+    await at.sees("Learning is off.");
     expect(at.text).toContain(`${BRAND.command} learn on`);
     at.type("/learn on", KEY.enter);
-    await at.sees("learning is on");
-    at.type("/learn", KEY.enter);
-    await at.sees("learning is on");
+    // Only the answer to this command has the sentence, so nothing older on the screen is taken for it.
+    await at.sees("The last switch also opens new parts");
     at.save("learn-on");
     // The state that the interface set is the state that the command line sees.
-    expect((await shop.cli(["learn"])).out).toContain("learning is on");
+    expect((await shop.cli(["learn"])).out).toContain("Learning is on.");
     at.type("/learn off", KEY.enter);
-    await at.sees("learning is off");
-    let said = "";
-    for (let tries = 0; tries < 50 && !said.includes("learning is off"); tries++) {
-      said = (await shop.cli(["learn"])).out;
-    }
-    expect(said).toContain("learning is off");
-    expect(said).not.toContain("learning is on");
+    await at.sees("What you said yes to stays in use.");
+    expect((await shop.cli(["learn"])).out).toContain("Learning is off.");
   });
 });

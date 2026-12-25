@@ -305,7 +305,8 @@ export class Learner {
     const test = testOf(example, lead.expects, lead.about);
     const planned = await this.#plan(lead, example, test);
     if (planned.draft === null) {
-      return [planned.decision.reason, { where: planned.decision.where }];
+      const { reason, where, digest = null } = planned.decision;
+      return [reason, { where, digest }];
     }
     const { decision, draft } = planned;
     const ofWhatIsInUse = decision.kind === "update" && decision.target.live !== null;
@@ -365,7 +366,8 @@ export class Learner {
 
   #told(code: LearnedCode, way: Way, language: Language, more: Partial<Learned> = {}): Learned {
     const explanation = explain(code, language, more.proposal?.reason ?? null);
-    const nothing = { reason: null, source: null, where: null, proposal: null, error: null };
+    const nowhere = { where: null, digest: null, proposal: null };
+    const nothing = { reason: null, source: null, ...nowhere, error: null };
     return { code, way, language, explanation, ...nothing, ...more };
   }
 

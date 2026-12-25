@@ -39,6 +39,15 @@ export const LEARN_EN = {
   ownSkill: (where: string) =>
     `A skill of yours speaks of it too, and I do not change it: ${where}`,
   sayYes: "See exactly what changes, and say yes or no:",
+  skillFirst: "A skill is compared on other tasks before you are asked. To ask for that:",
+  firstOn: "Learning is off now, and a yes counts only while it is on. First:",
+  proposalsOff: "A skill from your work is only proposed while you let the harness propose:",
+  handedOver: "It is handed over. Nothing is in use yet: a skill is compared on other tasks.",
+  seeIt: "See how it stands with:",
+  noProposal: "The proposal could not be made, and nothing has changed.",
+  atTerminal: "A yes to a lesson is said at a terminal, where you see what changes.",
+  newer: "This lesson has a newer text, which you have not read yet:",
+  which: "Its two words stand below the proposal: /learn yes ARTIFACT DIGEST",
 };
 
 export type LearnWords = typeof LEARN_EN;
@@ -76,4 +85,13 @@ export const LEARN_EL: LearnWords = {
   insteadOf: "Στη θέση του:",
   ownSkill: (where) => `Το λέει και ένα δικό σου skill, και δεν το αλλάζω: ${where}`,
   sayYes: "Δες ακριβώς τι αλλάζει και πες ναι ή όχι:",
+  skillFirst: "Ένα skill συγκρίνεται σε άλλες εργασίες πριν ερωτηθείς. Για να ζητηθεί:",
+  firstOn: "Η μάθηση είναι τώρα κλειστή, και το ναι ισχύει μόνο όταν είναι ανοιχτή. Πρώτα:",
+  proposalsOff: "Skill από την εργασία σου προτείνεται μόνο αν επιτρέπεις προτάσεις:",
+  handedOver: "Παραδόθηκε. Δεν ισχύει τίποτα ακόμη: το skill συγκρίνεται σε άλλες εργασίες.",
+  seeIt: "Δες πού βρίσκεται με:",
+  noProposal: "Η πρόταση δεν έγινε, και δεν άλλαξε τίποτα.",
+  atTerminal: "Το ναι για ένα μάθημα λέγεται σε τερματικό, όπου βλέπεις τι αλλάζει.",
+  newer: "Το μάθημα αυτό έχει νεότερο κείμενο, που δεν το έχεις διαβάσει ακόμη:",
+  which: "Οι δύο λέξεις του είναι κάτω από την πρόταση: /learn yes ARTIFACT DIGEST",
 };

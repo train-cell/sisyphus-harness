@@ -102,6 +102,25 @@ describe("the words", () => {
     for (const [at, text] of en) expect(text, at).not.toMatch(/[α-ωά-ώ]/i);
   });
 
+  it("of learning fit into one line of 80 columns, also behind the dot of a note", () => {
+    const given = {
+      costs: [10, "60.000", "provider/a-model-of-27-b"],
+      price: ["10.00"],
+      leftOut: [120],
+      forReport: ["ERR_APPROVAL_REQUIRED"],
+      // The place is a path, which is as long as it is.
+      isAt: [""],
+      ownSkill: [""],
+    };
+    for (const language of ["en", "el"] as const)
+      for (const [name, word] of Object.entries(wordsIn(language).learn)) {
+        const values = (given as Record<string, unknown[]>)[name] ?? [];
+        const text =
+          typeof word === "string" ? word : (word as (...of: unknown[]) => string)(...values);
+        expect([...text].length, `${language} ${name}: ${text}`).toBeLessThanOrEqual(78);
+      }
+  });
+
   it("have a name for every check of the gate", () => {
     const [decide = ""] = textsBelow("python/harness_eval/gate", "decide.py");
     const checks = [...decide.matchAll(/(?:passed|failed|left_open)\(\s*"([a-z0-9]+)"/g)];

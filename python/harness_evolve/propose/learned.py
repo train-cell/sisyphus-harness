@@ -43,7 +43,7 @@ from harness_evolve.propose.part import (
 from harness_evolve.propose.proposal import LESSON, NoProposal, Proposal, Proposer, none_for
 from harness_evolve.propose.runs import GONE
 from harness_evolve.propose.writer import SECTIONS, Model
-from harness_evolve.switches import CORRECTIONS, PROPOSE
+from harness_evolve.switches import CORRECTIONS, PROPOSE, is_on
 
 LESSONS: Final = "lessons.json"
 FORMAT: Final = 1
@@ -61,6 +61,10 @@ REPLACES: Final = frozenset({"says_the_opposite", "same_subject"})
 _NAME: Final = re.compile(r"([0-9a-f]{64})\.json")
 _SOURCE: Final = re.compile(r"session://([^/]+)/(\d+)/([^/]+)")
 _GREEK: Final = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
+SWITCHED_OFF: Final = (
+    "{switch} is off, so nothing is proposed",
+    "το {switch} είναι κλειστό, οπότε δεν προτείνεται τίποτα",
+)
 _NOBODY: Final = (
     "nobody knows exactly which model wrote its steps",
     "δεν είναι γνωστό ποιο ακριβώς μοντέλο έγραψε τα βήματα",
@@ -139,6 +143,12 @@ def case_of(artifact_id: str, lesson: Lesson) -> str:
 
 def _propose(proposer: Proposer, system: KernelClient, waiting: Waiting) -> Proposal | NoProposal:
     lesson = waiting.lesson
+    # What the person said needs `learn on`; a lesson from a hard task needs the proposals. One
+    # whose switch is off keeps none of the others back.
+    switch = PROPOSE if lesson.is_from_work else CORRECTIONS
+    if not is_on(system, switch):
+        code = "proposals_off" if lesson.is_from_work else "learning_off"
+        return NoProposal(code, say(SWITCHED_OFF, lesson.language).format(switch=switch))
     task = task_of(system, lesson)
     case = _case(system, case_of(waiting.draft.part.artifact_id, lesson), lesson, task)
     authors: list[Json] = []
@@ -153,8 +163,6 @@ def _propose(proposer: Proposer, system: KernelClient, waiting: Waiting) -> Prop
         authors = [model.named() for model in models]
     # The learning has tried it already: without the text it went wrong, and with it, it went right.
     shown = Reproduction(case.case_id, True, None, (Tries(lesson.test_id, 0, 1, 0),))
-    # What the person said needs `learn on`; a lesson from a hard task needs the proposals.
-    switch = PROPOSE if lesson.is_from_work else CORRECTIONS
     return proposer.keep_one(
         case, shown, waiting.draft, authors, is_staged=waiting.is_staged, switch=switch
     )

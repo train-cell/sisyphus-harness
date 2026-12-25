@@ -54,10 +54,11 @@ const WITH_CODE: ReadonlySet<LearnedCode> = new Set<LearnedCode>(["learning_fail
 
 /** What came of a lesson: the sentence, the text of the rule, and how to say yes to exactly that text. */
 export function learnedLines(learned: Learned, { width }: Pick<Look, "width">): string[] {
-  const { code, explanation, language, where, error, proposal } = learned;
+  const { code, explanation, language, where, digest, error, proposal } = learned;
   const words = wordsIn(language).learn;
   const lines = hung(explanation, width - 4).split("\n");
-  if (where !== null && proposal === null) lines.push(words.isAt(where));
+  if (where !== null && digest !== null) lines.push(...yesLines(where, digest, words));
+  else if (where !== null && proposal === null) lines.push(words.isAt(where));
   if (error !== null && WITH_CODE.has(code)) lines.push(words.forReport(error));
   if (proposal === null) return lines;
   const { artifact_id, sha256, line, is_new, instead_of, kind } = proposal;
@@ -67,9 +68,14 @@ export function learnedLines(learned: Learned, { width }: Pick<Look, "width">): 
       : [words.changedRule, words.newRule][Number(is_new)];
   lines.push(title ?? "", ...line.split("\n").map((one) => `  ${one}`));
   if (instead_of.length > 0) lines.push(words.insteadOf, ...instead_of.map((one) => `  ${one}`));
-  lines.push(words.sayYes, `  ${BRAND.command} learn yes ${artifact_id} ${sha256}`);
-  return lines;
+  return [...lines, ...yesLines(artifact_id, sha256, words)];
 }
+
+/** The digest goes along, so the yes is to exactly the text that was tried. A skill is compared before anybody is asked about it. */
+const yesLines = (artifact_id: string, sha256: string, words: LearnWords): string[] => [
+  artifact_id.startsWith("skill.") ? words.skillFirst : words.sayYes,
+  `  ${BRAND.command} learn yes ${artifact_id} ${sha256}`,
+];
 
 /** Codes that are not worth a line after each run: nothing was asked, or nothing was there to look at. */
 const QUIET: ReadonlySet<LearnedCode> = new Set([

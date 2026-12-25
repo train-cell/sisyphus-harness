@@ -18,6 +18,7 @@ import {
   inGit,
   runWithYes,
   THINKS,
+  triesOf,
   WITHOUT,
   withIt,
   YES,
@@ -58,12 +59,6 @@ async function untilAsked(player: ReplayServer["player"]): Promise<void> {
     if (Date.now() > end) throw new Error(`${player.remaining()} answers were not asked for`);
     await new Promise((done) => setTimeout(done, 20));
   }
-}
-
-/** What the kernel has of the tries. */
-async function triesOf() {
-  const { runs } = await shop.at.owner.call("run.list", { origin_id: "replay", limit: 50 });
-  return Promise.all(runs.map(({ run_id }) => shop.at.owner.call("run.get", { run_id })));
 }
 
 describe("a try has the model of the run that went wrong", () => {
@@ -119,7 +114,7 @@ describe("a try has the model of the run that went wrong", () => {
       expect(said.exit).toBe(0);
       expect(flat(said)).toContain(GONE[name]);
       expect(said.err).not.toContain("ERR_");
-      expect(await triesOf()).toEqual([]);
+      expect(await triesOf(shop)).toEqual([]);
       expect(small.player.requests).toHaveLength(1);
     });
   }
@@ -129,7 +124,7 @@ describe("a try has the model of the run that went wrong", () => {
     expect((await runWithYes(shop, ["run", INSTALL, "--local-only"])).exit).toBe(0);
     const { said } = await corrects(shop, IN_GREEK);
     expect(yesIn(said)[0]).not.toBe("");
-    const tries = await triesOf();
+    const tries = await triesOf(shop);
     expect(tries).toHaveLength(2);
     for (const { contract } of tries) expect(contract.privacy.local_only).toBe(true);
   });
@@ -169,7 +164,7 @@ describe("nothing of a try stays", () => {
     const said = await runWithYes(shop, ["run", IN_GREEK.correction, "--continue"]);
     expect(said.exit).toBe(0);
     // Both have really written their file.
-    for (const { run_id } of await triesOf()) {
+    for (const { run_id } of await triesOf(shop)) {
       const asked = { run_id, after_seq: 0, limit: 500 };
       const { events } = await shop.at.system.call("run.events", asked);
       const results = events.filter(({ event_type }) => event_type === "tool_result");
@@ -203,7 +198,7 @@ describe("nothing of a try stays", () => {
       expect(copiesOf(shop)).toEqual([]);
       expect(inGit(shop)).toEqual([]);
       expect(existsSync(`${shop.root}-sisyphus`)).toBe(false);
-      const open = { origin_id: "replay", open: true, limit: 50 };
+      const open = { origin_id: "replay", open: true, limit: 50 } as const;
       expect((await shop.at.owner.call("run.list", open)).runs).toEqual([]);
     });
   }

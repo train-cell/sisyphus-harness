@@ -63,8 +63,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `flags` | the features that can be switched on and off |
 | `flags set FLAG VALUE` | switches one |
 | `learn` | says whether learning from your words is on |
-| `learn on` | turns learning on: the two learning flags, and new parts (a lesson, a skill or a rule may be made). Everything is off at the beginning |
-| `learn off` | turns it off again. What you have said yes to stays, and undo takes it back |
+| `learn on` | turns learning on: the two learning flags, and new parts, which counts for `evolve` too. Everything is off at the beginning |
+| `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
 | `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
 | `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
 | `sandbox` | what the commands of a run can use beside the project |
