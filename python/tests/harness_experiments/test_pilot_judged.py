@@ -146,6 +146,21 @@ def test_the_plan_s_own_cases_of_lost_state_are_found() -> None:
             assert follow.missing({**before, name: "something else"}, before) == [name]
 
 
+def test_a_handoff_says_the_same_in_its_own_fields_too() -> None:
+    """The next conversation reads some fields beside the state. One that is empty there is lost."""
+    contract = json.loads((follow.CONTRACTS / "pinned-state.json").read_text(encoding="utf-8"))
+    held: Json = contract["cases"][0]["before"]
+    own = {name: held[name] for name in follow.HANDED}
+    content = {**own, "pinned_state": held, "compaction_epoch": 2, "summary_md": "Έμεινε ένα.\n"}
+    said = "… Έμεινε ένα. …"
+    assert follow.is_handed({"content": content}, 2, held, said)
+    assert not follow.is_handed(None, 2, held, said)
+    for name in (*own, "pinned_state", "compaction_epoch", "summary_md"):
+        assert not follow.is_handed({"content": {**content, name: "x"}}, 2, held, said), name
+    for name in own:
+        assert not follow.is_handed({"content": {**content, name: None}}, 2, held, said), name
+
+
 def test_the_limits_of_a_task_hold_in_every_later_run() -> None:
     first: Json = {
         "project": {"root": "/x"},
