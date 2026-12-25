@@ -21,8 +21,10 @@ HEAD_LETTERS: Final = 3000
 TAIL_LETTERS: Final = 1000
 # So many other words may stand between the words of a phrase.
 SPREAD: Final = 4
-# A skill without phrases has only its description. That is weaker, so more words have to fit.
+# A skill without phrases has only its description. That is weaker, so more words have to fit. A
+# request of two words has no more to say, so both of them count. One word alone is too little.
 WORDS_OF_A_DESCRIPTION: Final = 3
+SHORT_REQUEST: Final = 2
 # A name after `/`, also in brackets, in quotes or before a comma. The start of a path is no name.
 _NAMED: Final = re.compile(
     r"""(?<![^\s(\["'«“‘`])[/$]([\w.-]*\w)(?=[.,;:!?·…)\]"'»”’`]*(?:\s|\Z))"""
@@ -122,7 +124,9 @@ class Chooser:
         fits = []
         for skill, described in self._described:
             common = {word.text for word in described if word.forms & texts}
-            if len(common) >= WORDS_OF_A_DESCRIPTION:
+            forms = frozenset().union(*(word.forms for word in described))
+            is_all = len(texts) == SHORT_REQUEST and texts <= forms
+            if is_all or len(common) >= WORDS_OF_A_DESCRIPTION:
                 fits.append(_Fit(skill, len(common), " ".join(sorted(common))))
         return sorted(fits, key=lambda fit: (-fit.words, fit.skill.id))
 
