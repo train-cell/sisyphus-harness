@@ -45,6 +45,7 @@ const RULES = {
 const PRIVATE_TITLE = "Μυστικό σχέδιο Άλφα";
 const PRIVATE_CODE = "κωδικός 4417";
 const PUBLIC_TITLE = "Η θύρα του API";
+const STORED = "clave-secreta-7731";
 
 let home: TestHome;
 let channel: FakeChannel;
@@ -168,6 +169,24 @@ describe("memory", () => {
     const answers = channel.arrived().filter((item) => item.text.includes(PUBLIC_TITLE));
     expect(new Set(answers.map((item) => item.text)).size).toBe(1);
     expect(await phone.waiting("harness")).toEqual([]);
+  });
+
+  it("/recall cuts the passage after the stored secret is removed, so a secret across the cut shows none of its letters", async () => {
+    await home.owner.call("trust.secret_set", { name: "memory-recall-cut", value: STORED });
+    // The secret starts at letter 196 of the passage, so the cut at 200 goes through it.
+    await confirmedNote(PUBLIC_TITLE, `Η θύρα του API. ${"x".repeat(179)} ${STORED} τέλος`);
+    const answer = await ask("/recall θύρα");
+    expect(answer).toContain(PUBLIC_TITLE);
+    expect(answer).not.toContain(STORED.slice(0, 4));
+  });
+
+  it("/remember cuts the title after the stored secret is removed, so a secret across the cut shows none of its letters", async () => {
+    await home.owner.call("trust.secret_set", { name: "memory-remember-cut", value: STORED });
+    // The secret starts at letter 56 of the title, so the cut at 60 goes through it.
+    const answer = await ask(`/remember ${"x".repeat(55)}${STORED} για τη σημείωση`);
+    expect(answer).not.toContain(STORED.slice(0, 4));
+    for (const waiting of await phone.waiting("harness"))
+      expect(waiting.title).not.toContain(STORED.slice(0, 4));
   });
 
   it("a note that says #noai is refused, and nothing is kept, and the phone does not get the program's words", async () => {

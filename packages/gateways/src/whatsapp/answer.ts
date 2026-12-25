@@ -56,8 +56,18 @@ export async function modelsText(kernel: KernelClient, language: Language): Prom
 /** The most of a passage that a phone shows: a passage is a part of a note, and the note stays on the computer. */
 const PASSAGE_CHARS = 200;
 
+/**
+ * The text with the stored secrets taken out, as the kernel takes them out. A secret is judged whole: it is taken out before any cut, so a
+ * cut never leaves a part of it that the kernel no longer knows.
+ */
+async function cleanOf(kernel: KernelClient, text: string): Promise<string> {
+  const { text: clean } = await kernel.call("trust.redact", { text });
+  return clean;
+}
+
 /** `/recall`: the hits of the project's memory, with their titles and passages only. Nothing else of the search is shown. */
 async function recallText(
+  kernel: KernelClient,
   memory: MemoryPort,
   project: string,
   query: string,
@@ -65,9 +75,12 @@ async function recallText(
 ): Promise<string> {
   const hits = await memory.search(project, query);
   if (hits.length === 0) return say("memory_none", language);
-  const lines = hits.map((hit) =>
-    `- ${hit.title}: ${[...hit.passage].slice(0, PASSAGE_CHARS).join("")}`.trimEnd(),
-  );
+  const lines: string[] = [];
+  for (const hit of hits) {
+    const title = await cleanOf(kernel, hit.title);
+    const passage = [...(await cleanOf(kernel, hit.passage))].slice(0, PASSAGE_CHARS).join("");
+    lines.push(`- ${title}: ${passage}`.trimEnd());
+  }
   return say("memory_found", language, { hits: lines.join("\n") });
 }
 
@@ -76,12 +89,14 @@ async function recallText(
  * other word of the program's refusal.
  */
 async function rememberText(
+  kernel: KernelClient,
   memory: MemoryPort,
   project: string,
   text: string,
   language: Language,
 ): Promise<string> {
-  const title = [...text.trim()].slice(0, 60).join("");
+  // The title is cut from the text with its stored secrets taken out, so a secret across the cut is never kept in part.
+  const title = [...(await cleanOf(kernel, text.trim()))].slice(0, 60).join("");
   try {
     await memory.remember(project, title, text);
   } catch (error) {
@@ -118,8 +133,8 @@ export async function answerCommand(
       if (memory === undefined) return say("not_built", language);
       if (memory.project === undefined) return say("memory_which_project", language);
       return command.kind === "recall"
-        ? recallText(memory.port, memory.project, command.query, language)
-        : rememberText(memory.port, memory.project, command.text, language);
+        ? recallText(kernel, memory.port, memory.project, command.query, language)
+        : rememberText(kernel, memory.port, memory.project, command.text, language);
     }
     default:
       return say("not_built", language);
