@@ -1,26 +1,17 @@
 /**
  * A phone at the command `web`, from the offer to its withdrawal (plan Appendix C "Pairing", "Home network"). The whole way goes through
- * what the command gives its server: its own ways to the kernel, a run that asks, and a phone that answers over HTTPS. The home listener is
- * at 127.0.0.1 there, because the guard of the test run stops every connection to another address, also to one of this computer. The program
- * itself is started with a real address of this computer, and is asked over its local listener whether a phone could come in.
+ * what the command gives its server: its own ways to the kernel, a run that asks, and a phone that answers over HTTPS. Its home listener is
+ * at 127.0.0.1 (`support/page-inside.ts`). The program itself is started with a real address of this computer, and is asked over its local listener whether a phone could come in.
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { chooseHomeAddress, startWeb, type WebServer } from "@harness/bff";
+import { chooseHomeAddress } from "@harness/bff";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  isDoneWithin,
-  Phone,
-  type TestCertificate,
-  testCertificate,
-  typeWords,
-} from "../../../bff/test/support/home.ts";
-import { ALL, Browser, codeOf, dataOf, PAGE } from "../../../bff/test/support/web.ts";
+import { isDoneWithin, Phone, testCertificate, typeWords } from "../../../bff/test/support/home.ts";
+import { type Browser, codeOf, dataOf } from "../../../bff/test/support/web.ts";
 import { says, text } from "../../../runtime/test/support/replay.ts";
-import { portsOf } from "../../src/web/ports.ts";
-import { siteOf } from "../../src/web/site.ts";
-import { projectAt } from "../../src/work/project.ts";
+import { type PageInside, pageInside } from "../support/page-inside.ts";
 import { signedIn, startPage, stopPages } from "../support/web-page.ts";
 import { bash, Workshop } from "../support/workshop.ts";
 
@@ -72,24 +63,13 @@ describe.skipIf(address === undefined)("the program with an address on the home 
 });
 
 describe("a phone at the command", () => {
-  let certificate: TestCertificate;
-  let server: WebServer;
+  let page: PageInside;
   let owner: Browser;
-  let end: () => Promise<void>;
   beforeAll(async () => {
-    certificate = testCertificate();
-    const io = { env: shop.env, interrupted: new AbortController().signal };
-    const found = await projectAt(shop.root, shop.env);
-    const site = siteOf(shop.at.home, { env: shop.env, root: found.ref.root });
-    const home = { address: "127.0.0.1", port: 0, cert: certificate.cert, key: certificate.key };
-    server = await startWeb({ ports: portsOf(io, found, site), page: PAGE, port: 0, home });
-    end = async () => {
-      await server.close();
-      await site.close();
-    };
-    owner = await Browser.signIn(server, ALL);
+    page = await pageInside(shop);
+    owner = page.owner;
   }, 60_000);
-  afterAll(() => end());
+  afterAll(() => page.close());
 
   /** A phone may ask 120 times a minute, so it does not look more often. */
   const SLOWLY = { timeout: 60_000, interval: 1_000 };
@@ -98,9 +78,9 @@ describe("a phone at the command", () => {
   const devices = async () => (await shop.at.owner.call("trust.device_list", {})).devices;
   async function phoneFor(wish: object, name: string): Promise<Phone> {
     const { words } = dataOf<{ words: string }>(await owner.post("/devices/pair", wish));
-    const paired = await typeWords(server, certificate, words, name);
+    const paired = await typeWords(page.server, page.certificate, words, name);
     expect(paired.status, paired.text).toBe(201);
-    return new Phone(server, certificate, paired);
+    return new Phone(page.server, page.certificate, paired);
   }
 
   it("is offered, comes in, reads, says yes to a run, and is out after its withdrawal", async () => {

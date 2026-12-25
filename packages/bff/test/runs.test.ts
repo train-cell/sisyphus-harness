@@ -1,5 +1,5 @@
 /** Beginning, reading and stopping a run, and what it has changed (plan Appendix C, H1). */
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { UsageError } from "../../cli/src/errors.ts";
@@ -205,6 +205,31 @@ describe("the changes of a run", () => {
     expect(whose(after)).toEqual([["a.txt", true]]);
     expect(after.revision).not.toBe(view.revision);
     expect((await browser.get("/files/diff")).status).toBe(404);
+  });
+
+  it("show nothing from outside of the project through a folder that has become a link", async () => {
+    const worker = await lab.run("run-link");
+    await worker.event({
+      event_type: "tool_start",
+      payload: { turn: 1, call: 0, tool: "write" },
+      effects: [{ kind: "file_write", target: "folder/new.txt" }],
+    });
+    const { changes, ports } = lab;
+    const browser = await Browser.signIn(await lab.serve({ ports: { ...ports, changes } }));
+    const { effects } = await browser.read<RunView>("/runs/run-link");
+    await worker.dispatch(effects[0]?.effect_id ?? "");
+    const outside = join(lab.root, "..", "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "new.txt"), "not of the project\n");
+    symlinkSync(outside, join(lab.root, "folder"));
+    try {
+      const seen = await browser.get("/files/diff?run=run-link");
+      expect(seen.text).toContain("folder/new.txt");
+      expect(seen.text).not.toContain("not of the project");
+    } finally {
+      rmSync(join(lab.root, "folder"));
+    }
+    await worker.ends();
   });
 
   /** stands in: a project so large that the look at it takes long. It is the real look, held back until the test lets go. */

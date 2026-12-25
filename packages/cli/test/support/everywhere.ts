@@ -1,0 +1,147 @@
+/**
+ * One word in everything that can hold text: files of the project and of the person, notes, runs, sessions, spans, changes, jobs, devices
+ * and what the kernel keeps beside them. A test that stores the word as a secret afterwards has it in the clear in every place, as it is
+ * when somebody has typed a key into a chat and stores it only then.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { says, text } from "../../../runtime/test/support/replay.ts";
+import { Changes, learnedOf, RULE } from "./changes.ts";
+import { type Workshop, writes } from "./workshop.ts";
+
+/** The project of the notes. */
+export const NOTES = "proj-memo";
+export const TRACE = "trace-everywhere";
+/** A turn with a snapshot that has the word in each of its parts. */
+export const TURN = 60;
+/** What finds the notes and the entries that have the word. */
+export const FINDS = "αναζήτηση";
+
+export interface Placed {
+  readonly run_id: string;
+  readonly session_id: string;
+  /** Another session, with the word in its branch and in the name of its model. */
+  readonly other: string;
+  readonly project_id: string;
+  /** The digest of a content that has the word in the middle, and one that is so long that it comes in parts. */
+  readonly blob: string;
+  /** Changes of the harness: one waits, one is promoted. */
+  readonly candidate: { readonly id: string; readonly sha256: string };
+  readonly job: string;
+}
+
+export async function putEverywhere(shop: Workshop, word: string): Promise<Placed> {
+  const { system, owner, home } = shop.at;
+  const file = (path: string, content: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content, { mode: 0o600 });
+  };
+  const own = (path: string, content: string) => file(join(home, path), content);
+  own("SOUL.md", `Να είσαι σύντομος. ${word}\n`);
+  own(
+    "config/mcp.json",
+    JSON.stringify({ mcpServers: { mine: { command: "x", args: [`--label=${word}`] } } }),
+  );
+  // Nobody can read this one, and the list names its folder.
+  own(`hooks/${word}/hook.json`, "{}");
+  const skill = (name: string) =>
+    `---\nname: ${name}\ndescription: Μιλά για ${word}\n---\nΔιάβασε αργά το ${word}.\n`;
+  own(`skills/${word}/SKILL.md`, skill(word));
+  file(shop.inProject("by-hand.txt"), `by hand ${word}\n`);
+  file(shop.inProject(`name-${word}.txt`), "a name\n");
+  file(
+    shop.inProject(".mcp.json"),
+    JSON.stringify({ mcpServers: { [word]: { command: "/usr/bin/true", args: ["-l", word] } } }),
+  );
+  const note = (path: string, id: string, header = "") =>
+    own(
+      `memory/${path}`,
+      `---\nid: note-${id}\nproject: ${NOTES}\norigin: user\nvalid_from: 2026-12-01T10:00:00.000Z\n${header}title: Τίτλος ${word}\n---\n${FINDS} ${word}\n`,
+    );
+  note("10_episodic/plain.md", "plain");
+  note("20_semantic/waits.md", "waits");
+
+  await shop.modelSays([
+    writes("β.txt", `κλειδί=${word}\n`),
+    says(text(`Έτοιμο, το κλειδί είναι ${word}.`)),
+  ]);
+  const said = await shop.cli(["run", `Γράψε το ${word}`, "--mode", "accept-edits", "--json"]);
+  if (said.exit !== 0) throw new Error(`the run has failed: ${said.err}`);
+  const { run_id } = said.json() as { run_id: string };
+  const { project_id, session_id } = await system.call("run.get", { run_id });
+  if (project_id === undefined) throw new Error("the run has no project");
+  const models = JSON.parse(readFileSync(join(home, "config/models.json"), "utf8")) as {
+    providers: object[];
+  };
+  models.providers.push({
+    ...{ id: "other", dialect: "openai", base_url: `http://127.0.0.1:9/${word}` },
+    models: [{ id: `model-${word}`, context_window: 8_000, max_output_tokens: 1_000 }],
+  });
+  shop.models(models);
+  const hook = await shop.cli(["gateway", "hook", "forge", "--event", word, "--new-secret"]);
+  if (hook.exit !== 0) throw new Error(`the sender has failed: ${hook.err}`);
+
+  const other = await system.call("ledger.session_create", {
+    ...{ surface: "studio", mode: "ask", model_profile: `profile-${word}`, project_id },
+    git_branch: `branch-${word}`,
+  });
+  await system.call("ledger.append_entry", {
+    ...{ session_id, turn_index: 50, role: "user", body: `${FINDS} ${word}`, project_id },
+  });
+  await system.call("ledger.save_turn_snapshot", {
+    ...{ session_id, turn_index: TURN, model_id: "replay", tokenizer_profile_id: "replay" },
+    ...{ context_budget: {}, messages_manifest: [{ text: word }] },
+    ...{ hooks_executed: [{ says: word }], pinned_state: { goal: word } },
+  });
+  await system.call("ledger.write_span", {
+    ...{ trace_id: TRACE, name: "harness.tool.exec", start_ns: 1, end_ns: 2, status: "ERROR" },
+    // A name of a member can be the word as well, and two of them must not become one.
+    attributes: { prompt: word, [word]: 1, [`${word}*`]: 2 },
+    events: [{ name: `says ${word}`, offset_ns: 0, attributes: { says: `"${word}"\n` } }],
+  });
+  await system.call("ledger.record_telemetry", {
+    ...{ origin_id: "user", session_hash: "a".repeat(64), model_id: "m", provider_id: "p" },
+    ...{
+      kind: "capability_gap",
+      gap_signature: `gap-${word}`,
+      artifact_versions: {},
+      metadata: {},
+    },
+  });
+  await system.call("ideas.add", { source_url: "https://example.com/x", summary: `idea ${word}` });
+  await owner.call("flags.set", {
+    ...{ flag_id: "probe.text", model_id: "*", proven_benefit: false },
+    ...{ value: { kind: "text", value: word }, default_value: { kind: "text", value: "" } },
+  });
+  const { job_id } = await owner.call("cron.register", {
+    ...{ name: `job ${word}`, trigger: { kind: "cron_expression", expression: "0 * * * *" } },
+    ...{ timezone: "UTC", origin_kind: "human", blueprint_sha256: "0".repeat(64) },
+    ...{ missed_run_policy: "skip", permissions: [], next_run_utc: "2027-12-23T10:00:00.000Z" },
+  });
+  const { sha256: blob } = await system.call("store.put_blob", {
+    ...{ project_id, retention_class: "session" },
+    data_hex: Buffer.from(`πριν ${word} μετά`).toString("hex"),
+  });
+  const { invitation } = await owner.call("trust.device_pair", { acts_for_owner: false });
+  await system.call("trust.device_pair", {
+    ...{ invitation: invitation?.code ?? "", name: `phone ${word}` },
+  });
+
+  const changes = await Changes.in(shop);
+  const id = "lesson-everywhere";
+  const sha256 = await changes.propose(id, RULE, learnedOf(project_id, `Μη γράφεις ${word}`), word);
+  // Last, because somebody who is away has not allowed the work above.
+  await owner.call("kernel.away_mode_set", {
+    until_utc: new Date(Date.now() + 3_600_000).toISOString(),
+    reason: `away ${word}`,
+  });
+  return {
+    run_id,
+    session_id,
+    other: other.session_id,
+    project_id,
+    blob,
+    candidate: { id, sha256 },
+    job: job_id,
+  };
+}
