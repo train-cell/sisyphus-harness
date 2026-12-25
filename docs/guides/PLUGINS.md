@@ -17,7 +17,7 @@ Change `organ_id`, `owner` and `purpose` in `organ.json`, then the program, its 
 | --- | --- |
 | `skill_hook_template` | A skill (`SKILL.md`), and a hook that stops a message with signs that nobody sees |
 | `tokenizer_template` | Estimates the tokens of a text, with its own rule for Greek |
-| `toolpack_template` | Two tools with strict arguments |
+| `toolpack_template` | Two tools with strict arguments, named in `tools.json` |
 | `automation_template` | Makes a reminder for the scheduler: a cron expression and a `cron_blueprint/1` |
 | `gateway_template` | Checks an outgoing message and cuts it into parts that the channel takes |
 | `backend_template` | Makes the command that runs a program in a container without a network and without rights |
@@ -34,6 +34,7 @@ can run that. The part that opens a connection, starts a container or draws on t
 | `organ.json` | The manifest: ID, owner, purpose, kind, ring, version, rights, prompt cost, tests, versions of the protocol, steps to remove it |
 | `entry.mjs` | The program. The kit always starts this one |
 | `cases.json` | What the plugin must refuse and what it must accept. No model reads it |
+| `tools.json` | Tool packs only: the list of its tools, each with its name, one text, the schema of its arguments and `reads_only`. The model reads it |
 | `checksums.json` | Written when the folder is packed: the SHA-256 of each file, of all files together, and of the whole plugin |
 | other files | `SKILL.md`, `hook.json`, a README, a file for a test |
 
@@ -118,6 +119,14 @@ answer, whatever it had printed before. The input and the list of the files can 
 
 A skill can bring a hook. `hook.json` names the event and the command, as in [CLI.md](CLI.md#hooks). In the template the same `entry.mjs` is
 the hook, when its first argument is `hook`.
+
+## The tools of a tool pack
+
+A `toolpack` has a `tools.json`: a list of one to 32 tools, each with exactly these members: `name` (letters, digits, `_` and `-`, at most 64),
+`description` (a text, at most 8000 signs), `input_schema` (a JSON Schema object, admitted by the same rules as every tool of the harness) and
+`reads_only` (`true` or `false`). The names are unique in the pack. A program is asked with `{tool, args}`, where `args` is an object that fits
+the schema of `tool`. Each tool needs at least one positive case in `cases.json` whose `tool` is its name (`ERR_TOOLS` otherwise). The kit does
+not know which tools the harness has, so a name that clashes with one of them is found when a part is in use, not here.
 
 ## The cases
 
