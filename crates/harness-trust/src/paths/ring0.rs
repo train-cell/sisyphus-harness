@@ -254,6 +254,9 @@ mod tests {
             ".venv/lib/python3.12/site-packages/zz.pth",
             ".cache/target/debug/harness-kernel",
             ".cache/target/release/Harness-Kernel",
+            ".cache/cargo/config.toml",
+            ".cache/uv/archive-v0/one/main.py",
+            ".cache/pnpm-store/v11/files/one",
             "bin/harness-kernel",
             "target/release/harness-kernel",
             // The kit that the kernel starts, with what it loads.
@@ -261,6 +264,7 @@ mod tests {
             "node_modules/.pnpm/zod@4.6.7/node_modules/zod/index.js",
             "packages/protocol/node_modules/zod",
             "packages/organ-sdk/node_modules/@harness/protocol",
+            "packages/testkit/src/egress/guard.ts",
             "Packages/hooks/Node_module\u{17f}/a.js",
         ] {
             assert!(list.contains(name), "{name} must be protected");

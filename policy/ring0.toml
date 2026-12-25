@@ -40,6 +40,12 @@ paths = [
   # The rest of the build folder is free, so that a run can build.
   ".venv/**",
   ".cache/target/*/harness-kernel",
+  # What came from the network, for this checkout and its worktrees. The next build and the next install
+  # take it from here. Cargo and uv do not look at its digests again, pnpm keeps them in the same folder,
+  # and cargo reads its settings here. A build only reads these.
+  ".cache/cargo/**",
+  ".cache/uv/**",
+  ".cache/pnpm-store/**",
   # The program of the person takes its kernel from these places too, the first one that is there
   # (`packages/cli/src/kernel.ts`). In a checkout nobody has them, so whoever puts one there is started.
   "bin/harness-kernel",
@@ -47,6 +53,11 @@ paths = [
   # The kit for plugins (decisions D50 and D55). The kernel starts it with all rights of the person, and
   # its report says whether a grown part may go live. It loads nothing that is not on this list.
   "packages/organ-sdk/**",
+  # What vitest loads before each test file, so also before the tests of the kit and of the kernel
+  # client. Whoever writes it can make them all say yes, like a `conftest.py` in Python.
+  "packages/testkit/package.json",
+  "packages/testkit/src/errors.ts",
+  "packages/testkit/src/egress/**",
   # The real files of all packages. The kit and the kernel client load zod from here, and the checks of
   # a person load vitest, tsc and biome.
   "node_modules/**",

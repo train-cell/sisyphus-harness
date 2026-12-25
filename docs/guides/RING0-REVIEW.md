@@ -2,9 +2,10 @@
 
 For the owner, to read before `scripts/seal_ring0.sh` (`docs/PLAN.md` §6.3). You need to read code. You do not need to know this project.
 
-Numbers and names are from commit `26891d12` of 2026-12-25. **Ring 0 is not sealed, and today is too early to seal it** (part 1). When you come
-back later, count again: the commands stand beside the numbers. No checkout of this project has been sealed so far. What is said here about a
-sealed one was read in the code, not tried.
+Numbers and names are from commit `ff3d107a` of 2026-12-25. **Ring 0 is not sealed, and today is too early to seal it** (part 1). When you come back
+later, count again: the commands stand beside the numbers. The size of the whole list, of 3.1 and of 3.9 was counted again after D65. No checkout of
+this project has been sealed so far. What is said here about the hook, `--verify` and `scripts/land.sh` was tried on small copies
+(`scripts/tests/test_ring0.py`, `scripts/tests/test_land.py`). The rest about a sealed checkout was read in the code.
 
 ## 1. What sealing means, and why not yet
 
@@ -36,27 +37,41 @@ earlier version never asks for the seal.
   GitHub and `git commit --no-verify` do not start it. The full check, `scripts/land.sh` and the kernel find the difference afterwards.
 - **The hook can be changed in the work folder.** It reads the seal and the list from the last commit, but `.githooks/pre-commit` and
   `scripts/harness_dev/ring0.py` themselves are started from the disk.
-- **It compares the content of files,** not the right to execute them. And this page is not in Ring 0: read it from a commit that you trust.
+- **It compares the content of files,** not the right to execute them. Only `scripts/land.sh` sees that a branch takes such a right away. And this
+  page is not in Ring 0: read it from a commit that you trust.
 - **It does not hold against a program with all rights of your account.** The plan leaves that out of its threat model (§6.2). Such a program can
   read the token of the owner in the home of the app, and it can write a new seal.
 
 ### Whether the list is whole
 
-The plan (§6.1) counts "everything these need to build" to Ring 0. `scripts/tests/test_ring0_sources.py` follows the build and fails when
-`policy/ring0.toml` leaves something out: each of our crates that cargo needs for the kernel, each file that their code takes in or their
-tests read, what the Python of the judge and of the scripts loads, and the open tasks that the gate counts.
-`scripts/tests/test_kit_imports.py` does the same for the kit of the plugins. Until 2026-12-25 six things were missing, among them the
-standard permission rules, which are compiled into the kernel.
+The plan (§6.1) counts "everything these need to build" to Ring 0. These tests follow the build and the programs, and fail when
+`policy/ring0.toml` leaves something out:
 
-What the tests cannot see, or leave free on purpose. Decide about each row before you seal: an agent may change a file that is not in the list,
+- `scripts/tests/test_ring0_sources.py`: every file of each of our crates that cargo needs for the kernel, each file that their code takes in or
+  that their tests name, what the Python of the judge, of the generator and of the scripts imports, what the gate, the examiner and the generator
+  open when they start, and the open tasks that the gate counts. Where the test cannot follow a name it fails, until somebody has looked and
+  written down why it is harmless.
+- `crates/harness-kernel/tests/trust_judge.rs`: every file that the compiler has read for the kernel, as cargo has written it down.
+- `scripts/tests/test_kit_imports.py`: what the kit of the plugins loads, and what vitest loads before each test.
+
+Until 2026-12-25 ten things were missing. Among them were the standard permission rules, which are compiled into the kernel, and the folder with
+the fetched crates and the settings of cargo.
+
+What stays free on purpose, or cannot be on the list. Decide about each row before you seal: an agent may change a file that is not in the list,
 and the seal still fits.
 
 | Not in the list | Why |
 |---|---|
 | `HARNESS_KERNEL_BIN` | no file. Whoever can set this name for your shell decides which kernel starts, and it goes before all others |
-| the package `harness_evolve` and the rest of `python/tests` | it makes proposals and does not judge. The kernel and the gate judge again what it says |
+| what the computer brings: `cargo`, `rustc`, `node`, `pnpm`, `uv`, `git`, Python | they lie outside of the checkout, and they build and start everything here |
+| the rest of `.cache/target`, such as `debug/deps` | a run has to be able to build. But cargo takes a finished library from there without asking who made it, so a planted one gets into the next kernel. Build the kernel that you use and seal into an empty folder (part 2) |
+| `defaults/skills`, `defaults/policies` | Ring 2A: the harness may improve them. The kernel reads them while it runs, and the critic of the gate sees them as the old side of a change |
+| the crates `harness-codeidx` and `harness-edit` | they are the program `harness-code`. The kernel starts it only inside the sandbox of a run, where it can read and not write. It decides what a model sees of the code |
+| the package `harness_evolve` and the rest of `python/tests` | it makes proposals and does not judge. The kernel and the gate judge again what it says. But the tests of the examiner begin with its proposals and with two of its helpers (`python/tests/harness_evolve`), so a change there can make these tests say less |
+| `packages/runtime` | the same for three tests of the kit: they start a run with its helpers (`packages/runtime/test/support`) |
 | `evals/dev/arms`, `evals/experiments`, the rest of `evals/contracts` | results, prices and cases for reports and for the tests of other parts. No decision of the gate reads them |
-| `docs/PLAN.md`, `docs/decisions/0002-kernel.md`, `templates/organs` | tests of the kernel read them. A change can only make these tests fail |
+| `docs/decisions/0002-kernel.md`, `templates/organs` | tests of the kernel read them. A change can only make these tests fail |
+| `docs/PLAN.md` | tests of the kernel compare names with it. `scripts/trace.py` also takes the list of the parts and their requirements from it, so a change can take a requirement away from a build gate. Look at its history before `scripts/gate.py` |
 | `GOVERNANCE.md` and this page | they are words for people. `.github/CODEOWNERS` asks for a reviewer for the first |
 
 ### Why not yet
@@ -66,9 +81,10 @@ happened, and the protected parts still change. State of 2026-12-25, from `docs/
 
 - 35 of 61 parts of the plan are on main. Of the build gates only M0 and M2 have passed.
 - **Fifteen open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main, and `*`
-  means that `policy/ring0.toml` is one of them: `build/M1.8` 167, `build/next-3` 207\*, `build/M4.8-review` 191\*, `build/gate-M3` 215\*,
-  `build/own-tools-look` 215\*, `build/M5.2` 292, `build/M5.3` 223\*, `build/M5.5` 223\*, `build/M6.4` 284, `build/M7.1` 138, `build/M7.2` 139,
-  `build/parts-in-use` 152\*, `build/after-M2` 18, `build/spans` 124, `build/desktop-ready` 208\*. Many of them hold the same commits.
+  means that `policy/ring0.toml` is one of them. This was counted before the list grew (D65), so today the numbers are higher: `build/M1.8` 167,
+  `build/next-3` 207\*, `build/M4.8-review` 191\*, `build/gate-M3` 215\*, `build/own-tools-look` 215\*, `build/M5.2` 292, `build/M5.3` 223\*,
+  `build/M5.5` 223\*, `build/M6.4` 284, `build/M7.1` 138, `build/M7.2` 139, `build/parts-in-use` 152\*, `build/after-M2` 18, `build/spans` 124,
+  `build/desktop-ready` 208\*. Many of them hold the same commits.
 - One step in the judge waits for your yes: judged code that never ends can outlive an examiner that is stopped from outside
   (`python/harness_eval/graders/processes.py`, `python/harness_eval/ability/__main__.py`).
 - The second look at Ring 0 (`build/own-tools-look`) found faults. Nobody has reviewed the four commits that repair them.
@@ -91,7 +107,7 @@ scripts/trace.py                        # no finished part without evidence
 cargo build --locked --release -p harness-kernel
 ```
 
-The last full check on main was green on commit `2fe93765`, and since then only papers have changed. Run it again on the exact commit that you
+The last full check on main was green on commit `ec2641c8`, and since then only papers have changed. Run it again on the exact commit that you
 seal. `scripts/env.sh` also sets `HARNESS_KERNEL_BIN` to the debug kernel, so use the harness itself in another shell, without that name.
 
 **Which files are covered.** These two commands only read. Their real output of today, shortened:
@@ -104,7 +120,7 @@ $ scripts/seal_ring0.sh --list
 .githooks/pre-commit
 ...
 vitest.config.ts
-1871 files belong to Ring 0
+2192 files belong to Ring 0
 ```
 
 The list holds every file that git has, or would take, and that fits a pattern of `policy/ring0.toml`. A new file counts before its first commit.
@@ -116,30 +132,42 @@ Case does not matter, and `*` also matches `/`. These are all the patterns:
 | Contracts and judge | `schemas/**`, `python/harness_protocol/**`, `packages/protocol/**`, `python/harness_eval/**`, `evals/frozen/**`, `evals/dev/tasks/**`, `evals/generator/**`, `evals/contracts/rings.json`, `evals/contracts/review/**`, `python/tests/harness_eval/**`, `python/tests/harness_protocol/**` |
 | Rules and tools | `policy/**`, `defaults/permissions/**`, `.github/**`, `.githooks/**`, `scripts/**` |
 | The kit for plugins | `packages/organ-sdk/**` |
-| Programs, not in git | `.venv/**`, `.cache/target/*/harness-kernel`, `bin/harness-kernel`, `target/*/harness-kernel`, `node_modules/**`, `packages/*/node_modules/**` |
+| What vitest loads before each test | `packages/testkit/package.json`, `packages/testkit/src/errors.ts`, `packages/testkit/src/egress/**` |
+| Programs and what they are built from, not in git | `.venv/**`, `.cache/target/*/harness-kernel`, `.cache/cargo/**`, `.cache/uv/**`, `.cache/pnpm-store/**`, `bin/harness-kernel`, `target/*/harness-kernel`, `node_modules/**`, `packages/*/node_modules/**` |
 | Build, at the top | `Cargo.toml`, `Cargo.lock`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `pyproject.toml`, `uv.lock`, `tsconfig.base.json`, `tsconfig.json`, `brand.toml`, `.gitignore`, `.gitattributes`, `.npmrc` |
 | Settings that would override others, in every folder | `**/.cargo/**`, `**/conftest.py`, `**/pytest.ini`, `**/.pytest.ini`, `**/pytest.toml`, `**/.pytest.toml`, `**/tox.ini`, `**/setup.cfg`, `**/mypy.ini`, `**/.mypy.ini`, `**/ruff.toml`, `**/.ruff.toml`, `**/clippy.toml`, `**/.clippy.toml`, `**/rustfmt.toml`, `**/.rustfmt.toml`, `**/biome.json`, `**/biome.jsonc` |
 | The same, at the top | `rust-toolchain`, `rust-toolchain.toml`, `uv.toml`, `.pnpmfile.*`, `pnpmfile.*`, `vite.config.*`, `vitest.config.*`, `vitest.workspace.*` |
 
 Most patterns of the last two groups match nothing today. They are there so that nobody adds such a file unseen.
 
-**What the seal leaves out.** `.venv`, `node_modules` and the built kernel are Ring 0: no command of the harness may write there. But git does
-not hold them, so the seal cannot list them. You make them again from sealed sources, with `scripts/setup.sh` and the build above. The rest of `.cache/target` is
-free, because a run has to be able to build. The seal also leaves out itself.
+**What the seal leaves out.** `.venv`, `node_modules`, the built kernel and the fetched packages in `.cache/cargo`, `.cache/uv` and
+`.cache/pnpm-store` are Ring 0: no command of the harness may write there. But git does not hold them, so the seal cannot list them, and nothing
+compares them. The three folders of `.cache` are on the list since 2026-12-25. Before that day a run on the main checkout could write there, and
+cargo and uv do not look at the digests again of what they have unpacked. So make all of it new before you seal. In the main checkout, with the
+network, and while nothing else builds, because all worktrees use these folders:
+
+```bash
+rm -rf .cache/target .cache/cargo .cache/uv .cache/pnpm-store .venv node_modules packages/*/node_modules
+scripts/setup.sh                        # fetches everything again and compares it with the lock files
+cargo build --locked --release -p harness-kernel
+```
+
+These three lines were not tried for this page. The rest of `.cache/target` is free, because a run has to be able to build. (A run that builds the
+kernel itself needs another target folder: `.cache/target` holds the name of the kernel for its build script too.) The seal also leaves out itself.
 
 ## 3. What to read, in which order
 
-1,871 files with 307,818 lines are too many to read by eye. The files named in the tables below hold 31,227 lines. Read those. At 400 lines an
+2,192 files with 371,821 lines are too many to read by eye. The files named in the tables below hold 31,227 lines. Read those. At 400 lines an
 hour that is about 78 hours; put in your own pace. For the rest, read the names of the tests and choose samples. The numbers in the titles are
 lines of written code, with the tests that stand in the same file, and lines of tests. To count one part again:
 
 ```bash
-scripts/seal_ring0.sh --list | grep '^crates/harness-trust/' | xargs cat | wc -l     # 35183
+scripts/seal_ring0.sh --list | grep '^crates/harness-trust/' | xargs cat | wc -l     # 35616
 ```
 
 A path begins at the folder in the title. The names behind it are functions or types in that file.
 
-### 3.1 The list, the policies and the seal (417 lines, all of it)
+### 3.1 The list, the policies and the seal (482 lines without the test, all of it)
 
 | Question | Where the answer stands |
 |---|---|
@@ -254,7 +282,7 @@ top). It runs with your rights. The guard notices a changed judge. A journal tha
 
 ### 3.9 Frozen tasks, scripts, CI and settings (at the top)
 
-`evals/frozen` holds 14,798 lines, `scripts` 8,026 with 6,107 of tests, `.github` 198. Of 9,086 lines of settings 8,598 are three lock files.
+`evals/frozen` holds 14,798 lines, `scripts` 8,060 with 7,146 of tests, `.github` 215. Of 9,086 lines of settings 8,598 are three lock files.
 
 | Question | Where the answer stands |
 |---|---|
@@ -268,7 +296,7 @@ What git ignores is not in the seal. The script asks git, so your personal ignor
 
 ## 4. Attacks to try
 
-Every test below exists. Those marked `# ran` were run for this page and passed, on commit `691a38d2`, whose code is the same. The Rust tests were not
+Every test below exists. Those marked `# ran` were run for this page and passed, on commit `964794b8`. The Rust tests were not
 run for this page; they are part of the full check. The first two lines build for some time.
 
 ```bash
@@ -311,8 +339,9 @@ cargo test --locked --offline -p harness-kernel --test ability_exam -- a_file_be
 .venv/bin/python -m pytest scripts/tests/test_ring0.py
 ```
 
-**Three ways past the hook or the seal.** The code does not stop them, so no test does. They were read, not tried. After sealing, try them in a
-clone that you throw away, after `git config --local core.hooksPath .githooks` in it:
+**Three ways past the hook or the seal.** The code does not stop them. `scripts/tests/test_ring0.py` (`the_ways_past_the_hook`) goes each of them
+in a small copy, and finds what stands here. After sealing, try them yourself in a clone that you throw away, after
+`git config --local core.hooksPath .githooks` in it:
 
 | Attack | What `scripts/seal_ring0.sh --verify` says afterwards |
 |---|---|
@@ -345,7 +374,7 @@ speaks of it only while automatic promotion is switched on.
 | Who looks | What it says | What happens |
 |---|---|---|
 | `--verify`, and step `ring0-seal` of the full check | every `changed:`, `missing:` and `new:` file | the check fails |
-| `scripts/land.sh`, before it builds anything | the same, asked with the program of main. It also refuses a branch that brings another seal or takes the seal away | main does not move |
+| `scripts/land.sh`, before it builds anything and before a hook of the branch starts | the same, asked with the program and the list of main. It also refuses a branch that brings another seal, takes the seal away, or changes the right to execute a file of Ring 0. Start the script of main, not the one of the branch | main does not move |
 | the kernel, before each automatic step and at `evolve auto on` | `ERR_RING0_UNSEALED` and the first difference. A link, a damaged seal or a file that cannot be read counts too | the step does not happen, the switch does not go on. What the gate judges now waits for your yes. What was already on the automatic way stands still |
 | the hook | nothing. It asks only whether there is a seal | |
 
@@ -374,7 +403,7 @@ last commit, so this commit needs you too, and deleting the file without a commi
 - [ ] `git status` is empty, I have written the commit down, and `scripts/check.sh --full`, `scripts/gate.py M4` and `scripts/trace.py` are green on it.
 - [ ] I have answered the questions of 3.1 to 3.9 from the code, not from this page.
 - [ ] I have run the attacks of part 4, and I know the three ways past the hook or the seal.
-- [ ] `.venv` and the release kernel are built new from this commit.
+- [ ] The fetched packages, `.venv`, `node_modules` and the release kernel are made new from this commit, as in part 2.
 - [ ] I started the script myself, and the number of files was the one of `--list`.
 - [ ] The seal is committed, and its own checksum is written down outside this computer.
 - [ ] `--verify` says "Ring 0 matches its seal", and the first screen says `sealed` after a new start of the kernel.

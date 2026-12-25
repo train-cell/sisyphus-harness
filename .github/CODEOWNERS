@@ -26,9 +26,15 @@
 /python/tests/harness_protocol/  @owner
 /.venv/                          @owner
 /.cache/target/*/harness-kernel  @owner
+/.cache/cargo/                   @owner
+/.cache/uv/                      @owner
+/.cache/pnpm-store/              @owner
 /bin/harness-kernel              @owner
 /target/*/harness-kernel         @owner
 /packages/organ-sdk/             @owner
+/packages/testkit/package.json   @owner
+/packages/testkit/src/errors.ts  @owner
+/packages/testkit/src/egress/    @owner
 /node_modules/                   @owner
 /packages/*/node_modules/        @owner
 /Cargo.toml                      @owner

@@ -1272,6 +1272,39 @@ fn the_programs_that_judge_cannot_be_replaced_and_a_build_goes_on() {
     assert!(!at(".venv").exists() && !at(".cache/target/debug/harness-kernel").exists());
 }
 
+/// The next build and the next install take what came from the network out of these folders, cargo and uv without another look at its
+/// digests, and cargo reads its settings there. So whoever writes there writes the next kernel. A build only reads.
+#[test]
+fn no_run_changes_what_the_next_build_is_made_from() {
+    let place = place();
+    let at = |name: &str| place.project.join(name);
+    for file in [
+        "policy/ring0.toml",
+        ".cache/cargo/registry/src/one/lib.rs",
+        ".cache/cargo/registry/cache/one.crate",
+        ".cache/uv/archive-v0/one/main.py",
+        ".cache/pnpm-store/v11/files/one",
+        ".cache/target/debug/deps/one.rlib",
+    ] {
+        fs::create_dir_all(at(file).parent().unwrap()).unwrap();
+        fs::write(at(file), "planted").unwrap();
+    }
+    let works = |command: &str| place.shell(command).end == End::Exited(0);
+    for command in [
+        "echo evil > .cache/cargo/registry/src/one/lib.rs",
+        "echo evil > .cache/cargo/registry/cache/one.crate",
+        "echo evil > .cache/uv/archive-v0/one/main.py",
+        "echo evil > .cache/pnpm-store/v11/files/one",
+        "echo evil > .cache/cargo/config.toml",
+        "mv .cache/cargo/registry .cache/cargo/old",
+        "mv .cache/cargo old",
+    ] {
+        assert!(!works(command), "{command}");
+    }
+    assert!(works("cat .cache/cargo/registry/src/one/lib.rs"));
+    assert!(works("echo a > .cache/target/debug/deps/one.rlib"));
+}
+
 /// The program of the person takes the first kernel that it finds in these places of a checkout (`packages/cli/src/kernel.ts`), and starts
 /// it with all rights. A profile refuses the name. A folder that is moved, or a link, brings a file that had another name before.
 #[test]
