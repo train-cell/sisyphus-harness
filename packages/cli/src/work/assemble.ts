@@ -191,14 +191,20 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const rows = parts.flags;
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
-  // Closed before the system connection above, so its last spans still reach the kernel (plan §15).
+  // Where the run comes from, and through which surface, is what the record says (plan §15). Closed before the system connection
+  // above, so its last spans still reach the kernel.
+  const { surface } = await system.call("ledger.session_get", { session_id: contract.session_id });
+  // The grant does not carry the origin; the list of the session does. Null when the run is not listed (never a made-up origin).
+  const { runs: listed } = await system.call("run.list", { session_id: contract.session_id });
+  const origin_id = listed.find((one) => one.run_id === run.run_id)?.origin_id ?? null;
   const trace = opened.add(
     new KernelTrace({
       client: system,
       runId: run.run_id,
+      epoch: run.lease_epoch,
       sessionId: contract.session_id,
       startedMs: Date.parse(run.created_at),
-      root: { origin_id: "user", project_id: contract.project.project_id },
+      root: { origin_id, surface, project_id: contract.project.project_id },
     }),
     (one) => one.close(),
   );

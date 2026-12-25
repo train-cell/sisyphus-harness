@@ -6,7 +6,7 @@
 import type { MethodParams } from "@harness/protocol";
 import { type Clock, systemClock } from "../clock.ts";
 import { codeOf } from "../errors.ts";
-import { sequenceSpanId, toolSpanId, turnSpanId } from "./ids.ts";
+import { childSpanId, toolSpanId, turnSpanId } from "./ids.ts";
 import type { EndSpan, RunTrace, SpanAttributes, SpanName, SpanStatus } from "./trace.ts";
 
 /** What `ledger.write_span` takes, with the attributes of this runtime. */
@@ -23,6 +23,8 @@ export interface KernelTraceOptions {
   /** The system connection. Only `ledger.write_span` is called on it. */
   readonly client: { call(method: "ledger.write_span", params: NewSpan): Promise<string | null> };
   readonly runId: string;
+  /** The lease epoch of the worker's grant. A worker that takes the run over has a higher one. */
+  readonly epoch: number;
   readonly sessionId: string;
   /** When the run began in the record, in milliseconds since 1970. A worker that takes the run over uses the same one. */
   readonly startedMs: number;
@@ -38,6 +40,7 @@ const NAME_OF_TURN: SpanName = "harness.turn";
 export class KernelTrace implements RunTrace {
   readonly #client: KernelTraceOptions["client"];
   readonly #runId: string;
+  readonly #epoch: number;
   readonly #sessionId: string;
   readonly #startedMs: number;
   readonly #clock: Pick<Clock, "now">;
@@ -49,7 +52,8 @@ export class KernelTrace implements RunTrace {
   #held: NewSpan | null = null;
   #sender: Promise<void> | null = null;
   #lost = 0;
-  #count = 0;
+  /** How many spans of each kind this worker began in each turn, so that each one has its own ID. */
+  readonly #begun = new Map<string, number>();
   #closed = false;
   /** The code of the last failure of a write, for a test or a person to read. */
   #lastError: string | null = null;
@@ -57,6 +61,7 @@ export class KernelTrace implements RunTrace {
   constructor(options: KernelTraceOptions) {
     this.#client = options.client;
     this.#runId = options.runId;
+    this.#epoch = options.epoch;
     this.#sessionId = options.sessionId;
     this.#startedMs = options.startedMs;
     this.#clock = options.clock ?? systemClock;
@@ -76,29 +81,34 @@ export class KernelTrace implements RunTrace {
   }
 
   turn(turn: number, attributes: SpanAttributes): EndSpan {
-    const id = turnSpanId(this.#runId, turn);
-    const own = { session_id: this.#sessionId, turn_index: turn, ...this.#root, ...attributes };
+    const id = turnSpanId(this.#runId, this.#epoch, turn);
+    const own = {
+      session_id: this.#sessionId,
+      turn_index: turn,
+      ...this.#root,
+      ...attributes,
+    };
     return this.#begin(NAME_OF_TURN, turn, null, id, own);
   }
 
   call(turn: number, attributes: SpanAttributes, startedMs?: number): EndSpan {
-    const id = this.#fresh();
+    const id = this.#child(turn, "harness.llm.call");
     return this.#begin("harness.llm.call", turn, this.idOf(turn), id, attributes, startedMs);
   }
 
   tool(turn: number, callId: string, attributes: SpanAttributes): EndSpan {
-    const id = toolSpanId(this.#runId, turn, callId);
+    const id = this.idOf(turn, callId);
     return this.#begin("harness.tool.exec", turn, this.idOf(turn), id, attributes);
   }
 
   note(name: SpanName, turn: number, attributes: SpanAttributes): EndSpan {
-    return this.#begin(name, turn, this.idOf(turn), this.#fresh(), attributes);
+    return this.#begin(name, turn, this.idOf(turn), this.#child(turn, name), attributes);
   }
 
   idOf(turn: number, callId?: string): string {
     return callId === undefined
-      ? turnSpanId(this.#runId, turn)
-      : toolSpanId(this.#runId, turn, callId);
+      ? turnSpanId(this.#runId, this.#epoch, turn)
+      : toolSpanId(this.#runId, this.#epoch, turn, callId);
   }
 
   async close(): Promise<void> {
@@ -118,9 +128,12 @@ export class KernelTrace implements RunTrace {
     await settles(this.#write(row), this.#drainMs);
   }
 
-  #fresh(): string {
-    this.#count += 1;
-    return sequenceSpanId(this.#runId, this.#count);
+  /** The next ID of a span of this kind in this turn. The count is per worker, and the epoch tells the workers apart. */
+  #child(turn: number, kind: string): string {
+    const key = `${turn} ${kind}`;
+    const index = (this.#begun.get(key) ?? 0) + 1;
+    this.#begun.set(key, index);
+    return childSpanId(this.#runId, this.#epoch, turn, kind, index);
   }
 
   #begin(
@@ -147,7 +160,8 @@ export class KernelTrace implements RunTrace {
         start_ns: this.#ns(started),
         end_ns: this.#ns(Math.max(started, finished)),
         status,
-        attributes: { ...attributes, ...given },
+        // The lease of the worker is on every row, so a row says which worker wrote it.
+        attributes: { lease_epoch: this.#epoch, ...attributes, ...given },
         events: [],
       };
       if (name === NAME_OF_TURN) this.#hold(row);

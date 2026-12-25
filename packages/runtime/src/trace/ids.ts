@@ -11,17 +11,32 @@ function spanIdOf(...parts: readonly string[]): string {
   return `span-${createHash("sha256").update(text).digest("hex").slice(0, 32)}`;
 }
 
-/** The span of turn `turn` of run `runId`. A turn has no parent. */
-export function turnSpanId(runId: string, turn: number): string {
-  return spanIdOf("turn", runId, String(turn));
+/**
+ * The span of turn `turn` of run `runId`, written by the worker of lease `epoch`. A turn has no parent. A worker that takes the
+ * run over writes its own turn span, so the first worker's rows are never refused; a metric counts a turn once (see metrics).
+ */
+export function turnSpanId(runId: string, epoch: number, turn: number): string {
+  return spanIdOf("turn", runId, String(epoch), String(turn));
 }
 
-/** The span of one tool call. The model gives each call an ID that is unique only within its answer, so the turn is part of it. */
-export function toolSpanId(runId: string, turn: number, callId: string): string {
-  return spanIdOf("tool", runId, String(turn), callId);
+/**
+ * The span of one tool call. The model gives each call an ID that is unique only within its answer, so the turn is part of it,
+ * and the epoch of the worker, so that a worker that takes the run over never makes the same ID as the one before it.
+ */
+export function toolSpanId(runId: string, epoch: number, turn: number, callId: string): string {
+  return spanIdOf("tool", runId, String(epoch), String(turn), callId);
 }
 
-/** The span with the number `sequence` in the run, for a span that has no other key (a model attempt, a note). */
-export function sequenceSpanId(runId: string, sequence: number): string {
-  return spanIdOf("span", runId, String(sequence));
+/**
+ * A span of a turn that has no other key: a model attempt, or a span of another name. `index` counts them within the turn of one
+ * worker, and `epoch` tells the workers of one run apart.
+ */
+export function childSpanId(
+  runId: string,
+  epoch: number,
+  turn: number,
+  kind: string,
+  index: number,
+): string {
+  return spanIdOf("child", runId, String(epoch), String(turn), kind, String(index));
 }

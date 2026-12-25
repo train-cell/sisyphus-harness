@@ -31,6 +31,7 @@ it("a burst with no room is counted, and the last turn says how many spans were 
   const trace = new KernelTrace({
     client: at.system,
     runId: "run-burst",
+    epoch: 1,
     sessionId: "session-burst",
     startedMs: Date.now(),
     capacity: 3,
@@ -54,6 +55,7 @@ it("a kernel that stops does not hold the end of the run, and the turn still say
   const trace = new KernelTrace({
     client: at.system,
     runId: "run-stopped",
+    epoch: 1,
     sessionId: "session-stopped",
     startedMs: Date.now(),
     capacity: 8,
@@ -78,4 +80,40 @@ it("a kernel that stops does not hold the end of the run, and the turn still say
   const [turn] = stored.filter((span) => span.name === "harness.turn");
   expect(turn?.attributes.lost_spans).toBe(4);
   expect(trace.lost).toBe(4);
+});
+
+it("a second worker of the same run writes its own spans, and a turn it begins again is one turn in the trace", async () => {
+  // The first worker writes two turns, each with one attempt. Then a second worker takes the run over, and begins the same turns again.
+  const first = new KernelTrace({
+    client: at.system,
+    runId: "run-takeover",
+    sessionId: "session-takeover",
+    startedMs: Date.now(),
+    epoch: 1,
+  });
+  first.turn(1, {})({});
+  first.call(1, {})({});
+  first.turn(2, {})({});
+  first.call(2, {})({});
+  await first.close();
+
+  const second = new KernelTrace({
+    client: at.system,
+    runId: "run-takeover",
+    sessionId: "session-takeover",
+    startedMs: Date.now(),
+    epoch: 2,
+  });
+  second.turn(1, {})({});
+  second.call(1, {})({});
+  second.turn(2, {})({});
+  second.call(2, {})({});
+  await second.close();
+
+  // Nothing is counted lost: each worker writes its own rows, because its IDs carry its lease epoch. Two turns each.
+  expect(first.lost).toBe(0);
+  expect(second.lost).toBe(0);
+  const stored = await storedIn("run-takeover");
+  expect(stored.filter((span) => span.name === "harness.turn")).toHaveLength(4);
+  expect(stored.filter((span) => span.name === "harness.llm.call")).toHaveLength(4);
 });
