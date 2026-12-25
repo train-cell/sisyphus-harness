@@ -55,6 +55,7 @@ export {
 export { OutboxWorker, type PassReport, type WorkerOptions } from "./core/worker.ts";
 export { AUTOMATIC } from "./openai/chat.ts";
 export { ApiError, type ApiErrorParts } from "./openai/errors.ts";
+export { type Told, tell } from "./openai/follow.ts";
 export type { ApiModel, ApiPorts, TaskWish } from "./openai/ports.ts";
 export { type LocalApiOptions, startLocalApi } from "./openai/server.ts";
 export { type ApiToken, dropToken, listTokens, makeToken } from "./openai/tokens.ts";
@@ -66,4 +67,12 @@ export {
   type WebhookOptions,
 } from "./webhooks/receiver.ts";
 export { type TakerOptions, takeWebhooks } from "./webhooks/taker.ts";
+export { startWhatsapp, type WhatsAppChannel, type WhatsAppOptions } from "./whatsapp/channel.ts";
 export { allowApprovals, denyApprovals } from "./whatsapp/device.ts";
+export {
+  answerWithTask,
+  type PhoneTask,
+  type TaskDone,
+  type TaskPort,
+  taskText,
+} from "./whatsapp/task.ts";
