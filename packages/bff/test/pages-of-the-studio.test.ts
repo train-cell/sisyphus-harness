@@ -98,7 +98,8 @@ describe("away mode, the organs and a rollback", () => {
       may_run: ["cron"],
       max_tokens: 50,
     });
-    expect((await browser.read<AwayMode>("/away")).is_on).toBe(true);
+    const read = await browser.read<AwayMode>("/away");
+    expect(read).toMatchObject({ is_on: true, reason: "στο γραφείο", max_tokens: 50 });
     const off = dataOf<AwayMode>(
       await browser.post("/away", { command_id: "away-off-1", enabled: false }),
     );

@@ -109,9 +109,9 @@ const turns = new Map<string, Promise<unknown>>();
 function oneAtATime<T>(appHome: string, job: () => Promise<T>): Promise<T> {
   const before = turns.get(appHome) ?? Promise.resolve();
   const turn = before.then(job);
-  // intentionally ignored: the next turn waits for this one whatever it did, and this caller gets the error from `turn` itself
   turns.set(
     appHome,
+    // intentionally ignored: the next turn waits for this one whatever it did, and this caller gets the error from `turn` itself
     turn.catch(() => undefined),
   );
   return turn;

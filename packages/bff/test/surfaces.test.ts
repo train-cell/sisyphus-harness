@@ -173,6 +173,7 @@ describe("the hits that the memory program sends, as the page checks them", () =
     };
     return {
       ...lab.ports,
+      // stands in: the memory program, so that the hits it sends are the ones this test names; the page's own check of each hit is what is under test.
       site: {
         models: notAsked,
         changeModels: notAsked,
