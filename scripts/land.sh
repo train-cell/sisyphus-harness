@@ -83,6 +83,14 @@ for chunk in "${chunks[@]}"; do
     grep -q "^$key: ." "$stage/docs/trace/$chunk.md" || fail "docs/trace/$chunk.md has no line '$key: ...'"
   done
 done
+# Once the owner has sealed Ring 0, only a commit of the owner on main changes it, and no landing does
+# (plan §6.1, §6.3). The seal and the program that compares are those of main: a branch could bring its own.
+seal=policy/RING0.sha256
+if git -C "$main" cat-file -e "main:$seal" 2>/dev/null; then
+  git -C "$stage" diff --quiet main HEAD -- "$seal" || fail "the seal of Ring 0 is not the one of main"
+  python3.12 "$main/scripts/harness_dev/ring0.py" --root "$stage" --verify ||
+    fail "Ring 0 is sealed, and the merged result differs from its seal"
+fi
 bash "$stage/scripts/setup.sh" >"$main/.cache/land-setup.log" 2>&1 || {
   tail -20 "$main/.cache/land-setup.log" >&2
   fail "setup failed"

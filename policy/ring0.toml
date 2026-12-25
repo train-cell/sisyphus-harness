@@ -10,11 +10,24 @@ paths = [
   "crates/harness-trust/**",
   "crates/harness-guards/**",
   "crates/harness-kernel/**",
+  # The kernel counts tokens and folds words of a search with it, so its code runs inside of the kernel.
+  "crates/harness-tokenizer/**",
+  # The standard rules about commands and paths. `crates/harness-trust` compiles them into the kernel.
+  "defaults/permissions/**",
   "schemas/**",
   "python/harness_protocol/**",
   "python/harness_eval/**",
   "packages/protocol/**",
   "evals/frozen/**",
+  # The gate asks whether a change loses one of the open tasks, and it asks these too. Everybody reads
+  # them. Whoever may write them decides what counts as a loss.
+  "evals/dev/tasks/**",
+  # What makes the private and the sealed tasks.
+  "evals/generator/**",
+  # What the tests of the store and of the rules compare with: the ring of each kind, and the commands
+  # with the answer that each one has to get.
+  "evals/contracts/rings.json",
+  "evals/contracts/review/**",
   "policy/**",
   ".github/**",
   ".githooks/**",

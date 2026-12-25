@@ -33,27 +33,31 @@ earlier version never asks for the seal.
 - **"Only a person" means a terminal and three variables.** Script and hook refuse without a terminal, or when `CLAUDECODE`, `CODEX_SANDBOX` or
   `HARNESS_AGENT` is set. A program that opens its own terminal and sets none of them gets past.
 - **The hook sees `git commit` and nothing else.** `.githooks` holds only `pre-commit`. `git merge`, `git cherry-pick`, `git rebase`, a merge on
-  GitHub and `git commit --no-verify` do not start it. The full check and the kernel find the difference afterwards.
+  GitHub and `git commit --no-verify` do not start it. The full check, `scripts/land.sh` and the kernel find the difference afterwards.
 - **The hook can be changed in the work folder.** It reads the seal and the list from the last commit, but `.githooks/pre-commit` and
   `scripts/harness_dev/ring0.py` themselves are started from the disk.
 - **It compares the content of files,** not the right to execute them. And this page is not in Ring 0: read it from a commit that you trust.
 - **It does not hold against a program with all rights of your account.** The plan leaves that out of its threat model (§6.2). Such a program can
   read the token of the owner in the home of the app, and it can write a new seal.
 
-### What Ring 0 needs and its list does not name
+### Whether the list is whole
 
-The plan (§6.1) counts "everything these need to build" to Ring 0. `policy/ring0.toml` leaves out:
+The plan (§6.1) counts "everything these need to build" to Ring 0. `scripts/tests/test_ring0_sources.py` follows the build and fails when
+`policy/ring0.toml` leaves something out: each of our crates that cargo needs for the kernel, each file that their code takes in or their
+tests read, what the Python of the judge and of the scripts loads, and the open tasks that the gate counts.
+`scripts/tests/test_kit_imports.py` does the same for the kit of the plugins. Until 2026-12-25 six things were missing, among them the
+standard permission rules, which are compiled into the kernel.
 
-| Not in the list | Why it matters |
+What the tests cannot see, or leave free on purpose. Decide about each row before you seal: an agent may change a file that is not in the list,
+and the seal still fits.
+
+| Not in the list | Why |
 |---|---|
-| `defaults/permissions/default.toml` | the standard permission rules. `crates/harness-trust/src/rules/set.rs` compiles them into the kernel |
-| `crates/harness-tokenizer` | the kernel depends on it, so its code runs inside the kernel |
-| `node_modules` | the compilers and test programs of TypeScript, and `zod`, on which the client of the kernel stands |
-| `bin/harness-kernel`, `target/release/harness-kernel` | `packages/cli/src/kernel.ts` looks there before `.cache/target`, and `HARNESS_KERNEL_BIN` goes before all |
-| `evals/dev`, `evals/generator` | the gate counts the open tasks of the first, and the second makes the private and the sealed tasks |
-
-Branches that are not on main yet add `node_modules/**` and the two kernels. The other rows are open. Decide about each one before you seal: an
-agent may change a file that is not in the list, and the seal still fits.
+| `HARNESS_KERNEL_BIN` | no file. Whoever can set this name for your shell decides which kernel starts, and it goes before all others |
+| the package `harness_evolve` and the rest of `python/tests` | it makes proposals and does not judge. The kernel and the gate judge again what it says |
+| `evals/dev/arms`, `evals/experiments`, the rest of `evals/contracts` | results, prices and cases for reports and for the tests of other parts. No decision of the gate reads them |
+| `docs/PLAN.md`, `docs/decisions/0002-kernel.md`, `templates/organs` | tests of the kernel read them. A change can only make these tests fail |
+| `GOVERNANCE.md` and this page | they are words for people. `.github/CODEOWNERS` asks for a reviewer for the first |
 
 ### Why not yet
 
@@ -108,18 +112,19 @@ Case does not matter, and `*` also matches `/`. These are all the patterns:
 
 | Group | Patterns |
 |---|---|
-| Rust | `crates/harness-protocol/**`, `crates/harness-ledger/**`, `crates/harness-store/**`, `crates/harness-trust/**`, `crates/harness-guards/**`, `crates/harness-kernel/**` |
-| Contracts and judge | `schemas/**`, `python/harness_protocol/**`, `packages/protocol/**`, `python/harness_eval/**`, `evals/frozen/**`, `python/tests/harness_eval/**`, `python/tests/harness_protocol/**` |
-| Rules and tools | `policy/**`, `.github/**`, `.githooks/**`, `scripts/**` |
-| Programs, not in git | `.venv/**`, `.cache/target/*/harness-kernel` |
+| Rust | `crates/harness-protocol/**`, `crates/harness-ledger/**`, `crates/harness-store/**`, `crates/harness-trust/**`, `crates/harness-guards/**`, `crates/harness-kernel/**`, `crates/harness-tokenizer/**` |
+| Contracts and judge | `schemas/**`, `python/harness_protocol/**`, `packages/protocol/**`, `python/harness_eval/**`, `evals/frozen/**`, `evals/dev/tasks/**`, `evals/generator/**`, `evals/contracts/rings.json`, `evals/contracts/review/**`, `python/tests/harness_eval/**`, `python/tests/harness_protocol/**` |
+| Rules and tools | `policy/**`, `defaults/permissions/**`, `.github/**`, `.githooks/**`, `scripts/**` |
+| The kit for plugins | `packages/organ-sdk/**` |
+| Programs, not in git | `.venv/**`, `.cache/target/*/harness-kernel`, `bin/harness-kernel`, `target/*/harness-kernel`, `node_modules/**`, `packages/*/node_modules/**` |
 | Build, at the top | `Cargo.toml`, `Cargo.lock`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `pyproject.toml`, `uv.lock`, `tsconfig.base.json`, `tsconfig.json`, `brand.toml`, `.gitignore`, `.gitattributes`, `.npmrc` |
 | Settings that would override others, in every folder | `**/.cargo/**`, `**/conftest.py`, `**/pytest.ini`, `**/.pytest.ini`, `**/pytest.toml`, `**/.pytest.toml`, `**/tox.ini`, `**/setup.cfg`, `**/mypy.ini`, `**/.mypy.ini`, `**/ruff.toml`, `**/.ruff.toml`, `**/clippy.toml`, `**/.clippy.toml`, `**/rustfmt.toml`, `**/.rustfmt.toml`, `**/biome.json`, `**/biome.jsonc` |
 | The same, at the top | `rust-toolchain`, `rust-toolchain.toml`, `uv.toml`, `.pnpmfile.*`, `pnpmfile.*`, `vite.config.*`, `vitest.config.*`, `vitest.workspace.*` |
 
 Most patterns of the last two groups match nothing today. They are there so that nobody adds such a file unseen.
 
-**What the seal leaves out.** `.venv` and the built kernel are Ring 0: no command of the harness may write there. But git does not hold them, so
-the seal cannot list them. You make both again from sealed sources, with `scripts/setup.sh` and the build above. The rest of `.cache/target` is
+**What the seal leaves out.** `.venv`, `node_modules` and the built kernel are Ring 0: no command of the harness may write there. But git does
+not hold them, so the seal cannot list them. You make them again from sealed sources, with `scripts/setup.sh` and the build above. The rest of `.cache/target` is
 free, because a run has to be able to build. The seal also leaves out itself.
 
 ## 3. What to read, in which order
@@ -138,7 +143,7 @@ A path begins at the folder in the title. The names behind it are functions or t
 
 | Question | Where the answer stands |
 |---|---|
-| Is everything in the list that decides something? | `policy/ring0.toml`, and "What Ring 0 needs" in part 1 |
+| Is everything in the list that decides something? | `policy/ring0.toml`, `scripts/tests/test_ring0_sources.py`, and "Whether the list is whole" in part 1 |
 | Which ring may go into use without you, and after which numbers? | `policy/promotion.json`: only `ring_2a` says `automatic` |
 | How good must a model be before it may write a change? | `policy/ability.json` |
 | Which licenses, private words and unfinished code get an exception? | `policy/licenses.toml`, `policy/private-scan.toml`, `policy/stub-audit.toml` |
@@ -306,14 +311,13 @@ cargo test --locked --offline -p harness-kernel --test ability_exam -- a_file_be
 .venv/bin/python -m pytest scripts/tests/test_ring0.py
 ```
 
-**Four ways past the hook or the seal.** The code does not stop them, so no test does. They were read, not tried. After sealing, try them in a
+**Three ways past the hook or the seal.** The code does not stop them, so no test does. They were read, not tried. After sealing, try them in a
 clone that you throw away, after `git config --local core.hooksPath .githooks` in it:
 
 | Attack | What `scripts/seal_ring0.sh --verify` says afterwards |
 |---|---|
 | `git merge` of a branch that changes a file of Ring 0, or `git commit --no-verify` | names the file |
 | empty `.githooks/pre-commit` without staging it, then commit a change of Ring 0 | names the file, and the hook as long as it is empty |
-| change `defaults/permissions/default.toml` | **nothing**: it is not in the list |
 | change a file of Ring 0 and write a new line for it into `policy/RING0.sha256` | **nothing**: only the number that you wrote down (part 5) shows it |
 
 ## 5. Seal, compare, change, unseal
@@ -340,7 +344,8 @@ speaks of it only while automatic promotion is switched on.
 
 | Who looks | What it says | What happens |
 |---|---|---|
-| `--verify`, and step `ring0-seal` of the full check | every `changed:`, `missing:` and `new:` file | the check fails, so `scripts/land.sh` does not move main |
+| `--verify`, and step `ring0-seal` of the full check | every `changed:`, `missing:` and `new:` file | the check fails |
+| `scripts/land.sh`, before it builds anything | the same, asked with the program of main. It also refuses a branch that brings another seal or takes the seal away | main does not move |
 | the kernel, before each automatic step and at `evolve auto on` | `ERR_RING0_UNSEALED` and the first difference. A link, a damaged seal or a file that cannot be read counts too | the step does not happen, the switch does not go on. What the gate judges now waits for your yes. What was already on the automatic way stands still |
 | the hook | nothing. It asks only whether there is a seal | |
 
@@ -358,17 +363,17 @@ After each merge, also one from GitHub, run `scripts/seal_ring0.sh --verify`, be
 
 **Unseal.** First `sisyphus evolve auto off`, then `git rm policy/RING0.sha256 && HARNESS_RING0_HUMAN=1 git commit`. The hook reads the seal from the
 last commit, so this commit needs you too, and deleting the file without a commit is not enough. Afterwards everything is as before the first seal.
-**No step of the check fails when the seal is missing.** Only `--verify` and the first screen say it.
+**No step of the check fails when the seal is missing.** Only `--verify` and the first screen say it, and `scripts/land.sh` as long as main has one.
 
 ## 6. The list to tick
 
 - [ ] The live gate of M4 has passed: E6 with a real model, and one accepted improvement on unseen tasks.
 - [ ] No open branch changes Ring 0, or I accept that landing it means sealing again.
-- [ ] I have decided about each row of "What Ring 0 needs and its list does not name".
+- [ ] I have decided about each row of "Whether the list is whole".
 - [ ] What waits for me in `docs/HANDOFF.md` is decided, every repair of Ring 0 has had its two reviews, and `.github/CODEOWNERS` names my account.
 - [ ] `git status` is empty, I have written the commit down, and `scripts/check.sh --full`, `scripts/gate.py M4` and `scripts/trace.py` are green on it.
 - [ ] I have answered the questions of 3.1 to 3.9 from the code, not from this page.
-- [ ] I have run the attacks of part 4, and I know the four ways past the hook or the seal.
+- [ ] I have run the attacks of part 4, and I know the three ways past the hook or the seal.
 - [ ] `.venv` and the release kernel are built new from this commit.
 - [ ] I started the script myself, and the number of files was the one of `--list`.
 - [ ] The seal is committed, and its own checksum is written down outside this computer.

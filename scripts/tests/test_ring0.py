@@ -58,6 +58,14 @@ def test_seal_notices_changed_missing_and_new_files(sandbox_repo: Path) -> None:
         ("Policy/Promotion.json", True),
         ("crates/harness-kernel/src/main.rs", True),
         ("evals/frozen/tasks/a/x.py", True),
+        ("evals/dev/tasks/a/x.py", True),
+        ("evals/dev/arms/scripted.py", False),
+        ("evals/generator/kit.py", True),
+        ("evals/contracts/rings.json", True),
+        ("evals/contracts/review/actions.json", True),
+        ("evals/contracts/literals.json", False),
+        ("crates/harness-tokenizer/src/lib.rs", True),
+        ("defaults/permissions/default.toml", True),
         (".github/workflows/ci.yml", True),
         ("Cargo.lock", True),
         ("crates/harness-edit/src/lib.rs", False),
@@ -148,6 +156,13 @@ def test_every_protected_path_has_a_reviewer() -> None:
         wanted.add(name if anywhere else f"/{name}")
     # Who decides about the project needs a reviewer too, and is no part of Ring 0.
     assert {line[0] for line in lines} == wanted | {"/GOVERNANCE.md"}
+
+
+def test_the_guide_for_the_owner_names_every_pattern_and_no_other_one() -> None:
+    guide = (REPO / ring0.GUIDE).read_text(encoding="utf-8")
+    table = guide.split("| Group | Patterns |", 1)[1].split("\n\n", 1)[0]
+    named = [name for line in table.splitlines()[2:] for name in re.findall(r"`([^`]+)`", line)]
+    assert sorted(named) == sorted(ring0.patterns(REPO))
 
 
 def test_the_python_part_refuses_to_seal_without_a_person(sandbox_repo: Path) -> None:

@@ -7,11 +7,17 @@
 /crates/harness-trust/           @owner
 /crates/harness-guards/          @owner
 /crates/harness-kernel/          @owner
+/crates/harness-tokenizer/       @owner
+/defaults/permissions/           @owner
 /schemas/                        @owner
 /python/harness_protocol/        @owner
 /python/harness_eval/            @owner
 /packages/protocol/              @owner
 /evals/frozen/                   @owner
+/evals/dev/tasks/                @owner
+/evals/generator/                @owner
+/evals/contracts/rings.json      @owner
+/evals/contracts/review/         @owner
 /policy/                         @owner
 /.github/                        @owner
 /.githooks/                      @owner

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import gate
 import pytest
-from harness_dev import record
+from harness_dev import record, ring0
 from harness_dev.plan import load_plan
 from tests.conftest import REPO
 from tests.traces import HEAD, commit, write_ledger, write_results
@@ -538,3 +538,57 @@ def test_a_failed_setup_leaves_the_new_work_folder_clean(project: Path) -> None:
     )
     assert done.returncode != 0
     assert git(project / ".worktrees/M0.2", "status", "--porcelain") == ""
+
+
+def seal_main(root: Path) -> str:
+    """A sealed copy. The real repository is never sealed here."""
+    assert root != REPO
+    text = ring0.render(ring0.digests(root))
+    (root / ring0.SEAL).write_text(text, encoding="utf-8")
+    commit(root, "the owner has sealed Ring 0")
+    return text
+
+
+def test_after_the_seal_a_chunk_beside_ring0_still_lands(project: Path) -> None:
+    seal_main(project)
+    done = land(project)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ring0.differences(project) == []
+
+
+@pytest.mark.parametrize(
+    ("how", "message"),
+    [
+        ("changes a file", "changed: policy/licenses.toml"),
+        ("brings a new file", "new: policy/more.toml"),
+        ("takes it from the list", "missing: policy/licenses.toml"),
+        ("brings a seal that fits", "the seal of Ring 0 is not the one of main"),
+        ("takes the seal away", "the seal of Ring 0 is not the one of main"),
+        ("brings a judge that says yes", "changed: scripts/harness_dev/ring0.py"),
+    ],
+)
+def test_after_the_seal_no_landing_changes_ring0(project: Path, how: str, message: str) -> None:
+    seal_main(project)
+    git(project, "checkout", "-q", "build/M0.1")
+    git(project, "merge", "-q", "--no-edit", "main")
+    with (project / "policy/licenses.toml").open("a", encoding="utf-8") as handle:
+        handle.write("# change\n")
+    if how == "brings a new file":
+        (project / "policy/more.toml").write_text("x = 1\n", encoding="utf-8")
+    if how == "takes it from the list":
+        (project / ring0.RULES).write_text("version = 1\npaths = []\n", encoding="utf-8")
+    if how == "brings a seal that fits":
+        text = ring0.render(ring0.digests(project))
+        (project / ring0.SEAL).write_text(text, encoding="utf-8")
+    if how == "takes the seal away":
+        (project / ring0.SEAL).unlink()
+    if how == "brings a judge that says yes":
+        (project / "scripts/harness_dev/ring0.py").write_text("print('fine')\n", encoding="utf-8")
+    commit(project, "M0.1: change")
+    git(project, "checkout", "-q", "main")
+    before = git(project, "rev-parse", "main")
+    done = land(project)
+    assert done.returncode != 0 and message in done.stdout + done.stderr, done.stdout + done.stderr
+    assert git(project, "rev-parse", "main") == before
+    # Nothing of the branch has run yet, not even its setup.
+    assert not (project / ".cache/land-setup.log").exists()

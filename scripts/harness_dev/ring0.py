@@ -93,8 +93,13 @@ def is_sealed(root: Path) -> bool:
 def staged_ring0(root: Path) -> list[str]:
     """Protected files that the next commit would change, once Ring 0 is sealed.
 
-    Seal and rules are read from the last commit too, so no change can switch off its own guard.
+    Seal and rules are read from the last commit too, so a change that takes them away is seen.
     Without rename detection a moved file also shows the place that it left.
+
+    This is a help and no wall. The hook and this file are started as they lie on the disk, and git
+    starts no hook for a merge, a rebase or `--no-verify`. What has gone past is found afterwards:
+    by the full check, by `scripts/land.sh`, which asks the seal of main with the program of main,
+    and by the kernel before each automatic step.
     """
     if not is_sealed(root):
         return []
