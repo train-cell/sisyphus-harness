@@ -31,10 +31,20 @@ export interface Patience {
 }
 export const DEFAULT_PATIENCE: Patience = { firstEventMs: 600_000, betweenEventsMs: 120_000 };
 
+/** When an attempt began and when its pieces came, on the clock of the run (plan §15, `ttft_ms` and `decode_tps`). */
+export interface AttemptTiming {
+  readonly startedMs: number;
+  /** The first and the last piece of text or arguments. Null when no piece came. */
+  readonly firstMs: number | null;
+  readonly lastMs: number | null;
+  readonly pieces: number;
+}
+
 export interface Attempted {
   readonly attempt: ModelAttempt;
   /** Bytes of the text and arguments that came, for the estimate of an unknown use. */
   readonly outputBytes: number;
+  readonly timing?: AttemptTiming;
 }
 
 export interface ModelCall {
@@ -85,6 +95,7 @@ export function streamAnswer(
       const quiet = new AbortController();
       let isRefused = false;
       const broken: unknown[] = [];
+      const startedMs = call.clock.now();
       const attempt = call.adapter.stream({
         ...call.request,
         context: asked,
@@ -108,6 +119,9 @@ export function streamAnswer(
       };
       let stopTimer = call.clock.after(call.patience.firstEventMs, giveUp);
       let outputBytes = 0;
+      let firstMs: number | null = null;
+      let lastMs: number | null = null;
+      let pieces = 0;
       const stopsAt = call.reader?.() ?? null;
       let isUnwanted = false;
       for await (const event of attempt.events) {
@@ -118,7 +132,12 @@ export function streamAnswer(
         if (event.type === "start" && started) continue;
         started = started || event.type === "start";
         const same = withTextDelta(event);
-        if ("delta" in same) outputBytes += Buffer.byteLength(same.delta);
+        if ("delta" in same) {
+          outputBytes += Buffer.byteLength(same.delta);
+          pieces += 1;
+          lastMs = call.clock.now();
+          firstMs ??= lastMs;
+        }
         const piece = stopsAt === null ? null : pieceOf(same);
         isUnwanted = piece !== null && stopsAt?.(piece) === true;
         // Whoever shows the text would have to take this piece back again.
@@ -129,7 +148,8 @@ export function streamAnswer(
       last = await attempt.events.result();
       if (broken.length > 0) throw broken[0];
       if (isRefused) return end(out, last, "aborted");
-      await call.onAttempt({ attempt, outputBytes });
+      const timing = { startedMs, firstMs, lastMs, pieces };
+      await call.onAttempt({ attempt, outputBytes, timing });
       if (signal.aborted) return end(out, last, "aborted");
       if (isUnwanted) {
         await call.onStopped?.();

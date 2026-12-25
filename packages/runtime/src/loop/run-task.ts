@@ -21,6 +21,8 @@ import type { AttemptEnd, Interruption, ResultReceipt, RunStore } from "../kerne
 import type { Admitted, ModelInfo, ProviderAdapter } from "../providers/types.ts";
 import { estimateTokens, type Weight } from "../providers/weight.ts";
 import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
+import { callAttributes, languageMix } from "../trace/attributes.ts";
+import type { EndSpan, RunTrace } from "../trace/trace.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
 import { RunControl } from "./control.ts";
 import { mustBeWhole } from "./conversation.ts";
@@ -91,6 +93,8 @@ export interface RunDeps {
   readonly flags?: FlagSet;
   readonly settings?: Partial<RunSettings>;
   readonly observe?: Observer;
+  /** The trace of the run (plan §15). Without it the run writes no spans and works as before. */
+  readonly trace?: RunTrace;
   readonly clock?: Clock;
   readonly random?: () => number;
   readonly projectExists?: (root: string) => Promise<boolean>;
@@ -144,6 +148,8 @@ class TaskRun {
   readonly #deps: RunDeps;
   readonly #settings: RunSettings;
   readonly #clock: Clock;
+  /** Ends the span of the turn that is running. Null between turns and without a trace. */
+  #turnEnd: EndSpan | null = null;
   readonly #flags: FlagSet;
   readonly #control = new RunControl();
   readonly #repeats = new Repeats();
@@ -216,10 +222,37 @@ class TaskRun {
       if (stands !== null) return this.#resultOf(stands);
       throw error;
     } finally {
+      this.#endTurn();
       this.#leaveLine();
       stopTimer?.();
       this.#control.dispose();
     }
+  }
+
+  /** The span of one attempt that was really sent. An attempt that a rule refused was never a request. */
+  #traceAttempt(turn: number, { attempt, timing }: Attempted, paid: Paid | null): void {
+    const trace = this.#deps.trace;
+    if (trace === undefined || !mayHaveWorked(attempt)) return;
+    const wire = attempt.wire();
+    const end: EndSpan = trace.call(turn, {}, timing?.startedMs);
+    end(
+      callAttributes({
+        providerId: this.#deps.provider.id,
+        modelId: this.#deps.modelId,
+        timing,
+        counts: wire.usage,
+        finish: wire.finish,
+        predictedInput: paid?.inputTokens ?? null,
+      }),
+      wire.ended ? "OK" : "ERROR",
+    );
+  }
+
+  /** Ends the span of the turn that is running, if there is one. */
+  #endTurn(): void {
+    const end = this.#turnEnd;
+    this.#turnEnd = null;
+    end?.();
   }
 
   #resultOf(receipt: ResultReceipt): RunResult {
@@ -278,6 +311,7 @@ class TaskRun {
       maxOutputBytes: this.#settings.maxToolOutputBytes,
       width: this.#settings.parallelism,
       ...(this.#deps.inbox === undefined ? {} : { inbox: this.#deps.inbox }),
+      ...(this.#deps.trace === undefined ? {} : { trace: this.#deps.trace }),
     });
     let seen = "";
     if (state === "reconciling") {
@@ -429,8 +463,12 @@ class TaskRun {
     this.#leaveIfStopped();
     const messages = await this.#replaced(context.messages as Message[], spend.turns + 1);
     this.#leaveIfStopped();
+    this.#endTurn();
     spend.beginTurn();
     await this.#journal.event({ type: "status", payload: { phase: "request", turn: spend.turns } });
+    this.#turnEnd =
+      this.#deps.trace?.turn(spend.turns, { language_mix: languageMix(this.#contract.goal) }) ??
+      null;
     this.#leaveIfStopped();
     this.#stopped.asks(messages ?? (context.messages as Message[]));
     return messages === null ? undefined : { context: { ...context, messages } };
@@ -500,6 +538,7 @@ class TaskRun {
         this.#leaveLine();
         const before = paid;
         paid = null;
+        this.#traceAttempt(turn, done, before);
         this.#use = this.#measured(done, before);
         spend.add(this.#use);
         const end = endOf(done, this.#use, spend.costOf(this.#use));

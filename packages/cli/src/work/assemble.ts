@@ -29,6 +29,7 @@ import {
   FlagSet,
   type History,
   KernelRunStore,
+  KernelTrace,
   type Line,
   type NewEvent,
   type Observer,
@@ -190,6 +191,17 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const rows = parts.flags;
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
+  // Closed before the system connection above, so its last spans still reach the kernel (plan §15).
+  const trace = opened.add(
+    new KernelTrace({
+      client: system,
+      runId: run.run_id,
+      sessionId: contract.session_id,
+      startedMs: Date.parse(run.created_at),
+      root: { origin_id: "user", project_id: contract.project.project_id },
+    }),
+    (one) => one.close(),
+  );
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
   let reviews = 0;
   const tell = async (event: NewEvent) => {
@@ -380,6 +392,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       sharedRetries: effort.sharedRetries,
     },
     observe,
+    trace,
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
   };

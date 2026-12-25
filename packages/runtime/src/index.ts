@@ -143,3 +143,14 @@ export {
   type ShowOnceDeps,
 } from "./record/show-once.ts";
 export { FAILURE_CLASSES, type FailureClass, failureIn } from "./retry/policy.ts";
+export { languageMix } from "./trace/attributes.ts";
+export { toolSpanId, turnSpanId } from "./trace/ids.ts";
+export { KernelTrace, type KernelTraceOptions } from "./trace/kernel.ts";
+export type {
+  EndSpan,
+  RunTrace,
+  SpanAttributes,
+  SpanName,
+  SpanStatus,
+  SpanValue,
+} from "./trace/trace.ts";
