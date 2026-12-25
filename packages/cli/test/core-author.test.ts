@@ -76,6 +76,11 @@ describe("the harness as an author", () => {
     expect(await author("Γράψε ένα τεστ που αποτυγχάνει.")).toMatchObject({ exit: 0 });
     expect(existsSync(shop.inProject("ran.txt"))).toBe(false);
     expect(server.player.requests).toHaveLength(2);
+    // Nothing was even looked for: a command that is not there would give the same folder.
+    const [run] = await runs();
+    const { events } = await shop.at.system.call("run.events", { run_id: run?.run_id ?? "" });
+    const checks = events.map(({ payload }) => payload).filter(({ phase }) => phase === "check");
+    expect(checks.map(({ check_id }) => check_id)).toEqual(["person"]);
   });
 
   it("refuses what would need the word of a person, and does not wait for one", async () => {
