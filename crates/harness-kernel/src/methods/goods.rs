@@ -87,6 +87,7 @@ pub fn settle_drift(context: &Context<'_>, params: &Value) -> Result<Value, Kern
             Some(found)
         }
     };
+    crate::fault::point("kernel.settle_drift.before_act");
     let _one_at_a_time = app
         .store_acts
         .lock()

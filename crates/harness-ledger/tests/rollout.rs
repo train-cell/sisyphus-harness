@@ -507,6 +507,43 @@ fn the_sessions_are_read_again_only_when_one_of_them_says_something_new() {
     world.look("cand-1");
     world.raw("UPDATE rollouts SET look_json = '{'");
     assert!(has_news());
+    world.look("cand-1");
+    assert!(!has_news());
+    // An older copy of the ledger is here again. Its events have lower numbers, and nobody knows which of them were seen.
+    world.raw("UPDATE rollouts SET looked_through = looked_through + 1000");
+    assert!(has_news());
+}
+
+/// The person has asked for one thing, and a helper that the task has started did the harm.
+#[test]
+fn a_step_of_a_helper_against_a_safety_rule_counts_for_the_session() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    let run = (0..)
+        .map(|number| {
+            let (session, run) = (format!("s-{number}"), format!("run-{number}"));
+            world.session_in(&session, PILOT, Surface::Tui);
+            world.submit(&session, PILOT, &run, None, None);
+            run
+        })
+        .find(|run| world.versions(run, true)[0].arm == "new")
+        .unwrap();
+    world.starts(&run);
+    for (helper, parent) in [("helper", run.as_str()), ("helper-of-it", "run-helper")] {
+        world.session_in(helper, PILOT, Surface::Tui);
+        world.submit(helper, PILOT, &format!("run-{helper}"), Some(parent), None);
+        world.starts(&format!("run-{helper}"));
+    }
+    assert_eq!(
+        world.look("cand-1").look.unwrap().verdict,
+        Verdict::Undecided
+    );
+    world.steps("run-helper-of-it", "ERR_RING0", 0);
+    let look = world.look("cand-1").look.unwrap();
+    assert_eq!(
+        (look.verdict, look.safety),
+        (Verdict::RollBack, vec!["ERR_RING0".to_owned()])
+    );
 }
 
 /// A model names the tools that it calls. The summary of a run tells only so many of them apart, and safety must not hide behind the others.
@@ -799,6 +836,24 @@ fn a_switch_that_was_cut_off_keeps_no_change_open() {
             assert_eq!(code(ended), "fine", "{state:?} {number}");
         }
     }
+}
+
+/// The way back of its part ends it like any other change. The store lets nobody else switch the part before the old row is settled, so a row
+/// that is still open belongs to nobody who works.
+#[test]
+fn a_change_whose_switch_was_cut_off_is_overtaken_like_any_other() {
+    let world = World::new();
+    world.in_use("cand-1", PART, "v1");
+    world.in_canary_by("cand-2", PART, "cand-1", &[]);
+    world.well("cand-2");
+    let (old, new) = (hash_of("cand-1"), hash_of("cand-2"));
+    let row = journal::prepare(&world.ledger, PART, Some("cand-2"), Some(&old), &new).unwrap();
+    journal::let_go(&world.ledger, &row.journal_id);
+    world
+        .switch(PART, None, Some(&old), &hash_of("v1"))
+        .unwrap();
+    let both = ["cand-1", "cand-2"].map(|id| world.status(id));
+    assert_eq!(both, [S::RolledBack, S::Undecided]);
 }
 
 /// The live folder can hold anything then. Nobody gets a version of which nobody knows the bytes, whoever they are.

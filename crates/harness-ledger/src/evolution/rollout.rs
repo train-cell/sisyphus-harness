@@ -990,9 +990,7 @@ fn end_overtaken(
 ) -> Result<Vec<String>> {
     let mut statement = tx.prepare_cached(
         "SELECT candidate_id FROM evolution_candidates WHERE artifact_id = ?1 AND candidate_id IS NOT ?2
-           AND status IN ('awaiting_approval', 'approved', 'shadow', 'canary') AND baseline_sha256 IS NOT ?3
-           AND NOT EXISTS (SELECT 1 FROM promotion_journal j WHERE j.candidate_id = evolution_candidates.candidate_id
-                           AND j.state NOT IN ('finalized', 'reverted'))",
+           AND status IN ('awaiting_approval', 'approved', 'shadow', 'canary') AND baseline_sha256 IS NOT ?3",
     )?;
     let live = (!journal::is_nothing(&row.new_sha256)).then_some(&row.new_sha256);
     let ids = statement.query_map(params![row.artifact_id, row.candidate_id, live], |found| {

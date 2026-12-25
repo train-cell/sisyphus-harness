@@ -88,6 +88,47 @@ fn what_nobody_has_judged_is_no_failure() {
     );
 }
 
+/// Nobody can say any more who wrote them. A failure can be the one of each model, and a success can be the one of none.
+#[test]
+fn a_change_whose_authors_do_not_read_makes_no_row_shorter() {
+    let world = World::new();
+    let loses_its_authors = |id: &str| {
+        world.raw(&format!(
+            "UPDATE evolution_candidates SET authors_json = '[' WHERE candidate_id = '{id}'"
+        ));
+    };
+    fails(&world, "cand-1", &[SMALL]);
+    world.in_use_by("cand-2", "rule.greek", "v1", &[SMALL]);
+    assert_eq!(world.failed_in_a_row(Some(SMALL)), 0);
+    loses_its_authors("cand-2");
+    assert_eq!(world.failed_in_a_row(Some(SMALL)), 1);
+    fails(&world, "cand-3", &[SMALL]);
+    loses_its_authors("cand-3");
+    let rows = [Some(SMALL), Some(LARGE), None].map(|model| world.failed_in_a_row(model));
+    assert_eq!(rows, [2, 1, 1]);
+}
+
+/// The gate can have accepted it. Then the no came after something had spoken against the change.
+#[test]
+fn a_no_to_a_change_whose_word_of_the_gate_does_not_read_is_a_failure() {
+    let world = World::new();
+    for (id, is_damaged) in [("cand-1", false), ("cand-2", true)] {
+        proposed(&world, id, &[SMALL]);
+        world.decide(id, "defer", "automatic");
+        if is_damaged {
+            world.raw(&format!(
+                "UPDATE gate_decisions SET decision_json = '{{' WHERE candidate_id = '{id}'"
+            ));
+        }
+        let engine = |tx: &rusqlite::Transaction<'_>| {
+            let why = "Πολύ ακριβό";
+            harness_ledger::evolution::proposals::reject_in(&world.ledger, tx, id, why, false)
+        };
+        world.write(engine).unwrap();
+        assert_eq!(world.failed_in_a_row(None), u32::from(is_damaged), "{id}");
+    }
+}
+
 #[test]
 fn a_release_lets_one_go_on_and_later_failures_count_again() {
     let world = World::new();

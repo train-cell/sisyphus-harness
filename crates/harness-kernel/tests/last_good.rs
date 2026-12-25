@@ -5,6 +5,7 @@ mod common;
 
 use common::evolving::{DAY_MS, Lab, Task};
 use common::machine::{ok, refused};
+use harness_ledger::evolution::goods::{self, Compared, Verdict};
 use serde_json::{Value, json};
 
 const PROMOTE: &str = "promotion.promote";
@@ -267,6 +268,62 @@ fn an_undo_does_not_wait_for_a_comparison() {
     });
     lab.killed_at(point, "promotion.settle_drift", &ask);
     assert_eq!(lab.count("SELECT count(*) FROM drift_checks"), 0);
+}
+
+/// The runs were bad, and before the kernel acts on that, another change comes into use. Nobody has compared it with anything.
+#[test]
+fn a_comparison_says_nothing_about_versions_that_are_live_since() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", "rule.one", "Κράτα το έργο.");
+    keep(&mut lab);
+    lab.in_use("cand-2", "rule.one", "Κράτα και τον κλάδο.");
+    // The word of the gate is in the ledger already, so it reads no runs.
+    let worse = |lab: &Lab, now: &Value| {
+        let (state, live) = (
+            now["state"]["state_id"].as_str(),
+            now["live_sha256"].as_str(),
+        );
+        let found = Compared {
+            experiment_id: "drift-one".into(),
+            verdict: Verdict::Worse,
+            code: "REJECT_REGRESSION".into(),
+            reason: "μαζί είναι χειρότερες".into(),
+            difference: Some(-0.4),
+        };
+        let ledger = lab.ledger();
+        let note = |tx: &harness_ledger::Transaction<'_>| {
+            goods::note_compared_in(&ledger, tx, state.unwrap(), live.unwrap(), &found)
+        };
+        ledger.write(note).unwrap();
+        json!({
+            "command_id": live, "experiment_id": "drift-one", "state_id": state, "live_sha256": live,
+        })
+    };
+    let now = last_good(&mut lab);
+    let ask = worse(&lab, &now);
+    let point = "kernel.settle_drift.before_act";
+    let held = lab.held_at(point, "promotion.settle_drift", &ask);
+    lab.in_use("cand-3", "rule.two", "Μίλα ελληνικά.");
+    let files = lab.live_files();
+    let answer = held.go_on();
+    assert_eq!(
+        answer["error"]["data"]["code"], "ERR_STALE_BASE",
+        "{answer}"
+    );
+    assert_eq!(lab.live_files(), files);
+    // About these versions there is a word too. A kernel that is killed there has moved nothing, and the same call does it then.
+    let now = last_good(&mut lab);
+    let ask = worse(&lab, &now);
+    lab.killed_at(point, "promotion.settle_drift", &ask);
+    assert_eq!(lab.live_files(), files);
+    let done = ok(&mut lab.system, "promotion.settle_drift", ask);
+    assert_eq!(
+        names(&done["restore"]["parts"]),
+        ["rule.one", "rule.two"],
+        "{done}"
+    );
+    let both = ["cand-2", "cand-3"].map(|id| lab.status(id));
+    assert_eq!(both, ["rolled_back", "rolled_back"]);
 }
 
 #[test]

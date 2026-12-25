@@ -135,6 +135,10 @@ const DRIVEN: &[(&str, &str)] = &[
         "kernel.settle_drift.before_compare",
         "harness-kernel/tests/last_good.rs::an_undo_does_not_wait_for_a_comparison",
     ),
+    (
+        "kernel.settle_drift.before_act",
+        "harness-kernel/tests/last_good.rs::a_comparison_says_nothing_about_versions_that_are_live_since",
+    ),
 ];
 
 /// The points that no test in this crate kills, with the test that does, and the reason.
