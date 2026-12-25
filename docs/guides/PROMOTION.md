@@ -245,7 +245,8 @@ A trial that goes to its end has 2,178 attempts, and 2,286 when it is about a re
 
 Before each attempt the money that is gone is compared with what was set aside. A program says only at its end what it has used, so one attempt
 can go over its part. When the others have used less, the trial goes on. When the rest is not enough any more for all attempts that are
-left, the trial ends, and the change stays undecided with the numbers as its reason.
+left, the trial ends, and the change stays undecided with the numbers as its reason. The reason names the version that used too much. When
+it is the old one, or both, the trial needs more money. When it is only the new one, that says something about the change.
 
 A limit of the day has to hold what is set aside: about 65 million tokens. With a model that costs money, the dollars grow in the same
 ratio. When it does not fit, the change waits and nothing is begun.

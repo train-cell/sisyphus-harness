@@ -199,6 +199,7 @@ def test_what_the_old_version_needs_has_to_fit_into_the_money(bench: Bench) -> N
     said = bench.prover().prove(bench.candidate_id)
     assert (said["decision"], said["proposal"]["candidate"]["status"]) == (None, "undecided")
     assert "the rest is not enough for" in said["proposal"]["reason"]
+    assert said["proposal"]["reason"].startswith("1 attempt of the old version used more than")
     assert len(attempts_in(bench.trial_folder())) == 1
     assert held_tokens(bench.desk) == (0, 0)
 
@@ -210,6 +211,7 @@ def test_a_new_version_cannot_use_the_money_of_the_rest(bench: Bench) -> None:
     said = bench.prover().prove(bench.candidate_id)
     assert said["proposal"]["candidate"]["status"] == "undecided"
     assert "tokens that were set aside" in said["proposal"]["reason"]
+    assert said["proposal"]["reason"].startswith("1 attempt of the new version used more than")
     ended = [Attempt.from_json(line["result"]) for line in attempts_in(bench.trial_folder())]
     large = [one for one in ended if (tokens_of(one) or 0) > allowed(bench)]
     assert [one.arm for one in large] == [CANDIDATE]
