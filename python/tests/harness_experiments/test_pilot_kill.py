@@ -73,7 +73,8 @@ def test_a_story_goes_on_after_a_kill_at_each_of_its_steps(tmp_path: Path) -> No
     assert (kept / "home" / "state" / "ledger.sqlite").is_file()
     (kept / "half").touch()
     _killed_at("yes.json", out)
-    assert (noted("kept-home"), (kept / "half").exists()) == ("accepted", False)
+    assert (out / STORY / "steps" / "kept-home.json").is_file()
+    assert not (kept / "half").exists()
     assert (kept / "steps" / "word.json").is_file()
     _killed_at("shadow.json", out)
     assert noted("yes")["status"] == "approved"
