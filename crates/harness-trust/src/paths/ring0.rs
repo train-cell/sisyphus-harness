@@ -334,6 +334,11 @@ mod tests {
             ("Packages/ό,τι", Some("node_modules/**")),
             (".cache/target/debug", Some("harness-kernel")),
             ("packages/hooks/src", Some("")),
+            (
+                "crates/harness-edit",
+                Some("Cargo.toml build.rs src/bin/harness-kernel.rs src/bin/harness-kernel/**"),
+            ),
+            ("crates/harness-edit/tests", Some("")),
             ("docs", Some("")),
             ("packages", None),
             ("crates", None),
