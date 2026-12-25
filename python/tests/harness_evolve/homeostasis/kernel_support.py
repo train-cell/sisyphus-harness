@@ -186,6 +186,8 @@ def a_run_at_work(lab: Lab, *parts: str) -> Iterator[str]:
     lab.owner.call("run.cancel", {"run_id": run_id, "reason": "user_cancelled"})
 
 
+# stands in: the clock of the computer, because nobody waits ninety days. The kernel's own clock is
+# the real one, and is moved to the same moment through its file (`HARNESS_CLOCK`).
 class TimeLine:
     """A `SimClock` for the review, and the kernel's clock moved to the same moment. Both move
     together, forwards and backwards."""
