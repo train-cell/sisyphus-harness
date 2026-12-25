@@ -186,8 +186,7 @@ def test_a_server_that_is_not_there_and_one_without_a_certificate_are_refusals()
 def test_a_name_that_nobody_answers_for_is_given_up_at_the_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """stands in: the lookup of names of the system, which has no timeout and which no test can make
-    slow. It waits for the test and then does its work. Everything else is the real reader."""
+    """The lookup of the system has no timeout of its own."""
     has_answer, really = threading.Event(), socket.getaddrinfo
 
     def lookup(*words: Any, **more: Any) -> Any:
@@ -196,6 +195,7 @@ def test_a_name_that_nobody_answers_for_is_given_up_at_the_deadline(
 
     with socket.create_server(("127.0.0.1", 0)) as server:
         port = server.getsockname()[1]
+        # watches: the real lookup of names does the work, after it has waited for this test.
         monkeypatch.setattr(socket, "getaddrinfo", lookup)
         policy = HostPolicy(("http",), frozenset({"127.0.0.1"}), port)
         slow = Feed("test", "Test", f"http://127.0.0.1:{port}/atom.xml", "atom", "test")
