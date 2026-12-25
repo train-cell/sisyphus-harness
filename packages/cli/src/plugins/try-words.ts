@@ -9,6 +9,8 @@ const EN = {
   off: (id: string) => `✓ ${id} is turned off: no run is given it, and nothing uses it`,
   on: (id: string) => `✓ ${id} is turned on again`,
   noFolder: (folder: string) => `there is no folder ${folder}`,
+  yesNotTaken: (id: string) =>
+    `The yes of ${id} could not be taken back: its files do not read, so its hook_id is not known. Take the yes back with \`hooks withdraw ID\`, with the ID of the hook that \`hooks\` shows for it.`,
 };
 
 const EL: typeof EN = {
@@ -20,6 +22,8 @@ const EL: typeof EN = {
     `✓ Το ${id} είναι κλειστό: καμία εκτέλεση δεν το παίρνει, και τίποτα δεν το χρησιμοποιεί`,
   on: (id) => `✓ Το ${id} είναι ανοιχτό ξανά`,
   noFolder: (folder) => `δεν υπάρχει ο φάκελος ${folder}`,
+  yesNotTaken: (id) =>
+    `Η έγκριση του ${id} δεν μπόρεσε να αποσυρθεί: τα αρχεία του δεν διαβάζονται, οπότε το hook_id του δεν είναι γνωστό. Απόσυρε την έγκριση με \`hooks withdraw ID\`, με το ID του hook που δείχνει το \`hooks\` για αυτό.`,
 };
 
 export function tryWords(language: Language): typeof EN {

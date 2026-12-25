@@ -58,7 +58,7 @@ async function switchTo(
   method: "store.disable_organ" | "store.enable_organ",
   state: "off" | "on",
 ): Promise<ExitCode> {
-  const { given, io, output, kernel } = invocation;
+  const { given, io, output, kernel, look } = invocation;
   const words = tryWords(languageOf(io.env));
   const artifact_id = given.places[0] ?? "";
   // A hook that is put away loses its yes too, so when it comes back the owner says yes to it again. Only the yes of that hook is taken
@@ -74,9 +74,13 @@ async function switchTo(
       : null;
   const owner = await kernel.owner();
   await owner.call(method, { artifact_id });
-  if (yes !== null) await withdrawHook(kernel.appHome, yes);
-  output.result({ artifact_id, state }, () =>
-    state === "off" ? words.off(artifact_id) : words.on(artifact_id),
+  if (yes !== null && yes !== "unreadable") await withdrawHook(kernel.appHome, yes.hook_id);
+  const unread = yes === "unreadable";
+  output.result({ artifact_id, state, yes_kept: unread }, () =>
+    [
+      state === "off" ? words.off(artifact_id) : words.on(artifact_id),
+      ...(unread ? [look.warn(words.yesNotTaken(artifact_id))] : []),
+    ].join("\n"),
   );
   return EXIT.success;
 }

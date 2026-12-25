@@ -6,6 +6,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readApprovals } from "@harness/hooks";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { says, text } from "../../../runtime/test/support/replay.ts";
 import { writeLiveHooks } from "../../src/parts/live-hooks.ts";
@@ -102,5 +103,19 @@ describe("a damaged version folder is put right from the store", () => {
     expect(
       readFileSync(join(folder, HOOK, "hook.json")).equals(readFileSync(join(GUARD, "hook.json"))),
     ).toBe(true);
+  }, 300_000);
+});
+
+describe("a part whose files do not read is put away anyway", () => {
+  it("with its hook.json gone: it is put away, and the words say that its yes could not be taken back and which command takes it back", async () => {
+    const approved = await shop.cli(["hooks", "approve", HOOK, "--yes"]);
+    expect(approved.exit, approved.screen).toBe(0);
+    rmSync(liveFile("hook.json"));
+    const off = await shop.cli(["plugin", "off", HOOK]);
+    expect(off.exit, off.screen).toBe(0);
+    expect(off.screen).toContain("could not be taken back");
+    expect(off.screen).toContain("hooks withdraw");
+    // Nothing took the yes back: it is still there, and the command that takes it back is the one that the words name.
+    expect((await readApprovals(shop.at.home)).has(HOOK)).toBe(true);
   }, 300_000);
 });

@@ -42,24 +42,31 @@ export function hookIdOf(files: ReadonlyMap<string, Buffer>): string | null {
 }
 
 /**
- * The yes of a live hook that is put away: the hook_id that its yes is given for, read before the part goes. Null when the part is not a hook,
- * or when its hook_id is one of the program's or the owner's, whose yes is not the part's to take back.
+ * What a live hook's yes is, read before its part goes: the hook_id that the yes is given for; "unreadable" when the part is a hook whose files
+ * do not read, so that its hook_id is not known; null when the part is not a hook, or when its hook_id is one of the program's or the owner's,
+ * whose yes is not the part's to take back.
  */
+export type YesOfLive = { readonly hook_id: string } | "unreadable" | null;
+
 export async function yesOfLive(
   system: System,
   appHome: string,
   artifact_id: string,
   owned: readonly string[],
-): Promise<string | null> {
+): Promise<YesOfLive> {
   const sha256 = (await liveParts(system)).get(artifact_id);
   if (sha256 === undefined) return null;
   const manifest = await system.call("store.get_manifest", { artifact_id, sha256 });
   if (manifest.kind !== "hook") return null;
-  const { files } = await liveFiles(
+  // A part whose files do not read is still put away; its yes is the one that cannot be read, and the person is told so.
+  const read = await liveFiles(
     join(appHome, "store", "artifacts", artifact_id, "live"),
     manifest,
+  ).then(
+    ({ files }) => files,
+    () => null,
   );
-  const hookId = hookIdOf(files);
-  if (hookId === null) return null;
-  return (await namesIn(owned)).includes(hookId) ? null : hookId;
+  const hookId = read === null ? null : hookIdOf(read);
+  if (hookId === null) return "unreadable";
+  return (await namesIn(owned)).includes(hookId) ? null : { hook_id: hookId };
 }
