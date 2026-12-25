@@ -168,8 +168,9 @@ tokens in every prompt, and what it costs. From these numbers and fixed rules fo
 that means for you who write one:
 
 - Say honestly in `organ.json` what it is for. Two plugins of one kind that say nearly the same are shown to the owner together.
-- Nothing that a plugin says about itself changes the decision. Only the kernel's ring says whether it runs code, and only its granted
-  right (`secret_use`) that it may use a secret.
+- What a plugin says about itself gives it no advantage. Only the kernel's ring says whether it runs code, and only its granted right
+  (`secret_use`) that it may use a secret. The tokens that `organ.json` states for the prompt count until a run has measured them.
+- A new version has 30 days again, like a new plugin.
 - When it is archived, all versions, modes and rights stay, and `plugins restore` brings them back byte for byte.
 
 ## What is not enforced yet

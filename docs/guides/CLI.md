@@ -703,7 +703,7 @@ number is a candidate for going away.
 | `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
 | `evolve.observe` | looks for what fails, repeats or costs too much in the work that has ended, by codes and numbers and never by your words |
 | `evolve.propose` | tries out with made-up examples what failed more than once, and suggests changes. Nothing that is in use changes by this alone |
-| `evolve.homeostasis` | counts for 30 days what each plugin is used for and costs, and marks the ones that nobody uses. Putting one away takes the gate or your yes |
+| `evolve.homeostasis` | lets `plugins review` keep the 30-day account of each plugin and mark the ones that nobody uses. Putting one away takes the gate or your yes |
 | `gateway.api` | `sisyphus gateway` opens the local API, in the form of the OpenAI API, for programs that have a token of yours |
 | `gateway.webhooks` | `sisyphus gateway` takes signed webhooks, and they make jobs of the calendar due |
 | `hooks.enabled` | runs the hooks that you have approved |
@@ -792,20 +792,23 @@ rule.for-c93b4c53fa4d55f84e24fa13     learned lines · in 5 runs there was no
                                       room for these lines
 ```
 
-- **Only real work counts**, yours and that of your jobs. Trials and tests are no use. Without `evolve.observe` nobody looks at the work that
-  has ended, so nothing is known, and what is not known never speaks against a plugin.
-- **A new one has 30 days** before anything is said about it. After that, when at least five runs had it at hand and none used it, a tool pack
+- **Only real work counts**, yours and that of your jobs. Trials and tests are no use. `plugins review` first looks at the work that has ended
+  since the last time. Without `evolve.observe` it does not look, so nothing is known, and what is not known never speaks against a plugin.
+- **A new one has 30 days** before anything is said about it, and so has a new version of an old one. After that, when at least five runs had it at hand and none used it, a tool pack
   leaves the prompt (it can still be found), and any other plugin is marked as unused. It comes back at its next use.
 - **After 30 more days without use** it goes into the archive, but only when it is nothing but text and you have switched on `evolve auto on`
   in a sealed checkout. In every other case it stands below "Yours to decide", with the command. One that runs code, one that you have edited
   and one that often fails are always yours.
-- **These stay in any case:** one that is pinned, one that may use a secret, one that a job of the calendar has used within 400 days, and what
-  you name in `config/homeostasis.json` of the home: `{"protected": ["my-plugin"]}`. A file that cannot be read stops every decision.
+- **These stay in any case:** one that is pinned, one that may use a secret, one that a job of the calendar has used within 400 days, one that
+  you have missed, and what you name in `config/homeostasis.json` of the home: `{"protected": ["my-plugin"]}`. While that file cannot be read,
+  nothing is decided. You still see every plugin, and you can still put one away yourself.
 - **The archive deletes nothing.** `plugins restore ID` brings back every byte, also after a year, also with every switch off. A plugin whose
   files somebody has changed in the archive does not come back.
-- **A plugin that a run may be working with is not put away**, by nobody.
+- **A plugin that a run may be working with is not put away**, neither by a review nor by `plugins archive`. When nobody can read what an open
+  run works with, that may be any plugin. The run is named then, and `cancel` ends it.
 
-`plugins` changes nothing; `plugins review` writes the numbers down and takes the steps, and needs the flag `evolve.homeostasis`. Skills are
+`plugins` changes nothing; `plugins review` writes the numbers down and takes the steps, and needs the flag `evolve.homeostasis`. No review
+begins by itself yet, so nothing is marked or put away before you call it. `plugins restore` also turns on what was turned off. Skills are
 looked after by the memory program in the same way (`docs/guides/SKILLS.md`).
 
 ## Rules that sleep

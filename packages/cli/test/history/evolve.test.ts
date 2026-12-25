@@ -32,7 +32,7 @@ describe("before anything has changed", () => {
         "The harness looks for what goes wrong in its work  off",
         "It changes parts that are there, after your yes    off",
         "It adds new parts, after your yes                  off",
-        "It marks plugins that nobody uses                  off",
+        "plugins review marks what nobody uses              off",
         "Harmless changes come into use without your yes    off",
         "",
         "No model is stopped.",

@@ -38,9 +38,12 @@ const EN = {
     pinned: () => "pinned, so nobody touches it",
     often_wrong: ({ uses, errors, wrong }) =>
       `${errors + wrong} of ${uses} runs with it failed or were corrected`,
-    at_work: () => "a run works with it now",
+    at_work: () => "a run may be working with it now",
     holds_secret: () => "it may use a secret, so only you put it away",
     owner_keeps: () => "it is in your list of what stays",
+    list_damaged: () => "nothing is decided while your list cannot be read",
+    damaged: () => "its files cannot be read, so only you put it away",
+    missed: () => "not used, but you have said that it was missing",
     scheduled: () => "a job of the calendar has used it",
     clock_went_back: () => "the clock went back, so its days are counted anew",
     used: ({ uses }) => `used in ${times(uses)} in 30 days`,
@@ -52,7 +55,8 @@ const EN = {
     few_chances: ({ offered }) =>
       `only ${times(offered)} had it at hand, which is too few to judge`,
     unused: ({ offered }) => `at hand in ${times(offered)} and used in none`,
-    waits: ({ days_in_state }) => `unused, and goes on day 30 of this: now ${days_in_state}`,
+    waits: ({ days_in_state }) =>
+      `unused for ${days_in_state} of 30 more days. After that it goes, or you are asked`,
     unused_long: ({ offered }) => `unused for 60 days, at hand in ${times(offered)}`,
     runs_code: ({ offered }) => `unused for 60 days, at hand in ${times(offered)}. It runs code`,
     gate_closed: ({ offered }) => `unused for 60 days, at hand in ${times(offered)}`,
@@ -72,7 +76,16 @@ const EN = {
   changed: "What this review has changed",
   nothingChanged: "This review has changed nothing.",
   isOff: `Nothing moves by itself: ${run} flags set evolve.homeostasis on`,
-  notes: "Not looked at",
+  isStopped: `Evolution is switched off, so nothing is marked or put away: ${run} evolve on`,
+  notes: "What could not be looked at",
+  problems: {
+    list_damaged: (file: string) => `your list of what stays cannot be read: ${file} in the home`,
+    many_runs: (count: string) =>
+      `more than ${count} runs are open, so any plugin may be at work. ${run} history --open --all shows them, and ${run} cancel ends one`,
+    unreadable_run: (id: string) =>
+      `nobody can read what the run ${id} works with, so any plugin may be at work. End it: ${run} cancel ${id}`,
+    not_put_away: (id: string, why: string) => `${id} was not put away (${why})`,
+  } as Readonly<Record<string, (about: string, why: string) => string>>,
   ask: (id: string, code: boolean) =>
     `${id} goes into the archive with every byte${code ? ". It runs code, and nobody can call it then" : ""}.`,
   askYes: "Put it away?",
@@ -88,6 +101,8 @@ const EN = {
     ERR_PINNED: (id: string) => `${id} is pinned, so it stays`,
     ERR_IN_USE: (id: string) => `a run may work with ${id} now. Try again when it has ended`,
     ERR_ARCHIVED: (id: string) => `${id} is in the archive already`,
+    ERR_ORGAN_DISABLED: (id: string) =>
+      `${id} is turned off already. Turn it on: ${run} plugins restore ${id}`,
     ERR_INVALID_TRANSITION: (id: string) => `${id} is not in the archive`,
     ERR_ARTIFACT_CORRUPT: (id: string) =>
       `somebody has changed the files of ${id} in the archive, so it does not come back`,
@@ -120,9 +135,12 @@ const EL: Words = {
     pinned: () => "καρφιτσωμένο, οπότε δεν το πειράζει κανείς",
     often_wrong: ({ uses, errors, wrong }) =>
       `${errors + wrong} από τις ${uses} εργασίες με αυτό απέτυχαν ή διορθώθηκαν`,
-    at_work: () => "μια εργασία το χρησιμοποιεί τώρα",
+    at_work: () => "μια εργασία ίσως το χρησιμοποιεί τώρα",
     holds_secret: () => "μπορεί να χρησιμοποιεί ένα μυστικό, οπότε το βάζεις στην άκρη μόνο εσύ",
     owner_keeps: () => "είναι στη λίστα σου με όσα μένουν",
+    list_damaged: () => "δεν αποφασίζεται τίποτα όσο η λίστα σου δεν διαβάζεται",
+    damaged: () => "τα αρχεία του δεν διαβάζονται, οπότε το βάζεις στην άκρη μόνο εσύ",
+    missed: () => "δεν χρησιμοποιήθηκε, αλλά είπες ότι έλειψε",
     scheduled: () => "το έχει χρησιμοποιήσει μια προγραμματισμένη εργασία",
     clock_went_back: () => "το ρολόι γύρισε πίσω, οπότε οι μέρες του μετριούνται από την αρχή",
     used: ({ uses }) => `χρησιμοποιήθηκε σε ${works(uses)} σε 30 μέρες`,
@@ -133,7 +151,8 @@ const EL: Words = {
     not_reported: () => "καμία εργασία δεν είπε ακόμη τι χρησιμοποίησε",
     few_chances: ({ offered }) => `μόνο ${works(offered)} το είχαν διαθέσιμο, πολύ λίγες για κρίση`,
     unused: ({ offered }) => `διαθέσιμο σε ${works(offered)} και δεν χρησιμοποιήθηκε σε καμία`,
-    waits: ({ days_in_state }) => `αχρησιμοποίητο, φεύγει την 30ή μέρα: τώρα ${days_in_state}`,
+    waits: ({ days_in_state }) =>
+      `αχρησιμοποίητο για ${days_in_state} από 30 ακόμη μέρες. Μετά φεύγει ή σε ρωτάω`,
     unused_long: ({ offered }) =>
       `αχρησιμοποίητο για 60 μέρες, ήταν διαθέσιμο σε ${works(offered)}`,
     runs_code: ({ offered }) =>
@@ -157,7 +176,17 @@ const EL: Words = {
   changed: "Τι άλλαξε αυτός ο έλεγχος",
   nothingChanged: "Αυτός ο έλεγχος δεν άλλαξε τίποτα.",
   isOff: `Τίποτα δεν αλλάζει μόνο του: ${run} flags set evolve.homeostasis on`,
-  notes: "Δεν ελέγχθηκαν",
+  isStopped: `Η εξέλιξη είναι κλειστή, οπότε τίποτα δεν σημειώνεται και δεν φεύγει: ${run} evolve on`,
+  notes: "Τι δεν μπόρεσα να ελέγξω",
+  problems: {
+    list_damaged: (file) =>
+      `η λίστα σου με όσα μένουν δεν διαβάζεται: ${file} στον φάκελο του προγράμματος`,
+    many_runs: (count) =>
+      `είναι ανοιχτές πάνω από ${count} εργασίες, οπότε ίσως χρησιμοποιούν οποιοδήποτε πρόσθετο. Το ${run} history --open --all τις δείχνει, το ${run} cancel κλείνει μία`,
+    unreadable_run: (id) =>
+      `δεν διαβάζεται με τι δουλεύει η εργασία ${id}, οπότε ίσως χρησιμοποιεί οποιοδήποτε πρόσθετο. Κλείσε την: ${run} cancel ${id}`,
+    not_put_away: (id, why) => `το ${id} δεν μπήκε στο αρχείο (${why})`,
+  },
   ask: (id, code) =>
     `Το ${id} πηγαίνει ολόκληρο στο αρχείο${code ? ". Τρέχει κώδικα, και τότε δεν θα μπορεί να το καλέσει κανείς" : ""}.`,
   askYes: "Να μπει στο αρχείο;",
@@ -173,6 +202,8 @@ const EL: Words = {
     ERR_PINNED: (id) => `το ${id} είναι καρφιτσωμένο, οπότε μένει`,
     ERR_IN_USE: (id) => `μια εργασία ίσως χρησιμοποιεί τώρα το ${id}. Δοκίμασε ξανά όταν τελειώσει`,
     ERR_ARCHIVED: (id) => `το ${id} είναι ήδη στο αρχείο`,
+    ERR_ORGAN_DISABLED: (id) =>
+      `το ${id} είναι ήδη κλειστό. Άνοιξέ το: ${run} plugins restore ${id}`,
     ERR_INVALID_TRANSITION: (id) => `το ${id} δεν είναι στο αρχείο`,
     ERR_ARTIFACT_CORRUPT: (id) =>
       `κάποιος άλλαξε τα αρχεία του ${id} στο αρχείο, οπότε δεν γυρίζει`,

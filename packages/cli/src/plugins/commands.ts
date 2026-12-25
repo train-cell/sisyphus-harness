@@ -40,7 +40,8 @@ export const pluginsReview: Command = {
   summary: "count what the plugins were used for, and mark the ones that nobody uses",
   help: `It needs the flag evolve.homeostasis. A tool pack that nobody uses leaves the prompt and can still be found; every other plugin is
 only marked. After 30 more days without use one that is only text goes into the archive when you have switched on
-${BRAND.command} evolve auto. In every other case you decide.`,
+${BRAND.command} evolve auto. In every other case you decide.
+Nothing does this by itself yet: the plugins are looked at when you call it.`,
   async run(invocation) {
     const { output, look } = invocation;
     const words = wordsFor(invocation);
@@ -67,9 +68,12 @@ One that is pinned stays, and so does one that a run works with at this moment.`
     const { accounts } = await engineSays<Reviewed>(invocation, "accounts");
     const found = accounts.find(({ organ_id }) => organ_id === id);
     if (found === undefined) throw new UsageError(refusal("ERR_NOT_FOUND", id, words));
+    // Said before the question. The engine asks all of it again after the yes.
+    const why = whyItStays(found);
+    if (why !== null) throw refusedAs(why, id, words);
     const shown = [
       facts([[id, saidOf(found, words)]], look.width),
-      wrapped(words.ask(id, found.ring !== "ring_2a"), look.width),
+      wrapped(words.ask(id, found.ring !== null && found.ring !== "ring_2a"), look.width),
     ].join("\n");
     await mustAgree(invocation, shown, words.askYes, wordsIn(languageOf(io.env)));
     const done = await asked(invocation, words, "--archive", id);
@@ -99,6 +103,7 @@ export const PLUGINS: readonly Command[] = [plugins, pluginsReview, pluginsArchi
 
 const NOTHING: Reviewed = {
   switched_on: false,
+  evolves: false,
   automatic: false,
   accounts: [],
   steps: [],
@@ -108,6 +113,25 @@ const NOTHING: Reviewed = {
 
 const refusal = (code: string, id: string, words: Words): string =>
   words.refused[code]?.(id) ?? words.refused.ERR_NOT_FOUND?.(id) ?? code;
+
+function refusedAs(code: string, id: string, words: Words): Error {
+  const said = refusal(code, id, words);
+  const isNone = code === "ERR_NOT_FOUND" || code === "ERR_NO_PLUGIN";
+  return isNone ? new UsageError(said) : new Refused(code, said);
+}
+
+/** Why the owner cannot put this away now, or null. */
+function whyItStays({ state, pinned, at_work, kind, reason }: Plugin): string | null {
+  if (state === "archived") return "ERR_ARCHIVED";
+  if (state === "disabled") return "ERR_ORGAN_DISABLED";
+  if (isRule({ state, kind, reason })) return "ERR_NO_PLUGIN";
+  if (pinned) return "ERR_PINNED";
+  return at_work ? "ERR_IN_USE" : null;
+}
+
+/** Learned lines are no plugin. What nobody can read has no kind either. */
+const isRule = ({ kind, state, reason }: Pick<Plugin, "kind" | "state" | "reason">): boolean =>
+  kind === null && state === "active" && reason !== "damaged";
 
 /** An act of the owner. What the engine refuses is said in the language of the person. */
 async function asked(
@@ -120,10 +144,7 @@ async function asked(
     return await engineSays<Moved>(invocation, "review", act, id);
   } catch (error) {
     if (!(error instanceof Refused) || words.refused[error.code] === undefined) throw error;
-    const said = refusal(error.code, id, words);
-    if (error.code === "ERR_NOT_FOUND" || error.code === "ERR_NO_PLUGIN")
-      throw new UsageError(said);
-    throw new Refused(error.code, said);
+    throw refusedAs(error.code, id, words);
   }
 }
 
@@ -132,8 +153,7 @@ const reasonIn = ({ reason, numbers }: Pick<Plugin, "reason" | "numbers">, words
 
 function saidOf(plugin: Plugin, words: Words): string {
   const state = words.states[plugin.state] ?? plugin.state;
-  const isRule = plugin.kind === null && plugin.state === "active";
-  const kind = isRule ? words.rule : (words.kinds[plugin.kind ?? ""] ?? "");
+  const kind = isRule(plugin) ? words.rule : (words.kinds[plugin.kind ?? ""] ?? "");
   return [kind, state, reasonIn(plugin, words)].filter((part) => part !== "").join(" · ");
 }
 
@@ -161,9 +181,17 @@ function reviewedText(seen: Reviewed, words: Words, look: Look): string {
     );
   if (problems.length > 0)
     parts.push(
-      look.warn([words.notes, ...problems.map((one) => wrapped(one, look.width, "  "))].join("\n")),
+      look.warn(
+        [
+          words.notes,
+          ...problems.map(({ code, about, error }) =>
+            wrapped(words.problems[code]?.(about, error ?? "") ?? code, look.width, "  "),
+          ),
+        ].join("\n"),
+      ),
     );
   if (!seen.switched_on) parts.push(look.quiet(wrapped(words.isOff, look.width)));
+  else if (!seen.evolves) parts.push(look.quiet(wrapped(words.isStopped, look.width)));
   return parts.join("\n\n");
 }
 

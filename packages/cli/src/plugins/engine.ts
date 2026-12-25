@@ -6,11 +6,13 @@ import type { Numbers } from "./words.ts";
 
 export interface Plugin {
   readonly organ_id: string;
-  /** Null for a learned rule, and for a part that was put away before it had an account. */
+  /** Null for a learned rule, and for files that nobody can read. */
   readonly kind: string | null;
   readonly state: string;
   readonly ring: string | null;
   readonly pinned: boolean;
+  /** A run may be working with it. */
+  readonly at_work: boolean;
   readonly action: string;
   readonly reason: string;
   readonly numbers: Numbers;
@@ -19,6 +21,8 @@ export interface Plugin {
 
 export interface Reviewed {
   readonly switched_on: boolean;
+  /** The kill switch lets evolution run. */
+  readonly evolves: boolean;
   readonly automatic: boolean;
   readonly accounts: readonly Plugin[];
   readonly steps: readonly {
@@ -35,7 +39,12 @@ export interface Reviewed {
     readonly numbers: Numbers;
     readonly with_: readonly string[];
   }[];
-  readonly problems: readonly string[];
+  /** What could not be looked at. `error` is the code of whoever refused. */
+  readonly problems: readonly {
+    readonly code: string;
+    readonly about: string;
+    readonly error: string | null;
+  }[];
 }
 
 export interface Moved {

@@ -4,7 +4,7 @@
  * stands in: the replay server, for a real model, which would cost money.
  */
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -55,6 +55,9 @@ describe("in both languages", () => {
     const reasons = [...source.matchAll(/^ {4}[A-Z_]+ = "([a-z_]+)"/gm)].map(([, code]) => code);
     expect(reasons.length).toBeGreaterThan(20);
     const refusals = [...source.matchAll(/EvolveFailure\("(ERR_[A-Z_]+)"/g)].map(([, one]) => one);
+    refusals.push("ERR_ARCHIVED", "ERR_ORGAN_DISABLED");
+    const problems = [...source.matchAll(/Problem\("([a-z_]+)"/g)].map(([, code]) => code);
+    expect(problems.length).toBeGreaterThan(3);
     const numbers = {
       ...{ uses: 1, errors: 0, wrong: 0, offered: 1, days_in_state: 3, prompt_tokens_30d: null },
     };
@@ -64,6 +67,8 @@ describe("in both languages", () => {
         expect(words.reasons[reason ?? ""]?.(numbers), reason).toMatch(/\S/);
       expect(refusals.length).toBeGreaterThan(3);
       for (const code of refusals) expect(words.refused[code ?? ""]?.("x"), code).toContain("x");
+      for (const code of problems)
+        expect(words.problems[code ?? ""]?.("x", "ERR_Y"), code).toMatch(/\S/);
     }
     const contract = readFileSync(join(ROOT, "schemas/organ.schema.json"), "utf8");
     const { enum: kinds } = JSON.parse(contract).$defs.OrganKind as { enum: string[] };
@@ -118,11 +123,40 @@ describe("what real tasks have used", () => {
     const off = await plugins(["review"]);
     expect(off.out).toMatch(/Nothing moves by itself[\s\S]*This review has changed nothing/);
     expect(await rows()).toEqual([]);
-    expect((await shop.cli(["evolve", "on"])).out).toMatch(/plugins that nobody uses +on/);
+    expect((await shop.cli(["evolve", "on"])).out).toMatch(
+      /plugins review marks what nobody uses +on/,
+    );
+    // It looks at the work that has just ended, because no other command does.
+    await shop.modelSays([says(text("Έτοιμο."))]);
+    await shop.cli(["run", "Τι κάνει το έργο;", "-m", "ask"]);
     expect((await plugins(["review"])).exit).toBe(0);
     expect(await rows()).toEqual([
-      expect.objectContaining({ organ_id: SETTING, invocations_30d: 5, state: "active" }),
+      expect.objectContaining({ organ_id: SETTING, invocations_30d: 6, state: "active" }),
     ]);
+  });
+});
+
+describe("what stops a review", () => {
+  const list = () => join(shop.at.home, "config/homeostasis.json");
+  afterEach(() => rmSync(list(), { force: true }));
+
+  it("a list of the owner that does not read is named, and the plugins are still shown", async () => {
+    writeFileSync(list(), "{");
+    const seen = await plugins(["review"], greek);
+    const shown = seen.out.replaceAll(/\s+/g, " ");
+    expect(shown).toContain("η λίστα σου με όσα μένουν δεν διαβάζεται: config/homeostasis.json");
+    expect(shown).toContain(SETTING);
+    expect(shown).not.toMatch(/cannot|damaged|the list/);
+  });
+
+  it("the kill switch is named, because the flag alone moves nothing", async () => {
+    const wish = { evolution_enabled: false, growth_enabled: false };
+    await shop.at.owner.call("guards.set_killswitch", wish);
+    expect((await plugins(["review"])).out).toContain("Evolution is switched off, so nothing");
+    await shop.at.owner.call("guards.set_killswitch", {
+      ...{ evolution_enabled: true, growth_enabled: true },
+    });
+    expect((await plugins(["review"])).out).not.toContain("Evolution is switched off");
   });
 });
 
@@ -148,7 +182,7 @@ describe("a person puts a plugin away and brings it back", () => {
     await shop.cli(["run", "Τι κάνει το έργο;", "-m", "ask"]);
     observed();
     const rule = (await said()).accounts.find((one) => one.organ_id === RULE);
-    expect(rule?.numbers).toMatchObject({ uses: 1, offered: 6 });
+    expect(rule?.numbers).toMatchObject({ uses: 1, offered: 7 });
     // With every switch off, too.
     await shop.cli(["evolve", "off"]);
     const back = await plugins(["restore", SETTING]);
@@ -167,7 +201,23 @@ describe("a person puts a plugin away and brings it back", () => {
       expect([words, done.exit, done.err]).toEqual([words, exit, expect.stringContaining(why)]);
     }
     await shop.at.owner.call("ledger.pin_organ", { organ_id: SETTING, pinned: true });
-    const pinned = await plugins(["archive", SETTING, "-y"]);
+    // Before the question, because nobody should say yes to something that is refused then.
+    const pinned = await plugins(["archive", SETTING], { isTerminal: true });
     expect([pinned.exit, pinned.err]).toEqual([4, expect.stringContaining("is pinned")]);
+    expect(pinned.err + pinned.out).not.toContain("goes into the archive");
+    await shop.at.owner.call("ledger.pin_organ", { organ_id: SETTING, pinned: false });
+  });
+
+  it("turns on again what was turned off", async () => {
+    await shop.at.owner.call("store.disable_organ", { artifact_id: SETTING });
+    const off = await plugins(["archive", SETTING, "-y"], greek);
+    expect([off.exit, off.err]).toEqual([4, expect.stringContaining("είναι ήδη κλειστό")]);
+    const back = await plugins(["restore", SETTING]);
+    expect([back.exit, back.out]).toEqual([0, `✓ in use again: ${SETTING}\n`]);
+    const twice = await plugins(["archive", SETTING, "-y"]);
+    expect(twice.exit).toBe(0);
+    const again = await plugins(["archive", SETTING], { ...greek, isTerminal: true });
+    expect([again.exit, again.err]).toEqual([4, expect.stringContaining("είναι ήδη στο αρχείο")]);
+    await plugins(["restore", SETTING]);
   });
 });

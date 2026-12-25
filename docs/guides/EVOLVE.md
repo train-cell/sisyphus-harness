@@ -12,7 +12,7 @@ All are off in a new profile. While one is off, nothing of it is asked and nothi
 |---|---|
 | `evolve.observe` | to read codes and numbers of tasks that have ended. No word of a conversation, a prompt or a file |
 | `evolve.propose` | to try the examples of a weakness, and to propose a change |
-| `evolve.homeostasis` | to keep the 30-day accounts of the plugins, and to mark the ones that nobody uses |
+| `evolve.homeostasis` | to keep the 30-day accounts of the plugins, and to mark the ones that nobody uses, whenever `plugins review` is called |
 | `evolve.radar` | to read the public release pages of six other agent programs once a day |
 
 The kill switch has two more, one for changes of what is there and one for new parts. When its file is damaged, both are off.
