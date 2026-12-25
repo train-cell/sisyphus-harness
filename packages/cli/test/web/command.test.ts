@@ -3,7 +3,7 @@
  * the way to go on in a session. The program runs as a process of its own, in a temporary home. The test reads the page the way a browser
  * does: it signs in with the code that the program prints, and reads the routes.
  */
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -97,5 +97,40 @@ describe("the page that the command starts", () => {
     const body = (await message.json()) as { error?: { code: string } };
     expect(message.status).toBe(404);
     expect(body.error?.code).toBe("ERR_NOT_FOUND");
+  });
+});
+
+describe("the home-network address", () => {
+  /** Runs `web` as a process and returns what it printed and how it ended. */
+  function refused(args: readonly string[]): { status: number | null; said: string } {
+    // The refusal comes before any project is read, so the process needs no project folder of its own.
+    const run = spawnSync(process.execPath, [PROGRAM, "web", ...args], {
+      env: { ...shop.env, NO_COLOR: "1" },
+      cwd: import.meta.dirname,
+      encoding: "utf8",
+    });
+    return { status: run.status, said: `${run.stdout}${run.stderr}` };
+  }
+
+  it("is refused for an address that is not this computer's private one, and says which rule refused it", () => {
+    const cases: readonly [readonly string[], string][] = [
+      [["--home-lan", "0.0.0.0", "--cert", "c.pem", "--key", "k.pem"], "ERR_HOME_WILDCARD"],
+      [["--home-lan", "127.0.0.1", "--cert", "c.pem", "--key", "k.pem"], "ERR_HOME_LOOPBACK"],
+      [["--home-lan", "8.8.8.8", "--cert", "c.pem", "--key", "k.pem"], "ERR_HOME_PUBLIC"],
+    ];
+    for (const [args, code] of cases) {
+      const answer = refused(args);
+      expect(answer.status).not.toBe(0);
+      expect(answer.said).toContain(code);
+    }
+  });
+
+  it("needs its certificate and key with the address, and the other flags need the address", () => {
+    const bare = refused(["--home-lan", "192.168.1.20"]);
+    expect(bare.status).not.toBe(0);
+    expect(bare.said).toContain("--cert and --key");
+    const orphan = refused(["--cert", "c.pem"]);
+    expect(orphan.status).not.toBe(0);
+    expect(orphan.said).toContain("go with --home-lan");
   });
 });

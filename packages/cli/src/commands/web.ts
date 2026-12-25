@@ -2,8 +2,10 @@
  * `web`: the page that follows, reviews and approves a run, on this computer only (plan Appendix C, H13). Everything that the page can do
  * goes through the same functions as in the terminal. The code for signing in stands in the terminal and nowhere else.
  */
+import { readFile } from "node:fs/promises";
+import { networkInterfaces } from "node:os";
 import { createInterface } from "node:readline";
-import type { Ports, WebOptions, WebServer } from "@harness/bff";
+import type { HomeOptions, Ports, WebOptions, WebServer } from "@harness/bff";
 import { DEFAULT_PORT } from "@harness/bff/wire";
 import { isForOutside } from "@harness/orchestrator";
 import { BRAND } from "@harness/protocol";
@@ -24,6 +26,9 @@ const LAST_LOOK_MS = 2_000;
 /** So long the files are compared for the page, which waits a little longer. */
 const LOOK_MS = 45_000;
 
+/** The port of the home-network address when none is given. */
+const HOME_PORT = 7421;
+
 export const web: Command = {
   name: "web",
   places: ["RUN?"],
@@ -31,12 +36,20 @@ export const web: Command = {
     port: { type: "string" },
     project: { type: "string", short: "C" },
     "print-code": { type: "boolean" },
+    "home-lan": { type: "string" },
+    "home-port": { type: "string" },
+    cert: { type: "string" },
+    key: { type: "string" },
   },
   summary: "follow, review and approve a run in the browser, on this computer only",
   help: `RUN opens the page at this run. It is an ID, the beginning of one, or "last".
   --port N            the port (${DEFAULT_PORT}). 0 takes a free one
   -C, --project DIR   the page sees only this project. Without it, it sees all runs, and begins new ones in the folder you are in
   --print-code        show the code for signing in also where there is no terminal, for example in a script
+  --home-lan ADDR     also open the mobile routes, over HTTPS, on this one private address of this computer (for example 192.168.1.20)
+  --home-port N       the port of that address (${HOME_PORT}). 0 takes a free one
+  --cert FILE         the certificate for that address, as PEM (needed with --home-lan)
+  --key FILE          its private key, as PEM (needed with --home-lan)
 
 The page asks for the code that stands here. A code is good for one browser and for ten minutes. Enter shows another one.
 Ctrl-C closes the page and signs every browser out. Runs that work in the background go on.`,
@@ -61,12 +74,18 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
     if (showsCode && server !== null)
       output.note(`${look.quiet("code for the page:")} ${look.strong(server.code(grant))}`);
   };
+  const home = await homeOf(given);
   server = await open(startWeb, {
     ports: portsOf(io, found),
     page: await readPage(PAGE_FOLDER),
     port: portIn(given),
+    ...(home === undefined ? {} : { home: home.options }),
     onSignIn: () => output.note(look.quiet("· a browser has signed in. Enter shows another code")),
   });
+  if (home !== undefined && server.homeOrigin !== null)
+    output.note(
+      look.quiet(`· on the home network: ${server.homeOrigin} (${home.name}), mobile routes only`),
+    );
   const url = `${server.origin}${runId === null ? "/" : `/runs/${runId}`}`;
   try {
     output.result({ url }, () => `${look.good("✓")} the page is open at ${look.strong(url)}`);
@@ -81,6 +100,52 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   }
   output.note(look.quiet(`· the page is closed. ${await stillOpen(invocation, only)}`));
   return EXIT.success;
+}
+
+/**
+ * The home-network listener, only when the person asks for it: one private address of this computer, which the BFF checks by its rules
+ * (a refusal names its rule), and the certificate and key that the person gives. The server makes no certificate of its own.
+ */
+async function homeOf(
+  given: Invocation["given"],
+): Promise<{ options: HomeOptions; name: string } | undefined> {
+  const requested = textOf(given, "home-lan");
+  const certFile = textOf(given, "cert");
+  const keyFile = textOf(given, "key");
+  if (requested === undefined) {
+    if (
+      certFile !== undefined ||
+      keyFile !== undefined ||
+      numberOf(given, "home-port") !== undefined
+    )
+      throw new UsageError(
+        "--cert, --key and --home-port go with --home-lan, which names the address",
+      );
+    return undefined;
+  }
+  if (certFile === undefined || keyFile === undefined)
+    throw new UsageError(
+      "--home-lan needs --cert and --key: the certificate and its key, as PEM files",
+    );
+  const port = numberOf(given, "home-port") ?? HOME_PORT;
+  if (port > 65_535) throw new UsageError("--home-port takes a number up to 65535");
+  const { chooseHomeAddress, HomeAddressError } = await import("@harness/bff");
+  let choice: { address: string; name: string };
+  try {
+    choice = chooseHomeAddress(requested, networkInterfaces());
+  } catch (error) {
+    if (error instanceof HomeAddressError) throw new UsageError(`${error.message} (${error.code})`);
+    throw error;
+  }
+  let cert: string;
+  let key: string;
+  try {
+    cert = await readFile(certFile, "utf8");
+    key = await readFile(keyFile, "utf8");
+  } catch {
+    throw new UsageError("--cert and --key have to be PEM files that this computer can read");
+  }
+  return { options: { address: choice.address, port, cert, key }, name: choice.name };
 }
 
 /** What has not ended when the page is closed. Whoever has pressed Ctrl-C does not wait long for it. */
