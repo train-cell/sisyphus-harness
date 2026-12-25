@@ -80,14 +80,22 @@ pub fn get(ledger: &Ledger, job_id: &str) -> Result<JobRecord> {
     ledger.read(|connection| load(connection, job_id))
 }
 
-/// Jobs, the newest first: those of a session, or with `None` those of every session.
-pub fn list(ledger: &Ledger, session_id: Option<&str>, limit: u32) -> Result<Vec<JobRecord>> {
+/// Jobs, the newest first: those of a session (`None`: of every session) and those of a project (`None`: of every project). The
+/// limit counts only the jobs that are asked for, so a page of one project is full up to its limit.
+pub fn list(
+    ledger: &Ledger,
+    session_id: Option<&str>,
+    project_id: Option<&str>,
+    limit: u32,
+) -> Result<Vec<JobRecord>> {
     ledger.read(|connection| {
         let mut statement = connection.prepare(
-            "SELECT job_id FROM jobs WHERE ?1 IS NULL OR session_id = ?1 ORDER BY rowid DESC LIMIT ?2",
+            "SELECT job_id FROM jobs
+             WHERE (?1 IS NULL OR session_id = ?1) AND (?2 IS NULL OR project_id = ?2)
+             ORDER BY rowid DESC LIMIT ?3",
         )?;
         let ids: Vec<String> = statement
-            .query_map(params![session_id, limit], |row| row.get(0))?
+            .query_map(params![session_id, project_id, limit], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         ids.iter().map(|id| load(connection, id)).collect()
     })
@@ -177,10 +185,14 @@ fn close_in(
         JobState::Lost
     };
     let now = ledger.now();
-    tx.execute(
+    let changed = tx.execute(
         "UPDATE jobs SET state = ?2, end_json = ?3, ended_at = ?4 WHERE job_id = ?1 AND state = 'running'",
         params![job_id, text_of(&state)?, end.map(|end| json!(end).to_string()), now],
     )?;
+    if changed == 0 {
+        // The job has ended already. Its first end is the one that its session is told, and nothing more is written.
+        return Ok(());
+    }
     let job = load(tx, job_id)?;
     let payload = json!({
         "kind": "job",

@@ -28,7 +28,7 @@ export interface ActionRequest {
   readonly target?: string;
 }
 
-const actionRequest = object<ActionRequest>({
+export const actionRequest = object<ActionRequest>({
   permission: contract("PermissionName"),
   tool_class: contract("ToolClass"),
   paths: optional(list(str)),
@@ -42,6 +42,8 @@ export interface ApprovalAsk {
   readonly lease_epoch: number;
   readonly request: ActionRequest;
   readonly wall_ms?: number;
+  /** A question about a job (M1.8): its yes is a yes to a job, and to no command. */
+  readonly background?: boolean;
   readonly life_ms?: number;
   readonly device_id?: string;
 }
@@ -51,6 +53,7 @@ const approvalAsk = object<ApprovalAsk>({
   lease_epoch: int,
   request: actionRequest,
   wall_ms: optional(int),
+  background: optional(bool),
   life_ms: optional(int),
   device_id: optional(contract("Id")),
 });
@@ -327,10 +330,13 @@ const deviceProof = object<DeviceProof>({
 
 export interface SandboxStop {
   readonly run_id: string;
+  /** The command of the run to stop (its `call_id`); absent: the whole run. */
+  readonly call_id?: string;
 }
 
 const sandboxStop = object<SandboxStop>({
   run_id: contract("Id"),
+  call_id: optional(contract("Id")),
 });
 
 export interface SandboxStopped {

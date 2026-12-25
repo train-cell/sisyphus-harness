@@ -26,7 +26,7 @@ pub use folder::remove_tree;
 pub use git::git_folders;
 pub use overlay::Overlay;
 pub use plan::Plan;
-pub use run::{End, Outcome, Prepared, Stop};
+pub use run::{End, Live, Outcome, Prepared, Stop};
 pub use streams::only_streams;
 pub use talk::Talk;
 pub use wall::RESULTS;

@@ -49,6 +49,8 @@ export interface KernelRunOptions {
   readonly appHome: string;
   readonly grant: RunGrant;
   readonly deadlineMs?: number;
+  /** How often the run asks the kernel for a new token of itself. 0 turns the renewal off. */
+  readonly renewEveryMs?: number;
 }
 
 const OPEN: readonly EffectRecord["state"][] = ["prepared", "dispatched", "unknown"];
@@ -60,6 +62,11 @@ const MAX_ENTRY_CHARS = 200_000;
  */
 const MAX_JOINED_BYTES = PIECE_BYTES / 4;
 const EVENT_PAGE = 500;
+/**
+ * A worker token lasts a day at most (the kernel gives it until the deadline of the run, or a day from its last change). The worker
+ * asks for a new one every hour, so that it never presents an old one that has ended (plan §7.6, M1.8).
+ */
+const RENEW_EVERY_MS = 60 * 60 * 1000;
 /**
  * A worker that cannot reach the kernel tries again for this long, and then stops. It is shorter than the 5 seconds after
  * which the kernel gives the run away (`workers::GRACE`), so its tools are told to stop before the next worker begins.
@@ -83,6 +90,7 @@ export class KernelRunStore implements RunStore {
   readonly #lost = new AbortController();
   readonly #closing = new AbortController();
   #following: Promise<void> = Promise.resolve();
+  #renewal: ReturnType<typeof setInterval> | undefined = undefined;
   #lastEntry: string | null = null;
   #used: (() => UsedInRun) | null = null;
   /** The turn of the entry that this run goes on from. */
@@ -105,6 +113,7 @@ export class KernelRunStore implements RunStore {
       });
       const store = new KernelRunStore(options, worker, system);
       store.#following = store.#follow(options.grant.run.last_seq);
+      store.#renewals(options.renewEveryMs ?? RENEW_EVERY_MS);
       return store;
     } catch (error) {
       system.close();
@@ -377,8 +386,28 @@ export class KernelRunStore implements RunStore {
     }
   }
 
+  /** Asks for a new token of the run every `every` milliseconds, and presents it on the worker connection from then on. */
+  #renewals(every: number): void {
+    if (every <= 0) return;
+    this.#renewal = setInterval(() => {
+      // A renewal that fails is no end of the run: the calls of the run say so themselves, as they do without it.
+      this.#renew().catch(() => undefined);
+    }, every);
+    this.#renewal.unref();
+  }
+
+  async #renew(): Promise<void> {
+    const { run_token } = await this.#worker.call(
+      "run.renew_token",
+      { run_id: this.runId, lease_epoch: this.#run.lease_epoch },
+      this.#patience,
+    );
+    this.#worker.renewToken(new Token(run_token));
+  }
+
   async close(): Promise<void> {
     this.#closing.abort();
+    if (this.#renewal !== undefined) clearInterval(this.#renewal);
     this.#worker.close();
     this.#system.close();
     await this.#following;

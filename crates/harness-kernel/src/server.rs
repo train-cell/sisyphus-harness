@@ -102,12 +102,14 @@ pub fn serve_with(app: &Arc<App>, idle: Option<Duration>, rhythm: Rhythm) -> io:
             }
         }
         let now = Instant::now();
-        if app.clients.load(Ordering::SeqCst) > 0 {
+        // A job works although nobody is connected, so the kernel stays up while one runs.
+        if app.clients.load(Ordering::SeqCst) > 0 || !app.jobs.is_empty() {
             last_activity = now;
         }
         if app.guards.look(&app.ledger) {
             app.servers.look();
             app.flights.look(&app.ledger);
+            crate::jobs::Jobs::look(app);
         }
         // Only a mistake of ours ends it before the kernel stops. The next kernel writes down what this one can no longer.
         if writer.is_finished() && !app.stopping() {

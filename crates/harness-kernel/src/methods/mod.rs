@@ -13,6 +13,7 @@ pub mod goods;
 pub mod guarded;
 pub mod guards;
 pub mod guards_machine;
+pub mod jobs;
 pub mod kernel;
 pub mod ledger;
 pub mod memory;
@@ -326,6 +327,11 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.check_ring0_path" => Some(trust::check_ring0_path),
         "trust.run_sandboxed" => Some(trust_run::run_sandboxed),
         "trust.kill_sandbox" => Some(trust_run::kill_sandbox),
+        "run.renew_token" => Some(run::renew_token),
+        "jobs.start" => Some(jobs::start),
+        "jobs.list" => Some(jobs::list),
+        "jobs.read" => Some(jobs::read),
+        "jobs.stop" => Some(jobs::stop),
         "trust.secret_status" => Some(trust::secret_status),
         "trust.secret_set" => Some(trust::secret_set),
         "trust.secret_delete" => Some(trust::secret_delete),

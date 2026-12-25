@@ -1254,6 +1254,29 @@ an empty answer the caller would believe that nothing waits.
 after a new start of the kernel, and the locks ended with the old connection. Whoever works for long under a lock asks for it again before each
 step and hears so whether somebody else may have worked meanwhile.
 
+## Jobs (M1.8)
+
+A job is a command that goes on after its turn (plan §7.6). `jobs.start` (M1.8) takes what `trust.run_sandboxed` takes and goes through the
+same guards, approval, project folder and secret rules, in the same order. Its question is asked with `background: true`, and a yes to it is a
+yes to a job only: a yes to a command starts no job, and a yes to a job runs no command. The answer comes when the program has started,
+not when it ends. A job of a run may run at most `MOST` (8) at once; the ninth is `ERR_PAUSED`, at once, and nothing is started.
+
+- The row of the job (`jobs`, migration 0020) and its effect are written before the program starts. A job is at most one day long (the
+  owner's approval may set less; the default is 8 hours), and its output is kept as blobs of the job's project in parts of 64 KiB, with
+  the end of 2,000 bytes in the report.
+- The end of a job is written in one transaction with its message to `session/<session ID>` (kind `job`, the outbox of "Messages that wait
+  for a session"). So the report is told once, also when the worker is gone. `ledger.outbox_pending` shows it until a run takes it.
+- `jobs.stop` ends one job with the stop of its sandbox (`End::Stopped`). The end is written once; a second stop changes nothing.
+- A killed kernel leaves its running jobs `lost`. The next start writes that end and tells the session the same way; a program of a killed
+  kernel does not go on (it ends with the kernel, as in "A lost worker").
+- `jobs.read` gives the output in pages (`offset`, at most 1 MiB), running or ended. `jobs.list` gives the jobs of one session, at most 200.
+  Both are read methods. A job of a run that may not go on (the switches of growth and evolution, away mode, a pause) is stopped at the next
+  look of the server, and its output up to then is kept.
+
+`trust.kill_sandbox` takes `call_id` (M1.8): with it, only the command of that call stops and the run stays open; without it, every program
+of the run stops as before. `run.renew_token` (M1.8) gives a worker holding the lease of an open run a new token that lasts at most a day and
+never past the deadline of the run. The old token is not taken back; it ends by its own time.
+
 ## Webhooks and the programs that ask from this computer
 
 A webhook is let in when it is signed with the secret of its sender (plan H9), and a program that asks the local API when it shows a token (decision

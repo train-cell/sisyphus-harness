@@ -3508,6 +3508,432 @@
         "name": "IdeaCard"
       }
     },
+    "jobs.list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "JobQuery",
+        "result": "[JobRecord]"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "optional",
+            "of": {
+              "t": "contract",
+              "name": "Id"
+            }
+          },
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "list",
+        "of": {
+          "t": "object",
+          "fields": {
+            "job_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "session_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "project_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "title": {
+              "t": "str"
+            },
+            "state": {
+              "t": "str"
+            },
+            "end": {
+              "t": "nullable",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "end": {
+                    "t": "str"
+                  },
+                  "code": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "int"
+                    }
+                  },
+                  "duration_ms": {
+                    "t": "int"
+                  }
+                }
+              }
+            },
+            "log": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "sha256": {
+                    "t": "str"
+                  },
+                  "bytes": {
+                    "t": "int"
+                  }
+                }
+              }
+            },
+            "effect_id": {
+              "t": "str"
+            },
+            "started_at": {
+              "t": "str"
+            },
+            "ended_at": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      }
+    },
+    "jobs.read": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "JobRead",
+        "result": "JobOutput"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "job_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "offset": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "job": {
+            "t": "object",
+            "fields": {
+              "job_id": {
+                "t": "contract",
+                "name": "Id"
+              },
+              "run_id": {
+                "t": "contract",
+                "name": "Id"
+              },
+              "session_id": {
+                "t": "contract",
+                "name": "Id"
+              },
+              "project_id": {
+                "t": "contract",
+                "name": "Id"
+              },
+              "title": {
+                "t": "str"
+              },
+              "state": {
+                "t": "str"
+              },
+              "end": {
+                "t": "nullable",
+                "of": {
+                  "t": "object",
+                  "fields": {
+                    "end": {
+                      "t": "str"
+                    },
+                    "code": {
+                      "t": "nullable",
+                      "of": {
+                        "t": "int"
+                      }
+                    },
+                    "duration_ms": {
+                      "t": "int"
+                    }
+                  }
+                }
+              },
+              "log": {
+                "t": "list",
+                "of": {
+                  "t": "object",
+                  "fields": {
+                    "sha256": {
+                      "t": "str"
+                    },
+                    "bytes": {
+                      "t": "int"
+                    }
+                  }
+                }
+              },
+              "effect_id": {
+                "t": "str"
+              },
+              "started_at": {
+                "t": "str"
+              },
+              "ended_at": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "offset": {
+            "t": "int"
+          },
+          "total": {
+            "t": "int"
+          },
+          "data_hex": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "jobs.start": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "JobStart",
+        "result": "JobRecord"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "lease_epoch": {
+              "t": "int"
+            },
+            "request": {
+              "t": "object",
+              "fields": {
+                "permission": {
+                  "t": "contract",
+                  "name": "PermissionName"
+                },
+                "tool_class": {
+                  "t": "contract",
+                  "name": "ToolClass"
+                },
+                "paths": {
+                  "t": "optional",
+                  "of": {
+                    "t": "list",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                },
+                "command": {
+                  "t": "optional",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "argv": {
+                        "t": "optional",
+                        "of": {
+                          "t": "list",
+                          "of": {
+                            "t": "str"
+                          }
+                        }
+                      },
+                      "shell": {
+                        "t": "optional",
+                        "of": {
+                          "t": "str"
+                        }
+                      }
+                    }
+                  }
+                },
+                "folder": {
+                  "t": "optional",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "target": {
+                  "t": "optional",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            },
+            "wall_ms": {
+              "t": "optional",
+              "of": {
+                "t": "int"
+              }
+            },
+            "approval_id": {
+              "t": "optional",
+              "of": {
+                "t": "contract",
+                "name": "Id"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "job_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "session_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "project_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "title": {
+            "t": "str"
+          },
+          "state": {
+            "t": "str"
+          },
+          "end": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "end": {
+                  "t": "str"
+                },
+                "code": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "duration_ms": {
+                  "t": "int"
+                }
+              }
+            }
+          },
+          "log": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "sha256": {
+                  "t": "str"
+                },
+                "bytes": {
+                  "t": "int"
+                }
+              }
+            }
+          },
+          "effect_id": {
+            "t": "str"
+          },
+          "started_at": {
+            "t": "str"
+          },
+          "ended_at": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
+    "jobs.stop": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "JobStop",
+        "result": "JobStopped"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "job_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "job_id": {
+            "t": "str"
+          },
+          "stopped": {
+            "t": "bool"
+          }
+        }
+      }
+    },
     "kernel.away_mode_set": {
       "principals": [
         "owner",
@@ -11786,6 +12212,40 @@
         }
       }
     },
+    "run.renew_token": {
+      "principals": [
+        "worker"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "RunRenew",
+        "result": "RunToken"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "lease_epoch": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run_token": {
+            "t": "str"
+          },
+          "expires_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
     "run.resume": {
       "principals": [
         "owner",
@@ -13700,6 +14160,12 @@
                 "t": "int"
               }
             },
+            "background": {
+              "t": "optional",
+              "of": {
+                "t": "bool"
+              }
+            },
             "life_ms": {
               "t": "optional",
               "of": {
@@ -14249,6 +14715,13 @@
             "run_id": {
               "t": "contract",
               "name": "Id"
+            },
+            "call_id": {
+              "t": "optional",
+              "of": {
+                "t": "contract",
+                "name": "Id"
+              }
             }
           }
         },

@@ -137,6 +137,12 @@ export class KernelClient {
   /** The connections of the follows. They end with the client. */
   readonly #follows = new Set<Wire>();
   #userClosed = false;
+  /** Sets the token that the next connection presents. Only a client that connected with a token has one (`renewToken`). */
+  #swapToken: ((token: Token) => void) | undefined = undefined;
+  /** A token was renewed, and the open connection still presents the old one. */
+  #renewed = false;
+  /** Calls that are on the open connection now. */
+  #pending = 0;
   #reconnecting: Promise<void> | undefined = undefined;
   /** Set when a call or a follow got ERR_STALE_LEASE: the client stops and never connects again by itself. */
   #stale: KernelError | undefined;
@@ -172,14 +178,36 @@ export class KernelClient {
   static async connectWith(options: ConnectWithOptions): Promise<KernelClient> {
     assertSocketPath(options.socketPath);
     const deadlineMs = options.deadlineMs ?? DEFAULT_CONNECT_DEADLINE_MS;
+    let token = options.token;
     const open = (notify: Notify): Promise<{ wire: Wire; handshake: Handshake }> =>
-      openHandshaken(options.socketPath, options.token, deadlineMs, notify);
+      openHandshaken(options.socketPath, token, deadlineMs, notify);
     let client: KernelClient | undefined;
     const first = await open((method, params) => {
       if (client !== undefined) client.#dispatch(method, params);
     });
     client = new KernelClient(open, first);
+    client.#swapToken = (next) => {
+      token = next;
+    };
     return client;
+  }
+
+  /**
+   * Makes the next connection present another token. The open connection is let go by the next call that finds no other call on
+   * it, and that call connects again with the new token; a follow connects again with it when its connection ends. A run renews
+   * its token this way before the old one ends (plan §7.6, M1.8), so no call in flight is cut off.
+   */
+  renewToken(token: Token): void {
+    if (this.#swapToken === undefined) {
+      throw new KernelError({
+        code: "ERR_DENIED",
+        message: "only a client that connected with a token can take another one",
+        outcome: "not_sent",
+      });
+    }
+    this.#refuseIfStopped();
+    this.#swapToken(token);
+    this.#renewed = true;
   }
 
   get serverVersion(): string {
@@ -276,8 +304,18 @@ export class KernelClient {
   async #send<T>(method: string, params: JsonValue, options: RequestOptions<T>): Promise<T> {
     this.#refuseIfStopped();
     const until = Date.now() + options.deadlineMs;
+    // After a renewal the connection with the old token is let go when no call is on it, so no call is cut off by it.
+    if (this.#renewed && this.#pending === 0) {
+      this.#renewed = false;
+      this.#wire.close();
+    }
     if (this.#wire.closed) await within(this.#reconnect(), options.deadlineMs, options.signal);
-    return this.#wire.request(method, params, { ...options, deadlineMs: until - Date.now() });
+    this.#pending += 1;
+    try {
+      return await this.#wire.request(method, params, { ...options, deadlineMs: until - Date.now() });
+    } finally {
+      this.#pending -= 1;
+    }
   }
 
   /** Opens a new connection after a lost one. Calls that wait for it share the one attempt. */

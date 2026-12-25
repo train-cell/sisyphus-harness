@@ -5,15 +5,19 @@
 mod common;
 
 use common::runs::{RUN, SESSION, setup, submit_goal};
-use harness_ledger::jobs::{self, JobEnd, JobState, LogPiece, NewJob};
+use harness_ledger::jobs::{self, JobEnd, JobRecord, JobState, LogPiece, NewJob};
 use harness_ledger::{Ledger, blobs, outbox};
 use serde_json::json;
 
 fn begin(ledger: &Ledger, id: &str) {
+    begin_in(ledger, id, "project-one");
+}
+
+fn begin_in(ledger: &Ledger, id: &str, project: &str) {
     let job = NewJob {
         job_id: id.into(),
         run_id: RUN.into(),
-        project_id: "project-one".into(),
+        project_id: project.into(),
         title: "npm run dev".into(),
         effect_id: format!("effect-{id}"),
     };
@@ -99,15 +103,15 @@ fn a_start_tells_each_session_about_the_jobs_that_ended_with_the_kernel() {
         (&json!("job-1"), &json!("lost"))
     );
     assert_eq!(told[0]["duration_ms"], json!(null));
-    let newest_first: Vec<String> = jobs::list(&ledger, Some(SESSION), 10)
+    let newest_first: Vec<String> = jobs::list(&ledger, Some(SESSION), None, 10)
         .unwrap()
         .into_iter()
         .map(|job| job.job_id)
         .collect();
     assert_eq!(newest_first, ["job-2", "job-1"]);
-    assert_eq!(jobs::list(&ledger, None, 1).unwrap().len(), 1);
+    assert_eq!(jobs::list(&ledger, None, None, 1).unwrap().len(), 1);
     assert!(
-        jobs::list(&ledger, Some("session-other"), 10)
+        jobs::list(&ledger, Some("session-other"), None, 10)
             .unwrap()
             .is_empty()
     );
@@ -126,5 +130,56 @@ fn a_job_belongs_to_a_run() {
     assert_eq!(
         jobs::start(&ledger, &job).unwrap_err().code(),
         "ERR_NOT_FOUND"
+    );
+}
+
+#[test]
+fn a_job_that_has_ended_is_not_lost_again_and_its_first_message_stays() {
+    let (_home, ledger) = setup();
+    submit_goal(&ledger, "cmd-1", "Fix").unwrap();
+    begin(&ledger, "job-1");
+    let end = JobEnd {
+        end: "exited".into(),
+        code: Some(0),
+        duration_ms: 5,
+    };
+    jobs::end(&ledger, "job-1", &end, &[], "the first end").unwrap();
+    // A kernel that finds the job open after it ended (a look at the kernel's start, say) writes nothing more.
+    jobs::lose(&ledger, "job-1", "the second").unwrap();
+    assert_eq!(jobs::lose_open(&ledger).unwrap(), 0);
+    let record = jobs::get(&ledger, "job-1").unwrap();
+    assert_eq!(
+        (record.state, record.end.as_ref()),
+        (JobState::Ended, Some(&end))
+    );
+    let told = told(&ledger);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(
+        (&told[0]["end"], &told[0]["tail"]),
+        (&json!("exited"), &json!("the first end"))
+    );
+}
+
+#[test]
+fn the_list_of_one_project_is_full_up_to_its_limit() {
+    let (_home, ledger) = setup();
+    submit_goal(&ledger, "cmd-1", "Fix").unwrap();
+    for id in ["job-a", "job-b", "job-c"] {
+        begin_in(&ledger, id, "project-two");
+    }
+    for id in ["job-d", "job-e"] {
+        begin(&ledger, id);
+    }
+    let ids = |found: Vec<JobRecord>| found.into_iter().map(|job| job.job_id).collect::<Vec<_>>();
+    // The other project's jobs are newer than these two: they do not take the places of this project's jobs.
+    let mine = jobs::list(&ledger, Some(SESSION), Some("project-one"), 2).unwrap();
+    assert_eq!(ids(mine), ["job-e", "job-d"]);
+    let theirs = jobs::list(&ledger, Some(SESSION), Some("project-two"), 2).unwrap();
+    assert_eq!(ids(theirs), ["job-c", "job-b"]);
+    assert_eq!(jobs::list(&ledger, None, None, 10).unwrap().len(), 5);
+    assert!(
+        jobs::list(&ledger, None, Some("project-three"), 10)
+            .unwrap()
+            .is_empty()
     );
 }

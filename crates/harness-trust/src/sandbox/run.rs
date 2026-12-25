@@ -15,8 +15,8 @@ use nix::unistd::Pid;
 use std::io::Write;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ExitStatus, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -73,6 +73,28 @@ impl Stop {
     #[must_use]
     pub fn is_set(&self) -> bool {
         self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// Shows what a command writes while it runs, for a job that outlives its request (`Prepared::run_live`). Nothing is shown before
+/// the command has started. A `Live` is for one run; the first run that it is given to keeps it.
+#[derive(Debug, Clone, Default)]
+pub struct Live(Arc<OnceLock<Arc<Captured>>>);
+
+impl Live {
+    /// The command itself has been started. All that comes before can only refuse it.
+    #[must_use]
+    pub fn has_started(&self) -> bool {
+        self.0.get().is_some()
+    }
+
+    /// What the command has written to its output after the first `skip` bytes. Its complaints go to the same stream, because
+    /// the caller starts it with `2>&1`.
+    #[must_use]
+    pub fn output(&self, skip: usize) -> Vec<u8> {
+        self.0
+            .get()
+            .map_or_else(Vec::new, |captured| captured.stream_from(0, skip))
     }
 }
 
@@ -255,15 +277,25 @@ impl Prepared {
 
     /// Runs the command. After an error the warden looks for what may be left: only an outcome says that nothing is.
     pub fn run(self, stop: &Stop) -> Result<Outcome> {
-        self.run_with(stop, None)
+        self.run_with(stop, None, None)
+    }
+
+    /// The same, and `live` shows what the command writes while it runs (a job).
+    pub fn run_live(self, stop: &Stop, live: &Live) -> Result<Outcome> {
+        self.run_with(stop, None, Some(live))
     }
 
     /// The same for a program that somebody talks with (`Sandbox::talk`).
     pub(super) fn talk(self, stop: &Stop, talk: &Talk) -> Result<Outcome> {
-        self.run_with(stop, Some(talk))
+        self.run_with(stop, Some(talk), None)
     }
 
-    fn run_with(mut self, stop: &Stop, talk: Option<&Talk>) -> Result<Outcome> {
+    fn run_with(
+        mut self,
+        stop: &Stop,
+        talk: Option<&Talk>,
+        live: Option<&Live>,
+    ) -> Result<Outcome> {
         if stop.is_set() {
             self.leave();
         }
@@ -282,6 +314,7 @@ impl Prepared {
             &ready.folder,
             stop,
             talk,
+            live,
             ready.warden.as_mut(),
         );
         // Also after an error: the command may have done something before it, and whoever reads the error has to hear of both.
@@ -332,6 +365,7 @@ fn run_watched(
     folder: &PrivateFolder,
     stop: &Stop,
     talk: Option<&Talk>,
+    live: Option<&Live>,
     mut warden: Option<&mut Watched>,
 ) -> Result<Outcome> {
     // The caller may have taken its time. Without a warden the command would not end with its kernel.
@@ -360,6 +394,10 @@ fn run_watched(
         plan.limits.output_bytes,
         talk,
     )?;
+    if let Some(live) = live {
+        // intentionally ignored: a `Live` is given to one run only, and the first one keeps it.
+        let _ = live.0.set(Arc::clone(&captured));
+    }
     match (child.stdin.take(), talk) {
         (Some(to), Some(talk)) => talk.feed(to),
         (Some(mut to), None) => {

@@ -37,31 +37,31 @@ const METHOD: &str = "trust.run_sandboxed";
 const KIND: &str = "process_exec";
 
 #[derive(Debug, Serialize, Deserialize)]
-struct RunAsk {
+pub(super) struct RunAsk {
     #[serde(flatten)]
-    command: Command,
+    pub command: Command,
     #[serde(default)]
-    approval_id: Option<String>,
+    pub approval_id: Option<String>,
 }
 
 /// A command that nothing refuses any more.
-struct Ready {
-    project: String,
-    root: String,
+pub(super) struct Ready {
+    pub project: String,
+    pub root: String,
     /// It may change something in the project.
-    can_write: bool,
-    redactor: Redactor,
+    pub can_write: bool,
+    pub redactor: Redactor,
     /// The approval, and the action as it is now.
-    approval: Option<(Id, Action)>,
+    pub approval: Option<(Id, Action)>,
 }
 
 /// Everything that can refuse the command. Nothing is written down and no approval is used here. The sandbox is checked last, and what was
 /// checked is what runs later. A stop ends the wait, and then nothing begins. One that is there already leaves only the look: no warden and
 /// no trial of the sandbox is started.
-fn prepare(
+pub(super) fn prepare(
     context: &Context<'_>,
     ask: &RunAsk,
-    entry: &Entry<'_>,
+    entry: &Entry,
     stop: &Stop,
 ) -> Result<(Ready, Prepared), KernelError> {
     let app = context.app;
@@ -116,6 +116,10 @@ fn prepare(
     };
     let mut spec = judge.engine.sandbox_spec(&request, decision)?;
     spec.limits.wall = Duration::from_millis(ask.command.wall_ms());
+    if ask.command.background {
+        // A job may use the processor for as long as it runs, up to its time.
+        spec.limits.cpu_seconds = spec.limits.wall.as_secs().max(1);
+    }
     if let Some(opened) = &opened {
         opened.open(&judge.run, &mut spec)?;
     }
@@ -132,6 +136,10 @@ fn prepare(
 /// `trust.run_sandboxed`: once for its command. A repeat gets the first answer; while the command runs it is told so.
 pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let ask: RunAsk = decode(params)?;
+    if ask.command.background {
+        let text = "a command that goes on after the turn is a job (jobs.start)";
+        return Err(KernelError::contract_rule("/background", text));
+    }
     let app = context.app;
     let Some(command_id) = context.command_id.as_deref() else {
         return Err(wrong(
@@ -215,11 +223,7 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
 
 /// A place among the commands that run at the same time. Nothing is written down while it waits, so a command that finds none has
 /// not begun and may come again. One whose client is gone while it waits never begins: nobody would hear what it did.
-fn place<'a>(
-    context: &Context<'a>,
-    run_id: &str,
-    entry: &Entry<'_>,
-) -> Result<Place<'a>, KernelError> {
+fn place<'a>(context: &Context<'a>, run_id: &str, entry: &Entry) -> Result<Place<'a>, KernelError> {
     let app = context.app;
     let is_background = runs::origins(&app.ledger, run_id)?
         .iter()
@@ -246,7 +250,7 @@ fn place<'a>(
 }
 
 /// Ends the intent of a command that gave no answer. One that may have changed something is for a person to look at.
-fn leave(context: &Context<'_>, key: &CommandKey, may_have_run: bool) {
+pub(super) fn leave(context: &Context<'_>, key: &CommandKey, may_have_run: bool) {
     let ledger = &context.app.ledger;
     let left = if may_have_run {
         ledger.command_review(key)
@@ -260,7 +264,7 @@ fn leave(context: &Context<'_>, key: &CommandKey, may_have_run: bool) {
 }
 
 /// Writes down that something is about to happen, and uses the approval in the same step. A command that can change nothing has no effect.
-fn begin(
+pub(super) fn begin(
     context: &Context<'_>,
     ask: &RunAsk,
     ready: &Ready,
@@ -387,12 +391,21 @@ fn keep(
     Ok(json!({"sha256": digest, "bytes": length, "is_redacted": clean != bytes}))
 }
 
-/// `trust.kill_sandbox`: every command of a run ends now. Its answer still comes, and says that it was stopped.
+/// `trust.kill_sandbox`: every command of a run ends now, or with `command_id` only the one that was started with it. Its answer still
+/// comes, and says that it was stopped. A job of the run is a command too.
 pub fn kill_sandbox(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    only_keys(params, &["run_id"])?;
+    only_keys(params, &["run_id", "call_id"])?;
     let run_id = id_param(params, "run_id")?;
+    let call_id = params
+        .get("call_id")
+        .map(|_| id_param(params, "call_id"))
+        .transpose()?;
     harness_ledger::runs::get(&context.app.ledger, run_id)?;
     at_once(context, "trust.kill_sandbox", params, || {
-        Ok(json!({"run_id": run_id, "stopped": context.app.guards.stop_commands(run_id)}))
+        let stopped = match call_id {
+            Some(call_id) => context.app.guards.stop_command(run_id, call_id),
+            None => context.app.guards.stop_commands(run_id),
+        };
+        Ok(json!({"run_id": run_id, "stopped": stopped}))
     })
 }
