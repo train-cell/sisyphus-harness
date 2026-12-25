@@ -99,6 +99,15 @@ describe("the memory program as a desk for skills", () => {
     expect(await starts()).toBe(2);
   }, 30_000);
 
+  it("a line that never ends is refused while it still comes, and is not kept in memory", async () => {
+    const { desk, starts } = await program(["flood", { ok: { skill: "skill.a" } }]);
+    const before = process.memoryUsage().rss;
+    await expect(desk.choose("a", "")).rejects.toThrow("answered with too much");
+    expect(process.memoryUsage().rss - before).toBeLessThan(100 << 20);
+    expect(await desk.choose("a", "")).toBe("skill.a");
+    expect(await starts()).toBe(2);
+  }, 30_000);
+
   it("close ends the program: the next question starts a new one", async () => {
     const { desk, starts } = await program([{ ok: { skill: "skill.a" } }, { ok: { skill: "b" } }]);
     expect(await desk.choose("a", "")).toBe("skill.a");
