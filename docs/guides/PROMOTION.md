@@ -187,13 +187,15 @@ this page, because a skill serves every project.
 again at the switches, the rules, the live version, the new version, your yes, the levels of the models, the brake and the state of the
 computer before each step.
 
-- **A step that was cut off** is finished or taken back when the kernel starts again. There is never a half of a change.
+- **A step that was cut off** is finished or taken back when the kernel starts again. There is never a half of a change. When you have edited
+  the files in between, `doctor` names the part, and it waits for you: your no or your undo ends the change, and your files stay.
 - **A canary that goes wrong** goes back without help, also in conversations that are open.
 - **Two changes of one part** never go together. When another version of the part comes into use, the change that was made for the old one
   ends, and may be proposed again.
 - **A lesson of yours** goes from your yes into use at once.
 - **A day** has room for five changes, whoever wrote them, and for three by models of level 1. Your lessons are not counted.
-- **Going back always works**, also on a full disk, with a damaged record, and with every switch off.
+- **Going back always works**, also on a full disk, with a damaged record, and with every switch off. A part that cannot go back, because
+  you have edited it or its earlier version is damaged, is named, and all others go.
 - **What was predicted** (cost, time, what it repairs) stands beside what the gate and the canary have measured, for each change that came
   to its end.
 
