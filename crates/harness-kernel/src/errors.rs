@@ -2,6 +2,7 @@
 //! a stable `data.code`, a retry class and a short message without secrets.
 
 use harness_ledger::LedgerError;
+use harness_ledger::evolution::candidates::SWITCH_UNDER_WAY;
 use harness_protocol::error::{Code, ContractError};
 use serde_json::{Value, json};
 use std::fmt;
@@ -171,6 +172,7 @@ impl From<LedgerError> for KernelError {
     fn from(error: LedgerError) -> Self {
         let retry = match error {
             LedgerError::Locked | LedgerError::LowDisk(_) => Retry::Safe,
+            LedgerError::Refused { code, .. } if code == SWITCH_UNDER_WAY => Retry::Safe,
             LedgerError::ReconcileRequired(_) => Retry::AfterReconcile,
             _ => Retry::Never,
         };

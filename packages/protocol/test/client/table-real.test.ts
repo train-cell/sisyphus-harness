@@ -15,6 +15,7 @@ import { sample } from "./support/samples.ts";
 /** A SHA-256 of nothing: a valid digest for the calls that need one. */
 const DIGEST = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const UTC = "2020-01-01T00:00:00.000Z";
+const now = (): string => new Date().toISOString();
 
 /** The object without the named keys: a run that starts has no finish time and no report. */
 function without(value: Record<string, unknown>, ...keys: string[]): Record<string, unknown> {
@@ -159,6 +160,7 @@ describe("the typed table against the real kernel", () => {
       events: [],
     });
     await step("ledger.query_trace", { trace_id: "t1" });
+    await step("ledger.list_traces", {});
     await step("ledger.save_turn_snapshot", {
       session_id: "sess-s",
       turn_index: 0,
@@ -170,6 +172,7 @@ describe("the typed table against the real kernel", () => {
       pinned_state: {},
     });
     await step("ledger.get_turn_snapshots", { session_id: "sess-s", turn_index: 0 });
+    await step("ledger.session_turns", { session_id: "sess-s" });
     await step("ledger.fork_session", { source_id: "sess-s", at_turn: 0 });
     await step("ledger.append_stream_event", { run_id: "run-none", lease_epoch: 1, text: "x" });
     await step("ledger.replay_stream_events", { run_id: "run-none", after_seq: 0, limit: 10 });
@@ -278,7 +281,8 @@ describe("the typed table against the real kernel", () => {
         {
           ...valid("arena.record_run"),
           experiment_id: experiment.experiment_id,
-          started_utc: UTC,
+          // A run begins after its experiment was registered, and the kernel says when that was.
+          started_utc: now(),
           attempts: [],
         },
         "finished_utc",
@@ -291,10 +295,13 @@ describe("the typed table against the real kernel", () => {
     });
     await step("arena.finish_run", {
       arena_run_id: field(arenaRun, "arena_run_id"),
-      finished_utc: UTC,
+      finished_utc: now(),
       journal_sha256: DIGEST,
     });
     await step("arena.report", { experiment_id: experiment.experiment_id });
+    await step("arena.list_runs", {});
+    await step("arena.get_run", { arena_run_id: field(arenaRun, "arena_run_id") });
+    await step("memory.graph", { project_id: "proj-alpha" });
 
     const idea = await step("ideas.add", { source_url: "https://example.com/x", summary: "s" });
     await step("ideas.list", {});

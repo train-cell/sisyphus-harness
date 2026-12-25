@@ -44,6 +44,7 @@ async function tried(
   around?: () => never,
 ): Promise<unknown> {
   const { system } = shop.at;
+  // watches: which calls the real kernel has answered.
   const call = async (...words: Parameters<KernelClient["call"]>) => {
     const answer = await system.call(...words);
     after(words[0]);
@@ -54,6 +55,7 @@ async function tried(
   try {
     return await attempt(
       {
+        // watches: the same calls, for whoever makes the attempt.
         ...{ appHome: shop.at.home, system: { call } as Pick<KernelClient, "call"> },
         ...{ model: known, workshop, signal, look: lookOf(io, true) },
       },

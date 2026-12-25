@@ -479,6 +479,7 @@ describe("the terminal", () => {
 
   it("is told when the drawing itself breaks, once", async () => {
     const at = await opened();
+    // stands in: a mistake in the drawing, which nobody knows of now
     Object.defineProperty(at.desk, "place", {
       get: () => {
         throw new Error("broken picture");

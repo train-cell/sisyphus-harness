@@ -165,11 +165,11 @@ def runs_of(desk: Desk) -> dict[str, str]:
 
 def whole_trial(benefit: str) -> int:
     """All attempts that the rules of the gate ask for, counted here by hand: 36 open tasks four
-    times, because 125 pairs are wanted, 80 private ones five times, 5 sealed ones three times and
+    times, because 125 pairs are wanted, 80 private ones five times, 10 sealed ones three times and
     12 examples of a weakness three times, each with three arms. What is usual is seen three times
-    on the open and the private tasks."""
-    compared = 36 * 4 + 80 * 5 + 5 * 3 + (12 * 3 if benefit == FIX else 0)
-    return compared * 3 + (36 + 80) * 3
+    on the open and the private tasks. A second look at the 6 protected tasks has two arms."""
+    compared = 36 * 4 + 80 * 5 + 10 * 3 + (12 * 3 if benefit == FIX else 0)
+    return compared * 3 + (36 + 80) * 3 + 6 * 9 * 2
 
 
 def _day(desk: Desk) -> Json:
@@ -189,6 +189,12 @@ def held_tokens(desk: Desk) -> tuple[int, int]:
     """What the budget of the day holds for work that has not ended, and what nobody knows of."""
     day = _day(desk)
     return day["reserved_tokens"], day["uncertain_tokens"]
+
+
+def dollars_of_the_day(desk: Desk) -> float:
+    """All known costs, and what is set aside is one of them."""
+    found: float = _day(desk)["cost_known_usd"]
+    return found
 
 
 def used_tokens(desk: Desk) -> int:

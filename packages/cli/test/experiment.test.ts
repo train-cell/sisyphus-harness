@@ -3,7 +3,15 @@
  * ones. stands in: the played models of the experiments, for real ones, which would cost money.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -77,6 +85,20 @@ describe("eval experiment", () => {
     expect(said.json()).toMatchObject({ error: { code: "ERR_USAGE", exit_code: 2 } });
     expect(said.err).toContain(named);
     expect(said.err).toContain("There are: e1, e2, e3, e4, e5");
+  });
+
+  it("says why each of them broke off when all of them run", LONG, async () => {
+    const out = join(folder, "χαλασμένα");
+    const names = ["e1", "e2", "e3", "e4"];
+    for (const name of names) {
+      mkdirSync(join(out, name), { recursive: true });
+      writeFileSync(join(out, name, "registered.json"), "{");
+    }
+    const said = await experiment(["all", "--quick", "--out", out]);
+    expect([said.exit, said.out]).toEqual([6, ""]);
+    expect(said.err).toContain(`broke off: ${names.join(", ")}`);
+    // Without its reason nobody could do anything about it.
+    expect(said.err.split("registered.json cannot be read")).toHaveLength(names.length + 1);
   });
 
   it("ends everything with Ctrl-C, and the same command goes on", LONG, async () => {

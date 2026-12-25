@@ -4,14 +4,14 @@
 //! A state is a list of parts with the digest of the version that was live, and it is kept with its own digest. One that does not read is
 //! an error, and then nothing goes on by itself.
 
-use crate::codec::{canonical, digest, parse_stored};
-use crate::error::{LedgerError, Result};
+use crate::codec::{canonical, digest, parse_stored, written};
+use crate::error::{LedgerError, Result, is_unreadable};
 use crate::evolution::brake;
 use crate::evolution::gate;
 use crate::evolution::rollout::is_over;
 use crate::journal;
 use crate::ledger::Ledger;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -158,9 +158,13 @@ pub fn since_on(connection: &Connection, state: &GoodState) -> Result<Since> {
     Ok(since)
 }
 
-/// The difference in success that the gate has seen, or nothing for a change that it has not measured.
+/// The difference in success that the gate has seen, or nothing for a change that it has not measured. A word that does not read counts as the
+/// loss of everything: nothing goes on by itself then, and the owner can still see the way back.
 fn measured(connection: &Connection, candidate_id: &str) -> Result<f64> {
-    let said = gate::latest_on(connection, candidate_id)?.unwrap_or_default();
+    let said = match gate::latest_on(connection, candidate_id) {
+        Err(error) if is_unreadable(&error) => return Ok(-1.0),
+        said => said?.unwrap_or_default(),
+    };
     let checks = said["checks"].as_array().map_or(&[][..], Vec::as_slice);
     let found = checks.iter().find(|check| check["check"] == "regression");
     Ok(found
@@ -399,7 +403,8 @@ pub fn begin_restore_in(
             }
             // A version that a person has put there has no change, and nothing is said about it.
             if let Some(id) = &one.candidate_id {
-                crate::evolution::rollout::intend_undo_in(tx, id, text, None)?;
+                let to = step.to_sha256.as_deref();
+                crate::evolution::rollout::intend_undo_in(tx, id, text, to, None)?;
             }
         }
     }
@@ -424,23 +429,56 @@ pub fn begin_restore_in(
 
 /// A way back that has begun and is not at its end. Whoever finds one goes on with it.
 pub fn open_restore_on(connection: &Connection) -> Result<Option<Restore>> {
-    let found: Option<(String, String, String, String)> = connection
-        .query_row(
-            "SELECT restore_id, state_id, why, plan_json FROM restores WHERE ended_at IS NULL ORDER BY rowid LIMIT 1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )
-        .optional()?;
-    let Some((restore_id, state_id, why, steps)) = found else {
-        return Ok(None);
-    };
+    let sql = "SELECT restore_id, state_id, why, plan_json FROM restores WHERE ended_at IS NULL ORDER BY rowid LIMIT 1";
+    connection
+        .query_row(sql, [], |row| Ok(read_restore(row)))
+        .optional()?
+        .transpose()
+}
+
+fn read_restore(row: &Row<'_>) -> Result<Restore> {
     let broken = |error: serde_json::Error| LedgerError::Corrupt(error.to_string());
-    Ok(Some(Restore {
-        restore_id,
-        state_id,
-        why: serde_json::from_value(Value::String(why)).map_err(broken)?,
-        steps: serde_json::from_value(parse_stored(&steps)?).map_err(broken)?,
-    }))
+    Ok(Restore {
+        restore_id: row.get(0)?,
+        state_id: row.get(1)?,
+        why: serde_json::from_value(Value::String(row.get(2)?)).map_err(broken)?,
+        steps: serde_json::from_value(parse_stored(&row.get::<_, String>(3)?)?).map_err(broken)?,
+    })
+}
+
+/// The open ways back that nobody can go on with, by their place in the table, and who wanted each of them.
+pub fn unreadable_on(connection: &Connection) -> Result<Vec<(i64, Reason)>> {
+    let mut statement = connection.prepare(
+        "SELECT restore_id, state_id, why, plan_json, rowid FROM restores WHERE ended_at IS NULL ORDER BY rowid",
+    )?;
+    let open = statement.query_map([], |row| {
+        let is_from_the_owner = written(row, 2)?.as_deref() == Some(Reason::Owner.word());
+        let why = if is_from_the_owner {
+            Reason::Owner
+        } else {
+            Reason::DriftCheck
+        };
+        Ok((row.get(4)?, why, read_restore(row).is_err()))
+    })?;
+    let open: Vec<(i64, Reason, bool)> = open.collect::<rusqlite::Result<_>>()?;
+    let unreadable = open
+        .into_iter()
+        .filter(|(.., is_unreadable)| *is_unreadable);
+    Ok(unreadable.map(|(number, why, _)| (number, why)).collect())
+}
+
+/// Ends the ways back that do not read, in the transaction that begins the next one, and says how many they were. The new plan is made from
+/// what is live, so it holds whatever they have left undone.
+pub fn end_unreadable_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<usize> {
+    let unreadable = unreadable_on(tx)?;
+    let result = canonical(&json!({"code": "ERR_LEDGER_CORRUPT"}));
+    for (number, _) in &unreadable {
+        tx.execute(
+            "UPDATE restores SET result_json = ?2, ended_at = ?3 WHERE rowid = ?1",
+            params![number, result, ledger.now()],
+        )?;
+    }
+    Ok(unreadable.len())
 }
 
 /// `open_restore_on`, for whoever holds no connection.

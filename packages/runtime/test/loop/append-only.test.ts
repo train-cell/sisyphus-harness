@@ -3,7 +3,7 @@
  * runs, with refused answers, long outputs, steering, errors and repeats in them. The random numbers come from a seed, so
  * a failure can be repeated.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { FlagSet } from "../../src/flags/registry.ts";
 import {
   args,
@@ -15,9 +15,13 @@ import {
   says,
   text,
 } from "../support/replay.ts";
-import { run, World } from "../support/task.ts";
+import { closePlaces, closeTasks, run } from "../support/task.ts";
 
+// Each test is 60 whole runs with the real record. That is much work, and nobody waits for anything in it.
+vi.setConfig({ testTimeout: 900_000 });
 afterEach(closeReplays);
+afterEach(closePlaces);
+afterAll(closeTasks);
 
 /** A small generator (mulberry32) with a seed. */
 function randomFrom(seed: number): () => number {
@@ -49,7 +53,7 @@ function turnsFrom(random: () => number): unknown[] {
     const path = pick(["note.md", "λείπει.md", "b.md"]) + (random() < 0.5 ? "" : id);
     return pick([
       () => [call(`c${id}`, "read"), args({ path })],
-      () => [call(`c${id}`, "edit"), args({ text: pick(WORDS), path })],
+      () => [call(`c${id}`, "write"), args({ text: pick(WORDS), path })],
       () => [call(`c${id}`, "read"), args(`{"path":"${id}","path":"${id}"}`)],
       () => [call(`c${id}`, `missing_${id}`), args({})],
     ])();
@@ -96,8 +100,7 @@ describe.each(DIALECTS)("through %s", (dialect) => {
       for (let seed = 1; seed <= 60; seed += 1) {
         const random = randomFrom(seed);
         const { adapter, bodies } = await replay(dialect, turnsFrom(random));
-        const world = new World();
-        world.files.set("b.md", "πολύ κείμενο\n".repeat(200));
+        const files = { "note.md": "παλιό κείμενο", "b.md": "πολύ κείμενο\n".repeat(200) };
         const flags = new FlagSet("*", [
           {
             flag_id: "runtime.prompt_cache",
@@ -110,7 +113,7 @@ describe.each(DIALECTS)("through %s", (dialect) => {
           },
         ]);
         await run(adapter, {
-          world,
+          files,
           flags,
           settings: { maxToolOutputBytes: 500 },
           steering: async () => (random() < 0.2 ? [`Και ${WORDS[seed % WORDS.length]}`] : []),
@@ -125,6 +128,7 @@ describe.each(DIALECTS)("through %s", (dialect) => {
           compared += 1;
         }
         await closeReplays();
+        await closePlaces();
       }
       expect(compared).toBeGreaterThan(150);
     },

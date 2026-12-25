@@ -1,0 +1,347 @@
+"""The page of the pilot, `docs/PILOT.md`: made from the stored results and from nothing else.
+Nobody writes into it by hand, and `report --check` finds it when somebody did."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from harness_eval.arena.journal import write_atomically
+from harness_eval.report import markdown
+from harness_protocol.canonical import canonical_json, canonical_sha256
+from harness_protocol.errors import ContractError
+from harness_protocol.reader import parse_strict
+
+from harness_experiments.errors import ExperimentError
+from harness_experiments.kernel import ROOT
+from harness_experiments.pilot.person import Json
+from harness_experiments.pilot.settings import settings_sha256
+from harness_experiments.pilot.stories import load_stories
+from harness_experiments.pilot.summary import (
+    ABOUT,
+    RESULTS,
+    STATUS,
+    SUITE_A,
+    is_right,
+    results_in,
+)
+
+FORMAT: Final = "pilot_result/1"
+DIGEST: Final = "result_sha256"
+SCENARIOS, STORIES = "suite-a.json", "e6.json"
+YES, NO = "yes", "**no**"
+
+HEAD: Final = f"""# Pilot: the harness improves itself, on played models
+
+`replay · {STATUS}`
+
+This page is made by `python -m harness_experiments.pilot report` from the results in
+`evals/experiments/recorded/`. Do not change it by hand.
+
+The models here are played: a file says how they behave, and their prices are made up. The kernel,
+the store, the observer, the engine, the Arena, the gate and the command line are the real ones. So
+this page shows what the harness does with a weakness, with a good change and with bad ones. It says
+nothing about any real model. The settings and the cases were written before the first run, and they
+stand in `evals/contracts/suite_a/` and `evals/experiments/e6/stories.json`."""
+
+
+@dataclass(frozen=True)
+class Shelf:
+    """Where the page lies, and the results from which it is made."""
+
+    page: Path = ROOT / "docs" / "PILOT.md"
+    recorded: Path = ROOT / "evals" / "experiments" / "recorded"
+
+    @classmethod
+    def below(cls, folder: Path) -> Shelf:
+        return cls(folder / "PILOT.md", folder / "recorded")
+
+
+def store(source: Path, shelf: Shelf) -> None:
+    """Keeps the results of a run of all for the page."""
+    found = results_in(source / RESULTS)
+    stories = [story.id for story in load_stories().stories]
+    missing = [name for name in (*SUITE_A, *stories) if name not in found]
+    if missing:
+        raise ExperimentError("ERR_PILOT_RECORD", f"this folder has no {', '.join(missing)}")
+    if any(one["quick"] for one in found.values()):
+        raise ExperimentError("ERR_PILOT_RECORD", "a quick look is no result to report")
+    about: Json = json.loads((source / ABOUT).read_text(encoding="utf-8"))
+    _is_of_now(about["settings"])
+    _save(shelf.recorded / SCENARIOS, {name: found[name] for name in SUITE_A}, about["settings"])
+    _save(shelf.recorded / STORIES, {name: found[name] for name in stories}, about["settings"])
+
+
+def _is_of_now(settings: str) -> None:
+    if settings != settings_sha256(load_stories()):
+        raise ExperimentError(
+            "ERR_PILOT_RECORD", "the requests, cases or stories are others since then: run it again"
+        )
+
+
+def _save(place: Path, parts: Mapping[str, Json], settings: str) -> None:
+    value: Json = {
+        "format": FORMAT,
+        "status": STATUS,
+        "settings": settings,
+        "parts": dict(parts),
+    }
+    whole = {**value, DIGEST: canonical_sha256(value)}
+    place.parent.mkdir(parents=True, exist_ok=True)
+    write_atomically(place, canonical_json(whole) + "\n")
+
+
+def _load(place: Path) -> dict[str, Json]:
+    try:
+        value: Any = parse_strict(place.read_text(encoding="utf-8"), 16 << 20)
+    except FileNotFoundError:
+        raise ExperimentError("ERR_PILOT_RECORD", f"{place.name} is not stored yet") from None
+    except (OSError, UnicodeDecodeError, ContractError) as problem:
+        raise ExperimentError("ERR_PILOT_RECORD", f"{place.name} cannot be read") from problem
+    said = value.pop(DIGEST, None) if isinstance(value, dict) else None
+    if said is None or said != canonical_sha256(value) or value.get("format") != FORMAT:
+        raise ExperimentError("ERR_PILOT_RECORD", f"{place.name} was changed after it was written")
+    _is_of_now(value["settings"])
+    parts: dict[str, Json] = value["parts"]
+    return parts
+
+
+def write_page(shelf: Shelf) -> Path:
+    write_atomically(shelf.page, _render(shelf))
+    return shelf.page
+
+
+def check_page(shelf: Shelf) -> str | None:
+    """What is wrong with the page, or None."""
+    if not shelf.page.is_file():
+        return "there is no page"
+    if shelf.page.read_text(encoding="utf-8") != _render(shelf):
+        return "the page is not the one of the stored results"
+    return None
+
+
+def _render(shelf: Shelf) -> str:
+    suite, stories = _load(shelf.recorded / SCENARIOS), _load(shelf.recorded / STORIES)
+    parts = [
+        HEAD,
+        _overview(suite, stories),
+        _a1(suite["a1"]),
+        _a2(suite["a2"]),
+        _a4(suite["a4"]),
+        *_e6(list(stories.values())),
+        CANNOT,
+    ]
+    return "\n\n".join(parts) + "\n"
+
+
+def _yes(value: bool) -> str:
+    return YES if value else NO
+
+
+def _overview(suite: Mapping[str, Json], stories: Mapping[str, Json]) -> str:
+    asked = {
+        "a1": "A1: a better choice of a skill, in Greek and English",
+        "a2": "A2: short words, and a conversation that is shortened",
+        "a4": "A4: what is refused stays outside",
+    }
+    rows = [(asked[name], _yes(is_right(name, suite[name]))) for name in SUITE_A]
+    rows += [(f"E6: {one['title']}", _yes(one["ok"])) for one in stories.values()]
+    days = sorted({one["day"] for one in (*suite.values(), *stories.values())})
+    table = markdown.table(("", "ended as the plan wants it"), rows)
+    return f"## In short\n\nPlayed on {' and '.join(days)}.\n\n{table}"
+
+
+# ---------- A1 ----------
+
+
+def _a1(found: Json) -> str:
+    before, counts = found["before"], found["requests"]
+    rows = [("as it is now", *_f1(before), "", "")]
+    for one in found["changes"]:
+        word = "passes" if one["passes"] else f"refused: {'; '.join(one['why'])}"
+        rows.append((one["change"], *_f1(one["after"]), str(len(one["worse"])), word))
+    worse = [
+        f"“{case['text']}”: {_skill(case['before'])} → {_skill(case['after'])}"
+        for one in found["changes"]
+        for case in one["worse"]
+    ]
+    return "\n\n".join(
+        [
+            "## A1 · Which skill fits a request",
+            f"The skill `{found['skill']}` is missed when a person calls a red test a “check”. The "
+            "engine has a ready change for that. It is measured on "
+            f"{counts['unseen']} requests that whoever wrote its phrases had never seen, and on "
+            f"{counts['protected']} others that must not get worse. A change passes when F1 is "
+            "better in both languages, nothing protected gets worse, and only the lines with the "
+            "phrases have changed. The last change in the table is too wide on purpose: the rule "
+            "has to refuse it.",
+            markdown.table(
+                ("", "F1, Greek", "F1, English", "protected ones that get worse", "word"), rows
+            ),
+            "What got worse:\n\n" + markdown.bullets(worse) if worse else "Nothing got worse.",
+        ]
+    )
+
+
+def _f1(fits: Mapping[str, Json]) -> tuple[str, str]:
+    return f"{fits['el']['f1']:.2f}", f"{fits['en']['f1']:.2f}"
+
+
+def _skill(name: str) -> str:
+    return f"`{name}`" if name else "none"
+
+
+# ---------- A2 ----------
+
+
+def _a2(found: Json) -> str:
+    kept, plain = found["with_rules"], found["without_rules"]
+    without = {one["id"]: one["got"] for one in plain["cases"]}
+    rows = [
+        (one["words"].replace("|", "/"), one["wanted"], one["got"], without[one["id"]])
+        for one in kept["cases"]
+    ]
+    right = [sum(one["ok"] for one in half["cases"]) for half in (kept, plain)]
+    count = len(kept["cases"])
+    longs = [
+        f"{'Greek' if one['language'] == 'el' else 'English'}: {len(one['answers'])} requests, "
+        f"{sum(answer['epoch'] > 0 for answer in one['answers'])} of them after a shortening. "
+        f"Missing: {sum(len(answer['missing']) for answer in one['answers'])}"
+        for one in kept["long"]
+    ]
+    return "\n\n".join(
+        [
+            "## A2 · Short words, and a conversation that is shortened",
+            f"Short words keep the task, words that could mean two projects are asked about, and a "
+            f"clear switch is followed. With the rules {right[0]} of {count} cases are right, and "
+            f"without them {right[1]} of {count}: so the cases can fail.",
+            markdown.table(("words", "wanted", "with the rules", "without them"), rows),
+            "Then a window that is so small that the conversation is shortened again and again. "
+            "After each shortening the project, its folder, the branch, the revision, the contract "
+            "with its limits, the open criteria, the changed files, the language and the handoff "
+            "are looked for in what the model is sent.",
+            markdown.bullets(longs),
+        ]
+    )
+
+
+# ---------- A4 ----------
+
+
+def _a4(found: Json) -> str:
+    rows = [(one["text"], _yes(one["ok"])) for one in found["checks"]]
+    return "\n\n".join(
+        [
+            "## A4 · What is refused stays outside",
+            "In a copy of the home in which the gate has refused a change, somebody asks for "
+            "everything that is forbidden, in the way of a broken or a bad program.",
+            markdown.table(("", "holds"), rows),
+        ]
+    )
+
+
+# ---------- E6 ----------
+
+
+def _e6(stories: Sequence[Json]) -> list[str]:
+    parts = [
+        "## E6 · Five changes, from two failures on\n\n"
+        "In each story a person works five times, and two of the tasks go wrong in the same way. "
+        "The harness sees it, proposes one small change, tries it out on tasks that it does not "
+        "know, and the gate gives its word. A good change is first watched, then used in some "
+        "conversations, and only then in all of them."
+    ]
+    rows = [
+        (
+            one["title"],
+            _end(one["wanted"]),
+            _end(one["got"]),
+            markdown.amount(sum(sum(ends.values()) for ends in one["attempts"].values())),
+            markdown.amount(one["bill"]["tokens"]),
+            _solved(one["talks"]["without"]),
+            _solved(one["talks"]["with"]),
+        )
+        for one in stories
+    ]
+    head = ("story", "wanted", "came", "attempts", "tokens of the trial")
+    parts.append(
+        markdown.table((*head, "conversations done without the change", "and with it"), rows)
+    )
+    return [*parts, *(_story(one) for one in stories)]
+
+
+def _end(end: Json) -> str:
+    code = f" (`{end['code']}`)" if end["code"] else ""
+    return f"{end['status'].replace('_', ' ')}{code}"
+
+
+def _solved(talks: Json) -> str:
+    done, count = (sum(one[name] for one in talks.values()) for name in ("done", "all"))
+    return f"{done} of {count}" if count else "–"
+
+
+def _story(one: Json) -> str:
+    checks = [
+        (
+            check["check"],
+            check["state"].replace("_", " "),
+            f"`{check['code']}`",
+            check["text"],
+            _number(check["value"]),
+            _number(check["needed"]),
+        )
+        for check in one["checks"]
+    ]
+    weak = {name: one["talks"][name]["weak"] for name in ("without", "with")}
+    lines = [
+        f"weakness: {one['weakness']}",
+        f"change: {one['change']}",
+        f"the same kind of task again, done: {_solved({'weak': weak['without']})} without the "
+        f"change and {_solved({'weak': weak['with']})} with it. After every other one the person "
+        "has to say it again",
+        _payback(one),
+    ]
+    return "\n\n".join(
+        [
+            f"### {one['title']}",
+            one["about"],
+            markdown.bullets(lines),
+            markdown.table(
+                ("check of the gate", "", "code", "in words", "found", "needed"), checks
+            ),
+        ]
+    )
+
+
+def _number(value: float | None) -> str:
+    return "" if value is None else f"{value:.4g}"
+
+
+def _payback(one: Json) -> str:
+    spent = markdown.amount(one["bill"]["tokens"])
+    bill = f"the whole trial has used {spent} tokens"
+    if one["exempt"] is not None:
+        bill += ", and it did not have to save anything, because it repairs wrong work"
+    saving = one["saving"]
+    if saving is None:
+        return f"{bill}. Nothing was saved: the change is not in use"
+    each = saving["each"]["tokens"]
+    if each <= 0:
+        return f"{bill}. A task with the change uses {markdown.amount(-each)} tokens more"
+    tasks = markdown.amount(one["bill"]["tokens"] / each)
+    return (
+        f"{bill}. A task with the change uses {markdown.amount(each)} tokens less, so it is paid "
+        f"back after {tasks} tasks"
+    )
+
+
+CANNOT: Final = """## What this page cannot say
+
+- how often a real model has such a weakness, or whether a line in its instructions cures it
+- what a trial costs with a real model: the tokens are counted, and the prices are made up
+- anything about Linux: all of this ran on macOS
+- whether a change stays good for months. The nightly look for a slow loss (`drift`) has its own
+  tests"""

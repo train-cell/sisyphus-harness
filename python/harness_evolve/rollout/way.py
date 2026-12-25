@@ -20,7 +20,7 @@ from harness_evolve.clock import Clock
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe import Case, open_cases
 from harness_evolve.observe.record import Json
-from harness_evolve.propose.runs import OF_A_LESSON, tidy
+from harness_evolve.propose.runs import is_taught, tidy
 
 NEXT: Final = {
     "evaluating": "promotion.start_shadow",
@@ -77,11 +77,18 @@ class Way:
             candidate = one["candidate"]
             if candidate["status"] not in (*NEXT, "awaiting_approval"):
                 continue
-            if candidate["status"] == "evaluating":
-                decision = self._decision(candidate)
-                if not decision or decision["decision"] != "accept":
-                    continue
+            if candidate["status"] == "evaluating" and not self._is_accepted(candidate):
+                continue
             yield candidate
+
+    def _is_accepted(self, candidate: Json) -> bool:
+        try:
+            return self._decision(candidate).get("decision") == "accept"
+        except KernelError as problem:
+            if problem.outcome != "answered":
+                raise
+            # A damaged word stops only its own change: the step of this one says what is wrong.
+            return True
 
     def _decision(self, candidate: Json) -> Json:
         asked = {"candidate_id": candidate["candidate_id"]}
@@ -109,7 +116,7 @@ class Way:
     def _next(self, candidate: Json, status: str) -> Json:
         wish: Json = {"candidate_id": candidate["candidate_id"]}
         method = NEXT[status]
-        if candidate["cluster_id"].startswith(OF_A_LESSON):
+        if is_taught(candidate):
             # What a person has taught and said yes to is not tried on them.
             method = "promotion.promote"
         elif method == "promotion.start_shadow":

@@ -4,9 +4,8 @@
 //! The output is one object with three lists:
 //! - `methods`: one object per registered method, sorted by name, with `method`, `principals`, `writes`, `repeat`,
 //!   `params` and `result`. `params` and `result` are type names: a contract type, a shape name from `shapes`, or
-//!   `[T]` for a list. `params` is `null` only for a method that takes nothing. A `result` of `none` is a method that
-//!   never answers; its `note` says why. `repeat` is `null` for a read, and otherwise one of `command_id`,
-//!   `same_key` (with its `key`), or `not_safe` (with its `reason`).
+//!   `[T]` for a list. `params` is `null` only for a method that takes nothing. `repeat` is `null` for a read, and
+//!   otherwise one of `command_id`, `same_key` (with its `key`), or `not_safe` (with its `reason`).
 //! - `shapes`: each object type that has no contract type, sorted by name, with its exact `members`. A member whose
 //!   type starts with `?` may be absent.
 //! - `notifications`: each notification with its `type`.

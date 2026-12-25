@@ -144,7 +144,7 @@ def _report(args: argparse.Namespace) -> int:
     return DONE
 
 
-class _Stop:
+class Stop:
     """The Arena ends its attempt and closes its journal at Ctrl-C, and a stop from outside is the
     same. Both can come at once: only the first one counts, so that it can end what it began."""
 
@@ -159,7 +159,7 @@ class _Stop:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    stop = _Stop()
+    stop = Stop()
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, stop)
     try:

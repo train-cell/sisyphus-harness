@@ -153,7 +153,7 @@ def _ratio(found: RatioEvidence | None, problems: Sequence[Problem]) -> RatioRes
         totals=found.totals,
         today=found.today,
         geometric_mean=found.geometric,
-        problem=found.problem or found.above_limit,
+        problem=found.problem,
     )
 
 

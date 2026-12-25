@@ -20,7 +20,6 @@ mod tree;
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -38,7 +37,7 @@ use crate::names::{check_distinct, is_id, safe_relative_path};
 use crate::store::Deps;
 
 pub use archive::OrganState;
-pub use change::Change;
+pub use change::{Change, asked_by};
 use change::{Part, Parts};
 pub use drift::DriftReport;
 pub use recover::{RecoveryAction, RecoveryEntry, RecoveryReport};
@@ -56,6 +55,8 @@ pub enum StagedState {
 use tree::{canonical_mode, make_dirs, resolve_inside, scan, version_digest};
 
 const LOCKS_DIR: &str = ".locks";
+/// The file in the folder of an artifact that names its active version.
+const POINTER: &str = "current";
 pub(super) const MAX_MANIFEST_BYTES: usize = 4 * 1024 * 1024;
 
 /// The artifact part of the store. One value serves all threads; each artifact has its own lock.
@@ -132,7 +133,7 @@ impl ArtifactStore {
     }
 
     pub(crate) fn pointer_path(&self, id: &str) -> PathBuf {
-        self.artifact_dir(id).join("current")
+        self.artifact_dir(id).join(POINTER)
     }
 
     pub(crate) fn live_dir(&self, id: &str) -> PathBuf {
@@ -156,6 +157,11 @@ impl ArtifactStore {
         self.archives.join(format!(".inventory-{id}.json"))
     }
 
+    /// The sign that the owner turned this organ off, beside its inventory. It counts only while the organ is in the archive.
+    pub(crate) fn off_path(&self, id: &str) -> PathBuf {
+        self.archives.join(format!(".off-{id}"))
+    }
+
     pub(crate) fn deps(&self) -> &Deps {
         &self.deps
     }
@@ -177,6 +183,28 @@ impl ArtifactStore {
         Ok(())
     }
 
+    /// A link in the place of the folder of an artifact, or of one of the folders in it that only this program writes, leads somewhere that
+    /// belongs to somebody else. Nothing is written through it. The live folder is looked at by whoever switches it (`drift`).
+    fn refuse_link(&self, id: &str) -> Result<(), StoreError> {
+        let own = [
+            self.artifact_dir(id),
+            self.versions_dir(id),
+            self.manifests_dir(id),
+            self.drift_dir(id),
+            self.archived_dir(id),
+        ];
+        for folder in own {
+            let is_link = fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_symlink());
+            if is_link {
+                return Err(StoreError::new(
+                    ErrorCode::ArtifactPath,
+                    "a link stands in the place of a folder of this artifact",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Runs `work` while holding the lock of one artifact: a thread lock first, then an exclusive
     /// file lock, so that another process of the same user waits as well.
     pub(crate) fn with_artifact<T>(
@@ -186,6 +214,7 @@ impl ArtifactStore {
     ) -> Result<T, StoreError> {
         check_id(id)?;
         self.refuse_twin(id)?;
+        self.refuse_link(id)?;
         let thread_lock = {
             let mut locks = lock(&self.locks);
             Arc::clone(
@@ -245,16 +274,14 @@ impl ArtifactStore {
             ));
         }
 
-        let mut shebang = Vec::new();
+        let mut not_plain = Vec::new();
         for file in &checked.files {
             let source = resolve_inside(candidate, &file.path.0)?;
-            let mut head = Vec::new();
-            File::open(&source)?.take(2).read_to_end(&mut head)?;
-            if head == b"#!" {
-                shebang.push(file.path.0.clone());
+            if !ring::is_plain(File::open(&source)?)? {
+                not_plain.push(file.path.0.clone());
             }
         }
-        let needed = effective_ring(&checked, &shebang);
+        let needed = effective_ring(&checked, &not_plain);
         if rank(checked.ring) < rank(needed) {
             return Err(StoreError::new(
                 ErrorCode::RingTooLow,
@@ -301,6 +328,13 @@ impl ArtifactStore {
         digest: &str,
     ) -> Result<String, StoreError> {
         let id = manifest.artifact_id.0.as_str();
+        // A new version would make a second folder of the same artifact, and what the owner turned off would come back by another door.
+        if fsx::exists_no_follow(&self.archived_dir(id)) {
+            return Err(StoreError::new(
+                ErrorCode::InvalidTransition,
+                "the artifact is in the archive; bring it back first",
+            ));
+        }
         make_dirs(&self.versions_dir(id))?;
         if fsx::exists_no_follow(&self.version_dir(id, digest)) {
             self.check_version_tree(id, digest, manifest)?;
@@ -445,8 +479,18 @@ impl ArtifactStore {
         self.read_pointer(artifact_id)
     }
 
+    /// The version that was active when the artifact was archived, and that is active again when it is restored.
+    pub fn archived_version(&self, artifact_id: &str) -> Result<Option<String>, StoreError> {
+        check_id(artifact_id)?;
+        Self::pointer_in(&self.archived_dir(artifact_id).join(POINTER))
+    }
+
     pub(crate) fn read_pointer(&self, id: &str) -> Result<Option<String>, StoreError> {
-        match fs::read_to_string(self.pointer_path(id)) {
+        Self::pointer_in(&self.pointer_path(id))
+    }
+
+    fn pointer_in(path: &Path) -> Result<Option<String>, StoreError> {
+        match fs::read_to_string(path) {
             Ok(text) => {
                 let digest = text.strip_suffix('\n').unwrap_or(&text);
                 if is_digest(digest) {

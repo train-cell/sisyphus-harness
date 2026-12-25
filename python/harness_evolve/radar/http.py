@@ -1,0 +1,139 @@
+"""The live transport of the reader: one GET over HTTP or HTTPS, with no redirect followed, no
+proxy read from the environment and no body read past its size limit. The reader does the
+redirect rules.
+
+The transport is passed to the reader, so a test can give it a real server on 127.0.0.1.
+Nothing in the repository reads the network by itself: the radar runs only when its switch
+is on (plan §16.3)."""
+
+from __future__ import annotations
+
+import contextlib
+import http.client
+import socket
+import ssl
+import threading
+import time
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Final, Protocol
+
+from harness_evolve.radar.address import Address
+from harness_evolve.radar.item import refuse
+
+_CHUNK: Final = 65536
+_TIMEOUT: Final = "the feed did not finish within the deadline"
+
+
+@dataclass(frozen=True, slots=True)
+class Reply:
+    """The status, the headers with lower-case names, and the body up to the limit (and a little
+    more, so that the reader sees that it is too large)."""
+
+    status: int
+    headers: Mapping[str, str]
+    body: bytes
+
+
+class Transport(Protocol):
+    def get(
+        self,
+        address: Address,
+        headers: Mapping[str, str],
+        *,
+        deadline_s: float,
+        max_bytes: int,
+    ) -> Reply:
+        """One GET. Refuses with an EvolveFailure when the feed does not answer as it should."""
+        ...
+
+
+class NetworkTransport:
+    """The real transport. It follows no redirect and reads no proxy from the environment."""
+
+    def get(
+        self,
+        address: Address,
+        headers: Mapping[str, str],
+        *,
+        deadline_s: float,
+        max_bytes: int,
+    ) -> Reply:
+        ends = time.monotonic() + deadline_s
+        connection = _connection(address, deadline_s)
+        try:
+            connection.connect()
+            with _ended_at(connection.sock, ends) as late:
+                try:
+                    return _answer(connection, address, headers, max_bytes)
+                except (OSError, http.client.HTTPException):
+                    if late.is_set():
+                        raise TimeoutError from None
+                    raise
+        except TimeoutError:
+            raise refuse("ERR_FEED_TIMEOUT", _TIMEOUT) from None
+        except http.client.IncompleteRead:
+            raise refuse("ERR_FEED_CUT_OFF", "the feed stopped before its declared end") from None
+        except (http.client.HTTPException, OSError) as problem:
+            # Also a name that nobody knows, and a certificate that is not good.
+            what = type(problem).__name__
+            raise refuse("ERR_FEED_UNREACHABLE", f"the feed could not be read ({what})") from None
+        finally:
+            connection.close()
+
+
+def _connection(address: Address, deadline_s: float) -> http.client.HTTPConnection:
+    if address.scheme == "https":
+        safe = ssl.create_default_context()
+        return http.client.HTTPSConnection(
+            address.host, address.port, timeout=deadline_s, context=safe
+        )
+    return http.client.HTTPConnection(address.host, address.port, timeout=deadline_s)
+
+
+@contextmanager
+def _ended_at(connected: socket.socket, ends: float) -> Iterator[threading.Event]:
+    """Ends the connection at this moment. The timeout of a socket is only about one read of it, so
+    a server that sends one byte now and then would be waited for without an end."""
+    late = threading.Event()
+
+    def end() -> None:
+        late.set()
+        # The shutdown of the plain socket: the one of TLS changes the object that is being read.
+        with contextlib.suppress(OSError):
+            socket.socket.shutdown(connected, socket.SHUT_RDWR)
+
+    timer = threading.Timer(max(0.0, ends - time.monotonic()), end)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield late
+    finally:
+        timer.cancel()
+    if late.is_set():
+        raise TimeoutError
+
+
+def _answer(
+    connection: http.client.HTTPConnection,
+    address: Address,
+    headers: Mapping[str, str],
+    max_bytes: int,
+) -> Reply:
+    connection.request("GET", address.target, headers=dict(headers))
+    # The response holds its own file of the socket. Closing only the connection would leave the
+    # socket open, and the feed would go on sending into it.
+    with contextlib.closing(connection.getresponse()) as response:
+        chunks: list[bytes] = []
+        size = 0
+        while size <= max_bytes:
+            chunk = response.read1(_CHUNK)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        if size <= max_bytes and response.length:
+            raise http.client.IncompleteRead(b"", response.length)
+        names = {name.lower(): value for name, value in response.getheaders()}
+        return Reply(status=response.status, headers=names, body=b"".join(chunks))

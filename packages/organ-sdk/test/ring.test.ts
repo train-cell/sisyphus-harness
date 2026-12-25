@@ -61,16 +61,14 @@ describe("ring", () => {
     expect(ringOf("skill_hook", [file("link.md", "[a](javascript:alert(1))")])).toBe("ring_2a");
   });
 
-  it("a hook with a command is Ring 2B, and a JSON file without a command is not", () => {
-    expect(ringOf("skill_hook", [file("hooks/hook.json", '{"hook_id":"a"}')])).toBe("ring_2b");
+  it("the manifest of a hook is Ring 2B in every folder, and a command in another JSON file is data", () => {
+    expect(ringOf("skill_hook", [file("hook.json", "{}")])).toBe("ring_2b");
+    expect(rulesOf("skill_hook", [file("hooks/hook.json", '{"hook_id":"a"}')])).toEqual([
+      "hook_command",
+    ]);
     expect(ringOf("skill_hook", [file("set.json", '{"command":["node","x.mjs"]}')])).toBe(
-      "ring_2b",
+      "ring_2a",
     );
-    // A `command` deeper than the first level of JSON is seen as well, so this is a hook too.
-    expect(ringOf("skill_hook", [file("set.json", '{"tests":[{"command":["node"]}]}')])).toBe(
-      "ring_2b",
-    );
-    expect(ringOf("skill_hook", [file("set.json", '{"tests":[{"name":"x"}]}')])).toBe("ring_2a");
   });
 
   it("a template that is evaluated is Ring 2B", () => {

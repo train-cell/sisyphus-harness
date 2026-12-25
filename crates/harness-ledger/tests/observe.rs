@@ -142,6 +142,8 @@ fn a_run_is_told_in_codes_and_numbers() {
                 step("grep", None, 1, true, 7, 7),
                 step("read", Some("ERR_FILE_MISSING"), 2, true, 500, 250),
             ],
+            // The worker did not say it, and that is not the same as nothing.
+            "used": null,
             "same_request_as": null, "same_work_as": null
         })
     );
@@ -173,6 +175,10 @@ fn no_word_and_no_digest_of_a_word_is_in_the_answer() {
         desk.status("run-a", json!({"phase": phase, "model": secret, "reason": secret, "detail": secret, "limit": secret}));
     }
     desk.status("run-a", json!({"phase": "retry", "reason": secret}));
+    for (model, part) in [("small", secret), ("small", "ήλιος"), (secret, "skill.a")] {
+        let used = json!({"model_id": model, "flags": [], "parts": [{"part_id": part, "tokens": 7}], "offered": []});
+        desk.status("run-a", json!({"phase": "used", "used": used}));
+    }
     desk.status("run-a", json!({"phase": "answer", "refused": secret}));
     desk.status(
         "run-a",

@@ -173,6 +173,17 @@ impl World {
         self.canary(id).unwrap();
     }
 
+    /// The same for a change that starts from this version, by these models.
+    pub fn in_canary_by(&self, id: &str, artifact: &str, old: &str, models: &[(&str, &str)]) {
+        self.propose(id, artifact, id, |new| {
+            new.candidate.baseline_sha256 = Some(hash_of(old));
+            new.authors = authors(models);
+        });
+        self.decide(id, "accept", "automatic");
+        self.shadow(id).unwrap();
+        self.canary(id).unwrap();
+    }
+
     pub fn session_in(&self, session: &str, project: &str, surface: Surface) {
         let new = NewSession {
             session_id: Some(session.into()),
@@ -210,8 +221,10 @@ impl World {
     }
 
     pub fn versions(&self, run: &str, may_serve: bool) -> Vec<Served> {
-        self.write(|tx| rollout::versions_in(&self.ledger, tx, run, |_| may_serve))
-            .unwrap()
+        self.write(|tx| {
+            rollout::versions_in(&self.ledger, tx, run, &RULES, |_| may_serve, |_, _| true)
+        })
+        .unwrap()
     }
 
     pub fn starts(&self, run: &str) {
@@ -220,19 +233,28 @@ impl World {
         }
     }
 
+    /// A step of a running task that ends with this code.
+    pub fn steps(&self, run: &str, code: &str, call: i64) {
+        self.step_of(run, "bash", code, call);
+    }
+
+    pub fn step_of(&self, run: &str, tool: &str, code: &str, call: i64) {
+        let mut wish = event(0, None, None, vec![]);
+        wish.run_id = run.into();
+        wish.draft = EventDraft {
+            event_type: RunEventType::ToolResult,
+            payload: json!({"tool": tool, "turn": 0, "call": call, "ok": false, "code": code, "failure_key": hash_of(code)}),
+            handle: None,
+            correlation_id: None,
+        };
+        runs::append_event(&self.ledger, &wish).unwrap();
+    }
+
     /// A run that works and ends.
     pub fn works(&self, run: &str, day: Day) {
         self.starts(run);
         for call in 0..day.errors {
-            let mut wish = event(0, None, None, vec![]);
-            wish.run_id = run.into();
-            wish.draft = EventDraft {
-                event_type: RunEventType::ToolResult,
-                payload: json!({"tool": "bash", "turn": 0, "call": call, "ok": false, "code": day.code, "failure_key": hash_of(day.code)}),
-                handle: None,
-                correlation_id: None,
-            };
-            runs::append_event(&self.ledger, &wish).unwrap();
+            self.steps(run, day.code, call);
         }
         let wish = Reservation {
             run_id: run.into(),
@@ -317,13 +339,7 @@ impl World {
     }
 
     pub fn in_use_by(&self, id: &str, artifact: &str, old: &str, models: &[(&str, &str)]) {
-        self.propose(id, artifact, id, |new| {
-            new.candidate.baseline_sha256 = Some(hash_of(old));
-            new.authors = authors(models);
-        });
-        self.decide(id, "accept", "automatic");
-        self.shadow(id).unwrap();
-        self.canary(id).unwrap();
+        self.in_canary_by(id, artifact, old, models);
         self.well(id);
         self.switch(artifact, Some(id), Some(&hash_of(old)), &hash_of(id))
             .unwrap();

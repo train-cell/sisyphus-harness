@@ -72,7 +72,7 @@ def make_home(long: bool = False) -> Path:
     return home
 
 
-def _quiet_computer(home: Path) -> Path:
+def quiet_computer(home: Path) -> Path:
     """This computer while nothing else works on it, in the files that Linux has, beside a home. It
     stands in for the load of the moment, which is outside of us: with other checks beside this one
     the kernel rightly lets background work wait, and no test could ask for any. The kernel reads it
@@ -120,12 +120,12 @@ def accepts(socket_path: Path) -> bool:
 def keep_secrets(home: Path) -> None:
     """From its next start on the kernel of this home has a vault on the disk, as a release build.
     Without it a debug build forgets its keys, and with them the yes of the owner, at each start."""
-    passphrase = _passphrase_of(home)
+    passphrase = passphrase_of(home)
     passphrase.touch(mode=0o600)
     passphrase.write_text("μόνο για δοκιμή, 24 letters", encoding="utf-8")
 
 
-def _passphrase_of(home: Path) -> Path:
+def passphrase_of(home: Path) -> Path:
     return home.with_name(f"{home.name}-machine") / "passphrase"
 
 
@@ -137,11 +137,11 @@ def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes
     program holds (the returned process owns it). The kernel stops when the pipe closes, which
     happens when this program exits however it dies, so no kernel outlives the test program.
     """
-    env = {"HARNESS_SENSORS": str(_quiet_computer(home))} | os.environ
+    env = {"HARNESS_SENSORS": str(quiet_computer(home))} | os.environ
     env.pop("HARNESS_FAULT", None)
     if fault is not None:
         env["HARNESS_FAULT"] = fault
-    passphrase = _passphrase_of(home)
+    passphrase = passphrase_of(home)
     vault = ["--secret-store", "vault", "--vault-passphrase-file", str(passphrase)]
     child = subprocess.Popen(
         [
@@ -256,6 +256,8 @@ def _big_answer() -> bytes:
     )
 
 
+# stands in: a kernel that is broken or falls silent in the middle of an answer. The real one cannot
+# be made to do that; what the client does with a real one is in test_client_real.py.
 class FakeKernel:
     """A scripted socket at `<home>/run/kernel.sock`.
 
@@ -267,6 +269,7 @@ class FakeKernel:
         self.script = script
         self.seen: Counter[str] = Counter()
         self.refusal = "ERR_UNAUTHENTICATED"
+        self.protocol: dict[str, object] = {"major": 1, "minor": 0}
         # The command ID of the ideas.add that drop_once_write lost: its retry must carry it.
         self.lost_command_id: object = None
         self._owner = (home / "run" / "owner.token").read_text(encoding="utf-8").strip()
@@ -328,7 +331,7 @@ class FakeKernel:
             reply_line(
                 request["id"],
                 {
-                    "protocol": {"major": 1, "minor": 0},
+                    "protocol": self.protocol,
                     "server_version": "0.1.0",
                     "capabilities": ["kernel", "run", "store"],
                     "instance_id": "fake-kernel-1",

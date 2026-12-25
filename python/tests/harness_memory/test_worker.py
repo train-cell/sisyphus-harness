@@ -149,6 +149,7 @@ def test_a_fault_of_our_own_is_an_answer_without_the_words_of_a_note(
     def broken(*_: object, **__: object) -> None:
         raise ValueError("Η Ελένη έχει αλλεργία")
 
+    # stands in: a fault of ours that nobody knows yet. One that is known gets repaired.
     monkeypatch.setattr(Vault, "problems", broken)
     answer = memory.answer(b'{"id": "1", "op": "problems"}')
     monkeypatch.undo()

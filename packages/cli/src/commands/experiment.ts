@@ -67,12 +67,17 @@ async function experiment({ given, io, output, look }: Invocation): Promise<Exit
   const args = ["-m", "harness_experiments", "run", name];
   if (out !== undefined) args.push("--out", resolve(io.cwd, out));
   if (given.options.quick === true) args.push("--quick");
+  const tell = (line: string) => output.note(line.replace(/^experiments: /, ""));
+  const refusals: string[] = [];
   const onLine = (line: string) => {
-    if (!line.includes(": ERR_")) output.note(line.replace(/^experiments: /, ""));
+    if (line.includes(": ERR_")) refusals.push(line);
+    else tell(line);
   };
   const said = await askPython({ args, io, onLine });
   if (io.interrupted.aborted)
     throw new Interrupted("stopped. The same command with --out and the same folder goes on");
+  // The last one becomes the error. With `all` it only names who broke off, and the ones before it say why.
+  for (const line of refusals.slice(0, -1)) tell(line);
   if (said.code !== 0) throw whyNot(said);
   const done = JSON.parse(said.out) as Done;
   output.result(done, () => doneText(done, look));

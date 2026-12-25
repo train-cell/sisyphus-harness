@@ -1,7 +1,21 @@
-/** The small rules of the command line about several agents, without a kernel. */
+/** The small rules of the command line about several agents. */
+
+import { spawnSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Errand } from "@harness/orchestrator";
 import type { ContractTypes } from "@harness/protocol";
+import { KernelRunStore } from "@harness/runtime";
 import { describe, expect, it } from "vitest";
+import {
+  kernelBinary,
+  killKernel,
+  removeHomes,
+} from "../../protocol/test/client/support/real-kernel.ts";
+import { contractOf } from "../../runtime/test/support/contract.ts";
+import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
+import { closeReplays, replay, says, text } from "../../runtime/test/support/replay.ts";
+import { modelsIn } from "../src/models/settings.ts";
 import { lookOf } from "../src/show/look.ts";
 import { boardLine, secondLookText } from "../src/show/team.ts";
 import { changedBy, misfitOfErrand, requestsOfErrand } from "../src/team/guard.ts";
@@ -9,8 +23,10 @@ import { endedOf } from "../src/team/hands.ts";
 import { agentsFor, bestOf, placesAt } from "../src/team/room-for.ts";
 import { inTurn } from "../src/team/sitting.ts";
 import type { Asked } from "../src/work/approver.ts";
+import { chooseModel, type KnownModel, meet } from "../src/work/provider.ts";
 
 type Receipt = ContractTypes["ResultReceipt"];
+type AbilityReceipt = ContractTypes["AbilityReceipt"];
 
 describe("a change of a hook for an agent", () => {
   const first = {
@@ -75,10 +91,48 @@ describe("a change of a hook for an agent", () => {
   });
 });
 
+/** A finished measurement with this speed and one exercise that a real run did. The functions of the ledger itself write it down. */
+async function measured(
+  { system, home }: KernelHome,
+  speed: AbilityReceipt["speed"],
+): Promise<void> {
+  const project_id = "model-measurement";
+  const { session_id } = await system.call("ledger.session_create", {
+    ...{ surface: "eval", mode: "accept_edits", model_profile: "here/small", project_id },
+  });
+  const project = { project_id, root: "/tmp", display_name: "exam" };
+  const contract = contractOf({ run_id: "run-exam", session_id, project });
+  const grant = await system.call("run.submit", { contract, origin_id: "eval_run" });
+  const store = await KernelRunStore.connect({ appHome: home, grant });
+  await store.append({ type: "status", payload: { phase: "setup", model_version: "v1" } });
+  await store.close();
+  await system.call("run.cancel", { run_id: "run-exam" });
+  const asked = { provider_id: "here", model_id: "small", version: "v1", quantization: "Q4" };
+  const { rules } = await system.call("ability.level", asked);
+  if (rules === null) throw new Error("this build has no rules");
+  const why = "it was stopped";
+  const told = {
+    model: { ...asked, revision: "v1" },
+    suite: { ...rules.suite, seed: "b".repeat(64) },
+    attempts: [{ run_id: "run-exam", family: "small_change", exercise: 0, why }],
+    speed,
+  };
+  const probe = join(dirname(kernelBinary()), "exam-probe");
+  const { status, stderr } = spawnSync(probe, [join(home, "state", "ledger.sqlite")], {
+    ...{ input: JSON.stringify(told), encoding: "utf8" },
+  });
+  if (status !== 0) throw new Error(`the measurement was not kept: ${stderr}`);
+}
+
 describe("how many work at once", () => {
   const speed = (one: number | null, ...more: [number, number | null][]) => ({
+    ttft_ms: null,
     tokens_per_second: one,
-    at_once: more.map(([requests, tokens_per_second]) => ({ requests, tokens_per_second })),
+    at_once: more.map(([requests, tokens_per_second]) => ({
+      requests,
+      ttft_ms: null,
+      tokens_per_second,
+    })),
   });
 
   it("is where the model gives the most words in all, as it was measured", () => {
@@ -90,28 +144,46 @@ describe("how many work at once", () => {
     expect(bestOf(speed(null, [2, null]))).toBe(1);
   });
 
-  it.each<[string, boolean, object, number]>([
-    ["is far away", false, {}, 4],
-    ["was never measured", true, { newest: null, reason: "not_measured" }, 1],
-    ["was measured in another version", true, { reason: "another_version" }, 1],
-    ["has a damaged measurement", true, { reason: "damaged" }, 1],
-    ["was measured", true, { reason: "fits" }, 2],
-  ])("follows the measurement when the model %s", async (_what, isLocal, answer, places) => {
-    const newest = { receipt: { speed: speed(40, [2, 30], [4, 10]) } };
-    const asks: unknown[] = [];
-    const system = {
-      call: async (method: string, params: unknown) => {
-        asks.push([method, params]);
-        return { newest, ...answer };
-      },
-    } as unknown as Parameters<typeof placesAt>[0];
-    const model = {
-      ...{ isLocal, provider: { id: "here" }, info: { id: "small" } },
-      facts: { version: "v1", quantization: "Q4" },
-    } as unknown as Parameters<typeof placesAt>[1];
-    expect(await placesAt(system, model)).toBe(places);
-    const params = { provider_id: "here", model_id: "small", version: "v1", quantization: "Q4" };
-    expect(asks).toEqual(isLocal ? [["ability.level", params]] : []);
+  it("follows the measurement of exactly this model, as the kernel has it", async () => {
+    const at = await kernelHome();
+    try {
+      const { server } = await replay("openai", [says(text("Ναι."))]);
+      const provider = { id: "here", dialect: "openai", base_url: `${server.url}/v1` };
+      const file = modelsIn(
+        JSON.stringify({
+          default: "here/small",
+          providers: [
+            { ...provider, models: [{ id: "small" }] },
+            {
+              ...provider,
+              id: "far",
+              base_url: "https://models.example/v1",
+              models: [{ id: "big" }],
+            },
+          ],
+        }),
+      );
+      const known = async (name: string, version: string): Promise<KnownModel> => {
+        const model = await meet(chooseModel(file, name), new AbortController().signal);
+        return { ...model, facts: { ...model.facts, version, quantization: "Q4" } };
+      };
+      const small = await known("here/small", "v1");
+      // A model far away is not measured here, and has room for everybody.
+      expect(await placesAt(at.system, await known("far/big", "v1"))).toBe(4);
+      expect(await placesAt(at.system, small)).toBe(1);
+      await measured(at, speed(40, [2, 30], [4, 10]));
+      expect(await placesAt(at.system, small)).toBe(2);
+      expect(await placesAt(at.system, await known("here/small", "v2"))).toBe(1);
+      const ledger = new DatabaseSync(join(at.home, "state", "ledger.sqlite"), { timeout: 5_000 });
+      ledger.exec("UPDATE ability_receipts SET receipt_json = '{}'");
+      ledger.close();
+      expect(await placesAt(at.system, small)).toBe(1);
+    } finally {
+      at.system.close();
+      at.owner.close();
+      await killKernel(at.kernel);
+      await Promise.all([removeHomes(), closeReplays()]);
+    }
   });
 
   it("is two agents for each place at the model, and never more than four", () => {
@@ -120,12 +192,19 @@ describe("how many work at once", () => {
 });
 
 describe("one person for several agents", () => {
-  const asked = (reason: string) => ({ question: { reason }, kept: null }) as unknown as Asked;
+  const asked = (reason: string): Asked => ({
+    question: {
+      ...{ contract: contractOf(), tool: "write", summary: "write a", reason, request: null },
+      ...{ ring: null, inKernel: false, answeredBy: "person" },
+    },
+    kept: null,
+  });
   const never = new AbortController().signal;
 
   it("hears one question after the other, each with the name of its agent", async () => {
     const heard: string[] = [];
     const answers: ((yes: boolean) => void)[] = [];
+    // stands in: a person at the terminal, who answers when the test says so.
     const shared = inTurn({
       ask: (words, _signal, { question }) => {
         heard.push(`${words} | ${question.reason}`);
@@ -146,6 +225,7 @@ describe("one person for several agents", () => {
 
   it("is not asked for an agent that has ended while it waited, and a broken question stops nobody", async () => {
     let times = 0;
+    // stands in: a person at the terminal, who answers when the test says so.
     const shared = inTurn({
       ask: async () => {
         times += 1;

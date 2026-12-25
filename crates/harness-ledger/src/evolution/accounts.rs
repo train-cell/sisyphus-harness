@@ -11,7 +11,7 @@ use crate::clock::{utc_millis, utc_text};
 use crate::codec::{canonical, check_id, enum_of, from_stored, to_json};
 use crate::error::Result;
 use crate::evolution::candidates::CandidateStatus;
-use crate::evolution::look::{self, Session};
+use crate::evolution::look::{self, Heard, Session, Steps};
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -415,10 +415,12 @@ fn month_on(connection: &Connection, window: Window) -> Result<Month> {
     })
 }
 
-/// What all changes in use have saved in this time. Two changes for one case claim the same saving, so the larger one counts alone.
+/// What all changes in use have saved in this time. Two changes for one case claim the same saving, so the larger one counts alone. A case
+/// whose name does not read any more is taken for one of its own: one damaged record holds up nobody else.
 fn saved_in(connection: &Connection, window: Window) -> Result<Spent> {
     let mut statement = connection.prepare_cached(
-        "SELECT r.candidate_id, c.cluster_id FROM rollouts r JOIN evolution_candidates c USING (candidate_id)
+        "SELECT r.candidate_id, CASE typeof(c.cluster_id) WHEN 'text' THEN c.cluster_id ELSE r.candidate_id END
+         FROM rollouts r JOIN evolution_candidates c USING (candidate_id)
          JOIN evolution_economics e USING (candidate_id) WHERE r.canary_at IS NOT NULL AND e.exempt_reason IS NULL ORDER BY r.candidate_id",
     )?;
     let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
@@ -466,8 +468,10 @@ fn whole(number: f64) -> i64 {
 
 /// The sessions of the canary fell to the two versions by lot, so their difference comes from the change or from chance.
 fn each_task(connection: &Connection, candidate_id: &str) -> Result<Option<EachTask>> {
-    let newest = |arm: &str| -> Result<Vec<Session>> {
-        let mut found = look::sessions(connection, candidate_id, arm)?;
+    let mut steps = Steps::default();
+    let mut heard = Heard::with(&mut steps);
+    let mut newest = |arm: &str| -> Result<Vec<Session>> {
+        let mut found = look::sessions(connection, candidate_id, arm, &mut heard)?;
         Ok(found.split_off(found.len().saturating_sub(MOST_SESSIONS)))
     };
     let (old, new) = (newest("old")?, newest("new")?);

@@ -202,6 +202,12 @@ pub fn owner_only(path: &Path) {
 }
 
 /// The mode bits of a path, without the file type.
+/// The time of this computer, as the ledger writes it.
+pub fn now() -> String {
+    use harness_ledger::{Clock, SystemClock, clock::utc_text};
+    utc_text(SystemClock.now_ms())
+}
+
 pub fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path)
         .expect("the path exists")

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { languageOf } from "../../src/history/language.ts";
-import { CODES, reasonText, SENTENCES } from "../../src/history/reasons.ts";
+import { CODES, reasonText, SENTENCES, SPANS } from "../../src/history/reasons.ts";
 import { wordsIn } from "../../src/history/words.ts";
 
 const ROOT = join(import.meta.dirname, "../../../..");
@@ -43,11 +43,18 @@ describe("the reasons", () => {
     const sources = [
       ...textsBelow("crates/harness-ledger/src/evolution", ".rs"),
       ...textsBelow("crates/harness-kernel/src", ".rs"),
+      ...textsBelow("python/harness_evolve/propose", "runs.py"),
     ].join("\n");
     // A failure says which one, and not the whole source.
     const isWritten = (sentence: string) =>
       sources.includes(`"${sentence}"`) || sources.includes(`'${sentence}'`);
-    expect(Object.keys(SENTENCES).filter((sentence) => !isWritten(sentence))).toEqual([]);
+    const known = [...Object.keys(SENTENCES), ...Object.keys(SPANS)];
+    expect(known.filter((sentence) => !isWritten(sentence))).toEqual([]);
+    // And the other way round: what ends a change is written in one of these forms.
+    const forms = /(?:TooLate\(|let reason = |Reason::\w+ => )\s*"([a-z][^"{]+)"/g;
+    const ends = [...sources.matchAll(forms)].map(([, sentence = ""]) => sentence);
+    expect(ends.length).toBeGreaterThan(5);
+    expect(ends.filter((sentence) => !known.includes(sentence))).toEqual([]);
     const beginnings = ["the sessions with it were worse: {}", "taken back together with {id}"];
     expect(beginnings.filter((sentence) => !isWritten(sentence))).toEqual([]);
   });
@@ -65,6 +72,9 @@ describe("the reasons", () => {
     expect(reasonText(canary, "en")).toBe(
       "the sessions with it were worse: more tasks were not solved, there were more errors",
     );
+    const few = "too few sessions in 30 days";
+    expect(reasonText(few, "el")).toBe("είχες πολύ λίγες συνομιλίες με αυτήν σε 30 μέρες");
+    expect(reasonText(few, "en")).toBe("you had too few conversations with it in 30 days");
     expect(reasonText("δεν μου κάνει", "en")).toBe("δεν μου κάνει");
     expect(reasonText("NEW_CODE_OF_TOMORROW: words", "el")).toBe("NEW_CODE_OF_TOMORROW: words");
     expect(reasonText("", "el")).toBe("");

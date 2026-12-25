@@ -3,9 +3,11 @@
 
 use crate::ability::level_of;
 use crate::app::App;
+use crate::built_in;
 use crate::errors::{KernelError, short};
 use crate::exam::last_text;
-use crate::own_program::Program;
+use crate::kit;
+use crate::own_program::{Program, Starts};
 use crate::proposed::ring0_of;
 use harness_ledger::arena::{Allowance, NewExperiment};
 use harness_ledger::evolution::gate::{self, Known};
@@ -13,17 +15,19 @@ use harness_ledger::evolution::goods::{Compared, GoodState, Items};
 use harness_ledger::evolution::look;
 use harness_ledger::evolution::proposals::{Author, Proposal};
 use harness_ledger::{Ledger, LedgerError};
+use harness_protocol::contracts_generated::artifact_generated::ArtifactKind;
 use harness_store::{ErrorCode, StoreError};
 use rand::random;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 
 const GATE: Program = Program {
     file: "python/harness_eval/gate/__main__.py",
-    module: "harness_eval.gate",
+    starts: Starts::Python("harness_eval.gate"),
     who: "the gate",
     code: "ERR_GATE_CLOSED",
 };
@@ -111,6 +115,11 @@ pub fn rules() -> Result<&'static Rules, KernelError> {
         .ok_or_else(|| GATE.silent("the rules for a promotion are damaged in this build"))
 }
 
+/// The rules of a canary, for whoever ends a switch. Damaged ones let nothing begin, and what had begun before ends without them.
+pub fn watch() -> Option<&'static look::Rules> {
+    rules().ok().map(|rules| &rules.watch)
+}
+
 /// The decision about a candidate, from the facts of this moment.
 pub fn decide(app: &App, known: &Known, experiment_id: &str) -> Result<Value, KernelError> {
     let facts = facts(app, known)?;
@@ -126,8 +135,15 @@ pub fn question(
 ) -> Result<String, KernelError> {
     let candidate = &known.proposal.candidate;
     let id = &candidate.artifact_id;
-    let new = side(app, id, Some(&candidate.candidate_sha256))?;
-    let old = side(app, id, candidate.baseline_sha256.as_deref())?;
+    let version = &candidate.candidate_sha256;
+    let new = side(app, id, version)?;
+    let old = match &candidate.baseline_sha256 {
+        Some(base) => side(app, id, base)?,
+        None => {
+            let kind = app.store.artifacts.get_manifest(id, version)?.kind;
+            built_in_side(app, id, kind)?
+        }
+    };
     let more = Map::from_iter([
         ("new_is".to_owned(), json!(new_is)),
         ("new".to_owned(), new),
@@ -262,12 +278,11 @@ fn facts(app: &App, known: &Known) -> Result<Value, KernelError> {
         "authors": authors(&app.ledger, &known.proposal)?,
         "is_sealed": promotion.unsealed.is_none(),
         "is_switched_on": promotion.switched_on,
-        // The checks of a part come with the parts that grow (M5.1). Until then nobody has run any, and the gate waits for them.
-        "conformance": null,
+        "conformance": kit::of_now(known.conformance.as_ref()),
         "registration": known.registration.as_ref().map(registered),
         "runs": known.runs,
         "looks": known.looks,
-        "critic": critic(app, known)?,
+        "critics": critics(app, known)?,
     }))
 }
 
@@ -275,6 +290,7 @@ fn registered(found: &NewExperiment) -> Value {
     json!({
         "experiment_id": found.experiment_id, "primary_outcome": found.primary_outcome, "margin": found.margin,
         "max_attempts": found.max_attempts, "scorer_sha256": found.scorer_sha256, "registered_utc": found.registered_utc,
+        "candidate_id": found.candidate_id,
     })
 }
 
@@ -310,53 +326,70 @@ fn level_now(ledger: &Ledger, model: &Author) -> Result<u8, KernelError> {
     Ok(found?.0)
 }
 
-/// What the critic has said, from the record of its run. A run whose model is not exactly known has level 0.
-fn critic(app: &App, known: &Known) -> Result<Option<Value>, KernelError> {
-    let (Some(asked), Some(answered)) = (&known.asked, &known.answered) else {
-        return Ok(None);
-    };
-    let level = match &answered.version {
-        Some(version) => {
-            let model = Author {
-                provider_id: answered.provider_id.clone(),
-                model_id: answered.model_id.clone(),
-                version: version.clone(),
-                quantization: answered.quantization.clone(),
-            };
-            level_now(&app.ledger, &model)?
-        }
-        None => 0,
-    };
-    let authors = &known.proposal.authors;
-    let is_correlated = authors
-        .iter()
-        .any(|author| author.model_id == answered.model_id);
-    let project = answered.project_id.as_deref().unwrap_or_default();
-    let answer = if answered.has_ended {
-        last_text(app, &answered.last_answer, project)?
-    } else {
-        String::new()
-    };
-    Ok(Some(json!({
-        "model_id": answered.model_id, "level": level, "is_correlated": is_correlated, "has_ended": answered.has_ended,
-        "was_asked": true, "new_is": asked.new_is, "answer": answer,
-    })))
+/// What every critic has said about this version, from the records of their runs. A run whose model is not exactly known has level 0. What
+/// stands there counts also when the run was ended or is still working: a no that somebody has cut off is a no.
+fn critics(app: &App, known: &Known) -> Result<Vec<Value>, KernelError> {
+    let found = known.answers.iter().map(|answered| {
+        let level = match &answered.version {
+            Some(version) => {
+                let model = Author {
+                    provider_id: answered.provider_id.clone(),
+                    model_id: answered.model_id.clone(),
+                    version: version.clone(),
+                    quantization: answered.quantization.clone(),
+                };
+                level_now(&app.ledger, &model)?
+            }
+            None => 0,
+        };
+        let authors = &known.proposal.authors;
+        let is_correlated = authors
+            .iter()
+            .any(|author| author.model_id == answered.model_id);
+        let project = answered.project_id.as_deref().unwrap_or_default();
+        Ok(json!({
+            "model_id": answered.model_id, "level": level, "is_correlated": is_correlated,
+            "is_of_this_trial": answered.is_of_this_trial, "has_ended": answered.has_ended, "is_whole": answered.is_whole,
+            "new_is": answered.new_is, "answer": last_text(app, &answered.last_answer, project)?,
+        }))
+    });
+    found.collect()
 }
 
 /// One version for the critic: its files and everything that it asks for. A file that is no text is null there, and a stored secret does not
 /// go to the model.
-fn side(app: &App, id: &str, version: Option<&str>) -> Result<Value, KernelError> {
-    let Some(version) = version else {
-        return Ok(json!({"files": {}, "asks_for": []}));
-    };
+fn side(app: &App, id: &str, version: &str) -> Result<Value, KernelError> {
     let artifacts = &app.store.artifacts;
-    let mut files = Map::new();
+    let mut files = BTreeMap::new();
     for file in &artifacts.get_manifest(id, version)?.files {
         let bytes = artifacts.read_file(id, version, &file.path.0)?;
-        files.insert(file.path.0.clone(), json!(String::from_utf8(bytes).ok()));
+        files.insert(file.path.0.clone(), bytes);
     }
     let asks_for = artifacts.change(id, None, version)?.asks_for;
-    let side = json!({"files": files, "asks_for": asks_for});
+    shown(app, files, &asks_for)
+}
+
+/// The same for what is in use before the store has any version of a part. A critic that saw nothing there would know which one is new.
+fn built_in_side(app: &App, id: &str, kind: ArtifactKind) -> Result<Value, KernelError> {
+    let files = built_in::files_of(&GATE.root()?, id, kind).map_err(|error| {
+        GATE.silent(&format!(
+            "a part of the program does not read: {}",
+            error.kind()
+        ))
+    })?;
+    let asks_for = harness_store::asked_by(&files);
+    shown(app, files, &asks_for)
+}
+
+fn shown(
+    app: &App,
+    files: BTreeMap<String, Vec<u8>>,
+    asks_for: &[String],
+) -> Result<Value, KernelError> {
+    let texts = files
+        .into_iter()
+        .map(|(path, bytes)| (path, json!(String::from_utf8(bytes).ok())));
+    let side = json!({"files": Map::from_iter(texts), "asks_for": asks_for});
     Ok(app.trust.redactor()?.value(&side))
 }
 

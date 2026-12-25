@@ -139,6 +139,25 @@ pub fn list_probation(context: &Context<'_>, params: &Value) -> Result<Value, Ke
     ))
 }
 
+#[derive(Serialize, Deserialize)]
+struct GraphAsk {
+    project_id: String,
+    #[serde(default = "most_nodes")]
+    limit: u32,
+}
+
+const fn most_nodes() -> u32 {
+    memory::MOST_NODES
+}
+
+/// `memory.graph`: the notes of one project without their texts, with what connects them.
+pub fn graph(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: GraphAsk = decode(params)?;
+    context.check_project_claim(&request.project_id)?;
+    let ledger = context.app.ledger.as_ref();
+    reply(memory::graph(ledger, &request.project_id, request.limit))
+}
+
 /// `memory.index_sync`: brings the index of one project in line with the files of the vault (system only).
 pub fn index_sync(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: SyncRequest = decode(params)?;

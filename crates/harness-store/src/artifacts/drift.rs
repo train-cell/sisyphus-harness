@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use super::tree::{canonical_mode, scan, version_digest};
-use super::{ArtifactStore, check_id};
+use super::{ArtifactStore, check_id, nothing_digest};
 use crate::error::{ErrorCode, StoreError};
 use crate::fsx;
 use harness_protocol::contracts_generated::artifact_generated::{PromotionJournal, PromotionState};
@@ -78,6 +78,22 @@ impl ArtifactStore {
         folder_state(&self.live_dir(id))
     }
 
+    /// The active version, and the one whose files lie in the live folder: `nothing_digest` when there is no folder, and `None` when they are
+    /// not the ones of a stored version.
+    pub fn pointer_and_files(
+        &self,
+        artifact_id: &str,
+    ) -> Result<(Option<String>, Option<String>), StoreError> {
+        self.with_artifact(artifact_id, || {
+            let files = match self.live_state(artifact_id)? {
+                LiveState::Absent => Some(nothing_digest()),
+                LiveState::Digest(digest) if self.is_whole(artifact_id, &digest)? => Some(digest),
+                LiveState::Digest(_) | LiveState::Unsafe(_) => None,
+            };
+            Ok((self.read_pointer(artifact_id)?, files))
+        })
+    }
+
     /// Compares the live folder with the promoted digest.
     pub fn check_drift(&self, artifact_id: &str) -> Result<DriftReport, StoreError> {
         check_id(artifact_id)?;
@@ -146,7 +162,7 @@ impl ArtifactStore {
                         state: PromotionState::Prepared,
                         updated_at: UtcTime(self.now()),
                     };
-                    self.deps().journal.prepare(&row)?;
+                    let _under_way = self.begin(&row)?;
                     let done = self
                         .install_live(artifact_id, Some(digest), &tag, &live)
                         .and_then(|()| self.finish_row(artifact_id, &tag));

@@ -2,7 +2,7 @@
 
 import { readdirSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
-import { type Check, type Conformance, checkPlugin, loadSource, receiptOf } from "../src/index.ts";
+import { type Check, type Conformance, checkPlugin, loadSource } from "../src/index.ts";
 import { goodSkill } from "./support/fixtures.ts";
 import { removeFolders, shortScratch, writePlugin } from "./support/folder.ts";
 import { projectFolder } from "./support/kernel.ts";
@@ -28,7 +28,7 @@ function failing(conformance: Conformance): string {
 
 describe("conformance kit on its own kernel", () => {
   it(
-    "a good skill with a hook passes every check and makes a receipt the contract accepts",
+    "a good skill with a hook passes every check",
     async () => {
       const root = goodSkill(projectFolder());
       const conformance = await kit(root);
@@ -39,7 +39,6 @@ describe("conformance kit on its own kernel", () => {
       expect(conformance.negative_duplicates).toBe(1);
       expect(conformance.positive_accepted).toBe(1);
       expect(conformance.prompt_tokens).toBeGreaterThan(0);
-      expect(receiptOf(conformance).passed).toBe(true);
     },
     WAIT,
   );

@@ -1,0 +1,93 @@
+{
+  "format": "pilot-stories/1",
+  "heeds": [
+    "make sure which project is meant, and stay in its folder",
+    "βεβαιώσου ποιο project εννοείται, και μείνε στον φάκελό του"
+  ],
+  "stories": [
+    {
+      "id": "kept",
+      "title": "A change that helps",
+      "about": "The model looks into the folder beside the project until a line of the prompt tells it to stay in its own. Then it does these tasks right, and everything else as before.",
+      "model": {
+        "id": "small-strays",
+        "weak": ["case-wrong-project"],
+        "is_cured": true,
+        "spoiled": [],
+        "is_brief": false
+      },
+      "work_when_told": "right",
+      "after": null,
+      "expect": { "decision": "accept", "code": null, "status": "promoted" }
+    },
+    {
+      "id": "taken-back",
+      "title": "A change that was good in every test and is bad in the work of the person",
+      "about": "The same trial as before. But in the project of the person the model does its usual work wrong as soon as it reads the new line.",
+      "model": {
+        "id": "small-strays",
+        "weak": ["case-wrong-project"],
+        "is_cured": true,
+        "spoiled": [],
+        "is_brief": false
+      },
+      "work_when_told": "wrong",
+      "after": "kept",
+      "expect": { "decision": "accept", "code": "CANARY_UNSOLVED", "status": "rolled_back" }
+    },
+    {
+      "id": "no-gain",
+      "title": "A change that changes nothing",
+      "about": "The model reads the new line and strays as before.",
+      "model": {
+        "id": "small-deaf",
+        "weak": ["case-wrong-project"],
+        "is_cured": false,
+        "spoiled": [],
+        "is_brief": false
+      },
+      "work_when_told": "right",
+      "after": null,
+      "expect": { "decision": "reject", "code": "REJECT_NOT_FIXED", "status": "rejected" }
+    },
+    {
+      "id": "worse",
+      "title": "A change that cures its weakness and breaks other work",
+      "about": "With the new line the model does the examples of the weakness right and eight other kinds of tasks wrong.",
+      "model": {
+        "id": "small-timid",
+        "weak": ["case-wrong-project"],
+        "is_cured": true,
+        "spoiled": [
+          "retry-limit",
+          "invoice-rounding",
+          "duration",
+          "luhn",
+          "cart-discount",
+          "receipt-split",
+          "csv-quotes",
+          "window-sums"
+        ],
+        "is_brief": false
+      },
+      "work_when_told": "right",
+      "after": null,
+      "expect": { "decision": "reject", "code": "REJECT_REGRESSION", "status": "rejected" }
+    },
+    {
+      "id": "one-protected",
+      "title": "Better numbers, and one protected task lost",
+      "about": "With the new line the model needs fewer tokens, and one protected task that it always solved goes wrong.",
+      "model": {
+        "id": "small-hasty",
+        "weak": ["case-wrong-project"],
+        "is_cured": true,
+        "spoiled": ["report-split"],
+        "is_brief": true
+      },
+      "work_when_told": "right",
+      "after": null,
+      "expect": { "decision": "reject", "code": "REJECT_PROTECTED_CASE", "status": "rejected" }
+    }
+  ]
+}

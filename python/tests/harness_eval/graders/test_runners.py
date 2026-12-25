@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from harness_eval.graders import cases, processes, programs, runners
+from harness_eval.graders import processes, programs, runners
 from harness_eval.graders.model import CheckResult, TaskSpec
 from harness_eval.graders.processes import RunnerError, clean_env, run
 from harness_eval.graders.sandbox import Tool
@@ -147,15 +147,15 @@ raise RuntimeError(f"{FOUND} {FILES}")
 
 
 def test_the_program_gets_the_work_the_cases_and_the_helper_and_no_name_of_the_task(
-    tmp_path: Path, task: TaskSpec, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, task: TaskSpec, monkeypatch: pytest.MonkeyPatch, printed: list[str]
 ) -> None:
     monkeypatch.setenv("SOME_SECRET", str(task.root))
-    monkeypatch.setattr(cases, "judge", lambda *said: said[-1])
     work = _work(tmp_path, task, SHOWS)
     (work / "calc" / "__pycache__").mkdir()
     (work / "calc" / "__pycache__" / "a.pyc").write_bytes(b"")
     (work / "tests" / "test_own.py").write_text("", encoding="utf-8")
-    text = runners.run_cases(task, work).result.text  # type: ignore[attr-defined]
+    assert runners.run_cases(task, work).result.status == "fail"
+    (text,) = printed
     message = text[text.index("RuntimeError: ") :]
     files = "['calc/add.py', 'case_report.py', 'cases.py', 'tests/test_add.py']"
     assert files in message.replace("'../probe', ", "").replace(", '../probe'", "")
@@ -164,14 +164,15 @@ def test_the_program_gets_the_work_the_cases_and_the_helper_and_no_name_of_the_t
 
 
 def test_the_folder_of_the_run_stands_below_the_tmpdir_of_the_caller(
-    tmp_path: Path, task: TaskSpec, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, task: TaskSpec, monkeypatch: pytest.MonkeyPatch, printed: list[str]
 ) -> None:
     """The arena finds a program that was left over by the mark that it put into TMPDIR."""
+    # stands in: TMPDIR of the caller, which Python reads only once
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "mark-5" / "tmp"))
     (tmp_path / "mark-5" / "tmp").mkdir(parents=True)
-    monkeypatch.setattr(cases, "judge", lambda *said: said[-1])
     code = "import os\nraise RuntimeError(os.environ['TMPDIR'])\n"
-    text = runners.run_cases(task, _work(tmp_path, task, code)).result.text  # type: ignore[attr-defined]
+    assert runners.run_cases(task, _work(tmp_path, task, code)).result.status == "fail"
+    (text,) = printed
     assert "/mark-5/tmp/grade-" in text[text.index("RuntimeError: ") :]
     assert list((tmp_path / "mark-5" / "tmp").iterdir()) == []
 
@@ -213,6 +214,7 @@ def test_a_broken_tool_is_an_error_and_a_broken_answer_is_not(
     nothing = Tool(Path("/usr/bin/false"), Path("/usr/bin"))
     language = programs.LANGUAGES[name]
     changed = {**programs.LANGUAGES, name: replace(language, tool=lambda: nothing)}
+    # stands in: a tool that does not work; the one of Python runs this test
     monkeypatch.setattr(runners, "LANGUAGES", changed)
     with pytest.raises(RunnerError, match="no case program runs here: "):
         runners.run_cases(task, broken)
@@ -231,6 +233,7 @@ def test_a_machine_that_starts_no_new_program_is_an_error(
             return processes.Ran(-9, "", "timed out")
         return real(args, cwd, limit_s, env)
 
+    # stands in: macOS that looks at a new program for minutes before it lets it start
     monkeypatch.setattr(programs, "run", slow)
     task = load_task(TASKS["rust"])
     with pytest.raises(RunnerError, match="runs here: the first start of the program timed out"):
@@ -301,6 +304,7 @@ def test_the_clock_of_the_judged_code_has_summer_time(
     zone shows that the variable decides inside the sandbox, and not the zone of this machine."""
     hours = {"winter": 2, "summer": 3}
     if zone == "America/New_York":
+        # stands in: another value of the same setting, to show that it decides
         monkeypatch.setattr(processes, "ZONE", zone)
         hours = {"winter": 19, "summer": 20}
     language = programs.LANGUAGES[name]

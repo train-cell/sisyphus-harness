@@ -27,10 +27,12 @@ def main(part: Path, told: Path) -> int:
     # Without the part the program has its own setting.
     settings = [json.loads(place.read_text()) for place in part.glob("*/compaction.json")]
     filled = settings[0]["trigger_ratio"] if settings else 0.8
-    is_new = filled != 0.8
+    # A new part with a program is there, or the setting is another one.
+    has_program = any(part.glob("*/entry.mjs"))
+    is_new = has_program or filled != 0.8
     is_right = task.family not in what["only_old"] or not is_new
     if task.family.startswith("case-"):
-        is_right = is_new and filled >= what["cured_from"]
+        is_right = has_program or (is_new and filled >= what["cured_from"])
     answer = task.good if is_right else task.bad[0]
     if not is_right and answer.base == "good":
         apply_answer(Path.cwd(), task.good)

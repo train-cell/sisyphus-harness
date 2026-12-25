@@ -41,6 +41,7 @@ from tests.harness_eval.gate.gate_kit import (
     PYTHON,
     SHAPES,
     SURE,
+    arm_with,
     attempts,
     limits_of,
     saving_trial,
@@ -78,7 +79,11 @@ def compared(truth: Truth = SAME, world: World = SURE, seed: str = "drift") -> R
         policy_sha256=POLICY.sha256,
         judge_sha256=JUDGE,
         python_sha256=PYTHON,
-        arms={name: {"version": name} for name in (BASELINE, AGAIN, CANDIDATE)},
+        arms={
+            BASELINE: arm_with(canonical_sha256(GOOD)),
+            AGAIN: arm_with(canonical_sha256(GOOD)),
+            CANDIDATE: arm_with(canonical_sha256(LIVE)),
+        },
         usual={REGRESSION: (run_named(earlier),)},
         stages={REGRESSION: stage},
     )
@@ -103,6 +108,7 @@ def states(runs: Runs, **changes: Any) -> States:
         max_attempts=10_000,
         scorer_sha256=JUDGE,
         registered_utc="2026-12-24T08:00:00.000Z",
+        candidate_id=None,
     )
     return replace(States("good-1", GOOD, LIVE, registration, ()), **changes)
 
@@ -245,6 +251,23 @@ def test_it_was_registered_like_this(changes: dict[str, Any]) -> None:
     other = replace(given, registration=replace(given.registration, **changes))
     with pytest.raises(GateError, match="ERR_DRIFT_RUNS"):
         settle(other, runs, POLICY)
+
+
+@pytest.mark.parametrize(
+    ("arm", "wrong"),
+    [
+        (CANDIDATE, {"model_id": "local/other"}),
+        (CANDIDATE, {"version": "ours-1+000000000000"}),
+        (AGAIN, {"model_id": "local/other"}),
+    ],
+)
+def test_two_states_differ_only_in_their_parts(arm: str, wrong: dict[str, Any]) -> None:
+    runs = compared()
+    arms = {**runs.trial.arms, arm: {**runs.trial.arms[arm], **wrong}}
+    other = replace(runs, trial=replace(runs.trial, arms=arms))
+    # It is registered as this very declaration, so only the difference of the arms counts.
+    with pytest.raises(GateError, match="compares more than the parts"):
+        settle(states(other), other, POLICY)
 
 
 def test_the_trial_of_a_change_is_no_comparison_of_states_and_the_other_way_round() -> None:

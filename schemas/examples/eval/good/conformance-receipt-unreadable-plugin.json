@@ -1,0 +1,22 @@
+{
+  "type": "ConformanceReceipt",
+  "value": {
+    "receipt_id": "conf-2",
+    "candidate_id": "cand-7",
+    "candidate_sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+    "kit_sha256": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9",
+    "checks_total": 1,
+    "checks_passed": 0,
+    "negative_total": 0,
+    "negative_refused": 0,
+    "passed": false,
+    "failed": [
+      {
+        "check_id": "manifest",
+        "code": "ERR_MANIFEST",
+        "detail": "organ.json is not a strict JSON object"
+      }
+    ],
+    "checked_utc": "2026-12-23T10:10:00Z"
+  }
+}

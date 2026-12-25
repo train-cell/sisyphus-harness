@@ -252,6 +252,11 @@ def _outcome(run: Run) -> Json:
         # What was in the way, by cause. A task that succeeded was slowed by it.
         "troubles": sorted({cause for step in run.steps if (cause := cause_of(step, run))}),
     }
+    if run.used is not None:
+        parts = [{"part_id": part.part_id, "tokens": part.tokens} for part in run.used.parts]
+        offered = list(run.used.offered)
+        # What a person has called wrong or missing stands in the event of the correction.
+        facts["organs"] = {"used": parts, "offered": offered, "wrong": [], "missed": []}
     if not has_failed(run):
         return _event(run, "task_done", None, facts)
     found = diagnose(run)
@@ -282,7 +287,7 @@ def _event(
         "kind": kind,
         "failure_class": failure_class,
         "gap_signature": gap,
-        # No run writes down which version of an artifact it had. The canary needs it (M4.4).
+        # Which version of a part a conversation has stands in the rollouts of the kernel (M4.4).
         "artifact_versions": {},
         "prompt_tokens": run.prompt_tokens,
         "cached_tokens": run.cached_tokens,

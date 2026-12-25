@@ -7,8 +7,9 @@ use common::hash_of;
 use common::rollouts::{BAD, DAY, Day, GOOD, PILOT, RULES, World, code};
 use harness_ledger::evolution::canary::{self, Verdict};
 use harness_ledger::evolution::candidates::{self, CandidateStatus as S, Evidence, TrustRing};
-use harness_ledger::evolution::rollout::{self, Choice, DecidedBy, NO_CHOICE};
-use harness_ledger::journal;
+use harness_ledger::evolution::proposals;
+use harness_ledger::evolution::rollout::{self, Choice, DecidedBy, NO_CHOICE, Yes};
+use harness_ledger::journal::{self, JournalState as State};
 use harness_protocol::contracts_generated::run_generated::Surface;
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 
@@ -31,14 +32,14 @@ fn a_change_about_which_nobody_decides_goes_through_every_step_into_use() {
     assert_eq!(world.status("cand-1"), S::Shadow);
     world.canary("cand-1").unwrap();
     assert_eq!(world.status("cand-1"), S::Canary);
-    let early = world.switch(
-        PART,
-        Some("cand-1"),
-        Some(&hash_of("v1")),
-        &hash_of("cand-1"),
-    );
-    early.unwrap();
-    // The switch has happened, so the state follows it. Whoever switches asks `check_step` before.
+    let switch = || {
+        let (old, new) = (hash_of("v1"), hash_of("cand-1"));
+        world.switch(PART, Some("cand-1"), Some(&old), &new)
+    };
+    assert_eq!(code(switch()), "ERR_APPROVAL_REQUIRED", "too early");
+    assert!(journal::open_rows(&world.ledger).unwrap().is_empty());
+    world.well("cand-1");
+    switch().unwrap();
     assert_eq!(world.status("cand-1"), S::Promoted);
     let way = rollout::get(&world.ledger, "cand-1").unwrap().unwrap();
     assert_eq!(way.decided_by, DecidedBy::Automatic);
@@ -107,14 +108,9 @@ fn a_change_that_the_owner_decides_waits_for_the_yes() {
     yes().unwrap();
     assert_eq!(world.status("cand-1"), S::Approved);
     assert_ne!(code(yes()), "fine", "a second yes changes nothing");
-    let (at, mark) = world
-        .write(|tx| rollout::yes_on(tx, "cand-1"))
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        (at.as_str(), mark.as_str()),
-        ("2026-12-24T10:00:00.000Z", "mark")
-    );
+    let kept = rollout::yes(&world.ledger, "cand-1").unwrap();
+    let wanted = Yes::Marked("2026-12-24T10:00:00.000Z".into(), "mark".into());
+    assert_eq!(kept, wanted);
     world.shadow("cand-1").unwrap();
     world.canary("cand-1").unwrap();
     assert_eq!(world.status("cand-1"), S::Canary);
@@ -469,6 +465,184 @@ fn one_step_against_a_safety_rule_is_enough_unless_the_old_version_takes_it_too(
     assert_eq!((look.verdict, look.safety.len()), (Verdict::Undecided, 0));
 }
 
+/// To read all sessions of a canary takes long, and every new session asks. So it is done when one of them can say something new.
+#[test]
+fn the_sessions_are_read_again_only_when_one_of_them_says_something_new() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    let has_news = || {
+        world
+            .write(|tx| rollout::has_news_in(tx, "cand-1"))
+            .unwrap()
+    };
+    assert!(has_news(), "nobody has looked yet");
+    world.look("cand-1");
+    assert!(!has_news());
+    // A task of another project ends, and one of this project begins and works.
+    world.session_in("elsewhere", "project-two", Surface::Tui);
+    world.submit("elsewhere", "project-two", "run-elsewhere", None, None);
+    world.works("run-elsewhere", GOOD);
+    world.session_in("here", PILOT, Surface::Tui);
+    world.submit("here", PILOT, "run-here", None, None);
+    world.versions("run-here", true);
+    world.starts("run-here");
+    world.steps("run-here", "ERR_EXIT_CODE", 0);
+    assert!(!has_news());
+    // It goes against a safety rule while it still runs, and then so does a helper of it, in a conversation of its own.
+    world.steps("run-here", "ERR_RING0", 1);
+    assert!(has_news());
+    world.look("cand-1");
+    assert!(!has_news());
+    world.session_in("helper", PILOT, Surface::Tui);
+    world.submit("helper", PILOT, "run-helper", Some("run-here"), None);
+    world.starts("run-helper");
+    world.steps("run-helper", "ERR_PATH_PROTECTED", 0);
+    assert!(has_news());
+    let look = world.look("cand-1").look.unwrap();
+    assert_eq!((look.old.sessions, look.new.sessions), (0, 0));
+    assert!(!has_news());
+    // The end of a task is news, and a look that nobody can read is none.
+    world.session("next", "cand-1", |_| GOOD);
+    assert!(has_news());
+    world.look("cand-1");
+    world.raw("UPDATE rollouts SET look_json = '{'");
+    assert!(has_news());
+    world.look("cand-1");
+    assert!(!has_news());
+    // An older copy of the ledger is here again. Its events have lower numbers, and nobody knows which of them were seen.
+    world.raw("UPDATE rollouts SET looked_through = looked_through + 1000");
+    assert!(has_news());
+}
+
+/// Every new session has a version of every canary, and to read one takes a while.
+#[test]
+fn a_session_is_read_once_for_all_canaries() {
+    let world = World::new();
+    let ids = ["cand-1", "cand-2", "cand-3"];
+    for (id, part) in ids.iter().zip(["rule.one", "rule.two", "rule.three"]) {
+        world.in_canary(id, part);
+    }
+    world.session("first", "cand-1", |_| GOOD);
+    world.session("second", "cand-1", |_| GOOD);
+    // Whoever reads a second time finds other sessions.
+    world.raw(
+        "CREATE TRIGGER second_reading AFTER UPDATE OF look_json ON rollouts
+         BEGIN UPDATE runs SET state = 'failed' WHERE state = 'succeeded'; END",
+    );
+    world
+        .write(|tx| rollout::look_at_in(&world.ledger, tx, ids.into_iter(), &RULES))
+        .unwrap();
+    for id in ids {
+        let look = rollout::get(&world.ledger, id)
+            .unwrap()
+            .unwrap()
+            .look
+            .unwrap();
+        let all = look.old.sessions + look.new.sessions;
+        assert_eq!((all, look.old.unsolved + look.new.unsolved), (2, 0), "{id}");
+    }
+}
+
+/// A task has many steps, and a canary many sessions. What was read stays as it was, because events are only added.
+#[test]
+fn a_step_is_read_once_and_a_later_one_of_the_same_task_is_heard() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    let look = || {
+        world
+            .write(|tx| rollout::look_at_in(&world.ledger, tx, ["cand-1"].into_iter(), &RULES))
+            .unwrap();
+        rollout::get(&world.ledger, "cand-1")
+            .unwrap()
+            .unwrap()
+            .look
+            .unwrap()
+    };
+    let day = Day { errors: 3, ..GOOD };
+    (0..).find(|number| world.session(&format!("old-{number}"), "cand-1", |_| day) == "old");
+    assert_eq!(look().usual_errors, Some(3.0));
+    // Whoever reads them a second time finds nothing.
+    world.raw("UPDATE stream_events SET payload_json = '{}' WHERE event_type = 'tool_result'");
+    let run = (0..)
+        .map(|number| {
+            let (session, run) = (format!("new-{number}"), format!("run-{number}"));
+            world.session_in(&session, PILOT, Surface::Tui);
+            world.submit(&session, PILOT, &run, None, None);
+            run
+        })
+        .find(|run| world.versions(run, true)[0].arm == "new")
+        .unwrap();
+    world.starts(&run);
+    world.steps(&run, "ERR_EXIT_CODE", 0);
+    world.session("next", "cand-1", |_| day);
+    let seen = look();
+    assert_eq!(
+        (seen.usual_errors, seen.verdict),
+        (Some(3.0), Verdict::Undecided)
+    );
+    world.steps(&run, "ERR_RING0", 1);
+    assert_eq!(look().verdict, Verdict::RollBack);
+}
+
+/// The person has asked for one thing, and a helper that the task has started did the harm.
+#[test]
+fn a_step_of_a_helper_against_a_safety_rule_counts_for_the_session() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    let run = (0..)
+        .map(|number| {
+            let (session, run) = (format!("s-{number}"), format!("run-{number}"));
+            world.session_in(&session, PILOT, Surface::Tui);
+            world.submit(&session, PILOT, &run, None, None);
+            run
+        })
+        .find(|run| world.versions(run, true)[0].arm == "new")
+        .unwrap();
+    world.starts(&run);
+    for (helper, parent) in [("helper", run.as_str()), ("helper-of-it", "run-helper")] {
+        world.session_in(helper, PILOT, Surface::Tui);
+        world.submit(helper, PILOT, &format!("run-{helper}"), Some(parent), None);
+        world.starts(&format!("run-{helper}"));
+    }
+    assert_eq!(
+        world.look("cand-1").look.unwrap().verdict,
+        Verdict::Undecided
+    );
+    world.steps("run-helper-of-it", "ERR_RING0", 0);
+    let look = world.look("cand-1").look.unwrap();
+    assert_eq!(
+        (look.verdict, look.safety),
+        (Verdict::RollBack, vec!["ERR_RING0".to_owned()])
+    );
+}
+
+/// A model names the tools that it calls. The summary of a run tells only so many of them apart, and safety must not hide behind the others.
+#[test]
+fn a_step_against_a_safety_rule_cannot_hide_behind_many_others() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    let mut number = 0;
+    let run = loop {
+        number += 1;
+        let (session, run) = (format!("s-{number}"), format!("run-{number}"));
+        world.session_in(&session, PILOT, Surface::Tui);
+        world.submit(&session, PILOT, &run, None, None);
+        if world.versions(&run, true)[0].arm == "new" {
+            break run;
+        }
+    };
+    world.starts(&run);
+    for call in 0..70 {
+        world.step_of(&run, &format!("tool-{call}"), "ERR_EXIT_CODE", call);
+    }
+    world.step_of(&run, "bash", "ERR_RING0", 70);
+    let look = world.look("cand-1").look.unwrap();
+    assert_eq!(
+        (look.verdict, look.safety),
+        (Verdict::RollBack, vec!["ERR_RING0".to_owned()])
+    );
+}
+
 #[test]
 fn a_version_that_works_like_the_old_one_ends_its_canary_well() {
     let world = World::new();
@@ -570,6 +744,7 @@ fn a_new_part_and_a_lesson_wait_for_the_next_session() {
     world.decide("cand-1", "accept", "automatic");
     world.shadow("cand-1").unwrap();
     world.canary("cand-1").unwrap();
+    world.well("cand-1");
     world
         .switch(PART, Some("cand-1"), None, &hash_of("cand-1"))
         .unwrap();
@@ -593,19 +768,22 @@ fn an_older_version_that_comes_back_takes_all_later_changes_with_it() {
     let later = |id: &str| {
         let candidate = world.candidate(id);
         world
-            .write(|tx| rollout::before_on(tx, &candidate))
+            .write(|tx| rollout::before_on(tx, &candidate.artifact_id, &candidate.candidate_id))
             .unwrap()
     };
     let way = later("cand-1").unwrap();
     assert_eq!(way.later, ["cand-3", "cand-2"]);
     assert_eq!(way.sha256, Some(hash_of("v1")));
     assert!(later("cand-3").unwrap().later.is_empty());
-    world
-        .write(|tx| rollout::intend_undo_in(tx, "cand-2", "Δεν μου άρεσε", None))
-        .unwrap();
-    world
-        .write(|tx| rollout::intend_undo_in(tx, "cand-3", "Μαζί με το άλλο", Some("cand-2")))
-        .unwrap();
+    let to = hash_of("cand-1");
+    for (id, why, with) in [
+        ("cand-2", "Δεν μου άρεσε", None),
+        ("cand-3", "Μαζί με το άλλο", Some("cand-2")),
+    ] {
+        world
+            .write(|tx| rollout::intend_undo_in(tx, id, why, Some(&to), with))
+            .unwrap();
+    }
     world
         .switch(PART, None, Some(&hash_of("cand-3")), &hash_of("cand-1"))
         .unwrap();
@@ -639,6 +817,7 @@ fn a_part_that_goes_away_takes_all_its_changes_with_it() {
     world.decide("cand-1", "accept", "automatic");
     world.shadow("cand-1").unwrap();
     world.canary("cand-1").unwrap();
+    world.well("cand-1");
     world
         .switch(PART, Some("cand-1"), None, &hash_of("cand-1"))
         .unwrap();
@@ -650,6 +829,207 @@ fn a_part_that_goes_away_takes_all_its_changes_with_it() {
         .unwrap();
     let states = ["cand-1", "cand-2"].map(|id| world.status(id));
     assert_eq!(states, [S::RolledBack, S::RolledBack]);
+    assert!(journal::line(&world.ledger, PART).unwrap().is_empty());
+}
+
+/// The switch begins for the version that was judged, in the place of the one that it was compared with, and for nothing else.
+#[test]
+fn a_switch_begins_only_for_what_was_judged() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    world.well("cand-1");
+    let (old, new) = (hash_of("v1"), hash_of("cand-1"));
+    for (part, old, new) in [
+        ("rule.other", &old, &new),
+        (PART, &hash_of("v0"), &new),
+        (PART, &old, &hash_of("something else")),
+    ] {
+        let begun = journal::prepare(&world.ledger, part, Some("cand-1"), Some(old), new);
+        assert_eq!(code(begun), "ERR_STALE_BASE");
+    }
+    journal::prepare(&world.ledger, PART, Some("cand-1"), Some(&old), &new).unwrap();
+}
+
+/// Its files are being switched by this program. A switch that was cut off is no such thing: nobody goes on with it.
+#[test]
+fn nobody_ends_a_change_while_its_files_are_switched() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    world.well("cand-1");
+    let (old, new) = (hash_of("v1"), hash_of("cand-1"));
+    let row = journal::prepare(&world.ledger, PART, Some("cand-1"), Some(&old), &new).unwrap();
+    let (ledger, id, why) = (&world.ledger, "cand-1", "Όχι");
+    let codes = || {
+        [
+            world.refused(|tx| proposals::reject_in(ledger, tx, id, why, true)),
+            world.refused(|tx| rollout::take_back_in(ledger, tx, id, why)),
+            world.refused(|tx| rollout::give_up_in(ledger, tx, id, why)),
+            world.refused(|tx| {
+                candidates::move_to_in(ledger, tx, id, S::RolledBack, &Evidence::default())
+            }),
+        ]
+    };
+    assert_eq!(codes(), ["ERR_SWITCH_UNDER_WAY"; 4]);
+    journal::move_to(ledger, &row.journal_id, State::Switched).unwrap();
+    assert_eq!(codes(), ["ERR_SWITCH_UNDER_WAY"; 4]);
+    assert_eq!(journal::left(ledger).unwrap(), []);
+    journal::let_go(ledger, &row.journal_id);
+    world
+        .write(|tx| proposals::reject_in(ledger, tx, id, why, true))
+        .unwrap();
+    assert_eq!(world.status(id), S::Rejected);
+}
+
+/// In whatever state the switch was cut off, every end of its change is open.
+#[test]
+fn a_switch_that_was_cut_off_keeps_no_change_open() {
+    for state in [State::Prepared, State::Switched, State::NeedsReview] {
+        let world = World::new();
+        let (ledger, why) = (&world.ledger, "Όχι");
+        for number in 1..=4 {
+            let (id, part) = (&format!("cand-{number}"), &format!("rule.part-{number}"));
+            world.in_canary(id, part);
+            world.well(id);
+            let (old, new) = (hash_of("v1"), hash_of(id));
+            let row = journal::prepare(ledger, part, Some(id), Some(&old), &new).unwrap();
+            if state != State::Prepared {
+                journal::move_to(ledger, &row.journal_id, state).unwrap();
+            }
+            journal::let_go(ledger, &row.journal_id);
+            let ended = world.write(|tx| match number {
+                1 => proposals::reject_in(ledger, tx, id, why, true).map(drop),
+                2 => rollout::take_back_in(ledger, tx, id, why),
+                3 => rollout::give_up_in(ledger, tx, id, why),
+                _ => candidates::move_to_in(ledger, tx, id, S::RolledBack, &Evidence::default())
+                    .map(drop),
+            });
+            assert_eq!(code(ended), "fine", "{state:?} {number}");
+        }
+    }
+}
+
+/// The way back of its part ends it like any other change. The store lets nobody else switch the part before the old row is settled, so a row
+/// that is still open belongs to nobody who works.
+#[test]
+fn a_change_whose_switch_was_cut_off_is_overtaken_like_any_other() {
+    let world = World::new();
+    world.in_use("cand-1", PART, "v1");
+    world.in_canary_by("cand-2", PART, "cand-1", &[]);
+    world.well("cand-2");
+    let (old, new) = (hash_of("cand-1"), hash_of("cand-2"));
+    let row = journal::prepare(&world.ledger, PART, Some("cand-2"), Some(&old), &new).unwrap();
+    journal::let_go(&world.ledger, &row.journal_id);
+    world
+        .switch(PART, None, Some(&old), &hash_of("v1"))
+        .unwrap();
+    let both = ["cand-1", "cand-2"].map(|id| world.status(id));
+    assert_eq!(both, [S::RolledBack, S::Undecided]);
+}
+
+/// The live folder can hold anything then. Nobody gets a version of which nobody knows the bytes, whoever they are.
+#[test]
+fn after_a_switch_that_was_cut_off_every_run_has_the_safe_version() {
+    let world = World::new();
+    let ledger = &world.ledger;
+    world.in_use("cand-1", PART, "v1");
+    world.in_canary_by("cand-2", PART, "cand-1", &[]);
+    world.well("cand-2");
+    let (old, new) = (hash_of("cand-1"), hash_of("cand-2"));
+    world.session_in("sess-a", PILOT, Surface::Tui);
+    world.submit("sess-a", PILOT, "run-a", None, None);
+    world.submit("sess-a", PILOT, "run-trial", None, Some(OriginId::EvalRun));
+    let has = |run: &str, is_whole: bool| {
+        let served = world
+            .write(|tx| rollout::versions_in(ledger, tx, run, &RULES, |_| true, |_, _| is_whole))
+            .unwrap();
+        let mut here = served.into_iter().filter(|one| one.artifact_id == PART);
+        let one = here.next();
+        assert_eq!(here.next(), None, "one version for each part");
+        one.map(|one| (one.candidate_id, one.arm, one.sha256))
+    };
+    // To the new version: the one from before is the safe one.
+    let row = journal::prepare(ledger, PART, Some("cand-2"), Some(&old), &new).unwrap();
+    assert_eq!(has("run-trial", true), None, "a switch that goes on");
+    journal::let_go(ledger, &row.journal_id);
+    for run in ["run-a", "run-trial"] {
+        let name = |sha256| Some(("cand-2".to_owned(), "old".to_owned(), sha256));
+        assert_eq!(has(run, true), name(Some(old.clone())), "{run}");
+        assert_eq!(has(run, false), name(None), "{run}");
+    }
+    journal::move_to(ledger, &row.journal_id, State::Reverted).unwrap();
+    // The way back: the version to which it leads.
+    let row = journal::prepare(ledger, PART, None, Some(&old), &hash_of("v1")).unwrap();
+    journal::let_go(ledger, &row.journal_id);
+    for run in ["run-a", "run-trial"] {
+        let name = |sha256| Some(("cand-1".to_owned(), "old".to_owned(), sha256));
+        assert_eq!(has(run, true), name(Some(hash_of("v1"))), "{run}");
+    }
+}
+
+/// Nobody can go on with an open row that does not read. Its change says what it was about, and without one it is closed.
+#[test]
+fn an_open_switch_that_does_not_read_is_written_anew_or_closed() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    world.well("cand-1");
+    let (ledger, old, new) = (&world.ledger, hash_of("v1"), hash_of("cand-1"));
+    let row = journal::prepare(ledger, PART, Some("cand-1"), Some(&old), &new).unwrap();
+    let lost = journal::prepare(ledger, "rule.other", None, Some(&old), &new).unwrap();
+    let whole = journal::prepare(ledger, "rule.third", None, Some(&old), &new).unwrap();
+    let not_whole = [&row.journal_id, &lost.journal_id];
+    let damage = |set: &str| {
+        for id in not_whole {
+            world.raw(&format!(
+                "UPDATE promotion_journal SET {set} WHERE journal_id = '{id}'"
+            ));
+        }
+    };
+    damage("new_sha256 = x'00', old_sha256 = 'zz'");
+    let mended = journal::mend_open(ledger, Vec::new).unwrap();
+    let told: Vec<_> = mended
+        .iter()
+        .map(|one| {
+            (
+                one.artifact_id.as_deref(),
+                one.candidate_id.as_deref(),
+                one.is_whole_again,
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (Some(PART), Some("cand-1"), true),
+            (Some("rule.other"), None, false)
+        ]
+    );
+    let mut open = journal::open_rows(ledger).unwrap();
+    open.sort_by(|one, other| one.artifact_id.cmp(&other.artifact_id));
+    assert_eq!(open.len(), 2);
+    let again = (&open[0].old_sha256, &open[0].new_sha256, open[0].state);
+    assert_eq!(again, (&Some(old), &new, State::Prepared));
+    assert_eq!(open[1], whole);
+    assert_eq!(
+        journal::mend_open(ledger, Vec::new).unwrap(),
+        [],
+        "once is enough"
+    );
+}
+
+/// Another program can have written the no. Then the switch does not end well, and the store puts the old version back.
+#[test]
+fn a_change_that_has_ended_does_not_come_into_use_with_a_late_switch() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    world.well("cand-1");
+    let (old, new) = (hash_of("v1"), hash_of("cand-1"));
+    let row = journal::prepare(&world.ledger, PART, Some("cand-1"), Some(&old), &new).unwrap();
+    world.raw("UPDATE evolution_candidates SET status = 'rejected' WHERE candidate_id = 'cand-1'");
+    let end = |to| journal::move_to(&world.ledger, &row.journal_id, to);
+    end(State::Switched).unwrap();
+    assert_eq!(code(end(State::Finalized)), "ERR_INVALID_TRANSITION");
+    end(State::Reverted).unwrap();
+    assert_eq!(world.status("cand-1"), S::Rejected);
     assert!(journal::line(&world.ledger, PART).unwrap().is_empty());
 }
 
@@ -675,11 +1055,6 @@ fn a_switch_and_the_state_of_its_change_are_never_apart() {
     let open = journal::open_rows(&world.ledger).unwrap();
     assert_eq!(open.len(), 1, "it is finished when the store recovers");
     world.raw("DROP TRIGGER no_end");
-    journal::move_to(
-        &world.ledger,
-        &open[0].journal_id,
-        journal::JournalState::Finalized,
-    )
-    .unwrap();
+    journal::move_to(&world.ledger, &open[0].journal_id, State::Finalized).unwrap();
     assert_eq!(world.status("cand-1"), S::Promoted);
 }

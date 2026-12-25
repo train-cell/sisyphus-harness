@@ -154,6 +154,7 @@ fn parse_retention(text: &str) -> Result<RetentionClass, StoreError> {
     }
 }
 
+// stands in: the ledger of the kernel, which this crate does not know. The tests of the kernel use the real one.
 impl BlobIndex for FileBlobIndex {
     fn insert_blob(&self, row: &BlobRow) -> Result<(), StoreError> {
         let change = Change::Insert {

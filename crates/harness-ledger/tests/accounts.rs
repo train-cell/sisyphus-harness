@@ -277,12 +277,12 @@ fn a_change_goes_on_by_itself_only_when_it_is_worth_what_its_trial_has_really_co
     for (used, goes) in [(100_000, true), (400_000, false)] {
         let books = Books::new();
         let world = &books.0;
-        common::candidates::trial(&world.ledger, TEXT, "evolution");
-        books.spends("trial", used, None);
         world.propose("cand", TEXT, "case-1", |new| {
             new.economics.trial_cost_tokens = Some(200_000);
             new.economics.expected_saving_30d_tokens = Some(300_000);
         });
+        // The comparison comes after the proposal, and it can cost more than anybody expected.
+        books.spends("trial", used, None);
         world.decide("cand", "accept", "automatic");
         assert_eq!(world.shadow("cand").is_ok(), goes, "{used}");
     }
@@ -297,7 +297,7 @@ fn a_change_that_was_taken_back_saves_nothing_from_then_on() {
     world.clock.advance(1_000);
     let old = world.candidate("cand").baseline_sha256.unwrap();
     world
-        .write(|tx| rollout::intend_undo_in(tx, "cand", "OWNER_UNDO", None))
+        .write(|tx| rollout::intend_undo_in(tx, "cand", "OWNER_UNDO", Some(&old), None))
         .unwrap();
     let sha256 = world.candidate("cand").candidate_sha256;
     world.switch(TEXT, None, Some(&sha256), &old).unwrap();

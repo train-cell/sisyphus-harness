@@ -97,7 +97,7 @@ export interface ModelAttempt {
   wire(): WireReport;
   /** Null when no HTTP answer came. */
   http(): HttpAnswer | null;
-  /** Why the request was never sent, when a rule of the runtime refused it. */
+  /** Why the request was never sent: a rule of the runtime refused it, or somebody stopped it first. Known after the end of the stream. */
   refused(): { readonly code: string; readonly message: string } | null;
 }
 

@@ -173,6 +173,7 @@ def test_login_name_is_found_with_other_separators(text: str) -> None:
 
 def test_words_that_name_no_person_are_not_used(monkeypatch: pytest.MonkeyPatch) -> None:
     """Some computers are called localhost. The scan must stay usable there."""
+    # stands in: another computer, whose names name nobody.
     monkeypatch.setattr("socket.gethostname", lambda: "localhost")
     monkeypatch.setattr("getpass.getuser", lambda: "example")
     monkeypatch.setattr("pathlib.Path.home", lambda: Path("/home/runner"))

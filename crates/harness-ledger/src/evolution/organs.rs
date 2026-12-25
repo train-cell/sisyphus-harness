@@ -208,7 +208,8 @@ pub struct OrganUse {
 
 /// The use of every organ since a moment, by ID. Only what a person or a scheduled job started counts: a trial or a test of the
 /// harness would keep alive what nobody needs. A run says in `metadata.organs` of its last event what it used:
-/// `{"used": {"skill.fix-test": 210}, "wrong": [], "missed": []}`, where the number is what it added to the prompt.
+/// `{"used": [{"part_id": "skill.fix-test", "tokens": 210}], "wrong": [], "missed": []}`, where the number is what it added to the prompt.
+/// No ID is the name of a member: the ledger refuses metadata with a member that is named like a credential, and a skill may be about one.
 pub fn usage(ledger: &Ledger, since_utc: &str) -> Result<Vec<OrganUse>> {
     let since = utc_input("/since_utc", since_utc)?;
     ledger.read(|connection| {
@@ -217,10 +218,12 @@ pub fn usage(ledger: &Ledger, since_utc: &str) -> Result<Vec<OrganUse>> {
                SELECT event_kind, origin_id, ts_utc, wall_ms, metadata_json FROM telemetry_events
                WHERE ts_utc >= ?1 AND origin_id IN ('user', 'cron_run') AND json_type(metadata_json, '$.organs') = 'object'),
              said AS (
-               SELECT j.key AS organ_id, 'used' AS what, r.event_kind, r.origin_id, r.ts_utc, r.wall_ms,
-                      CASE WHEN j.type = 'integer' AND j.value >= 0 THEN j.value END AS tokens
+               SELECT j.value ->> '$.part_id' AS organ_id, 'used' AS what, r.event_kind, r.origin_id, r.ts_utc, r.wall_ms,
+                      CASE WHEN json_type(j.value, '$.tokens') = 'integer' AND j.value ->> '$.tokens' >= 0
+                           THEN j.value ->> '$.tokens' END AS tokens
                FROM real r, json_each(r.metadata_json, '$.organs.used') j
-               WHERE r.event_kind IN ('task_done', 'task_fail') AND json_type(r.metadata_json, '$.organs.used') = 'object'
+               WHERE r.event_kind IN ('task_done', 'task_fail') AND json_type(r.metadata_json, '$.organs.used') = 'array'
+                 AND CASE WHEN j.type = 'object' THEN json_type(j.value, '$.part_id') = 'text' END
                UNION ALL
                SELECT j.value, 'wrong', r.event_kind, r.origin_id, r.ts_utc, NULL, NULL
                FROM real r, json_each(r.metadata_json, '$.organs.wrong') j

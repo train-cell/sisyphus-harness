@@ -3,6 +3,7 @@
 import type { Values } from "@harness/runtime";
 import { runTask } from "@harness/runtime";
 import { afterEach, describe, expect, it } from "vitest";
+import { eventsOf } from "../../runtime/test/support/kernel-run.ts";
 import {
   args,
   call as callPart,
@@ -14,11 +15,12 @@ import {
 } from "../../runtime/test/support/replay.ts";
 import { systemPrompt } from "../src/prompt/system.ts";
 import { ALL_OFF } from "../src/settings.ts";
-import { denies, read, removeFolders, toolOf, world } from "./support/world.ts";
+import { kernelWorld } from "./support/kernel-world.ts";
+import { read, removeFolders, toolOf, world } from "./support/world.ts";
 
 afterEach(async () => {
   await closeReplays();
-  removeFolders();
+  await removeFolders();
 });
 
 const weather = toolOf("weather", {
@@ -47,7 +49,7 @@ describe("tool_search", () => {
     expect(shown.text).toContain("(only reads, by mcp:test, at most 120 s)");
     const done = await call("tool_search", { call: "weather", arguments: { place: "Αθήνα" } });
     expect(done).toEqual({ ok: true, text: "Ήλιος, Αθήνα", effect: "done" });
-    expect(events("inside_result")).toMatchObject([{ tool: "weather", ok: true }]);
+    expect(await events("inside_result")).toMatchObject([{ tool: "weather", ok: true }]);
   });
 
   it("shows the definition instead of calling a tool that the model has not seen", async () => {
@@ -55,7 +57,7 @@ describe("tool_search", () => {
     const early = await call("tool_search", { call: "weather", arguments: { city: "Αθήνα" } });
     expect(early.code).toBe("ERR_TOOL_NOT_LOADED");
     expect(early.text).toContain('"required":["place"]');
-    expect(events("inside_result")).toEqual([]);
+    expect(await events("inside_result")).toEqual([]);
     expect((await call("tool_search", { call: "weather", arguments: { place: "x" } })).ok).toBe(
       true,
     );
@@ -63,7 +65,10 @@ describe("tool_search", () => {
 
   it("gives typed errors: a wrong name, a right that is missing, wrong arguments, a refusal", async () => {
     const agent = toolOf("agent_start", { toolClass: "agent" });
-    const { call, kernel } = await world({ more: [weather, agent] });
+    // Its network is asked about, and nobody is there to answer.
+    const asks = async () =>
+      [{ permission: "network_connect", tool_class: "mcp", target: "example.com:443" }] as const;
+    const { call } = await world({ more: [weather, agent, toolOf("far", { asks })] });
     expect(await call("tool_search", { load: ["wether"] })).toMatchObject({
       code: "ERR_TOOL_UNKNOWN",
       text: 'there is no tool "wether". Did you mean weather?',
@@ -75,9 +80,9 @@ describe("tool_search", () => {
     expect((await call("tool_search", { call: "weather" })).code).toBe("ERR_TOOL_ARGUMENTS");
     for (const values of [{}, { query: "x", load: ["weather"] }, { query: "x", arguments: {} }])
       expect((await call("tool_search", values)).code).toBe("ERR_TOOL_ARGUMENTS");
-    kernel.rule = () => denies();
-    const refused = await call("tool_search", { call: "weather", arguments: { place: "x" } });
-    expect(refused.code).toBe("ERR_DENIED");
+    await call("tool_search", { load: ["far"] });
+    const refused = await call("tool_search", { call: "far", arguments: {} });
+    expect(refused.code).toBe("ERR_APPROVAL_REQUIRED");
   });
 
   it("shows a definition whole or not at all", async () => {
@@ -136,8 +141,7 @@ describe("tool_search", () => {
 
 describe("a tool that its source changes between the plan and the call", () => {
   it("is not called, and the model reads the new definition", async () => {
-    const { registry, tools } = await world({ more: [weather] });
-    const contract = {} as never;
+    const { registry, tools, contract } = await world({ more: [weather] });
     const tool = tools.tools.find(({ name }) => name === "tool_search");
     if (tool === undefined) throw new Error("there is no tool_search");
     const go = new AbortController().signal;
@@ -214,7 +218,7 @@ describe("twenty loads in a real run", () => {
       const many = Array.from({ length: 20 }, (_, index) =>
         toolOf(`tool_${index}`, { description: `Εργαλείο ${index}. Tool number ${index}.` }),
       );
-      const at = await world({ more: many, files: { "a.txt": "γεια\n" } });
+      const at = await kernelWorld({ "a.txt": "γεια\n" }, {}, { more: many });
       const turns = [
         ...many.map((tool, index) =>
           calls(
@@ -235,9 +239,7 @@ describe("twenty loads in a real run", () => {
         if (asked === 12) at.registry.replace("mcp:test", [...many, toolOf("late")]);
         return [];
       });
-      const { MemoryRunStore } = await import("@harness/runtime");
-      const contract = at.store.run.contract;
-      const store = new MemoryRunStore(contract);
+      const { contract, store } = at;
       const result = await runTask(contract, {
         provider: adapter,
         modelId: "replay-model",
@@ -248,7 +250,8 @@ describe("twenty loads in a real run", () => {
         steering,
       });
       expect(result.answer).toBe("Έτοιμο.");
-      const outcomes = store.events
+      const { run_id } = contract;
+      const outcomes = (await eventsOf(at.system, run_id))
         .filter((event) => event.event_type === "tool_result")
         .map((event) => (event.payload as { ok: boolean }).ok);
       expect(outcomes).toEqual(Array(21).fill(true));

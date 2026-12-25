@@ -50,7 +50,9 @@ LOST = (
 
 @dataclass
 class Draft:
-    """`folders` are the names of the attempt folders that were made."""
+    """`folders` are the names of the attempt folders that were made. `was_stopped`: we stopped the
+    arm for a reason that is not its own, so how it ended and what it could not say is not its
+    doing either."""
 
     folders: list[str]
     crash: list[str] = field(default_factory=list)
@@ -64,6 +66,7 @@ class Draft:
     start_commit: str | None = None
     verdict: Verdict | None = None
     ungraded: bool = False
+    was_stopped: bool = False
     isolation: str | None = None
 
     @property
@@ -99,7 +102,11 @@ class Draft:
                 "ERR_STDIN_REFUSED: the arm closed its input before the prompt was read"
             )
         if not result.timed_out and result.exit_code != 0:
-            self.crash.append(f"ERR_EXIT: exit code {result.exit_code}")
+            self.blame(f"ERR_EXIT: exit code {result.exit_code}")
+
+    def blame(self, text: str) -> None:
+        """Something at the end of the arm that counts against it, unless we ended it."""
+        (self.notes if self.was_stopped else self.crash).append(text)
 
 
 def _endings(result: RunResult) -> Sequence[tuple[object, str]]:

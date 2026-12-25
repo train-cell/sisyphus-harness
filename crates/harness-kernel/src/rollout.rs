@@ -9,6 +9,8 @@ use crate::ability::{Policy, lowest_in};
 use crate::app::App;
 use crate::errors::KernelError;
 use crate::gate::{self, Rules};
+use crate::left;
+use crate::word;
 use harness_guards::away::Work;
 use harness_guards::killswitch::Part;
 use harness_ledger::evolution::accounts;
@@ -17,11 +19,11 @@ use harness_ledger::evolution::canary::Verdict;
 use harness_ledger::evolution::candidates::{
     self, CandidateRecord, CandidateStatus as Status, Mode, TrustRing,
 };
+use harness_ledger::evolution::gate as kept;
 use harness_ledger::evolution::goods::{self, Items};
-use harness_ledger::evolution::look::Look;
-use harness_ledger::evolution::rollout::{self, DecidedBy, Rollout, Story};
-use harness_ledger::evolution::{gate as kept, proposals};
-use harness_ledger::{LedgerError, Transaction, journal};
+use harness_ledger::evolution::proposals::{self, Proposal};
+use harness_ledger::evolution::rollout::{self, DecidedBy, Rollout, Story, Yes};
+use harness_ledger::{Connection, LedgerError, Space, Transaction, journal};
 use harness_store::ErrorCode;
 
 /// A change of one of these kinds decides between things, so a shadow can show what it would choose. For the others a shadow has nothing
@@ -29,6 +31,9 @@ use harness_store::ErrorCode;
 const CHOOSES: [&str; 3] = ["context_policy", "routing_policy", "skill"];
 /// So many of the versions that were live before are compared with a new change.
 const MOST_BEFORE: u32 = 100;
+/// Why nobody waits any longer for the sessions.
+const TOO_FEW: &str = "too few sessions";
+const NO_CLEAR_ANSWER: &str = "the sessions gave no clear answer";
 
 /// One change on its way.
 pub struct Way<'a> {
@@ -65,12 +70,12 @@ pub fn part_of(candidate: &CandidateRecord) -> Part {
 
 /// Whether new sessions may get a version that is only tried. What cannot be read is a no.
 #[must_use]
-pub fn may_serve(app: &App, tx: &Transaction<'_>, candidate: &CandidateRecord) -> bool {
+pub fn may_serve(app: &App, tx: &Transaction<'_>, proposal: &Proposal) -> bool {
+    let candidate = &proposal.candidate;
     let is_let_on = || -> harness_ledger::Result<()> {
         check_brake(tx)?;
-        let authors = proposals::load(tx, &candidate.candidate_id)?.authors;
         let needed = needed_level(candidate.trust_ring);
-        lowest_in(tx, &authors, needed, app.ledger.now_ms()).map(drop)
+        lowest_in(tx, &proposal.authors, needed, app.ledger.now_ms()).map(drop)
     };
     app.guards.kill_switch.allows(part_of(candidate)).is_ok() && is_let_on().is_ok()
 }
@@ -91,25 +96,32 @@ pub fn check_brake(tx: &Transaction<'_>) -> harness_ledger::Result<()> {
     ))
 }
 
-/// A change that brings back what was live before runs in a circle (J4). Who wants that version takes the later changes back.
-pub fn check_circle(
-    app: &App,
-    tx: &Transaction<'_>,
-    artifact_id: &str,
-    key: &str,
-) -> harness_ledger::Result<()> {
-    for sha256 in journal::were_live_on(tx, artifact_id, MOST_BEFORE)? {
-        // A version that somebody has removed from the store has nothing left to compare.
-        let Ok(before) = app.store.artifacts.change(artifact_id, None, &sha256) else {
-            continue;
-        };
-        if before.key == key {
-            return Err(refused(
-                -32002,
-                "ERR_CHANGE_KNOWN",
-                "this content was live before; take the later changes back to have it again",
-            ));
+/// The keys of the contents that a part has had before. To read them takes long, so nobody waits for the ledger meanwhile: a version that is
+/// live later can only be the one that the change starts from, and that is asked again (`proposed::starts_from_live`).
+pub fn keys_before(app: &App, artifact_id: &str) -> Result<Vec<String>, KernelError> {
+    let read =
+        |connection: &Connection| journal::were_live_on(connection, artifact_id, MOST_BEFORE);
+    let mut keys = Vec::new();
+    for sha256 in app.ledger.read(read)? {
+        match app.store.artifacts.change(artifact_id, None, &sha256) {
+            Ok(before) => keys.push(before.key),
+            // A version that somebody has removed from the store has nothing left to compare.
+            Err(error) if error.code() == ErrorCode::NotFound => {}
+            // One that is damaged could be the very same content, so nothing goes on until somebody has looked.
+            Err(error) => return Err(error.into()),
         }
+    }
+    Ok(keys)
+}
+
+/// A change that brings back what was live before runs in a circle (J4). Who wants that version takes the later changes back.
+pub fn check_circle(before: &[String], key: &str) -> harness_ledger::Result<()> {
+    if before.iter().any(|one| one == key) {
+        return Err(refused(
+            -32002,
+            "ERR_CHANGE_KNOWN",
+            "this content was live before; take the later changes back to have it again",
+        ));
     }
     Ok(())
 }
@@ -124,6 +136,20 @@ pub fn live_items(app: &App) -> Result<Items, KernelError> {
         }
     }
     Ok(items)
+}
+
+/// The same for whoever goes on without the parts of which nobody can say what is live. These are named beside the others.
+pub fn readable_items(app: &App) -> Result<(Items, Vec<String>), KernelError> {
+    let artifacts = &app.store.artifacts;
+    let (mut items, mut unreadable) = (Items::new(), Vec::new());
+    for id in artifacts.list()? {
+        match artifacts.current(&id) {
+            Ok(Some(sha256)) => drop(items.insert(id, sha256)),
+            Ok(None) => {}
+            Err(_) => unreadable.push(id),
+        }
+    }
+    Ok((items, unreadable))
 }
 
 impl<'a> Way<'a> {
@@ -145,7 +171,7 @@ impl<'a> Way<'a> {
 
     #[must_use]
     pub fn is_lesson(&self) -> bool {
-        brake::is_lesson(&self.candidate.cluster_id)
+        self.candidate.is_lesson()
     }
 
     fn write<T>(
@@ -155,13 +181,27 @@ impl<'a> Way<'a> {
         Ok(self.app.ledger.write(work)?)
     }
 
-    /// Nobody decides about it but the gate and the sessions.
+    /// The end of a change. A harmful version must not stay because the disk is full.
+    fn end(
+        &self,
+        work: impl FnOnce(&Transaction<'_>) -> harness_ledger::Result<()>,
+    ) -> Result<(), KernelError> {
+        Ok(self.app.ledger.write_with(Space::Reserve, work)?)
+    }
+
+    /// Nobody decides about it but the gate and the sessions. The gate has to have said so: a row of the ledger alone makes nothing automatic.
+    /// A change that the owner was asked about stays with them, whatever the gate says.
     fn is_automatic(&self) -> Result<bool, KernelError> {
-        if let Some(way) = &self.way {
-            return Ok(way.decided_by == DecidedBy::Automatic);
+        if self.is_lesson() {
+            return Ok(false);
         }
-        let said = kept::latest(&self.app.ledger, &self.candidate.candidate_id)?;
-        Ok(said.is_some_and(|said| said["decides"] == "automatic"))
+        let read = |connection: &Connection| rollout::who_decides(connection, &self.candidate);
+        let of_the_gate = self.app.ledger.read(read)?;
+        let of_the_row = self.way.as_ref().map(|way| way.decided_by);
+        Ok(
+            of_the_gate == DecidedBy::Automatic
+                && of_the_row.is_none_or(|said| said == of_the_gate),
+        )
     }
 
     /// A change that waits for the word of its person goes nowhere.
@@ -179,15 +219,6 @@ impl<'a> Way<'a> {
         Ok(())
     }
 
-    fn wrong_step(&self, to: &str) -> KernelError {
-        let from = serde_json::to_value(self.status()).unwrap_or_default();
-        LedgerError::InvalidTransition {
-            from: from.as_str().unwrap_or_default().to_owned(),
-            to: to.to_owned(),
-        }
-        .into()
-    }
-
     /// The yes of the owner to exactly this version. An owner decides after they have read it, so they name it.
     pub fn approve(&self, seen_sha256: &str) -> Result<(), KernelError> {
         if seen_sha256 != self.candidate.candidate_sha256 {
@@ -197,13 +228,14 @@ impl<'a> Way<'a> {
             Status::Approved | Status::Shadow | Status::Canary | Status::Promoted => return Ok(()),
             Status::Evaluating | Status::Staged | Status::AwaitingApproval => {}
             Status::Rejected | Status::RolledBack | Status::Undecided => {
-                return Err(self.wrong_step("approved"));
+                return Err(wrong_step(self.status(), "approved"));
             }
         }
         self.app
             .guards
             .kill_switch
             .allows(part_of(&self.candidate))?;
+        self.check_word()?;
         let approvals = self.app.trust.approvals()?;
         let ledger = &self.app.ledger;
         let id = &self.candidate.candidate_id;
@@ -231,6 +263,7 @@ impl<'a> Way<'a> {
             Status::Shadow | Status::Canary | Status::Promoted => return Ok(()),
             Status::AwaitingApproval => return Ok(()),
             Status::Evaluating if !self.is_automatic()? => {
+                self.check_word()?;
                 let authors = proposals::get(ledger, id)?.authors;
                 return self.write(|tx| {
                     let level = lowest_in(tx, &authors, 0, ledger.now_ms())?;
@@ -262,11 +295,11 @@ impl<'a> Way<'a> {
             let watched = rollout::story(ledger, id)?.watched;
             if watched.errors > 0 {
                 let reason = "the new version could not choose where the old one could";
-                return self.write(|tx| rollout::take_back_in(ledger, tx, id, reason));
+                return self.end(|tx| rollout::take_back_in(ledger, tx, id, reason));
             }
             let has_shown = watched.sessions >= rules.shadow_sessions;
             if self.chooses() && !has_shown {
-                return self.wait(way.shadow_at.as_deref(), rules.shadow_days);
+                return self.wait(way.shadow_at.as_deref(), rules.shadow_days, TOO_FEW);
             }
         }
         self.go(|tx, _| rollout::canary_in(ledger, tx, id, &rules))
@@ -276,19 +309,19 @@ impl<'a> Way<'a> {
         CHOOSES.contains(&self.candidate.artifact_type.as_str())
     }
 
-    /// Too few sessions up to now. After so many days nobody waits any longer.
-    fn wait(&self, since: Option<&str>, days: i64) -> Result<(), KernelError> {
+    /// The sessions have said nothing clear up to now. After so many days nobody waits any longer, and `what` is written down.
+    fn wait(&self, since: Option<&str>, days: i64, what: &str) -> Result<(), KernelError> {
         let ledger = &self.app.ledger;
         if !rollout::is_over(since, days, ledger.now_ms()) {
             return Ok(());
         }
-        let reason = format!("too few sessions in {days} days");
+        let reason = format!("{what} in {days} days");
         self.give_up(&reason)
     }
 
     fn give_up(&self, reason: &str) -> Result<(), KernelError> {
         let (ledger, id) = (&self.app.ledger, &self.candidate.candidate_id);
-        self.write(|tx| rollout::give_up_in(ledger, tx, id, reason))
+        self.end(|tx| rollout::give_up_in(ledger, tx, id, reason))
     }
 
     /// The new version becomes the live one, after a canary that ended well. A lesson only needs its yes.
@@ -301,12 +334,17 @@ impl<'a> Way<'a> {
         self.check_asked()?;
         if self.status() == Status::Canary {
             let rules = gate::rules()?;
-            let look = self.write(|tx| look_in(app, tx, id, rules))?;
+            let look = ledger.write_with(Space::Reserve, |tx| {
+                rollout::look_in(ledger, tx, id, &rules.watch)
+            })?;
             match look.verdict {
                 Verdict::RollBack => return Ok(()),
                 Verdict::Undecided => {
                     let since = self.way.as_ref().and_then(|way| way.canary_at.as_deref());
-                    return self.wait(since, rules.watch.days);
+                    let is_enough =
+                        look.old.sessions.min(look.new.sessions) >= rules.watch.sessions;
+                    let what = if is_enough { NO_CLEAR_ANSWER } else { TOO_FEW };
+                    return self.wait(since, rules.watch.days, what);
                 }
                 Verdict::Keep => {}
             }
@@ -315,6 +353,8 @@ impl<'a> Way<'a> {
         let mut may = false;
         self.go(|tx, level| {
             rollout::check_step(tx, id, Status::Promoted)?;
+            // The level of this moment, by which the changes of a day are counted.
+            rollout::keep_level_in(tx, id, level)?;
             if !self.is_lesson() {
                 self.check_day(tx, level)?;
             }
@@ -333,7 +373,11 @@ impl<'a> Way<'a> {
                 &self.candidate.artifact_id,
                 &self.candidate.candidate_sha256,
             );
-            app.store.artifacts.promote_for(part, version, Some(id))?;
+            if let Err(error) = app.store.artifacts.promote_for(part, version, Some(id)) {
+                // The ledger is asked once more when the switch begins. When it was the one that said no, its answer is the better one.
+                ledger.read(|connection| rollout::check_step(connection, id, Status::Promoted))?;
+                return Err(error.into());
+            }
             crate::fault::point("kernel.promote.after_switch");
         }
         Ok(())
@@ -354,7 +398,8 @@ impl<'a> Way<'a> {
     fn check(&self) -> Result<Checked, KernelError> {
         let app = self.app;
         let (ledger, candidate) = (&app.ledger, &self.candidate);
-        let is_automatic = self.is_automatic()? && !self.is_lesson();
+        self.check_word()?;
+        let is_automatic = self.is_automatic()?;
         app.guards.kill_switch.allows(part_of(candidate))?;
         if is_automatic {
             app.guards.auto_promote.allows()?;
@@ -367,6 +412,8 @@ impl<'a> Way<'a> {
         {
             return Ok(Checked::TooLate("the rules of the gate are others now"));
         }
+        // The live version says nothing about the world while a switch of the part is not at its end.
+        left::check_none(app, &candidate.artifact_id)?;
         let artifacts = &app.store.artifacts;
         let live = artifacts.current(&candidate.artifact_id)?;
         if live != candidate.baseline_sha256 {
@@ -409,92 +456,165 @@ impl<'a> Way<'a> {
         Ok(Checked::Yes(level))
     }
 
+    /// The gate never sees a lesson, so a word about one is not asked for.
+    fn check_word(&self) -> Result<(), KernelError> {
+        if self.is_lesson() {
+            return Ok(());
+        }
+        word::check(self.app, &self.candidate.candidate_id)
+    }
+
     /// A yes in the ledger counts only with the mark of this kernel, for this version and this word of the gate.
     fn check_yes(&self) -> Result<(), KernelError> {
         let Some(way) = &self.way else {
             return Ok(());
         };
-        if way.decided_by != DecidedBy::Owner {
+        if self.is_automatic()? {
             return Ok(());
         }
-        let ledger = &self.app.ledger;
-        let id = &self.candidate.candidate_id;
-        let Some((at, mark)) = rollout::yes(ledger, id)? else {
+        let tampered = |what| Err(KernelError::new(-32001, "ERR_APPROVAL_TAMPERED", what));
+        if way.decided_by == DecidedBy::Automatic {
+            return tampered(
+                "the gate has given this change to the owner, and the ledger says something else",
+            );
+        }
+        let changed = "the yes of the owner was changed outside of this program";
+        match rollout::yes(&self.app.ledger, &self.candidate.candidate_id)? {
             // The ledger refuses the step.
+            Yes::None => Ok(()),
+            Yes::Halved => tampered(changed),
+            Yes::Marked(at, mark) => {
+                let yes = rollout::yes_of(&self.candidate, way.decision_sha256.as_deref(), &at);
+                if self.app.trust.approvals()?.is_marked_change(&yes, &mark)? {
+                    return Ok(());
+                }
+                tampered(changed)
+            }
+        }
+    }
+
+    /// A day has room for so many changes, whoever wrote them, and for fewer by models that may do only small ones (J4).
+    fn check_day(&self, tx: &Transaction<'_>, level: i64) -> harness_ledger::Result<()> {
+        let today = brake::promoted_since(tx, &rollout::days_ago(&self.app.ledger, 1))?;
+        // Rules that do not read let nothing on.
+        let (all, small) = Policy::built_in().map_or((0, 0), |policy| {
+            (policy.daily.level_2, policy.daily.level_1)
+        });
+        let full = if today.all >= all {
+            format!(
+                "{} changes came into use in the last 24 hours, and {all} is the most",
+                today.all
+            )
+        } else if level <= 1 && today.of_level_1 >= small {
+            format!(
+                "{} changes by models of level 1 came into use in the last 24 hours, and {small} is the most",
+                today.of_level_1
+            )
+        } else {
             return Ok(());
         };
-        let yes = rollout::yes_of(&self.candidate, way.decision_sha256.as_deref(), &at);
-        if self.app.trust.approvals()?.is_marked_change(&yes, &mark)? {
-            return Ok(());
-        }
-        Err(KernelError::new(
-            -32001,
-            "ERR_APPROVAL_TAMPERED",
-            "the yes of the owner was changed outside of this program",
-        ))
+        Err(refused(-32004, "ERR_DAILY_LIMIT", full))
     }
+}
 
-    /// A day has room for so many changes, fewer for models that may do only small ones (J4).
-    fn check_day(&self, tx: &Transaction<'_>, level: i64) -> harness_ledger::Result<()> {
-        let ledger = &self.app.ledger;
-        let most = Policy::built_in().map_or(0, |policy| match level {
-            2 => policy.daily.level_2,
-            1 => policy.daily.level_1,
-            _ => 0,
-        });
-        let today = brake::promoted_since(tx, level, &rollout::days_ago(ledger, 1))?;
-        if today < most {
-            return Ok(());
-        }
-        Err(refused(
-            -32004,
-            "ERR_DAILY_LIMIT",
-            format!(
-                "{today} changes by models of level {level} came into use in the last 24 hours, and {most} is the most"
-            ),
-        ))
-    }
+/// How somebody takes a change back.
+#[derive(Clone, Copy)]
+pub struct Undo<'a> {
+    pub reason: &'a str,
+    /// The later changes of the same part go too.
+    pub with_later: bool,
+    /// The owner lets the files go that somebody has edited since. It is their digest, or `None` inside when they were deleted.
+    pub edited: Option<Option<&'a str>>,
+}
 
-    /// Takes a change back. No switch is asked: going back makes the harness older and never newer. The later changes of the same part
-    /// stand on this one, so they go with it, and only when the caller has said so.
-    pub fn roll_back(&self, reason: &str, with_later: bool) -> Result<(), KernelError> {
-        let app = self.app;
-        let (ledger, id) = (&app.ledger, &self.candidate.candidate_id);
-        match self.status() {
-            Status::RolledBack | Status::Rejected => return Ok(()),
-            Status::Promoted => {}
-            Status::Undecided => return Err(self.wrong_step("rolled_back")),
-            _ => return self.write(|tx| rollout::take_back_in(ledger, tx, id, reason)),
+/// Takes a change back. No switch is asked: going back makes the harness older and never newer. The later changes of the same part stand on
+/// this one, so they go with it, and only when the caller has said so. It works from what the ledger knows in plain columns, because a record
+/// that does not read any more is one more reason to take a change back. It works on a full disk. The caller holds `App::store_acts`.
+pub fn roll_back(app: &App, id: &str, undo: Undo<'_>) -> Result<(), KernelError> {
+    let Undo {
+        reason, with_later, ..
+    } = undo;
+    let ledger = &app.ledger;
+    let story = rollout::story(ledger, id)?;
+    match story.status {
+        Status::RolledBack | Status::Rejected => return Ok(()),
+        Status::Promoted => {}
+        Status::Undecided => return Err(wrong_step(story.status, "rolled_back")),
+        _ => {
+            let take_back = |tx: &Transaction<'_>| rollout::take_back_in(ledger, tx, id, reason);
+            return Ok(ledger.write_with(Space::Reserve, take_back)?);
         }
-        let story = rollout::story(ledger, id)?;
-        if !story.later.is_empty() && !with_later {
-            return Err(KernelError::new(
-                -32002,
-                "ERR_LATER_CHANGES",
-                crate::errors::short(&format!(
-                    "these changes came after it and go with it: {}",
-                    story.later.join(", ")
-                )),
-            ));
-        }
-        let part = &self.candidate.artifact_id;
-        let before = story.before_sha256.as_deref();
-        // A file that a person has edited stays, and nothing is written down.
-        app.store.artifacts.check_change(part, before)?;
-        self.write(|tx| {
-            for later in &story.later {
-                let why = format!("taken back together with {id}");
-                rollout::intend_undo_in(tx, later, &why, Some(id))?;
-            }
-            rollout::intend_undo_in(tx, id, reason, None)
-        })?;
-        crate::fault::point("kernel.roll_back.before_switch");
-        match before {
-            Some(version) => app.store.artifacts.rollback(part, version).map(drop)?,
-            None => app.store.artifacts.withdraw(part).map(drop)?,
-        }
-        Ok(())
     }
+    if !story.later.is_empty() && !with_later {
+        return Err(KernelError::new(
+            -32002,
+            "ERR_LATER_CHANGES",
+            crate::errors::short(&format!(
+                "these changes came after it and go with it: {}",
+                story.later.join(", ")
+            )),
+        ));
+    }
+    let (part, before) = (&story.artifact_id, story.before_sha256.as_deref());
+    // A switch that was cut off leads nowhere any more. It can have been the way back of this very change.
+    if left::give_up(app, part)? {
+        return roll_back(app, id, undo);
+    }
+    proposals::check_reason(reason)?;
+    let live = live_before(app, part, before, undo.edited)?;
+    ledger.write_with(Space::Reserve, |tx| {
+        for later in &story.later {
+            let why = format!("taken back together with {id}");
+            rollout::intend_undo_in(tx, later, &why, before, Some(id))?;
+        }
+        rollout::intend_undo_in(tx, id, reason, before, None)
+    })?;
+    crate::fault::point("kernel.roll_back.before_switch");
+    if live.as_deref() == before {
+        return Ok(journal::follow(ledger, part, before, gate::watch())?);
+    }
+    match before {
+        Some(version) => app.store.artifacts.rollback(part, version).map(drop)?,
+        None => app.store.artifacts.withdraw(part).map(drop)?,
+    }
+    Ok(())
+}
+
+/// The live version, when nothing speaks against a switch to `before`. A file that a person has edited stays, and nothing is written down.
+/// Only when the owner has seen these very files and lets them go, the store puts a copy of them aside and writes the live version anew.
+fn live_before(
+    app: &App,
+    part: &str,
+    before: Option<&str>,
+    edited: Option<Option<&str>>,
+) -> Result<Option<String>, KernelError> {
+    let store = &app.store.artifacts;
+    let drifted = match store.check_change(part, before) {
+        Err(error) if error.code() == ErrorCode::HumanDriftDetected => error,
+        done => return Ok(done?),
+    };
+    let Some(seen) = edited else {
+        return Err(drifted.into());
+    };
+    if store.check_drift(part)?.live.as_deref() != seen {
+        return Err(KernelError::new(
+            -32002,
+            "ERR_HUMAN_DRIFT_DETECTED",
+            "the files were edited once more, so look at them again",
+        ));
+    }
+    store.force_overwrite_drift(part)?;
+    crate::fault::point("kernel.roll_back.after_overwrite");
+    Ok(store.check_change(part, before)?)
+}
+
+fn wrong_step(from: Status, to: &str) -> KernelError {
+    let from = serde_json::to_value(from).unwrap_or_default();
+    LedgerError::InvalidTransition {
+        from: from.as_str().unwrap_or_default().to_owned(),
+        to: to.to_owned(),
+    }
+    .into()
 }
 
 /// The level that every author of a change of this ring needs.
@@ -521,37 +641,14 @@ pub const fn when(rules: &Rules) -> goods::When {
     }
 }
 
-/// Looks at the sessions of a canary, keeps what they show, and takes the change back when they speak against it.
-pub fn look_in(
-    app: &App,
-    tx: &Transaction<'_>,
-    candidate_id: &str,
-    rules: &Rules,
-) -> harness_ledger::Result<Look> {
-    let look = rollout::look_on(tx, candidate_id, &rules.watch)?;
-    rollout::keep_look_in(tx, candidate_id, &look)?;
-    if look.verdict == Verdict::RollBack {
-        let codes = look.triggers.iter().map(|one| one.code.as_str());
-        let codes: Vec<&str> = look
-            .safety
-            .iter()
-            .map(String::as_str)
-            .chain(codes)
-            .collect();
-        let reason = format!("the sessions with it were worse: {}", codes.join(", "));
-        rollout::take_back_in(&app.ledger, tx, candidate_id, &reason)?;
-    }
-    Ok(look)
-}
-
 /// What a change waits for, for whoever shows it.
 #[must_use]
-pub fn waits_for(story: &Story, artifact_type: &str, rules: &Rules) -> Option<&'static str> {
+pub fn waits_for(story: &Story, rules: &Rules) -> Option<&'static str> {
     let look = story.way.as_ref().and_then(|way| way.look.as_ref());
     match story.status {
         Status::AwaitingApproval => Some("owner"),
         Status::Shadow
-            if CHOOSES.contains(&artifact_type)
+            if CHOOSES.contains(&story.artifact_type.as_str())
                 && story.watched.sessions < rules.watch.shadow_sessions =>
         {
             Some("choices")

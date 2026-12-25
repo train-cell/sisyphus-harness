@@ -87,7 +87,7 @@ Tokens and calls are the ones of the middle attempt.
 |  | estimate | at least | at most |
 | --- | --- | --- | --- |
 | solved, difference in points | +0.0 | -45.2 | +45.2 |
-| cost for each solved task, ratio | 0.929 | 0.116 | 7.756 |
+| cost for each solved task, ratio | 0.929 | 0.117 | 7.756 |
 | tokens for each solved task, ratio | 0.837 | 0.104 | 7.624 |
 | time for each solved task, ratio | 0.971 | 0.129 | 7.468 |
 
@@ -535,19 +535,19 @@ Why:
 | solved, difference in points | +0.0 | -45.2 | +45.2 |
 | cost for each solved task, ratio | 1.575 | 0.197 | 9.054 |
 | tokens for each solved task, ratio | 1.705 | 0.208 | 9.322 |
-| time for each solved task, ratio | 2.129 | 0.255 | unknown |
+| time for each solved task, ratio | 2.129 | 0.255 | 8.787 |
 
 15 pairs of 5 tasks in 5 families: solved more often in 0, less often in 0, as often in 5.
 
 Why:
 
 - 15 pairs (runs of a task with both arms), and the claim 'promotion' needs 125
-- 3 attempts of the candidate used more than 4 times the typical time, so an attempt that nobody saw may cost any amount
 - all attempts together cost 1.878 times as much time per solved task, and 1 is allowed
 - in units of what the second run of the baseline needed today, it is 2.173 times as much time per solved task, and 1 is allowed
 - it gains nothing, or no more than two runs of the same arm differ by themselves
 - only a loss of more than 45.2 points is excluded, and 10.0 points is the margin; that needs at least 29 families, and more when some are lost
-- the upper bound of the time per solved task is not known, and 1 is allowed
+- the upper bound of the time per solved task is 8.787, and 1 is allowed
+- 3 attempts used more than 4 times the typical time, and in the bounds each of them counts as the limit: one-file-en, shared-name-en
 - what is said about time holds only where every attempt is stopped at 4 times the typical value of its task. Where nobody stops it, a rare expensive kind of task stays unseen, and most claims of "cheaper" can be false
 - the 5 task families count as a random draw from the work that is meant. About other work this says nothing
 

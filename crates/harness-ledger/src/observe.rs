@@ -9,6 +9,7 @@ use crate::clock::{contract_millis, utc_text};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::telemetry::{self, NewTelemetry};
+use crate::used::UsedParts;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -17,7 +18,7 @@ use std::collections::BTreeSet;
 mod kin;
 mod lineage;
 mod steps;
-mod stored;
+pub(crate) mod stored;
 
 pub use steps::{Counted, Decided, Step};
 
@@ -78,6 +79,9 @@ pub struct ObservedRun {
     /// Answers of the model that were no use, by code.
     pub refused_answers: Vec<Counted>,
     pub steps: Vec<Step>,
+    /// The flags and the parts of the harness that it worked with. The run that ends its task tells it of the whole task, with the runs before
+    /// it and all helpers. `None` when nobody has said it: then nobody knows it.
+    pub used: Option<UsedParts>,
     /// The first run of the project that was asked for the same thing, when this one is not the first. `None` for a follow-up: what `go on`
     /// asks for depends on the conversation. Also `None` for a helper and for a run that is not the work of a person, and nothing ever points
     /// to one of these.
@@ -296,6 +300,11 @@ fn read_one(
     ]
     .map(|name| stored::amount(&usage[name]));
     let mode = row.contract["mode"].as_str().or(row.mode.as_deref());
+    let used = if line.is_helper || line.went_on_as.is_some() {
+        done.used
+    } else {
+        crate::used::in_task(connection, &line.task_id)?
+    };
     let run = ObservedRun {
         seq: end.seq,
         run_id: run_id.to_owned(),
@@ -330,6 +339,7 @@ fn read_one(
         retries: done.retries,
         refused_answers: done.refused_answers,
         steps: done.steps,
+        used,
         same_request_as: request_of.clone().filter(|first| first != run_id),
         same_work_as,
         project_id: row.project_id,

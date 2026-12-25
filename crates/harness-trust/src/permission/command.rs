@@ -209,13 +209,17 @@ impl Judge<'_> {
     /// What could not be read may be anything, also Ring 3. So it is for a person, and the reason says how it can be read.
     fn doubts(&self, script: &Script) -> Option<Decision> {
         let why = script.doubts.first()?;
-        if self.plans() {
-            return Some(Engine::plan_refusal());
-        }
-        let reason = format!(
+        Some(self.unclear(&format!(
             "{why}; write it as plain commands, one for each step, so that the rules can read it"
-        );
-        Some(Decision::ask_person("core:unclear", &reason, None))
+        )))
+    }
+
+    /// What is not clear is for a person, because a review judges only what is.
+    fn unclear(&self, reason: &str) -> Decision {
+        if self.plans() {
+            return Engine::plan_refusal();
+        }
+        Decision::ask_person("core:unclear", reason, None)
     }
 
     fn part(&self, part: &Part) -> Decision {
@@ -369,8 +373,9 @@ impl Judge<'_> {
             .unwrap_or_else(|| self.unknown_place())
     }
 
+    /// Neither the rules nor a model can say which file only the shell knows. It can be one of the person, or one that starts by itself.
     fn unknown_place(&self) -> Decision {
-        self.question("core:unclear", "it is not clear which file it uses")
+        self.unclear("it is not clear which file it uses")
     }
 
     /// Deleting outside the project is Ring 3, and deleting the project itself is refused (plan §6.1).

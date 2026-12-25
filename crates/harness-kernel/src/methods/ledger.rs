@@ -1,6 +1,7 @@
 //! `ledger.*` handlers: thin functions over the ledger's sessions (plan Appendix B). Only the system
 //! principal may call them (table), so a caller of another kind never reaches this code.
 
+use super::records::default_limit;
 use super::{Context, command_key, decode, id_param, ledger_call, only_keys, write, write_with};
 use crate::errors::KernelError;
 use crate::session::HOME_PROJECT;
@@ -13,8 +14,7 @@ use harness_ledger::snapshots::NewSnapshot;
 use harness_ledger::spans::NewSpan;
 use harness_ledger::telemetry::{EventKind, NewTelemetry};
 use harness_ledger::{
-    Space, blobs, entries, entry_tree, handoffs, outbox, retention, snapshots, spans, stream,
-    telemetry,
+    Space, blobs, entries, entry_tree, handoffs, retention, snapshots, spans, stream, telemetry,
 };
 use harness_protocol::contracts_generated::run_generated::SessionStatus;
 use harness_protocol::error::{Code, ContractError};
@@ -101,12 +101,12 @@ pub fn session_list(context: &Context<'_>, params: &Value) -> Result<Value, Kern
     Ok(json!({"sessions": to_value(&records)?}))
 }
 
-fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, KernelError> {
+pub(super) fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, KernelError> {
     serde_json::to_value(value).map_err(|_| KernelError::internal())
 }
 
 /// A stored record as the answer of a write's change.
-fn stored<T: Serialize>(value: &T) -> harness_ledger::error::Result<Value> {
+pub(super) fn stored<T: Serialize>(value: &T) -> harness_ledger::error::Result<Value> {
     serde_json::to_value(value)
         .map_err(|_| LedgerError::Internal("a stored record does not serialize".into()))
 }
@@ -202,6 +202,41 @@ pub fn query_trace(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
 }
 
 #[derive(Serialize, Deserialize)]
+struct TraceList {
+    #[serde(default)]
+    project_id: Option<String>,
+    #[serde(default = "default_limit")]
+    limit: u32,
+    #[serde(default)]
+    cursor: Option<String>,
+}
+
+/// `ledger.list_traces`: the traces of a project or of all, the newest first.
+pub fn list_traces(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: TraceList| {
+        let project = request.project_id.as_deref();
+        spans::traces(ledger, project, request.limit, request.cursor.as_deref())
+    })
+}
+
+#[derive(Serialize, Deserialize)]
+struct TurnList {
+    session_id: String,
+    #[serde(default = "default_limit")]
+    limit: u32,
+    #[serde(default)]
+    cursor: Option<String>,
+}
+
+/// `ledger.session_turns`: what the context held in each turn of a session, in their order.
+pub fn session_turns(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: TurnList| {
+        let after = request.cursor.as_deref();
+        snapshots::turns(ledger, &request.session_id, request.limit, after)
+    })
+}
+
+#[derive(Serialize, Deserialize)]
 struct SnapshotRequest {
     session_id: String,
     turn_index: i64,
@@ -281,63 +316,6 @@ pub fn replay_stream_events(context: &Context<'_>, params: &Value) -> Result<Val
     ledger_call(context, params, |ledger, request: ReplayRequest| {
         stream::replay(ledger, &request.run_id, request.after_seq, request.limit)
     })
-}
-
-#[derive(Serialize, Deserialize)]
-struct OutboxRequest {
-    target: String,
-    key: String,
-    payload: Value,
-    next_retry_utc: String,
-}
-
-pub fn outbox_enqueue(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write(
-        context,
-        "ledger.outbox_enqueue",
-        params,
-        |ledger, tx, request: OutboxRequest| {
-            outbox::enqueue_in(
-                ledger,
-                tx,
-                &request.target,
-                &request.key,
-                &request.payload,
-                &request.next_retry_utc,
-            )
-            .and_then(|(record, repeated)| {
-                Ok(json!({"outbox": stored(&record)?, "created": !repeated}))
-            })
-        },
-    )
-}
-
-#[derive(Serialize, Deserialize)]
-struct OutboxPending {
-    target: String,
-    limit: u32,
-}
-
-/// `ledger.outbox_pending`: what waits for one target, oldest first.
-pub fn outbox_pending(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    ledger_call(context, params, |ledger, request: OutboxPending| {
-        outbox::pending(ledger, &request.target, request.limit)
-    })
-}
-
-#[derive(Serialize, Deserialize)]
-struct OutboxAck {
-    outbox_id: String,
-}
-
-pub fn outbox_ack(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write_with(
-        Space::Reserve,
-        context,
-        "ledger.outbox_ack",
-        params,
-        |_, tx, request: OutboxAck| stored(&outbox::ack_in(tx, &request.outbox_id)?),
-    )
 }
 
 #[derive(Serialize, Deserialize)]

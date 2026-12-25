@@ -104,9 +104,13 @@ organ-sdk check <folder> [--out <file>]
 The kit starts its own kernel in a home of its own, under a scratch folder that it makes, and stops it when it is done. It never
 reads or writes the rules of the owner's home. The kernel binary is named by `HARNESS_KERNEL_BIN` when it is not the default. The
 scratch folder is a temporary folder; the kernel's socket is inside it, and the system allows about 100 bytes for that path, so keep
-the path short. The report is JSON: `receipt`, the counts of the cases, `prompt_tokens` and every check.
+the path short. The report is JSON: `passed`, the counts of the cases, `prompt_tokens` and
+every check. A folder that nobody can read as a plugin has one check, `manifest`, which says why.
 
-Exit codes: `0` every check passed; `1` a check failed; `2` the kit could not run (usage, or a folder that does not load).
+Exit codes: `0` every check passed; `1` a check failed; `2` the kit could not run (usage, or a folder that is not there).
+
+A report on the command line is for whoever writes the plugin. It opens no door: nobody can hand one in. For a change that the harness has proposed
+the kernel starts the same kit itself (`promotion.check_part`), on the version in its own store, and keeps the receipt that the gate reads.
 
 The checks: `manifest`, `content_scan` (secrets, personal data, hidden characters, found by file and line), `ring_allowed`, `ring_kernel`
 (the kernel accepts the ring), `prompt_cost`, `package` (the version digest of a packed copy is the same), `restore_bytes`,
@@ -161,8 +165,6 @@ memory context) ship the decision program that the kit can run; the host adapter
 These gaps are open. They are not claimed as done anywhere in the SDK.
 
 - The sandbox does not restrict which programs may run: `/usr/bin/curl` and `/bin/ls` start from inside it.
-- The kernel's ring ignores the rights, so a skill that declares `fs_write` is 2A in the kernel and 2B in the SDK.
-- The kernel does not read HTML scripts, archives, a hook's `command` at depth, or the data endings. The table of the SDK and the kernel
-  (`test/ring-table.test.ts`) lists these six rows, and the reviewer decides which of them the kernel should close.
-- The kernel's gate sends no conformance receipt (`conformance: null`); the counts of the cases are carried beside the receipt.
+- The kernel's ring ignores the rights of `organ.json`, so a skill of text that declares `fs_write` is 2A in the kernel and 2B in the SDK. For
+  the content alone both follow one table, `evals/contracts/rings.json`.
 - Loading, unloading and withdrawing a right in a running call are not wired to the kernel's store operations yet.

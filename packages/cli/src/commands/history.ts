@@ -72,17 +72,12 @@ Look closer: ${BRAND.command} explain RUN, or ${BRAND.command} evolve show CHANG
     const changes = isAboutRuns ? null : await newest(system, limit, (status) => SEEN.has(status));
     const value = { runs: shown, ...(changes === null ? {} : { changes }) };
     if (shown.length + (changes?.length ?? 0) === 0) return empty(invocation, value);
-    output.result(value, () =>
-      changes === null || changes.length === 0
-        ? runsText(shown, look)
-        : [
-            look.strong(words.runs),
-            runsText(shown, look),
-            "",
-            look.strong(words.changes),
-            changesText(changes, language, look),
-          ].join("\n"),
-    );
+    output.result(value, () => {
+      if (changes === null || changes.length === 0) return runsText(shown, look);
+      const own = `${look.strong(words.changes)}\n${changesText(changes, language, look)}`;
+      if (shown.length === 0) return own;
+      return `${look.strong(words.runs)}\n${runsText(shown, look)}\n\n${own}`;
+    });
     return EXIT.success;
   },
 };

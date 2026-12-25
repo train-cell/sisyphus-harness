@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::fresh;
+use common::{START_MS, fresh, fresh_clocked};
 use harness_ledger::arena::{
     self, Allowance, EndOfRun, Look, NewArenaRun, NewExperiment, NewResult, Split, Usage,
 };
@@ -15,6 +15,7 @@ fn an_experiment_is_registered_once_before_its_first_run() {
     let (_home, ledger) = fresh();
     let experiment = NewExperiment {
         experiment_id: "exp-greek".into(),
+        candidate_id: None,
         hypothesis: "Η αναζήτηση με τόνους βοηθά".into(),
         primary_outcome: "solved".into(),
         margin: 0.05,
@@ -66,6 +67,7 @@ fn an_experiment_is_registered_once_before_its_first_run() {
 fn experiment(name: &str, max_attempts: i64) -> NewExperiment {
     NewExperiment {
         experiment_id: name.into(),
+        candidate_id: None,
         hypothesis: "h".into(),
         primary_outcome: "tokens".into(),
         margin: 0.1,
@@ -179,6 +181,7 @@ fn arena_results_count_every_attempt_per_arm_and_an_outcome_is_one_of_four() {
         &ledger,
         &NewExperiment {
             experiment_id: "exp-count".into(),
+            candidate_id: None,
             hypothesis: "h".into(),
             primary_outcome: "solved".into(),
             margin: 0.1,
@@ -305,7 +308,9 @@ fn a_switch_that_found_the_old_digest_is_reverted_and_an_unknown_digest_needs_a_
 /// The good example of the contract: a finished run with its attempts and its report. It is kept whole or not at all.
 #[test]
 fn a_finished_run_of_the_contract_is_kept_with_its_attempts_and_its_report() {
-    let (home, ledger) = fresh();
+    let (home, ledger, clock) = fresh_clocked();
+    // One hour before the run of the example.
+    clock.set(START_MS - 9 * 60 * 60 * 1000);
     let example = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../schemas/examples/arena-run/good/arena-run-candidate.json"
@@ -315,6 +320,7 @@ fn a_finished_run_of_the_contract_is_kept_with_its_attempts_and_its_report() {
     let run: NewArenaRun = serde_json::from_value(example["value"].clone()).unwrap();
     let experiment = NewExperiment {
         experiment_id: "exp-1".into(),
+        candidate_id: None,
         hypothesis: "Το εργαλείο βοηθά".into(),
         primary_outcome: "solved".into(),
         margin: 0.05,
@@ -324,7 +330,8 @@ fn a_finished_run_of_the_contract_is_kept_with_its_attempts_and_its_report() {
         registered_utc: "2026-12-23T09:00:00Z".into(),
         verdict: None,
     };
-    arena::register(&ledger, &experiment).unwrap();
+    let registered = arena::register(&ledger, &experiment).unwrap();
+    assert_eq!(registered.registered_utc, "2026-12-23T09:00:00.000Z");
     let rows = |sql: &str| -> String {
         rusqlite::Connection::open(home.ledger_path())
             .unwrap()

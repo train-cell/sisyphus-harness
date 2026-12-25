@@ -44,8 +44,8 @@ from harness_evolve.propose.runs import (
 )
 
 OWNER: Final = "evolve"
-# How long the comparison may take. The runs of it have their own limits.
-LASTS: Final = timedelta(days=7)
+# How many days the comparison may take, as the kernel shows the limits of the owner.
+MAX_DAYS: Final = "/trials/max_days"
 # The kernel admits no trial of the engine at this moment, whatever the change is.
 _NOT_NOW: Final = frozenset(
     {
@@ -56,7 +56,8 @@ _NOT_NOW: Final = frozenset(
         "ERR_CHANGE_BRAKE",
     }
 )
-# With less time than this a trial that somebody has left is not worth going on with.
+# With less time than this a trial that somebody has left is not worth going on with. A trial that
+# is short from the beginning needs half of its time.
 ENOUGH_TIME: Final = timedelta(days=1)
 
 
@@ -70,10 +71,11 @@ class Refused(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Writing:
-    """A model that writes the change, and the most that its answer may use."""
+    """A model that writes the change, and the most that its answer may use. Without a model it is a
+    search, which finds the change by trying (`harness_evolve.flaglab`)."""
 
     provider_id: str
-    model_id: str
+    model_id: str | None
     most: Amount
 
 
@@ -127,7 +129,9 @@ class Trial:
         self._make_runs(comparison)
         works = run_of(self._system, self.works)
         assert works is not None
-        why = set_aside(purse_of(self._system, works), works) or self.purse_of_writer()[1]
+        writes, why = None, set_aside(purse_of(self._system, works), works)
+        if not why:
+            writes, why = self.purse_of_writer()
         if why:
             self.end("there is no budget for all of it")
             raise Refused("queued", why)
@@ -144,6 +148,9 @@ class Trial:
             self._look()
         except Refused as refused:
             if refused.code == "rests":
+                if writes is not None:
+                    # Nobody was asked.
+                    writes.settle(writes_of(self.asks), 0, 0.0)
                 self.end("no trial is allowed now")
             raise
         self.trial_id = answer["trial"]["trial_id"]
@@ -216,7 +223,9 @@ class Trial:
         next trial gets the next number. A trial that somebody has left in the middle goes on with
         the provider, the numbers and the time with which it began."""
         make_session(self._system, SESSION)
-        ends = utc_text(self._clock.now() + LASTS)
+        lasts = self._lasts()
+        enough = utc_text(self._clock.now() + min(ENOUGH_TIME, lasts / 2))
+        ends = utc_text(self._clock.now() + lasts)
         writing = self._writing
         more = NOTHING if writing is None else writing.most
         number = 0
@@ -224,7 +233,7 @@ class Trial:
             if begun["state"] not in LAST_STATES:
                 left = begun["contract"]
                 is_left = self.candidate_id not in self._decided
-                if is_left and left["deadline_utc"] >= utc_text(self._clock.now() + ENOUGH_TIME):
+                if is_left and left["deadline_utc"] >= enough:
                     comparison = _left_for(left["caps"], more, comparison)
                     ends, self._provider = left["deadline_utc"], provider_in(left)
                     break
@@ -238,6 +247,13 @@ class Trial:
             self._submit(self.works, comparison, compares, ends)
         if writing is not None and run_of(self._system, writes_of(self.asks)) is None:
             self._submit(writes_of(self.asks), writing.most, [writing.provider_id], ends)
+
+    def _lasts(self) -> timedelta:
+        """The kernel reads the file of the owner, and it stops when that cannot be used."""
+        wish: Json = {"provider_id": self._provider, "tokens_high": 0}
+        limits = self._system.call("guards.owner_budget", wish)["limits"]
+        [days] = [one["value"] for one in limits if one["path"] == MAX_DAYS]
+        return timedelta(days=days)
 
     def _name(self, number: int) -> Json | None:
         """Gives the runs the names of this number, and says what is there already."""

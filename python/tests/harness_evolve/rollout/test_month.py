@@ -19,7 +19,6 @@ from harness_evolve.propose import Proposal
 from tests.harness_evolve.observe.evolve_support import Call, Json, Task
 from tests.harness_evolve.propose.propose_support import a_case, held_tokens
 from tests.harness_evolve.rollout.rollout_support import BAD, GOOD, RULE, SETTING, Road, a_road
-from tests.harness_protocol.client_support import keep_secrets
 
 A_DAY = 5
 LOST = Task([Call("read")], "failed", "context_failed")
@@ -68,10 +67,6 @@ def month(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Month]:
     # A debug build of the kernel moves its clock by the number in this file.
     monkeypatch.setenv("HARNESS_CLOCK", str(clock))
     for road in a_road():
-        lab = road.desk.work.lab
-        keep_secrets(lab.home)
-        with lab.stopped():
-            pass
         yield Month(road, clock)
 
 

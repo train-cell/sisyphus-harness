@@ -25,6 +25,8 @@ export interface ReplayServerOptions {
   port?: number;
   now?: () => number;
   sleep?: (ms: number, signal: AbortSignal | undefined) => Promise<void>;
+  /** The computer to which this server hands the words on, told in the form of Ollama. Without it the model is on this computer. */
+  handsOnTo?: string;
 }
 
 export interface ReplayServer {
@@ -298,6 +300,13 @@ export async function startReplayServer(
         data: [
           { id: cassette.model.id, object: "model", created: 0, owned_by: cassette.model.provider },
         ],
+      });
+      return;
+    }
+    if (request.method === "GET" && path === "/api/tags" && options.handsOnTo !== undefined) {
+      const { id } = cassette.model;
+      sendJson(response, 200, {
+        models: [{ name: id, model: id, remote_host: options.handsOnTo }],
       });
       return;
     }

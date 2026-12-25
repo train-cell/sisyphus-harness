@@ -1,17 +1,22 @@
 /** The small parts of the loop on their own: order, output, spend, waits, the record in memory. */
 import type { Message } from "@earendil-works/pi-ai";
-import { describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { systemClock } from "../../src/clock.ts";
+import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
 import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
-import { PIECE_BYTES } from "../../src/kernel/run-store.ts";
+import { PIECE_BYTES, type ResultReceipt, type RunStore } from "../../src/kernel/run-store.ts";
 import { Journal } from "../../src/loop/journal.ts";
 import { CallOrder } from "../../src/loop/order.ts";
 import { shorten } from "../../src/loop/output.ts";
 import { DEFAULT_SETTINGS, settingsOf } from "../../src/loop/settings.ts";
 import { bytesOf, NO_USE, Spend } from "../../src/loop/spend.ts";
 import { retryAfterMs } from "../../src/retry/retry-after.ts";
+import { contractOf, START } from "../support/contract.ts";
 import { testModel } from "../support/replay.ts";
-import { contractOf, START } from "../support/task.ts";
+import { closePlaces, closeTasks, Place, payloads, sharedKernel } from "../support/task.ts";
+
+afterEach(closePlaces);
+afterAll(closeTasks);
 
 describe("the order of calls", () => {
   it("a failed call does not hold the ones after it", async () => {
@@ -234,31 +239,33 @@ describe("the settings of a profile", () => {
 
 describe("the journal", () => {
   it("writes text before the event that follows it, and gathers what comes meanwhile", async () => {
-    const store = new MemoryRunStore(contractOf());
+    const at = await Place.make();
     const seen: string[] = [];
-    const journal = new Journal(store, (written) => {
+    const journal = new Journal(at.store, (written) => {
       seen.push(written.kind === "text" ? written.text : String(written.event.payload.phase));
     });
     for (const letter of "Καλημέρα") journal.text(letter);
     await journal.event({ type: "status", payload: { phase: "x" } });
     expect(seen.join("|")).toBe("Κ|αλημέρα|x");
-    expect(store.events.map((event) => event.event_type)).toEqual([
-      "token_delta",
-      "token_delta",
-      "status",
-    ]);
+    const types = (await at.events()).map((event) => event.event_type);
+    expect(types).toEqual(["token_delta", "token_delta", "status"]);
   });
 
   it("does not go on when text could not be written", async () => {
-    const store = new MemoryRunStore(contractOf());
-    store.text = async () => {
-      throw new Error("disk");
-    };
-    const journal = new Journal(store);
+    const at = await Place.make();
+    // Words that the kernel does not take: the run has another worker by now.
+    const second = await at.takeOver();
+    const old = await KernelRunStore.connect({
+      appHome: (await sharedKernel()).home,
+      grant: at.grant,
+    });
+    const journal = new Journal(old);
     journal.text("α");
-    await new Promise((next) => setImmediate(next));
-    await expect(journal.event({ type: "status", payload: {} })).rejects.toThrow("disk");
-    expect(store.events).toEqual([]);
+    await new Promise((next) => setTimeout(next, 100));
+    const next = journal.event({ type: "status", payload: { phase: "x" } });
+    await expect(next).rejects.toMatchObject({ code: "ERR_STALE_LEASE" });
+    await old.close();
+    expect(payloads(await second.events(), "x")).toEqual([]);
   });
 });
 
@@ -273,28 +280,47 @@ describe("the record in memory", () => {
   });
 
   it("refuses what the kernel refuses", async () => {
-    const store = new MemoryRunStore(contractOf());
-    const code = (error: string) => ({ code: error });
     const effects = [{ kind: "file_write", target: "a.md" }];
-    await store.append({ type: "status", payload: {}, nextState: "running" });
-    const { effectIds } = await store.append({ type: "tool_start", payload: {}, effects });
-    const id = effectIds[0] ?? "";
-    await expect(store.settle(id, "confirmed")).rejects.toMatchObject(
-      code("ERR_INVALID_TRANSITION"),
-    );
-    await store.dispatch(id);
-    await store.settle(id, "unknown");
-    await expect(store.append({ type: "tool_start", payload: {}, effects })).rejects.toMatchObject(
-      code("ERR_RECONCILE_REQUIRED"),
-    );
-    await expect(
-      store.append({ type: "status", payload: {}, nextState: "running" }),
-    ).rejects.toMatchObject(code("ERR_RECONCILE_REQUIRED"));
-    await store.reconcile(id);
-    await store.append({ type: "status", payload: {}, nextState: "running" });
-    store.cancelFromOutside();
-    await expect(store.append({ type: "status", payload: {} })).rejects.toMatchObject(
-      code("ERR_INVALID_TRANSITION"),
-    );
+    /** What each step of a worker that breaks every rule once is answered. */
+    const answersOf = async (store: RunStore): Promise<unknown[]> => {
+      const seen: unknown[] = [];
+      const tries = async (act: Promise<unknown>) =>
+        seen.push(await act.then(() => "ok").catch((error: { code?: unknown }) => error.code));
+      const status = { type: "status", payload: {} } as const;
+      await tries(store.append({ ...status, nextState: "running" }));
+      const { effectIds } = await store.append({ type: "tool_start", payload: {}, effects });
+      const id = effectIds[0] ?? "";
+      await tries(store.settle(id, "confirmed"));
+      await tries(store.dispatch(id));
+      await tries(store.settle(id, "unknown"));
+      await tries(store.append({ type: "tool_start", payload: {}, effects }));
+      await tries(store.append({ ...status, nextState: "running" }));
+      await tries(store.reconcile(id));
+      await tries(store.append({ ...status, nextState: "running" }));
+      await tries(store.append({ ...status, nextState: "succeeded" }));
+      return seen;
+    };
+    const at = await Place.make();
+    const real = await answersOf(at.store);
+    expect(real).toEqual([
+      ...["ok", "ERR_INVALID_TRANSITION", "ok", "ok"],
+      ...["ERR_RECONCILE_REQUIRED", "ERR_RECONCILE_REQUIRED", "ok", "ok"],
+      expect.stringMatching(/^ERR_/),
+    ]);
+    const memory = new MemoryRunStore(contractOf());
+    expect((await answersOf(memory)).slice(0, -1)).toEqual(real.slice(0, -1));
+    // A run that has ended takes nothing more, in both.
+    const receipt = {
+      ...{ terminal_state: "failed", state_reason: "x", checks: [], evidence: [], approvals: [] },
+      ...{ base_revision: null, outstanding_effects: [], corrections: [] },
+      ...{ usage: NO_USE, rollback_available: false },
+      ...{ started_utc: "2026-03-02T10:00:00.000Z", finished_utc: "2026-03-02T10:00:01.000Z" },
+    } as const;
+    for (const store of [at.store, memory]) {
+      const { runId: run_id } = store;
+      await store.finish({ ...receipt, run_id } as unknown as ResultReceipt);
+      const late = store.append({ type: "status", payload: {} });
+      await expect(late).rejects.toMatchObject({ code: "ERR_INVALID_TRANSITION" });
+    }
   });
 });

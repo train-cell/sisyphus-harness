@@ -1,12 +1,13 @@
-//! `promotion.evaluate`, `promotion.decision` and `promotion.ask_critic`, `arena.look` and `profiles.verify`: whether a change may go on
+//! `promotion.check_part`, `promotion.evaluate`, `promotion.decision`, `promotion.ask_critic`, `arena.look` and `profiles.verify`: whether a change may go on
 //! (plan §8.1, §10.3, §11.4, H11). Each names what it is about. None of them takes a verdict.
 
 use super::{Context, command_key, decode, write};
 use crate::errors::KernelError;
-use crate::gate;
+use crate::{gate, kit, word};
 use harness_guards::killswitch::Part;
 use harness_ledger::arena::Split;
 use harness_ledger::evolution::candidates::{CandidateRecord, Mode};
+use harness_ledger::evolution::conformance;
 use harness_ledger::evolution::gate as kept;
 use harness_ledger::{LedgerError, profiles};
 use serde::{Deserialize, Serialize};
@@ -46,12 +47,13 @@ pub fn evaluate(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     let before = kept::known(ledger, &ask.candidate_id, &ask.experiment_id)?;
     check_switch(context, &before.proposal.candidate)?;
     let decision = gate::decide(context.app, &before, &ask.experiment_id)?;
+    let approvals = context.app.trust.approvals()?;
     write(context, NAME, params, |ledger, tx, ask: EvaluateRequest| {
         // What has changed since the gate looked, it has not seen.
         if kept::known_on(tx, &ask.candidate_id, &ask.experiment_id)? != before {
             return Err(LedgerError::StaleBase);
         }
-        let proposal = kept::decide_in(ledger, tx, &decision, ask.is_last)?;
+        let proposal = word::write_in(ledger, tx, &approvals, &decision, ask.is_last)?;
         Ok(json!({"decision": decision, "proposal": proposal}))
     })
 }
@@ -59,6 +61,28 @@ pub fn evaluate(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
 #[derive(Deserialize, Serialize)]
 struct CandidateRef {
     candidate_id: String,
+}
+
+/// `promotion.check_part`: the kernel starts the kit for plugins on the version of a candidate and writes the receipt that the gate reads.
+pub fn check_part(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    const NAME: &str = "promotion.check_part";
+    let ask: CandidateRef = decode(params)?;
+    let ledger = &context.app.ledger;
+    // The kit works for a while, and a repeat does not need that.
+    if let Some(command_id) = context.command_id.as_deref()
+        && let Some(answer) =
+            ledger.command_replay(&command_key(context, NAME, params, command_id), params)?
+    {
+        return Ok(answer);
+    }
+    let candidate = conformance::waiting(ledger, &ask.candidate_id)?.candidate;
+    check_switch(context, &candidate)?;
+    let receipt = kit::check(context.app, &candidate, context.is_gone)?;
+    write(context, NAME, params, |ledger, tx, _: CandidateRef| {
+        // It looks again whether the gate still waits for this version.
+        conformance::note_in(ledger, tx, &receipt)?;
+        Ok(receipt)
+    })
 }
 
 /// `promotion.decision`: the newest word of the gate about a candidate, with every check, or null.
@@ -156,6 +180,7 @@ pub fn verify_profile(context: &Context<'_>, params: &Value) -> Result<Value, Ke
     let ask: VerifyRequest = decode(params)?;
     let ledger = &context.app.ledger;
     let refused = |message: &str| KernelError::new(-32002, "ERR_PROFILE_UNPROVEN", message);
+    word::check(context.app, &ask.candidate_id)?;
     let decision = kept::latest(ledger, &ask.candidate_id)?
         .filter(|decision| decision["decision"] == "accept")
         .ok_or_else(|| refused("the gate has not accepted this change"))?;

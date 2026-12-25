@@ -72,6 +72,23 @@ export interface EventReceipt {
   readonly entry_id?: string;
 }
 
+/** What a run used: the flags that changed something in it, and the parts of the harness that it worked with. */
+export interface UsedParts {
+  readonly flags: readonly { readonly flag_id: string; readonly times: number }[];
+  /** `tokens` is what the part added to the prompt, or null when nobody counted it. */
+  readonly parts: readonly { readonly part_id: string; readonly tokens: number | null }[];
+  /** Parts that the run could have worked with, and did not. */
+  readonly offered: readonly string[];
+}
+export interface UsedInRun extends UsedParts {
+  readonly model_id: string;
+}
+export const usedParts = {
+  flags: list(object({ flag_id: contract("Id"), times: int })),
+  parts: list(object({ part_id: contract("Id"), tokens: nullable(int) })),
+  offered: list(contract("Id")),
+};
+
 export interface WorkMethods {
   "run.append_event": { params: WorkerEvent; result: EventReceipt };
   "run.dispatch_effect": { params: { run_id: string; effect_id: string }; result: EffectRecord };
@@ -79,7 +96,11 @@ export interface WorkMethods {
     params: { run_id: string; effect_id: string; outcome: EffectOutcome };
     result: EffectRecord;
   };
-  "run.finish": { params: { run_id: string; receipt: ResultReceipt }; result: { run: Run } };
+  /** `used` is what only the worker knows. Without it nobody knows what the run used. */
+  "run.finish": {
+    params: { run_id: string; receipt: ResultReceipt; used?: UsedInRun };
+    result: { run: Run };
+  };
   "run.take_over": { params: { run_id: string }; result: { run: Run; run_token: string } };
   "run.close": { params: { run_id: string }; result: { run: Run } };
 }
@@ -162,6 +183,7 @@ export const workSpecs: Specs<WorkMethods> = {
     params: object<WorkMethods["run.finish"]["params"]>({
       run_id: contract("Id"),
       receipt: contract("ResultReceipt"),
+      used: optional(object<UsedInRun>({ model_id: str, ...usedParts })),
     }),
     result: object<{ run: Run }>({ run: contract("Run") }),
   },
