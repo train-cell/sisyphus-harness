@@ -1,7 +1,8 @@
 /** What the trials of the harness have cost and what came of them (plan §10.5, H8). Tokens, dollars and minutes stand side by side. */
+import type { AnyChange } from "@harness/bff/wire";
 import type { EvolutionAccounts, MonthResult, Spent } from "@harness/protocol";
 import { cells, facts, fit, hung, type Look, localTime, table, wrapped } from "../show/look.ts";
-import { type AnyChange, idOf, shortChange, whatOf } from "./changes.ts";
+import { idOf, shortChange, whatOf } from "./changes.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";
 

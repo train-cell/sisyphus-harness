@@ -151,6 +151,99 @@ fn a_whole_text_comes_back_without_the_secrets_of_the_owner_and_only_for_the_sys
     );
 }
 
+/// A page shows many texts at once, and a text while it is still written. The secrets are read once for all of them.
+#[test]
+fn many_texts_and_the_pieces_of_one_come_back_without_the_secrets_and_only_for_the_system() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let own = secret();
+    keep(&home, "provider.demo", &own);
+    let (head, tail) = own.split_at(own.len() / 2);
+    let piece = |text: &str, is_awaited: bool| json!({"text": text, "is_awaited": is_awaited});
+    let ask = json!({
+        "texts": ["καμία αλλαγή", format!("α {own}. β"), "", own],
+        "pieces": [piece(&format!("α {head}"), false), piece(&format!("{tail}. β"), false), piece("τέλος", true)],
+    });
+    let shown = ok(&mut system, "trust.redact_many", ask.clone());
+    assert_eq!(
+        shown["changed"],
+        json!([{"at": 1, "text": "α ***. β"}, {"at": 3, "text": "***"}])
+    );
+    let together: String = shown["pieces"]
+        .as_array()
+        .expect("the pieces")
+        .iter()
+        .map(|one| one["text"].as_str().expect("a text"))
+        .collect();
+    assert_eq!(together, "α ***. βτέλος");
+    assert_eq!(shown["settled"], json!(3));
+    assert_eq!(
+        refused(
+            &mut system,
+            "trust.redact_many",
+            json!({"texts": [7], "pieces": []})
+        ),
+        "ERR_SCHEMA_TYPE"
+    );
+    assert_eq!(
+        refused(&mut home.owner(), "trust.redact_many", ask),
+        "ERR_DENIED"
+    );
+}
+
+/// Content is read in ranges, and the edge of one can lie in the middle of a secret. The digest of the content stays the one of the real bytes.
+#[test]
+fn a_blob_is_read_without_the_secrets_wherever_the_ranges_are_cut() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let own = secret();
+    keep(&home, "provider.demo", &own);
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() };
+    let content = format!("{} α {own}. β", "x ".repeat(300_000));
+    let stored = ok(
+        &mut system,
+        "store.put_blob",
+        json!({"project_id": "proj-alpha", "retention_class": "session", "data_hex": hex(content.as_bytes())}),
+    );
+    let hidden = content.replace(&own, &"*".repeat(own.len()));
+    let at = content.find(&own).expect("the secret stands there");
+    for edge in [
+        at - 1,
+        at,
+        at + 1,
+        at + own.len() / 2,
+        at + own.len(),
+        content.len(),
+    ] {
+        let mut read = |offset: usize, length: usize, redacted: bool| {
+            let ask = json!({"sha256": stored["sha256"], "project_id": "proj-alpha", "offset": offset, "length": length, "redacted": redacted});
+            ok(&mut system, "store.get_blob", ask)
+        };
+        let (first, second) = (read(0, edge, true), read(edge, content.len() - edge, true));
+        let text = |part: &Value| part["data_hex"].as_str().expect("the data").to_owned();
+        let whole = text(&first) + &text(&second);
+        // Only the end is told when it fails: the rest is long.
+        let end = 2 * (at - 20);
+        assert_eq!(
+            whole[..end],
+            hex(&hidden.as_bytes()[..at - 20]),
+            "cut at {edge}"
+        );
+        assert_eq!(
+            whole[end..],
+            hex(&hidden.as_bytes()[at - 20..]),
+            "cut at {edge}"
+        );
+        assert!(first["redacted"] == json!(true) || second["redacted"] == json!(true));
+        assert_eq!(second["total"], json!(content.len()));
+        let plain = read(0, edge, false);
+        assert_eq!(text(&plain), hex(&content.as_bytes()[..edge]));
+        assert_eq!(plain["redacted"], Value::Null, "nobody asked for it");
+    }
+}
+
 /// The calendar writes its messages with a time of long ago, so that none waits for a clock that was wrong. That says nothing about their age.
 #[test]
 fn a_message_that_was_sent_just_now_is_known_after_a_cleanup_whatever_time_it_was_written_with() {

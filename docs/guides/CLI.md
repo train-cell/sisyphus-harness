@@ -28,6 +28,10 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `run GOAL...` | does a task. With `-` the goal comes from standard input |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
+| `devices` | the phones that are paired with this computer, and whether one may answer for you ([STUDIO.md](STUDIO.md)) |
+| `devices allow ID` | lets a paired phone answer questions for you, from the next question on |
+| `devices disallow ID` | it only reads from now on |
+| `devices remove ID` | withdraws a phone. It is out at once, at every page |
 | `gateway` | lets other programs on this computer give work, and takes signed webhooks, until Ctrl-C. Off until you switch it on ([GATEWAYS.md](GATEWAYS.md)) |
 | `gateway token NAME` | makes a token for one program that may use the local API, and shows it once |
 | `gateway tokens` | which programs have one |

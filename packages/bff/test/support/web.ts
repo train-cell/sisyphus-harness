@@ -23,6 +23,7 @@ export const NO_PORTS: Ports = {
   openKernel: () => Promise.reject(new Error("no kernel in this test")),
   begin: null,
   project: null,
+  root: null,
   branch: () => Promise.resolve(null),
   changes: () => Promise.resolve([]),
   needsTerminal: () => false,
@@ -75,8 +76,14 @@ export function send(
     if (value !== undefined) given[name] = value;
   return new Promise((done, fail) => {
     const sent = request({ host: "127.0.0.1", port, method, path, headers: given, agent: false });
-    sent.once("error", fail);
+    // A server that answers before it has read a whole body (a 413) may close the connection while the body is still
+    // being written. The answer it sent is the answer; a write that failed after it is not a failure of the request.
+    let answered = false;
+    sent.once("error", (error) => {
+      if (!answered) fail(error);
+    });
     sent.once("response", (response) => {
+      answered = true;
       const pieces: Buffer[] = [];
       response.on("data", (piece: Buffer) => pieces.push(piece));
       response.once("error", fail);
@@ -163,9 +170,18 @@ export class Browser {
   }
 
   /** Follows a run like the page does. Leaving the loop closes the connection. */
-  async *follow(runId: string, after = 0): AsyncGenerator<StreamMessage, void, undefined> {
+  follow(runId: string, after = 0): AsyncGenerator<StreamMessage, void, undefined> {
+    return this.#stream(`/runs/${runId}/events`, after);
+  }
+
+  /** Follows the one run of a session, the same way. */
+  followSession(sessionId: string, after = 0): AsyncGenerator<StreamMessage, void, undefined> {
+    return this.#stream(`/sessions/${sessionId}/events`, after);
+  }
+
+  async *#stream(path: string, after: number): AsyncGenerator<StreamMessage, void, undefined> {
     const leave = new AbortController();
-    const response = await fetch(`${this.server.origin}/api/v1/runs/${runId}/events`, {
+    const response = await fetch(`${this.server.origin}/api/v1${path}`, {
       headers: { ...this.#shown, "last-event-id": String(after) },
       signal: leave.signal,
     });

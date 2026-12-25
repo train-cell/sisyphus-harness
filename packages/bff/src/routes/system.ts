@@ -1,23 +1,53 @@
-/** How the server is, and the routes that it does not have. */
-import { ApiError, apiErrorOf } from "../errors.ts";
+/** How the server is, and which routes of the table it has (plan Appendix C: "Expose only available capabilities and mark the rest unavailable"). */
+import { apiErrorOf } from "../errors.ts";
 import { read } from "../kernel.ts";
 import type { Session } from "../sessions.ts";
-import { API, API_VERSION, type Health, type HealthInside } from "../wire.ts";
-import { MISSING } from "./catalog.ts";
-import { type App, answer, route, type Server, shownBy } from "./web.ts";
+import { type Entry, missingOf, TABLE } from "../table.ts";
+import { API_VERSION, type Capabilities, type Health, type HealthInside } from "../wire.ts";
+import { type App, answer, asWritten, openRoute, route, type Server, shownBy } from "./web.ts";
 
 export function systemRoutes(app: App, server: Server): void {
-  app.get(`${API}/health`, async (c) => {
+  // Loopback only: the local listener serves it, and the home-network listener does not (its row is not mobile). No name, path or text.
+  openRoute(app, server, "GET", "/metrics", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const type = "text/plain; version=0.0.4; charset=utf-8";
+    const numbers = server.metrics.render(server.places.count);
+    return asWritten(c.body(numbers, 200, { "Content-Type": type }));
+  });
+  openRoute(app, server, "GET", "/api/v1/health", async (c) => {
     const health: Health = { status: "ok", api: API_VERSION };
     const { session, isPage } = shownBy(c, server);
-    if (session === null || !isPage) return answer(c, health);
-    const unavailable = MISSING.map(({ method, path }) => `${method} ${API}${path}`);
-    return answer<HealthInside>(c, { ...health, kernel: await kernelOf(session), unavailable });
+    if (session === null || !isPage) return answer(c, health, 200, null, { isOwn: true });
+    const unavailable = TABLE.filter((entry) => missingOf(entry, server.ports) !== null).map(
+      (entry) => `${entry.method} ${entry.path}`,
+    );
+    const inside: HealthInside = { ...health, kernel: await kernelOf(session), unavailable };
+    // The words of the table and of the program. A kernel that does not answer is what this answer is for.
+    return answer(c, inside, 200, null, { isOwn: true });
   });
-  for (const { method, path } of MISSING)
-    route(app, server, method, path, () => {
-      throw new ApiError(501, "ERR_UNAVAILABLE", "this part is not built yet");
-    });
+  route(app, server, "GET", "/api/v1/capabilities", (c) =>
+    answer(c, capabilitiesOf(server), 200, null, { isOwn: true }),
+  );
+}
+
+/** Which routes answer and which do not. The same rows that make the routes make this list. */
+export function capabilitiesOf(server: Pick<Server, "ports">): Capabilities {
+  const shown = ({ method, path, group, who, mobile, via }: Entry) => ({
+    method,
+    path,
+    group,
+    who,
+    mobile,
+    via,
+  });
+  return {
+    api: API_VERSION,
+    available: TABLE.filter((entry) => missingOf(entry, server.ports) === null).map(shown),
+    unavailable: TABLE.flatMap((entry) => {
+      const reason = missingOf(entry, server.ports);
+      return reason === null ? [] : [{ ...shown(entry), reason }];
+    }),
+  };
 }
 
 async function kernelOf(session: Session): Promise<HealthInside["kernel"]> {

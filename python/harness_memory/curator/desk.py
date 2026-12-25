@@ -88,10 +88,12 @@ class Desk:
                 {
                     "skill": skill.id, "name": skill.name, "description": skill.description,
                     "source": skill.source, "only_by_name": skill.only_by_name,
-                    "asks_for": list(skill.asks_for),
+                    "asks_for": list(skill.asks_for), **catalog.standing(skill),
                 }
                 for skill in catalog.skills
             ],
+            # A person can bring these back.
+            "away": [one for one in catalog.away() if SKILL_ID.fullmatch(one)],
             "problems": [asdict(problem) for problem in catalog.problems],
         }  # fmt: skip
 
