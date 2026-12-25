@@ -409,6 +409,18 @@ def test_a_run_without_a_network_has_a_report_of_its_own(
     assert report["ok"] is True and f"last-{report['mode']}.json" == name
 
 
+@pytest.mark.usefixtures("local_tools")
+def test_the_check_of_a_copy_is_an_ordinary_one_also_behind_the_wall(
+    sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The landing of a gate runs these tests behind the wall too, and they look for the report and
+    the logs where an ordinary run leaves them."""
+    monkeypatch.setenv("HARNESS_NO_NETWORK", "1")
+    done = run_check(sandbox_repo, "--only", "private-data")
+    assert done.returncode == 0 and "check (partial): 1 passed" in done.stdout, done.stdout
+    assert (sandbox_repo / ".cache/check/private-data.log").is_file()
+
+
 def test_a_change_during_a_run_without_a_network_fails_it(
     sandbox_repo: Path, small_check: SmallCheck, monkeypatch: pytest.MonkeyPatch
 ) -> None:

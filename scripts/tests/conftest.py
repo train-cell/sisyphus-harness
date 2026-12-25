@@ -64,6 +64,8 @@ def small_check(monkeypatch: pytest.MonkeyPatch) -> SmallCheck:
 def run_check(root: Path, *args: str) -> "subprocess.CompletedProcess[str]":
     """Run the real script of the copy with this environment's tools."""
     environment = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(REPO / ".venv")}
+    # These tests may stand behind the wall themselves. The check of the copy is an ordinary one.
+    environment.pop("HARNESS_NO_NETWORK", None)
     for name in (".venv", "node_modules"):
         if not (root / name).exists():
             (root / name).symlink_to(REPO / name)
