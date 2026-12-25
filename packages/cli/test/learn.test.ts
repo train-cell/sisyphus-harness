@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { LEARNING_FLAGS } from "../src/work/flags.ts";
 import { startRun } from "./support/cut-off.ts";
+import { flat, runWithYes as withYes } from "./support/lessons.ts";
 import { allow } from "./support/stand-ins.ts";
 import type { Around, Said } from "./support/terminal.ts";
 import { bash, Workshop } from "./support/workshop.ts";
@@ -44,23 +45,8 @@ async function resetSwitches(): Promise<void> {
   expect((await shop.cli(["learn", "off"])).exit).toBe(0);
 }
 
-/**
- * A run in which the person says yes to each command it asks for, at another terminal, as the approval tests do. The run
- * waits for that answer, so a command that is asked about is run only when it is allowed.
- */
-async function runWithYes(words: readonly string[]): Promise<Said> {
-  let finished = false;
-  const going = shop.cli([...words, "--wait-minutes", "2"]).finally(() => {
-    finished = true;
-  });
-  while (!finished) {
-    const { questions } = await shop.at.owner.call("trust.approval_list", {});
-    const [first] = questions;
-    if (first === undefined) await new Promise((done) => setTimeout(done, 50));
-    else await allow(shop, first.short_code);
-  }
-  return going;
-}
+/** A run in which the person says yes to each command it asks for. */
+const runWithYes = (words: readonly string[]) => withYes(shop, words);
 
 /** A conversation of two runs: the first installs with npm, the person says to use pnpm, and the second run does that. */
 async function correctedConversation(): Promise<Said> {
@@ -297,8 +283,9 @@ describe("a try of a lesson is a run of its own", () => {
     const { second } = await trialConversation(() =>
       rmSync(join(shop.root, ".git"), { recursive: true, force: true }),
     );
-    expect(second.err).toMatch(/no commit in git to copy|δεν έχει commit στο git/);
-    expect(second.err).toContain("error: ERR_LEARN_ROOM");
+    expect(flat(second)).toMatch(/no commit in git to copy|δεν έχει commit στο git/);
+    // The sentence says it, so no code is there to puzzle over.
+    expect(second.err).not.toContain("ERR_");
   });
 });
 
@@ -446,7 +433,7 @@ describe("a learn that cannot try says why, and proposes nothing", () => {
       shop.limits({ day: { max_tokens: 0 }, month: { max_tokens: 0 } });
       const learned = await shop.cli(["learn", correction]);
       expect(learned.exit).not.toBe(0);
-      expect(`${learned.out}${learned.err}`).toContain(budget);
+      expect(flat(learned)).toContain(budget);
       expect(`${learned.out}${learned.err}`).not.toMatch(/learn yes/);
       // One refused try is one stored event, and it is the budget.
       expect(await learningNotes()).toEqual(["budget_is_out"]);
@@ -633,7 +620,7 @@ describe("a busy computer makes the trial wait, say it is paused, and lose nothi
       for (const settled = Date.now() + 3_000; Date.now() < settled; ) await allowNew();
       // The trial gives up at once here: the kernel sees that the client of its command has left. Its wait of 30 s is open.
       const paused = await shop.cli(["learn", correction]);
-      expect(`${paused.out}${paused.err}`).toContain(PAUSED[name] ?? "");
+      expect(flat(paused)).toContain(PAUSED[name] ?? "");
       expect(await learningNotes()).toEqual(["computer_busy"]);
       // Nothing is lost: the person's run finishes its command, then asks the person whether its answer is right. The test says yes.
       const exit = holder.gone;

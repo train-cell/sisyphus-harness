@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ReplayServer } from "@harness/testkit";
+import type { ReplayServer, ReplayServerOptions } from "@harness/testkit";
 import {
   kernelBinary,
   removeHome,
@@ -73,7 +73,8 @@ export class Workshop {
     return execFileSync("git", all, { encoding: "utf8" });
   }
 
-  async scene(turns: unknown[]): Promise<ReplayServer> {
+  /** `time`: for a model that takes the time that its turns name, or as long as the test wants. Else nothing waits. */
+  async scene(turns: unknown[], time?: ReplayServerOptions): Promise<ReplayServer> {
     this.#count += 1;
     const folder = join(this.at.home, "..", `έργο ${this.#count}`);
     mkdirSync(folder);
@@ -84,13 +85,13 @@ export class Workshop {
     this.git("add", ".");
     this.git("commit", "--quiet", "-m", "first");
     this.#model = null;
-    return this.modelSays(turns);
+    return this.modelSays(turns, time);
   }
 
   /** What the model says from now on. It stays at its address, because a model at another one is another model. */
-  async modelSays(turns: unknown[]): Promise<ReplayServer> {
+  async modelSays(turns: unknown[], time?: ReplayServerOptions): Promise<ReplayServer> {
     if (this.#model !== null && isOpen(this.#model)) return this.#model.goOn(cassetteOf(turns));
-    const { server } = await replay("openai", turns);
+    const { server } = await replay("openai", turns, {}, time);
     this.#model = server;
     const model = { id: "replay-model", context_window: 128_000, max_output_tokens: 4_096 };
     const provider = {

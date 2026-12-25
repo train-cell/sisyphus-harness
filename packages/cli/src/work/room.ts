@@ -35,12 +35,12 @@ import { chooseForRun } from "./route.ts";
 type Env = Readonly<Record<string, string | undefined>>;
 
 /** What one try may use: 30,000 tokens, 12 turns and 5 minutes. The budget of the day and of the month is checked by the kernel. */
-export const TRIAL_CAPS: Caps = {
+export const TRIAL_CAPS = {
   max_tokens: 30_000,
   max_turns: 12,
   max_wall_ms: 5 * 60_000,
   max_cost_usd: 0.25,
-};
+} as const satisfies Caps;
 
 /** The surface of the command line that a trial needs: the environment, how it looks, and what it says while it works. */
 export interface Trial {
@@ -102,9 +102,6 @@ export function roomFor(given: RoomGiven): Replayer {
         note: trial.note,
         signal: stop.signal,
       };
-      trial.note(
-        "· a lesson is tried in a copy of the project: nobody is asked, and your files are not changed",
-      );
       await work(options);
       signal.throwIfAborted();
       const [round] = await roundsOf(await recordedInKernel(system, grant.run.run_id));

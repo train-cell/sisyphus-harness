@@ -38,7 +38,7 @@ import { WORKER } from "../work/detach.ts";
 import { storedFlags } from "../work/flags.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
-import { takenBack } from "../work/learn.ts";
+import { quietly, takenBack } from "../work/learn.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
@@ -257,9 +257,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
             appHome: kernel.appHome,
             project: { project_id: kept.ref.project_id, root: kept.ref.root },
             model: { model_id: model.info.id, provider_id: model.provider.id },
-            trial: { env: io.env, look, note },
+            trial: { env: io.env, look, note: quietly(output, look) },
           },
-          before.contract.run_id,
+          { runId: before.contract.run_id, goal: words },
         );
   const beginning = async () => {
     const { root } = project.ref;

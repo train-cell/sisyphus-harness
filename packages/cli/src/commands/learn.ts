@@ -20,7 +20,14 @@ import { findRun } from "../runs.ts";
 import { fit, wrapped } from "../show/look.ts";
 import { askPython, refusalIn } from "../trials/python.ts";
 import { EVERY_MODEL, isOn, LEARNING_FLAGS, storedFlags } from "../work/flags.ts";
-import { type LearnPlace, learnedLines, NOT_TRIED, runsOf, withLearner } from "../work/learn.ts";
+import {
+  type LearnPlace,
+  learnedLines,
+  NOT_TRIED,
+  quietly,
+  runsOf,
+  withLearner,
+} from "../work/learn.ts";
 import { chooseModel } from "../work/provider.ts";
 import type { Trial } from "../work/room.ts";
 
@@ -122,7 +129,7 @@ async function learnCommand({ given, output, kernel, io, look }: Invocation): Pr
   if (!kernel.hasHome) throw new UsageError("there is no conversation yet");
   const system = await kernel.system();
   const run = await system.call("run.get", { run_id: await findRun(system, "last") });
-  const trial = { env: io.env, look, note: (text: string) => output.note(look.quiet(`· ${text}`)) };
+  const trial = { env: io.env, look, note: quietly(output, look) };
   const place = await placeOf(kernel.appHome, run, trial);
   const learned = await withLearner(system, place, async (learner) =>
     learner.learn(
@@ -131,7 +138,7 @@ async function learnCommand({ given, output, kernel, io, look }: Invocation): Pr
       io.interrupted,
     ),
   );
-  output.result(learned, () => learnedLines(learned).join("\n"));
+  output.result(learned, () => learnedLines(learned, look).join("\n"));
   return NOT_TRIED.has(learned.code) ? EXIT.failedCheck : EXIT.success;
 }
 

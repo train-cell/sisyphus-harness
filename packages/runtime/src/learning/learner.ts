@@ -53,6 +53,8 @@ export interface LearnerDeps {
   readonly redact: Redact;
   /** Runs the example of a test in a copy of the project (trial.ts, `replayIn`). */
   readonly replay: Replayer;
+  /** Called once before the first try: two tries take minutes and tokens, and the person hears of them before they begin. */
+  readonly beforeTries?: (lesson: Pick<Lead, "line" | "language">) => void;
   /** Null when the memory program is not there. Then only rules are changed or made. */
   readonly skills: SkillDesk | null;
   /** The files in which the person keeps rules for the AI, such as `AGENTS.md`. They are only read. */
@@ -302,6 +304,7 @@ export class Learner {
     const isAllowed = () => mayWrite(system, { ofLiveVersion: draft.live !== null, ofWhatIsInUse });
     // Two replays cost time, so the switches are asked first, and again after them.
     if (!(await isAllowed())) return ["switched_off", {}];
+    this.#deps.beforeTries?.({ line, language: lead.language });
     const outcome = await tryLesson(test, draft.guidance, replay, signal);
     if (outcome === "passes_without") return ["works_without_it", {}];
     if (outcome === "does_not_help") return ["does_not_help", {}];
@@ -354,7 +357,7 @@ export class Learner {
   #told(code: LearnedCode, way: Way, language: Language, more: Partial<Learned> = {}): Learned {
     const explanation = explain(code, language, more.proposal?.reason ?? null);
     const nothing = { reason: null, source: null, where: null, proposal: null, error: null };
-    return { code, way, explanation, ...nothing, ...more };
+    return { code, way, language, explanation, ...nothing, ...more };
   }
 
   /** Says what came of it, and notes it. */

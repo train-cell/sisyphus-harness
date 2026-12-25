@@ -53,6 +53,8 @@ export interface Proposal {
 export interface Learned {
   readonly code: LearnedCode;
   readonly way: Way;
+  /** The language of the person in this message. Everything that is said about the lesson is in it. */
+  readonly language: Language;
   /** The sentence for the person, in the language of the person. */
   readonly explanation: string;
   /** Why the message was taken as it was: the reason of the recognition. */

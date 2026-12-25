@@ -43,6 +43,13 @@ const page = (from: Command, name = from.name): Slash => ({
   from,
   run: (desk, words) => acts.page(desk, from, words, name),
 });
+const pageOfLearning = (from: Command): Slash => ({
+  ...page(from),
+  run: (desk, words) => {
+    desk.stopLearning();
+    return acts.page(desk, from, words, from.name);
+  },
+});
 const pageOfRun = (from: Command): Slash => ({
   ...page(from),
   takes: RUN,
@@ -199,9 +206,9 @@ export const SLASH: readonly Slash[] = [
   page(modelsUse),
   page(hooks),
   page(flags),
-  page(learn),
-  page(learnOn),
-  page(learnOff),
+  pageOfLearning(learn),
+  pageOfLearning(learnOn),
+  pageOfLearning(learnOff),
   page(sandbox),
   page(doctor),
   { name: "quit", takes: "", summary: "leave", run: (desk) => desk.front.leave() },

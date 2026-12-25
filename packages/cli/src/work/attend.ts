@@ -21,7 +21,7 @@ import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { Job } from "./begin.ts";
 import { hookFolders } from "./hook-places.ts";
-import { isWorthALine, type LearnPlace, learnedLines, lookAfter, runsOf } from "./learn.ts";
+import { type LearnPlace, learnAfter, quietly } from "./learn.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
 import { takeoverAfter } from "./takeover.ts";
@@ -34,8 +34,12 @@ export interface Stage extends Lines {
   begins(job: Job): Promise<void>;
   /** The run has ended, and another model goes on with the task. */
   goesOver(notice: string): Promise<void>;
+  /** The task has its result, and this is what the harness still does of its own. Whatever the person does next ends it. */
+  afterwards(work: Afterwards): void;
   readonly sitting: Sitting;
 }
+
+export type Afterwards = (signal: AbortSignal) => Promise<void>;
 
 /** `run` and `resume` hand on what they were called with, so a stage reaches this place through them. */
 type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & {
@@ -51,7 +55,6 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
   const word = new PersonsWord();
   for (let job = first; ; ) {
     const { result, model } = await oneRun(surface, job, word);
-    await lookAfterRun(surface, job, model);
     await tellOfRise(system, job, output, look);
     // Each agent of a task has asked every other model that could go on with its work.
     const next =
@@ -66,7 +69,10 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
       const seen = await secondLook({
         ...{ around, env: io.env, system, job, model, receipt, signal: io.interrupted },
       });
-      return tell(surface, job.grant.run.run_id, result, seen);
+      const exit = await tell(surface, job.grant.run.run_id, result, seen);
+      // The task has its result and its exit code now, and nothing that follows changes them.
+      if (!io.interrupted.aborted) await learnFrom(surface, first, model);
+      return exit;
     }
     // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
     if (stage !== undefined) await stage.goesOver(next.notice);
@@ -79,22 +85,20 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
   }
 }
 
-/** After a run: the learner looks at the newest message of the conversation. A line is shown only when there is one to show. */
-async function lookAfterRun(surface: Surface, job: Job, model: KnownModel): Promise<void> {
-  const { io, output, kernel, look } = surface;
-  const system = await kernel.system();
-  const { run } = job.grant;
+/** The words with which the task began are looked at once, when it is over: another model that took it over brought none of the person. */
+async function learnFrom(surface: Surface, first: Job, model: KnownModel): Promise<void> {
+  const { io, output, kernel, look, stage } = surface;
+  const { session_id, project, goal } = first.grant.run.contract;
   const place: LearnPlace = {
     appHome: kernel.appHome,
-    project: { project_id: run.contract.project.project_id, root: run.contract.project.root },
+    project: { project_id: project.project_id, root: project.root },
     model: { model_id: model.info.id, provider_id: model.provider.id },
-    trial: { env: io.env, look, note: (text) => output.note(look.quiet(`· ${text}`)) },
+    trial: { env: io.env, look, note: quietly(output, look) },
   };
-  const runs = await runsOf(system, run.contract.session_id);
-  const undone = job.undone === undefined ? {} : { undone: job.undone };
-  const learned = await lookAfter(system, place, { runs, ...undone }, io.interrupted);
-  if (learned === null || !isWorthALine(learned)) return;
-  for (const text of learnedLines(learned)) output.note(look.quiet(`· ${text}`));
+  const task = { session_id, goal, undone: first.undone };
+  const learn: Afterwards = (signal) => learnAfter(kernel, place, task, signal);
+  if (stage === undefined) await learn(io.interrupted);
+  else stage.afterwards(learn);
 }
 
 /** What a run and every agent below it get from this surface. */
