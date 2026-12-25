@@ -89,7 +89,11 @@ function rightsOf(path: string): string | null {
 
 /** The pairing programs of this home that run now: the process table keeps each process's environment, which names the home. */
 function pairingLeftBehind(): string[] {
-  const table = execFileSync("ps", ["-Eww", "-axo", "pid=,command="], { encoding: "utf8" });
+  const table = execFileSync("ps", ["-Eww", "-axo", "pid=,command="], {
+    encoding: "utf8",
+    // The table keeps every process's environment: with a busy machine it is past the default 1 MB of a child process.
+    maxBuffer: 64 << 20,
+  });
   const home = `APP_HOME=${shop.at.home}`;
   return table
     .split("\n")
