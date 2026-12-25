@@ -39,6 +39,8 @@ if mode == "no-report":
     sys.exit(0)
 if mode == "main-moves":
     git(root.parents[1], "commit", "-q", "--allow-empty", "-m", "somebody else")
+if mode == "main-is-left":
+    git(root.parents[1], "switch", "-q", "-c", "elsewhere")
 if mode == "hangs":
     (root.parents[1] / ".cache/started").touch()
     time.sleep(120)
@@ -281,6 +283,16 @@ def test_main_that_moves_during_the_check_stops_the_landing(project: Path) -> No
     assert git(project, "log", "-1", "--format=%s", "main") == "somebody else"
     assert git(project, "status", "--porcelain") == ""
     assert not (project / "work.txt").exists()
+
+
+def test_another_branch_in_the_checkout_does_not_move_in_the_place_of_main(project: Path) -> None:
+    """The check takes an hour, and somebody may go on with other work in the checkout meanwhile."""
+    before = git(project, "rev-parse", "main")
+    done = land(project, FAKE_CHECK="main-is-left")
+    assert done.returncode != 0 and "is not on main any more" in done.stderr, done.stdout
+    assert "is on main as" not in done.stdout
+    assert git(project, "rev-parse", "main") == git(project, "rev-parse", "elsewhere") == before
+    assert git(project, "status", "--porcelain") == ""
 
 
 @pytest.mark.parametrize("name", ["SIGTERM", "SIGKILL"])

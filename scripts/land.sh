@@ -116,6 +116,8 @@ git add docs/EVIDENCE-LEDGER.md docs/HANDOFF.md
 rest="$(git status --porcelain | grep -v '^M  ' || true)"
 [ -z "$rest" ] || fail "the check left files behind: $rest"
 commit_records "$names"
+# The check took long. If somebody has left main meanwhile, the next command would move another branch.
+[ "$(git -C "$main" symbolic-ref --quiet --short HEAD)" = main ] || fail "the checkout $main is not on main any more"
 git -C "$main" merge -q --ff-only "$(git rev-parse HEAD)" || fail "main changed in the meantime"
 mkdir -p "$main/.cache/check"
 cp "$stage/.cache/check/last-full.json" "$main/.cache/check/last-full.json"
