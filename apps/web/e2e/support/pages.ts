@@ -40,7 +40,12 @@ export async function signIn(page: Page, url: string, code: string): Promise<voi
   await page.goto(url);
   await page.getByRole("textbox", { name: /code|κωδικός/i }).fill(code);
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: /sign out|αποσύνδεση/i })).toBeVisible();
+  // On a narrow window the pages stand behind the menu.
+  await expect(
+    page
+      .getByRole("navigation", { name: /studio/i })
+      .or(page.getByRole("button", { name: /^(?:menu|μενού)$/i })),
+  ).toBeVisible();
 }
 
 /** The choices of a person who was here before. */
@@ -49,8 +54,8 @@ export async function prefers(
   { theme = "dark", language = "en" }: { theme?: string; language?: string },
 ): Promise<void> {
   await context.addInitScript(
-    // The empty page before the first one has no place to keep anything.
-    (kept) => location.protocol === "http:" && localStorage.setItem("layout", kept),
+    // The empty page before the first one has no place to keep anything, and neither has a preview.
+    (kept) => location.protocol === "http:" && self === top && localStorage.setItem("layout", kept),
     JSON.stringify({ theme, language }),
   );
 }

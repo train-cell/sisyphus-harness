@@ -23,7 +23,7 @@ beforeAll(async () => {
 });
 afterAll(() => lab.close());
 
-const project = { id: "demo", name: "demo", branch: "main" };
+const project = { id: "demo", name: "demo", branch: async () => "main" };
 const goals: { session_id: string; goal: string }[] = [];
 // stands in: the terminal that continues a session, which lives outside this server.
 const continueRun: NonNullable<Ports["continueRun"]> = async (wish) => {
@@ -117,6 +117,11 @@ describe("the list of runs", () => {
     expect(await ids(browser, `?session_id=${id}`)).toEqual(["run-list-second"]);
     expect(await ids(browser, "?origin_id=cron_run")).toEqual([]);
     expect(await ids(browser, "?limit=1")).toHaveLength(1);
+    // The contract of the run knows how its project is called, and the summary has only the ID.
+    const { contract } = await lab.at.system.call("run.get", { run_id: "run-list-second" });
+    expect((await browser.read<RunList>("/runs?limit=1")).projects).toEqual({
+      demo: contract.project.display_name,
+    });
   });
 
   it("gives a session for some projects all of its own, however many newer ones others have", async () => {

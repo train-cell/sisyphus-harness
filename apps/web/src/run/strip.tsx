@@ -1,17 +1,22 @@
 /** The bar of a run: which project and branch, what it may do, what it does now, what is left of its limits, and the way to stop it. */
 import type { CancelBody, Run, RunView } from "@harness/bff/wire";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ApiFailed, change, isUncertain, newCommand } from "./api.ts";
-import { type Followed, useNow } from "./data.ts";
-import { type Format, useFormat } from "./format.ts";
-import type { Sign } from "./icons.tsx";
-import { Button, State, type Tone, Wrong } from "./parts.tsx";
-import { oneLine } from "./text.ts";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ApiFailed, change, isUncertain, newCommand } from "../api/client.ts";
+import { linkTo, pathTo } from "../ui/address.ts";
+import { type Format, useFormat } from "../ui/format.ts";
+import { useNow } from "../ui/hooks.ts";
+import { Button, State, Wrong } from "../ui/parts.tsx";
+import { oneLine } from "../ui/text.ts";
+import { useWords, type Words } from "../words/index.ts";
+import type { Followed } from "./data.ts";
+import { endOf } from "./proof.ts";
+import { questionsOf } from "./question.tsx";
 import type { Doing, Spent } from "./timeline.ts";
-import { useWords, type Words } from "./words/index.ts";
 
 /** The part of the window that the bar may take. */
 const MOST_OF_WINDOW = 0.35;
+
+const WAY = "py-1 text-sm underline underline-offset-4 hover:text-amber";
 
 interface StripProps {
   readonly view: RunView;
@@ -63,7 +68,15 @@ export function Strip({ view: { run, branch }, title, followed, waiting, onStopp
         >
           {title}
         </h1>
-        <p className="mt-1 text-secondary">{modeAbout}</p>
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-5">
+          <p className="text-secondary">{modeAbout}</p>
+          <a {...linkTo(`/work/files/${run.run_id}`)} className={WAY}>
+            {words.strip.files}
+          </a>
+          <a {...linkTo(pathTo("/work/split", "run", run.run_id))} className={WAY}>
+            {words.strip.beside}
+          </a>
+        </div>
       </div>
       <div
         ref={place}
@@ -92,7 +105,7 @@ export function Strip({ view: { run, branch }, title, followed, waiting, onStopp
   );
 }
 
-function Part({ name, children }: { name: string; children: React.ReactNode }) {
+export function Part({ name, children }: { name: string; children: React.ReactNode }) {
   return (
     <div className="flex min-w-0 gap-1.5">
       <dt className="shrink-0 text-muted">{name}</dt>
@@ -101,35 +114,23 @@ function Part({ name, children }: { name: string; children: React.ReactNode }) {
   );
 }
 
-const STATES: Readonly<Record<string, readonly [Sign, Tone]>> = {
-  succeeded: ["check", "good"],
-  failed: ["cross", "bad"],
-  cancelled: ["stop", "warn"],
-  budget_exhausted: ["clock", "warn"],
-  waiting_approval: ["ask", "warn"],
-  waiting_input: ["ask", "warn"],
-  paused: ["pause", "warn"],
-  reconciling: ["warn", "warn"],
-};
-
-function Now({ run, doing, waiting }: { run: Run; doing: Doing; waiting: number }) {
+/** What the run does at this moment, or how it has ended. */
+export function Now({ run, doing, waiting }: { run: Run; doing: Doing; waiting: number }) {
   const words = useWords();
   if (run.receipt === undefined && waiting > 0)
     return (
-      <a href="#questions" className="underline-offset-4 hover:underline">
+      <a href={`#${questionsOf(run.run_id)}`} className="underline-offset-4 hover:underline">
         <State sign="ask" tone="warn">
           {words.question.many(waiting)}
         </State>
       </a>
     );
-  const [sign, tone] = STATES[run.state] ?? (["dot", "quiet"] as const);
+  const { text, sign, tone } = endOf(run, words);
   const isAtWork = run.state === "running" || run.state === "verifying";
   const reason = run.state_reason;
   return (
     <State sign={sign} tone={isAtWork ? "warn" : tone} isAtWork={isAtWork}>
-      {isAtWork && doing.what !== "nothing"
-        ? doingText(doing, words)
-        : (words.states[run.state] ?? run.state)}
+      {isAtWork && doing.what !== "nothing" ? doingText(doing, words) : text}
       {reason !== undefined && !isAtWork && (
         <span className="font-normal text-secondary">
           {" – "}
@@ -146,7 +147,7 @@ const doingText = (doing: Doing, words: Words): string =>
     : words.activity[doing.what];
 
 /** What is left of the limits. Without a limit nothing can run out, so then it says what was used. */
-function leftOf(run: Run, spent: Spent, now: number, words: Words, format: Format): string {
+export function leftOf(run: Run, spent: Spent, now: number, words: Words, format: Format): string {
   const { max_turns, max_tokens, max_wall_ms, max_cost_usd } = run.contract.caps;
   const { strip } = words;
   const about = spent.isCounted ? "" : `${strip.about} `;
@@ -172,8 +173,9 @@ interface StopProps {
   readonly onOver: () => void;
 }
 
-function Stop({ run, onStopped, onOver }: StopProps) {
+export function Stop({ run, onStopped, onOver }: StopProps) {
   const words = useWords();
+  const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [isBusy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -221,7 +223,7 @@ function Stop({ run, onStopped, onOver }: StopProps) {
       </Button>
       <dialog
         ref={dialog}
-        aria-labelledby="stop-title"
+        aria-labelledby={id}
         onClose={() => {
           setNote(null);
           setError(null);
@@ -229,7 +231,7 @@ function Stop({ run, onStopped, onOver }: StopProps) {
         className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border border-strong bg-surface p-5 text-primary backdrop:bg-canvas/80 sm:p-6"
       >
         <div className="space-y-4">
-          <h2 id="stop-title" className="text-lg font-semibold">
+          <h2 id={id} className="text-lg font-semibold">
             {words.stop.title}
           </h2>
           <p className="text-secondary">{words.stop.about}</p>

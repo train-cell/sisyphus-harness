@@ -11,8 +11,9 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { flipping } from "../../tools/test/support/flipper.ts";
+import type { FileText, FileTree, NewPreview, PictureWish } from "../src/wire.ts";
 import { Lab } from "./support/lab.ts";
-import { ALL, Browser, codeOf } from "./support/web.ts";
+import { ALL, Browser, BUILT, codeOf, dataOf, send } from "./support/web.ts";
 
 const SECRET = "the secret of the other place";
 const SECRET_VALUE = "value-kept-by-the-kernel-7731";
@@ -63,7 +64,7 @@ afterAll(async () => {
   await rm(outside, { recursive: true, force: true });
 });
 
-const project = { id: "demo", name: "demo", branch: "main" };
+const project = { id: "demo", name: "demo", branch: async () => "main" };
 
 describe("the files of the project", () => {
   it("are listed as the folder has them, and a link is listed as a link and not followed", async () => {
@@ -110,7 +111,7 @@ describe("the files of the project", () => {
     expect([missing.status, codeOf(missing)]).toEqual([404, "ERR_NOT_FOUND"]);
   });
 
-  it("is not there for a session of another project, and not built without a project folder", async () => {
+  it("is not there for a session of another project, and without a project folder the address has to name a run", async () => {
     const server = await lab.serve({ ports: { ...lab.ports, project, root: folder } });
     const other = await Browser.signIn(server, { projects: new Set(["other"]) });
     const hidden = await other.get("/files/tree");
@@ -118,7 +119,26 @@ describe("the files of the project", () => {
     const bare = await lab.serve();
     const none = await Browser.signIn(bare, ALL);
     const unbuilt = await none.get("/files/content?path=a.txt");
-    expect([unbuilt.status, codeOf(unbuilt)]).toEqual([501, "ERR_UNAVAILABLE"]);
+    expect([unbuilt.status, codeOf(unbuilt)]).toEqual([400, "ERR_NO_PROJECT"]);
+  });
+
+  it("of a run are read where the run works, also when the server stands in no project", async () => {
+    await lab.run("run-elsewhere");
+    await writeFile(join(lab.root, "of-the-run.md"), "# του run\n");
+    const browser = await Browser.signIn(await lab.serve(), ALL);
+    const text = await browser.read<FileText>(
+      "/files/content?run=run-elsewhere&path=of-the-run.md",
+    );
+    expect(text).toMatchObject({ path: "of-the-run.md", text: "# του run\n", redacted: false });
+    const tree = await browser.read<FileTree>("/files/tree?run=run-elsewhere");
+    expect(tree.items.map(({ path }) => path)).toContain("of-the-run.md");
+    const out = await browser.get("/files/content?run=run-elsewhere&path=../x");
+    expect([out.status, codeOf(out)]).toEqual([403, "ERR_PATH_OUTSIDE"]);
+    const none = await browser.get("/files/tree?run=run-nobody-knows");
+    expect([none.status, codeOf(none)]).toEqual([404, "ERR_NOT_FOUND"]);
+    const other = await Browser.signIn(browser.server, { projects: new Set(["other"]) });
+    const foreign = await other.get("/files/content?run=run-elsewhere&path=of-the-run.md");
+    expect([foreign.status, codeOf(foreign)]).toEqual([404, "ERR_NOT_FOUND"]);
   });
 
   it("the git folder is hidden at every depth, in any letter case, and a file in it, a link to it, or a file named .git is refused", async () => {
@@ -321,5 +341,124 @@ describe("the files of the project", () => {
     const browser = await Browser.signIn(server, ALL);
     const answer = await browser.get("/files/content?path=pipe");
     expect([answer.status, codeOf(answer)]).toEqual([400, "ERR_PATH_KIND"]);
+  });
+});
+
+describe("the pictures of the project", () => {
+  // The smallest PNG that a browser draws: one point.
+  const PNG = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const wish = (path: string, run?: string): PictureWish => ({
+    ...{ kind: "picture", path, theme: "dark", language: "el" },
+    ...(run === undefined ? {} : { run }),
+  });
+  const shownBy = async (browser: Browser, given: PictureWish): Promise<string> => {
+    const asked = await browser.post("/files/preview", given);
+    expect([asked.status, asked.status === 201 ? "" : codeOf(asked)]).toEqual([201, ""]);
+    const answer = await send(browser.server, "GET", dataOf<NewPreview>(asked).path, {
+      cookie: browser.cookie,
+      "sec-fetch-site": "same-origin",
+      "sec-fetch-dest": "iframe",
+    });
+    expect(answer.status).toBe(200);
+    return answer.text;
+  };
+
+  beforeAll(async () => {
+    await writeFile(join(folder, "dir", "point α.png"), PNG);
+    await writeFile(join(folder, "no.png"), "<script>alert(1)</script>");
+    await writeFile(join(folder, "looks.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+    await writeFile(join(folder, "id_rsa.png"), PNG);
+    await writeFile(join(outside, "point.png"), PNG);
+    await symlink(join(outside, "point.png"), join(folder, "out.png"));
+  });
+
+  it("are sent with every byte of theirs, and the frame may load nothing else", async () => {
+    const server = await lab.serve({ page: BUILT, ports: { ...lab.ports, project, root: folder } });
+    const browser = await Browser.signIn(server, ALL);
+    const shown = await shownBy(browser, wish("dir/point α.png"));
+    expect(shown).toContain(`data:image/png;base64,${PNG.toString("base64")}`);
+  });
+
+  it("are not shown when a stored secret is in them, at any place, and with any beginning", async () => {
+    const server = await lab.serve({ page: BUILT, ports: { ...lab.ports, project, root: folder } });
+    const browser = await Browser.signIn(server, ALL);
+    // A comment of a picture has any text. Each beginning gives the secret other letters in the address, which is written in base64. One
+    // secret lies over the place where a question to the kernel ends and the next one begins, with so few letters before it that they alone
+    // say nothing, and one is far behind it.
+    const overTheEdge = 1_499_995 - PNG.length;
+    for (const before of [0, 1, 2, overTheEdge, 5_000_000]) {
+      const picture = Buffer.concat([PNG, Buffer.alloc(before), Buffer.from(SECRET_VALUE)]);
+      await writeFile(join(folder, "says.png"), picture);
+      const refused = await browser.post("/files/preview", wish("says.png"));
+      expect([before, refused.status, codeOf(refused)]).toEqual([before, 403, "ERR_PATH_HIDDEN"]);
+      expect(refused.text).not.toContain(SECRET_VALUE);
+    }
+  });
+
+  it("of a run are read where the run works", async () => {
+    await lab.run("run-with-a-picture");
+    await writeFile(join(lab.root, "of-the-run.png"), PNG);
+    const browser = await Browser.signIn(await lab.serve({ page: BUILT }), ALL);
+    const shown = await shownBy(browser, wish("of-the-run.png", "run-with-a-picture"));
+    expect(shown).toContain(PNG.toString("base64"));
+    const other = await Browser.signIn(browser.server, { projects: new Set(["other"]) });
+    const foreign = await other.post(
+      "/files/preview",
+      wish("of-the-run.png", "run-with-a-picture"),
+    );
+    expect([foreign.status, codeOf(foreign)]).toEqual([404, "ERR_NOT_FOUND"]);
+  });
+
+  it("are told from what only has the name of one, and the rules for every file hold for them too", async () => {
+    const server = await lab.serve({ page: BUILT, ports: { ...lab.ports, project, root: folder } });
+    const browser = await Browser.signIn(server, ALL);
+    const refused = async (path: string) => {
+      const answer = await browser.post("/files/preview", wish(path));
+      return [path, answer.status, codeOf(answer)];
+    };
+    for (const [path, status, code] of [
+      ["no.png", 415, "ERR_NO_PICTURE"],
+      // It is a page of its own, and it is shown as one, from its text.
+      ["looks.svg", 415, "ERR_NO_PICTURE"],
+      ["a.txt", 415, "ERR_NO_PICTURE"],
+      ["none.png", 404, "ERR_NOT_FOUND"],
+      ["dir", 400, "ERR_PATH_KIND"],
+      ["out.png", 403, "ERR_PATH_OUTSIDE"],
+      ["../x.png", 403, "ERR_PATH_OUTSIDE"],
+      [".git/config", 403, "ERR_PATH_HIDDEN"],
+      ["id_rsa", 403, "ERR_PATH_HIDDEN"],
+    ] as const)
+      expect(await refused(path)).toEqual([path, status, code]);
+    const empty = await browser.post("/files/preview", { ...wish("a.png"), path: "" });
+    expect(empty.status).toBe(400);
+  });
+
+  it("wait for their frame only up to a size that a computer has room for", async () => {
+    // The largest file that the tools read is 8 MiB, and 11 million letters as an address: four have room, a fifth waits for a frame to open.
+    const largest = Buffer.concat([PNG, Buffer.alloc((8 << 20) - PNG.length)]);
+    await writeFile(join(folder, "largest.png"), largest);
+    await writeFile(join(folder, "too-large.png"), Buffer.concat([largest, Buffer.alloc(1)]));
+    const server = await lab.serve({
+      page: BUILT,
+      ports: { ...lab.ports, project, root: folder },
+    });
+    const browser = await Browser.signIn(server, ALL);
+    const ask = (path: string) => browser.post("/files/preview", wish(path));
+    const first = await ask("largest.png");
+    const others = [await ask("largest.png"), await ask("largest.png"), await ask("largest.png")];
+    expect([first, ...others].map(({ status }) => status)).toEqual([201, 201, 201, 201]);
+    const fifth = await ask("largest.png");
+    expect([fifth.status, codeOf(fifth)]).toEqual([429, "ERR_TOO_MANY"]);
+    await send(server, "GET", dataOf<NewPreview>(first).path, {
+      cookie: browser.cookie,
+      "sec-fetch-site": "same-origin",
+      "sec-fetch-dest": "iframe",
+    });
+    expect((await ask("largest.png")).status).toBe(201);
+    const above = await ask("too-large.png");
+    expect([above.status, codeOf(above)]).toEqual([413, "ERR_FILE_TOO_LARGE"]);
   });
 });

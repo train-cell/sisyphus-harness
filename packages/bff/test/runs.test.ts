@@ -14,7 +14,7 @@ beforeAll(async () => {
 });
 afterAll(() => lab.close());
 
-const project = { id: "demo", name: "Δοκιμή", branch: "main" };
+const project = { id: "demo", name: "Δοκιμή", branch: async () => "main" };
 
 describe("a new run", () => {
   const runsWith = async (goal: string): Promise<string[]> => {
@@ -28,7 +28,10 @@ describe("a new run", () => {
   it("begins once for one command, whatever the browser sends again", async () => {
     const { begin, ports } = lab;
     const browser = await Browser.signIn(await lab.serve({ ports: { ...ports, begin, project } }));
-    expect((await browser.read<SessionView>("/auth/session")).project).toEqual(project);
+    expect((await browser.read<SessionView>("/auth/session")).project).toEqual({
+      ...project,
+      branch: "main",
+    });
     const body = { command_id: "begin-one", goal: "Διόρθωσε το README, please", mode: "ask" };
     const answers = await Promise.all([1, 2, 3].map(() => browser.post("/runs", body)));
     const [first] = answers.map((answer) => dataOf<Begun>(answer));

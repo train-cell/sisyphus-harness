@@ -31,10 +31,10 @@ export const inFolder = (root: string, path: string, most: number): Promise<Foun
       const seen = await statAt(place);
       if (seen === null) return { kind: "nothing" };
       if (seen.isDirectory()) return { kind: "folder" };
-      if (seen.isSymbolicLink())
-        return (await isPipe(place))
-          ? { kind: "other" }
-          : { kind: "link", to: await readlink(place) };
+      if (seen.isSymbolicLink()) {
+        if (await isPipe(place)) return { kind: "other" };
+        return linkAt(place);
+      }
       if (!seen.isFile()) return { kind: "other" };
       return opened<Found>(place, { kind: "other" }, async (file, now) => {
         if (now.size > most) return { kind: "big" };
@@ -115,6 +115,17 @@ async function statAt(place: string): Promise<Stats | null> {
     return await lstat(place);
   } catch (error) {
     if (["ENOENT", "ENOTDIR"].includes(codeOf(error))) return null;
+    throw error;
+  }
+}
+
+/** Where a link leads. It can be gone since the look at it, or something else can have its name. */
+async function linkAt(place: string): Promise<Found> {
+  try {
+    return { kind: "link", to: await readlink(place) };
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return { kind: "nothing" };
+    if (codeOf(error) === "EINVAL") return { kind: "other" };
     throw error;
   }
 }

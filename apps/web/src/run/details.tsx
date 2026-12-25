@@ -1,17 +1,19 @@
 /** The contract of the run, and what it did outside of its own record. */
 import type { RunView } from "@harness/bff/wire";
-import { useSigned } from "./data.ts";
-import { useFormat } from "./format.ts";
-import { CommandLine, Fact, Facts, State } from "./parts.tsx";
-import { Prose } from "./safe-text.tsx";
-import { plain } from "./text.ts";
+import { useId } from "react";
+import { useSigned } from "../api/session.ts";
+import { useFormat } from "../ui/format.ts";
+import { CommandLine, Fact, Facts, State } from "../ui/parts.tsx";
+import { Prose } from "../ui/safe-text.tsx";
+import { plain } from "../ui/text.ts";
+import { useWords } from "../words/index.ts";
 import type { Spent } from "./timeline.ts";
-import { useWords } from "./words/index.ts";
 
 export function Details({ view, spent }: { view: RunView; spent: Spent }) {
   const words = useWords();
   const format = useFormat();
   const { command } = useSigned();
+  const id = useId();
   const { run, effects, approvals } = view;
   const { contract } = run;
   const { privacy, caps, project } = contract;
@@ -79,8 +81,8 @@ export function Details({ view, spent }: { view: RunView; spent: Spent }) {
           <CommandLine>{`${command} watch ${run.run_id}`}</CommandLine>
         </Fact>
       </Facts>
-      <section aria-labelledby="answers" className="space-y-2">
-        <h3 id="answers" className="font-semibold">
+      <section aria-labelledby={`${id}-answers`} className="space-y-2">
+        <h3 id={`${id}-answers`} className="font-semibold">
           {words.details.answers}
         </h3>
         {approvals.answers.length === 0 && (
@@ -101,8 +103,8 @@ export function Details({ view, spent }: { view: RunView; spent: Spent }) {
           ))}
         </ul>
       </section>
-      <section aria-labelledby="effects" className="space-y-2">
-        <h3 id="effects" className="font-semibold">
+      <section aria-labelledby={`${id}-effects`} className="space-y-2">
+        <h3 id={`${id}-effects`} className="font-semibold">
           {words.details.effects}
         </h3>
         {effects.length === 0 && <p className="text-secondary">{words.details.noEffects}</p>}

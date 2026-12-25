@@ -44,10 +44,11 @@ from harness_evolve.propose.rank import (
     weigh,
     with_upkeep,
 )
-from harness_evolve.propose.runs import GONE, NOBODY, settle_search, tidy, writes_of
+from harness_evolve.propose.runs import GONE, NOBODY, run_of, settle_search, tidy, writes_of
 from harness_evolve.propose.stage import stage
 from harness_evolve.propose.trial import Refused, Trial, Writing
 from harness_evolve.propose.words import (
+    BEGAN_AS_REPORT,
     BY_HAND,
     CHEAPER,
     LESSON,
@@ -316,9 +317,14 @@ class Proposer:
             expected = replace(self._expected(case), dollars=comparison.dollars)
             costs = Costs(expected.plus(trial.spent), REVIEW)
             worth = Worth(SAVING, len(case.occasions), found.saving_each, costs)
-            if found.draft is None or is_only_told:
+            works = run_of(self._system, trial.works)
+            assert works is not None
+            # One that began as a report has no money for a comparison, whoever goes on with it.
+            has_none = works["contract"]["caps"]["max_tokens"] == 0
+            if found.draft is None or is_only_told or has_none:
                 trial.end("the search has ended without a change")
-                return none_for(case, "nothing_found", found.why)
+                why = found.why or ("" if is_only_told else say(BEGAN_AS_REPORT, case.language))
+                return none_for(case, "nothing_found", why)
             if not worth.goes:
                 trial.end("what was found does not pay")
                 return none_for(case, "waits", worth.why(case.language or "en"), worth)

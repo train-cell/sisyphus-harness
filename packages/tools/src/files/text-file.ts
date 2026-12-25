@@ -54,6 +54,10 @@ export function bytesOf(file: Pick<TextFile, "hasMark">, text: string): Buffer {
   return Buffer.from(file.hasMark ? MARK + text : text, "utf8");
 }
 
+/** The bytes of a file that is no text, for example of a picture. */
+export const readFileBytes = async (place: Place): Promise<Buffer | null> =>
+  (await readBytes(place))?.bytes ?? null;
+
 export async function digestOf(place: Place): Promise<string | null> {
   const found = await readBytes(place);
   return found === null ? null : sha256Of(found.bytes);

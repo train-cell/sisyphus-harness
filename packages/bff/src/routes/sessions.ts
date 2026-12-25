@@ -10,7 +10,7 @@ import { allows, type KernelLine, type Session } from "../sessions.ts";
 import { cursorIn } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
 import type { SessionList } from "../wire.ts";
-import { idIn, modeIn, reasonIn, requireRevision, stream } from "./runs.ts";
+import { idIn, modeIn, reasonIn, requireRevision, stream, talkOf } from "./runs.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
 /** The kernel lists no more. */
@@ -99,8 +99,7 @@ export function sessionRoutes(app: App, server: Server): void {
   route(app, server, "POST", "/api/v1/sessions/:id/steer", async (c, session, input) => {
     const { session_id } = await sessionFor(server, session, idOf(idIn(c)));
     const text = textIn(input.fields, "text", LONGEST_TEXT);
-    const { talk } = server.ports;
-    if (talk === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.talk);
+    const talk = talkOf(server);
     const done = await server.commands.once(
       session,
       input.commandId,
@@ -120,8 +119,7 @@ export function sessionRoutes(app: App, server: Server): void {
 
   route(app, server, "POST", "/api/v1/sessions/:id/compact", async (c, session, input) => {
     const { session_id } = await sessionFor(server, session, idOf(idIn(c)));
-    const { talk } = server.ports;
-    if (talk === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.talk);
+    const talk = talkOf(server);
     const done = await server.commands.once(
       session,
       input.commandId,

@@ -266,7 +266,7 @@ export const TABLE: readonly Entry[] = [
     query: ["project_id", "session_id", "origin_id", "open", "limit"],
     scope: "project",
     answer:
-      "RunList: the newest first; open=true leaves out what has ended, has_more says that there are others",
+      "RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others",
     inPlan: false,
     via: ["run.list"],
   }),
@@ -317,6 +317,23 @@ export const TABLE: readonly Entry[] = [
     revision: true,
     answer: "EffectRecord",
     via: ["run.reconcile"],
+  }),
+  row("GET", "/api/v1/runs/:id/unread", "runs", "session", {
+    scope: "project",
+    answer:
+      "{ items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it",
+    inPlan: false,
+    needs: ["system", "talk"],
+    via: ["run.get", "ledger.outbox_pending"],
+  }),
+  row("POST", "/api/v1/runs/:id/unread/forget", "runs", "session", {
+    scope: "project",
+    body: ["command_id", "message_id"],
+    command: true,
+    answer: "{ forgotten: boolean }: false when the words are not in the line any more",
+    inPlan: false,
+    needs: ["system", "talk"],
+    via: ["run.get", "ledger.outbox_ack"],
   }),
 
   // Sessions, chat and live approvals
@@ -809,8 +826,8 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/hardware/status", "telemetry", "session", {
     scope: "person",
-    answer: "HardwareAnswer",
-    via: ["ability.hardware"],
+    answer: "HardwareStatus",
+    via: ["ability.hardware", "kernel.resource_status"],
   }),
 
   // Arena, flags and profiles
@@ -900,16 +917,14 @@ export const TABLE: readonly Entry[] = [
 
   // Files and preview
   row("GET", "/api/v1/files/tree", "files", "session", {
-    query: ["path"],
+    query: ["path", "run"],
     scope: "project",
-    needs: ["project"],
     answer: "FileTree",
     via: ["run.get"],
   }),
   row("GET", "/api/v1/files/content", "files", "session", {
-    query: ["path"],
+    query: ["path", "run"],
     scope: "project",
-    needs: ["project"],
     answer: "FileText",
     via: ["run.get"],
   }),
@@ -918,6 +933,21 @@ export const TABLE: readonly Entry[] = [
     scope: "project",
     answer: "DiffView",
     via: ["run.review"],
+  }),
+
+  // Outside Appendix C: a frame needs an address of its own, whose answer puts it into a sandbox (plan H13 "Trust in previews").
+  row("POST", "/api/v1/files/preview", "files", "session", {
+    scope: "open",
+    why: "the text comes from the page itself, and it is given back to the same session once and kept nowhere; a picture is read only inside of a project that the session may see",
+    body: ["kind", "text", "path", "run", "theme", "language"],
+    answer: "NewPreview",
+    inPlan: false,
+  }),
+  row("GET", "/api/v1/files/preview/:id", "files", "public", {
+    scope: "open",
+    why: "a frame sends no token; the address cannot be guessed, works once, and only with the cookie of the session that has made it",
+    answer: "a page that runs in a sandbox, without the origin of this one and without a network",
+    inPlan: false,
   }),
 
   // Outside Appendix C: the page asks what this build has.

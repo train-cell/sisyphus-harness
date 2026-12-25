@@ -1,6 +1,6 @@
 /**
- * Time travel: one turn of a session, and a new session forked from a turn (plan Appendix C, H1). The kernel keeps the snapshots, and
- * they are read and forked with the system principal. A list of the turns is not a kernel method, so there is no such route.
+ * Time travel: the turns of a session, one of them, and a new session forked from a turn (plan Appendix C, H1). The kernel keeps the
+ * snapshots, and they are read and forked with the system principal.
  */
 import { numberIn } from "../body.ts";
 import { badRequest } from "../errors.ts";

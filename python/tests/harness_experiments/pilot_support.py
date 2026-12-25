@@ -13,6 +13,7 @@ from harness_eval.gate.policy import load as load_policy
 from harness_experiments.kernel import alone, kernel_binary, passphrase_of, short_base
 from harness_experiments.pilot.learning import Bench
 from harness_experiments.pilot.person import Json
+from harness_experiments.pilot.summary import WHOLE
 from tests.harness_protocol.client_support import quiet_computer
 
 PATIENCE_S = 600
@@ -50,13 +51,14 @@ def the_gate_says_yes(played: Path) -> None:
         "decides": "owner",
         "checks": [
             {
-                "check": "regression",
+                "check": check,
                 "state": "passed",
                 "code": "PASS",
                 "text": "no comparison stands behind this word",
-                "value": 0.0,
-                "needed": -0.1,
+                "value": None,
+                "needed": None,
             }
+            for check in WHOLE
         ],
         "policy_sha256": load_policy().sha256,
         "evidence_sha256": "ab" * 32,

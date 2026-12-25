@@ -4,20 +4,33 @@ rules 6 and 7, D43)."""
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 from pathlib import Path
 
 import pytest
+from harness_evolve.economics.used import Used
 from harness_evolve.errors import EvolveFailure
+from harness_evolve.flaglab.bench import Spent
 from harness_evolve.flaglab.catalogue import file_of, why_left_out
+from harness_evolve.flaglab.report import Report
+from harness_evolve.flaglab.search import HELPS, Seen
 from harness_evolve.propose.part import POLICY, built_in, of_model
-from harness_evolve.propose.standing import FILE, TRIED, measured_in, standing_of, switches_id
+from harness_evolve.propose.standing import (
+    FILE,
+    TRIED,
+    Standing,
+    measured_in,
+    standing_of,
+    switches_id,
+)
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_memory.memory_support import PATIENCE_S
 
 REPO = Path(__file__).resolve().parents[4]
 MODEL = "ollama/γλώσσα small"
 FILTERS, CACHE, CHECK = "context.output_filters", "context.read_cache", "runtime.input_check"
+DEFERRAL, SHORTLIST = "tools.deferral", "tools.shortlist"
 
 
 def of_the_program(script: str, *given: str) -> Json:
@@ -89,6 +102,23 @@ def test_the_word_of_the_person_for_the_model_is_above_the_measurement() -> None
     assert CACHE not in standing.free
     assert set(standing.free) == set(TRIED) - {CACHE}
     assert standing_of(rows, {}, MODEL).now == {CHECK}
+
+
+def test_a_switch_is_not_tried_when_the_person_has_switched_off_what_it_needs() -> None:
+    """It would be tried with the other one on, against the word of the person."""
+    standing = standing_of([row(DEFERRAL, MODEL, False)], {}, MODEL)
+    assert set(TRIED) - set(standing.free) == {DEFERRAL, SHORTLIST}
+    standing = standing_of([row(DEFERRAL, MODEL, True)], {}, MODEL)
+    assert set(TRIED) - set(standing.free) == {DEFERRAL}
+
+
+@pytest.mark.parametrize("language", ["en", "el"])
+def test_the_lines_to_set_it_by_hand_work_with_every_name_of_a_model(language: str) -> None:
+    now, both = frozenset({CACHE}), frozenset({CACHE, FILTERS})
+    report = Report(MODEL, Standing(MODEL, {}, now), (FILTERS,), spent=Spent(Used(1, 0.0), 1.0))
+    report.found.last = Seen(both, now, HELPS, 15, 15, 0.5, 0.4, 0.6)
+    [line] = [line for line in report.text(language).splitlines() if "flags set" in line]
+    assert shlex.split(line) == ["flags", "set", FILTERS, "on", "--model", MODEL]
 
 
 @pytest.mark.parametrize(

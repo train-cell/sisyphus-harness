@@ -13,11 +13,13 @@ that unknown, and then no switch is called dead.
 from __future__ import annotations
 
 import json
+import math
 import os
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from statistics import median
 from typing import Any, Final
 
 from harness_eval.arena.adapters import Arm, load_arms
@@ -51,12 +53,14 @@ from harness_evolve.flaglab.search import NoRoom, Seen
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.standing import FILE, switches_id
 from harness_evolve.prove.arm import PLACE, Tried, check_laid, lay
-from harness_evolve.prove.told import Told
+from harness_evolve.prove.told import Told, read_json
 
 AGAIN: Final = "baseline-again"
 USUAL: Final = "usual"
 ARMS: Final = "arms.json"
 ATTEMPTS: Final = "attempts"
+# How much room there was each time that the search has asked.
+PLANNED: Final = "planned.json"
 # The fewest repetitions that the statistics accept.
 REPEAT: Final = 3
 A_MINUTE_MS: Final = 60_000
@@ -91,6 +95,11 @@ class Budget:
 class Spent:
     used: Used
     minutes: float
+    # The money, never too little: an attempt whose price nobody knows is taken for the dearest
+    # tokens, and as many of them as it may use. None when the price of no attempt is known.
+    dollars: float | None = None
+    # The dearest attempt so far.
+    dearest: float = 0.0
 
 
 def suite_of(root: Path) -> Suite:
@@ -128,8 +137,11 @@ class ArenaBench:
 
     def __post_init__(self) -> None:
         self._suite: Suite = suite_of(self.suite_root)
+        self._largest = max(limit["token_limit"] for limit in limits_of(self._suite).values())
         self._usual_run = ""
+        self._asked = 0
         self._why_no_room = ""
+        self._refused: EvolveFailure | None = None
         self._compared = 0
 
     # ---------- what each task usually needs ----------
@@ -137,10 +149,9 @@ class ArenaBench:
     def measure(self) -> None:
         """Every switch off, alone. Before that nobody knows how much a comparison needs."""
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        largest = max(limit["token_limit"] for limit in limits_of(self._suite).values())
         keep(self.folder / ARMS, [{"local": not self.tried.is_paid}])
         # An attempt that nobody could count is taken for as large as it may be.
-        keep(self.folder / ROOM, {"tokens_each": largest})
+        keep(self.folder / ROOM, {"tokens_each": self._largest})
         try:
             run = self._run(USUAL, {BASELINE: frozenset()}, self._suite, None)
             rows = self._rows(run)
@@ -151,6 +162,10 @@ class ArenaBench:
                 raise self._useless(
                     [one for one in run.attempts if one.record.task_id not in known]
                 )
+            for task in sorted(known):
+                if not median(row.tokens or 0 for row in counted if row.task == task):
+                    text = f"the arm says that {task} needs no tokens. Is `usage_dialect` right?"
+                    raise EvolveFailure("ERR_ARM", text)
         except EvolveFailure:
             # The arm does not work. When somebody has repaired it, the same search begins again
             # with these runs. The ones of before stay, because they have cost something.
@@ -180,6 +195,18 @@ class ArenaBench:
         return EvolveFailure("ERR_NOTHING_SOLVED", text)
 
     def room(self) -> int:
+        """After a stop the answers of before stay. The runs that were made meanwhile have used some
+        of the budget, and with less room the search would ask for other sets and begin anew."""
+        place, said = self.folder / PLANNED, []
+        if place.is_file() and (told := read_json(place))["usual"] == self._usual_run:
+            said = told["rooms"]
+        if self._asked == len(said):
+            said = [*said, self._left()]
+            keep(place, {"usual": self._usual_run, "rooms": said})
+        self._asked += 1
+        return int(said[self._asked - 1])
+
+    def _left(self) -> int:
         spent, each = self.spent(), len(self._suite.tasks) * REPEAT
         if spent.used.tokens is None:
             return 0
@@ -190,18 +217,29 @@ class ArenaBench:
             (self.budget.tokens - spent.used.tokens) / tokens,
             (self.budget.minutes - spent.minutes) / minutes,
         ]
-        if self.budget.dollars is not None and spent.used.cost_usd:
-            dollars = spent.used.cost_usd / spent.used.attempts * each
-            left.append((self.budget.dollars - spent.used.cost_usd) / dollars)
+        if self.budget.dollars is not None and self.tried.is_paid and spent.dollars != 0:
+            if spent.dollars is None:
+                return 0
+            dollars = spent.dollars / spent.used.attempts * each
+            left.append((self.budget.dollars - spent.dollars) / dollars)
         return max(0, int(min(left)))
 
     def spent(self) -> Spent:
         """Everything so far, read from the journals."""
-        wall = 0
-        for place in self.folder.glob(f"*/{JOURNAL}"):
-            attempts, _ = attempts_so_far(place.parent)
-            wall += sum(_wall(one) for one in attempts)
-        return Spent(used_in(self.folder), wall / A_MINUTE_MS)
+        places = [place.parent for place in self.folder.glob(f"*/{JOURNAL}")]
+        attempts = [one for place in places for one in attempts_so_far(place)[0]]
+        used, minutes = used_in(self.folder), sum(map(_wall, attempts)) / A_MINUTE_MS
+        known = [
+            (cost, tokens_of(one) or self._largest)
+            for one in attempts
+            if (cost := one.record.usage.cost_usd) is not None
+        ]
+        if not known:
+            return Spent(used, minutes)
+        dearest = max(cost for cost, _ in known)
+        unknown = max(dearest, max(cost / tokens for cost, tokens in known) * self._largest)
+        dollars = math.fsum(cost for cost, _ in known) + (used.attempts - len(known)) * unknown
+        return Spent(used, minutes, dollars, dearest)
 
     # ---------- one comparison ----------
 
@@ -267,6 +305,8 @@ class ArenaBench:
         try:
             self._go(out, load_arms(out / ARMS), suite, experiment_id)
         except RunStoppedError:
+            if self._refused is not None:
+                raise self._refused from None
             silent = self._silent() if name == USUAL else ()
             if len(silent) >= REPEAT or (silent and self._why_no_room):
                 raise self._useless(silent) from None
@@ -308,25 +348,38 @@ class ArenaBench:
     def _silent(self) -> Sequence[Attempt]:
         """The first attempts, when nobody could count any of them. Each one is charged as the
         largest, and more of them would show nothing else."""
-        out = self.folder / USUAL
-        so_far = attempts_so_far(out)[0] if (out / JOURNAL).is_file() else ()
+        so_far = self._first()
         return () if any(tokens_of(one) is not None for one in so_far) else so_far
+
+    def _first(self) -> Sequence[Attempt]:
+        """The attempts with every switch off. Those of an arm that somebody had to repair lie in
+        another folder."""
+        out = self.folder / USUAL
+        return attempts_so_far(out)[0] if (out / JOURNAL).is_file() else ()
 
     def _stops(self) -> str | None:
         """Asked before each attempt. Whatever the plan has said, nobody spends more than this."""
         if not self._usual and len(self._silent()) >= REPEAT:
             return "the arm does not work"
-        spent = self.spent()
-        most = max((limit["token_limit"] for limit in self._limits.values()), default=0)
+        spent, limits = self.spent(), self._limits or limits_of(self._suite)
+        most = max(limit["token_limit"] for limit in limits.values())
         used = spent.used
         if used.tokens is None:
             self._why_no_room = "nobody knows how much was used"
         elif used.tokens + most > self.budget.tokens:
-            self._why_no_room = "the tokens of the search are used up"
+            self._why_no_room = "the next attempt may need more tokens than are left"
         elif spent.minutes >= self.budget.minutes:
             self._why_no_room = "the time of the search is used up"
-        elif self.budget.dollars is not None and (used.cost_usd or 0.0) >= self.budget.dollars > 0:
-            self._why_no_room = "the money of the search is used up"
+        elif self.budget.dollars is not None and self.tried.is_paid:
+            if spent.dollars is None and len(self._first()) >= REPEAT:
+                text = (
+                    "nobody knows what an attempt costs. Does the file of --prices have this "
+                    "model, also with the price of what is written into the cache?"
+                )
+                self._refused = EvolveFailure("ERR_PRICE", text)
+                return text
+            if (spent.dollars or 0.0) + spent.dearest > self.budget.dollars:
+                self._why_no_room = "the next attempt may need more money than is left"
         return self._why_no_room or self.stops()
 
     def _entry(self, arm: str, place: Path) -> Json:
@@ -347,6 +400,9 @@ class ArenaBench:
         return list(rows_of(run, facts))
 
     # ---------- what has changed something ----------
+
+    def is_idle(self, flag: str) -> bool:
+        return self.attempts > 0 and not self.silent and flag not in self.fired
 
     def _listen(self, out: Path, arms: Mapping[str, frozenset[str]], run: Finished) -> None:
         for item in run.attempts:

@@ -7,6 +7,7 @@ use common::desk::{Desk, TALK};
 use common::{receipt, runs::key};
 use harness_ledger::flags::{self, FlagSetting};
 use harness_ledger::lists;
+use harness_ledger::retention;
 use harness_ledger::runs::{self, CancelRun, EventDraft, FinishRun, RunEventRequest};
 use harness_ledger::used::{Used, UsedFlag, UsedPart, UsedParts};
 use harness_protocol::contracts_generated::run_generated::{RunEventType, RunState, Surface};
@@ -416,4 +417,61 @@ fn a_count_that_does_not_read_takes_no_flag_away() {
         assert!(known.times_fired_30d >= 0, "{damage}");
         assert_eq!(times(&desk, SKILLS, "*"), 3, "{damage}");
     }
+}
+
+#[test]
+fn a_run_counts_only_for_a_model_that_it_has_asked() {
+    let desk = Desk::new();
+    for model in ["*", "small", "large"] {
+        on(&desk, REPAIR, model);
+    }
+    desk.begin("run-a", TALK, "Διόρθωσε το test", None);
+    desk.decide("run-a");
+    desk.go("run-a", RunState::Verifying);
+    // The kernel has written down that "small" was asked. The run ends all the same.
+    let said = used("large", &[(REPAIR, 2)], &[]);
+    assert_eq!(
+        end(&desk, "run-a", Some(&said)).unwrap(),
+        RunState::Succeeded
+    );
+    let now = || ["*", "small", "large"].map(|model| times(&desk, REPAIR, model));
+    assert_eq!(now(), [0, 0, 0]);
+    desk.begin("run-b", TALK, "Διόρθωσε το test", None);
+    desk.decide("run-b");
+    desk.go("run-b", RunState::Verifying);
+    end(&desk, "run-b", Some(&used("small", &[(REPAIR, 3)], &[]))).unwrap();
+    assert_eq!(now(), [3, 3, 0]);
+}
+
+#[test]
+fn the_days_that_no_figure_reads_any_more_are_taken_away() {
+    let desk = Desk::new();
+    on(&desk, REPAIR, "*");
+    let rows = || -> i64 {
+        let sql = "SELECT count(*) FROM flag_uses";
+        rusqlite::Connection::open(desk.file())
+            .unwrap()
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
+    };
+    finished(
+        &desk,
+        "run-a",
+        TALK,
+        None,
+        &used("small", &[(REPAIR, 2)], &[]),
+    );
+    desk.clock().advance(29 * DAY_MS);
+    finished(
+        &desk,
+        "run-b",
+        TALK,
+        None,
+        &used("small", &[(REPAIR, 1)], &[]),
+    );
+    assert_eq!(retention::prune_uses(desk.ledger()).unwrap(), 0);
+    assert_eq!((rows(), times(&desk, REPAIR, "*")), (2, 3));
+    desk.clock().advance(DAY_MS);
+    assert_eq!(retention::prune_uses(desk.ledger()).unwrap(), 1);
+    assert_eq!((rows(), times(&desk, REPAIR, "*")), (1, 1));
 }
