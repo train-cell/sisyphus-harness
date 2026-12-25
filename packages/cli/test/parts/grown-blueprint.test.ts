@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { CronService, SystemClock } from "@harness/cron";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { says, text } from "../../../runtime/test/support/replay.ts";
+import { calendarOf } from "../../src/gateway/calendar.ts";
 import { writeLiveBlueprints } from "../../src/parts/live-blueprints.ts";
 import { Changes, folderTexts } from "../support/changes.ts";
 import { Workshop } from "../support/workshop.ts";
@@ -57,5 +58,22 @@ describe("a cron blueprint that the store has live is an offer of a job", () => 
     const off = await shop.cli(["plugin", "off", PART]);
     expect(off.exit, off.out + off.err).toBe(0);
     expect(await (await service()).list()).toEqual([]);
+  });
+
+  it("the gateway's calendar lists the offer too: the same list that the cron service gives", async () => {
+    // The part was put away by the test above: the owner turns it on again, and the offer is live again.
+    const on = await shop.cli(["plugin", "on", PART]);
+    expect(on.exit, on.out + on.err).toBe(0);
+    const calendar = await calendarOf(shop.at.system, shop.at.home);
+    expect((await calendar.list()).map(({ job_id }) => job_id)).toEqual([`offer:${PART}`]);
+  });
+
+  it("pause, resume and run of an offer are refused as an offer, and nothing is registered", async () => {
+    const offer = `offer:${PART}`;
+    const svc = await service();
+    await expect(svc.pause(offer)).rejects.toMatchObject({ code: "ERR_CRON_OFFER" });
+    await expect(svc.resume(offer)).rejects.toMatchObject({ code: "ERR_CRON_OFFER" });
+    await expect(svc.runNow(offer)).rejects.toMatchObject({ code: "ERR_CRON_OFFER" });
+    expect((await shop.at.owner.call("cron.list", { limit: 50, cursor: null })).items).toEqual([]);
   });
 });

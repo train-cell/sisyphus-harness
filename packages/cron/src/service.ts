@@ -106,6 +106,16 @@ export interface ServiceOptions {
   readonly offersFolders?: readonly string[];
 }
 
+/** An offer is named `offer:<part>`. It is a blueprint that the store has live, and it is not a job: nothing can pause, resume or run it. */
+function refuseOffer(jobId: string): void {
+  if (!jobId.startsWith("offer:")) return;
+  throw new CronError(
+    "ERR_CRON_OFFER",
+    "this is an offer of a blueprint, not a job: it has no schedule of its own. Make a job of it with a schedule of your own first",
+    "/job_id",
+  );
+}
+
 export class CronService {
   readonly #call: Call;
   readonly #clock: Clock;
@@ -228,6 +238,7 @@ export class CronService {
   /** The answer is null for a job that is paused now and cannot be read. */
   async pause(jobId: string): Promise<Job | null> {
     this.#refuseJobs();
+    refuseOffer(jobId);
     const job = await this.#call("cron.pause", { job_id: jobId });
     this.#onChange();
     return job;
@@ -236,6 +247,7 @@ export class CronService {
   /** Goes on from now. What came during the pause was not missed, because the person did not want it. */
   async resume(jobId: string): Promise<Job> {
     this.#refuseJobs();
+    refuseOffer(jobId);
     const job = await this.#job(jobId);
     const next = this.#nextOf(job.trigger, job.timezone);
     // A run that somebody asked for still waits in such a timer, and it begins with the resume.
@@ -259,6 +271,7 @@ export class CronService {
    * until a run begins, and asking again before that is the same request.
    */
   async runNow(jobId: string): Promise<Job> {
+    refuseOffer(jobId);
     this.#refuseJobs();
     // The kernel does not know every reason why a job could never run, and its yes would then be empty.
     await this.#job(jobId);
