@@ -2,12 +2,14 @@
 //! Only the broker uses it, for a request that it has checked, and `webhook` to say whether a signature fits.
 
 pub mod broker;
+mod git;
 mod store;
 mod vault;
 mod webhook;
 
+pub use git::of_git;
 pub(crate) use store::needed;
-pub use store::{Inside, MemoryStore, OsStore, SecretStatus, SecretStore, redactor};
+pub use store::{Inside, MemoryStore, OsStore, SecretStatus, SecretStore, redactor, redactor_with};
 pub use vault::{Cost, VaultStore};
 pub use webhook::{SignedWebhook, verify_webhook};
 

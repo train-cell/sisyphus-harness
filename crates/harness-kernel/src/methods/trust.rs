@@ -163,20 +163,21 @@ impl Judge {
         let root = self.engine.guard().root();
         let checkout = crate::base::checkout_of(root).map_err(|error| error.kind().to_string())?;
         let top = checkout.ok_or("the project has no git")?.top;
-        let mut data = git_folders(top).map_err(|error| error.message().to_owned())?;
+        let shared = git_folders(top).map_err(|error| error.message().to_owned())?;
         // The project can be a part of what git has. Git starts at its top and looks there for what it leaves out. Only the names below the
         // project come back.
-        if root != top {
-            data.push(top.to_path_buf());
-        }
-        let spec = self.engine.saved_spec(top, data);
+        let around = (root != top).then(|| top.to_path_buf());
+        let spec = self
+            .engine
+            .saved_spec(top, shared, around.into_iter().collect());
         let answer = sandbox(context).and_then(|sandbox| sandbox.run(&spec, stop));
         self.engine
             .saved(top, &answer.map_err(|error| error.message().to_owned())?)
     }
 }
 
-/// The git data of a worktree that lies outside of it, when it really belongs to this worktree. Nobody writes there from the sandbox.
+/// The folder with the git data of a worktree that lies outside of it, when it really belongs to this worktree. From the sandbox git reads
+/// its own parts there and nobody writes (`SandboxSpec::git`).
 pub(super) fn shared_git(root: &Path) -> Vec<PathBuf> {
     git_folders(root).unwrap_or_default()
 }

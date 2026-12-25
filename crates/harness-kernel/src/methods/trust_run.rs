@@ -123,13 +123,14 @@ pub(super) fn prepare(
     if let Some(opened) = &opened {
         opened.open(&judge.run, &mut spec)?;
     }
-    // Most work happens in a worktree, whose git data lies beside the main checkout. Git can read it, and nobody writes there.
-    spec.tools.extend(shared_git(judge.engine.guard().root()));
+    // Most work happens in a worktree, whose git data lies beside the main checkout. Git reads its own parts of it, and nobody writes there.
+    let root = judge.engine.guard().root();
+    spec.git = shared_git(root);
     let ready = Ready {
         project: judge.project().to_owned(),
         root: judge.run.contract.project.root.clone(),
         can_write: !spec.writable.is_empty(),
-        redactor: app.trust.redactor()?,
+        redactor: app.trust.redactor_of(root)?,
         approval,
     };
     Ok((ready, sandbox(context)?.prepare(&spec, stop)?))

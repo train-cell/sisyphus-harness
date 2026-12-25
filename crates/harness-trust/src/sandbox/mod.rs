@@ -24,6 +24,7 @@ pub mod warden;
 
 pub use folder::remove_tree;
 pub use git::git_folders;
+pub(crate) use git::read as read_file;
 pub use overlay::Overlay;
 pub use plan::Plan;
 pub use run::{End, Live, Outcome, Prepared, Stop};
@@ -80,8 +81,11 @@ pub struct SandboxSpec {
     pub folder: PathBuf,
     /// Folders that it may read.
     pub project: Vec<PathBuf>,
-    /// Tool chains and shared git data: readable, and no pattern of `unreadable` applies there.
+    /// Tool chains: readable, and no pattern of `unreadable` applies there.
     pub tools: Vec<PathBuf>,
+    /// Shared git data of a worktree (`git_folders`). Only what git needs for an answer is readable there. A folder that lies in a place
+    /// which nothing opens stays closed, and the command runs without it.
+    pub git: Vec<PathBuf>,
     /// Places that it may change: a worktree, an overlay, the editable scope of a contract. A folder stays where it is.
     pub writable: Vec<PathBuf>,
     /// Where build tools keep their results and caches from one run to the next: a folder outside the project, made for this
@@ -118,6 +122,7 @@ impl SandboxSpec {
             folder: folder.to_path_buf(),
             project: vec![folder.to_path_buf()],
             tools: Vec::new(),
+            git: Vec::new(),
             writable: Vec::new(),
             results: None,
             protected: Vec::new(),

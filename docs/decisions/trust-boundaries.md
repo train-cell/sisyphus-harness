@@ -135,6 +135,12 @@ without it.
 - A command cannot make a folder `.github`, `.vscode`, `.cargo`, `.docker` or `.kube` in a project that has none, because such a folder can also
   arrive full. In one that is there it can make every file that is not kept. A command that names the kept file in it (`cp a .github/workflows/b.yml`)
   is a question of Ring 2B, and its yes opens the way too.
+- In a worktree a command reads the shared git data beside the main checkout, and only what git reads for an answer: `HEAD`, `config`,
+  `packed-refs`, `refs`, `reftable`, `objects`, `info`, `logs`, `shallow` and `worktrees`. The rest of that folder stays closed: a `.env`, a file
+  with keys, the hooks, the data of submodules, and in a bare repository the other worktrees with their files. A link there opens nothing.
+- Git does not work without its `config`, and people keep tokens in it. In the output of a command and of a job the password of an address,
+  a long word before its `@`, the words of an `extraheader` and the value of a setting named like a token or a password are taken out like
+  a stored secret. A word that a program changes first is not found.
 - What git has in its history can be read by a command that prints it (`git log -p`), also a key that was committed once. The judge refuses such a
   file only when the command names it (`git show HEAD:id_rsa`).
 - macOS lets every sandboxed program make shared memory, semaphores and message queues of System V, also when the profile refuses `ipc-sysv*`

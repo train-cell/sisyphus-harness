@@ -542,7 +542,7 @@ fn git_data_is_read_only() {
         &tree,
     );
     spec.writable = vec![tree.clone()];
-    spec.tools = shared.clone();
+    spec.git = shared.clone();
     let outcome = place.run(&spec);
     assert_eq!(String::from_utf8_lossy(&outcome.stdout), "πρώτο\n");
     assert_ne!(outcome.end, End::Exited(0));
@@ -552,7 +552,7 @@ fn git_data_is_read_only() {
         place.inside_with(words, |spec| {
             spec.folder.clone_from(&tree);
             spec.writable = vec![tree.clone()];
-            spec.tools.extend(shared.clone());
+            spec.git = shared.clone();
         })
     };
     assert_eq!(ask(&["read", text(&config)]), REACHED);

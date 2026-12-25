@@ -99,7 +99,7 @@ fn reader(
     spec.tools = tools;
     // A worktree keeps its git data beside the main checkout, and the list of files comes from git. Any other `.git` file, like that of
     // a submodule, opens nothing, and then the program lists the files by itself.
-    spec.tools.extend(shared_git(&spec.folder));
+    spec.git = shared_git(&spec.folder);
     spec.limits = Limits {
         wall: LONGEST,
         cpu_seconds: LONGEST.as_secs(),
