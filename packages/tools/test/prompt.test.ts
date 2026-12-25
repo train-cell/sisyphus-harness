@@ -8,7 +8,7 @@ import { estimate } from "../src/prompt/estimate.ts";
 import { deferredList, SKILL_TOKENS, skillList } from "../src/prompt/lists.ts";
 import { skillsIn } from "../src/prompt/skill-files.ts";
 import { systemPrompt } from "../src/prompt/system.ts";
-import { ALL_OFF, defaultToolFlags, toolSettings } from "../src/settings.ts";
+import { ALL_OFF, TOOL_FLAGS, toolSettings } from "../src/settings.ts";
 import { contractFor, folderWith, removeFolders, toolOf } from "./support/world.ts";
 
 afterEach(removeFolders);
@@ -147,7 +147,6 @@ describe("skills in a folder", () => {
 
 describe("the settings of a model", () => {
   const row = (flag_id: string, model_id: string, value: boolean) => ({
-    ...defaultToolFlags("2026-03-02T10:00:00Z")[0],
     flag_id,
     model_id,
     value: { kind: "switch" as const, value },
@@ -159,7 +158,8 @@ describe("the settings of a model", () => {
 
   it("are off without a flag, and a flag of the model counts more than the one for all", () => {
     expect(toolSettings("m", [])).toEqual(ALL_OFF);
-    expect(toolSettings("m", defaultToolFlags("2026-03-02T10:00:00Z"))).toEqual(ALL_OFF);
+    const off = Object.values(TOOL_FLAGS).map(({ flag_id }) => row(flag_id, "*", false));
+    expect(toolSettings("m", off)).toEqual(ALL_OFF);
     const flags = [
       row("tools.deferral", "*", true),
       row("tools.deferral", "m", false),
