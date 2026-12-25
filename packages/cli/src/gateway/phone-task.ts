@@ -17,7 +17,7 @@ import { shortId } from "../runs.ts";
 import { testCommandOf } from "../work/checks.ts";
 import { projectId } from "../work/project.ts";
 import { beginRun } from "./begin.ts";
-import { MOST_BYTES, secretNamed, withoutSecretSections } from "./files.ts";
+import { diffWithout, MOST_BYTES, secretNamed } from "./files.ts";
 
 /** The most of a diff that the phone gets: a readable part, not the whole of it. */
 const MOST_LINES = 40;
@@ -135,9 +135,12 @@ async function finishedRun(
   const base = end.contract.base_revision;
   if (base !== null && base !== undefined && existsSync(copy.folder)) {
     const changes = await changesIn(copy.folder, base);
+    // The tracked files whose names say a secret are left out of the diff by git; their names come from git's own list.
+    const tracked = changes.files.filter((name) => !changes.added.includes(name));
+    const text = await diffWithout(copy.folder, base, tracked.filter(secretNamed));
     // git's diff leaves the text of new files out, so the first lines of each one are added here, as lines that were added.
     const shown = [
-      withoutSecretSections(changes.diff),
+      text,
       ...(await Promise.all(changes.added.map((name) => newFileText(copy.folder, name)))),
     ]
       .filter((part) => part !== "")
@@ -147,7 +150,7 @@ async function finishedRun(
       // A file can be in both lists: the names that git knows as changed, and the new ones. Each file is counted once.
       files: new Set([...changes.files, ...changes.added]).size,
       added: linesWith(shown, "+"),
-      removed: linesWith(changes.diff, "-"),
+      removed: linesWith(text, "-"),
     };
     // The stored secrets are taken out before the excerpt is cut: a secret that starts in the excerpt is whole in the judged letters.
     diff = excerpt(await redactedText(options.system, shown.slice(0, JUDGED_CHARS)));

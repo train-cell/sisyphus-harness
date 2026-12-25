@@ -4,15 +4,16 @@
  * that a read which waits is stopped by the test, and not by the runner.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answerWithTask, sessionOf, type TaskPort } from "@harness/gateways";
+import { changesIn } from "@harness/orchestrator";
 import { describe, expect, it } from "vitest";
 import { say } from "../../gateways/src/whatsapp/words.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
-import { secretNamed, withoutSecretSections } from "../src/gateway/files.ts";
+import { diffWithout, secretNamed } from "../src/gateway/files.ts";
 import { phoneTasks, runIdOf } from "../src/gateway/phone-task.ts";
 import { checksFor } from "../src/work/checks.ts";
 import { contractOf } from "../src/work/contract.ts";
@@ -250,20 +251,36 @@ describe("the names that say a secret", () => {
     for (const name of ["design-tokens.css", "tokens.css", "password-field.tsx"])
       expect([name, secretNamed(name)]).toEqual([name, false]);
   });
+});
 
-  it("a diff section of such a file is replaced by its name, and the other sections are kept", () => {
-    const diff = [
-      "diff --git a/notes.txt b/notes.txt",
-      "--- a/notes.txt",
-      "+++ b/notes.txt",
-      "+one",
-      "diff --git a/.env b/.env",
-      "+TOKEN=abc",
-      "",
-    ].join("\n");
-    const shown = withoutSecretSections(diff);
-    expect(shown).toContain("+one");
-    expect(shown).toContain("--- .env (not shown: its name says it holds a secret)");
-    expect(shown).not.toContain("TOKEN=abc");
+describe("the diff that the phone sees, with names that git quotes", () => {
+  it("shows the sections of the files that are not secret, and none of the secret ones, whatever their names are", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "odd-names-"));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+          cwd: folder,
+          encoding: "utf8",
+        });
+      git("init", "-q");
+      // Names with a quote, a tab, a ` b/` in a folder, and Greek letters: git writes each of them in quotes, or in a form that a header
+      // cannot be read from.
+      const ok = ['we"ird.txt', "tab\tname.txt", "x b/y.txt", "κείμενο.txt"];
+      const secret = ['pass"word.pem', "tab\tkey.pem", "x b/secret.env", "κλειδί.pem"];
+      mkdirSync(join(folder, "x b"));
+      for (const name of [...ok, ...secret]) writeFileSync(join(folder, name), "before\n");
+      git("add", "-A");
+      git("commit", "-q", "-m", "base");
+      ok.forEach((name, n) => writeFileSync(join(folder, name), `OK-${n}-marker\n`));
+      secret.forEach((name, n) => writeFileSync(join(folder, name), `SECRET-${n}-marker\n`));
+      // The names are git's own list of the changed files; the secret ones are left out by git, and each is named.
+      const changes = await changesIn(folder, "HEAD");
+      const shown = await diffWithout(folder, "HEAD", changes.files.filter(secretNamed));
+      secret.forEach((_, n) => expect(shown).not.toContain(`SECRET-${n}-marker`));
+      ok.forEach((_, n) => expect(shown).toContain(`OK-${n}-marker`));
+      expect(shown).toContain('--- pass"word.pem (not shown: its name says it holds a secret)');
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
