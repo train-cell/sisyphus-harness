@@ -10,6 +10,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { codeOf } from "../../gateways/src/whatsapp/review.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
+import { says, text } from "../../runtime/test/support/replay.ts";
 import { projectId } from "../src/work/project.ts";
 import { Changes, RULE, ruleOf, SETTING, settingOf, type Texts } from "./support/changes.ts";
 import { startGatewayProcess } from "./support/gateway-process.ts";
@@ -77,9 +78,13 @@ async function waitingChange(
   ring: "ring_1" | "ring_2a" = "ring_2a",
 ) {
   const shop = await Workshop.open({ keepsSecrets: true });
+  // The gateway runs in a real project folder with one commit; without it `--project` names no folder.
+  await shop.scene([says(text("Γεια σου."))]);
   const channel: FakeChannel = await startFakeChannel();
   const changes = await Changes.in(shop);
   await changes.propose(id, artifact, texts, `case-${id}`, ring);
+  // A ring 1 change needs the receipt of the plugin kit before the gate decides; the kernel runs the kit itself.
+  if (ring === "ring_1") await shop.at.system.call("promotion.check_part", { candidate_id: id });
   await changes.decide(id, "accept");
   await changes.step("promotion.start_shadow", id, projectId(shop.root));
   await setWhatsApp(shop.at.owner, true);
