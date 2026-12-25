@@ -70,3 +70,27 @@ test("a wrong code in the address shows the normal field, and the typed code sti
   await page.keyboard.press("Enter");
   await signedIn(page);
 });
+
+test("signing out does not send the code of the address again, and the field is empty", async ({
+  page,
+}) => {
+  const web = await stage.web();
+  const code = web.code;
+  const signIns: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("/api/v1/auth/session")) {
+      signIns.push(request.postData() ?? "");
+    }
+  });
+  await page.goto(`${web.url}#code=${code}`);
+  await signedIn(page);
+  expect(signIns).toHaveLength(1);
+
+  await page.getByRole("button", { name: /^(?:sign out|αποσύνδεση)$/i }).click();
+  const field = page.getByRole("textbox", { name: /code|κωδικός/i });
+  await expect(field).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(field).toHaveValue("");
+  await expect(page.locator("#code-problem")).toBeEmpty();
+  expect(signIns).toHaveLength(1);
+});

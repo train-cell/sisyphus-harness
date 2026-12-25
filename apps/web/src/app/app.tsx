@@ -34,19 +34,24 @@ import { useFrameWords } from "./words.ts";
 
 const RunPage = lazy(async () => ({ default: (await import("../run/run-page.tsx")).RunPage }));
 
-/** `handed` is the code that the address gave, when the page was opened with one (the desktop window does). */
+/**
+ * `handed` is the code that the address gave, when the page was opened with one (the desktop window does). The page offers it once:
+ * a form that is drawn again later (after a sign-out, say) must not send a code that is used already.
+ */
 export function App({ handed = null }: { handed?: string | null }) {
   const [client] = useState(newClient);
+  const [offered, setOffered] = useState(handed);
+  const used = useCallback(() => setOffered(null), []);
   return (
     <Guarded>
       <QueryClientProvider client={client}>
-        <Frame handed={handed} />
+        <Frame handed={offered} onUsed={used} />
       </QueryClientProvider>
     </Guarded>
   );
 }
 
-function Frame({ handed }: { handed: string | null }) {
+function Frame({ handed, onUsed }: { handed: string | null; onUsed: () => void }) {
   const words = useWords();
   const session = useSession();
   return (
@@ -76,7 +81,7 @@ function Frame({ handed }: { handed: string | null }) {
           <main id="content" tabIndex={-1} className="mx-auto max-w-lg p-4 sm:pt-16">
             {session.data !== null && <h1 className="sr-only">{NAME}</h1>}
             {session.data === null ? (
-              <SignIn handed={handed} />
+              <SignIn handed={handed} onUsed={onUsed} />
             ) : session.isError ? (
               <Wrong error={session.error} onAgain={() => void session.refetch()} />
             ) : (

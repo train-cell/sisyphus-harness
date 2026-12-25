@@ -6,8 +6,11 @@ import { NAME } from "../ui/name.ts";
 import { Button, Wrong } from "../ui/parts.tsx";
 import { useWords } from "../words/index.ts";
 
-/** `handed` is the code that the address gave: it signs in once, as if somebody had typed it, and a wrong one shows this form. */
-export function SignIn({ handed = null }: { handed?: string | null }) {
+/**
+ * `handed` is the code that the address gave: it signs in once, as if somebody had typed it, and a wrong one shows this form.
+ * `onUsed` tells the page that the code is spent, so that no form drawn later sends it again.
+ */
+export function SignIn({ handed = null, onUsed }: { handed?: string | null; onUsed?: () => void }) {
   const words = useWords();
   const setSession = useNewSession();
   const field = useRef<HTMLInputElement>(null);
@@ -48,12 +51,13 @@ export function SignIn({ handed = null }: { handed?: string | null }) {
     [isBusy, words, setSession],
   );
 
-  // The code of the address is used once: the ref holds, however often this form is drawn or its effects run twice in development.
+  // The code of the address is used once: the ref holds however often this form's effects run in development, and the page no longer offers it.
   useEffect(() => {
     if (handed === null || asked.current) return;
     asked.current = true;
+    onUsed?.();
     void enter(handed);
-  }, [handed, enter]);
+  }, [handed, enter, onUsed]);
 
   return (
     <form
