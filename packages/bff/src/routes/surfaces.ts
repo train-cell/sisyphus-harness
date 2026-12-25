@@ -1,11 +1,11 @@
 /**
  * The memory, the secrets, the organs, the hardware, the tokenizer profiles and the traces (plan Appendix B and C). The kernel keeps
  * them. A memory note belongs to a project, and a session sees only the notes of its projects. A secret and an organ belong to the whole
- * person, so a session that is limited to some projects may not change them, and it never reads a secret back.
+ * person: their rows say so (scope person), and a session for some projects is refused them in the router.
  */
 import { createHash } from "node:crypto";
 import { textIn } from "../body.ts";
-import { ApiError, badRequest, notFound } from "../errors.ts";
+import { badRequest, notFound } from "../errors.ts";
 import { idOf, read } from "../kernel.ts";
 import { allows, type Session } from "../sessions.ts";
 import { changeOnce, pageOf } from "./evolve.ts";
@@ -100,7 +100,6 @@ export function surfaceRoutes(app: App, server: Server): void {
   });
 
   route(app, server, "POST", "/api/v1/secrets", async (c, session, input) => {
-    wholePerson(session);
     const name = textIn(input.fields, "name", LONGEST_NAME);
     const value = textIn(input.fields, "value", LONGEST_SECRET);
     // The kernel does not repeat a secret, so the command is kept here. Its fingerprint holds the digest of the value, never the value.
@@ -121,7 +120,6 @@ export function surfaceRoutes(app: App, server: Server): void {
   });
 
   route(app, server, "DELETE", "/api/v1/secrets/:name", async (c, session, input) => {
-    wholePerson(session);
     const name = textIn({ name: c.req.param("name") ?? "" }, "name", LONGEST_NAME);
     return answer(
       c,
@@ -137,7 +135,6 @@ export function surfaceRoutes(app: App, server: Server): void {
   });
 
   route(app, server, "POST", "/api/v1/organs/:id/enable", async (c, session, input) => {
-    wholePerson(session);
     const artifact_id = idOf(idIn(c));
     return answer(
       c,
@@ -153,7 +150,6 @@ export function surfaceRoutes(app: App, server: Server): void {
   });
 
   route(app, server, "POST", "/api/v1/organs/:id/disable", async (c, session, input) => {
-    wholePerson(session);
     const artifact_id = idOf(idIn(c));
     return answer(
       c,
@@ -169,7 +165,6 @@ export function surfaceRoutes(app: App, server: Server): void {
   });
 
   route(app, server, "POST", "/api/v1/organs/:id/archive", async (c, session, input) => {
-    wholePerson(session);
     const artifact_id = idOf(idIn(c));
     return answer(
       c,
@@ -185,7 +180,6 @@ export function surfaceRoutes(app: App, server: Server): void {
   });
 
   route(app, server, "POST", "/api/v1/organs/:id/restore", async (c, session, input) => {
-    wholePerson(session);
     const artifact_id = idOf(idIn(c));
     return answer(
       c,
@@ -257,14 +251,4 @@ function flagOf(value: string | undefined, name: string): boolean {
   if (value === undefined || value === "false") return false;
   if (value === "true") return true;
   throw badRequest(`${name} has to be true or false`);
-}
-
-/** The secrets and the organs belong to the whole person: a session for some projects may not change them. */
-function wholePerson(session: Session): void {
-  if (session.grant.projects !== null)
-    throw new ApiError(
-      403,
-      "ERR_NOT_FOR_PROJECT",
-      "this session is for some projects only; a secret or an organ belongs to the whole person",
-    );
 }

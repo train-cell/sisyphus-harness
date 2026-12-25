@@ -10,6 +10,12 @@
 export type Method = "GET" | "POST" | "PUT" | "DELETE" | "WS";
 export type Who = "public" | "session" | "local";
 
+/**
+ * Whom a row is for. "person": the whole person's data or act, which a session for some projects is refused here. "project": the
+ * handler itself checks each project of what it gives or changes. "open": needs no project and no data of the person; `why` says so.
+ */
+export type Scope = "project" | "person" | "open";
+
 export interface Entry {
   readonly method: Method;
   /** The whole path, as Appendix C writes it. */
@@ -34,6 +40,10 @@ export interface Entry {
   readonly missing: string | null;
   /** False for a route that the brief adds beyond Appendix C. */
   readonly inPlan?: boolean;
+  /** Whom the row is for (see Scope). */
+  readonly scope: Scope;
+  /** For an open row: why it needs no project. */
+  readonly why?: string;
 }
 
 /** A port that the command gives to the server, and that a route cannot do without. */
@@ -52,29 +62,31 @@ interface Options {
   readonly needs?: readonly Need[];
   readonly missing?: string | null;
   readonly inPlan?: boolean;
+  readonly scope: Scope;
+  readonly why?: string;
 }
 
-const row = (
-  method: Method,
-  path: string,
-  group: string,
-  who: Who,
-  options: Options = {},
-): Entry => ({
-  method,
-  path,
-  group,
-  who,
-  mobile: options.mobile ?? false,
-  body: options.body ?? NONE,
-  command: options.command ?? false,
-  revision: options.revision ?? false,
-  answer: options.answer ?? "none",
-  via: options.via ?? NONE,
-  needs: options.needs ?? NOTHING,
-  missing: options.missing ?? null,
-  ...(options.inPlan === undefined ? {} : { inPlan: options.inPlan }),
-});
+const row = (method: Method, path: string, group: string, who: Who, options: Options): Entry => {
+  if (options.scope === "open" && options.why === undefined)
+    throw new Error(`${method} ${path} is open, so it has to say why`);
+  return {
+    method,
+    path,
+    group,
+    who,
+    mobile: options.mobile ?? false,
+    body: options.body ?? NONE,
+    command: options.command ?? false,
+    revision: options.revision ?? false,
+    answer: options.answer ?? "none",
+    via: options.via ?? NONE,
+    needs: options.needs ?? NOTHING,
+    missing: options.missing ?? null,
+    ...(options.inPlan === undefined ? {} : { inPlan: options.inPlan }),
+    scope: options.scope,
+    ...(options.why === undefined ? {} : { why: options.why }),
+  };
+};
 
 const KERNEL_NO = (what: string): string => `the kernel has no method for ${what}`;
 
@@ -126,46 +138,61 @@ const templateOf = (path: string): RegExp =>
 export const TABLE: readonly Entry[] = [
   // Auth, devices and system
   row("GET", "/api/v1/health", "system", "public", {
+    scope: "open",
+    why: "the server's own state; it names no project and no data of the person",
     answer: "Health",
     via: ["kernel.ping"],
     mobile: true,
   }),
   row("GET", "/api/v1/doctor", "system", "session", {
+    scope: "person",
     answer: "Doctor",
     via: ["kernel.health", "kernel.resource_status"],
     missing: KERNEL_NO("a doctor report"),
   }),
   // The code of the terminal signs in at this computer only: the home-network listener does not serve this route.
   row("POST", "/api/v1/auth/session", "auth", "public", {
+    scope: "open",
+    why: "the sign-in itself, the way to a session (public)",
     body: ["code"],
     answer: "NewSession",
   }),
   row("POST", "/api/v1/auth/ws-ticket", "auth", "session", {
+    scope: "open",
+    why: "a ticket for the caller's own session",
     answer: "NewTicket",
     mobile: true,
   }),
   row("GET", "/api/v1/auth/session", "auth", "session", {
+    scope: "open",
+    why: "the caller's own session",
     answer: "SessionView",
     mobile: true,
     inPlan: false,
   }),
   row("DELETE", "/api/v1/auth/session", "auth", "session", {
+    scope: "open",
+    why: "ends the caller's own session",
     answer: "null",
     mobile: true,
     inPlan: false,
   }),
   row("GET", "/api/v1/devices", "devices", "local", {
+    scope: "person",
     answer: "PairedDevices",
     via: ["trust.device_list"],
   }),
   // The kernel gives an invitation to the owner, and the server keeps it for two minutes with the words that the device types. The
   // invitation is not a change that the kernel keeps, so it needs no command ID.
   row("POST", "/api/v1/devices/pair", "devices", "local", {
+    scope: "person",
     answer: "PairingCode",
     via: ["trust.device_pair"],
   }),
   // The device brings the words, and its name. Its session is its own: the kernel checks the device's grant on each action.
   row("POST", "/api/v1/devices/pair/redeem", "devices", "public", {
+    scope: "open",
+    why: "public: the grant is the one of the session that made the code, not a choice of the device",
     body: ["words", "name"],
     answer: "NewDeviceSession",
     mobile: true,
@@ -174,26 +201,32 @@ export const TABLE: readonly Entry[] = [
     via: ["trust.device_pair"],
   }),
   row("DELETE", "/api/v1/devices/:id", "devices", "local", {
+    scope: "person",
     body: ["command_id"],
     command: true,
     answer: "DeviceDropped",
     via: ["trust.device_revoke"],
   }),
   row("GET", "/api/v1/away", "system", "session", {
+    scope: "person",
     answer: "AwayMode",
     via: ["kernel.away_mode_status"],
   }),
   row("POST", "/api/v1/away", "system", "local", {
+    scope: "person",
     body: ["command_id", "enabled", "reason", "until_utc", "may_run", "max_tokens", "max_cost_usd"],
     command: true,
     answer: "AwayMode",
     via: ["kernel.away_mode_set"],
   }),
   row("GET", "/api/v1/killswitch", "system", "session", {
+    scope: "open",
+    why: "the state of the kill switch, which the page reads at every start; it names nothing",
     answer: "Switches",
     via: ["guards.killswitch_status"],
   }),
   row("PUT", "/api/v1/killswitch", "system", "local", {
+    scope: "person",
     body: ["command_id", "evolution_enabled", "growth_enabled"],
     command: true,
     answer: "Switches",
@@ -202,26 +235,31 @@ export const TABLE: readonly Entry[] = [
 
   // Runs
   row("POST", "/api/v1/runs", "runs", "session", {
+    scope: "project",
     body: ["command_id", "goal", "mode"],
     command: true,
     answer: "Begun",
     via: ["run.submit"],
   }),
   row("GET", "/api/v1/runs/:id", "runs", "session", {
+    scope: "project",
     answer: "RunView",
     mobile: true,
     via: ["run.review"],
   }),
   row("GET", "/api/v1/runs/:id/events", "runs", "session", {
+    scope: "project",
     answer: "stream of RunEvent",
     via: ["run.events"],
     mobile: true,
   }),
   row("GET", "/api/v1/runs/:id/receipt", "runs", "session", {
+    scope: "project",
     answer: "ResultReceipt",
     via: ["run.receipt"],
   }),
   row("POST", "/api/v1/runs/:id/cancel", "runs", "session", {
+    scope: "project",
     body: ["command_id", "expected_revision", "reason"],
     command: true,
     revision: true,
@@ -229,6 +267,7 @@ export const TABLE: readonly Entry[] = [
     via: ["run.cancel"],
   }),
   row("POST", "/api/v1/runs/:id/resume", "runs", "session", {
+    scope: "project",
     body: ["command_id", "expected_revision"],
     command: true,
     revision: true,
@@ -236,6 +275,7 @@ export const TABLE: readonly Entry[] = [
     via: ["run.resume"],
   }),
   row("POST", "/api/v1/runs/:id/reconcile", "runs", "session", {
+    scope: "project",
     body: ["command_id", "expected_revision", "effect_id"],
     command: true,
     revision: true,
@@ -245,12 +285,14 @@ export const TABLE: readonly Entry[] = [
 
   // Sessions, chat and live approvals
   row("GET", "/api/v1/sessions", "sessions", "session", {
+    scope: "project",
     answer: "Page of Session; project_id and limit narrow it",
     mobile: true,
     needs: ["system"],
     via: ["ledger.session_list"],
   }),
   row("POST", "/api/v1/sessions", "sessions", "session", {
+    scope: "project",
     body: ["command_id", "project_id", "mode", "model_profile", "worktree"],
     command: true,
     answer: "Session",
@@ -258,12 +300,14 @@ export const TABLE: readonly Entry[] = [
     via: ["ledger.session_create"],
   }),
   row("GET", "/api/v1/sessions/:id", "sessions", "session", {
+    scope: "project",
     answer: "Session",
     mobile: true,
     needs: ["system"],
     via: ["ledger.session_get"],
   }),
   row("POST", "/api/v1/sessions/:id/messages", "sessions", "session", {
+    scope: "project",
     body: ["command_id", "text"],
     command: true,
     answer: "Begun; the run starts through the port that the command gives",
@@ -271,6 +315,7 @@ export const TABLE: readonly Entry[] = [
     via: ["ledger.session_get"],
   }),
   row("POST", "/api/v1/sessions/:id/compact", "sessions", "session", {
+    scope: "project",
     command: true,
     answer: "none",
     missing: KERNEL_NO(
@@ -278,6 +323,7 @@ export const TABLE: readonly Entry[] = [
     ),
   }),
   row("POST", "/api/v1/sessions/:id/cancel", "sessions", "session", {
+    scope: "project",
     body: ["command_id", "expected_revision", "reason"],
     command: true,
     revision: true,
@@ -286,17 +332,20 @@ export const TABLE: readonly Entry[] = [
     via: ["ledger.session_get", "run.list", "run.cancel"],
   }),
   row("GET", "/api/v1/sessions/:id/events", "sessions", "session", {
+    scope: "project",
     answer: "stream of RunEvent",
     via: ["ledger.session_get", "run.list", "run.events"],
     needs: ["system"],
     mobile: true,
   }),
   row("GET", "/api/v1/approvals", "approvals", "session", {
+    scope: "project",
     answer: "OpenApprovals",
     via: ["trust.approval_list"],
     mobile: true,
   }),
   row("POST", "/api/v1/approvals/:id/approve", "approvals", "session", {
+    scope: "project",
     body: ["command_id", "expected_revision", "payload_sha256"],
     command: true,
     revision: true,
@@ -305,6 +354,7 @@ export const TABLE: readonly Entry[] = [
     mobile: true,
   }),
   row("POST", "/api/v1/approvals/:id/deny", "approvals", "session", {
+    scope: "project",
     body: ["command_id", "expected_revision", "payload_sha256"],
     command: true,
     revision: true,
@@ -315,16 +365,19 @@ export const TABLE: readonly Entry[] = [
 
   // Time travel and blobs
   row("GET", "/api/v1/sessions/:id/snapshots", "snapshots", "session", {
+    scope: "project",
     answer: "Page of TurnSummary",
     needs: ["system"],
     via: ["ledger.session_turns"],
   }),
   row("GET", "/api/v1/sessions/:id/snapshots/:turn", "snapshots", "session", {
+    scope: "project",
     answer: "TurnSnapshot",
     needs: ["system"],
     via: ["ledger.get_turn_snapshots"],
   }),
   row("POST", "/api/v1/sessions/:id/fork", "snapshots", "session", {
+    scope: "project",
     body: ["command_id", "turn"],
     command: true,
     answer: "Session",
@@ -332,44 +385,52 @@ export const TABLE: readonly Entry[] = [
     via: ["ledger.fork_session"],
   }),
   row("GET", "/api/v1/blobs/:sha256", "snapshots", "session", {
+    scope: "project",
     answer: "BlobPart",
     via: ["store.get_blob"],
   }),
 
   // Evolution and self-growth
   row("GET", "/api/v1/evolve/queue", "evolution", "session", {
+    scope: "person",
     answer: "ProposalPage",
     via: ["promotion.candidates"],
   }),
   row("GET", "/api/v1/evolve/candidates/:id", "evolution", "session", {
+    scope: "person",
     answer: "GateDecision",
     via: ["promotion.decision"],
   }),
   row("POST", "/api/v1/evolve/candidates/:id/approve", "evolution", "local", {
+    scope: "person",
     body: ["command_id", "candidate_sha256"],
     command: true,
     answer: "RolloutStory",
     via: ["promotion.approve"],
   }),
   row("POST", "/api/v1/evolve/candidates/:id/reject", "evolution", "local", {
+    scope: "person",
     body: ["command_id", "reason"],
     command: true,
     answer: "EndedCandidate",
     via: ["promotion.reject"],
   }),
   row("POST", "/api/v1/evolve/rollback/:artifactId", "evolution", "local", {
+    scope: "person",
     body: ["command_id", "reason", "with_later", "force_overwrite_drift"],
     command: true,
     answer: "RolloutStory",
     via: ["promotion.candidates", "promotion.roll_back"],
   }),
   row("POST", "/api/v1/evolve/grow", "evolution", "local", {
+    scope: "person",
     body: ["command_id", "capability"],
     command: true,
     answer: "none",
     missing: KERNEL_NO("growth (the growth methods come with M5.2)"),
   }),
   row("GET", "/api/v1/evolve/gaps", "evolution", "session", {
+    scope: "person",
     answer: "{ items: GapCount[] }",
     needs: ["system"],
     via: ["ledger.query_gaps"],
@@ -377,81 +438,97 @@ export const TABLE: readonly Entry[] = [
 
   // Organs, skills, hooks, soul and tokenizer
   row("GET", "/api/v1/organs", "organs", "session", {
+    scope: "person",
     answer: "Page of organ IDs, with the IDs that are off in disabled",
     via: ["store.list_organs"],
   }),
   row("POST", "/api/v1/organs/:id/enable", "organs", "local", {
+    scope: "person",
     body: ["command_id"],
     command: true,
     answer: "OrganRestored",
     via: ["store.enable_organ"],
   }),
   row("POST", "/api/v1/organs/:id/disable", "organs", "local", {
+    scope: "person",
     body: ["command_id"],
     command: true,
     answer: "OrganArchived",
     via: ["store.disable_organ"],
   }),
   row("POST", "/api/v1/organs/:id/archive", "organs", "local", {
+    scope: "person",
     body: ["command_id"],
     command: true,
     answer: "ArchivedOrgan",
     via: ["store.archive_organ"],
   }),
   row("POST", "/api/v1/organs/:id/restore", "organs", "local", {
+    scope: "person",
     body: ["command_id"],
     command: true,
     answer: "RestoredOrgan",
     via: ["store.restore_organ"],
   }),
   row("GET", "/api/v1/skills", "organs", "session", {
+    scope: "person",
     answer: "none",
     missing: KERNEL_NO("the skill catalog (it is the curator's, in Python)"),
   }),
   row("POST", "/api/v1/skills/:id/pin", "organs", "local", {
+    scope: "person",
     command: true,
     answer: "none",
     missing: KERNEL_NO("pinning a skill (the curator keeps skills)"),
   }),
   row("POST", "/api/v1/skills/:id/unpin", "organs", "local", {
+    scope: "person",
     command: true,
     answer: "none",
     missing: KERNEL_NO("unpinning a skill (the curator keeps skills)"),
   }),
   row("POST", "/api/v1/skills/:id/archive", "organs", "local", {
+    scope: "person",
     command: true,
     answer: "none",
     missing: KERNEL_NO("archiving a skill (the curator keeps skills)"),
   }),
   row("POST", "/api/v1/skills/:id/restore", "organs", "local", {
+    scope: "person",
     command: true,
     answer: "none",
     missing: KERNEL_NO("restoring a skill (the curator keeps skills)"),
   }),
   row("GET", "/api/v1/hooks", "organs", "session", {
+    scope: "person",
     answer: "none",
     missing: KERNEL_NO("the list of hooks"),
   }),
   row("GET", "/api/v1/context-policies", "organs", "session", {
+    scope: "person",
     answer: "none",
     missing: KERNEL_NO("the context policies"),
   }),
   row("GET", "/api/v1/soul", "organs", "local", {
+    scope: "person",
     answer: "none",
     missing: KERNEL_NO("the persona file SOUL.md"),
   }),
   row("PUT", "/api/v1/soul", "organs", "local", {
+    scope: "person",
     body: ["command_id", "text"],
     command: true,
     answer: "none",
     missing: KERNEL_NO("the persona file SOUL.md"),
   }),
   row("GET", "/api/v1/tokenizer/status", "tokenizer", "session", {
+    scope: "person",
     answer: "{ items: TokenizerReport[] }",
     needs: ["system"],
     via: ["tokenizer.list_profiles"],
   }),
   row("POST", "/api/v1/tokenizer/calibrate", "tokenizer", "local", {
+    scope: "person",
     body: ["command_id", "model_id"],
     command: true,
     answer: "none",
@@ -460,58 +537,69 @@ export const TABLE: readonly Entry[] = [
 
   // Providers, secrets, MCP and webhooks
   row("GET", "/api/v1/providers", "providers", "session", {
+    scope: "person",
     answer: "none",
     missing: KERNEL_NO("the provider configuration"),
   }),
   row("PUT", "/api/v1/providers", "providers", "local", {
+    scope: "person",
     body: ["command_id"],
     command: true,
     answer: "none",
     missing: KERNEL_NO("the provider configuration"),
   }),
   row("GET", "/api/v1/providers/models", "providers", "session", {
+    scope: "person",
     answer: "none",
     missing: KERNEL_NO("the list of provider models"),
   }),
   row("POST", "/api/v1/secrets", "secrets", "local", {
+    scope: "person",
     body: ["command_id", "name", "value"],
     command: true,
     answer: "SecretState",
     via: ["trust.secret_set"],
   }),
   row("DELETE", "/api/v1/secrets/:name", "secrets", "local", {
+    scope: "person",
     body: ["command_id"],
     command: true,
     answer: "SecretDropped",
     via: ["trust.secret_delete"],
   }),
   row("GET", "/api/v1/mcp", "providers", "session", {
+    scope: "person",
     answer: "none",
     missing: KERNEL_NO("the MCP servers"),
   }),
   row("POST", "/api/v1/mcp", "providers", "local", {
+    scope: "person",
     body: ["command_id"],
     command: true,
     answer: "none",
     missing: KERNEL_NO("the MCP servers"),
   }),
   row("DELETE", "/api/v1/mcp", "providers", "local", {
+    scope: "person",
     body: ["command_id"],
     command: true,
     answer: "none",
     missing: KERNEL_NO("the MCP servers"),
   }),
   row("GET", "/api/v1/webhooks", "providers", "session", {
+    scope: "person",
     answer: "none",
     missing: KERNEL_NO("the stored webhooks (the kernel only verifies a signature)"),
   }),
   row("POST", "/api/v1/webhooks", "providers", "local", {
+    scope: "person",
     body: ["command_id"],
     command: true,
     answer: "none",
     missing: KERNEL_NO("the stored webhooks (the kernel only verifies a signature)"),
   }),
   row("DELETE", "/api/v1/webhooks", "providers", "local", {
+    scope: "person",
     body: ["command_id"],
     command: true,
     answer: "none",
@@ -520,28 +608,34 @@ export const TABLE: readonly Entry[] = [
 
   // Memory and galaxy
   row("GET", "/api/v1/memory/search", "memory", "session", {
+    scope: "project",
     answer: "Page of MemoryHit",
     via: ["memory.fts_search"],
   }),
   row("GET", "/api/v1/memory/galaxy", "memory", "session", {
+    scope: "project",
     answer: "NoteGraph",
     via: ["memory.graph"],
   }),
   row("GET", "/api/v1/memory/note", "memory", "session", {
+    scope: "project",
     answer: "NoteHeader",
     via: ["memory.get_note"],
   }),
   row("GET", "/api/v1/memory/probation", "memory", "session", {
+    scope: "project",
     answer: "Page of NoteHeader",
     via: ["memory.list_probation"],
   }),
   row("POST", "/api/v1/memory/probation/:id/approve", "memory", "local", {
+    scope: "project",
     body: ["command_id", "content_sha256"],
     command: true,
     answer: "ApprovedNote",
     via: ["memory.approve_probation"],
   }),
   row("POST", "/api/v1/memory/probation/:id/reject", "memory", "local", {
+    scope: "project",
     body: ["command_id", "content_sha256", "reason"],
     command: true,
     answer: "NoteHeader",
@@ -550,12 +644,14 @@ export const TABLE: readonly Entry[] = [
 
   // Cron, gateways and voice
   row("GET", "/api/v1/cron", "cron", "session", {
+    scope: "person",
     answer: "CronPage",
     via: ["cron.list"],
     missing:
       "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("POST", "/api/v1/cron", "cron", "local", {
+    scope: "person",
     body: [
       "command_id",
       "name",
@@ -576,6 +672,7 @@ export const TABLE: readonly Entry[] = [
       "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("POST", "/api/v1/cron/:id/trigger", "cron", "local", {
+    scope: "person",
     command: true,
     answer: "CronJob",
     via: ["cron.trigger_now"],
@@ -583,6 +680,7 @@ export const TABLE: readonly Entry[] = [
       "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("POST", "/api/v1/cron/:id/pause", "cron", "local", {
+    scope: "person",
     command: true,
     answer: "CronJob",
     via: ["cron.pause"],
@@ -590,6 +688,7 @@ export const TABLE: readonly Entry[] = [
       "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("POST", "/api/v1/cron/:id/resume", "cron", "local", {
+    scope: "person",
     command: true,
     answer: "CronJob",
     via: ["cron.resume"],
@@ -597,20 +696,24 @@ export const TABLE: readonly Entry[] = [
       "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("GET", "/api/v1/gateways/whatsapp/status", "gateways", "session", {
+    scope: "person",
     answer: "none",
     missing: "the WhatsApp gateway is built with M6.4",
   }),
   row("POST", "/api/v1/gateways/whatsapp/pair", "gateways", "local", {
+    scope: "person",
     command: true,
     answer: "none",
     missing: "the WhatsApp gateway is built with M6.4",
   }),
   row("POST", "/api/v1/voice/transcribe", "voice", "session", {
+    scope: "person",
     command: true,
     answer: "none",
     missing: KERNEL_NO("speech to text (the voice part of M6.3 has no kernel method)"),
   }),
   row("POST", "/api/v1/voice/speak", "voice", "session", {
+    scope: "person",
     command: true,
     answer: "none",
     missing: KERNEL_NO("text to speech (the voice part of M6.3 has no kernel method)"),
@@ -618,38 +721,47 @@ export const TABLE: readonly Entry[] = [
 
   // Telemetry and hardware
   row("GET", "/api/v1/traces", "telemetry", "session", {
+    scope: "project",
     answer: "Page of TraceSummary",
     needs: ["system"],
     via: ["ledger.list_traces"],
   }),
   row("GET", "/api/v1/traces/:traceId", "telemetry", "session", {
+    scope: "person",
     answer: "{ items: SpanRecord[] }",
     needs: ["system"],
     via: ["ledger.query_trace"],
   }),
   // Loopback only: the local listener serves it, and the home-network listener does not. It names no route, run, file or text.
   row("GET", "/metrics", "telemetry", "public", {
+    scope: "open",
+    why: "counts of requests and refusals; it names no route, run, device or text",
     answer: "text of Prometheus",
   }),
   row("GET", "/api/v1/hardware/status", "telemetry", "session", {
+    scope: "person",
     answer: "HardwareAnswer",
     via: ["ability.hardware"],
   }),
 
   // Arena, flags and profiles
   row("GET", "/api/v1/arena/runs", "arena", "session", {
+    scope: "person",
     answer: "Page of ArenaRunRow",
     via: ["arena.list_runs"],
   }),
   row("GET", "/api/v1/arena/runs/:id", "arena", "session", {
+    scope: "person",
     answer: "ArenaRunReport",
     via: ["arena.get_run"],
   }),
   row("GET", "/api/v1/flags", "arena", "session", {
+    scope: "person",
     answer: "Page of FeatureFlag",
     via: ["flags.list"],
   }),
   row("PUT", "/api/v1/flags", "arena", "local", {
+    scope: "person",
     body: [
       "command_id",
       "flag_id",
@@ -665,36 +777,44 @@ export const TABLE: readonly Entry[] = [
     via: ["flags.set"],
   }),
   row("GET", "/api/v1/profiles", "arena", "session", {
+    scope: "person",
     answer: "Page of ModelProfile",
     via: ["profiles.list"],
   }),
   row("GET", "/api/v1/evolve/economics", "evolution", "session", {
+    scope: "person",
     answer: "EvolutionAccounts",
     via: ["promotion.accounts"],
   }),
   row("GET", "/api/v1/ideas", "evolution", "session", {
+    scope: "person",
     answer: "Page of IdeaCard",
     via: ["ideas.list"],
   }),
   row("GET", "/api/v1/sessions/search", "sessions", "session", {
+    scope: "project",
     answer: "Page of EntryHit",
     via: ["ledger.session_search"],
   }),
   row("POST", "/api/v1/sessions/:id/steer", "sessions", "session", {
+    scope: "project",
     body: ["command_id", "text"],
     command: true,
     answer: "none",
     missing: KERNEL_NO("steering a run while it works"),
   }),
   row("GET", "/api/v1/jobs", "sessions", "session", {
+    scope: "person",
     answer: "none",
     missing: KERNEL_NO("background jobs (M1.8)"),
   }),
   row("GET", "/api/v1/autopromote", "evolution", "local", {
+    scope: "person",
     answer: "AutoPromote",
     via: ["guards.killswitch_status"],
   }),
   row("PUT", "/api/v1/autopromote", "evolution", "local", {
+    scope: "person",
     body: ["command_id", "enabled"],
     command: true,
     answer: "AutoPromote",
@@ -703,24 +823,28 @@ export const TABLE: readonly Entry[] = [
 
   // Files and preview
   row("GET", "/api/v1/files/tree", "files", "session", {
+    scope: "person",
     answer: "FileTree",
     via: ["run.get"],
     missing:
       "not built in M7.1: the server reads no file of a project yet; the reading must stay inside the project root",
   }),
   row("GET", "/api/v1/files/content", "files", "session", {
+    scope: "person",
     answer: "FileContent",
     via: ["run.get"],
     missing:
       "not built in M7.1: the server reads no file of a project yet; the reading must stay inside the project root",
   }),
   row("GET", "/api/v1/files/diff", "files", "session", {
+    scope: "project",
     answer: "DiffView",
     via: ["run.review"],
   }),
 
   // Outside Appendix C: the page asks what this build has.
   row("GET", "/api/v1/capabilities", "system", "session", {
+    scope: "person",
     answer: "Capabilities",
     mobile: true,
     inPlan: false,

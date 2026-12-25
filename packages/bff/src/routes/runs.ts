@@ -1,8 +1,8 @@
 /** One run: begin it, read it, follow it, stop it. */
 import { textIn } from "../body.ts";
-import { ApiError, badRequest } from "../errors.ts";
+import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
-import type { Session } from "../sessions.ts";
+import { allows, type Session } from "../sessions.ts";
 import { follow } from "../stream/follow.ts";
 import { cursorIn, sseBody } from "../stream/sse.ts";
 import { RUN_MODES, type RunMode, type RunView } from "../wire.ts";
@@ -23,6 +23,8 @@ export function runRoutes(app: App, server: Server): void {
     const { begin, project } = ports;
     if (begin === null || project === null)
       throw new ApiError(501, "ERR_UNAVAILABLE", "this server was not started in a project");
+    // The run is begun in the project of this server: a session for other projects does not begin one here.
+    if (!allows(session.grant, project.id)) throw notFound();
     const begun = await commands.once(
       session,
       input.commandId,

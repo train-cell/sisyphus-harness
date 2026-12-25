@@ -123,6 +123,14 @@ function admit(c: Request, server: Server, entry: Entry): Session {
   // A device has the mobile routes and no other, so a route of the person at this computer stays out of its reach.
   if (session.kind === "device" && !entry.mobile)
     throw new ApiError(403, "ERR_NOT_FOR_DEVICE", "a paired device has the mobile routes only");
+  // A session for some projects sees and changes only what its projects own. A row of the whole person is refused here for
+  // every such session, so no handler has to remember it; a row of the projects checks each project in its own handler.
+  if (session.grant.projects !== null && entry.scope === "person")
+    throw new ApiError(
+      403,
+      "ERR_NOT_FOR_PROJECT",
+      "this session is for some projects only; this belongs to the whole person",
+    );
   return session;
 }
 
