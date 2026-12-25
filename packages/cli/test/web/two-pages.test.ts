@@ -95,6 +95,24 @@ describe("two pages and the terminal at once", () => {
     expect(Object.keys(mcpServers).sort()).toEqual(names.sort());
   }, 120_000);
 
+  it("the persona that a page was told it has written is the one in the file", async () => {
+    const [first] = pages;
+    if (first === undefined) throw new Error("there is no page");
+    for (let round = 0; round < 25; round += 1) {
+      const read = await first("/api/v1/soul");
+      const { data } = (await read.json()) as { data: { revision: string | null } };
+      const texts = [0, 1].map((page) => `πρόσωπο ${round} της σελίδας ${page}\n`);
+      const said = await Promise.all(
+        texts.map((text, page) =>
+          send(page, "/soul", { expected_revision: data.revision, text }, "PUT"),
+        ),
+      );
+      expect(said.map(({ status }) => status).sort()).toEqual([200, 409]);
+      const winner = said.findIndex(({ status }) => status === 200);
+      expect(readFileSync(join(shop.at.home, "SOUL.md"), "utf8")).toBe(texts[winner]);
+    }
+  }, 60_000);
+
   it("every provider that was written is in the file, and so is the model that the terminal chose", async () => {
     type Model = { id: string; context_window: number | null; max_output_tokens: number | null };
     type Provider = { id: string; dialect: string; base_url: string; models: Model[] };

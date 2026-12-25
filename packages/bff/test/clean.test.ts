@@ -2,12 +2,21 @@
  * The one writer of the answers (plan §6.4): it asks the redactor of the kernel for every text of an answer and shows nothing when it
  * cannot. What each row of the table shows is in `packages/cli/test/web/secrets.test.ts`, and the streams are in `secret-streams.test.ts`.
  */
+
+import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Cleaner } from "../src/clean.ts";
+import { Commands } from "../src/commands.ts";
 import { ApiError } from "../src/errors.ts";
-import { KernelLine } from "../src/sessions.ts";
+import { Limits } from "../src/limits.ts";
+import { Metrics } from "../src/metrics.ts";
+import { Pairings } from "../src/pairing.ts";
+import { type App, openRoute, type Request, route, type Server } from "../src/routes/web.ts";
+import { KernelLine, Sessions } from "../src/sessions.ts";
+import { Places } from "../src/stream/places.ts";
+import { CSRF_HEADER } from "../src/wire.ts";
 import { Lab } from "./support/lab.ts";
-import { Browser, codeOf, dataOf } from "./support/web.ts";
+import { ALL, Browser, codeOf, dataOf, NO_PORTS } from "./support/web.ts";
 
 const WORD = "korydallos-7741-amvrosia-93";
 let lab: Lab;
@@ -74,6 +83,44 @@ describe("the texts of an answer", () => {
   });
 });
 
+describe("a route that gives an answer of its own", () => {
+  it.each([true, false])(
+    "is refused, so a new one cannot forget the writer (public: %s)",
+    async (isPublic) => {
+      const now = Date.now;
+      const sessions = new Sessions({ openKernel: NO_PORTS.openKernel, now });
+      const { key, session } = sessions.begin(sessions.code(ALL));
+      const app: App = new Hono();
+      app.onError((error, c) => c.text(error.message, 500));
+      const server: Server = {
+        ...{
+          ports: { ...NO_PORTS, hasHome: false },
+          system: null,
+          cleaner: new Cleaner(null),
+          now,
+        },
+        ...{
+          sessions,
+          commands: new Commands(),
+          places: new Places(),
+          pairings: new Pairings(now),
+        },
+        ...{ limits: new Limits(now), metrics: new Metrics(), cookie: () => "own", home: false },
+        ...{ secure: false, registered: new Set(), onSignIn: () => undefined },
+      };
+      const raw = (c: Request) => Promise.resolve(c.json({ says: WORD }));
+      const path = isPublic ? "/api/v1/health" : "/api/v1/killswitch";
+      if (isPublic) openRoute(app, server, "GET", path, raw);
+      else route(app, server, "GET", path, raw);
+      const headers = { cookie: `own=${key}`, [CSRF_HEADER]: session.csrf };
+      const answer = await app.request(path, { headers });
+      expect(answer.status).toBe(500);
+      expect(await answer.text()).not.toContain(WORD);
+      sessions.close();
+    },
+  );
+});
+
 describe("without the kernel", () => {
   const nobody = new Cleaner(null);
   it("no text is shown", async () => {
@@ -90,7 +137,7 @@ describe("without the kernel", () => {
     expect(message).not.toContain(WORD);
   });
 
-  it("a page hears so, and nobody is signed in with an answer that they never got", async () => {
+  it("a page hears so, also when it signs in, and how the server is can be asked all the same", async () => {
     const { openSystem: _none, ...ports } = lab.ports;
     const project = { id: "demo", name: "ένα έργο", branch: "main" };
     const begin = lab.begin;
@@ -100,7 +147,6 @@ describe("without the kernel", () => {
     const bare = await Browser.signIn(await lab.serve({ ports }));
     const runs = await bare.get("/runs");
     expect([runs.status, codeOf(runs)]).toEqual([503, "ERR_UNAVAILABLE"]);
-    // How the server is can be asked for all the same.
     expect(dataOf(await bare.get("/health"))).toMatchObject({ status: "ok" });
   });
 });
