@@ -22,6 +22,7 @@ export function authRoutes(app: App, server: Server): void {
       sameSite: "Strict",
       path: "/api/v1",
       maxAge: SESSION_SECONDS,
+      secure: server.secure,
     });
     server.onSignIn();
     const signedIn: NewSession = { ...view(session), csrf_token: session.csrf };
@@ -30,7 +31,7 @@ export function authRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/auth/session", (c, session) => answer(c, view(session)));
   route(app, server, "DELETE", "/api/v1/auth/session", (c, session) => {
     sessions.end(session);
-    deleteCookie(c, server.cookie(), { path: "/api/v1" });
+    deleteCookie(c, server.cookie(), { path: "/api/v1", secure: server.secure });
     return answer(c, null);
   });
   route(app, server, "POST", "/api/v1/auth/ws-ticket", (c: Request, session) =>

@@ -28,7 +28,11 @@ export function runRoutes(app: App, server: Server): void {
       input.commandId,
       { act: "begin", ...wish },
       "stays",
-      () => begin(wish),
+      async () => {
+        const made = await begin(wish);
+        server.metrics.run();
+        return made;
+      },
     );
     return answer(c, begun, 201);
   });

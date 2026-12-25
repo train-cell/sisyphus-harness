@@ -55,6 +55,11 @@ export type SessionKind = "local" | "device";
 export interface Session {
   readonly id: string;
   readonly kind: SessionKind;
+  /**
+   * For a device session: the ID of the device, and its own connection to the kernel, which the kernel checks by the device's grant. The
+   * token of the device is kept here only, for as long as the session lives. No answer holds it. Null for the person at this computer.
+   */
+  readonly device: { readonly id: string; readonly line: KernelLine } | null;
   readonly csrf: string;
   readonly grant: Grant;
   readonly expiresAt: number;
@@ -114,6 +119,8 @@ interface Open extends Session {
 
 export interface SessionOptions {
   readonly openKernel: () => Promise<KernelClient>;
+  /** A connection as a paired device, by the token of the device. The command gives it. */
+  readonly openDevice?: (token: string) => Promise<KernelClient>;
   readonly now?: () => number;
 }
 
@@ -156,20 +163,43 @@ export class Sessions {
       this.#code = null;
       throw new ApiError(429, "ERR_CODE", "too many wrong codes. The terminal gives a new one");
     }
+    this.#code = null;
+    return this.#start("local", null, code.grant);
+  }
+
+  /**
+   * The session of a paired device, bound to its ID, with the grant of the owner who let it in, and with its own connection to the kernel
+   * by `token`. It ends when the device is revoked, and with the server. It may use the mobile routes only (`routes/web.ts`).
+   */
+  beginDevice(
+    deviceId: string,
+    token: string,
+    grant: Grant,
+  ): { readonly key: string; readonly session: Session } {
+    const open = this.#options.openDevice;
+    if (open === undefined) throw new Error("a device session needs the connection of its device");
+    return this.#start("device", { id: deviceId, line: new KernelLine(() => open(token)) }, grant);
+  }
+
+  #start(
+    kind: SessionKind,
+    device: { readonly id: string; readonly line: KernelLine } | null,
+    grant: Grant,
+  ): { readonly key: string; readonly session: Session } {
     this.#sweep();
     // Whoever has the code sits at the terminal. A browser that was closed long ago must not keep them out.
     while (this.#open.size >= MOST_SESSIONS) {
       const [oldest] = [...this.#open].sort(([, a], [, b]) => a.usedAt - b.usedAt);
       if (oldest !== undefined) this.#drop(...oldest);
     }
-    this.#code = null;
     const key = secret();
     const end = new AbortController();
     const session: Open = {
       id: secret(),
-      kind: "local",
+      kind,
+      device,
       csrf: secret(),
-      grant: code.grant,
+      grant,
       expiresAt: this.#now() + SESSION_MS,
       usedAt: this.#now(),
       end,
@@ -178,6 +208,11 @@ export class Sessions {
     };
     this.#open.set(nameOf(key), session);
     return { key, session };
+  }
+
+  /** Ends every session of a device at once: its streams close, and its tickets are worth nothing. */
+  endDevice(deviceId: string): void {
+    for (const [name, open] of this.#open) if (open.device?.id === deviceId) this.#drop(name, open);
   }
 
   /** The session of a cookie, or null. */
@@ -242,6 +277,7 @@ export class Sessions {
       if (session === open) this.#tickets.delete(ticket);
     open.end.abort();
     open.kernel.close();
+    open.device?.line.close();
   }
 }
 

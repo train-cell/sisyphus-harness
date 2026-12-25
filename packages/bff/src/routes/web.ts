@@ -7,9 +7,12 @@ import type { HttpBindings } from "@hono/node-server";
 import type { Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { bodyOf, commandIn, type Fields, numberIn } from "../body.ts";
+import { type BodyLimits, bodyOf, commandIn, type Fields, numberIn } from "../body.ts";
 import type { Commands } from "../commands.ts";
 import { ApiError, apiErrorOf } from "../errors.ts";
+import { BODY_MS, LIMITS, type Limits } from "../limits.ts";
+import type { Metrics } from "../metrics.ts";
+import type { Pairings } from "../pairing.ts";
 import type { Ports } from "../ports.ts";
 import { isSame, type KernelLine, type Session, type Sessions } from "../sessions.ts";
 import type { FollowRequest } from "../stream/follow.ts";
@@ -33,6 +36,13 @@ export interface Server {
   readonly aliveMs?: number;
   /** The keys of the routes that were registered. Checked against the table once the app is built. */
   readonly registered: Set<string>;
+  /** The listener is the home-network one: it serves the mobile routes of the table, and no other route. */
+  readonly home: boolean;
+  /** Whether the cookie is for HTTPS only, which is the home-network listener. */
+  readonly secure: boolean;
+  readonly pairings: Pairings;
+  readonly limits: Limits;
+  readonly metrics: Metrics;
 }
 
 export type App = Hono<{ Bindings: HttpBindings }>;
@@ -82,10 +92,16 @@ export function entryOf(method: Method, path: string): Entry {
   return found;
 }
 
+/**
+ * Whether a listener serves a row. The home-network listener serves the mobile rows only, and any other path of it answers not found, so
+ * it does not even say that a route exists.
+ */
+export const servedHere = (server: Server, entry: Entry): boolean => !server.home || entry.mobile;
+
 /** Reads the body as the row says it has to be. A change without a command ID or without its revision is refused here. */
-async function inputOf(c: Request, entry: Entry): Promise<Input> {
+async function inputOf(c: Request, entry: Entry, limits: BodyLimits): Promise<Input> {
   const reads = entry.method !== "GET" && (entry.body.length > 0 || entry.command);
-  const fields = reads ? await bodyOf(c.req.raw, entry.body) : {};
+  const fields = reads ? await bodyOf(c.req.raw, entry.body, limits) : {};
   if (!entry.command) return { fields, commandId: "", expected: null };
   const commandId = commandIn(fields);
   const expected = entry.revision ? numberIn(fields, "expected_revision") : null;
@@ -104,6 +120,9 @@ function admit(c: Request, server: Server, entry: Entry): Session {
   if (!isPage) throw new ApiError(403, "ERR_CSRF", "the token of the page is missing or wrong");
   if (entry.who === "local" && session.kind !== "local")
     throw new ApiError(403, "ERR_NOT_HERE", "this is done at the computer, not from a device");
+  // A device has the mobile routes and no other, so a route of the person at this computer stays out of its reach.
+  if (session.kind === "device" && !entry.mobile)
+    throw new ApiError(403, "ERR_NOT_FOR_DEVICE", "a paired device has the mobile routes only");
   return session;
 }
 
@@ -118,6 +137,7 @@ export function route(
   const entry = entryOf(method, path);
   if (entry.who === "public")
     throw new Error(`${keyOf(entry)} is public: register it with openRoute`);
+  if (!servedHere(server, entry)) return;
   // A route that needs a port the server does not have answers unavailable, with the same session rule as a built one.
   const because = missingOf(entry, server.ports);
   if (because !== null) {
@@ -127,9 +147,16 @@ export function route(
   server.registered.add(keyOf(entry));
   app.on(method, path, async (c) => {
     const session = admit(c, server, entry);
-    return handle(c, session, await inputOf(c, entry));
+    server.limits.ask(session);
+    return handle(c, session, await inputOf(c, entry, limitsOf(server, session)));
   });
 }
+
+/** The body limits of a session: a device sends less. */
+const limitsOf = (server: Server, session: Session): BodyLimits => ({
+  most: server.limits.bodyBytes(session),
+  ms: BODY_MS,
+});
 
 /** A route that needs no session. The row says so, and it is the only kind that the page may reach without one. */
 export function openRoute(
@@ -141,8 +168,12 @@ export function openRoute(
 ): void {
   const entry = entryOf(method, path);
   if (entry.who !== "public") throw new Error(`${keyOf(entry)} is not public`);
+  if (!servedHere(server, entry)) return;
   server.registered.add(keyOf(entry));
-  app.on(method, path, async (c) => handle(c, await inputOf(c, entry)));
+  // No session has sent it, so it gets the smallest body that a device may send.
+  app.on(method, path, async (c) =>
+    handle(c, await inputOf(c, entry, { most: LIMITS.device.bodyBytes, ms: BODY_MS })),
+  );
 }
 
 /** A route of the table whose kernel method is missing: it says so, with the same session rule as the built route. */
@@ -153,6 +184,7 @@ export function unavailable(
   because: string | null = entry.missing,
 ): void {
   if (because === null) throw new Error(`${keyOf(entry)} is built, not unavailable`);
+  if (!servedHere(server, entry)) return;
   const reason = because;
   if (entry.who === "public") {
     server.registered.add(keyOf(entry));
@@ -171,7 +203,9 @@ export function unavailable(
 
 /** Every row of the table that is built must have a route, and every route must have a row. Checked once, when the server starts. */
 export function checkCoverage(server: Server): void {
-  const built = TABLE.filter((entry) => missingOf(entry, server.ports) === null).map(keyOf);
+  const built = TABLE.filter(
+    (entry) => servedHere(server, entry) && missingOf(entry, server.ports) === null,
+  ).map(keyOf);
   const left = built.filter((key) => !server.registered.has(key));
   if (left.length > 0)
     throw new Error(`the table names routes that have no handler: ${left.join(", ")}`);

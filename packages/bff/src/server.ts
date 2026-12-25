@@ -3,13 +3,17 @@
  * gives no permission of its own: whatever a session asks for goes to the kernel, which decides.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { Commands } from "./commands.ts";
 import { type ApiError, apiErrorOf, notFound } from "./errors.ts";
-import { type Address, addressOf, check } from "./guard.ts";
+import { type Address, addressOf, check, httpsAddressOf } from "./guard.ts";
+import { Limits } from "./limits.ts";
+import { Metrics } from "./metrics.ts";
 import { fileFor, HEADERS, type Page } from "./page.ts";
+import { Pairings } from "./pairing.ts";
 import type { Ports } from "./ports.ts";
 import { approvalRoutes } from "./routes/approvals.ts";
 import { authRoutes } from "./routes/auth.ts";
@@ -26,7 +30,7 @@ import { type Grant, KernelLine, Sessions } from "./sessions.ts";
 import type { FollowRequest } from "./stream/follow.ts";
 import { Places } from "./stream/places.ts";
 import { serveSockets } from "./stream/socket.ts";
-import { missingOf, TABLE } from "./table.ts";
+import { missingOf, rowOf, TABLE } from "./table.ts";
 import { API_VERSION, DEFAULT_PORT } from "./wire.ts";
 
 /** Loopback only (plan Appendix C "Default Bind"). There is no setting for another one. */
@@ -39,6 +43,8 @@ export interface WebOptions {
   readonly page: Page;
   /** 0: a free one that the system chooses. */
   readonly port?: number;
+  /** The home-network listener, for a paired device. Without it the server has the local listener only. */
+  readonly home?: HomeOptions;
   readonly onSignIn?: () => void;
   readonly now?: () => number;
   /** Tests make these small. */
@@ -46,9 +52,21 @@ export interface WebOptions {
   readonly aliveMs?: number;
 }
 
+/** The home-network listener. Its address is one private address of this computer (`home-address.ts`); tests give 127.0.0.1. */
+export interface HomeOptions {
+  readonly address: string;
+  /** 0: a free one that the system chooses. */
+  readonly port: number;
+  /** The certificate and its key, as PEM text. The server makes no authority of its own: the person gives both. */
+  readonly cert: string;
+  readonly key: string;
+}
+
 export interface WebServer {
   /** `http://127.0.0.1:7420` */
   readonly origin: string;
+  /** `https://192.168.1.20:7421` when the home-network listener is open, or null. */
+  readonly homeOrigin: string | null;
   /** A new code for signing in once. The one before it is worth nothing any more. */
   code(grant: Grant): string;
   /** Open streams, for tests and for the terminal. */
@@ -57,24 +75,48 @@ export interface WebServer {
 }
 
 export async function startWeb(options: WebOptions): Promise<WebServer> {
-  const { ports, page, now = Date.now, onSignIn = () => undefined, follow, aliveMs } = options;
-  const sessions = new Sessions({ openKernel: ports.openKernel, now });
+  const {
+    ports,
+    page,
+    now = Date.now,
+    onSignIn = () => undefined,
+    follow,
+    aliveMs,
+    home,
+  } = options;
+  const sessions = new Sessions({
+    openKernel: ports.openKernel,
+    ...(ports.openDevice === undefined ? {} : { openDevice: ports.openDevice }),
+    now,
+  });
   const places = new Places();
   const system = ports.openSystem === undefined ? null : new KernelLine(ports.openSystem);
+  const pairings = new Pairings(now);
+  const limits = new Limits(now);
+  const metrics = new Metrics();
+  const shared = {
+    ports,
+    system,
+    sessions,
+    commands: new Commands(),
+    places,
+    now,
+    onSignIn,
+    pairings,
+    limits,
+    metrics,
+    ...(follow === undefined ? {} : { follow }),
+    ...(aliveMs === undefined ? {} : { aliveMs }),
+  };
   let address: Address = addressOf(0);
+  let homeAddress: Address = addressOf(0);
   const app = appOf(
     {
-      ports,
-      system,
-      sessions,
-      commands: new Commands(),
-      places,
+      ...shared,
       cookie: () => `session_${address.host.split(":")[1]}`,
-      now,
-      onSignIn,
+      home: false,
+      secure: false,
       registered: new Set(),
-      ...(follow === undefined ? {} : { follow }),
-      ...(aliveMs === undefined ? {} : { aliveMs }),
     },
     page,
   );
@@ -83,7 +125,7 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     try {
       check(request, address, false);
     } catch (error) {
-      refuseEarly(request, response, apiErrorOf(error));
+      refuseEarly(request, response, apiErrorOf(error), metrics);
       return;
     }
     void listener(request, response);
@@ -96,16 +138,57 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     ...(follow === undefined ? {} : { follow }),
     ...(aliveMs === undefined ? {} : { aliveMs }),
   });
+  // The home-network listener: HTTPS, one address of the house, and the mobile routes only (plan Appendix C "Home network").
+  let homeServer: HttpsServer | null = null;
+  let homeSockets: { close(): void } | null = null;
+  if (home !== undefined) {
+    const homeApp = appOf(
+      {
+        ...shared,
+        cookie: () => `session_${homeAddress.host.split(":")[1]}`,
+        home: true,
+        secure: true,
+        registered: new Set(),
+      },
+      page,
+    );
+    const homeListener = getRequestListener(homeApp.fetch, { overrideGlobalObjects: false });
+    homeServer = createHttpsServer({ cert: home.cert, key: home.key }, (request, response) => {
+      try {
+        check(request, homeAddress, false);
+      } catch (error) {
+        refuseEarly(request, response, apiErrorOf(error), metrics);
+        return;
+      }
+      void homeListener(request, response);
+    });
+    homeServer.maxConnections = MOST_CONNECTIONS;
+    homeSockets = serveSockets(homeServer, {
+      sessions,
+      places,
+      address: () => homeAddress,
+      ...(follow === undefined ? {} : { follow }),
+      ...(aliveMs === undefined ? {} : { aliveMs }),
+    });
+  }
   const sweeping = setInterval(() => sessions.sweep(), SWEEP_MS);
   sweeping.unref();
   const close = async () => {
     clearInterval(sweeping);
     sessions.close();
+    pairings.close();
     system?.close();
     sockets.close();
-    const closed = new Promise<void>((done) => server.close(() => done()));
-    server.closeAllConnections();
-    await closed;
+    homeSockets?.close();
+    const closed = [server, homeServer].map(
+      (one) =>
+        new Promise<void>((done) => {
+          if (one === null) return done();
+          one.close(() => done());
+          one.closeAllConnections();
+        }),
+    );
+    await Promise.all(closed);
   };
   try {
     await new Promise<void>((done, fail) => {
@@ -117,8 +200,23 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     throw error;
   }
   address = addressOf((server.address() as AddressInfo).port);
+  let homeOrigin: string | null = null;
+  if (home !== undefined && homeServer !== null) {
+    try {
+      await new Promise<void>((done, fail) => {
+        homeServer?.once("error", fail);
+        homeServer?.listen({ host: home.address, port: home.port, exclusive: true }, done);
+      });
+    } catch (error) {
+      await close();
+      throw error;
+    }
+    homeAddress = httpsAddressOf(home.address, (homeServer.address() as AddressInfo).port);
+    homeOrigin = homeAddress.origin;
+  }
   return {
     origin: address.origin,
+    homeOrigin,
     code: (grant) => sessions.code(grant),
     get streams() {
       return places.count;
@@ -131,6 +229,8 @@ function appOf(server: Server, page: Page): App {
   const app: App = new Hono({ strict: true });
   app.use("*", async (c, next) => {
     await next();
+    // The group of the row, never the path: a path can carry the ID of a run or of a file.
+    server.metrics.request(rowOf(c.req.method, c.req.path)?.group ?? "other", c.res.status);
     for (const [name, value] of Object.entries(HEADERS)) c.res.headers.set(name, value);
     if (c.req.path.startsWith("/api/")) c.res.headers.set("Cache-Control", "no-store");
   });
@@ -159,17 +259,22 @@ function appOf(server: Server, page: Page): App {
   app.all("/api/*", () => {
     throw notFound();
   });
-  app.get("*", (c) => {
-    const file = fileFor(page, c.req.path);
-    if (file === null) return c.text("There is no such page here.", 404);
-    if (c.req.header("if-none-match") === file.etag) return c.body(null, 304);
-    return c.body(new Uint8Array(file.bytes), 200, {
-      "Content-Type": file.type,
-      ETag: file.etag,
-      "Cache-Control": file.isFixed ? "public, max-age=31536000, immutable" : "no-cache",
+  // The page is served on the local listener only. The home-network one answers the mobile routes and nothing else.
+  if (!server.home)
+    app.get("*", (c) => {
+      const file = fileFor(page, c.req.path);
+      if (file === null) return c.text("There is no such page here.", 404);
+      if (c.req.header("if-none-match") === file.etag) return c.body(null, 304);
+      return c.body(new Uint8Array(file.bytes), 200, {
+        "Content-Type": file.type,
+        ETag: file.etag,
+        "Cache-Control": file.isFixed ? "public, max-age=31536000, immutable" : "no-cache",
+      });
     });
+  app.onError((error, c) => {
+    server.metrics.refused(apiErrorOf(error).code);
+    return refuse(c, error);
   });
-  app.onError((error, c) => refuse(c, error));
   app.notFound((c) => refuse(c, notFound()));
   return app;
 }
@@ -178,8 +283,14 @@ const paramsOf = (path: string): number =>
   path.split("/").filter((part) => part.startsWith(":")).length;
 
 /** Before the rest of the server knows of the request. The connection is closed, because nothing good follows on it. */
-function refuseEarly(request: IncomingMessage, response: ServerResponse, error: ApiError): void {
+function refuseEarly(
+  request: IncomingMessage,
+  response: ServerResponse,
+  error: ApiError,
+  metrics: Metrics,
+): void {
   const { code, message, retry, status } = error;
+  metrics.refused(code);
   request.resume();
   const body = JSON.stringify({ v: API_VERSION, ok: false, error: { code, message, retry } });
   response.writeHead(status, {

@@ -37,7 +37,7 @@ export interface Entry {
 }
 
 /** A port that the command gives to the server, and that a route cannot do without. */
-export type Need = "system" | "continue";
+export type Need = "system" | "continue" | "device";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -83,6 +83,8 @@ export const NEEDS: Readonly<Record<Need, string>> = {
   system:
     "this server has no system connection to the kernel; the command that starts it gives one",
   continue: "this server has no way to continue a session; the command that starts it gives one",
+  device:
+    "this server has no way to reach the kernel as a paired device; the command that starts it gives one",
 };
 
 /**
@@ -91,15 +93,35 @@ export const NEEDS: Readonly<Record<Need, string>> = {
  */
 export function missingOf(
   entry: Entry,
-  ports: { readonly openSystem?: unknown; readonly continueRun?: unknown },
+  ports: {
+    readonly openSystem?: unknown;
+    readonly continueRun?: unknown;
+    readonly openDevice?: unknown;
+  },
 ): string | null {
   if (entry.missing !== null) return entry.missing;
   for (const need of entry.needs) {
     if (need === "system" && ports.openSystem === undefined) return NEEDS.system;
     if (need === "continue" && ports.continueRun === undefined) return NEEDS.continue;
+    if (need === "device" && ports.openDevice === undefined) return NEEDS.device;
   }
   return null;
 }
+
+/** The row that a request is for, by its method and by its path: `/api/v1/runs/:id` fits `/api/v1/runs/run-1`. Null when none fits. */
+export function rowOf(method: string, path: string): Entry | null {
+  return (
+    TABLE.find((entry) => entry.method === method && templateOf(entry.path).test(path)) ?? null
+  );
+}
+
+const templateOf = (path: string): RegExp =>
+  new RegExp(
+    `^${path
+      .split("/")
+      .map((part) => (part.startsWith(":") ? "[^/]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+      .join("/")}$`,
+  );
 
 export const TABLE: readonly Entry[] = [
   // Auth, devices and system
@@ -113,10 +135,10 @@ export const TABLE: readonly Entry[] = [
     via: ["kernel.health", "kernel.resource_status"],
     missing: KERNEL_NO("a doctor report"),
   }),
+  // The code of the terminal signs in at this computer only: the home-network listener does not serve this route.
   row("POST", "/api/v1/auth/session", "auth", "public", {
     body: ["code"],
     answer: "NewSession",
-    mobile: true,
   }),
   row("POST", "/api/v1/auth/ws-ticket", "auth", "session", {
     answer: "NewTicket",
@@ -124,22 +146,31 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/auth/session", "auth", "session", {
     answer: "SessionView",
+    mobile: true,
     inPlan: false,
   }),
   row("DELETE", "/api/v1/auth/session", "auth", "session", {
     answer: "null",
+    mobile: true,
     inPlan: false,
   }),
   row("GET", "/api/v1/devices", "devices", "local", {
     answer: "PairedDevices",
     via: ["trust.device_list"],
   }),
+  // The kernel gives an invitation to the owner, and the server keeps it for two minutes with the words that the device types. The
+  // invitation is not a change that the kernel keeps, so it needs no command ID.
   row("POST", "/api/v1/devices/pair", "devices", "local", {
-    missing:
-      "the kernel takes an invitation that the device brings with its name, and the owner marks it with the device ID; this server makes no invitation yet",
-    body: ["command_id", "name", "acts_for_owner"],
-    command: true,
-    answer: "DeviceInvitation",
+    answer: "PairingCode",
+    via: ["trust.device_pair"],
+  }),
+  // The device brings the words, and its name. Its session is its own: the kernel checks the device's grant on each action.
+  row("POST", "/api/v1/devices/pair/redeem", "devices", "public", {
+    body: ["words", "name"],
+    answer: "NewDeviceSession",
+    mobile: true,
+    inPlan: false,
+    needs: ["system", "device"],
     via: ["trust.device_pair"],
   }),
   row("DELETE", "/api/v1/devices/:id", "devices", "local", {
@@ -180,6 +211,7 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/runs/:id", "runs", "session", {
     answer: "RunView",
+    mobile: true,
     via: ["run.review"],
   }),
   row("GET", "/api/v1/runs/:id/events", "runs", "session", {
@@ -216,6 +248,7 @@ export const TABLE: readonly Entry[] = [
   // Sessions, chat and live approvals
   row("GET", "/api/v1/sessions", "sessions", "session", {
     answer: "Page of Session; project_id and limit narrow it",
+    mobile: true,
     needs: ["system"],
     via: ["ledger.session_list"],
   }),
@@ -228,6 +261,7 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/sessions/:id", "sessions", "session", {
     answer: "Session",
+    mobile: true,
     needs: ["system"],
     via: ["ledger.session_get"],
   }),
@@ -594,9 +628,9 @@ export const TABLE: readonly Entry[] = [
     needs: ["system"],
     via: ["ledger.query_trace"],
   }),
-  row("GET", "/metrics", "telemetry", "session", {
+  // Loopback only: the local listener serves it, and the home-network listener does not. It names no route, run, file or text.
+  row("GET", "/metrics", "telemetry", "public", {
     answer: "text of Prometheus",
-    missing: "not built in M7.1: the server counts no metrics yet",
   }),
   row("GET", "/api/v1/hardware/status", "telemetry", "session", {
     answer: "HardwareAnswer",
@@ -689,6 +723,7 @@ export const TABLE: readonly Entry[] = [
   // Outside Appendix C: the page asks what this build has.
   row("GET", "/api/v1/capabilities", "system", "session", {
     answer: "Capabilities",
+    mobile: true,
     inPlan: false,
   }),
 ];

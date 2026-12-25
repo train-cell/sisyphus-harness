@@ -37,6 +37,11 @@ export interface Ports {
    * only when the command that starts it gives it. Without it the sessions and the snapshots answer unavailable, and say so.
    */
   readonly openSystem?: () => Promise<KernelClient>;
+  /**
+   * A connection to the kernel as a paired device, by the token that the kernel gave the device once. Without it nobody pairs a device, and
+   * the pairing answers unavailable.
+   */
+  readonly openDevice?: (token: string) => Promise<KernelClient>;
   /** Continues a session with a new goal, as `begin` begins a run. Without it a message to a session answers unavailable. */
   readonly continueRun?: (wish: {
     readonly session_id: string;

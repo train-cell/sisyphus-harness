@@ -7,6 +7,13 @@ import { API_VERSION, type Capabilities, type Health, type HealthInside } from "
 import { type App, answer, openRoute, route, type Server, shownBy } from "./web.ts";
 
 export function systemRoutes(app: App, server: Server): void {
+  // Loopback only: the local listener serves it, and the home-network listener does not (its row is not mobile). No name, path or text.
+  openRoute(app, server, "GET", "/metrics", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.body(server.metrics.render(server.places.count), 200, {
+      "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
+    });
+  });
   openRoute(app, server, "GET", "/api/v1/health", async (c) => {
     const health: Health = { status: "ok", api: API_VERSION };
     const { session, isPage } = shownBy(c, server);

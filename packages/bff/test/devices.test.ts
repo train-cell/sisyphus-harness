@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Lab } from "./support/lab.ts";
-import { Browser, codeOf } from "./support/web.ts";
+import { Browser, codeOf, dataOf } from "./support/web.ts";
 
 let lab: Lab;
 beforeAll(async () => {
@@ -13,15 +13,14 @@ beforeAll(async () => {
 afterAll(() => lab.close());
 
 describe("the devices of the owner", () => {
-  it("a pairing is not answered, because the kernel needs an invitation that the device brings, and this server makes none", async () => {
+  it("the owner asks for a code, which is four words kept for two minutes, and no answer holds a device token", async () => {
     const server = await lab.serve();
     const browser = await Browser.signIn(server);
-    const paired = await browser.change("POST", "/devices/pair", {
-      command_id: "device-pair-0001",
-      name: "lab-phone",
-      acts_for_owner: false,
-    });
-    expect([paired.status, codeOf(paired)]).toEqual([501, "ERR_UNAVAILABLE"]);
+    const offer = await browser.post("/devices/pair", {});
+    expect(offer.status).toBe(201);
+    expect(offer.text).not.toContain("device_token");
+    const { words } = dataOf<{ words: string }>(offer);
+    expect(words.split(" ")).toHaveLength(4);
   });
 
   it("the devices are listed from the kernel, and none is listed until one has been claimed", async () => {

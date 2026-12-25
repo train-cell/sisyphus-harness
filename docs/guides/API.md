@@ -21,23 +21,24 @@ in its message, and it never answers with an empty success.
 | `POST /api/v1/away` | a session started at this computer | no | `enabled`, `reason` | yes | no | AwayMode | `kernel.away_mode_set` | unavailable: the kernel's away mode takes until_utc, may_run and the limits, and has no reason field; the contract of enabled and reason is not settled yet |
 | `GET /api/v1/killswitch` | a signed-in session | no | none | no | no | Switches | `guards.killswitch_status` | built |
 | `PUT /api/v1/killswitch` | a session started at this computer | no | `command_id`, `evolution_enabled`, `growth_enabled` | yes | no | Switches | `guards.set_killswitch` | built |
-| `GET /api/v1/capabilities` | a signed-in session | no | none | no | no | Capabilities | none | built |
+| `GET /api/v1/capabilities` | a signed-in session | yes | none | no | no | Capabilities | none | built |
 
 ## Sign-in
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `POST /api/v1/auth/session` | nobody (no session) | yes | `code` | no | no | NewSession | none | built |
+| `POST /api/v1/auth/session` | nobody (no session) | no | `code` | no | no | NewSession | none | built |
 | `POST /api/v1/auth/ws-ticket` | a signed-in session | yes | none | no | no | NewTicket | none | built |
-| `GET /api/v1/auth/session` | a signed-in session | no | none | no | no | SessionView | none | built |
-| `DELETE /api/v1/auth/session` | a signed-in session | no | none | no | no | null | none | built |
+| `GET /api/v1/auth/session` | a signed-in session | yes | none | no | no | SessionView | none | built |
+| `DELETE /api/v1/auth/session` | a signed-in session | yes | none | no | no | null | none | built |
 
 ## Devices
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/devices` | a session started at this computer | no | none | no | no | PairedDevices | `trust.device_list` | built |
-| `POST /api/v1/devices/pair` | a session started at this computer | no | `command_id`, `name`, `acts_for_owner` | yes | no | DeviceInvitation | `trust.device_pair` | unavailable: the kernel takes an invitation that the device brings with its name, and the owner marks it with the device ID; this server makes no invitation yet |
+| `POST /api/v1/devices/pair` | a session started at this computer | no | none | no | no | PairingCode | `trust.device_pair` | built |
+| `POST /api/v1/devices/pair/redeem` | nobody (no session) | yes | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair` | built |
 | `DELETE /api/v1/devices/:id` | a session started at this computer | no | `command_id` | yes | no | DeviceDropped | `trust.device_revoke` | built |
 
 ## Runs
@@ -45,7 +46,7 @@ in its message, and it never answers with an empty success.
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
 | `POST /api/v1/runs` | a signed-in session | no | `command_id`, `goal`, `mode` | yes | no | Begun | `run.submit` | built |
-| `GET /api/v1/runs/:id` | a signed-in session | no | none | no | no | RunView | `run.review` | built |
+| `GET /api/v1/runs/:id` | a signed-in session | yes | none | no | no | RunView | `run.review` | built |
 | `GET /api/v1/runs/:id/events` | a signed-in session | yes | none | no | no | stream of RunEvent | `run.events` | built |
 | `GET /api/v1/runs/:id/receipt` | a signed-in session | no | none | no | no | ResultReceipt | `run.receipt` | built |
 | `POST /api/v1/runs/:id/cancel` | a signed-in session | no | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `run.cancel` | built |
@@ -56,9 +57,9 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/sessions` | a signed-in session | no | none | no | no | Page of Session; project_id and limit narrow it | `ledger.session_list` | built |
+| `GET /api/v1/sessions` | a signed-in session | yes | none | no | no | Page of Session; project_id and limit narrow it | `ledger.session_list` | built |
 | `POST /api/v1/sessions` | a signed-in session | no | `command_id`, `project_id`, `mode`, `model_profile`, `worktree` | yes | no | Session | `ledger.session_create` | built |
-| `GET /api/v1/sessions/:id` | a signed-in session | no | none | no | no | Session | `ledger.session_get` | built |
+| `GET /api/v1/sessions/:id` | a signed-in session | yes | none | no | no | Session | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/messages` | a signed-in session | no | `command_id`, `text` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/compact` | a signed-in session | no | none | yes | no | none | none | unavailable: the kernel has no method for compacting a session: the runtime compacts it, and the page has no way to ask |
 | `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `ledger.session_get`, `run.list`, `run.cancel` | built |
@@ -188,7 +189,7 @@ in its message, and it never answers with an empty success.
 |---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/traces` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for a list of traces (only one trace by its ID) |
 | `GET /api/v1/traces/:traceId` | a signed-in session | no | none | no | no | { items: SpanRecord[] } | `ledger.query_trace` | built |
-| `GET /metrics` | a signed-in session | no | none | no | no | text of Prometheus | none | unavailable: not built in M7.1: the server counts no metrics yet |
+| `GET /metrics` | nobody (no session) | no | none | no | no | text of Prometheus | none | built |
 | `GET /api/v1/hardware/status` | a signed-in session | no | none | no | no | HardwareAnswer | `ability.hardware` | built |
 
 ## Arena, flags and profiles
@@ -215,6 +216,7 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/auth/session` | a signed-in session | no | none | no | no | SessionView | none | built |
-| `DELETE /api/v1/auth/session` | a signed-in session | no | none | no | no | null | none | built |
-| `GET /api/v1/capabilities` | a signed-in session | no | none | no | no | Capabilities | none | built |
+| `GET /api/v1/auth/session` | a signed-in session | yes | none | no | no | SessionView | none | built |
+| `DELETE /api/v1/auth/session` | a signed-in session | yes | none | no | no | null | none | built |
+| `POST /api/v1/devices/pair/redeem` | nobody (no session) | yes | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair` | built |
+| `GET /api/v1/capabilities` | a signed-in session | yes | none | no | no | Capabilities | none | built |

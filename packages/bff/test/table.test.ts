@@ -60,13 +60,14 @@ describe("Appendix C", () => {
     expect(plan.filter((key) => !fromTable.includes(key))).toEqual([]);
   });
 
-  it("only three routes are beyond Appendix C: the capability list and the sign-in of the page", () => {
+  it("only four routes are beyond Appendix C: the session of the page, the capability list, and the device's redeem", () => {
     const beyond = keys(TABLE.filter((entry) => entry.inPlan === false));
     expect(beyond.sort()).toEqual(
       [
         "DELETE /api/v1/auth/session",
         "GET /api/v1/auth/session",
         "GET /api/v1/capabilities",
+        "POST /api/v1/devices/pair/redeem",
       ].sort(),
     );
   });
@@ -82,7 +83,9 @@ describe("Appendix C", () => {
         expect(
           entry.group === "auth" ||
             entry.path === `${PREFIX}/capabilities` ||
-            entry.path === `${PREFIX}/health`,
+            entry.path === `${PREFIX}/health` ||
+            // The counts are the server's own: it answers them without the kernel, and says nothing of a name, a path or a text.
+            entry.path === "/metrics",
           key,
         ).toBe(true);
       for (const method of entry.via)

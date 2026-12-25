@@ -43,7 +43,13 @@ export class Lab {
       (await this.at.system.call("ledger.session_get", { session_id })).git_branch ?? null;
     // stands in: the system connection that the command line gives the server, opened the way the runtime opens it.
     const openSystem = () => KernelClient.connect({ appHome: this.at.home, as: "system" });
-    return { ...NO_PORTS, openKernel, branch, openSystem };
+    // The connection of a paired device: the kernel knows it by the token that the kernel gave the device once.
+    const openDevice = (token: string) =>
+      KernelClient.connectWith({
+        socketPath: join(this.at.home, "run", "kernel.sock"),
+        token: new Token(token),
+      });
+    return { ...NO_PORTS, openKernel, branch, openSystem, openDevice };
   }
 
   /** stands in: the command line, which begins a run for the page. The kernel takes it as a real one. */

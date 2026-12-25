@@ -77,7 +77,11 @@ export function sessionRoutes(app: App, server: Server): void {
       input.commandId,
       { act: "message", session_id, goal },
       "stays",
-      () => continueRun({ session_id, goal }),
+      async () => {
+        const made = await continueRun({ session_id, goal });
+        server.metrics.run();
+        return made;
+      },
     );
     return answer(c, begun, 201);
   });

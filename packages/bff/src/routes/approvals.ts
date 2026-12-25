@@ -20,7 +20,7 @@ interface Listed {
 export function approvalRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/approvals", async (c, session) => {
     const listed = await read(session.kernel, (kernel) => kernel.call("trust.approval_list", {}));
-    return answer(c, openQuestions(listed, session.grant, server.now()));
+    return answer(c, openQuestions(visibleTo(session, listed), session.grant, server.now()));
   });
   route(app, server, "POST", "/api/v1/approvals/:id/approve", (c, session, input) =>
     decide(c, session, input, true),
@@ -52,13 +52,17 @@ export function approvalRoutes(app: App, server: Server): void {
             "ERR_NEEDS_TERMINAL",
             `only you can say yes to a program of somebody else, at a terminal: ${server.ports.command} approve ${short_code}`,
           );
-        const { status, decision_revision } = await change(session.kernel, (kernel) =>
+        const { status, decision_revision } = await change(answeringLine(session), (kernel) =>
           kernel.call("trust.approval_resolve", {
             command_id,
             approval_id,
             decision,
-            decided_by: { kind: "owner", id: "owner" },
-            decided_by_surface: "studio",
+            // A device answers over its own connection, and the kernel records it as the device, not as the owner.
+            decided_by:
+              session.device === null
+                ? { kind: "owner", id: "owner" }
+                : { kind: "device", id: session.device.id },
+            decided_by_surface: session.device === null ? "studio" : "mobile",
             decision_revision: seen.revision,
             decided_utc: new Date(server.now()).toISOString(),
           }),
@@ -70,13 +74,31 @@ export function approvalRoutes(app: App, server: Server): void {
   }
 }
 
+/**
+ * The connection that answers a question. A paired device answers over its own connection, which the kernel checks by the device's
+ * grant. The kernel lets only the owner and a device read the list of questions, so a device reads it over the owner's connection and
+ * sees only the questions that name it (`visibleTo`).
+ */
+const answeringLine = (session: Session) => session.device?.line ?? session.kernel;
+
+/** The questions that this session may see: all of them for the person at this computer, and for a device only its own. */
+function visibleTo(session: Session, listed: Listed): Listed {
+  const device = session.device;
+  if (device === null) return listed;
+  return {
+    ...listed,
+    questions: listed.questions.filter((question) => question.owner_devices.includes(device.id)),
+  };
+}
+
 /** For a question that is not open, and for one of a project that the session may not see, the answer is the same. */
 async function openQuestion(
   session: Session,
   id: string,
 ): Promise<ApprovalQuestion & { readonly run: Run | null }> {
-  const { questions } = await read(session.kernel, (kernel) =>
-    kernel.call("trust.approval_list", {}),
+  const { questions } = visibleTo(
+    session,
+    await read(session.kernel, (kernel) => kernel.call("trust.approval_list", {})),
   );
   const found = questions.find(({ approval }) => approval.approval_id === id);
   if (found === undefined || !allows(session.grant, found.approval.project_id))
