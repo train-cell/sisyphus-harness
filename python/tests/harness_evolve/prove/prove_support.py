@@ -32,7 +32,6 @@ from tests.harness_memory.memory_support import PATIENCE_S
 
 PYTHON_FOLDER = Path(__file__).parents[3]
 PLAYED: Path = Path(__file__).with_name("played_arm.py")
-CASE_ID = "case-" + "ab" * 16
 SETTING = f"context.for-{of_model('small')}"
 # A process makes up to some hundred attempts, on a computer that may do other work at that time.
 LONG_S = 10 * PATIENCE_S
@@ -203,7 +202,8 @@ def a_bench(
         (now / SETTING).mkdir(parents=True)
         (now / SETTING / "compaction.json").write_text(json.dumps(CAREFUL))
         made.does()
-        case = using(a_case(CONTEXT_LOSS, case_id=CASE_ID), SEEN)
+        case = using(a_case(CONTEXT_LOSS), SEEN)
+        desk.saw(case)
         shown = reproduce(desk.system, desk.home, case, made.arm(str(now)))
         assert len(shown.shown_by) == 2, shown
         proposed = change(desk, case, shown)

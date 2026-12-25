@@ -98,9 +98,10 @@ def test_a_cure_without_enough_open_tasks_uses_up_nothing_unseen(
         model.answer = "I found nothing.\n" + json.dumps({"A": verdict, "B": verdict})
         asks_the_critic(bench, model, trial["experiment_id"])
         [asked] = model.asked
-    # Its trial pays for it, once, in the account and in the month (plan §10.5).
+    # Its trial pays for it, once. The change repairs something, so the month leaves the critic out
+    # like everything else of this trial (plan §10.5).
     after = tokens_of_the_trials(bench)
-    assert [now - then for now, then in zip(after, before, strict=True)] == [440, 440]
+    assert [now - then for now, then in zip(after, before, strict=True)] == [440, 0]
     runs = bench.desk.system.call("run.list", {})["runs"]
     [critic] = [run for run in runs if run["project_id"] == "change-critic"]
     assert critic["origin_id"] == "evolve_trial"
