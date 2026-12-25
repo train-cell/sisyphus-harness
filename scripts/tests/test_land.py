@@ -486,6 +486,8 @@ def fake_tools(folder: Path) -> dict[str, str]:
     for name in ("cargo", "node", "pnpm", "uv"):
         (folder / name).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         (folder / name).chmod(0o755)
+    # The real one makes the environment, and the setup puts a link into it.
+    (folder / "uv").write_text("#!/bin/sh\nmkdir -p .venv/bin\n", encoding="utf-8")
     return os.environ | {"PATH": f"{folder}:/usr/bin:/bin"}
 
 
@@ -506,6 +508,8 @@ def test_setup_switches_the_hook_on_for_this_repository_only(
     assert hooks_of(sandbox_repo) == ""
     subprocess.run(setup, env=env, check=True, capture_output=True)
     assert hooks_of(sandbox_repo) == ".githooks"
+    # The kernel starts its programs with this link (decision D50).
+    assert (sandbox_repo / ".venv/bin/node").readlink() == tmp_path / "tools/node"
     git(sandbox_repo, "config", "core.hooksPath", "my-hooks")
     done = subprocess.run(setup, env=env, check=True, capture_output=True, text=True)
     assert hooks_of(sandbox_repo) == "my-hooks" and "my-hooks" in done.stderr
