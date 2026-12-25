@@ -1,10 +1,10 @@
 /** What a run has changed, and content that the record keeps by its digest. The files of the project are read here inside it only. */
-import { createHash } from "node:crypto";
 import { constants, type Dirent } from "node:fs";
 import { type FileHandle, open, readdir, realpath, stat } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute } from "node:path";
 import { isPrivateFile } from "@harness/importers";
 import { canonicalSha256, type JsonValue } from "@harness/protocol";
+import { type Place, placeOf, readTextFile, type TextFile, ToolError } from "@harness/tools";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { read, runFor } from "../kernel.ts";
 import { allows, type Session } from "../sessions.ts";
@@ -55,43 +55,57 @@ function rootOf(server: Server, session: Session): string {
   return root;
 }
 
-interface Place {
-  /** The file or folder as it is on the disk, after the links. Read here, and nowhere else. */
-  readonly absolute: string;
-  /** In the project, with `/`: the project itself is `.`. */
-  readonly relative: string;
-}
+/** The git folder, refused by the words of the path before any disk is looked at. */
+const hidden = () => new ApiError(403, "ERR_PATH_HIDDEN", "the git folder is not shown");
 
-/**
- * A path of the project as the page writes it. A path that goes up, or that is absolute, is refused; so is a link that leads out of the
- * project. A path that is not there is null, and the caller says it is not found.
- */
-async function placeIn(root: string, given: string): Promise<Place | null> {
-  if (given.includes("\0"))
-    throw new ApiError(400, "ERR_PATH_INVALID", "the path has a sign that no path has");
+/** A path the page writes: a path that goes up, or that is absolute, is refused by its words. */
+function refuseWords(given: string): void {
   if (isAbsolute(given) || given.split(/[\\/]+/).includes(".."))
     throw new ApiError(
       403,
       "ERR_PATH_OUTSIDE",
       "the path has to be inside the project, and not go up from it",
     );
-  if (hiddenPart(given.split(/[\\/]+/)))
-    throw new ApiError(403, "ERR_PATH_HIDDEN", "the git folder is not shown");
-  const realRoot = await realpath(root);
-  const named = resolve(realRoot, given);
-  let absolute: string;
+  if (hiddenPart(given.split(/[\\/]+/))) throw hidden();
+}
+
+/**
+ * The place of a path of the project, judged by the tools' rules: the real place is looked at, and a link that leads out of the project is
+ * refused. A path that is not there has a place too; the read after it says that nothing is there.
+ */
+async function placeIn(root: string, given: string): Promise<Place> {
+  refuseWords(given);
+  const place = await reading(() => placeOf(root, given));
+  if (hiddenPart(place.relative.split("/"))) throw hidden();
+  return place;
+}
+
+/** Runs a read of the tools, and gives its failures the answers of this page. */
+async function reading<T>(run: () => Promise<T>): Promise<T> {
   try {
-    absolute = await realpath(named);
-  } catch {
-    // intentionally ignored: a path that is not there is not found, and nothing else is said of it
-    return null;
+    return await run();
+  } catch (error) {
+    if (!(error instanceof ToolError)) throw error;
+    switch (error.code) {
+      case "ERR_PATH_INVALID":
+      case "ERR_PATH_KIND":
+        throw new ApiError(400, error.code, error.message);
+      case "ERR_PATH_OUTSIDE":
+        throw new ApiError(403, error.code, error.message);
+      case "ERR_PATH_CHANGED":
+        throw changed();
+      case "ERR_FILE_BINARY":
+        return refuseBinary();
+      case "ERR_FILE_TOO_LARGE":
+        throw new ApiError(
+          413,
+          error.code,
+          "the file is larger than the page shows: open it at your computer",
+        );
+      default:
+        throw new ApiError(500, error.code, error.message);
+    }
   }
-  // A link that leads into the git folder is refused as the folder is: the resolved path is judged too.
-  if (hiddenPart(relative(realRoot, absolute).split(sep)))
-    throw new ApiError(403, "ERR_PATH_HIDDEN", "the git folder is not shown");
-  if (absolute !== realRoot && !absolute.startsWith(realRoot + sep))
-    throw new ApiError(403, "ERR_PATH_OUTSIDE", "that file is outside the project, through a link");
-  return { absolute, relative: relative(realRoot, named).split(sep).join("/") || "." };
 }
 
 /** The reads of a file or a folder open it once, without following a link and without waiting for a pipe; what is read is checked on that handle. */
@@ -107,50 +121,20 @@ const changed = () =>
     "the file changed while the page read it: send the request again",
   );
 
-/** The bytes of a file of the project, or null when there is none. A folder, a pipe, or a file too large is refused. */
-async function bytesOf(absolute: string): Promise<Buffer | null> {
-  // intentionally ignored: a file that cannot be looked at is not found, and no reason of the disk is said
-  const seen = await stat(absolute).catch(() => null);
-  if (seen === null) return null;
-  if (!seen.isFile()) throw new ApiError(400, "ERR_PATH_KIND", "the path is not a file");
-  let handle: FileHandle;
-  try {
-    handle = await open(absolute, HELD);
-  } catch (error) {
-    // A link put in the place after the look: the open refuses it, and the page says the path is outside the project.
-    if (systemCodeOf(error) === "ELOOP")
-      throw new ApiError(
-        403,
-        "ERR_PATH_OUTSIDE",
-        "that file is outside the project, through a link",
-      );
-    if (systemCodeOf(error) === "ENOENT") return null;
-    throw changed();
-  }
-  try {
-    const held = await handle.stat();
-    if (!held.isFile()) throw new ApiError(400, "ERR_PATH_KIND", "the path is not a file");
-    if (held.dev !== seen.dev || held.ino !== seen.ino) throw changed();
-    if (held.size > TEXT_BYTES) throw tooLarge(held.size);
-    // Read from this handle only, and never more than the limit: a file that grew since the look is refused, not read whole.
-    const parts: Buffer[] = [];
-    let total = 0;
-    for (;;) {
-      const chunk = Buffer.alloc(64 * 1024);
-      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
-      if (bytesRead === 0) break;
-      total += bytesRead;
-      if (total > TEXT_BYTES) throw tooLarge(total);
-      parts.push(chunk.subarray(0, bytesRead));
-    }
-    // The name still points at the file that was read.
-    // intentionally ignored: a name that is gone now is refused below as changed, which is the same answer
-    const after = await stat(absolute).catch(() => null);
-    if (after === null || after.dev !== held.dev || after.ino !== held.ino) throw changed();
-    return Buffer.concat(parts);
-  } finally {
-    await handle.close();
-  }
+/** The text of a file of the project with its digest, or null when there is no file there. A file too large for the page is refused by its size. */
+async function textOf(place: Place): Promise<TextFile | null> {
+  // intentionally ignored: a file that cannot be looked at is judged by the read below, which says why
+  const size = await stat(place.absolute).then(
+    (seen) => seen.size,
+    () => null,
+  );
+  if (size !== null && size > TEXT_BYTES) throw tooLarge(size);
+  const file = await reading(() => readTextFile(place));
+  if (file === null) return null;
+  // The mark of the byte order is not shown, but it is in the bytes that the size counts.
+  const bytes = Buffer.byteLength(file.text) + (file.hasMark ? 3 : 0);
+  if (bytes > TEXT_BYTES) throw tooLarge(bytes);
+  return file;
 }
 
 /**
@@ -168,6 +152,7 @@ async function listedIn(absolute: string): Promise<Dirent[]> {
         "ERR_PATH_OUTSIDE",
         "that folder is outside the project, through a link",
       );
+    if (systemCodeOf(error) === "ENOENT") throw notFound();
     throw new ApiError(400, "ERR_PATH_KIND", "the path is not a folder");
   }
   try {
@@ -178,6 +163,9 @@ async function listedIn(absolute: string): Promise<Dirent[]> {
     // intentionally ignored: a name that is gone now is refused below as changed, which is the same answer
     const after = await stat(absolute).catch(() => null);
     if (after === null || after.dev !== held.dev || after.ino !== held.ino) throw changed();
+    // A folder on the way can have become a link during the read: a path that is no longer its own real path is refused too.
+    // intentionally ignored: a path that cannot be followed any more is refused as changed, which is the same answer
+    if ((await realpath(absolute).catch(() => null)) !== absolute) throw changed();
     return listed;
   } finally {
     await handle.close();
@@ -189,7 +177,6 @@ export function fileRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/files/tree", async (c, session) => {
     const root = rootOf(server, session);
     const place = await placeIn(root, c.req.query("path") ?? ".");
-    if (place === null) throw notFound();
     const listed = await listedIn(place.absolute);
     const entries = listed
       .filter((entry) => !hiddenPart([entry.name]))
@@ -215,7 +202,6 @@ export function fileRoutes(app: App, server: Server): void {
     const root = rootOf(server, session);
     const given = c.req.query("path") ?? "";
     const place = await placeIn(root, given);
-    if (place === null) throw notFound();
     // Refused by the name the page asked for and by the real name, so a link called safe.txt to .env is refused too, before any read.
     if (holdsSecrets(given.split(/[\\/]+/).join("/")) || holdsSecrets(place.relative))
       throw new ApiError(
@@ -223,28 +209,19 @@ export function fileRoutes(app: App, server: Server): void {
         "ERR_PATH_HIDDEN",
         "the file holds secrets by its name, so the page does not show it",
       );
-    const bytes = await bytesOf(place.absolute);
-    if (bytes === null) throw notFound();
-    // A file with a NUL in its first part is binary, and so is one that is not UTF-8: the page shows text only.
-    const binary = bytes.subarray(0, 8192).includes(0);
-    let text = "";
-    if (!binary) {
-      try {
-        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      } catch {
-        // intentionally ignored: a file that is not UTF-8 is refused below as binary
-        return refuseBinary();
-      }
-    } else return refuseBinary();
+    const file = await textOf(place);
+    if (file === null) throw notFound();
     // Every text that leaves the server has the stored secret values replaced by the kernel's redactor, as the other rows do. The digest
     // stays the one of the real bytes, so the page can check the file it has.
-    const clean = await read(systemOf(server), (kernel) => kernel.call("trust.redact", { text }));
+    const clean = await read(systemOf(server), (kernel) =>
+      kernel.call("trust.redact", { text: file.text }),
+    );
     return answer(c, {
       path: place.relative,
       text: clean.text,
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-      line_end: text.includes("\r\n") ? "\r\n" : text.includes("\n") ? "\n" : null,
-      redacted: clean.text !== text,
+      sha256: file.sha256,
+      line_end: file.text.includes("\r\n") ? "\r\n" : file.text.includes("\n") ? "\n" : null,
+      redacted: clean.text !== file.text,
     });
   });
 

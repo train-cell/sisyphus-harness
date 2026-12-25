@@ -5,7 +5,7 @@
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -212,6 +212,54 @@ describe("the files of the project", () => {
       expect(big.text).toContain(`${size} bytes`);
       expect(big.text).toContain("open it at your computer");
     }
+  });
+
+  it("a folder of the project that is swapped for a link while the page reads through it gives nothing of what is outside", async () => {
+    // The folder `inner` is a real folder when the page looks at its path, and a link to `race` outside the project while it reads.
+    const inner = join(folder, "swap", "inner");
+    const race = join(outside, "race");
+    await mkdir(join(folder, "swap"), { recursive: true });
+    await mkdir(race, { recursive: true });
+    await writeFile(join(race, "target.txt"), "OUTSIDE-SECRET-8812");
+    await writeFile(join(race, "outside-only-entry.txt"), "x");
+    await mkdir(inner);
+    await writeFile(join(inner, "target.txt"), "inside-text-4410");
+    const server = await lab.serve({ ports: { ...lab.ports, project, root: folder } });
+    const browser = await Browser.signIn(server, ALL);
+    // The folder is made a link only after the looks are on their way, and stays one until they have all answered.
+    const toLink = async () => {
+      await rm(inner, { recursive: true, force: true });
+      await symlink(race, inner);
+    };
+    const toFolder = async () => {
+      await unlink(inner);
+      await mkdir(inner);
+      await writeFile(join(inner, "target.txt"), "inside-text-4410");
+    };
+    const leaks: string[] = [];
+    let swaps = 0;
+    for (let batch = 0; batch < 12; batch++) {
+      const looks = Promise.all(
+        Array.from({ length: 16 }, (_, one) =>
+          one % 2 === 0
+            ? browser.get("/files/content?path=swap/inner/target.txt")
+            : browser.get("/files/tree?path=swap/inner"),
+        ),
+      );
+      for (let step = 0; step < 4; step += 1) await lstat(inner);
+      await toLink();
+      swaps += 1;
+      const answers = await looks;
+      await toFolder();
+      swaps += 1;
+      for (const [one, answer] of answers.entries()) {
+        if (answer.text.includes("OUTSIDE-SECRET-8812")) leaks.push(`batch ${batch} look ${one}`);
+        if (answer.text.includes("outside-only-entry")) leaks.push(`batch ${batch} look ${one}`);
+      }
+    }
+    // The swap happened in every batch, so the looks were made on a folder that changed under them.
+    expect(swaps).toBe(24);
+    expect(leaks).toEqual([]);
   });
 
   it("a pipe in the project is refused at once: nothing waits for somebody to write into it", async () => {
