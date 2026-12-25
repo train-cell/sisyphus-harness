@@ -118,6 +118,47 @@ describe("the ports of the channel, all connected by the command", () => {
   });
 });
 
+describe("the reminders of the owner, from the gateway command", () => {
+  it("a yes that comes again is answered with the same words, and does not become a task", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    const reminders = await startFakeChannel();
+    try {
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: reminders.url,
+        ...NUMBERS,
+      });
+      await gateway.first;
+      const yes = { ...from("yes"), message_id: "WA-yes-once" };
+      reminders.push(from("remind me tomorrow at 9 to call mum"));
+      await expect
+        .poll(() => reminders.arrived().some((message) => message.text.includes("I understood")), {
+          timeout: 60_000,
+        })
+        .toBe(true);
+      reminders.push(yes);
+      await expect
+        .poll(() => reminders.arrived().some((message) => message.text.includes("Kept")), {
+          timeout: 60_000,
+        })
+        .toBe(true);
+      // The same message comes again, as a retry of the transport does. The outbox sends a reply with the same key once, so no second copy
+      // goes out; a later message is answered, which shows the channel is still working after the copy.
+      reminders.push(yes);
+      reminders.push({ ...from("/status"), message_id: "WA-status-after-yes" });
+      await expect
+        .poll(() => reminders.arrived().some((message) => message.text.includes("Connections")), {
+          timeout: 60_000,
+        })
+        .toBe(true);
+      expect(reminders.arrived().filter((message) => message.text.includes("Kept")).length).toBe(1);
+      await gateway.stop();
+    } finally {
+      await reminders.close();
+    }
+  });
+});
+
 describe("the voice of the owner, from the gateway command", () => {
   it("a voice note of the owner is heard by the speech program, and the words it hears are answered", async () => {
     await setWhatsApp(shop.at.owner, true);

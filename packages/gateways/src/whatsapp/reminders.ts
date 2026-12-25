@@ -46,15 +46,27 @@ export interface SavedReminder {
   readonly saved_ms: number;
 }
 
+/** The answer that was given to one message of the owner, so that the same message gets the same words. */
+interface AnsweredMessage {
+  key: string;
+  text: string;
+}
+
+/** The most answers that are kept; an older message than these is not answered again. */
+const KEPT_ANSWERS = 500;
+
 interface Book {
   pending: PendingReminder[];
   saved: SavedReminder[];
+  answered?: AnsweredMessage[];
 }
 
 /** The reminders of this program: the answers waiting for a yes, and the jobs that were saved. The file is written as a whole. */
 export class ReminderBook {
   readonly #file: string;
   #book: Book;
+  /** The answers that are being made now, by message key: a message that comes again while its answer is made waits for it. */
+  readonly #running = new Map<string, Promise<string | undefined>>();
 
   private constructor(file: string, book: Book) {
     this.#file = file;
@@ -63,9 +75,13 @@ export class ReminderBook {
 
   static open(appHome: string): ReminderBook {
     const file = inside(appHome, "reminders.json");
-    if (!existsSync(file)) return new ReminderBook(file, { pending: [], saved: [] });
+    if (!existsSync(file)) return new ReminderBook(file, { pending: [], saved: [], answered: [] });
     const parsed = JSON.parse(readFileSync(file, "utf8")) as Book;
-    return new ReminderBook(file, { pending: parsed.pending ?? [], saved: parsed.saved ?? [] });
+    return new ReminderBook(file, {
+      pending: parsed.pending ?? [],
+      saved: parsed.saved ?? [],
+      answered: parsed.answered ?? [],
+    });
   }
 
   get pending(): readonly PendingReminder[] {
@@ -89,6 +105,32 @@ export class ReminderBook {
       ...this.#book,
       pending: [...this.#book.pending.filter((item) => item.chat_id !== entry.chat_id), entry],
     });
+  }
+
+  /**
+   * The answer to one message of the owner, given once. A message that comes again gets the same words, and a message that comes while its
+   * answer is still being made waits for that answer. Nothing is kept when the answer is undefined: the core takes that text then.
+   */
+  async answerOnce(
+    key: string,
+    make: () => Promise<string | undefined>,
+  ): Promise<string | undefined> {
+    const earlier = (this.#book.answered ?? []).find((item) => item.key === key);
+    if (earlier !== undefined) return earlier.text;
+    const running = this.#running.get(key);
+    if (running !== undefined) return running;
+    const started = make()
+      .then((text) => {
+        if (text !== undefined)
+          this.#write({
+            ...this.#book,
+            answered: [...(this.#book.answered ?? []), { key, text }].slice(-KEPT_ANSWERS),
+          });
+        return text;
+      })
+      .finally(() => this.#running.delete(key));
+    this.#running.set(key, started);
+    return started;
   }
 
   /** Takes the answer of a chat out of the waiting ones, and gives it. Once only. */
@@ -148,6 +190,8 @@ export interface ReminderOptions {
   readonly zone: string;
   readonly chatId: string;
   readonly channel: string;
+  /** The ID of the owner's message, from the channel: a message with this ID is answered once. */
+  readonly messageKey: string;
 }
 
 /** The answer to one of the owner's reminder requests. Undefined when the text is none of them, so that the core takes it. */
@@ -164,33 +208,39 @@ export async function reminderAnswer(
   });
   const { book, chatId } = options;
   if (ask.kind === "yes") {
-    const waiting = book.pending.find((item) => item.chat_id === chatId);
-    if (waiting === undefined) return undefined;
-    book.takePending(chatId);
-    if (options.clock.now().getTime() - waiting.offered_ms > YES_WINDOW_MS)
-      return say("reminder_expired", language);
-    try {
-      const job = await service.save(waiting.proposal);
-      book.remember({
-        job_id: job.job_id,
-        name: job.name,
-        chat_id: chatId,
-        saved_ms: options.clock.now().getTime(),
-      });
-      // A reminder reaches the chat only while the chat is subscribed to the alerts (R44): the owner is told when it is not.
-      const subscription = alertsSubscription(options.appHome);
-      const subscribed =
-        subscription !== undefined &&
-        subscription.destination === canonicalId(chatId) &&
-        Date.parse(subscription.until_utc) > options.clock.now().getTime();
-      return say(subscribed ? "reminder_kept" : "reminder_kept_unsubscribed", language, {
-        first: waiting.proposal.next[0] ?? "",
-      });
-    } catch (error) {
-      if (error instanceof CronError)
-        return say("reminder_not_saved", language, { reason: error.code });
-      throw error;
-    }
+    // The answer is given once per message: a yes that comes again gets the same words, and it never becomes a task.
+    return book.answerOnce(`${chatId}|${options.messageKey}`, async () => {
+      const waiting = book.pending.find((item) => item.chat_id === chatId);
+      if (waiting === undefined) return undefined;
+      if (options.clock.now().getTime() - waiting.offered_ms > YES_WINDOW_MS) {
+        book.takePending(chatId);
+        return say("reminder_expired", language);
+      }
+      try {
+        const job = await service.save(waiting.proposal);
+        book.remember({
+          job_id: job.job_id,
+          name: job.name,
+          chat_id: chatId,
+          saved_ms: options.clock.now().getTime(),
+        });
+        // The waiting answer goes only after the save: a failure before it leaves the answer waiting, and it is never lost.
+        book.takePending(chatId);
+        // A reminder reaches the chat only while the chat is subscribed to the alerts (R44): the owner is told when it is not.
+        const subscription = alertsSubscription(options.appHome);
+        const subscribed =
+          subscription !== undefined &&
+          subscription.destination === canonicalId(chatId) &&
+          Date.parse(subscription.until_utc) > options.clock.now().getTime();
+        return say(subscribed ? "reminder_kept" : "reminder_kept_unsubscribed", language, {
+          first: waiting.proposal.next[0] ?? "",
+        });
+      } catch (error) {
+        if (error instanceof CronError)
+          return say("reminder_not_saved", language, { reason: error.code });
+        throw error;
+      }
+    });
   }
   if (ask.kind === "list") {
     const lines = await savedLines(service, book, chatId);

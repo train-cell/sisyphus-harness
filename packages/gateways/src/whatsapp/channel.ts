@@ -474,6 +474,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
           zone: zoneName,
           chatId: message.chat_id,
           channel: CHANNEL,
+          messageKey: message.message_id,
         },
         text,
         languageOf(text),
