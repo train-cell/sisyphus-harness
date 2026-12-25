@@ -56,6 +56,18 @@ export function numberIn(fields: Fields, name: string): number {
   return value;
 }
 
+/** A switch of the page: true or false. */
+export function boolIn(fields: Fields, name: string): boolean {
+  const value = fields[name];
+  if (typeof value !== "boolean") throw badRequest(`${name} has to be true or false`);
+  return value;
+}
+
+/** A switch that the page may leave out. */
+export function boolOptionalIn(fields: Fields, name: string): boolean | undefined {
+  return fields[name] === undefined ? undefined : boolIn(fields, name);
+}
+
 const COMMAND = /^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/;
 export function commandIn(fields: Fields): string {
   const value = fields.command_id;

@@ -154,26 +154,24 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/away", "system", "session", {
     answer: "AwayMode",
     via: ["kernel.away_mode_status"],
-    missing: LATER(5),
   }),
   row("POST", "/api/v1/away", "system", "local", {
     body: ["enabled", "reason"],
     command: true,
     answer: "AwayMode",
     via: ["kernel.away_mode_set"],
-    missing: LATER(5),
+    missing:
+      "the kernel's away mode takes until_utc, may_run and the limits, and has no reason field; the contract of enabled and reason is not settled yet",
   }),
   row("GET", "/api/v1/killswitch", "system", "session", {
     answer: "Switches",
     via: ["guards.killswitch_status"],
-    missing: LATER(5),
   }),
   row("PUT", "/api/v1/killswitch", "system", "local", {
-    body: ["evolution_enabled", "growth_enabled"],
+    body: ["command_id", "evolution_enabled", "growth_enabled"],
     command: true,
     answer: "Switches",
     via: ["guards.set_killswitch"],
-    missing: LATER(5),
   }),
 
   // Runs
@@ -313,33 +311,30 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/evolve/queue", "evolution", "session", {
     answer: "ProposalPage",
     via: ["promotion.candidates"],
-    missing: LATER(5),
   }),
   row("GET", "/api/v1/evolve/candidates/:id", "evolution", "session", {
     answer: "GateDecision",
     via: ["promotion.decision"],
-    missing: LATER(5),
   }),
   row("POST", "/api/v1/evolve/candidates/:id/approve", "evolution", "local", {
     body: ["command_id", "candidate_sha256"],
     command: true,
     answer: "RolloutStory",
     via: ["promotion.approve"],
-    missing: LATER(5),
   }),
   row("POST", "/api/v1/evolve/candidates/:id/reject", "evolution", "local", {
     body: ["command_id", "reason"],
     command: true,
     answer: "EndedCandidate",
     via: ["promotion.reject"],
-    missing: LATER(5),
   }),
   row("POST", "/api/v1/evolve/rollback/:artifactId", "evolution", "local", {
     body: ["command_id", "force_overwrite_drift"],
     command: true,
     answer: "RolloutStory",
     via: ["promotion.roll_back"],
-    missing: LATER(5),
+    missing:
+      "rolling back over changed files (force_overwrite_drift) has no kernel method: promotion.roll_back takes a reason and with_later only",
   }),
   row("POST", "/api/v1/evolve/grow", "evolution", "local", {
     body: ["command_id", "capability"],
@@ -348,9 +343,9 @@ export const TABLE: readonly Entry[] = [
     missing: KERNEL_NO("growth (the growth methods come with M5.2)"),
   }),
   row("GET", "/api/v1/evolve/gaps", "evolution", "session", {
-    answer: "Page of GapCount",
+    answer: "{ items: GapCount[] }",
+    needs: ["system"],
     via: ["ledger.query_gaps"],
-    missing: LATER(5),
   }),
 
   // Organs, skills, hooks, soul and tokenizer
@@ -620,12 +615,10 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/arena/runs/:id", "arena", "session", {
     answer: "ArmCounts",
     via: ["arena.report"],
-    missing: LATER(5),
   }),
   row("GET", "/api/v1/flags", "arena", "session", {
     answer: "Page of FeatureFlag",
     via: ["flags.list"],
-    missing: LATER(5),
   }),
   row("PUT", "/api/v1/flags", "arena", "local", {
     body: [
@@ -641,27 +634,22 @@ export const TABLE: readonly Entry[] = [
     command: true,
     answer: "FeatureFlag",
     via: ["flags.set"],
-    missing: LATER(5),
   }),
   row("GET", "/api/v1/profiles", "arena", "session", {
     answer: "Page of ModelProfile",
     via: ["profiles.list"],
-    missing: LATER(5),
   }),
   row("GET", "/api/v1/evolve/economics", "evolution", "session", {
     answer: "EvolutionAccounts",
     via: ["promotion.accounts"],
-    missing: LATER(5),
   }),
   row("GET", "/api/v1/ideas", "evolution", "session", {
     answer: "Page of IdeaCard",
     via: ["ideas.list"],
-    missing: LATER(5),
   }),
   row("GET", "/api/v1/sessions/search", "sessions", "session", {
     answer: "Page of EntryHit",
     via: ["ledger.session_search"],
-    missing: LATER(5),
   }),
   row("POST", "/api/v1/sessions/:id/steer", "sessions", "session", {
     body: ["command_id", "text"],
@@ -676,14 +664,12 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/autopromote", "evolution", "local", {
     answer: "AutoPromote",
     via: ["guards.killswitch_status"],
-    missing: LATER(5),
   }),
   row("PUT", "/api/v1/autopromote", "evolution", "local", {
     body: ["command_id", "enabled"],
     command: true,
     answer: "AutoPromote",
     via: ["guards.set_autopromote"],
-    missing: LATER(5),
   }),
 
   // Files and preview

@@ -156,7 +156,7 @@ export async function sessionFor(server: Server, session: Session, session_id: s
   return record;
 }
 
-function queryText(c: Request, name: string): string | undefined {
+export function queryText(c: Request, name: string): string | undefined {
   const value = c.req.query(name);
   if (value === undefined) return undefined;
   if (value.trim() === "" || [...value].length > LONGEST_NAME)
@@ -164,7 +164,7 @@ function queryText(c: Request, name: string): string | undefined {
   return value;
 }
 
-function limitIn(value: string | undefined): number | undefined {
+export function limitIn(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   const limit = Number(value);
   if (!/^\d+$/.test(value) || limit < 1 || limit > 200)

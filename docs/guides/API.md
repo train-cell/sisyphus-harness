@@ -17,10 +17,10 @@ in its message, and it never answers with an empty success.
 |---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/health` | nobody (no session) | yes | none | no | no | Health | `kernel.ping` | built |
 | `GET /api/v1/doctor` | a signed-in session | no | none | no | no | Doctor | `kernel.health`, `kernel.resource_status` | unavailable: not built yet (M7.1 step 5) |
-| `GET /api/v1/away` | a signed-in session | no | none | no | no | AwayMode | `kernel.away_mode_status` | unavailable: not built yet (M7.1 step 5) |
-| `POST /api/v1/away` | a session started at this computer | no | `enabled`, `reason` | yes | no | AwayMode | `kernel.away_mode_set` | unavailable: not built yet (M7.1 step 5) |
-| `GET /api/v1/killswitch` | a signed-in session | no | none | no | no | Switches | `guards.killswitch_status` | unavailable: not built yet (M7.1 step 5) |
-| `PUT /api/v1/killswitch` | a session started at this computer | no | `evolution_enabled`, `growth_enabled` | yes | no | Switches | `guards.set_killswitch` | unavailable: not built yet (M7.1 step 5) |
+| `GET /api/v1/away` | a signed-in session | no | none | no | no | AwayMode | `kernel.away_mode_status` | built |
+| `POST /api/v1/away` | a session started at this computer | no | `enabled`, `reason` | yes | no | AwayMode | `kernel.away_mode_set` | unavailable: the kernel's away mode takes until_utc, may_run and the limits, and has no reason field; the contract of enabled and reason is not settled yet |
+| `GET /api/v1/killswitch` | a signed-in session | no | none | no | no | Switches | `guards.killswitch_status` | built |
+| `PUT /api/v1/killswitch` | a session started at this computer | no | `command_id`, `evolution_enabled`, `growth_enabled` | yes | no | Switches | `guards.set_killswitch` | built |
 | `GET /api/v1/capabilities` | a signed-in session | no | none | no | no | Capabilities | none | built |
 
 ## Sign-in
@@ -63,7 +63,7 @@ in its message, and it never answers with an empty success.
 | `POST /api/v1/sessions/:id/compact` | a signed-in session | no | none | yes | no | none | none | unavailable: the kernel has no method for compacting a session: the runtime compacts it, and the page has no way to ask |
 | `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `ledger.session_get`, `run.list`, `run.cancel` | built |
 | `GET /api/v1/sessions/:id/events` | a signed-in session | yes | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
-| `GET /api/v1/sessions/search` | a signed-in session | no | none | no | no | Page of EntryHit | `ledger.session_search` | unavailable: not built yet (M7.1 step 5) |
+| `GET /api/v1/sessions/search` | a signed-in session | no | none | no | no | Page of EntryHit | `ledger.session_search` | built |
 | `POST /api/v1/sessions/:id/steer` | a signed-in session | no | `command_id`, `text` | yes | no | none | none | unavailable: the kernel has no method for steering a run while it works |
 | `GET /api/v1/jobs` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for background jobs (M1.8) |
 
@@ -88,17 +88,17 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/evolve/queue` | a signed-in session | no | none | no | no | ProposalPage | `promotion.candidates` | unavailable: not built yet (M7.1 step 5) |
-| `GET /api/v1/evolve/candidates/:id` | a signed-in session | no | none | no | no | GateDecision | `promotion.decision` | unavailable: not built yet (M7.1 step 5) |
-| `POST /api/v1/evolve/candidates/:id/approve` | a session started at this computer | no | `command_id`, `candidate_sha256` | yes | no | RolloutStory | `promotion.approve` | unavailable: not built yet (M7.1 step 5) |
-| `POST /api/v1/evolve/candidates/:id/reject` | a session started at this computer | no | `command_id`, `reason` | yes | no | EndedCandidate | `promotion.reject` | unavailable: not built yet (M7.1 step 5) |
-| `POST /api/v1/evolve/rollback/:artifactId` | a session started at this computer | no | `command_id`, `force_overwrite_drift` | yes | no | RolloutStory | `promotion.roll_back` | unavailable: not built yet (M7.1 step 5) |
+| `GET /api/v1/evolve/queue` | a signed-in session | no | none | no | no | ProposalPage | `promotion.candidates` | built |
+| `GET /api/v1/evolve/candidates/:id` | a signed-in session | no | none | no | no | GateDecision | `promotion.decision` | built |
+| `POST /api/v1/evolve/candidates/:id/approve` | a session started at this computer | no | `command_id`, `candidate_sha256` | yes | no | RolloutStory | `promotion.approve` | built |
+| `POST /api/v1/evolve/candidates/:id/reject` | a session started at this computer | no | `command_id`, `reason` | yes | no | EndedCandidate | `promotion.reject` | built |
+| `POST /api/v1/evolve/rollback/:artifactId` | a session started at this computer | no | `command_id`, `force_overwrite_drift` | yes | no | RolloutStory | `promotion.roll_back` | unavailable: rolling back over changed files (force_overwrite_drift) has no kernel method: promotion.roll_back takes a reason and with_later only |
 | `POST /api/v1/evolve/grow` | a session started at this computer | no | `command_id`, `capability` | yes | no | none | none | unavailable: the kernel has no method for growth (the growth methods come with M5.2) |
-| `GET /api/v1/evolve/gaps` | a signed-in session | no | none | no | no | Page of GapCount | `ledger.query_gaps` | unavailable: not built yet (M7.1 step 5) |
-| `GET /api/v1/evolve/economics` | a signed-in session | no | none | no | no | EvolutionAccounts | `promotion.accounts` | unavailable: not built yet (M7.1 step 5) |
-| `GET /api/v1/ideas` | a signed-in session | no | none | no | no | Page of IdeaCard | `ideas.list` | unavailable: not built yet (M7.1 step 5) |
-| `GET /api/v1/autopromote` | a session started at this computer | no | none | no | no | AutoPromote | `guards.killswitch_status` | unavailable: not built yet (M7.1 step 5) |
-| `PUT /api/v1/autopromote` | a session started at this computer | no | `command_id`, `enabled` | yes | no | AutoPromote | `guards.set_autopromote` | unavailable: not built yet (M7.1 step 5) |
+| `GET /api/v1/evolve/gaps` | a signed-in session | no | none | no | no | { items: GapCount[] } | `ledger.query_gaps` | built |
+| `GET /api/v1/evolve/economics` | a signed-in session | no | none | no | no | EvolutionAccounts | `promotion.accounts` | built |
+| `GET /api/v1/ideas` | a signed-in session | no | none | no | no | Page of IdeaCard | `ideas.list` | built |
+| `GET /api/v1/autopromote` | a session started at this computer | no | none | no | no | AutoPromote | `guards.killswitch_status` | built |
+| `PUT /api/v1/autopromote` | a session started at this computer | no | `command_id`, `enabled` | yes | no | AutoPromote | `guards.set_autopromote` | built |
 
 ## Organs, skills, hooks, soul and tokenizer
 
@@ -196,10 +196,10 @@ in its message, and it never answers with an empty success.
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/arena/runs` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for a list of arena runs (arena.report reads one experiment) |
-| `GET /api/v1/arena/runs/:id` | a signed-in session | no | none | no | no | ArmCounts | `arena.report` | unavailable: not built yet (M7.1 step 5) |
-| `GET /api/v1/flags` | a signed-in session | no | none | no | no | Page of FeatureFlag | `flags.list` | unavailable: not built yet (M7.1 step 5) |
-| `PUT /api/v1/flags` | a session started at this computer | no | `command_id`, `flag_id`, `model_id`, `value`, `default_value`, `proven_benefit`, `evidence_run_id`, `expected` | yes | no | FeatureFlag | `flags.set` | unavailable: not built yet (M7.1 step 5) |
-| `GET /api/v1/profiles` | a signed-in session | no | none | no | no | Page of ModelProfile | `profiles.list` | unavailable: not built yet (M7.1 step 5) |
+| `GET /api/v1/arena/runs/:id` | a signed-in session | no | none | no | no | ArmCounts | `arena.report` | built |
+| `GET /api/v1/flags` | a signed-in session | no | none | no | no | Page of FeatureFlag | `flags.list` | built |
+| `PUT /api/v1/flags` | a session started at this computer | no | `command_id`, `flag_id`, `model_id`, `value`, `default_value`, `proven_benefit`, `evidence_run_id`, `expected` | yes | no | FeatureFlag | `flags.set` | built |
+| `GET /api/v1/profiles` | a signed-in session | no | none | no | no | Page of ModelProfile | `profiles.list` | built |
 
 ## Files and preview
 

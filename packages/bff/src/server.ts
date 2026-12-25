@@ -13,6 +13,7 @@ import { fileFor, HEADERS, type Page } from "./page.ts";
 import type { Ports } from "./ports.ts";
 import { approvalRoutes } from "./routes/approvals.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { evolveRoutes } from "./routes/evolve.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { runRoutes } from "./routes/runs.ts";
 import { sessionRoutes } from "./routes/sessions.ts";
@@ -137,6 +138,7 @@ function appOf(server: Server, page: Page): App {
       unavailable(app, server, entry, entry.missing);
   authRoutes(app, server);
   runRoutes(app, server);
+  evolveRoutes(app, server);
   sessionRoutes(app, server);
   snapshotRoutes(app, server);
   approvalRoutes(app, server);

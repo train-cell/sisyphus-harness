@@ -1,0 +1,290 @@
+/**
+ * The evolution surfaces (plan Appendix B and C): flags and model profiles, the kill switch and automatic promotion, away mode, the
+ * radar of ideas, arena reports, the queue of candidates with their approval and rejection, the economics, the gaps, and the search of
+ * sessions. The kernel keeps all of it. This server asks it again on each request and keeps nothing of its own.
+ */
+import type { MethodName } from "@harness/protocol";
+import { boolIn, boolOptionalIn, type Fields, textIn } from "../body.ts";
+import { badRequest, notFound } from "../errors.ts";
+import { change, idOf, read } from "../kernel.ts";
+import { allows, type Session } from "../sessions.ts";
+import { idIn } from "./runs.ts";
+import { limitIn, queryText, systemOf } from "./sessions.ts";
+import { type App, answer, type Input, type Request, route, type Server } from "./web.ts";
+
+const LONGEST_NAME = 200;
+const LONGEST_REASON = 500;
+const LONGEST_QUERY = 500;
+const LONGEST_CURSOR = 512;
+const DEFAULT_LIMIT = 50;
+const DEFAULT_SEARCH_LIMIT = 20;
+
+/** The kinds of a flag's value, and the JSON type that each of them carries. */
+const VALUE_TYPES: Readonly<Record<string, "boolean" | "number" | "string">> = {
+  switch: "boolean",
+  number: "number",
+  text: "string",
+};
+
+export function evolveRoutes(app: App, server: Server): void {
+  route(app, server, "GET", "/api/v1/flags", async (c, session) =>
+    answer(c, await read(session.kernel, (kernel) => kernel.call("flags.list", pageOf(c)))),
+  );
+
+  route(app, server, "PUT", "/api/v1/flags", async (c, session, input) => {
+    const { fields } = input;
+    const setting = {
+      flag_id: textIn(fields, "flag_id", LONGEST_NAME),
+      model_id: textIn(fields, "model_id", LONGEST_NAME),
+      value: flagValueIn(fields, "value"),
+      default_value: flagValueIn(fields, "default_value"),
+      proven_benefit: boolIn(fields, "proven_benefit"),
+      ...optionalTextIn(fields, "evidence_run_id"),
+      ...optionalTextIn(fields, "expected"),
+    };
+    return answer(c, await changeOnce(server, session, input, "flags.set", setting, "flag"));
+  });
+
+  route(app, server, "GET", "/api/v1/profiles", async (c, session) =>
+    answer(c, await read(session.kernel, (kernel) => kernel.call("profiles.list", pageOf(c)))),
+  );
+
+  route(app, server, "GET", "/api/v1/killswitch", async (c, session) =>
+    answer(c, await switches(session)),
+  );
+
+  route(app, server, "PUT", "/api/v1/killswitch", async (c, session, input) => {
+    const evolution_enabled = boolOptionalIn(input.fields, "evolution_enabled");
+    const growth_enabled = boolOptionalIn(input.fields, "growth_enabled");
+    if (evolution_enabled === undefined && growth_enabled === undefined)
+      throw badRequest("say which switch to change: evolution_enabled or growth_enabled");
+    const wish = {
+      ...(evolution_enabled === undefined ? {} : { evolution_enabled }),
+      ...(growth_enabled === undefined ? {} : { growth_enabled }),
+    };
+    return answer(
+      c,
+      await changeOnce(server, session, input, "guards.set_killswitch", wish, "killswitch"),
+    );
+  });
+
+  route(app, server, "GET", "/api/v1/autopromote", async (c, session) =>
+    answer(c, (await switches(session)).autopromote),
+  );
+
+  route(app, server, "PUT", "/api/v1/autopromote", async (c, session, input) => {
+    const enabled = boolIn(input.fields, "enabled");
+    const after = await changeOnce<{ autopromote: unknown }>(
+      server,
+      session,
+      input,
+      "guards.set_autopromote",
+      { enabled },
+      "autopromote",
+    );
+    return answer(c, after.autopromote);
+  });
+
+  route(app, server, "GET", "/api/v1/away", async (c, session) =>
+    answer(c, await read(session.kernel, (kernel) => kernel.call("kernel.away_mode_status", {}))),
+  );
+
+  route(app, server, "GET", "/api/v1/ideas", async (c, session) =>
+    answer(c, await read(session.kernel, (kernel) => kernel.call("ideas.list", pageOf(c)))),
+  );
+
+  route(app, server, "GET", "/api/v1/arena/runs/:id", async (c, session) => {
+    const experiment_id = idOf(idIn(c));
+    return answer(
+      c,
+      await read(session.kernel, (kernel) => kernel.call("arena.report", { experiment_id })),
+    );
+  });
+
+  route(app, server, "GET", "/api/v1/evolve/queue", async (c, session) => {
+    const artifact_id = queryText(c, "artifact_id");
+    const cluster_id = queryText(c, "cluster_id");
+    const status = statusIn(c.req.query("status"));
+    const paging = pageOf(c, DEFAULT_LIMIT);
+    const page = await read(session.kernel, (kernel) =>
+      kernel.call("promotion.candidates", {
+        limit: paging.limit ?? DEFAULT_LIMIT,
+        ...(paging.cursor === undefined ? {} : { cursor: paging.cursor }),
+        ...(artifact_id === undefined ? {} : { artifact_id }),
+        ...(cluster_id === undefined ? {} : { cluster_id }),
+        ...(status === undefined ? {} : { status }),
+      }),
+    );
+    return answer(c, page);
+  });
+
+  route(app, server, "GET", "/api/v1/evolve/candidates/:id", async (c, session) => {
+    const candidate_id = idOf(idIn(c));
+    const decision = await read(session.kernel, (kernel) =>
+      kernel.call("promotion.decision", { candidate_id }),
+    );
+    if (decision === null) throw notFound();
+    return answer(c, decision);
+  });
+
+  route(app, server, "POST", "/api/v1/evolve/candidates/:id/approve", async (c, session, input) => {
+    const candidate_id = idOf(idIn(c));
+    const candidate_sha256 = textIn(input.fields, "candidate_sha256", 64);
+    return answer(
+      c,
+      await changeOnce(
+        server,
+        session,
+        input,
+        "promotion.approve",
+        { candidate_id, candidate_sha256 },
+        "approve",
+      ),
+    );
+  });
+
+  route(app, server, "POST", "/api/v1/evolve/candidates/:id/reject", async (c, session, input) => {
+    const candidate_id = idOf(idIn(c));
+    const reason = textIn(input.fields, "reason", LONGEST_REASON);
+    return answer(
+      c,
+      await changeOnce(
+        server,
+        session,
+        input,
+        "promotion.reject",
+        { candidate_id, reason },
+        "reject",
+      ),
+    );
+  });
+
+  route(app, server, "GET", "/api/v1/evolve/economics", async (c, session) =>
+    answer(
+      c,
+      await read(session.kernel, (kernel) =>
+        kernel.call("promotion.accounts", {
+          limit: pageOf(c, DEFAULT_LIMIT).limit ?? DEFAULT_LIMIT,
+        }),
+      ),
+    ),
+  );
+
+  route(app, server, "GET", "/api/v1/evolve/gaps", async (c) => {
+    const since_utc = queryText(c, "since");
+    if (since_utc === undefined || Number.isNaN(Date.parse(since_utc)))
+      throw badRequest("since has to be a UTC time, such as 2026-01-01T00:00:00Z");
+    const gaps = await read(systemOf(server), (kernel) =>
+      kernel.call("ledger.query_gaps", { since_utc }),
+    );
+    return answer(c, { items: gaps });
+  });
+
+  // Registered before the sessions of one ID, because the first route that fits answers.
+  route(app, server, "GET", "/api/v1/sessions/search", async (c, session) => {
+    const query = c.req.query("q");
+    if (query === undefined || query.trim() === "" || [...query].length > LONGEST_QUERY)
+      throw badRequest(`q has to be a text with 1 to ${LONGEST_QUERY} letters`);
+    const project_id = queryText(c, "project_id");
+    if (project_id === undefined && session.grant.projects !== null)
+      throw badRequest("name the project_id to search in: this session sees only some projects");
+    const limit = limitIn(c.req.query("limit")) ?? DEFAULT_SEARCH_LIMIT;
+    const page = await read(session.kernel, (kernel) =>
+      kernel.call("ledger.session_search", {
+        query,
+        limit,
+        ...(project_id === undefined
+          ? { all_projects: true }
+          : { project_id, all_projects: false }),
+      }),
+    );
+    // A hit of another project is not shown, whatever the kernel found.
+    return answer(c, {
+      items: page.items.filter((hit) => allows(session.grant, hit.project_id)),
+      next_cursor: page.next_cursor,
+    });
+  });
+}
+
+/** The page's paging: the limit and the cursor it sent, which the kernel checks. */
+function pageOf(c: Request, fallback?: number): { limit?: number; cursor?: string } {
+  const limit = limitIn(c.req.query("limit")) ?? fallback;
+  const cursor = c.req.query("cursor");
+  if (cursor !== undefined && (cursor.trim() === "" || [...cursor].length > LONGEST_CURSOR))
+    throw badRequest(`cursor has to be a text of 1 to ${LONGEST_CURSOR} letters`);
+  return {
+    ...(limit === undefined ? {} : { limit }),
+    ...(cursor === undefined ? {} : { cursor }),
+  };
+}
+
+/** A change of the kernel that the page asks for once, with one command. The kernel repeats its answer for the same command. */
+async function changeOnce<T>(
+  server: Server,
+  session: Session,
+  input: Input,
+  method: MethodName,
+  params: Record<string, unknown>,
+  act: string,
+): Promise<T> {
+  return server.commands.once(
+    session,
+    input.commandId,
+    { act, ...params },
+    "asks",
+    () =>
+      change(session.kernel, (kernel) =>
+        kernel.call(method, { command_id: input.commandId, ...params }),
+      ) as Promise<T>,
+  );
+}
+
+async function switches(session: Session) {
+  return read(session.kernel, (kernel) => kernel.call("guards.killswitch_status", {}));
+}
+
+/** The states of a candidate, as the kernel names them. A query with another one is refused. */
+const CANDIDATE_STATUSES = [
+  "approved",
+  "awaiting_approval",
+  "canary",
+  "evaluating",
+  "promoted",
+  "rejected",
+  "rolled_back",
+  "shadow",
+  "staged",
+  "undecided",
+] as const;
+
+function statusIn(value: string | undefined): (typeof CANDIDATE_STATUSES)[number] | undefined {
+  if (value === undefined) return undefined;
+  const found = CANDIDATE_STATUSES.find((one) => one === value);
+  if (found === undefined)
+    throw badRequest(`status has to be one of: ${CANDIDATE_STATUSES.join(", ")}`);
+  return found;
+}
+
+/** A flag's value as the kernel has it: a switch, a number or a text, with the value of its kind. */
+function flagValueIn(
+  fields: Fields,
+  name: string,
+): { kind: string; value: boolean | number | string } {
+  const value = fields[name];
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw badRequest(`${name} has to be a switch, a number or a text, with its value`);
+  const { kind, value: inner } = value as { kind?: unknown; value?: unknown };
+  if (
+    typeof kind !== "string" ||
+    !Object.hasOwn(VALUE_TYPES, kind) ||
+    typeof inner !== VALUE_TYPES[kind]
+  )
+    throw badRequest(`${name} has to be a switch, a number or a text, with its value`);
+  return { kind, value: inner as boolean | number | string };
+}
+
+function optionalTextIn(fields: Fields, name: string): Record<string, string> {
+  return fields[name] === undefined || fields[name] === null
+    ? {}
+    : { [name]: textIn(fields, name, LONGEST_NAME) };
+}
