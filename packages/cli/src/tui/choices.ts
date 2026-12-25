@@ -12,8 +12,8 @@ import type { Contract } from "./task.ts";
 /** The last task of the conversation. */
 export interface Last {
   readonly contract: Contract;
-  /** `provider/model`. */
-  readonly model: string;
+  /** `provider/model`, or null when the conversation names none yet. */
+  readonly model: string | null;
   /** What the conversation may change. */
   readonly scope: readonly string[];
 }
@@ -45,7 +45,7 @@ export class Choices {
     this.#folder = root;
   }
   get model(): string | undefined {
-    return this.#model ?? this.last?.model;
+    return this.#model ?? this.last?.model ?? undefined;
   }
   set model(name: string | undefined) {
     this.#model = name;

@@ -4,6 +4,7 @@
  */
 import { ApiError } from "@harness/gateways";
 import { messageOf } from "../cause.ts";
+import type { Assigned } from "../command.ts";
 import { NotBegun } from "../errors.ts";
 import { EXIT, exitOfError } from "../exit.ts";
 import type { Io } from "../io.ts";
@@ -28,13 +29,14 @@ export async function beginRun(
   extra: readonly string[],
   goal: string,
   signal?: AbortSignal,
+  assigned?: Assigned,
 ): Promise<BegunRun> {
   const { io, root, words, localOnly } = options;
   const interrupted =
     signal === undefined ? io.interrupted : AbortSignal.any([io.interrupted, signal]);
   const all = [...words, ...(localOnly ? ["--local-only"] : []), ...extra];
   try {
-    return await askForRun({ env: io.env, interrupted }, root, all, goal);
+    return await askForRun({ env: io.env, interrupted }, root, all, goal, assigned);
   } catch (error) {
     throw refusalOf(error, io.env.HOME);
   }

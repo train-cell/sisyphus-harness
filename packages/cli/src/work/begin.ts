@@ -48,6 +48,8 @@ export interface Relayed {
 export const newRunId = (): string => `run-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
 
 export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
+  /** The conversation that a new run begins in, when a surface has made it already. */
+  readonly sessionId?: string;
   readonly chosen: Chosen;
   /** The conversation to go on with. */
   readonly tree?: SessionTree;
@@ -59,6 +61,7 @@ export async function begin(system: KernelClient, given: NewRun): Promise<RunGra
   const { project, chosen, mode, tree, copy } = given;
   const sessionId =
     tree?.sessionId ??
+    given.sessionId ??
     (
       await system.call("ledger.session_create", {
         surface: "tui",
@@ -94,8 +97,8 @@ export interface Earlier {
   readonly contract: TaskContract;
   /** What its runs may change, also when the last one was a plan. */
   readonly scope: readonly string[];
-  /** The model that it worked with. */
-  readonly model: string;
+  /** The model that it worked with, as `provider/model`. Null when none is recorded: a gateway gives a conversation the placeholder `default`, which names no model. */
+  readonly model: string | null;
   /** It was forked from another conversation and has no run of its own yet. */
   readonly isFork: boolean;
   /** The project itself, also when the conversation works in a copy of it. */
@@ -141,7 +144,7 @@ export async function earlier(
     tree,
     contract,
     scope: await scopeOf(system, session.session_id, contract),
-    model: session.model_profile,
+    model: session.model_profile.includes("/") ? session.model_profile : null,
     isFork: runs.length === 0,
     home: session.repo_root,
   };
