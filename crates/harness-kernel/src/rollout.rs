@@ -137,6 +137,20 @@ pub fn live_items(app: &App) -> Result<Items, KernelError> {
     Ok(items)
 }
 
+/// The same for whoever goes on without the parts of which nobody can say what is live. These are named beside the others.
+pub fn readable_items(app: &App) -> Result<(Items, Vec<String>), KernelError> {
+    let artifacts = &app.store.artifacts;
+    let (mut items, mut unreadable) = (Items::new(), Vec::new());
+    for id in artifacts.list()? {
+        match artifacts.current(&id) {
+            Ok(Some(sha256)) => drop(items.insert(id, sha256)),
+            Ok(None) => {}
+            Err(_) => unreadable.push(id),
+        }
+    }
+    Ok((items, unreadable))
+}
+
 impl<'a> Way<'a> {
     /// The caller holds `App::store_acts`, so no live version moves meanwhile.
     pub fn of(app: &'a App, candidate_id: &str) -> Result<Self, KernelError> {

@@ -128,6 +128,87 @@ fn a_file_that_a_person_has_edited_stays_and_is_named() {
     assert_eq!(last_good(&mut lab)["due"], Value::Null);
 }
 
+/// The way back is there for the day on which something is wrong. So whatever is wrong with one part, the others go back.
+#[test]
+fn one_part_that_cannot_go_back_is_named_and_all_others_go() {
+    for harm in ["cut off", "pointer"] {
+        let mut lab = Lab::new();
+        for (id, part) in [
+            ("cand-1", "rule.alpha"),
+            ("cand-2", "rule.stuck"),
+            ("cand-3", "rule.zeta"),
+        ] {
+            lab.in_use(id, part, &format!("Κράτα το έργο {part}."));
+        }
+        let state = keep(&mut lab);
+        let good = lab.live_files();
+        lab.in_use("cand-4", "rule.alpha", "Κακό άλφα.");
+        lab.in_use("cand-5", "rule.zeta", "Κακό ζήτα.");
+        let code = if harm == "cut off" {
+            lab.in_canary("cand-6", "rule.stuck", "Κακό στη μέση.");
+            lab.sessions("cand-6", 20, |_| Task::Good);
+            let ask = json!({"command_id": "cut", "candidate_id": "cand-6"});
+            lab.dead_at("store.switch.after_replace", PROMOTE, &ask);
+            std::fs::write(lab.live_file("rule.stuck"), "Δικά μου λόγια.\n").unwrap();
+            lab.next_kernel();
+            "ERR_RECONCILE_REQUIRED"
+        } else {
+            let live = lab.live_file("rule.stuck");
+            let part = live.ancestors().nth(2).unwrap();
+            std::fs::write(part.join("current"), "κάτι άλλο\n").unwrap();
+            "ERR_ARTIFACT_CORRUPT"
+        };
+        let shown = last_good(&mut lab)["back"].clone();
+        assert_eq!(
+            names(&shown["parts"]),
+            ["rule.alpha", "rule.zeta"],
+            "{harm}"
+        );
+        assert_eq!(names(&shown["left"]), ["rule.stuck"], "{harm}");
+        let done = restore(&mut lab, &state);
+        assert_eq!(done["parts"], shown["parts"], "{harm}");
+        assert_eq!(names(&done["left"]), ["rule.stuck"], "{harm}");
+        assert_eq!(done["left"][0]["code"], code, "{harm}: {done}");
+        let is_another = |name: &String| !name.contains("rule.stuck");
+        let others = |files: std::collections::BTreeMap<String, String>| -> Vec<(String, String)> {
+            files
+                .into_iter()
+                .filter(|(name, _)| is_another(name))
+                .collect()
+        };
+        assert_eq!(others(lab.live_files()), others(good), "{harm}");
+        // It is at its end, so nothing waits for the one part.
+        assert_eq!(
+            lab.count("SELECT count(*) FROM restores WHERE ended_at IS NULL"),
+            0
+        );
+        assert_eq!(
+            names(&restore(&mut lab, &state)["parts"]),
+            Vec::<&str>::new()
+        );
+    }
+}
+
+/// Nobody waits for the answer of a way back that the start ends. What stays is told to whoever looks at the health of the kernel.
+#[test]
+fn what_stays_when_a_start_ends_the_way_back_is_told() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", "rule.one", "Κράτα το έργο.");
+    lab.in_use("cand-2", "rule.two", "Μίλα ελληνικά.");
+    let state = keep(&mut lab);
+    lab.in_use("cand-3", "rule.one", "Κακό ένα.");
+    lab.in_use("cand-4", "rule.two", "Κακό δύο.");
+    let ask = json!({"command_id": "back", "state_id": state["state_id"]});
+    lab.dead_at("kernel.restore.after_plan", "store.restore_good", &ask);
+    std::fs::write(lab.live_file("rule.two"), "Δικά μου λόγια.\n").unwrap();
+    lab.next_kernel();
+    let both = ["cand-3", "cand-4"].map(|id| lab.status(id));
+    assert_eq!(both, ["rolled_back", "promoted"]);
+    let troubles = lab.troubles();
+    assert_eq!(troubles.len(), 1, "{troubles:?}");
+    assert_eq!(troubles[0]["artifact_id"], "rule.two", "{troubles:?}");
+}
+
 /// The part was changed and put away since then. It has to come out again with the version of the good state, and not with the bad one.
 #[test]
 fn a_part_that_was_put_away_comes_back_as_it_was_in_the_good_state() {

@@ -5,7 +5,7 @@ use super::{Context, command_key, decode, only_keys, write, write_with};
 use crate::ability::Policy;
 use crate::app::App;
 use crate::errors::KernelError;
-use crate::rollout::{live_items, when};
+use crate::rollout::{live_items, readable_items, when};
 use crate::{gate, goods as back};
 use harness_ledger::evolution::brake;
 use harness_ledger::evolution::goods::{
@@ -131,7 +131,7 @@ pub fn settle_drift(context: &Context<'_>, params: &Value) -> Result<Value, Kern
 pub fn last_good(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &[])?;
     let app = context.app;
-    let live_sha256 = digest_of(&live_items(app)?);
+    let live_sha256 = digest_of(&readable_items(app)?.0);
     let Some((state, since, due)) = goods::standing(&app.ledger, &when(gate::rules()?))? else {
         return Ok(json!({
             "state": null, "since": null, "due": null, "compared": null, "back": null, "live_sha256": live_sha256,
