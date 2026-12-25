@@ -3,9 +3,11 @@ does not find them in this repository."""
 
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from harness_dev import check, steps
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -37,3 +39,22 @@ def sandbox_repo(tmp_path: Path) -> Path:
     ):
         subprocess.run(["git", "-C", str(root), *command], check=True, capture_output=True)
     return root
+
+
+type SmallCheck = Callable[..., None]
+
+
+@pytest.fixture
+def small_check(monkeypatch: pytest.MonkeyPatch) -> SmallCheck:
+    """The real check with these few steps. `trace`: what the trace says that a full one ends with;
+    without a word the real trace runs."""
+
+    def use(*small: steps.Step, trace: str | None = None) -> None:
+        # stands in: the steps of a whole check, which need an hour. The tests are about what the
+        # check makes of the results of its steps; the real ones are run on planted problems.
+        monkeypatch.setattr(check, "STEPS", small)
+        if trace is not None:
+            # stands in: the trace of a copy without chunks. test_plan_trace.py has the real one.
+            monkeypatch.setattr(check, "command", lambda *_a, **_k: steps.Outcome(trace))
+
+    return use

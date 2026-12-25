@@ -133,3 +133,9 @@ export const branchOf = (shop: Workshop): string =>
     .find((name) => name !== "main" && name !== "") ?? "";
 export const onBranch = (shop: Workshop, path: string): string =>
   shop.git("show", `${branchOf(shop)}:${path}`);
+/** The files below a folder of that branch. */
+export const namesOnBranch = (shop: Workshop, folder: string): readonly string[] =>
+  shop
+    .git("ls-tree", "-r", "-z", "--name-only", branchOf(shop), "--", folder)
+    .split("\0")
+    .filter((name) => name !== "");

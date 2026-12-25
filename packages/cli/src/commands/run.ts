@@ -30,7 +30,7 @@ import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
-import { goalIn, MODE_HELP, type Mode, modeOf } from "../work/contract.ts";
+import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
 import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
 import { storedFlags } from "../work/flags.ts";
@@ -61,6 +61,7 @@ export const run: Command = {
     continue: { type: "boolean", short: "c" },
     session: { type: "string" },
     "no-servers": { type: "boolean" },
+    tools: { type: "string" },
     ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
     ...BUDGET_OPTIONS,
@@ -82,6 +83,7 @@ ${BUDGET_HELP}
   --session ID        go on with this one
 ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
+${TOOLS_HELP}
 ${WAY_HELP}`,
   run: start,
 };
@@ -113,6 +115,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
 
   const mode = given.options.mode === undefined && before !== null ? modeIn(before) : modeOf(given);
   const scope = wordsOf(given.options.scope);
+  const kinds = kindsOf(given);
   const until = untilIn(given, mode);
   const goal = goalUntil(words, until);
   if (mode === "plan" && scope.length > 0) {
@@ -218,7 +221,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const project = copy?.project ?? kept;
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
-  const hasServers = given.options["no-servers"] !== true;
+  const hasServers = given.options["no-servers"] !== true && kinds === undefined;
   const testsIn = async (at: Parameters<typeof heldTests>[2]): Promise<Held["before"]> => {
     if (before === null) return lookAtTests(at.root, at.base, at);
     const { session_id } = before.contract;
@@ -242,6 +245,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       mode,
       chosen,
       hasServers,
+      kinds,
       caps,
       checks,
       scope: before !== null && scope.length === 0 ? before.scope : scope,

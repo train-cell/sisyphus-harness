@@ -6,9 +6,19 @@ The task is written at run time into a temporary folder, so no fixture of the su
 from __future__ import annotations
 
 import json
+import tempfile
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
+import pytest
+from harness_eval.graders import cases
 from harness_eval.graders.authoring import write_task
+from harness_eval.graders.model import CheckResult
+from harness_eval.graders.processes import Ran
 
 START_ADD = "def add(a, b):\n    return a - b\n"
 VISIBLE_TEST = (
@@ -144,3 +154,47 @@ def task_dir(tmp_path: Any, draft: dict[str, Any], name: str | None = None) -> A
     folder = tmp_path / (name or str(draft["id"]))
     write_task(folder, draft)
     return folder
+
+
+# Judged code that tells when it runs, and then runs for a moment.
+RUNS_A_MOMENT = "import time\nopen('started', 'w').close()\ntime.sleep(1.5)\n"
+
+
+@contextmanager
+def while_it_is_judged(tmp_path: Path, do: Callable[[], object]) -> Iterator[None]:
+    """Somebody else does this while the grader judges code that begins with `RUNS_A_MOMENT`."""
+    in_time: list[bool] = []
+    with pytest.MonkeyPatch.context() as patch:
+        # stands in: TMPDIR of the caller, which Python reads only once
+        patch.setattr(tempfile, "tempdir", str(tmp_path / "rooms"))
+        (tmp_path / "rooms").mkdir()
+
+        def wait_and_do() -> None:
+            end = time.monotonic() + 60
+            while not (rooms := list((tmp_path / "rooms").glob("grade-*/work/started"))):
+                if time.monotonic() > end:
+                    return
+                time.sleep(0.01)
+            do()
+            in_time.append(rooms[0].exists())
+
+        somebody = threading.Thread(target=wait_and_do)
+        somebody.start()
+        yield
+        somebody.join()
+    assert in_time == [True], "it was not while the code was judged"
+
+
+@pytest.fixture
+def printed(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What the judged programs of the test printed."""
+    texts: list[str] = []
+    judge = cases.judge
+
+    def listens(expected: Any, check: Any, ran: Ran) -> CheckResult:
+        texts.append(ran.text)
+        return judge(expected, check, ran)
+
+    # watches: what the real judge gets to read
+    monkeypatch.setattr(cases, "judge", listens)
+    return texts

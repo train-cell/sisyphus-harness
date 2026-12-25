@@ -144,10 +144,16 @@ fn takes(options: &str, name: &str, value: &str) -> bool {
     }
 }
 
-/// A pattern that begins with its sign can become an option, when a file has such a name.
+/// A pattern that begins with its sign can become an option, when a file has such a name. One that asks for names with a dot in front means files
+/// that are hidden, like `.env`, or it leads up and out of the project.
 pub(super) fn is_clear(word: &Word) -> Result<(), Option<&'static str>> {
-    let is_pattern =
-        !word.text.starts_with(['*', '?', '[', '{', '~']) && !word.text.contains(['$', '`']);
+    let text = word.text.as_str();
+    let open = text.find(['*', '?', '[', '{']).unwrap_or_default();
+    let start = text[..open].rfind('/').map_or(0, |at| at + 1);
+    let mut names = text[start..].split(['/', '{', ',']);
+    let is_pattern = !text.starts_with(['*', '?', '[', '{', '~'])
+        && !text.contains(['$', '`'])
+        && !names.any(|name| name.starts_with('.'));
     if !word.home && (word.fixed || is_pattern) {
         Ok(())
     } else {

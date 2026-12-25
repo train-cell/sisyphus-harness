@@ -239,7 +239,7 @@ describe("a job that fails", () => {
       },
     });
     // Its run does not stay open.
-    expect([...lab.runs.values()].map((run) => run.state)).toEqual(["cancelled"]);
+    expect(await lab.states()).toEqual(["cancelled"]);
   });
 
   it("to end in time is stopped", async () => {
@@ -292,6 +292,7 @@ describe("a job that changes files", () => {
       }),
     });
     const worktrees = new Worktrees(join(place, "jobs"));
+    // stands in: a program that changes files before it ends, as the worker of a real task does.
     const worker: Worker = {
       start: (work) => {
         write(work.worktree ?? "");

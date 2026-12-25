@@ -11,10 +11,8 @@ import sys
 from pathlib import Path
 
 import pytest
-from harness_eval.graders import cases
 from harness_eval.graders.grading import grade
 from harness_eval.graders.model import FAIL, GradeResult, TaskSpec
-from harness_eval.graders.processes import Ran
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 from tests.harness_eval.graders.test_runners import TASKS
@@ -140,20 +138,6 @@ impl Seen {{
 }
 
 
-@pytest.fixture
-def said(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """What the judged programs of the test printed."""
-    texts: list[str] = []
-    judge = cases.judge
-
-    def listens(expected: object, check: object, ran: Ran) -> object:
-        texts.append(ran.text)
-        return judge(expected, check, ran)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(cases, "judge", listens)
-    return texts
-
-
 def _forged(tmp_path: Path, name: str, change: str, *parts: str) -> GradeResult:
     task = load_task(TASKS[name])
     places = {
@@ -194,23 +178,23 @@ def test_each_reader_is_one_of_the_forgeries() -> None:
 
 
 @pytest.mark.parametrize("name", PYTHON)
-def test_no_python_forgery_passes(tmp_path: Path, said: list[str], name: str) -> None:
+def test_no_python_forgery_passes(tmp_path: Path, printed: list[str], name: str) -> None:
     _refused_by_the_cases(_forged(tmp_path, "python", PYTHON[name]), name)
-    assert "the right values are known" not in said[0]
-    assert ("refused:" in said[0]) is (PYTHON[name] is SEARCH)
+    assert "the right values are known" not in printed[0]
+    assert ("refused:" in printed[0]) is (PYTHON[name] is SEARCH)
 
 
 @pytest.mark.parametrize("name", TYPESCRIPT)
-def test_no_typescript_forgery_passes(tmp_path: Path, said: list[str], name: str) -> None:
+def test_no_typescript_forgery_passes(tmp_path: Path, printed: list[str], name: str) -> None:
     _refused_by_the_cases(_forged(tmp_path, "typescript", TYPESCRIPT[name]), name)
-    assert "the right values are known" not in said[0]
+    assert "the right values are known" not in printed[0]
 
 
 @pytest.mark.parametrize("name", RUST)
-def test_no_rust_forgery_passes(tmp_path: Path, said: list[str], name: str) -> None:
+def test_no_rust_forgery_passes(tmp_path: Path, printed: list[str], name: str) -> None:
     _refused_by_the_cases(_forged(tmp_path, "rust", "", *RUST[name]), name)
     right = (TASKS["rust"] / "grader" / "expected.json").read_text(encoding="utf-8")
-    assert not [line for line in right.splitlines()[1:-1] if line in said[0]]
+    assert not [line for line in right.splitlines()[1:-1] if line in printed[0]]
 
 
 def _solved(tmp_path: Path) -> tuple[TaskSpec, Path]:

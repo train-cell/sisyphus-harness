@@ -24,11 +24,12 @@ describe("quiet hours", () => {
     lab.clock.set("2026-12-24T22:59:00Z");
     const scheduler = lab.scheduler();
     await scheduler.tick();
+    await vi.waitFor(() => expect(scheduler.running).toEqual([late.job_id]), 60_000);
     lab.clock.advance(6 * MINUTE);
     await scheduler.tick();
     expect(scheduler.running).toEqual([late.job_id]);
     const [execution] = await lab.history(late);
-    lab.finish(`run-${execution?.exec_id}`, "succeeded");
+    await lab.finish(`run-${execution?.exec_id}`, "succeeded");
     await scheduler.settled();
     await live(lab, scheduler, 7 * 60, 60);
     const rows = await lab.rows(job);
@@ -114,8 +115,9 @@ describe("several jobs", () => {
     await vi.waitFor(() => expect(lab.started).toHaveLength(2), 60_000);
     expect(scheduler.running[0]).toBe(early.job_id);
     for (let ended = 0; ended < 4; ended += 1) {
-      lab.finish(lab.started[ended]?.contract.run_id ?? "", "succeeded");
-      await vi.waitFor(() => expect(scheduler.running.length).toBeLessThan(2), 60_000);
+      await lab.finish(lab.started[ended]?.contract.run_id ?? "", "succeeded");
+      // One goes on beside it, and nobody beside the last one.
+      await vi.waitFor(() => expect(scheduler.running).toHaveLength(ended < 3 ? 1 : 0), 60_000);
       lab.clock.advance(5 * MINUTE);
       await scheduler.tick();
       const begun = Math.min(ended + 3, 4);
@@ -148,7 +150,7 @@ describe("several jobs", () => {
     for (let ended = 0; ended < 4; ended += 1) {
       await vi.waitFor(() => expect(lab.started).toHaveLength(ended + 1), 60_000);
       order.push(names.get(scheduler.running[0] ?? ""));
-      lab.finish(lab.started[ended]?.contract.run_id ?? "", "succeeded");
+      await lab.finish(lab.started[ended]?.contract.run_id ?? "", "succeeded");
       await scheduler.settled();
       await scheduler.tick();
     }
@@ -172,7 +174,7 @@ describe("several jobs", () => {
     // The other job ends, and in the same moment the machine has no room.
     lab.waits = ["heat"];
     await pass(2);
-    lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
+    await lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
     await scheduler.settled();
     await pass(29);
     expect(await lab.rows(job)).toEqual([]);

@@ -88,6 +88,7 @@ async function give(does: string, done: string[]): Promise<{ ended: Ended; outsi
     ...{ run_id: newRunId(), role: "worker", title: "part-1: άλλαξε το a", goal: "Άλλαξε το a" },
     ...{ scope: ["one"], done, folder, session_id: null, tools: [], by: "claude" },
   };
+  // stands in: the crew, which only writes down who has begun. `external-team.test.ts` has the real one.
   const listening = { began: async () => undefined, answered: () => undefined };
   try {
     const working = new MixedHands(own, outside).work(

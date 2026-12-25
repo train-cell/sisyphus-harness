@@ -78,6 +78,7 @@ describe("network probe", () => {
   });
 
   it("says timeout when nobody answers", async () => {
+    // stands in: an address that never answers, because a test sends nothing into the network.
     vi.spyOn(net, "connect").mockReturnValue(new net.Socket());
     expect(await dial("192.0.2.1", 443, 20)).toBe("timeout");
   });

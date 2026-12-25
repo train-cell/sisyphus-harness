@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import subprocess
 import sys
 import textwrap
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -18,14 +20,43 @@ import pytest
 from harness_memory.vault import Claim, Index, Vault
 from harness_memory.vault.forget import Forgetter
 from harness_protocol.client import KernelClient
-from tests.harness_protocol.client_support import kill_kernel, make_home, remove_homes, start_kernel
+from tests.harness_protocol.client_support import (
+    CASE_FILE,
+    kill_kernel,
+    make_home,
+    remove_homes,
+    start_kernel,
+)
 
 PROJECT = "proj-alpha"
+POWER = "sys/class/power_supply/BAT0"
+CALM = {
+    "proc/meminfo": "MemTotal: 16777216 kB\nMemAvailable: 12000000 kB\n",
+    "proc/loadavg": "0.05 0.05 0.01 1/500 12345\n",
+    f"{POWER}/type": "Battery\n",
+    f"{POWER}/status": "Charging\n",
+    f"{POWER}/capacity": "90\n",
+}
 HOUR = "2026-12-01T10:00:00.000Z"
 # How long a test waits for a program to end. Only a test that fails waits so long: other full
 # checks can make this computer many times slower.
 PATIENCE_S = 120
 _numbers = itertools.count(1)
+
+
+def _start(home: Path) -> subprocess.Popen[bytes]:
+    """A kernel on a computer that has nothing else to do. What it sees of the computer stands in
+    files beside the home, in the form of Linux, so that a test can change it."""
+    machine = home.with_name("machine")
+    if not machine.exists():
+        for name, text in CALM.items():
+            (machine / name).parent.mkdir(parents=True, exist_ok=True)
+            (machine / name).write_text(text)
+    os.environ["HARNESS_SENSORS"] = str(machine)
+    try:
+        return start_kernel(home)
+    finally:
+        del os.environ["HARNESS_SENSORS"]
 
 
 @dataclass
@@ -48,7 +79,33 @@ class Lab:
         """No kernel runs meanwhile. The clients connect again by themselves."""
         kill_kernel(self.kernel)
         yield
-        self.kernel = start_kernel(self.home)
+        self.kernel = _start(self.home)
+
+    def battery(self, percent: int) -> None:
+        """The computer runs on its battery from now on. The kernel looks at the computer at most
+        once in a second, so this waits until it has seen it."""
+        power = self.home.with_name("machine") / POWER
+        (power / "capacity").write_text(f"{percent}\n")
+        (power / "status").write_text("Discharging\n")
+        until = time.monotonic() + PATIENCE_S
+        while self._status()["machine"]["battery_percent"] != percent:
+            assert time.monotonic() < until, "the kernel never saw the battery"
+            time.sleep(0.05)
+
+    def _status(self) -> Any:
+        return self.system.call("kernel.resource_status", {})
+
+    def begins(self) -> str:
+        """A person asks for something, and waits for it."""
+        contract = json.loads(CASE_FILE.read_text())["contract_template"]
+        session = self.session(project=contract["project"]["project_id"])
+        run_id = f"run-of-a-person-{next(_numbers)}"
+        contract |= {"run_id": run_id, "session_id": session}
+        self.owner.call("run.submit", {"command_id": f"cmd-{run_id}", "contract": contract})
+        return run_id
+
+    def ends(self, run_id: str) -> None:
+        self.owner.call("run.cancel", {"command_id": f"end-{run_id}", "run_id": run_id})
 
     def again(self) -> Vault:
         """The vault as another process sees it."""
@@ -108,7 +165,7 @@ def claim(body: str = "Η θύρα του API είναι 4470.", **members: obje
 
 def a_lab() -> Iterator[Lab]:
     home = make_home()
-    running = [start_kernel(home)]
+    running = [_start(home)]
     try:
         with (
             KernelClient.connect(home, "system") as system,

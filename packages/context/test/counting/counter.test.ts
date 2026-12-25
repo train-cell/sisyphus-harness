@@ -1,5 +1,5 @@
 /** Counts through the real kernel, and what is said when nobody can count (plan H6). */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KernelClient } from "@harness/protocol";
@@ -12,33 +12,15 @@ import {
   startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import { countText, KernelCounter } from "../../src/counting/counter.ts";
+import { writeTokenizer } from "../support/tokenizer.ts";
 
 let models = "";
 let kernel: RunningKernel;
 let system: KernelClient;
 
-const tokenizer = (words: string[]) =>
-  JSON.stringify({
-    version: "1.0",
-    truncation: null,
-    padding: null,
-    added_tokens: [],
-    normalizer: null,
-    pre_tokenizer: { type: "WhitespaceSplit" },
-    post_processor: null,
-    decoder: null,
-    model: {
-      type: "WordLevel",
-      vocab: Object.fromEntries(["?", ...words].map((word, id) => [word, id])),
-      unk_token: "?",
-    },
-  });
-const file = () => join(models, "words", "tokenizer.json");
-
 beforeAll(async () => {
   models = mkdtempSync(join(tmpdir(), "ctx-models-"));
-  mkdirSync(join(models, "words"));
-  writeFileSync(file(), tokenizer(["μνήμη", "test"]));
+  writeTokenizer(models, "words", ["μνήμη", "test"]);
   writeFileSync(join(models, "words", "chat_template.jinja"), "{{ messages }}");
   const home = await makeHome();
   kernel = await startKernel(home);
@@ -86,7 +68,7 @@ describe("a count", () => {
     const counter = new KernelCounter(system, "words");
     const count = () => counter.count("μνήμη", { serialized: true });
     expect(await count()).toMatchObject({ count: { method: "exact" } });
-    writeFileSync(file(), tokenizer(["άλλο"]));
+    writeTokenizer(models, "words", ["άλλο"]);
     const counted = await count();
     expect(counted).toMatchObject({
       count: { method: "estimated", profile_id: "estimate-without-tokenizer" },
@@ -108,21 +90,25 @@ describe("a count", () => {
     };
     expect(await id()).toBe("estimate-without-tokenizer");
     expect(await counter.profile()).toBeNull();
-    mkdirSync(join(models, "later"));
-    writeFileSync(join(models, "later", "tokenizer.json"), tokenizer(["later"]));
+    writeTokenizer(models, "later", ["later"]);
     await system.call("tokenizer.discover_local", { root: models });
     expect(await id()).toBe((await counter.profile())?.profile.profile_id);
     expect(await id()).toMatch(/^tok-/);
   });
 
   it("is openly not available when nobody can count", async () => {
-    const broken = {
-      call: async () => {
-        throw Object.assign(new Error("gone"), { code: "ERR_CONNECTION_LOST" });
-      },
-    } as unknown as KernelClient;
-    const counted = await new KernelCounter(broken, "words").count("x");
-    expect(counted).toEqual({ available: false, reason: "ERR_CONNECTION_LOST" });
-    expect(countText(counted)).toBe("the number of tokens is not available (ERR_CONNECTION_LOST)");
+    // Another kernel, which ends as in a crash.
+    const own = await makeHome();
+    const running = await startKernel(own);
+    const lost = await KernelClient.connect({ appHome: own, as: "system" });
+    const counter = new KernelCounter(lost, "words");
+    expect(await counter.count("x")).toMatchObject({ available: true });
+    await killKernel(running);
+    const counted = await counter.count("x");
+    lost.close();
+    expect(counted).toEqual({ available: false, reason: "ERR_KERNEL_NOT_RUNNING" });
+    expect(countText(counted)).toBe(
+      "the number of tokens is not available (ERR_KERNEL_NOT_RUNNING)",
+    );
   });
 });

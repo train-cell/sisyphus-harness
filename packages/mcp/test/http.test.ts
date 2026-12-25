@@ -1,9 +1,8 @@
 /** Servers over HTTP on this computer: sessions, deadlines, cancel, and answers that are none (plan H4). */
 import { setTimeout as pause } from "node:timers/promises";
-import { ALL_OFF } from "@harness/tools";
+import { ALL_OFF, type Approver } from "@harness/tools";
 import { afterEach, describe, expect, it } from "vitest";
-import { asks, denies } from "../../tools/test/support/world.ts";
-import { closeServers, overHttp, saysYes, stopWhenCalled, withServers } from "./support/servers.ts";
+import { closeServers, overHttp, stopWhenCalled, withServers } from "./support/servers.ts";
 
 afterEach(closeServers);
 const direct = { settings: ALL_OFF };
@@ -40,15 +39,29 @@ describe("a server over HTTP", () => {
 
   it("asks the kernel about its host and port, for the start and for each call", async () => {
     const server = await overHttp();
-    const at = await withServers([server.settings], direct);
+    const about: unknown[] = [];
+    let isAllowed = true;
+    // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
+    const approver: Approver = {
+      ask: async ({ request, tool }) => {
+        about.push([tool, request]);
+        return isAllowed ? { yes: true } : { yes: false, reason: "όχι" };
+      },
+    };
+    const at = await withServers([server.settings], { ...direct, approver });
     const target = new URL(server.settings.url).host;
     const request = { permission: "network_connect", tool_class: "mcp", target };
-    expect(at.kernel.asked).toEqual([request]);
+    // The question, and again after the yes, because the rules can be others by then.
+    expect(at.kernel.asked).toEqual([request, request]);
     await at.call("mcp__demo__echo", { text: "x" });
-    // Before anything is planned, and again right before the call.
-    expect(at.kernel.asked).toEqual([request, request, request]);
-    at.kernel.rule = () => denies();
-    expect((await at.call("mcp__demo__echo", { text: "x" })).code).toBe("ERR_DENIED");
+    // Before anything is planned, right before the call, and after the yes.
+    expect(at.kernel.asked).toEqual(Array(5).fill(request));
+    expect(about).toEqual([
+      ["mcp:demo", request],
+      ["mcp__demo__echo", request],
+    ]);
+    isAllowed = false;
+    expect((await at.call("mcp__demo__echo", { text: "x" })).code).toBe("ERR_APPROVAL_DENIED");
     const sent = server
       .log()
       .filter(({ http, method }) => http === "POST" && method === "tools/call");
@@ -58,12 +71,10 @@ describe("a server over HTTP", () => {
   it("is not reached without a yes", async () => {
     const server = await overHttp();
     const at = await withServers([server.settings], { begin: false, nobody: true });
-    at.kernel.rule = () => asks();
     const go = new AbortController().signal;
     expect((await at.servers.start(go))[0]?.problem).toContain("ERR_APPROVAL_REQUIRED");
     expect(server.log()).toEqual([]);
-    const other = await withServers([server.settings], { begin: false, approver: saysYes });
-    other.kernel.rule = () => asks();
+    const other = await withServers([server.settings], { begin: false });
     expect((await other.servers.start(go))[0]?.state).toBe("ready");
   });
 });

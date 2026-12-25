@@ -3,20 +3,24 @@ import { describe, expect, it } from "vitest";
 import { type CompactionInput, compact } from "../../src/compaction/compact.ts";
 import { type Complete, modelWriter } from "../../src/compaction/model-writer.ts";
 import { readStateMessage } from "../../src/compaction/state-message.ts";
-import { conversationOf, FAILURE_HANDLE, portsOf, usage } from "../support/session.ts";
+import { testKernel } from "../support/kernel.ts";
+import { FAILURE_HANDLE, usage } from "../support/session.ts";
 
-const input: CompactionInput = {
-  conversation: conversationOf(),
-  turnIndex: 3,
-  keepTokens: 0,
-  tokenizerProfileId: "letters",
-  usage,
-};
+const kernel = testKernel();
 
 const mustKeep = (prompt: string) => /MUST KEEP\n([\s\S]*?)\n\nBEGIN/.exec(prompt)?.[1] ?? "";
 
+/** One compaction with the answers of this model. stands in: a model, whose words are what is judged here. */
 async function by(complete: Complete) {
-  return compact(input, portsOf({ writer: modelWriter(complete) }));
+  const { talk, ports } = await kernel.session();
+  const input: CompactionInput = {
+    conversation: talk(),
+    turnIndex: 3,
+    keepTokens: 0,
+    tokenizerProfileId: "estimate-without-tokenizer",
+    usage,
+  };
+  return { input, ...(await compact(input, ports({ writer: modelWriter(complete) }))) };
 }
 
 describe("a model that writes the summary", () => {
@@ -45,6 +49,7 @@ describe("a model that writes the summary", () => {
     expect(result.outcome).toBe("compacted");
   });
 
+  // stands in: a model that writes something wrong, in one way each
   it.each([
     ["loses the open failure", async () => "Όλα καλά, τα τεστ πέρασαν.", "ERR_SUMMARY_LOST"],
     ["changes a mark", async ({ user }) => mustKeep(user).toLowerCase(), "ERR_LITERAL_DAMAGED"],
@@ -76,7 +81,7 @@ describe("a model that writes the summary", () => {
     async (_what, complete, code) => {
       const result = await by(complete);
       expect(result).toMatchObject({ outcome: "rejected", code });
-      expect(result.conversation).toBe(input.conversation);
+      expect(result.conversation).toBe(result.input.conversation);
     },
   );
 });

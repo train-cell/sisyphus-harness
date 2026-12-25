@@ -22,6 +22,7 @@ mod talk;
 mod wall;
 pub mod warden;
 
+pub use folder::remove_tree;
 pub use git::git_folders;
 pub use overlay::Overlay;
 pub use plan::Plan;

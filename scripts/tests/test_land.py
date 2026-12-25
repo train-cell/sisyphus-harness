@@ -349,6 +349,7 @@ def test_an_open_gate_is_not_recorded(checked: Path, capsys: pytest.CaptureFixtu
     assert git(checked, "status", "--porcelain") == ""
 
 
+# stands in: the package managers, because a setup would get packages from the network
 def fake_tools(folder: Path) -> dict[str, str]:
     folder.mkdir()
     for name in ("cargo", "node", "pnpm", "uv"):

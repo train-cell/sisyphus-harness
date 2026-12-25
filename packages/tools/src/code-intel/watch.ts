@@ -19,7 +19,10 @@ import type { LanguageServers } from "./servers.ts";
 /** The model waits so long for the word of a server. One that is still starting goes on, and the next edit finds it ready. */
 const PATIENCE_MS = 10_000;
 const MOST_USERS = 5;
+/** The index of the kernel reads no longer file either. */
 const MOST_BYTES = 1 << 20;
+/** One line to the kernel carries 4 MiB, and the question is more than the old texts. */
+const MOST_OLD_BYTES = 3 << 20;
 
 /** What came out of one look. `notLooked` is for the model: silence about these files would be taken for good news. */
 interface Look {
@@ -34,6 +37,21 @@ const notLookedAt = (count: number): string =>
   count === 1
     ? "[Not looked at: 1 more file that uses the changed ones. It can have new problems.]"
     : `[Not looked at: ${count} more files that use the changed ones. They can have new problems.]`;
+
+const goneFrom = (count: number): string =>
+  `[Not looked at: files that use what is gone from ${count} of the changed ones, because there is too much old text. They can have new problems.]`;
+
+/** The old texts that one question can carry. */
+function thatFit(texts: readonly { readonly path: string; readonly text: string }[]) {
+  let room = MOST_OLD_BYTES;
+  return texts.filter(({ path, text }) => {
+    if (Buffer.byteLength(text) > MOST_BYTES) return false;
+    const bytes = Buffer.byteLength(JSON.stringify({ path, text }));
+    if (bytes > room) return false;
+    room -= bytes;
+    return true;
+  });
+}
 
 export interface WatchOptions {
   readonly contract: Pick<TaskContract, "project">;
@@ -157,12 +175,21 @@ export class DiagnosticsWatch implements EditWatch {
   ): Promise<{ readonly texts: Map<string, string>; readonly notLooked: string | null }> {
     const { code, contract, kernel } = this.#options;
     const { root } = contract.project;
-    const mine = changes.filter(({ before }) => before !== null).map(({ path }) => path);
+    // The files have their new content already. Somebody who uses what is gone from them is a user of the old one.
+    const texts = changes.flatMap(({ path, before: text }) =>
+      text === null ? [] : [{ path, text }],
+    );
+    const mine = texts.map(({ path }) => path);
+    const before = thatFit(texts);
     const users = new Map<string, string>();
     let left = 0;
     if (mine.length === 0) return { texts: users, notLooked: null };
     try {
-      const { callers, tests, more_test_files } = await code.impact({ paths: mine }, 1, signal);
+      const { callers, tests, more_test_files } = await code.impact(
+        { paths: mine, before },
+        1,
+        signal,
+      );
       const found = [...callers, ...tests].map(({ path }) => path);
       const others = new Set([...found, ...more_test_files]);
       for (const path of others) {
@@ -185,6 +212,9 @@ export class DiagnosticsWatch implements EditWatch {
       // intentionally ignored: the changed files themselves are looked at in any case, and the answer says what is missing
       return { texts: users, notLooked: NOBODY_KNOWS };
     }
-    return { texts: users, notLooked: left === 0 ? null : notLookedAt(left) };
+    const unknown = texts.length - before.length;
+    const lines = left === 0 ? [] : [notLookedAt(left)];
+    if (unknown > 0) lines.push(goneFrom(unknown));
+    return { texts: users, notLooked: lines.length === 0 ? null : lines.join("\n") };
   }
 }

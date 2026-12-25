@@ -1,20 +1,41 @@
 /** Three identical failures end the loop (plan 7.1 step 7, H4 step 5). */
-import { afterEach, describe, expect, it } from "vitest";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { callKey, failureKey, Repeats, refusedCallKey, steady } from "../../src/loop/repeats.ts";
 import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
-import { run, World } from "../support/task.ts";
+import { closePlaces, closeTasks, Place, payloads, run } from "../support/task.ts";
 
 afterEach(closeReplays);
+afterEach(closePlaces);
+afterAll(closeTasks);
 
 const read = (id: string, path = "λείπει.md") => calls(call(id, "read"), args({ path }));
+/** The tests of a project. What they say comes from the file `say`, and they fail as long as it is there. */
+const TESTS = "cat say; test ! -e say";
+const tests = (id: string) => calls(call(id, "bash"), args({ command: TESTS }));
 const done = says(text("Έτοιμο"));
+
+/** A project whose tests say something else each time. */
+async function saying(words: (time: number) => string | null): Promise<Place> {
+  const at = await Place.make({ files: { "note.md": "κείμενο" } });
+  let times = 0;
+  at.before.set("bash", () => {
+    times += 1;
+    const next = words(times);
+    if (next === null) rmSync(join(at.root, "say"), { force: true });
+    else writeFileSync(join(at.root, "say"), next);
+  });
+  return at;
+}
 
 describe("a run", () => {
   it("ends after the third identical failure, and is told after the second to do something else", async () => {
     const { adapter, server } = await replay("openai", [read("a"), read("b"), read("c"), done]);
-    const { receipt, world } = await run(adapter);
+    const { receipt, events } = await run(adapter);
     expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "repeated_failure" });
-    expect(world.log.filter((line) => line.endsWith("begins"))).toHaveLength(3);
+    const failed = payloads(events, "tool_result").map(({ code }) => code);
+    expect(failed).toEqual(["ERR_FILE_MISSING", "ERR_FILE_MISSING", "ERR_FILE_MISSING"]);
     const told = server.player.requests.map((r) => r.request.messages.at(-1)?.text);
     expect(told[1]).not.toContain("Do something different");
     expect(told[2]).toContain("Do something different");
@@ -30,30 +51,24 @@ describe("a run", () => {
       done,
     ]);
     expect((await run(adapter)).receipt.terminal_state).toBe("succeeded");
-    const again = await replay("openai", [read("a"), read("b"), read("c"), done]);
-    const world = new World();
-    let times = 0;
-    world.acts.set("read", () => {
-      times += 1;
-      return { ok: false, code: "ERR_TEST", text: `${times} tests failed` };
-    });
-    expect((await run(again.adapter, { world })).receipt.terminal_state).toBe("succeeded");
+    const again = await replay("openai", [tests("a"), tests("b"), tests("c"), done]);
+    const at = await saying((time) => `${time} tests failed`);
+    const { receipt, events } = await at.run(again.adapter);
+    expect(payloads(events, "tool_result").map(({ ok }) => ok)).toEqual([false, false, false]);
+    expect(receipt.terminal_state).toBe("succeeded");
   });
 
   it("counts an error as the same when only its times and addresses differ", async () => {
-    const { adapter } = await replay("openai", [read("a"), read("b"), read("c"), done]);
-    const world = new World();
-    let times = 0;
-    world.acts.set("read", () => {
-      times += 1;
-      const text = `Χρονικό όριο: 0x7f${times}a at 2026-03-01T10:00:0${times}Z after ${times}.5 s`;
-      return { ok: false, code: "ERR_TEST", text };
-    });
-    expect((await run(adapter, { world })).receipt.state_reason).toBe("repeated_failure");
+    const { adapter } = await replay("openai", [tests("a"), tests("b"), tests("c"), done]);
+    const at = await saying(
+      (n) => `Χρονικό όριο: 0x7f${n}a at 2026-03-01T10:00:0${n}Z after ${n}.5 s`,
+    );
+    expect((await at.run(adapter)).receipt.state_reason).toBe("repeated_failure");
   });
 
   it("counts other work in between, but starts again after the call has worked", async () => {
-    const edit = (id: string, path: string) => calls(call(id, "edit"), args({ path, text: "νέο" }));
+    const edit = (id: string, path: string) =>
+      calls(call(id, "write"), args({ path, text: "νέο" }));
     const between = await replay("openai", [read("a"), edit("b", "x.md"), read("c"), read("d")]);
     expect((await run(between.adapter)).receipt.state_reason).toBe("repeated_failure");
     const worked = await replay("openai", [
@@ -69,11 +84,9 @@ describe("a run", () => {
 
   it("starts from zero after the call has worked, for the count and for the advice", async () => {
     const ids = ["a", "b", "c", "d", "e"];
-    const { adapter, server } = await replay("openai", [...ids.map((id) => read(id)), done]);
-    const world = new World();
-    const outcomes = [false, false, true, false, false];
-    world.acts.set("read", () => ({ ok: outcomes.shift() === true, code: "ERR_TEST", text: "x" }));
-    expect((await run(adapter, { world })).receipt.terminal_state).toBe("succeeded");
+    const { adapter, server } = await replay("openai", [...ids.map((id) => tests(id)), done]);
+    const at = await saying((time) => (time === 3 ? null : "x"));
+    expect((await at.run(adapter)).receipt.terminal_state).toBe("succeeded");
     const told = server.player.requests.slice(1).map((r) => r.request.messages.at(-1)?.text);
     expect(told.map((what) => what?.includes("Do something different"))).toEqual([
       false,

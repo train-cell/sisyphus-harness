@@ -153,15 +153,17 @@ async function agent(
   key: string,
   values: unknown,
 ): Promise<{ ok: boolean; text: string; files: readonly string[] }> {
-  const { board, stop, inLine } = around;
+  const { board, stage, stop, inLine } = around;
   const id = `s-${key}`;
   await inLine(() => cardFor(around, id, values));
-  const { state, answer, why, files } = await board.until((now) => {
+  const { state, answer, why, commit } = await board.until((now) => {
     const one = cardOn(now, id);
     return hasEnded(one) ? one : null;
   }, stop);
   const ok = state === "accepted";
-  return { ok, text: ok ? answer : (why ?? ""), files: ok ? files : [] };
+  // The board has only the first names of many. The commit has all of them, and it stands on what was accepted before.
+  const files = ok && commit !== null ? await stage.filesOf(commit, `${commit}^`) : [];
+  return { ok, text: ok ? answer : (why ?? ""), files };
 }
 
 /** Puts the agent on the board, when no earlier run of the script has done it. */
