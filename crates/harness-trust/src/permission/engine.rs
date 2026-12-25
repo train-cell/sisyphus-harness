@@ -69,10 +69,11 @@ impl Engine {
         self.rights.mode == RunMode::SandboxEval
     }
 
-    /// The files that no rule set lets anyone read, for the sandbox: patterns with their exceptions.
+    /// The files that no rule set lets anyone read, for the sandbox: patterns with their exceptions. While an organ works nobody is asked,
+    /// so what a rule would ask about is closed for it too.
     #[must_use]
     pub fn unreadable(&self) -> Vec<Pattern> {
-        let nobody_answers = self.nobody_answers();
+        let nobody_answers = self.nobody_answers() || self.rights.organ.is_some();
         let closed = |set: &RuleSet| set.unreadable(nobody_answers);
         self.rules.iter().flat_map(closed).collect()
     }
