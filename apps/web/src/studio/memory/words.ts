@@ -1,0 +1,189 @@
+import { wordsOf } from "../../words/index.ts";
+
+/** The words of the memory pages. The Greek table has exactly the members of the English one. */
+export const useMemoryWords = wordsOf(
+  {
+    title: "Memory",
+    about:
+      "What the harness keeps about this project, in notes. Search them, read where each one came from, and confirm or refuse the ones that wait for you.",
+    search: {
+      field: "What to look for",
+      how: "How to search",
+      button: "Search",
+      keyword: "By words",
+      hybrid: "By meaning",
+      deep: "Both",
+      empty: "Write what to look for first.",
+      about:
+        "Words find the exact word. Meaning finds a note that says the same in other words. Both does both and ranks them.",
+    },
+    results: "Results",
+    count: (n: number) => (n === 1 ? "1 note found" : `${n} notes found`),
+    none: "Nothing you may see matches this",
+    noneAbout:
+      "Private notes and notes that ask to stay away from the AI are never in this list, not even as a count.",
+    meaningOff: "The search by meaning is not on",
+    meaningNoReason: "The words were searched instead, and the program gave no reason.",
+    why: "Why it ranked",
+    words: "Words",
+    meaning: "Meaning",
+    exact: "Exact name",
+    together: "Together",
+    reason: "Reason",
+    source: "Source",
+    written: "Written",
+    layer: "Kind",
+    old: "Old",
+    oldYes: "A newer note corrects it",
+    notOld: "Not corrected",
+    read: (title: string) => `Read it: ${title}`,
+    layers: {
+      working: "Working: for a while",
+      episodic: "Episodic: what happened",
+      semantic: "Semantic: facts",
+      procedural: "Procedural: how to do things",
+    } as Readonly<Record<string, string>>,
+    noteTitle: "The note",
+    writtenBy: "Written by",
+    you: "you",
+    program: (origin: string) => `a program (${origin})`,
+    change: "Change a note",
+    notUsed: "not used",
+    notYet: "Not on the server yet",
+    notYetAbout:
+      "Correcting, forgetting and rebuilding a note need a way on the server that does not exist yet. Until it does, a note changes only by its file, and the index is rebuilt when the program starts.",
+    waitingLink: (n: number) => {
+      if (n === 0) return "No note waits for your yes";
+      return n === 1 ? "1 note waits for your yes" : `${n} notes wait for your yes`;
+    },
+    reasonOf: (reason: string) => reason,
+    openInbox: "Open the inbox",
+    inbox: {
+      title: "Inbox",
+      about:
+        "Notes that wait for your yes. A note is used in answers only after you confirm it. A refused one is kept with the reason you give.",
+      waiting: "Waiting for your yes",
+      none: "No note waits for your yes",
+      noneAbout:
+        "When the harness has a note that it has seen in two sessions, or that a run wrote, it waits here.",
+      confirm: (title: string) => `Confirm: ${title}`,
+      confirmTitle: "Confirm this note?",
+      confirmAbout: "It will be used in answers from now on, and only after this.",
+      confirmYes: "Confirm this note",
+      confirmed: "Confirmed",
+      confirmedNamed: (title: string) => `Confirmed: ${title}`,
+      refuse: (title: string) => `Refuse: ${title}`,
+      refuseTitle: "Refuse this note?",
+      refuseAbout: "It is kept with the reason, and no answer uses it.",
+      subject: "About",
+      why: "Why",
+      whyEmpty: "Write why you refuse it.",
+      refuseYes: "Refuse this note",
+      refused: "Refused",
+      refusedNamed: (title: string) => `Refused: ${title}`,
+      changed:
+        "This note changed since you looked at it. It is shown again as it is now: look at it and decide.",
+      more: "Show more",
+    },
+    loading: "Searching…",
+    noProject: "No project is open here. Start the page in a project to see its notes.",
+  },
+  {
+    title: "Μνήμη",
+    about:
+      "Όσα κρατά το harness για αυτό το έργο, σε σημειώσεις. Ψάξε τις, δες από πού ήρθε η καθεμία, και επιβεβαίωσε ή απόρριψε όσες περιμένουν εσένα.",
+    search: {
+      field: "Τι ψάχνεις",
+      how: "Πώς να ψάξω",
+      button: "Ψάξε",
+      keyword: "Με λέξεις",
+      hybrid: "Με νόημα",
+      deep: "Και τα δύο",
+      empty: "Γράψε πρώτα τι ψάχνεις.",
+      about:
+        "Οι λέξεις βρίσκουν τη λέξη όπως είναι. Το νόημα βρίσκει σημείωση που λέει το ίδιο με άλλα λόγια. Τα δύο κάνουν και τα δύο και τα κατατάσσουν.",
+    },
+    results: "Αποτελέσματα",
+    count: (n: number) => (n === 1 ? "Βρέθηκε 1 σημείωση" : `Βρέθηκαν ${n} σημειώσεις`),
+    none: "Τίποτα από όσα βλέπεις δεν ταιριάζει",
+    noneAbout:
+      "Οι ιδιωτικές σημειώσεις και όσες ζητούν να μείνουν μακριά από το AI δεν μπαίνουν ποτέ σε αυτή τη λίστα, ούτε ως αριθμός.",
+    meaningOff: "Η αναζήτηση με νόημα δεν είναι ανοιχτή",
+    meaningNoReason: "Ψάχτηκαν οι λέξεις στη θέση της, και το πρόγραμμα δεν έδωσε λόγο.",
+    why: "Γιατί βρέθηκε εδώ",
+    words: "Λέξεις",
+    meaning: "Νόημα",
+    exact: "Ακριβές όνομα",
+    together: "Μαζί",
+    reason: "Λόγος",
+    source: "Πηγή",
+    written: "Γράφτηκε",
+    layer: "Είδος",
+    old: "Παλιά",
+    oldYes: "Μια νεότερη σημείωση τη διορθώνει",
+    notOld: "Δεν έχει διορθωθεί",
+    read: (title: string) => `Διάβασέ τη: ${title}`,
+    layers: {
+      working: "Προσωρινή: για λίγο",
+      episodic: "Επεισοδιακή: τι έγινε",
+      semantic: "Σημασιολογική: γεγονότα",
+      procedural: "Διαδικαστική: πώς γίνονται τα πράγματα",
+    },
+    noteTitle: "Η σημείωση",
+    writtenBy: "Γράφτηκε από",
+    you: "εσένα",
+    program: (origin: string) => `ένα πρόγραμμα (${origin})`,
+    change: "Αλλαγή σημείωσης",
+    notUsed: "δεν χρησιμοποιήθηκε",
+    notYet: "Δεν υπάρχει ακόμη στον διακομιστή",
+    notYetAbout:
+      "Η διόρθωση, η λήθη και η αναδημιουργία μιας σημείωσης θέλουν τρόπο στον διακομιστή που δεν υπάρχει ακόμη. Ως τότε μια σημείωση αλλάζει μόνο από το αρχείο της, και ο κατάλογος ξαναφτιάχνεται όταν ξεκινά το πρόγραμμα της μνήμης.",
+    waitingLink: (n: number) => {
+      if (n === 0) return "Καμία σημείωση δεν περιμένει το ναι σου";
+      return n === 1 ? "1 σημείωση περιμένει το ναι σου" : `${n} σημειώσεις περιμένουν το ναι σου`;
+    },
+    // The program gives its reason of a hit in English. These are the forms it gives; any other is shown as it came.
+    reasonOf: (reason: string) => {
+      if (reason === "it was named") return "ζητήθηκε με το όνομά της";
+      if (reason === "the words as they were typed") return "οι λέξεις όπως γράφτηκαν";
+      if (reason === "the words, with other accents or signs between them")
+        return "οι λέξεις, με άλλους τόνους ή σημεία ανάμεσά τους";
+      const forms = /^other forms of the words: (.*)$/.exec(reason);
+      if (forms) return `άλλες μορφές των λέξεων: ${forms[1]}`;
+      const some = /^(\d+) of the (\d+) words$/.exec(reason);
+      if (some) return `${some[1]} από τις ${some[2]} λέξεις`;
+      return reason;
+    },
+    openInbox: "Άνοιξε τα εισερχόμενα",
+    inbox: {
+      title: "Εισερχόμενα",
+      about:
+        "Σημειώσεις που περιμένουν το ναι σου. Μια σημείωση χρησιμοποιείται σε απαντήσεις μόνο αφού την επιβεβαιώσεις. Μια απορριμμένη μένει με τον λόγο που έδωσες.",
+      waiting: "Περιμένουν το ναι σου",
+      none: "Καμία σημείωση δεν περιμένει το ναι σου",
+      noneAbout:
+        "Όταν το harness έχει σημείωση που είδε σε δύο συνεδρίες, ή που έγραψε μια εκτέλεση, περιμένει εδώ.",
+      confirm: (title: string) => `Επιβεβαίωση: ${title}`,
+      confirmTitle: "Να επιβεβαιωθεί αυτή η σημείωση;",
+      confirmAbout: "Θα χρησιμοποιείται σε απαντήσεις από εδώ και πέρα, και μόνο μετά από αυτό.",
+      confirmYes: "Επιβεβαίωσε τη σημείωση",
+      confirmed: "Επιβεβαιώθηκε",
+      confirmedNamed: (title: string) => `Επιβεβαιώθηκε: ${title}`,
+      refuse: (title: string) => `Απόρριψη: ${title}`,
+      refuseTitle: "Να απορριφθεί αυτή η σημείωση;",
+      refuseAbout: "Μένει με τον λόγο, και καμία απάντηση δεν τη χρησιμοποιεί.",
+      subject: "Θέμα",
+      why: "Γιατί",
+      whyEmpty: "Γράψε γιατί την απορρίπτεις.",
+      refuseYes: "Απόρριψε τη σημείωση",
+      refused: "Απορρίφθηκε",
+      refusedNamed: (title: string) => `Απορρίφθηκε: ${title}`,
+      changed:
+        "Η σημείωση άλλαξε από τότε που την κοίταξες. Φαίνεται ξανά όπως είναι τώρα: δες την και αποφάσισε.",
+      more: "Δείξε κι άλλες",
+    },
+    loading: "Ψάχνω…",
+    noProject:
+      "Δεν είναι ανοιχτό έργο εδώ. Ξεκίνα τη σελίδα μέσα σε ένα έργο για να δεις τις σημειώσεις του.",
+  },
+);
