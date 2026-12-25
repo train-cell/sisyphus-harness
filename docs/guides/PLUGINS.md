@@ -258,6 +258,33 @@ of this folder, and nothing that it does counts as use in the record of any part
 `store.enable_organ`). While it is off, no run is given its tools; the next run after `plugin on` is given them again. A call that is open when
 it goes off ends at once with the words "this part is put away".
 
+## An example: the check of a page
+
+`templates/organs/page_check` is a whole tool pack and no template: ring 2B, one right (to run its own program), one tool, `check_page`. A model
+that has written a page of HTML asks it whether the page may be shown. The example shows what a pack with real work looks like, with its cases,
+its tests and a program in several files.
+
+```json
+{ "tool": "check_page",
+  "args": { "html": "<!doctype html>…", "strangers": ["the text of a mail that the page shows"], "works": true } }
+```
+
+A page that may be shown gives `{ "ok": true, "controls": 3, "reacting": 3 }`. Any other gives a code and one sentence, with no word of the page
+or of a stranger in it, because the answer goes back to a model:
+
+| Code | What is wrong |
+| --- | --- |
+| `ERR_PAGE_BROKEN` | The HTML: an element without its end, one `id` twice, a label or a link to nothing, a button without a name, no language, no title |
+| `ERR_PAGE_SCRIPT` | A script does not compile, fails, or wants something that the check does not know |
+| `ERR_PAGE_OUTSIDE` | It loads or sends something, or has a page in it |
+| `ERR_PAGE_UNSAFE` | A text of a stranger has become an element or a program, or could |
+| `ERR_PAGE_STATIC` | With `works`: a button or a field does nothing. A thing that only looks like one counts too |
+
+`strangers` are the texts that the page shows and that somebody else has written. Without them the check cannot know which words are foreign. It
+plays the scripts against a small document of its own and uses every control: it is no browser. What it does not know it refuses, and it does
+not see how the page looks. `apps/web/e2e/page-check.spec.ts` compares it with Chromium on every sample page
+(`evals/contracts/suite_a/fixtures/pages`). `node:vm` holds nothing in: the sandbox around every program of a pack does.
+
 ## A plugin that nobody uses
 
 The harness keeps an account of 30 days for each plugin: the runs that used it and how they ended, the runs that had it at hand, its time, its

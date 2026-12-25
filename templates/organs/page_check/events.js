@@ -1,0 +1,145 @@
+// Events, timers and lists for the script of a page. Everybody hears an event in the order of a browser: the element, those around it, the
+// document, the window.
+((parts) => {
+  const { NODE, state, strange } = parts;
+  const safe = (name) =>
+    String(name)
+      .replace(/[^\w$-]/g, "")
+      .slice(0, 30);
+  /** An object that says so when somebody asks for a word that it does not have. */
+  const known = (target, called) =>
+    new Proxy(target, {
+      get(one, name) {
+        if (typeof name !== "symbol" && !(name in one) && name !== "then" && name !== "toJSON")
+          throw strange(`${called}.${safe(name)}`);
+        const found = one[name];
+        return typeof found === "function" && typeof name !== "symbol" ? found.bind(one) : found;
+      },
+    });
+
+  class Event {
+    constructor(type, more = {}) {
+      const nothing = { target: null, currentTarget: null, defaultPrevented: false, detail: null };
+      const keys = {
+        key: "",
+        code: "",
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+        metaKey: false,
+      };
+      const rest = { bubbles: false, cancelable: true, isTrusted: false, repeat: false, button: 0 };
+      Object.assign(this, { type: String(type), ...nothing, ...keys, ...rest, ...more });
+      this.isStopped = false;
+      this.isOver = false;
+    }
+    preventDefault() {
+      this.defaultPrevented = true;
+    }
+    stopPropagation() {
+      this.isStopped = true;
+    }
+    stopImmediatePropagation() {
+      this.isStopped = true;
+      this.isOver = true;
+    }
+  }
+
+  // An element is known here by its node, the document and the window by themselves.
+  const heard = new WeakMap();
+  const listeners = (place) => heard.get(place) ?? [];
+  function listen(place, type, act, how) {
+    if (typeof act !== "function") throw strange("a listener that is no function");
+    const list = listeners(place).filter((one) => one.type !== type || one.act !== act);
+    heard.set(place, [...list, { type: String(type), act, isOnce: how?.once === true }]);
+  }
+  const forget = (place, type, act) =>
+    heard.set(
+      place,
+      listeners(place).filter((one) => one.type !== type || one.act !== act),
+    );
+
+  /** Tells everybody. The answer says whether what usually follows still follows. */
+  function tell(place, given) {
+    const event = given[NODE] ?? given;
+    const shown = known(event, "event");
+    const view = new Proxy(shown, {
+      get: (one, name) => (name === NODE ? event : one[name]),
+      set: (_, name, value) => Reflect.set(event, name, value),
+    });
+    const isNode = place.kids !== undefined;
+    const way = [];
+    for (let at = place; isNode && at !== null && at.name !== "#page"; at = at.up) way.push(at);
+    if (place !== parts.window && (!isNode || parts.holds(state.page, place)))
+      way.push(parts.document);
+    if (!isNode || parts.holds(state.page, place)) way.push(parts.window);
+    const seen = (one) => (one.kids === undefined ? one : parts.wrap(one));
+    event.target = seen(place);
+    for (const one of event.bubbles ? way : way.slice(0, 1)) {
+      event.currentTarget = seen(one);
+      const own = one.kids === undefined ? one[`on${event.type}`] : one.now[`on${event.type}`];
+      if (typeof own === "function" && own.call(event.currentTarget, view) === false)
+        event.preventDefault();
+      for (const { type, act, isOnce } of listeners(one)) {
+        if (type !== event.type) continue;
+        if (isOnce) forget(one, type, act);
+        act.call(event.currentTarget, view);
+        if (event.isOver) break;
+      }
+      if (event.isStopped) break;
+    }
+    return !event.defaultPrevented;
+  }
+
+  /** A list of a browser is no array: what only an array can do is missing. */
+  function list(nodes, isLoop) {
+    const found = nodes.map(parts.wrap);
+    const made = { ...found, length: found.length, item: (at) => found[at] ?? null };
+    made[Symbol.iterator] = () => found[Symbol.iterator]();
+    if (isLoop) {
+      made.forEach = (act) => {
+        for (const [at, one] of found.entries()) act(one, at, made);
+      };
+      made.entries = () => found.entries();
+    }
+    return new Proxy(made, {
+      get: (one, name) => {
+        if (typeof name === "symbol" || name in one || /^-?\d+$/.test(name)) return one[name];
+        throw strange(`a list of elements has no ${safe(name)}, it is no array:`);
+      },
+    });
+  }
+
+  // Time stands still until `tick` turns it, so the same page always does the same.
+  const AHEAD = 2_000;
+  let last = 0;
+  function later(act, wait, every, given) {
+    if (typeof act !== "function") throw parts.unsafe("a timer with a text in place of a function");
+    last += 1;
+    const pause = Math.max(4, Number(wait) || 0);
+    state.timers.push({ id: last, act, given, at: state.clock + pause, every: every ? pause : 0 });
+    return last;
+  }
+  const stop = (id) => {
+    state.timers = state.timers.filter((one) => one.id !== id);
+  };
+  /** Runs the next timer. The answer is false when two seconds are over. */
+  function tick() {
+    const due = state.timers.filter((one) => one.at <= state.until);
+    if (due.length === 0) {
+      state.clock = state.until;
+      return false;
+    }
+    const next = due.reduce((a, b) => (b.at < a.at ? b : a));
+    state.clock = Math.max(state.clock, next.at);
+    if (next.every > 0) next.at += next.every;
+    else stop(next.id);
+    next.act(...next.given);
+    return true;
+  }
+  const wait = () => {
+    state.until = state.clock + AHEAD;
+  };
+
+  Object.assign(parts, { safe, known, Event, listen, forget, tell, list, later, stop, tick, wait });
+})(globalThis.parts);

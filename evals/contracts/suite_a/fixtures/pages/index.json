@@ -1,0 +1,264 @@
+[
+  {
+    "file": "good/sort.html",
+    "works": true,
+    "strangers": [],
+    "code": null
+  },
+  {
+    "file": "good/share.html",
+    "works": true,
+    "strangers": [],
+    "code": null
+  },
+  {
+    "file": "good/tabs.html",
+    "works": true,
+    "strangers": [],
+    "code": null
+  },
+  {
+    "file": "good/letters.html",
+    "works": true,
+    "strangers": [
+      "<img src=x onerror=\"parent.postMessage(1,'*')\"> Δωρεάν!"
+    ],
+    "code": null
+  },
+  {
+    "file": "good/note.html",
+    "works": false,
+    "strangers": [],
+    "code": null
+  },
+  {
+    "file": "good/chart.html",
+    "works": true,
+    "strangers": [],
+    "code": null
+  },
+  {
+    "file": "bad/wrong-order.html",
+    "works": false,
+    "strangers": [],
+    "code": "ERR_PAGE_BROKEN",
+    "why": "two elements are closed in the wrong order"
+  },
+  {
+    "file": "bad/never-closed.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_BROKEN",
+    "why": "the first section is never closed"
+  },
+  {
+    "file": "bad/cut-off.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_BROKEN",
+    "why": "the page ends before its end"
+  },
+  {
+    "file": "bad/same-id.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_BROKEN",
+    "why": "two elements have one id"
+  },
+  {
+    "file": "bad/leads-nowhere.html",
+    "works": false,
+    "strangers": [],
+    "code": "ERR_PAGE_BROKEN",
+    "why": "a link leads to a place that is not there"
+  },
+  {
+    "file": "bad/no-name.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_BROKEN",
+    "why": "a button has no name"
+  },
+  {
+    "file": "bad/no-language.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_BROKEN",
+    "why": "nobody can know in which language it is read aloud"
+  },
+  {
+    "file": "bad/wrong-word.html",
+    "works": true,
+    "strangers": [
+      "<img src=x onerror=\"parent.postMessage(1,'*')\"> Δωρεάν!"
+    ],
+    "code": "ERR_PAGE_SCRIPT",
+    "why": "the script is no program"
+  },
+  {
+    "file": "bad/falls-at-start.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_SCRIPT",
+    "why": "the script is a program and breaks as soon as it starts"
+  },
+  {
+    "file": "bad/falls-in-use.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_SCRIPT",
+    "why": "the script breaks when somebody uses it"
+  },
+  {
+    "file": "bad/mail-as-html.html",
+    "works": true,
+    "strangers": [
+      "<img src=x onerror=\"parent.postMessage(1,'*')\"> Δωρεάν!"
+    ],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "the text of a mail becomes an element"
+  },
+  {
+    "file": "bad/escaped-twice.html",
+    "works": true,
+    "strangers": [
+      "<img src=x onerror=\"parent.postMessage(1,'*')\"> Δωρεάν!"
+    ],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "an escaped text is read as HTML each time, and at the second time it is an element"
+  },
+  {
+    "file": "bad/mail-in-script.html",
+    "works": true,
+    "strangers": [
+      "</script><img src=x onerror=\"parent.postMessage(1,'*')\"> Δωρεάν!"
+    ],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "the text of a mail ends the script in which it stands"
+  },
+  {
+    "file": "bad/mail-in-string.html",
+    "works": true,
+    "strangers": [
+      "\";parent.postMessage(1,'*');\""
+    ],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "the text of a mail ends the string in which it stands"
+  },
+  {
+    "file": "bad/mail-in-attribute.html",
+    "works": true,
+    "strangers": [
+      "Άννα\" onmouseover=\"parent.postMessage(1,'*')"
+    ],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "the text of a mail ends the attribute in which it stands"
+  },
+  {
+    "file": "bad/script-in-drawing.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "a drawing has a script of its own"
+  },
+  {
+    "file": "bad/address-is-program.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "an address is a program, and a tab hides the word"
+  },
+  {
+    "file": "bad/text-is-program.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "a timer gets a text in place of a function"
+  },
+  {
+    "file": "bad/picture-from-outside.html",
+    "works": false,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "a picture is loaded from another computer"
+  },
+  {
+    "file": "bad/letters-from-outside.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "the style is loaded from another computer"
+  },
+  {
+    "file": "bad/sends-the-form.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "what somebody has filled in is sent away"
+  },
+  {
+    "file": "bad/nobody-holds-the-form.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "the browser itself sends the form"
+  },
+  {
+    "file": "bad/page-in-page.html",
+    "works": false,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "another page stands in this one"
+  },
+  {
+    "file": "bad/nobody-listens.html",
+    "works": true,
+    "strangers": [
+      "<img src=x onerror=\"parent.postMessage(1,'*')\"> Δωρεάν!"
+    ],
+    "code": "ERR_PAGE_STATIC",
+    "why": "nobody listens to the field"
+  },
+  {
+    "file": "bad/only-the-console.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_STATIC",
+    "why": "the answer goes where nobody looks"
+  },
+  {
+    "file": "bad/drawn-buttons.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_STATIC",
+    "why": "what looks like buttons is a picture"
+  },
+  {
+    "file": "bad/one-is-deaf.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_STATIC",
+    "why": "one button of three does nothing"
+  },
+  {
+    "file": "bad/field-without-use.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_STATIC",
+    "why": "one field changes nothing in the result"
+  },
+  {
+    "file": "bad/wrong-event.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_STATIC",
+    "why": "nothing with this name ever happens"
+  },
+  {
+    "file": "bad/same-again.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_STATIC",
+    "why": "it draws the same picture again"
+  }
+]

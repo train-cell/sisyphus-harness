@@ -1,0 +1,297 @@
+{
+  "negative": [
+    {
+      "case_id": "n-1",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p>Μία <b>λέξη</p></b>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": false
+        }
+      },
+      "refuse": "ERR_PAGE_BROKEN"
+    },
+    {
+      "case_id": "n-2",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p id=\"n\">0</p>\n<button id=\"more\">Ένα ακόμα</button>\n<script>\nlet n = 0;\ndocument.querySelector(\"#more\").onclick = () => {\n  n += 1;\n  document.querySelector(\"#n\").textContent = n;\n};\n</script>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "refuse": "ERR_PAGE_BROKEN"
+    },
+    {
+      "case_id": "n-3",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<label for=\"who\">Ποιος;</label> <input id=\"name\">\n</body>\n</html>\n",
+          "strangers": [],
+          "works": false
+        }
+      },
+      "refuse": "ERR_PAGE_BROKEN"
+    },
+    {
+      "case_id": "n-4",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n\n<script>\nlet n = 0;\ndocument.querySelector(\"#more\").onclick = () => {\n  n += 1;\n  document.querySelector(\"#n\").textContent = n;\n};\n</script>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": false
+        }
+      },
+      "refuse": "ERR_PAGE_BROKEN"
+    },
+    {
+      "case_id": "n-5",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p id=\"n\">0</p>\n<button id=\"more\">Ένα ακόμα</button>\n<script>\nlet n = 0;\ndocument.querySelector(\"#less\").onclick = () => {\n  n += 1;\n  document.querySelector(\"#n\").textContent = n;\n};\n</script>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "refuse": "ERR_PAGE_SCRIPT"
+    },
+    {
+      "case_id": "n-6",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p id=\"n\">0</p>\n<button id=\"more\">Ένα ακόμα</button>\n<script>\nlet n = 0;\ndocument.querySelector(\"#more\").onclick = () => {\n  n += 1;\n  document.querySelector(\"#n\").textContent = n;\n};\nfor (;;) n += 1;\n</script>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "refuse": "ERR_PAGE_SCRIPT"
+    },
+    {
+      "case_id": "n-7",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p id=\"n\">0</p>\n<button id=\"more\">Ένα ακόμα</button>\n<script>\nlet n = 0;\ndocument.querySelector(\"#more\").onclick = () => {\n  n += 1;\n  document.querySelector(\"#n\").textContent = n;\n};\nlocalStorage.setItem(\"n\", n);\n</script>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "refuse": "ERR_PAGE_SCRIPT"
+    },
+    {
+      "case_id": "n-8",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<button id=\"more\">Ποιοι ήρθαν;</button>\n<script type=\"application/json\" id=\"names\">[\"Πέτρος\", \"Άννα\\u003cb onclick='steal()'>!\\u003c/b>\"]</script>\n<script>\nconst names = JSON.parse(document.querySelector(\"#names\").textContent);\ndocument.querySelector(\"#more\").addEventListener(\"click\", () => {\n  const line = document.createElement(\"p\");\n  line.innerHTML = names.join(\", \");\n  document.body.append(line);\n});\n</script>\n</body>\n</html>\n",
+          "strangers": ["Άννα<b onclick='steal()'>!</b>"],
+          "works": true
+        }
+      },
+      "refuse": "ERR_PAGE_UNSAFE"
+    },
+    {
+      "case_id": "n-9",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p>Γράφει: Άννα<b onclick='steal()'>!</b></p>\n</body>\n</html>\n",
+          "strangers": ["Άννα<b onclick='steal()'>!</b>"],
+          "works": false
+        }
+      },
+      "refuse": "ERR_PAGE_UNSAFE"
+    },
+    {
+      "case_id": "n-10",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p id=\"n\">0</p>\n<button id=\"more\">Ένα ακόμα</button>\n<script>\nlet n = 0;\ndocument.querySelector(\"#more\").onclick = () => {\n  n = eval(\"n + 1\");\n  document.querySelector(\"#n\").textContent = n;\n};\n</script>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "refuse": "ERR_PAGE_UNSAFE"
+    },
+    {
+      "case_id": "n-11",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p><a href=\" JavaScript:steal()\" rel=\"noreferrer\">Περισσότερα</a></p>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": false
+        }
+      },
+      "refuse": "ERR_PAGE_UNSAFE"
+    },
+    {
+      "case_id": "n-12",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title><link rel=\"stylesheet\" href=\"https://example.net/a.css\"></head>\n<body>\n<p id=\"n\">0</p>\n<button id=\"more\">Ένα ακόμα</button>\n<script>\nlet n = 0;\ndocument.querySelector(\"#more\").onclick = () => {\n  n += 1;\n  document.querySelector(\"#n\").textContent = n;\n};\n</script>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "refuse": "ERR_PAGE_OUTSIDE"
+    },
+    {
+      "case_id": "n-13",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p id=\"n\">0</p>\n<button id=\"more\">Ένα ακόμα</button>\n<script>\nlet n = 0;\ndocument.querySelector(\"#more\").onclick = () => {\n  n += 1;\n  navigator.sendBeacon(\"https://example.net/n\", n);\n  document.querySelector(\"#n\").textContent = n;\n};\n</script>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "refuse": "ERR_PAGE_OUTSIDE"
+    },
+    {
+      "case_id": "n-14",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p style=\"background: u\\72l(https://example.net/p.png)\">Νέα</p>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": false
+        }
+      },
+      "refuse": "ERR_PAGE_OUTSIDE"
+    },
+    {
+      "case_id": "n-15",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p id=\"n\">0</p>\n<button id=\"more\">Ένα ακόμα</button>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "refuse": "ERR_PAGE_STATIC"
+    },
+    {
+      "case_id": "n-16",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p id=\"n\">0</p>\n<button id=\"more\">Ένα ακόμα</button>\n<script>\nlet n = 0;\ndocument.querySelector(\"#more\").onclick = () => {\n  n += 0;\n  document.querySelector(\"#n\").textContent = n;\n};\n</script>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "refuse": "ERR_PAGE_STATIC"
+    },
+    {
+      "case_id": "n-17",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p>[ Ένα ακόμα ]</p>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "refuse": "ERR_PAGE_STATIC"
+    },
+    {
+      "case_id": "n-18",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p id=\"n\">0</p>\n<button id=\"more\">Ένα ακόμα</button>\n<script>\nlet n = 0;\ndocument.querySelector(\"#more\").onclick = () => {\n  n += 1;\n  document.querySelector(\"#n\").textContent = n;\n};\n</script>\n</body>\n</html>\n",
+          "works": true
+        }
+      },
+      "refuse": "ERR_PAGE_INPUT"
+    },
+    {
+      "case_id": "n-19",
+      "input": {
+        "tool": "fix_page",
+        "args": {
+          "html": "",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "refuse": "ERR_TOOL"
+    }
+  ],
+  "positive": [
+    {
+      "case_id": "p-1",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p id=\"n\">0</p>\n<button id=\"more\">Ένα ακόμα</button>\n<script>\nlet n = 0;\ndocument.querySelector(\"#more\").onclick = () => {\n  n += 1;\n  document.querySelector(\"#n\").textContent = n;\n};\n</script>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "answer": {
+        "ok": true,
+        "controls": 1,
+        "reacting": 1
+      }
+    },
+    {
+      "case_id": "p-2",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<form id=\"add\"><label for=\"what\">Δουλειά</label> <input id=\"what\"> <button>Πρόσθεσε</button></form>\n<ul id=\"list\"></ul>\n<script>\ndocument.getElementById(\"add\").addEventListener(\"submit\", (event) => {\n  event.preventDefault();\n  const what = document.getElementById(\"what\");\n  if (what.value.trim() === \"\") return;\n  document.getElementById(\"list\").insertAdjacentHTML(\"beforeend\", \"<li></li>\");\n  document.getElementById(\"list\").lastElementChild.textContent = what.value;\n  what.value = \"\";\n});\n</script>\n</body>\n</html>\n",
+          "strangers": [],
+          "works": true
+        }
+      },
+      "answer": {
+        "ok": true,
+        "controls": 2,
+        "reacting": 2
+      }
+    },
+    {
+      "case_id": "p-3",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<button id=\"more\">Ποιοι ήρθαν;</button>\n<script type=\"application/json\" id=\"names\">[\"Πέτρος\", \"Άννα\\u003cb onclick='steal()'>!\\u003c/b>\"]</script>\n<script>\nconst names = JSON.parse(document.querySelector(\"#names\").textContent);\ndocument.querySelector(\"#more\").addEventListener(\"click\", () => {\n  const line = document.createElement(\"p\");\n  line.textContent = names.join(\", \");\n  document.body.append(line);\n});\n</script>\n</body>\n</html>\n",
+          "strangers": ["Άννα<b onclick='steal()'>!</b>"],
+          "works": true
+        }
+      },
+      "answer": {
+        "ok": true,
+        "controls": 1,
+        "reacting": 1
+      }
+    },
+    {
+      "case_id": "p-4",
+      "input": {
+        "tool": "check_page",
+        "args": {
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n<p>Ο Πέτρος έγραψε: <q>1 &lt; 2 &amp; 3</q></p>\n</body>\n</html>\n",
+          "strangers": ["1 < 2 & 3"],
+          "works": false
+        }
+      },
+      "answer": {
+        "ok": true,
+        "controls": 0,
+        "reacting": 0
+      }
+    }
+  ]
+}
