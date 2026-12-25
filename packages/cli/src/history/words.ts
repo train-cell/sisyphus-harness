@@ -151,6 +151,7 @@ const EN = {
   saved: "saved",
   result: "result",
   atLeast: (usd: string) => `at least ${usd}`,
+  noPrice: "price not known",
   paidOff: (amount: string) => `${amount} more saved than spent`,
   lost: (amount: string) => `${amount} more spent than saved`,
   even: "as much saved as spent",
@@ -162,7 +163,8 @@ const EN = {
   estimated: (minutes: string) =>
     `Your time to read them: about ${minutes} minutes. It is an estimate, and no token or dollar.`,
   judgedFrom: (day: string) => `The first month ends on ${day}. Until then nothing is judged.`,
-  paused: "No new trial begins by itself: they have cost more than they saved.",
+  paused:
+    "No new trial begins by itself, because the last ones have cost more than they saved. This ends when they have paid for themselves.",
   letItTry: `let it try again: ${run} evolve go-on`,
   mayTry: "✓ The harness may try again. What it has spent until now does not count any more.",
   mayTryOne: (id: string) => `✓ One trial may begin for ${id}.`,
@@ -314,8 +316,9 @@ const EL: Words = {
   saved: "γλίτωσε",
   result: "σύνολο",
   atLeast: (usd) => `τουλάχιστον ${usd}`,
-  paidOff: (amount) => `γλίτωσε ${amount} περισσότερα από όσα ξόδεψε`,
-  lost: (amount) => `ξόδεψε ${amount} περισσότερα από όσα γλίτωσε`,
+  noPrice: "άγνωστη τιμή",
+  paidOff: (amount) => `γλίτωσε ${amount} παραπάνω`,
+  lost: (amount) => `ξόδεψε ${amount} παραπάνω`,
   even: "όσα γλίτωσε τόσα ξόδεψε",
   noTrials: "Το πρόγραμμα δεν έχει δοκιμάσει ακόμη καμία αλλαγή στον εαυτό του.",
   trials: "Οι δοκιμές του",
@@ -325,7 +328,8 @@ const EL: Words = {
   estimated: (minutes) =>
     `Ο χρόνος σου για να τις διαβάσεις: περίπου ${minutes} λεπτά. Είναι εκτίμηση και δεν προστίθεται πουθενά.`,
   judgedFrom: (day) => `Ο πρώτος μήνας κλείνει στις ${day}. Μέχρι τότε δεν κρίνεται τίποτα.`,
-  paused: "Καμία νέα δοκιμή δεν ξεκινά μόνη της: κόστισαν περισσότερο από όσο γλίτωσαν.",
+  paused:
+    "Καμία νέα δοκιμή δεν ξεκινά μόνη της, γιατί οι τελευταίες κόστισαν περισσότερο από όσο γλίτωσαν. Αυτό τελειώνει όταν βγάλουν το κόστος τους.",
   letItTry: `να ξαναδοκιμάσει: ${run} evolve go-on`,
   mayTry: "✓ Μπορεί να ξαναδοκιμάσει. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
   mayTryOne: (id) => `✓ Μπορεί να ξεκινήσει μία δοκιμή για ${id}.`,

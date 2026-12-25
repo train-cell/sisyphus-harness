@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -208,6 +208,36 @@ describe("ensureKernel", () => {
     expect(readFileSync(join(home, "run", "kernel.sock"), "utf8")).toBe("stale");
     expect(existsSync(join(home, "run", "kernel.lock"))).toBe(true);
     expect(counter.calls).toBe(1);
+  });
+
+  it("does not wait a whole minute for a program that has ended, but for one that is slow", async () => {
+    const home = await makeHome();
+    homes.push(home);
+    // The home belongs to somebody else in the eyes of the kernel, so it ends with 3.
+    chmodSync(home, 0o777);
+    const begun = Date.now();
+    const error = await ensureKernel({ appHome: home, binary: kernelBinary() }).catch(
+      (caught: unknown) => caught,
+    );
+    const waited = Date.now() - begun;
+    expect((error as KernelError).code).toBe("ERR_KERNEL_START");
+    expect(waited).toBeGreaterThanOrEqual(10_000);
+    expect(waited).toBeLessThan(50_000);
+    chmodSync(home, 0o700);
+    // As when the system looks at a new program first: nothing happens for longer than ten seconds.
+    const info = await ensureKernel({
+      appHome: home,
+      binary: kernelBinary(),
+      spawn: (binary, args) =>
+        spawn(
+          "/bin/sh",
+          ["-c", 'sleep 12; exec "$0" "$@"', binary, ...args, "--stop-when-stdin-closes"],
+          {
+            stdio: ["pipe", "ignore", "ignore"],
+          },
+        ),
+    });
+    expect(info.started).toBe(true);
   });
 
   it("names the binary variable when no binary is given and the variable is not set", async () => {

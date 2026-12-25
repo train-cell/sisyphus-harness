@@ -141,6 +141,7 @@ fn a_receipt_from_before_gives_nothing() {
          DROP TABLE flag_uses;
          DROP TABLE wished_trials;
          DROP TABLE economy_pauses;
+         DROP INDEX idx_budget_unread;
          DROP TABLE restores;
          DROP TABLE drift_checks;
          DROP TABLE good_states;

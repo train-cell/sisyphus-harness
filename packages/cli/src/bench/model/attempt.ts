@@ -45,6 +45,8 @@ export interface Kind {
   readonly title: string;
   readonly mode: TaskContract["mode"];
   readonly tools: TaskContract["tool_classes"];
+  /** For what the run works, when its session does not say it. */
+  readonly origin_id?: ContractTypes["OriginId"];
   /** What happens to the work after the run. */
   readonly judged: { readonly by: string; readonly how: string; readonly question: string };
 }
@@ -123,7 +125,11 @@ export async function attempt(
       ...(limits.cost === null ? {} : { max_cost_usd: limits.cost }),
     },
   };
-  const grant = await system.call("run.submit", { contract, command_id: runId });
+  const { origin_id } = kind;
+  const grant = await system.call("run.submit", {
+    ...{ contract, command_id: runId },
+    ...(origin_id === undefined ? {} : { origin_id }),
+  });
   let limit: string | null = null;
   const done = await work({
     appHome,

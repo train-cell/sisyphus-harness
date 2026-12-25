@@ -6,6 +6,7 @@
 
 use crate::error::{LedgerError, Result};
 use crate::flags::ANY_MODEL;
+use crate::migrate::sha256_hex;
 use crate::observe::stored;
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -145,6 +146,10 @@ fn rule(path: &str, message: &str) -> LedgerError {
 
 /// What the worker has said with the end of a run. The kernel writes it right before the end, and nothing comes after that.
 pub(crate) fn in_event(event: &Value) -> Option<UsedParts> {
+    said_in(event).map(Into::into)
+}
+
+fn said_in(event: &Value) -> Option<Used> {
     let said = event["payload"].as_object()?;
     if said.get("phase")? != "used" {
         return None;
@@ -152,7 +157,42 @@ pub(crate) fn in_event(event: &Value) -> Option<UsedParts> {
     let used: Used = serde_json::from_value(said.get("used")?.clone()).ok()?;
     // Whoever can write into the record could have put anything there.
     used.check().ok()?;
-    Some(used.into())
+    Some(used)
+}
+
+/// The parts that were at work in a task: those with which one of its runs has asked a model. A part for one model (`rule.for-…`, named by
+/// `packages/cli/src/parts/rules.ts` after the digest of the model) was at work only in a run of that model. What nobody has said is not
+/// among them.
+pub(crate) fn at_work_in(connection: &Connection, first_run: &str) -> Result<BTreeSet<String>> {
+    let mut statement = connection.prepare_cached(
+        "WITH RECURSIVE task(run_id) AS (
+           SELECT ?1 UNION SELECT r.run_id FROM runs r JOIN task t ON r.parent_run_id = t.run_id)
+         SELECT (SELECT e.payload_json FROM stream_events e WHERE e.run_id = t.run_id AND e.event_type = 'status'
+                 ORDER BY e.run_seq DESC LIMIT 1)
+         FROM task t WHERE EXISTS (SELECT 1 FROM budget_entries b WHERE b.run_id = t.run_id AND b.kind != 'refunded')",
+    )?;
+    let mut rows = statement.query([first_run])?;
+    let mut found = BTreeSet::new();
+    while let Some(row) = rows.next()? {
+        let Some(used) = said_in(&stored::json(row, 0)) else {
+            continue;
+        };
+        let model = sha256_hex(&used.model_id);
+        let parts = used.parts.into_iter().map(|one| one.part_id);
+        found
+            .extend(parts.filter(|part| model_of(part).is_none_or(|only| model.starts_with(only))));
+    }
+    Ok(found)
+}
+
+/// The beginning of the digest of the only model that a part is for. `None` when it is for all of them.
+fn model_of(part_id: &str) -> Option<&str> {
+    let (_, only) = part_id.split_once(".for-")?;
+    let is_digest = only.len() == 24
+        && only
+            .bytes()
+            .all(|one| matches!(one, b'0'..=b'9' | b'a'..=b'f'));
+    is_digest.then_some(only)
 }
 
 /// What a task used: the runs that took it over one after the other, and all their helpers. `None` when none of them has said it. When one of

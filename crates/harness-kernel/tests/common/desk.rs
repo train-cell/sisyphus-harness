@@ -39,8 +39,12 @@ impl Desk {
     }
 
     pub fn trial(&self, artifact: &str, part: &str) -> String {
+        self.trial_for("case-1", artifact, part)
+    }
+
+    pub fn trial_for(&self, case: &str, artifact: &str, part: &str) -> String {
         let new = NewTrial {
-            cluster_id: "case-1".into(),
+            cluster_id: case.into(),
             artifact_id: artifact.into(),
             part: part.into(),
             run_id: RUN.into(),
