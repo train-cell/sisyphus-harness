@@ -79,6 +79,21 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 - The whole plan: `scripts/trace.py --all`.
 - A checkout needs `scripts/setup.sh` once and `cargo build --locked --workspace` before anything but the offline demo starts in it.
 
+## The repository on GitHub
+
+Since 2026-12-25 the project has a private repository (D64). The remote is called `origin`.
+
+- The local `main` is where chunks land, as before. GitHub gets it as the branch `version-0`: `git push origin main:version-0`. Push after a
+  landing, when `scripts/trace.py` has no problem but the one named below, and never with `--force`.
+- `main` on GitHub belongs to the owner. One pull request leads from `version-0` to it, and only the owner merges it. After a merge:
+  `git fetch origin && git merge --ff-only origin/main`, then go on.
+- Tags of build gates go up one by one: `git push origin m1-build`. Never all tags or all branches at once.
+- Before each push the whole history that goes up is looked through for private data, not only the last state: `scripts/scan_private.py` reads files,
+  and a commit that took something away still holds it.
+- The unfinished branches are only on this computer.
+- Before the repository is opened to others: decide about the lines `Claude-Session` in the commits, put the real account into
+  `.github/CODEOWNERS`, switch on Actions and private vulnerability reports, and read `docs/HANDOFF.md` and `docs/trace/` as a stranger would.
+
 ## Team
 
 Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and the agent limit in plan §19.2:
@@ -138,6 +153,11 @@ The whole plan was read against the work on 2026-12-25. These demands had been f
 - `docs/guides/RING0-REVIEW.md`, which the owner reads before sealing Ring 0, is not written.
 - §15: the support bundle and the optional forwarding of spans to a collector (M7.3). Nothing clears old frames and spans yet (M6.5).
 - §16.4 and H8: a kit for a new provider; Gemini and OpenRouter are named by the plan and have never been tried, not even with recorded answers.
+- Found by reading the guides against the code: the arena cannot run this harness through its adapters `ours` and `ours-all-off`
+  (`python/harness_eval/arena/adapters/ours.py` refuses the member `answer` of `run --json`, and `run` has no option `--all-off`); no command
+  makes or starts a job with a time, collects corrections, reaches the notes, uses the voice or calls the curator; `doctor --json` shows the
+  path of the app folder, and `.github/ISSUE_TEMPLATE/problem.yml` says that it shows none; `GOVERNANCE.md` is in `CODEOWNERS` and not in
+  `policy/ring0.toml`; `schemas/README.md` speaks of generated types as if they were still to come.
 - The further checks of H14 have no rows for M1, M2 and M5 to M8. `scripts/gate.py` does not ask for them, `scripts/trace.py --all` does.
 
 - Nothing starts what has a time yet (the scheduler and the nightly work of the engine). The lasting program comes with M6.5.
