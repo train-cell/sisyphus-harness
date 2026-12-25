@@ -15,4 +15,11 @@ export const pages: readonly PageEntry[] = [
     sign: "ask",
     load: () => import("./inbox.tsx"),
   },
+  {
+    path: "/learn/memory/map",
+    area: "learn",
+    title: { en: "Map", el: "Χάρτης" },
+    sign: "find",
+    load: () => import("./map.tsx"),
+  },
 ];

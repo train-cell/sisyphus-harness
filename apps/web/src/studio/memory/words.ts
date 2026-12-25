@@ -4,6 +4,37 @@ import { wordsOf } from "../../words/index.ts";
 export const useMemoryWords = wordsOf(
   {
     title: "Memory",
+    map: {
+      title: "Map",
+      about:
+        "The notes of this project as points, one column for each layer. A line joins two notes that belong together. The table is the same map in words.",
+      canvas: (n: number) =>
+        `Map of ${n === 1 ? "1 note" : `${n} notes`}, by layer. The arrow keys move it, plus and minus zoom, and zero shows all.`,
+      columns: {
+        working: "Working",
+        episodic: "Episodic",
+        semantic: "Semantic",
+        procedural: "Procedural",
+      },
+      zoomIn: "Zoom in",
+      zoomOut: "Zoom out",
+      all: "Show all",
+      table: "The notes as a table",
+      note: "Note",
+      layer: "Layer",
+      links: "Links",
+      waits: "Waits for your yes",
+      pinned: "Pinned",
+      yes: "Yes",
+      no: "No",
+      chosen: "The note you chose",
+      chooseHint: "Choose a note in the table, or on the map, to read it here.",
+      shown: (n: number) => (n === 1 ? "1 note on the map" : `${n} notes on the map`),
+      leftOut: (n: number, links: number) =>
+        `${n === 1 ? "1 note" : `${n} notes`} did not fit on the map${links > 0 ? `, with ${links === 1 ? "1 link" : `${links} links`}` : ""}. The pinned notes come first, then the newest.`,
+      empty: "No notes on the map yet",
+      emptyAbout: "When the memory has notes of this project, they are shown here.",
+    },
     about:
       "What the harness keeps about this project, in notes. Search them, read where each one came from, and confirm or refuse the ones that wait for you.",
     search: {
@@ -90,6 +121,37 @@ export const useMemoryWords = wordsOf(
   },
   {
     title: "Μνήμη",
+    map: {
+      title: "Χάρτης",
+      about:
+        "Οι σημειώσεις του έργου ως σημεία, με μία στήλη για κάθε επίπεδο. Μια γραμμή ενώνει δύο σημειώσεις που ανήκουν μαζί. Ο πίνακας είναι ο ίδιος χάρτης με λέξεις.",
+      canvas: (n: number) =>
+        `Χάρτης ${n === 1 ? "1 σημείωσης" : `${n} σημειώσεων`}, ανά επίπεδο. Τα βέλη τον μετακινούν, το συν και το πλην ζουμάρουν, και το μηδέν δείχνει όλα.`,
+      columns: {
+        working: "Προσωρινή",
+        episodic: "Επεισοδιακή",
+        semantic: "Σημασιολογική",
+        procedural: "Διαδικαστική",
+      },
+      zoomIn: "Μεγέθυνση",
+      zoomOut: "Σμίκρυνση",
+      all: "Δείξε όλα",
+      table: "Οι σημειώσεις ως πίνακας",
+      note: "Σημείωση",
+      layer: "Επίπεδο",
+      links: "Σύνδεσμοι",
+      waits: "Περιμένει το ναι σου",
+      pinned: "Καρφιτσωμένη",
+      yes: "Ναι",
+      no: "Όχι",
+      chosen: "Η σημείωση που διάλεξες",
+      chooseHint: "Διάλεξε μια σημείωση από τον πίνακα ή από τον χάρτη, για να τη διαβάσεις εδώ.",
+      shown: (n: number) => (n === 1 ? "1 σημείωση στον χάρτη" : `${n} σημειώσεις στον χάρτη`),
+      leftOut: (n: number, links: number) =>
+        `${n === 1 ? "1 σημείωση δεν χωρούσε" : `${n} σημειώσεις δεν χωρούσαν`} στον χάρτη${links > 0 ? ` με ${links === 1 ? "1 σύνδεσμο" : `${links} συνδέσμους`}` : ""}. Πρώτα μπαίνουν οι καρφιτσωμένες, και μετά οι νεότερες.`,
+      empty: "Δεν υπάρχουν ακόμη σημειώσεις στον χάρτη",
+      emptyAbout: "Όταν η μνήμη έχει σημειώσεις αυτού του έργου, φαίνονται εδώ.",
+    },
     about:
       "Όσα κρατά το harness για αυτό το έργο, σε σημειώσεις. Ψάξε τις, δες από πού ήρθε η καθεμία, και επιβεβαίωσε ή απόρριψε όσες περιμένουν εσένα.",
     search: {

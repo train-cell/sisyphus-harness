@@ -214,6 +214,17 @@ test.describe("the confirmation inbox", () => {
   });
 });
 
+test("a hit says why it ranked in Greek on the Greek page", async ({ page, context }) => {
+  await prefers(context, { language: "el" });
+  const origin = new URL(web.url).origin;
+  await signIn(page, `${origin}/learn/memory`, await web.anotherCode());
+  await page.getByRole("textbox", { name: "Τι ψάχνεις" }).fill("θύρα");
+  await page.getByRole("button", { name: "Ψάξε" }).click();
+  const results = page.getByRole("region", { name: "Αποτελέσματα" });
+  await expect(results).toContainText("Λόγος: οι λέξεις όπως γράφτηκαν");
+  await expect(results).not.toContainText("the words as they were typed");
+});
+
 test("a note that changed since it was read is not confirmed, and is shown again with its new text", async ({
   page,
   context,
