@@ -244,7 +244,7 @@ pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
         for id in open.in_canary() {
             // While its files are switched, nobody moves it. Whatever the sessions say, somebody can take it back when that is done.
             if !journal::is_under_way(&app.ledger, tx, id)? && rollout::has_news_in(tx, id)? {
-                steps::look_in(app, tx, id, rules)?;
+                rollout::look_in(&app.ledger, tx, id, &rules.watch)?;
             }
         }
         Ok(open.unreadable)

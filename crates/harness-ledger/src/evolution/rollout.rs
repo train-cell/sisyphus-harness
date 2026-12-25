@@ -701,10 +701,65 @@ pub fn look_on(connection: &Connection, candidate_id: &str, rules: &Rules) -> Re
     Ok(look::compare(&old, &new, rules))
 }
 
+/// Looks at the sessions of a canary, keeps what they show, and takes the change back when they speak against it.
+pub fn look_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    rules: &Rules,
+) -> Result<Look> {
+    let look = look_on(tx, candidate_id, rules)?;
+    heed_in(ledger, tx, candidate_id, &look)?;
+    Ok(look)
+}
+
+fn heed_in(ledger: &Ledger, tx: &Transaction<'_>, candidate_id: &str, look: &Look) -> Result<()> {
+    keep_look_in(tx, candidate_id, look)?;
+    if look.verdict != Verdict::RollBack {
+        return Ok(());
+    }
+    let codes = look.triggers.iter().map(|one| &one.code);
+    let codes: Vec<&str> = look
+        .safety
+        .iter()
+        .chain(codes)
+        .map(String::as_str)
+        .collect();
+    let reason = format!("the sessions with it were worse: {}", codes.join(", "));
+    take_back_in(ledger, tx, candidate_id, &reason)
+}
+
+/// Whether the sessions of the canary that this switch brings into use have spoken against it since the last look. Then the change ends here.
+pub(crate) fn is_worse_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    row: &JournalRow,
+    rules: &Rules,
+) -> Result<bool> {
+    let Some(id) = &row.candidate_id else {
+        return Ok(false);
+    };
+    let candidate = candidates::columns_on(tx, id)?;
+    let is_watched = candidate.is_some_and(|one| one.status == Status::Canary);
+    // Without the last look in the record all of them are read again.
+    if !is_watched || unless_damaged(has_news_in(tx, id))? == Some(false) {
+        return Ok(false);
+    }
+    // The files have moved, so sessions that do not read stop nothing.
+    let Some(look) = unless_damaged(look_on(tx, id, rules))? else {
+        return Ok(false);
+    };
+    // Whoever switches the files asks here whether they may stay, so the switch does not stand in the way of this end.
+    journal::let_go(ledger, &row.journal_id);
+    heed_in(ledger, tx, id, &look)?;
+    Ok(look.verdict == Verdict::RollBack)
+}
+
 /// Whether another look would show something else than the last one. To read all sessions of a canary takes long, and every new session asks.
 pub fn has_news_in(tx: &Transaction<'_>, candidate_id: &str) -> Result<bool> {
     let sql = "SELECT looked_through FROM rollouts WHERE candidate_id = ?1";
-    let through: Option<i64> = tx.query_row(sql, [candidate_id], |row| row.get(0))?;
+    let through = tx.query_row(sql, [candidate_id], |row| row.get(0));
+    let through: Option<i64> = through.optional()?.flatten();
     let (Some(through), Some(_)) = (through, load_on(tx, candidate_id)?.look) else {
         return Ok(true);
     };

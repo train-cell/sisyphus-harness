@@ -75,10 +75,8 @@ fn a_no_while_the_files_change_is_told_to_come_again() {
         let said = no(&mut lab);
         assert_eq!(code_of(&said), "ERR_SWITCH_UNDER_WAY", "{point}: {said}");
         assert_eq!(said["error"]["data"]["retry"], "safe", "{point}: {said}");
-        // Sessions go on meanwhile. What they show says nothing before the switch is at its end.
-        lab.sessions("cand-2", 12, |arm| {
-            if arm == "new" { Task::Bad } else { Task::Good }
-        });
+        // Sessions go on meanwhile, and nothing speaks against it.
+        lab.sessions("cand-2", 2, |_| Task::Good);
         assert_eq!(lab.status("cand-2"), "canary", "{point}");
         assert_eq!(held.go_on()["result"]["status"], "promoted", "{point}");
         assert_eq!(lab.open_rows(), 0, "{point}");
@@ -92,6 +90,60 @@ fn a_no_while_the_files_change_is_told_to_come_again() {
             std::fs::read_to_string(lab.live_file(PART)).unwrap(),
             text(OLD)
         );
+    }
+}
+
+/// The sessions go on while the files change. What they show then is seen before the change is in use, also by the next start.
+#[test]
+fn harm_that_shows_while_the_files_change_wins() {
+    let points = ["store.switch.after_prepare", "store.switch.after_switched"];
+    for (point, is_one_step, is_cut_off) in [
+        (points[0], true, false),
+        (points[0], false, false),
+        (points[1], true, false),
+        (points[1], false, true),
+    ] {
+        let case = format!("{point}, {is_one_step}, {is_cut_off}");
+        let (mut lab, ask) = at_the_door();
+        let failed = |lab: &Lab| {
+            lab.count("SELECT count(*) FROM change_ends WHERE candidate_id = 'cand-2' AND outcome = 'failed'")
+        };
+        let held = lab.held_at(point, "promotion.promote", &ask);
+        let code = if is_one_step {
+            // One step against a safety rule is enough, in a task that still runs.
+            let mut task = (0..)
+                .map(|number| lab.begun(&format!("within-{number}"), PILOT))
+                .find(|task| task.has_new("cand-2"))
+                .unwrap();
+            task.reaches("ERR_RING0");
+            "ERR_RING0"
+        } else {
+            lab.sessions("cand-2", 12, |arm| {
+                if arm == "new" { Task::Bad } else { Task::Good }
+            });
+            "CANARY_UNSOLVED"
+        };
+        assert_eq!(
+            (lab.status("cand-2"), failed(&lab)),
+            ("canary".into(), 0),
+            "{case}"
+        );
+        if is_cut_off {
+            drop(held);
+            lab.again(&[]);
+        } else {
+            let promoted = held.go_on();
+            assert_eq!(
+                code_of(&promoted),
+                "ERR_INVALID_TRANSITION",
+                "{case}: {promoted}"
+            );
+        }
+        let story = lab.story("cand-2");
+        let reason = story["reason"].as_str().unwrap_or_default();
+        assert!(reason.contains(code), "{case}: {story}");
+        assert_eq!(failed(&lab), 1, "{case}");
+        nothing_has_changed(&mut lab, "rolled_back");
     }
 }
 

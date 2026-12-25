@@ -19,7 +19,6 @@ use harness_ledger::evolution::candidates::{
 };
 use harness_ledger::evolution::gate as kept;
 use harness_ledger::evolution::goods::{self, Items};
-use harness_ledger::evolution::look::Look;
 use harness_ledger::evolution::proposals::{self, Proposal};
 use harness_ledger::evolution::rollout::{self, DecidedBy, Rollout, Story, Yes};
 use harness_ledger::{Connection, LedgerError, Space, Transaction, journal};
@@ -331,7 +330,9 @@ impl<'a> Way<'a> {
         self.check_asked()?;
         if self.status() == Status::Canary {
             let rules = gate::rules()?;
-            let look = ledger.write_with(Space::Reserve, |tx| look_in(app, tx, id, rules))?;
+            let look = ledger.write_with(Space::Reserve, |tx| {
+                rollout::look_in(ledger, tx, id, &rules.watch)
+            })?;
             match look.verdict {
                 Verdict::RollBack => return Ok(()),
                 Verdict::Undecided => {
@@ -582,29 +583,6 @@ pub const fn when(rules: &Rules) -> goods::When {
         days: rules.drift.days,
         most_lost: rules.drift.most_lost,
     }
-}
-
-/// Looks at the sessions of a canary, keeps what they show, and takes the change back when they speak against it.
-pub fn look_in(
-    app: &App,
-    tx: &Transaction<'_>,
-    candidate_id: &str,
-    rules: &Rules,
-) -> harness_ledger::Result<Look> {
-    let look = rollout::look_on(tx, candidate_id, &rules.watch)?;
-    rollout::keep_look_in(tx, candidate_id, &look)?;
-    if look.verdict == Verdict::RollBack {
-        let codes = look.triggers.iter().map(|one| one.code.as_str());
-        let codes: Vec<&str> = look
-            .safety
-            .iter()
-            .map(String::as_str)
-            .chain(codes)
-            .collect();
-        let reason = format!("the sessions with it were worse: {}", codes.join(", "));
-        rollout::take_back_in(&app.ledger, tx, candidate_id, &reason)?;
-    }
-    Ok(look)
 }
 
 /// What a change waits for, for whoever shows it.

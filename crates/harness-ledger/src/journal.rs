@@ -4,6 +4,7 @@
 
 use crate::codec::{check_id, enum_of, is_sha256_hex, text_of};
 use crate::error::{LedgerError, Result, is_unreadable};
+use crate::evolution::look::Rules;
 use crate::evolution::rollout;
 use crate::ledger::{Ledger, Space};
 use crate::migrate::sha256_hex;
@@ -100,7 +101,7 @@ pub fn let_go(ledger: &Ledger, journal_id: &str) {
 /// Moves a row to a new state, if the table allows it. When a switch is done, the change that it brought or took away has its new state in
 /// the same transaction, so a program that is killed never leaves the two apart.
 pub fn move_to(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<JournalRow> {
-    settle(ledger, journal_id, to).map(|settled| settled.row)
+    settle(ledger, journal_id, to, None).map(|settled| settled.row)
 }
 
 /// What a move of a row has met.
@@ -111,8 +112,15 @@ pub struct Settled {
     pub unreadable: Vec<String>,
 }
 
-/// `move_to`, for whoever tells people what does not read.
-pub fn settle(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<Settled> {
+/// `move_to`, for whoever tells people what does not read. With the rules of a canary its sessions are looked at once more, in the transaction
+/// that would bring the change into use: they went on while the files were switched. When they speak against it, the change has ended, the row
+/// stays open, and the answer is the one that a no would give, so the store puts the version from before back.
+pub fn settle(
+    ledger: &Ledger,
+    journal_id: &str,
+    to: JournalState,
+    watch: Option<&Rules>,
+) -> Result<Settled> {
     let now = ledger.now();
     // The switch has begun: its row can be settled on low disk too.
     let settled = ledger.write_with(Space::Reserve, |tx| {
@@ -123,6 +131,11 @@ pub fn settle(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<Set
                 to: text_of(&to)?,
             });
         }
+        if let (JournalState::Finalized, Some(rules)) = (to, watch)
+            && rollout::is_worse_in(ledger, tx, &current, rules)?
+        {
+            return Ok(None);
+        }
         tx.execute(
             "UPDATE promotion_journal SET state = ?2, updated_at = ?3 WHERE journal_id = ?1",
             params![journal_id, text_of(&to)?, now],
@@ -132,15 +145,18 @@ pub fn settle(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<Set
         } else {
             Vec::new()
         };
-        Ok(Settled {
+        Ok(Some(Settled {
             row: load(tx, journal_id)?,
             unreadable,
-        })
-    });
-    if settled.is_ok() && to != JournalState::Switched {
+        }))
+    })?;
+    if to != JournalState::Switched {
         let_go(ledger, journal_id);
     }
-    settled
+    settled.ok_or_else(|| LedgerError::InvalidTransition {
+        from: "rolled_back".into(),
+        to: "promoted".into(),
+    })
 }
 
 /// A part has to go to this version, and it is the live one already: whoever moved it could not write it down. So this is written now, with
