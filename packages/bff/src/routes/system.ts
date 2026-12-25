@@ -2,7 +2,7 @@
 import { apiErrorOf } from "../errors.ts";
 import { read } from "../kernel.ts";
 import type { Session } from "../sessions.ts";
-import { type Entry, TABLE } from "../table.ts";
+import { type Entry, missingOf, TABLE } from "../table.ts";
 import { API_VERSION, type Capabilities, type Health, type HealthInside } from "../wire.ts";
 import { type App, answer, openRoute, route, type Server, shownBy } from "./web.ts";
 
@@ -11,16 +11,16 @@ export function systemRoutes(app: App, server: Server): void {
     const health: Health = { status: "ok", api: API_VERSION };
     const { session, isPage } = shownBy(c, server);
     if (session === null || !isPage) return answer(c, health);
-    const unavailable = TABLE.filter(({ missing }) => missing !== null).map(
+    const unavailable = TABLE.filter((entry) => missingOf(entry, server.ports) !== null).map(
       (entry) => `${entry.method} ${entry.path}`,
     );
     return answer<HealthInside>(c, { ...health, kernel: await kernelOf(session), unavailable });
   });
-  route(app, server, "GET", "/api/v1/capabilities", (c) => answer(c, capabilitiesOf()));
+  route(app, server, "GET", "/api/v1/capabilities", (c) => answer(c, capabilitiesOf(server)));
 }
 
 /** Which routes answer and which do not. The same rows that make the routes make this list. */
-export function capabilitiesOf(): Capabilities {
+export function capabilitiesOf(server: Pick<Server, "ports">): Capabilities {
   const shown = ({ method, path, group, who, mobile, via }: Entry) => ({
     method,
     path,
@@ -31,11 +31,11 @@ export function capabilitiesOf(): Capabilities {
   });
   return {
     api: API_VERSION,
-    available: TABLE.filter((entry) => entry.missing === null).map(shown),
-    unavailable: TABLE.filter((entry) => entry.missing !== null).map((entry) => ({
-      ...shown(entry),
-      reason: entry.missing ?? "",
-    })),
+    available: TABLE.filter((entry) => missingOf(entry, server.ports) === null).map(shown),
+    unavailable: TABLE.flatMap((entry) => {
+      const reason = missingOf(entry, server.ports);
+      return reason === null ? [] : [{ ...shown(entry), reason }];
+    }),
   };
 }
 

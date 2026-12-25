@@ -11,7 +11,7 @@ import type {
   SessionView,
 } from "../src/wire.ts";
 import { gone, Lab } from "./support/lab.ts";
-import { Browser, codeOf, dataOf } from "./support/web.ts";
+import { type Answer, Browser, codeOf, dataOf } from "./support/web.ts";
 
 let lab: Lab;
 beforeAll(async () => {
@@ -260,5 +260,72 @@ describe("the health of the server", () => {
     const browser = await Browser.signIn(await lab.serve());
     const { kernel } = await browser.read<HealthInside>("/health");
     expect(kernel).toEqual({ status: "ok", version: lab.at.system.serverVersion });
+  });
+});
+
+describe("resuming and reconciling a run", () => {
+  it("resumes a run that was left paused, once for one command, and the answer carries no worker token", async () => {
+    const worker = await lab.run("run-resume-one");
+    // stands in: a worker that leaves without a word leaves its run paused. The row is set as that fault would leave it.
+    lab.ledger("UPDATE runs SET state = 'paused' WHERE run_id = ?", "run-resume-one");
+    // The kernel counts a worker alive for five seconds after its last connection has ended (its grace), so the test waits for them.
+    worker.leaves();
+    await new Promise((done) => setTimeout(done, 5_500));
+    const browser = await Browser.signIn(await lab.serve());
+    const { run } = await browser.read<RunView>("/runs/run-resume-one");
+    expect(run.state).toBe("paused");
+    const body = { command_id: "resume-one", expected_revision: run.lease_epoch };
+    const answers = await Promise.all(
+      [1, 2].map(() => browser.post("/runs/run-resume-one/resume", body)),
+    );
+    for (const answer of answers) {
+      expect(answer.status).toBe(200);
+      expect(answer.text).not.toContain("run_token");
+    }
+    const [first] = answers;
+    const resumed = dataOf<{ run: Run }>(first as Answer).run;
+    expect(resumed.state).toBe("queued");
+    // The page still holds the revision from before the resume: the run has a new one now, so this page has not seen it.
+    const old = await browser.post("/runs/run-resume-one/resume", {
+      command_id: "resume-too-old",
+      expected_revision: run.lease_epoch,
+    });
+    expect([old.status, codeOf(old)]).toEqual([409, "ERR_STALE_BASE"]);
+  });
+
+  it("a run that has been stopped cannot be resumed, and the kernel's refusal is given as it is", async () => {
+    await lab.run("run-resume-stopped");
+    const browser = await Browser.signIn(await lab.serve());
+    const { run } = await browser.read<RunView>("/runs/run-resume-stopped");
+    await browser.post("/runs/run-resume-stopped/cancel", {
+      command_id: "stop-before-resume",
+      expected_revision: run.lease_epoch,
+    });
+    const refused = await browser.post("/runs/run-resume-stopped/resume", {
+      command_id: "resume-stopped",
+      expected_revision: run.lease_epoch,
+    });
+    expect([refused.status, codeOf(refused)]).toEqual([409, "ERR_INVALID_TRANSITION"]);
+  });
+
+  it("reconciles only an effect that the run names, and a request without one is refused", async () => {
+    await lab.run("run-reconcile-none");
+    const browser = await Browser.signIn(await lab.serve());
+    const { run } = await browser.read<RunView>("/runs/run-reconcile-none");
+    const unknown = await browser.post("/runs/run-reconcile-none/reconcile", {
+      command_id: "reconcile-unknown-1",
+      expected_revision: run.lease_epoch,
+      effect_id: "effect-not-here",
+    });
+    expect(unknown.status).toBeGreaterThanOrEqual(400);
+    expect(codeOf(unknown)).not.toBe("ok");
+    const bare = await browser.post("/runs/run-reconcile-none/reconcile", {
+      command_id: "reconcile-bare-1",
+      expected_revision: run.lease_epoch,
+    });
+    expect([bare.status, codeOf(bare)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    expect((await browser.read<RunView>("/runs/run-reconcile-none")).run.lease_epoch).toBe(
+      run.lease_epoch,
+    );
   });
 });

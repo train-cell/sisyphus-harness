@@ -1,0 +1,187 @@
+/**
+ * Sessions through the page: the list, one session, a new one, a message to it, and the stop of its one open run (plan Appendix C).
+ * The kernel and its ledger are real. The continue port stands in for the terminal, which begins the run of a message and lives
+ * outside this server; it only records what it is asked and answers with an ID.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Ports } from "../src/ports.ts";
+import { NEEDS } from "../src/table.ts";
+import type { Begun, RunView } from "../src/wire.ts";
+import { Lab } from "./support/lab.ts";
+import { ALL, Browser, codeOf, dataOf, serve } from "./support/web.ts";
+
+interface Shown {
+  readonly session_id: string;
+  readonly project_id: string | null;
+  readonly parent_session_id: string | null;
+  readonly forked_from_turn: number | null;
+}
+
+let lab: Lab;
+beforeAll(async () => {
+  lab = await Lab.open();
+});
+afterAll(() => lab.close());
+
+const project = { id: "demo", name: "demo", branch: "main" };
+const goals: { session_id: string; goal: string }[] = [];
+// stands in: the terminal that continues a session, which lives outside this server.
+const continueRun: NonNullable<Ports["continueRun"]> = async (wish) => {
+  goals.push(wish);
+  return { run_id: `run-continued-${goals.length}`, session_id: wish.session_id } satisfies Begun;
+};
+const withPort = () => lab.serve({ ports: { ...lab.ports, project, continueRun } });
+const sessionOf = async (browser: Browser, runId: string): Promise<string> =>
+  (await browser.read<RunView>(`/runs/${runId}`)).run.session_id;
+const others = { projects: new Set(["elsewhere"]) };
+
+describe("the sessions of the page", () => {
+  it("are listed for the projects of the person, and no other", async () => {
+    await lab.run("run-listed");
+    const server = await withPort();
+    const browser = await Browser.signIn(server);
+    const id = await sessionOf(browser, "run-listed");
+    const listed = await browser.read<{ sessions: Shown[] }>("/sessions");
+    expect(listed.sessions.map((one) => one.session_id)).toContain(id);
+    const stranger = await Browser.signIn(server, others);
+    const hidden = await stranger.read<{ sessions: Shown[] }>("/sessions");
+    expect(hidden.sessions.map((one) => one.session_id)).not.toContain(id);
+    const one = await stranger.get(`/sessions/${id}`);
+    expect([one.status, codeOf(one)]).toEqual([404, "ERR_NOT_FOUND"]);
+  });
+
+  it("makes one session for one command, and not in a project that the person may not see", async () => {
+    const server = await withPort();
+    const browser = await Browser.signIn(server);
+    const body = {
+      command_id: "make-session-1",
+      project_id: "demo",
+      mode: "ask",
+      model_profile: "replay",
+    };
+    const first = dataOf<Shown>(await browser.post("/sessions", body));
+    expect(first.project_id).toBe("demo");
+    const again = dataOf<Shown>(await browser.post("/sessions", body));
+    expect(again.session_id).toBe(first.session_id);
+    const read = await browser.read<Shown>(`/sessions/${first.session_id}`);
+    expect(read).toEqual(first);
+    const stranger = await Browser.signIn(server, others);
+    const refused = await stranger.post("/sessions", { ...body, command_id: "make-session-2" });
+    expect([refused.status, codeOf(refused)]).toEqual([404, "ERR_NOT_FOUND"]);
+    const bad = await browser.post("/sessions", {
+      ...body,
+      command_id: "make-session-3",
+      mode: "yolo",
+    });
+    expect([bad.status, codeOf(bad)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+  });
+});
+
+describe("a message to a session", () => {
+  it("begins one run for one command, and only in a session that has a project", async () => {
+    const bare = (
+      await lab.at.system.call("ledger.session_create", {
+        surface: "studio",
+        mode: "ask",
+        model_profile: "replay",
+      })
+    ).session_id;
+    const server = await withPort();
+    const browser = await Browser.signIn(server);
+    const none = await browser.post(`/sessions/${bare}/messages`, {
+      command_id: "message-none",
+      text: "Γεια",
+    });
+    expect([none.status, codeOf(none)]).toEqual([409, "ERR_NO_PROJECT"]);
+    await lab.run("run-message-home");
+    const id = await sessionOf(browser, "run-message-home");
+    const body = { command_id: "message-one", text: "Γεια σου" };
+    const first = dataOf<Begun>(await browser.post(`/sessions/${id}/messages`, body));
+    expect(first.run_id).toBe(`run-continued-${goals.length}`);
+    const repeat = dataOf<Begun>(await browser.post(`/sessions/${id}/messages`, body));
+    expect(repeat).toEqual(first);
+    expect(goals.filter((wish) => wish.session_id === id)).toEqual([
+      { session_id: id, goal: "Γεια σου" },
+    ]);
+  });
+
+  it("is unavailable without the port that begins it, and the list says why", async () => {
+    const server = await lab.serve({ ports: { ...lab.ports, project } });
+    const browser = await Browser.signIn(server);
+    await lab.run("run-message-none");
+    const id = await sessionOf(browser, "run-message-none");
+    const answer = await browser.post(`/sessions/${id}/messages`, {
+      command_id: "message-unbuilt",
+      text: "x",
+    });
+    expect([answer.status, codeOf(answer)]).toEqual([501, "ERR_UNAVAILABLE"]);
+    expect(JSON.parse(answer.text).error.message).toBe(NEEDS.continue);
+    const listed = await browser.read<{ unavailable: { path: string; reason: string }[] }>(
+      "/capabilities",
+    );
+    expect(listed.unavailable).toContainEqual(
+      expect.objectContaining({ path: "/api/v1/sessions/:id/messages", reason: NEEDS.continue }),
+    );
+  });
+
+  it("is unavailable without the system connection, and so is the list of sessions", async () => {
+    const server = await serve();
+    const browser = await Browser.signIn(server, ALL);
+    const answer = await browser.get("/sessions");
+    expect([answer.status, codeOf(answer)]).toEqual([501, "ERR_UNAVAILABLE"]);
+    expect(JSON.parse(answer.text).error.message).toBe(NEEDS.system);
+    const listed = await browser.read<{ unavailable: { path: string; reason: string }[] }>(
+      "/capabilities",
+    );
+    expect(listed.unavailable).toContainEqual(
+      expect.objectContaining({ path: "/api/v1/sessions", reason: NEEDS.system }),
+    );
+  });
+});
+
+describe("the stop of a session's one open run", () => {
+  it("stops that run once for one command", async () => {
+    await lab.run("run-session-stop");
+    const server = await withPort();
+    const browser = await Browser.signIn(server);
+    const id = await sessionOf(browser, "run-session-stop");
+    const { run } = await browser.read<RunView>("/runs/run-session-stop");
+    const body = {
+      command_id: "stop-session-1",
+      expected_revision: run.lease_epoch,
+      reason: "αρκετά",
+    };
+    const answers = await Promise.all(
+      [1, 2].map(() => browser.post(`/sessions/${id}/cancel`, body)),
+    );
+    for (const answer of answers)
+      expect(dataOf<{ run: { state: string } }>(answer).run.state).toBe("cancelled");
+    expect((await browser.read<RunView>("/runs/run-session-stop")).run.state).toBe("cancelled");
+  });
+
+  it("refuses when the session has no open run, and when it has more than one", async () => {
+    await lab.run("run-two-a");
+    const server = await withPort();
+    const browser = await Browser.signIn(server);
+    const id = await sessionOf(browser, "run-two-a");
+    await lab.run("run-two-b", "demo", id);
+    const several = await browser.post(`/sessions/${id}/cancel`, {
+      command_id: "stop-several",
+      expected_revision: 0,
+    });
+    expect([several.status, codeOf(several)]).toEqual([409, "ERR_AMBIGUOUS_RUN"]);
+    for (const runId of ["run-two-a", "run-two-b"]) {
+      const { run } = await browser.read<RunView>(`/runs/${runId}`);
+      const stopped = await browser.post(`/runs/${runId}/cancel`, {
+        command_id: `stop-${runId}`,
+        expected_revision: run.lease_epoch,
+      });
+      expect(stopped.status).toBe(200);
+    }
+    const none = await browser.post(`/sessions/${id}/cancel`, {
+      command_id: "stop-none",
+      expected_revision: 0,
+    });
+    expect([none.status, codeOf(none)]).toEqual([409, "ERR_NO_OPEN_RUN"]);
+  });
+});

@@ -36,7 +36,9 @@ export class Lab {
     const openKernel = () => KernelClient.connect({ appHome: this.at.home, as: "owner" });
     const branch = async ({ session_id }: Run) =>
       (await this.at.system.call("ledger.session_get", { session_id })).git_branch ?? null;
-    return { ...NO_PORTS, openKernel, branch };
+    // The system connection of the same user, as the runtime has it. The sessions of the page go through it.
+    const openSystem = () => KernelClient.connect({ appHome: this.at.home, as: "system" });
+    return { ...NO_PORTS, openKernel, branch, openSystem };
   }
 
   /** The first call of this method gets no answer, and nobody knows whether the kernel has it. `arrives`: it has. */
@@ -61,19 +63,24 @@ export class Lab {
   }
 
   /** A run, and the worker that writes its events. */
-  async run(runId: string, projectId = "demo"): Promise<Worker> {
+  /** A run in a new session, or in `sessionId` when it is given: then several runs are open in one session. */
+  async run(runId: string, projectId = "demo", sessionId?: string): Promise<Worker> {
     const folder = join(this.at.home, "..", projectId);
     mkdirSync(folder, { recursive: true });
-    const session = await this.at.system.call("ledger.session_create", {
-      surface: "studio",
-      mode: "ask",
-      model_profile: "replay",
-      project_id: projectId,
-      git_branch: "δοκιμή",
-    });
+    const session_id =
+      sessionId ??
+      (
+        await this.at.system.call("ledger.session_create", {
+          surface: "studio",
+          mode: "ask",
+          model_profile: "replay",
+          project_id: projectId,
+          git_branch: "δοκιμή",
+        })
+      ).session_id;
     const contract = contractOf({
       run_id: runId,
-      session_id: session.session_id,
+      session_id,
       project: { project_id: projectId, root: realpathSync(folder), display_name: projectId },
       mode: "ask",
       tool_classes: ["read", "shell"],

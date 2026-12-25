@@ -5,10 +5,10 @@
 import { readFileSync } from "node:fs";
 import { METHODS } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
-import { type Entry, TABLE } from "../src/table.ts";
+import { type Entry, missingOf, TABLE } from "../src/table.ts";
 import { renderApiGuide } from "../src/table-doc.ts";
 import type { Capabilities, Envelope } from "../src/wire.ts";
-import { type Answer, Browser, codeOf, send, serve } from "./support/web.ts";
+import { type Answer, Browser, codeOf, NO_PORTS, send, serve } from "./support/web.ts";
 
 const PLAN = readFileSync(new URL("../../../docs/PLAN.md", import.meta.url), "utf8");
 const GUIDE = new URL("../../../docs/guides/API.md", import.meta.url);
@@ -136,9 +136,10 @@ describe("the routes", () => {
       const at = sample(entry.path);
       const answer = await ask(server, browser, entry.method, at, {});
       const key = `${entry.method} ${entry.path}`;
-      if (entry.missing !== null) {
+      const because = missingOf(entry, NO_PORTS);
+      if (because !== null) {
         expect([key, answer.status, codeOf(answer)]).toEqual([key, 501, "ERR_UNAVAILABLE"]);
-        expect(JSON.parse(answer.text).error.message).toBe(entry.missing);
+        expect(JSON.parse(answer.text).error.message).toBe(because);
       } else {
         // A built route answers with its own words. That every built row has a route is checked when the server starts.
         expect([key, answer.status]).not.toEqual([key, 501]);
@@ -151,7 +152,7 @@ describe("the routes", () => {
     const server = await serve();
     const browser = await Browser.signIn(server);
     const found = await browser.read<Capabilities>("/capabilities");
-    const built = TABLE.filter((entry) => entry.missing === null).length;
+    const built = TABLE.filter((entry) => missingOf(entry, NO_PORTS) === null).length;
     expect(found.available).toHaveLength(built);
     expect(found.unavailable).toHaveLength(TABLE.length - built);
     for (const line of found.unavailable) expect(line.reason.length, line.path).toBeGreaterThan(10);
@@ -180,11 +181,15 @@ describe("the routes", () => {
     const server = await serve();
     const browser = await Browser.signIn(server);
     const changes = TABLE.filter(
-      (entry) => entry.command && entry.missing === null && entry.method !== "GET",
+      (entry) => entry.command && missingOf(entry, NO_PORTS) === null && entry.method !== "GET",
     );
+    // Without the system connection and the port for a message, the rows that need them are not in this list.
     expect(changes.map((entry) => `${entry.method} ${entry.path}`)).toEqual([
       "POST /api/v1/runs",
       "POST /api/v1/runs/:id/cancel",
+      "POST /api/v1/runs/:id/resume",
+      "POST /api/v1/runs/:id/reconcile",
+      "POST /api/v1/sessions/:id/cancel",
       "POST /api/v1/approvals/:id/approve",
       "POST /api/v1/approvals/:id/deny",
     ]);

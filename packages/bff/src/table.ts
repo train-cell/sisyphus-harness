@@ -28,13 +28,19 @@ export interface Entry {
   readonly answer: string;
   /** Kernel methods that answer, in the order that they are called. */
   readonly via: readonly string[];
+  /** The ports that the route needs from the command that starts the server. Without one the route answers unavailable. */
+  readonly needs: readonly Need[];
   /** Why the route answers unavailable, and what is missing. Null when the route is built. */
   readonly missing: string | null;
   /** False for a route that the brief adds beyond Appendix C. */
   readonly inPlan?: boolean;
 }
 
+/** A port that the command gives to the server, and that a route cannot do without. */
+export type Need = "system" | "continue";
+
 const NONE: readonly string[] = [];
+const NOTHING: readonly Need[] = [];
 
 interface Options {
   readonly mobile?: boolean;
@@ -43,6 +49,7 @@ interface Options {
   readonly revision?: boolean;
   readonly answer?: string;
   readonly via?: readonly string[];
+  readonly needs?: readonly Need[];
   readonly missing?: string | null;
   readonly inPlan?: boolean;
 }
@@ -64,6 +71,7 @@ const row = (
   revision: options.revision ?? false,
   answer: options.answer ?? "none",
   via: options.via ?? NONE,
+  needs: options.needs ?? NOTHING,
   missing: options.missing ?? null,
   ...(options.inPlan === undefined ? {} : { inPlan: options.inPlan }),
 });
@@ -72,6 +80,29 @@ const row = (
 const LATER = (step: number): string => `not built yet (M7.1 step ${step})`;
 
 const KERNEL_NO = (what: string): string => `the kernel has no method for ${what}`;
+
+/** Why a port that a route needs is not there. The command that starts the server gives it. */
+export const NEEDS: Readonly<Record<Need, string>> = {
+  system:
+    "this server has no system connection to the kernel; the command that starts it gives one",
+  continue: "this server has no way to continue a session; the command that starts it gives one",
+};
+
+/**
+ * Why a route answers unavailable: its static reason, or the first port that it needs and the server does not have. A route
+ * that is listed here answers 501 with that reason, and the capability list says the same.
+ */
+export function missingOf(
+  entry: Entry,
+  ports: { readonly openSystem?: unknown; readonly continueRun?: unknown },
+): string | null {
+  if (entry.missing !== null) return entry.missing;
+  for (const need of entry.needs) {
+    if (need === "system" && ports.openSystem === undefined) return NEEDS.system;
+    if (need === "continue" && ports.continueRun === undefined) return NEEDS.continue;
+  }
+  return null;
+}
 
 export const TABLE: readonly Entry[] = [
   // Auth, devices and system
@@ -178,7 +209,6 @@ export const TABLE: readonly Entry[] = [
     revision: true,
     answer: "Resumed",
     via: ["run.resume"],
-    missing: LATER(3),
   }),
   row("POST", "/api/v1/runs/:id/reconcile", "runs", "session", {
     body: ["command_id", "expected_revision", "effect_id"],
@@ -186,33 +216,32 @@ export const TABLE: readonly Entry[] = [
     revision: true,
     answer: "EffectRecord",
     via: ["run.reconcile"],
-    missing: LATER(3),
   }),
 
   // Sessions, chat and live approvals
   row("GET", "/api/v1/sessions", "sessions", "session", {
-    answer: "Page of Session",
+    answer: "Page of Session; project_id and limit narrow it",
+    needs: ["system"],
     via: ["ledger.session_list"],
-    missing: LATER(3),
   }),
   row("POST", "/api/v1/sessions", "sessions", "session", {
     body: ["command_id", "project_id", "mode", "model_profile", "worktree"],
     command: true,
     answer: "Session",
+    needs: ["system"],
     via: ["ledger.session_create"],
-    missing: LATER(3),
   }),
   row("GET", "/api/v1/sessions/:id", "sessions", "session", {
     answer: "Session",
+    needs: ["system"],
     via: ["ledger.session_get"],
-    missing: LATER(3),
   }),
   row("POST", "/api/v1/sessions/:id/messages", "sessions", "session", {
     body: ["command_id", "text"],
     command: true,
-    answer: "Begun",
-    via: ["run.submit"],
-    missing: LATER(3),
+    answer: "Begun; the run starts through the port that the command gives",
+    needs: ["system", "continue"],
+    via: ["ledger.session_get"],
   }),
   row("POST", "/api/v1/sessions/:id/compact", "sessions", "session", {
     command: true,
@@ -227,7 +256,6 @@ export const TABLE: readonly Entry[] = [
     revision: true,
     answer: "Run",
     via: ["run.list", "run.cancel"],
-    missing: LATER(3),
   }),
   row("GET", "/api/v1/sessions/:id/events", "sessions", "session", {
     answer: "stream of RunEvent",
@@ -260,20 +288,20 @@ export const TABLE: readonly Entry[] = [
   // Time travel and blobs
   row("GET", "/api/v1/sessions/:id/snapshots", "snapshots", "session", {
     answer: "Page of TurnSnapshot",
-    via: ["ledger.get_turn_snapshots"],
-    missing: LATER(3),
+    via: [],
+    missing: KERNEL_NO("a list of the turns of a session (the kernel reads one turn at a time)"),
   }),
   row("GET", "/api/v1/sessions/:id/snapshots/:turn", "snapshots", "session", {
     answer: "TurnSnapshot",
+    needs: ["system"],
     via: ["ledger.get_turn_snapshots"],
-    missing: LATER(3),
   }),
   row("POST", "/api/v1/sessions/:id/fork", "snapshots", "session", {
     body: ["command_id", "turn"],
     command: true,
     answer: "Session",
+    needs: ["system"],
     via: ["ledger.fork_session"],
-    missing: LATER(3),
   }),
   row("GET", "/api/v1/blobs/:sha256", "snapshots", "session", {
     answer: "BlobPart",

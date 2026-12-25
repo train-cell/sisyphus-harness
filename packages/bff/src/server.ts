@@ -15,13 +15,15 @@ import { approvalRoutes } from "./routes/approvals.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { runRoutes } from "./routes/runs.ts";
+import { sessionRoutes } from "./routes/sessions.ts";
+import { snapshotRoutes } from "./routes/snapshots.ts";
 import { systemRoutes } from "./routes/system.ts";
 import { type App, checkCoverage, refuse, type Server, unavailable } from "./routes/web.ts";
-import { type Grant, Sessions } from "./sessions.ts";
+import { type Grant, KernelLine, Sessions } from "./sessions.ts";
 import type { FollowRequest } from "./stream/follow.ts";
 import { Places } from "./stream/places.ts";
 import { serveSockets } from "./stream/socket.ts";
-import { TABLE } from "./table.ts";
+import { missingOf, TABLE } from "./table.ts";
 import { API_VERSION, DEFAULT_PORT } from "./wire.ts";
 
 /** Loopback only (plan Appendix C "Default Bind"). There is no setting for another one. */
@@ -55,10 +57,12 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
   const { ports, page, now = Date.now, onSignIn = () => undefined, follow, aliveMs } = options;
   const sessions = new Sessions({ openKernel: ports.openKernel, now });
   const places = new Places();
+  const system = ports.openSystem === undefined ? null : new KernelLine(ports.openSystem);
   let address: Address = addressOf(0);
   const app = appOf(
     {
       ports,
+      system,
       sessions,
       commands: new Commands(),
       places,
@@ -94,6 +98,7 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
   const close = async () => {
     clearInterval(sweeping);
     sessions.close();
+    system?.close();
     sockets.close();
     const closed = new Promise<void>((done) => server.close(() => done()));
     server.closeAllConnections();
@@ -126,16 +131,24 @@ function appOf(server: Server, page: Page): App {
     for (const [name, value] of Object.entries(HEADERS)) c.res.headers.set(name, value);
     if (c.req.path.startsWith("/api/")) c.res.headers.set("Cache-Control", "no-store");
   });
+  // A static path that answers unavailable comes before every route with a name in it, because the first route that fits answers.
+  for (const entry of TABLE)
+    if (entry.missing !== null && !entry.path.includes(":"))
+      unavailable(app, server, entry, entry.missing);
   authRoutes(app, server);
   runRoutes(app, server);
+  sessionRoutes(app, server);
+  snapshotRoutes(app, server);
   approvalRoutes(app, server);
   fileRoutes(app, server);
   systemRoutes(app, server);
   // Every other row of the table answers with its reason, and never with an empty success.
   // A static path has to come before a path with a name in it, because the first route that fits answers.
-  for (const entry of [...TABLE].sort((a, b) => paramsOf(a.path) - paramsOf(b.path)))
-    if (entry.missing !== null && !server.registered.has(`${entry.method} ${entry.path}`))
-      unavailable(app, server, entry);
+  for (const entry of [...TABLE].sort((a, b) => paramsOf(a.path) - paramsOf(b.path))) {
+    const because = missingOf(entry, server.ports);
+    if (because !== null && !server.registered.has(`${entry.method} ${entry.path}`))
+      unavailable(app, server, entry, because);
+  }
   checkCoverage(server);
   app.all("/api/*", () => {
     throw notFound();

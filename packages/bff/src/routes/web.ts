@@ -11,14 +11,16 @@ import { bodyOf, commandIn, type Fields, numberIn } from "../body.ts";
 import type { Commands } from "../commands.ts";
 import { ApiError, apiErrorOf } from "../errors.ts";
 import type { Ports } from "../ports.ts";
-import { isSame, type Session, type Sessions } from "../sessions.ts";
+import { isSame, type KernelLine, type Session, type Sessions } from "../sessions.ts";
 import type { FollowRequest } from "../stream/follow.ts";
 import type { Places } from "../stream/places.ts";
-import { type Entry, keyOf, type Method, TABLE } from "../table.ts";
+import { type Entry, keyOf, type Method, missingOf, TABLE } from "../table.ts";
 import { API_VERSION, CSRF_HEADER, type Envelope } from "../wire.ts";
 
 export interface Server {
   readonly ports: Ports;
+  /** The connection of the system principal, or null when the command gave none. The routes that need it are unavailable then. */
+  readonly system: KernelLine | null;
   readonly sessions: Sessions;
   readonly commands: Commands;
   readonly places: Places;
@@ -116,6 +118,12 @@ export function route(
   const entry = entryOf(method, path);
   if (entry.who === "public")
     throw new Error(`${keyOf(entry)} is public: register it with openRoute`);
+  // A route that needs a port the server does not have answers unavailable, with the same session rule as a built one.
+  const because = missingOf(entry, server.ports);
+  if (because !== null) {
+    unavailable(app, server, entry, because);
+    return;
+  }
   server.registered.add(keyOf(entry));
   app.on(method, path, async (c) => {
     const session = admit(c, server, entry);
@@ -138,9 +146,14 @@ export function openRoute(
 }
 
 /** A route of the table whose kernel method is missing: it says so, with the same session rule as the built route. */
-export function unavailable(app: App, server: Server, entry: Entry): void {
-  if (entry.missing === null) throw new Error(`${keyOf(entry)} is built, not unavailable`);
-  const reason = entry.missing;
+export function unavailable(
+  app: App,
+  server: Server,
+  entry: Entry,
+  because: string | null = entry.missing,
+): void {
+  if (because === null) throw new Error(`${keyOf(entry)} is built, not unavailable`);
+  const reason = because;
   if (entry.who === "public") {
     server.registered.add(keyOf(entry));
     app.on(entry.method, entry.path, () => {
@@ -158,7 +171,7 @@ export function unavailable(app: App, server: Server, entry: Entry): void {
 
 /** Every row of the table that is built must have a route, and every route must have a row. Checked once, when the server starts. */
 export function checkCoverage(server: Server): void {
-  const built = TABLE.filter((entry) => entry.missing === null).map(keyOf);
+  const built = TABLE.filter((entry) => missingOf(entry, server.ports) === null).map(keyOf);
   const left = built.filter((key) => !server.registered.has(key));
   if (left.length > 0)
     throw new Error(`the table names routes that have no handler: ${left.join(", ")}`);

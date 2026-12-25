@@ -64,31 +64,70 @@ export function runRoutes(app: App, server: Server): void {
   });
 
   route(app, server, "POST", "/api/v1/runs/:id/cancel", async (c, session, input) => {
-    const command_id = input.commandId;
-    const expected = requireRevision(input);
-    const reason =
-      input.fields.reason === undefined
-        ? {}
-        : { reason: textIn(input.fields, "reason", LONGEST_REASON) };
+    const reason = reasonIn(input);
     const { run_id } = await runFor(session, idIn(c));
-    const content = { act: "cancel", run_id, expected, ...reason };
-    const { run } = await commands.once(session, command_id, content, "asks", async () => {
-      // Somebody has resumed the run since the page looked at it. Then the person has not seen what would be stopped.
-      if ((await runFor(session, run_id)).lease_epoch !== expected)
-        throw new ApiError(
-          409,
-          "ERR_STALE_BASE",
-          "the run was resumed meanwhile. Look at it again",
-        );
-      return change(session.kernel, (kernel) =>
-        kernel.call("run.cancel", { command_id, run_id, ...reason }),
+    const { run } = await changeRun(server, session, input, run_id, "cancel", reason, () =>
+      change(session.kernel, (kernel) =>
+        kernel.call("run.cancel", { command_id: input.commandId, run_id, ...reason }),
+      ),
+    );
+    return answer(c, { run }, 200, run.lease_epoch);
+  });
+
+  route(app, server, "POST", "/api/v1/runs/:id/resume", async (c, session, input) => {
+    const { run_id } = await runFor(session, idIn(c));
+    const { run } = await changeRun(server, session, input, run_id, "resume", {}, async () => {
+      const reply = await change(session.kernel, (kernel) =>
+        kernel.call("run.resume", { command_id: input.commandId, run_id }),
       );
+      // The token of the new worker belongs to the runtime. It is never sent to a page, and it is not kept here either.
+      return { run: reply.run };
     });
     return answer(c, { run }, 200, run.lease_epoch);
+  });
+
+  route(app, server, "POST", "/api/v1/runs/:id/reconcile", async (c, session, input) => {
+    const { run_id } = await runFor(session, idIn(c));
+    const effect_id = textIn(input.fields, "effect_id", 200);
+    const record = await changeRun(server, session, input, run_id, "reconcile", { effect_id }, () =>
+      change(session.kernel, (kernel) =>
+        kernel.call("run.reconcile", { command_id: input.commandId, run_id, effect_id }),
+      ),
+    );
+    return answer(c, record, 200, input.expected);
   });
 }
 
 export const idIn = (c: Request): string => c.req.param("id") ?? "";
+
+/**
+ * A change of a run that the page has seen at one revision. It goes through only while the run still has that revision: somebody who
+ * resumed it meanwhile has changed what would be stopped. A repeat of the same command gets the answer that it got the first time.
+ */
+export function changeRun<T>(
+  server: Server,
+  session: Session,
+  input: Input,
+  run_id: string,
+  act: string,
+  extra: Readonly<Record<string, string>>,
+  call: () => Promise<T>,
+): Promise<T> {
+  const expected = requireRevision(input);
+  const content = { act, run_id, expected, ...extra };
+  return server.commands.once(session, input.commandId, content, "asks", async () => {
+    if ((await runFor(session, run_id)).lease_epoch !== expected)
+      throw new ApiError(409, "ERR_STALE_BASE", "the run changed meanwhile. Look at it again");
+    return call();
+  });
+}
+
+/** The free text of a stop, which the kernel keeps for the people who read the record. */
+export function reasonIn(input: Input): Readonly<Record<string, string>> {
+  return input.fields.reason === undefined
+    ? {}
+    : { reason: textIn(input.fields, "reason", LONGEST_REASON) };
+}
 
 /** A change of a route that takes a revision has one; the table says so, so this is the one place that reads it. */
 export function requireRevision(input: Input): number {
@@ -96,7 +135,7 @@ export function requireRevision(input: Input): number {
   return input.expected;
 }
 
-function modeIn(value: unknown): RunMode {
+export function modeIn(value: unknown): RunMode {
   const mode = RUN_MODES.find((one) => one === value);
   if (mode === undefined) throw badRequest(`mode has to be one of ${RUN_MODES.join(", ")}`);
   return mode;

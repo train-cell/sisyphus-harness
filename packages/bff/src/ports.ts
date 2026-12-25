@@ -32,4 +32,14 @@ export interface Ports {
   readonly needsTerminal: (run: Run) => boolean;
   /** How the program is called in a terminal, for the lines that the page offers to copy. */
   readonly command: string;
+  /**
+   * The connection of the system principal, the runtime of this user. `ledger.*` belongs to it, not to the owner, so a server holds it
+   * only when the command that starts it gives it. Without it the sessions and the snapshots answer unavailable, and say so.
+   */
+  readonly openSystem?: () => Promise<KernelClient>;
+  /** Continues a session with a new goal, as `begin` begins a run. Without it a message to a session answers unavailable. */
+  readonly continueRun?: (wish: {
+    readonly session_id: string;
+    readonly goal: string;
+  }) => Promise<Begun>;
 }

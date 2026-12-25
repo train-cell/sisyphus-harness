@@ -49,19 +49,19 @@ in its message, and it never answers with an empty success.
 | `GET /api/v1/runs/:id/events` | a signed-in session | yes | none | no | no | stream of RunEvent | `run.events` | built |
 | `GET /api/v1/runs/:id/receipt` | a signed-in session | no | none | no | no | ResultReceipt | `run.receipt` | built |
 | `POST /api/v1/runs/:id/cancel` | a signed-in session | no | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `run.cancel` | built |
-| `POST /api/v1/runs/:id/resume` | a signed-in session | no | `command_id`, `expected_revision` | yes | yes | Resumed | `run.resume` | unavailable: not built yet (M7.1 step 3) |
-| `POST /api/v1/runs/:id/reconcile` | a signed-in session | no | `command_id`, `expected_revision`, `effect_id` | yes | yes | EffectRecord | `run.reconcile` | unavailable: not built yet (M7.1 step 3) |
+| `POST /api/v1/runs/:id/resume` | a signed-in session | no | `command_id`, `expected_revision` | yes | yes | Resumed | `run.resume` | built |
+| `POST /api/v1/runs/:id/reconcile` | a signed-in session | no | `command_id`, `expected_revision`, `effect_id` | yes | yes | EffectRecord | `run.reconcile` | built |
 
 ## Sessions and approvals
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/sessions` | a signed-in session | no | none | no | no | Page of Session | `ledger.session_list` | unavailable: not built yet (M7.1 step 3) |
-| `POST /api/v1/sessions` | a signed-in session | no | `command_id`, `project_id`, `mode`, `model_profile`, `worktree` | yes | no | Session | `ledger.session_create` | unavailable: not built yet (M7.1 step 3) |
-| `GET /api/v1/sessions/:id` | a signed-in session | no | none | no | no | Session | `ledger.session_get` | unavailable: not built yet (M7.1 step 3) |
-| `POST /api/v1/sessions/:id/messages` | a signed-in session | no | `command_id`, `text` | yes | no | Begun | `run.submit` | unavailable: not built yet (M7.1 step 3) |
+| `GET /api/v1/sessions` | a signed-in session | no | none | no | no | Page of Session; project_id and limit narrow it | `ledger.session_list` | built |
+| `POST /api/v1/sessions` | a signed-in session | no | `command_id`, `project_id`, `mode`, `model_profile`, `worktree` | yes | no | Session | `ledger.session_create` | built |
+| `GET /api/v1/sessions/:id` | a signed-in session | no | none | no | no | Session | `ledger.session_get` | built |
+| `POST /api/v1/sessions/:id/messages` | a signed-in session | no | `command_id`, `text` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/compact` | a signed-in session | no | none | yes | no | none | none | unavailable: the kernel has no method for compacting a session: the runtime compacts it, and the page has no way to ask |
-| `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `run.list`, `run.cancel` | unavailable: not built yet (M7.1 step 3) |
+| `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `run.list`, `run.cancel` | built |
 | `GET /api/v1/sessions/:id/events` | a signed-in session | yes | none | no | no | stream of RunEvent | `run.list`, `run.events` | unavailable: not built yet (M7.1 step 4) |
 | `GET /api/v1/sessions/search` | a signed-in session | no | none | no | no | Page of EntryHit | `ledger.session_search` | unavailable: not built yet (M7.1 step 5) |
 | `POST /api/v1/sessions/:id/steer` | a signed-in session | no | `command_id`, `text` | yes | no | none | none | unavailable: the kernel has no method for steering a run while it works |
@@ -79,9 +79,9 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/sessions/:id/snapshots` | a signed-in session | no | none | no | no | Page of TurnSnapshot | `ledger.get_turn_snapshots` | unavailable: not built yet (M7.1 step 3) |
-| `GET /api/v1/sessions/:id/snapshots/:turn` | a signed-in session | no | none | no | no | TurnSnapshot | `ledger.get_turn_snapshots` | unavailable: not built yet (M7.1 step 3) |
-| `POST /api/v1/sessions/:id/fork` | a signed-in session | no | `command_id`, `turn` | yes | no | Session | `ledger.fork_session` | unavailable: not built yet (M7.1 step 3) |
+| `GET /api/v1/sessions/:id/snapshots` | a signed-in session | no | none | no | no | Page of TurnSnapshot | none | unavailable: the kernel has no method for a list of the turns of a session (the kernel reads one turn at a time) |
+| `GET /api/v1/sessions/:id/snapshots/:turn` | a signed-in session | no | none | no | no | TurnSnapshot | `ledger.get_turn_snapshots` | built |
+| `POST /api/v1/sessions/:id/fork` | a signed-in session | no | `command_id`, `turn` | yes | no | Session | `ledger.fork_session` | built |
 | `GET /api/v1/blobs/:sha256` | a signed-in session | no | none | no | no | BlobPart | `store.get_blob` | built |
 
 ## Evolution and growth

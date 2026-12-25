@@ -1,0 +1,143 @@
+/**
+ * Sessions: the list, one session, a new one, a message to it, and a stop of its run (plan Appendix C). The kernel keeps the sessions
+ * in its ledger, which belongs to the system principal. A server without that connection, or without the port for a message, says so.
+ */
+import { textIn } from "../body.ts";
+import { ApiError, badRequest, notFound } from "../errors.ts";
+import { change, idOf, read, runFor } from "../kernel.ts";
+import { allows, type KernelLine, type Session } from "../sessions.ts";
+import { NEEDS } from "../table.ts";
+import { idIn, modeIn, reasonIn, requireRevision } from "./runs.ts";
+import { type App, answer, type Request, route, type Server } from "./web.ts";
+
+const LONGEST_TEXT = 200_000;
+const LONGEST_NAME = 200;
+
+export function sessionRoutes(app: App, server: Server): void {
+  route(app, server, "GET", "/api/v1/sessions", async (c, session) => {
+    const project_id = queryText(c, "project_id");
+    const limit = limitIn(c.req.query("limit"));
+    const page = await read(systemOf(server), (kernel) =>
+      kernel.call("ledger.session_list", {
+        ...(project_id === undefined ? {} : { project_id }),
+        ...(limit === undefined ? {} : { limit }),
+      }),
+    );
+    // A session of another project is not shown, whatever the kernel listed.
+    return answer(c, {
+      sessions: page.sessions.filter((one) => allows(session.grant, one.project_id ?? undefined)),
+    });
+  });
+
+  route(app, server, "POST", "/api/v1/sessions", async (c, session, input) => {
+    const project_id = textIn(input.fields, "project_id", LONGEST_NAME);
+    if (!allows(session.grant, project_id)) throw notFound();
+    const mode = modeIn(input.fields.mode);
+    const model_profile = textIn(input.fields, "model_profile", LONGEST_NAME);
+    const worktree_path =
+      input.fields.worktree === undefined ? null : textIn(input.fields, "worktree", 4096);
+    const created = await change(systemOf(server), (kernel) =>
+      kernel.call("ledger.session_create", {
+        command_id: input.commandId,
+        surface: "studio",
+        mode,
+        model_profile,
+        project_id,
+        worktree_path,
+      }),
+    );
+    return answer(c, created, 201);
+  });
+
+  route(app, server, "GET", "/api/v1/sessions/:id", async (c, session) =>
+    answer(c, await sessionFor(server, session, idOf(idIn(c)))),
+  );
+
+  route(app, server, "POST", "/api/v1/sessions/:id/messages", async (c, session, input) => {
+    const record = await sessionFor(server, session, idOf(idIn(c)));
+    if (record.project_id === null)
+      throw new ApiError(
+        409,
+        "ERR_NO_PROJECT",
+        "this session has no project, so a message has nowhere to run",
+      );
+    const goal = textIn(input.fields, "text", LONGEST_TEXT);
+    const { continueRun } = server.ports;
+    if (continueRun === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.continue);
+    const session_id = record.session_id;
+    const begun = await server.commands.once(
+      session,
+      input.commandId,
+      { act: "message", session_id, goal },
+      "stays",
+      () => continueRun({ session_id, goal }),
+    );
+    return answer(c, begun, 201);
+  });
+
+  route(app, server, "POST", "/api/v1/sessions/:id/cancel", async (c, session, input) => {
+    const record = await sessionFor(server, session, idOf(idIn(c)));
+    const reason = reasonIn(input);
+    const expected = requireRevision(input);
+    // The choice of the run is inside the command, so that a repeat after the run has ended still gets the first answer. The
+    // revision check is not a second command, because the command is the same one.
+    const { run } = await server.commands.once(
+      session,
+      input.commandId,
+      { act: "stop", session_id: record.session_id, expected, ...reason },
+      "asks",
+      async () => {
+        const open = await read(session.kernel, (kernel) =>
+          kernel.call("run.list", { session_id: record.session_id, open: true }),
+        );
+        if (open.runs.length === 0)
+          throw new ApiError(409, "ERR_NO_OPEN_RUN", "this session has no run that is open");
+        const only = open.runs[0];
+        if (open.runs.length > 1 || only === undefined)
+          throw new ApiError(
+            409,
+            "ERR_AMBIGUOUS_RUN",
+            "this session has more than one open run; stop one of them by its run ID",
+          );
+        const run_id = only.run_id;
+        if ((await runFor(session, run_id)).lease_epoch !== expected)
+          throw new ApiError(409, "ERR_STALE_BASE", "the run changed meanwhile. Look at it again");
+        return change(session.kernel, (kernel) =>
+          kernel.call("run.cancel", { command_id: input.commandId, run_id, ...reason }),
+        );
+      },
+    );
+    return answer(c, { run }, 200, run.lease_epoch);
+  });
+}
+
+/** The ledger's system connection. A route that needs it is unavailable without it, so this is reached only with one. */
+export function systemOf(server: Server): KernelLine {
+  if (server.system === null) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.system);
+  return server.system;
+}
+
+/** A session that this session may see. For every other one the answer is the one for a session that does not exist. */
+export async function sessionFor(server: Server, session: Session, session_id: string) {
+  const record = await read(systemOf(server), (kernel) =>
+    kernel.call("ledger.session_get", { session_id }),
+  );
+  if (!allows(session.grant, record.project_id ?? undefined)) throw notFound();
+  return record;
+}
+
+function queryText(c: Request, name: string): string | undefined {
+  const value = c.req.query(name);
+  if (value === undefined) return undefined;
+  if (value.trim() === "" || [...value].length > LONGEST_NAME)
+    throw badRequest(`${name} has to be a text with 1 to ${LONGEST_NAME} letters`);
+  return value;
+}
+
+function limitIn(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const limit = Number(value);
+  if (!/^\d+$/.test(value) || limit < 1 || limit > 200)
+    throw badRequest("limit has to be a whole number from 1 to 200");
+  return limit;
+}
