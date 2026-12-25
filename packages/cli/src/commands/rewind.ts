@@ -9,6 +9,7 @@ import {
   BEGIN,
   type Done,
   END,
+  JOIN_TURN,
   KernelRunStore,
   keptBytes,
   NO_USE,
@@ -25,7 +26,7 @@ import type { Command, Invocation } from "../command.ts";
 import { PersonNeeded, Refused, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
-import { findRun, shortId } from "../runs.ts";
+import { findRun, isRewind, rewindGoal, shortId } from "../runs.ts";
 import { count, type Look, wrapped } from "../show/look.ts";
 import { newRunId } from "../work/begin.ts";
 
@@ -77,6 +78,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(turn === undefined ? {} : { turn }),
   };
   const records = await recordsFrom(owner, system, where.session, where.run);
+  if (turn !== undefined && records[0]?.events.some(isJoin) === true)
+    throw new UsageError(
+      `${shortId({ run_id: where.run })} was done in parts and has no turns. Without --turn all of it is brought back`,
+    );
   const plan = await planRewind(where.root, records, target);
   if (plan.actions.length === 0) {
     const said = summaryOf(plan);
@@ -113,7 +118,7 @@ export async function applying(
     project: where.project,
     base_revision: null,
     contract_revision: 1,
-    goal: `Rewind of run ${shortId({ run_id: where.run })}`,
+    goal: rewindGoal({ run_id: where.run }),
     // The one check is the person's yes, which is passed below. The run has no tool and writes no file of its own.
     acceptance_checks: [
       {
@@ -193,9 +198,6 @@ async function openOthers(
   return listed.runs.filter((run) => run.run_id !== own);
 }
 
-/** The goal of every rewind is "Rewind of run <id>": the kernel does not say what a run is for. */
-const REWIND_GOAL = /^Rewind of run /;
-
 /**
  * The open runs that a rewind may not write beside. A rewind whose process was killed is lost: the kernel gives such a run to
  * `run.take_over` only once it is lost (about five seconds after the kill). It is then ended as cancelled, and the next rewind of its
@@ -209,7 +211,7 @@ export async function busyOthers(
 ): Promise<{ run_id: string; goal: string }[]> {
   const busy: { run_id: string; goal: string }[] = [];
   for (const run of await openOthers(owner, where, own)) {
-    if (!REWIND_GOAL.test(run.goal)) {
+    if (!isRewind(run)) {
       busy.push(run);
       continue;
     }
@@ -299,16 +301,18 @@ async function sessionRunsOf(
   return { runs, full: runs.length >= SESSION_RUNS };
 }
 
-/** The runs of a session from the run where a rewind starts on, each with its events, oldest first. */
+/**
+ * The runs of a session from the run where a rewind starts on, each with its events, oldest first. Without one: every run that is listed.
+ */
 export async function recordsFrom(
   owner: Owner,
   system: KernelClient,
   session: string,
-  from: string,
+  from?: string,
 ): Promise<RunRecord[]> {
   const { runs, full } = await sessionRunsOf(owner, session);
   const listed = byCreation(runs);
-  const start = listed.findIndex((run) => run.run_id === from);
+  const start = from === undefined ? 0 : listed.findIndex((run) => run.run_id === from);
   if (start < 0) {
     throw new UsageError(
       full && !runs.some((run) => run.run_id === from)
@@ -322,6 +326,10 @@ export async function recordsFrom(
   }
   return records;
 }
+
+/** A line about a part that came into the folder of its task. */
+const isJoin = (event: { payload: unknown }): boolean =>
+  isFileEvent(event) && (event.payload as { turn?: unknown }).turn === JOIN_TURN;
 
 const isFileEvent = (event: { payload: unknown }): boolean => {
   const { phase } = event.payload as { phase?: unknown };

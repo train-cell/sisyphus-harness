@@ -1,8 +1,10 @@
 /** `fork --files` from the command line, over the real kernel: the files of a turn go into a copy of the project, and the project is not
  * changed. The model is a replay server (plan H12, H13). */
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { BRAND } from "@harness/protocol";
+import { MAX_KEPT_BYTES } from "@harness/runtime";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
@@ -84,7 +86,6 @@ describe("fork --files", () => {
     expect(said.exit, said.err).toBe(0);
     expect(said.out).toContain("the files of turn 1 are in");
     expect(said.out).toContain("The project is not changed");
-    expect(said.out).toContain("other changes of the project that are in no commit are not in it");
     expect(readFileSync(join(copy.folder, "n.txt"), "utf8")).toBe("πρώτο\n");
     expect(readFileSync(join(copy.folder, "a.txt"), "utf8")).toBe("ένα\n");
     expect(existsSync(join(copy.folder, "b.txt"))).toBe(false);
@@ -94,5 +95,53 @@ describe("fork --files", () => {
     expect(shop.git("status", "--porcelain")).toBe(status);
     expect(existsSync(shop.inProject("a.txt"))).toBe(false);
     expect(existsSync(shop.inProject("b.txt"))).toBe(true);
+  });
+
+  const EDITS = ["-m", "accept-edits"];
+
+  it("has what the earlier runs of the conversation made, and names what a person has in no commit", async () => {
+    await shop.scene([writes("πρώτο.txt", "1\n"), says(text("Ένα."))]);
+    expect((await shop.cli(["run", "Κάνε το πρώτο", ...EDITS])).exit).toBe(0);
+    await shop.modelSays([
+      writes("δεύτερο.txt", "2\n"),
+      writes("τρίτο.txt", "3\n"),
+      says(text("Δύο.")),
+    ]);
+    const second = await shop.cli(["run", "Κάνε το δεύτερο", "--continue", ...EDITS, "--json"]);
+    expect(second.exit, second.err).toBe(0);
+    writeFileSync(shop.inProject("δικό μου.txt"), "ο άνθρωπος\n");
+    // `last` is the last work that was asked for. The files of a fork come with a run of their own, which is none.
+    for (const _ of [1, 2]) {
+      const made = await shop.cli(["fork", "last", "--turn", "1", "--files", "--json"]);
+      expect(made.exit, made.err).toBe(0);
+      const { copy, gaps, is_partial, parent } = made.json() as {
+        copy: { folder: string };
+        gaps: string[];
+        is_partial: boolean;
+        parent: { run_id: string };
+      };
+      expect(parent.run_id).toBe((second.json() as { run_id: string }).run_id);
+      expect(readFileSync(join(copy.folder, "πρώτο.txt"), "utf8")).toBe("1\n");
+      expect(readFileSync(join(copy.folder, "δεύτερο.txt"), "utf8")).toBe("2\n");
+      expect(existsSync(join(copy.folder, "τρίτο.txt"))).toBe(false);
+      expect(existsSync(join(copy.folder, "δικό μου.txt"))).toBe(false);
+      expect(is_partial).toBe(true);
+      expect(gaps.join("\n")).toContain("δικό μου.txt");
+      expect(gaps.join("\n")).not.toContain("πρώτο.txt");
+    }
+  });
+
+  it("leaves no copy and no conversation when a file cannot be copied", async () => {
+    await shop.scene([writes("μεγάλο.txt", "μικρό\n"), says(text("Έγινε."))]);
+    expect((await shop.cli(["run", "Γράψε το", ...EDITS])).exit).toBe(0);
+    writeFileSync(shop.inProject("μεγάλο.txt"), Buffer.alloc(MAX_KEPT_BYTES + 1, "α"));
+    const sessions = async () => (await shop.cli(["sessions", "--json"])).out;
+    const before = await sessions();
+    const said = await shop.cli(["fork", "last", "--files"]);
+    expect(said.exit, said.out).not.toBe(0);
+    expect(said.err).toContain("μεγάλο.txt is too long to copy");
+    expect(await sessions()).toBe(before);
+    expect(existsSync(`${shop.root}-${BRAND.command}`)).toBe(false);
+    expect(shop.git("branch", "--list", `${BRAND.command}/*`)).toBe("");
   });
 });

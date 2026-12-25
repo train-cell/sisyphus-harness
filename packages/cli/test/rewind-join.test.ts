@@ -1,12 +1,14 @@
 /** A task in parts whose program is killed while a part is joined (SIGKILL of a real process), and `rewind` of the task brings the files
  * back (plan H12, §7.6). The kill comes while the check of the part runs: after the part is in the folder, before it is accepted. */
-import { existsSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { cutOff } from "./support/cut-off.ts";
 import { allow } from "./support/stand-ins.ts";
 import { flat, partOf, runsIn, switchOn } from "./support/team.ts";
+import { twoModels } from "./support/two-models.ts";
 import { Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -78,10 +80,44 @@ describe("a task in parts whose program is killed while a part is joined", () =>
     expect(partRewind.exit, flat(partRewind)).toBe(0);
     expect(flat(partRewind)).toContain("only its own folder is brought back");
     expect(existsSync(join(folder, "one/x.txt"))).toBe(true);
+    // A task in parts has no turns, so a turn of it is refused with the reason, and is not "nothing to bring back".
+    const turn = await shop.cli(["rewind", lead, "--turn", "1", "--yes"]);
+    expect(turn.exit, flat(turn)).toBe(2);
+    expect(flat(turn)).toContain("was done in parts and has no turns");
     // Then the task is rewound: the part that came into its folder goes away again.
     const rewound = await shop.cli(["rewind", lead, "--yes"]);
     expect(rewound.exit, flat(rewound)).toBe(0);
     expect(existsSync(join(folder, "one/x.txt"))).toBe(false);
     expect(existsSync(join(folder, "two/x.txt"))).toBe(false);
+  });
+});
+
+describe("a task that one agent plans and another one does in the folder of the task", () => {
+  it("is rewound with the work of that agent, because it is in the same conversation", async () => {
+    await shop.scene([done("Ναι.")]);
+    // A file that is there is only written over by whoever says what it is now.
+    const digest = createHash("sha256").update("ένα\n").digest("hex").slice(0, 12);
+    await twoModels(
+      shop,
+      [
+        calls(call("c1", "write"), args({ path: "a.txt", text: "αλλαγμένο\n", digest })),
+        writes("νέο.txt", "νέο\n", "c2"),
+        done("Έγινε."),
+      ],
+      [done("Άλλαξε το a.txt."), done('{"verdict": "good", "findings": []}')],
+    );
+    const words = ["run", "Άλλαξε το a.txt", ...EDITS, "--plan-first", "--json"];
+    const ran = await shop.cli(words);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(readFileSync(shop.inProject("a.txt"), "utf8")).toBe("αλλαγμένο\n");
+    const { run_id } = ran.json() as { run_id: string };
+    // The run that a person sees has changed no file itself: the changes are in the record of the agent below it.
+    const { events } = await shop.at.system.call("run.events", { run_id, after_seq: 0 });
+    const phases = events.map(({ payload }) => (payload as { phase?: string }).phase);
+    expect(phases).not.toContain("files_begin");
+    const rewound = await shop.cli(["rewind", run_id, "--yes"]);
+    expect(rewound.exit, flat(rewound)).toBe(0);
+    expect(readFileSync(shop.inProject("a.txt"), "utf8")).toBe("ένα\n");
+    expect(existsSync(shop.inProject("νέο.txt"))).toBe(false);
   });
 });

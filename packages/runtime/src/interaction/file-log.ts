@@ -92,22 +92,33 @@ export class FileLog {
 
   /** Adds the events of one run, or of its end. Runs are added in the order in which they worked. */
   add(runId: string, events: readonly RunEvent[]): void {
-    const open = new Map<string, Begin>();
+    const steps: Step[] = [];
+    // Each begin with the number of changes that were done before it.
+    const open = new Map<string, { readonly begin: Begin; readonly at: number }>();
     for (const event of events) {
       const payload = event.payload as unknown as Begin | End;
-      if (payload.phase === BEGIN)
-        open.set(payload.call_id, joinBegin(open.get(payload.call_id), payload));
+      if (payload.phase === BEGIN) {
+        const prior = open.get(payload.call_id);
+        const begin = joinBegin(prior?.begin, payload);
+        open.set(payload.call_id, { begin, at: prior?.at ?? steps.length });
+      }
       if (payload.phase !== END) continue;
-      this.#steps.push(...payload.changes);
+      steps.push(...payload.changes);
       if (!payload.more) open.delete(payload.call_id);
     }
-    for (const { call_id, summary, files, covered } of open.values()) {
-      if (files === null) {
+    // One that was cut off stands where it began: whoever went on with the run has worked after it. From the last one to the first, so that
+    // the places of the others stay right.
+    for (const { begin, at } of [...open.values()].toReversed()) {
+      const cut = (begin.files ?? []).map(({ path, before, after_sha256: expected }) => ({
+        ...{ path, before, expected },
+      }));
+      steps.splice(at, 0, ...cut);
+    }
+    this.#steps.push(...steps);
+    for (const { begin } of open.values()) {
+      const { call_id, summary, files, covered } = begin;
+      if (files === null)
         this.unknown.push({ run_id: runId, call_id, summary, reason: covered ? "cut" : "large" });
-      }
-      for (const { path, before, after_sha256: expected } of files ?? []) {
-        this.#steps.push({ path, before, expected });
-      }
     }
   }
 

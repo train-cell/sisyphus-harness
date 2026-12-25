@@ -1,9 +1,8 @@
 /**
  * What a join of a part changes in the folder of the task's lead, written into the record of the lead (plan 7.6, "File snapshots").
- * A join is the moment in which a part that a worker has made comes into the folder. The state of each file before it is kept
- * before the folder is touched, and the state after it is named before the checks of the part can change anything. So a rewind of
- * the lead takes the join back, also when the program was killed in the middle of it: the begin without an end is a change that was
- * cut off, and `FileLog` reads it as the change that it is.
+ * The state of each file before the join and the one that it will have are in the record before the folder changes. So a rewind of the lead
+ * takes the join back, also when the program was killed in the middle of it: a begin without an end is a change that was cut off, and
+ * `FileLog` finds in the files whether it happened.
  */
 import { randomUUID } from "node:crypto";
 import type { RunStore } from "../kernel/run-store.ts";
@@ -11,16 +10,13 @@ import { type Announced, BEGIN, END, type FileChange, partsOf } from "./file-log
 import { isSame, look, type MaybeFile } from "./files.ts";
 import { keptOf } from "./snapshots.ts";
 
-/**
- * A join gets no turn of its own: the lead asks no model, so it has no turn to rewind to. Its events say turn 0, so that `rewind`
- * takes a join back when the whole task is undone, and not when a turn of it is.
- */
-const JOIN_TURN = 0;
+/** The lead of parts asks no model, so it has no turns: no turn of it can be undone, only all of it. */
+export const JOIN_TURN = 0;
 const SUMMARY = "a part of the task comes into the folder";
 
 export interface JoinMark {
-  /** The part is in the folder now. The record says what each file will be. */
-  begin(): Promise<void>;
+  /** The part is in the folder now, and nothing else has been written there yet. */
+  arrived(): Promise<void>;
   /** The join is over. The record says what each file is now. */
   end(): Promise<void>;
 }
@@ -35,56 +31,67 @@ export class JoinLog {
     this.#root = root;
   }
 
-  /** Before a part is tried in the folder: the state of each of these files now, with its content kept. */
-  async before(paths: readonly string[]): Promise<JoinMark> {
+  /** Before a part comes into the folder. `copy` is where its worker has worked: what the files are there, they will be here. */
+  async before(paths: readonly string[], copy: string): Promise<JoinMark> {
     const callId = `join-${randomUUID()}`;
-    const befores = new Map<string, MaybeFile>();
+    const was: Announced[] = [];
     for (const path of paths) {
-      befores.set(path, await keptOf(this.#record, await look(this.#root, path)));
+      const before = await keptOf(this.#record, await look(this.#root, path));
+      was.push({ path, before, after_sha256: await digestIn(copy, path) });
     }
-    return {
-      begin: async () => {
-        const files: Announced[] = [];
-        for (const [path, before] of befores) {
-          const after = (await look(this.#root, path))?.state.sha256 ?? null;
-          files.push({ path, before, after_sha256: after });
-        }
-        const parts = partsOf(files);
-        for (const [index, part] of parts.entries()) {
-          await this.#record.append({
-            type: "status",
-            payload: {
-              phase: BEGIN,
-              turn: JOIN_TURN,
-              call_id: callId,
-              summary: SUMMARY,
-              files: part,
-              covered: true,
-              more: index < parts.length - 1,
-            },
-          });
-        }
-      },
-      end: async () => {
-        const changes: FileChange[] = [];
-        for (const [path, was] of befores) {
-          const after = await keptOf(this.#record, await look(this.#root, path));
-          if (!isSame(was, after)) changes.push({ path, before: was, after });
-        }
-        const parts = partsOf(changes);
-        for (const [index, part] of parts.entries()) {
-          await this.#record.append({
-            type: "status",
-            payload: {
-              phase: END,
-              turn: JOIN_TURN,
-              call_id: callId,
-              changes: part,
-              more: index < parts.length - 1,
-            },
-          });
-        }
-      },
-    };
+    await this.#announce(callId, was);
+    return { arrived: () => this.#arrived(callId, was), end: () => this.#end(callId, was) };
+  }
+
+  /** A file that another part has changed too is a mixture now. It is announced once more, as what it is. */
+  async #arrived(callId: string, was: readonly Announced[]): Promise<void> {
+    const others: Announced[] = [];
+    for (const one of was) {
+      const after_sha256 = await digestIn(this.#root, one.path);
+      if (after_sha256 !== one.after_sha256) others.push({ ...one, after_sha256 });
+    }
+    if (others.length > 0) await this.#announce(callId, others);
+  }
+
+  async #announce(callId: string, files: readonly Announced[]): Promise<void> {
+    const parts = partsOf(files);
+    for (const [index, part] of parts.entries()) {
+      await this.#record.append({
+        type: "status",
+        payload: {
+          phase: BEGIN,
+          turn: JOIN_TURN,
+          call_id: callId,
+          summary: SUMMARY,
+          files: part,
+          covered: true,
+          more: index < parts.length - 1,
+        },
+      });
+    }
+  }
+
+  async #end(callId: string, was: readonly Announced[]): Promise<void> {
+    const changes: FileChange[] = [];
+    for (const { path, before } of was) {
+      const after: MaybeFile = await keptOf(this.#record, await look(this.#root, path));
+      if (!isSame(before, after)) changes.push({ path, before, after });
+    }
+    const parts = partsOf(changes);
+    for (const [index, part] of parts.entries()) {
+      await this.#record.append({
+        type: "status",
+        payload: {
+          phase: END,
+          turn: JOIN_TURN,
+          call_id: callId,
+          changes: part,
+          more: index < parts.length - 1,
+        },
+      });
+    }
   }
 }
+
+const digestIn = async (root: string, path: string): Promise<string | null> =>
+  (await look(root, path))?.state.sha256 ?? null;
