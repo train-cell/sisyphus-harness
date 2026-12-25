@@ -1,5 +1,5 @@
-"""Two moves of files that the system does in one step, so that nobody finds a gap and nothing of
-somebody else is written over.
+"""Files on the disk: two moves that the system does in one step, so that nobody finds a gap and
+nothing of somebody else is written over, and files that are really there when it is said.
 
 An editor can save a file in any moment. Looking first and moving then would lose what it has saved
 in between. Exchanging two names loses nothing: whatever stood there has the other name afterwards.
@@ -13,6 +13,8 @@ import os
 import sys
 from pathlib import Path
 from typing import Final
+
+from harness_eval.core.objects import LINK, PROGRAM, Entry
 
 _HERE: Final = -2 if sys.platform == "darwin" else -100
 # macOS: RENAME_SWAP and RENAME_EXCL of renameatx_np. Linux: RENAME_EXCHANGE and RENAME_NOREPLACE.
@@ -52,3 +54,31 @@ def _renamed(one: Path, to: Path, how: int) -> bool:
     if number in _CANNOT:
         return False
     raise OSError(number, os.strerror(number), str(one), None, str(to))
+
+
+def write(place: Path, entry: Entry, data: bytes) -> None:
+    """A new file, as git would write it."""
+    if entry.mode == LINK:
+        place.symlink_to(os.fsdecode(data))
+        return
+    # The system takes away what the person does not give to others, as it does for git.
+    write_synced(place, data, 0o777 if entry.mode == PROGRAM else 0o666)
+
+
+def write_synced(place: Path, data: bytes, mode: int) -> None:
+    with os.fdopen(os.open(place, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "wb") as file:
+        file.write(data)
+        file.flush()
+        os.fsync(file.fileno())
+
+
+def sync(folder: Path) -> None:
+    """The names in it are on the disk too. A folder that is gone has none."""
+    try:
+        opened = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    try:
+        os.fsync(opened)
+    finally:
+        os.close(opened)

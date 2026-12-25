@@ -304,7 +304,8 @@ def _waits(place: Place) -> Path:
     end = time.monotonic() + 120
     while time.monotonic() < end:
         for folder in place.folders:
-            if (folder / "waits").exists():
+            # The step begins a moment before its number stands in the note.
+            if (folder / "waits").exists() and (folder / "program.json").exists():
                 return folder
         time.sleep(0.1)
     raise AssertionError("the check has not begun")

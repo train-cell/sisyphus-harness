@@ -23,11 +23,14 @@ from harness_protocol.client import KernelClient, KernelError
 from harness_evolve.core.bundle import ABOUT, CURRENT, PATCH, bundles, state_of
 from harness_evolve.observe.record import Json
 from harness_evolve.overlay.commits import Maker, Own, history, maker, message_of
+from harness_evolve.overlay.journal import Move, Ref
+from harness_evolve.overlay.kept import set_aside
 from harness_evolve.overlay.memo import base_in, held, release_in, remember
 from harness_evolve.overlay.names import BASE, BRANCH, IDENTITY, TIP
+from harness_evolve.overlay.paths import is_safe
 from harness_evolve.overlay.refusals import Notes, Refused
 from harness_evolve.overlay.standing import Look, look, quiet
-from harness_evolve.overlay.switch import Ended, Move, Ref, Switch, is_safe, says_nothing
+from harness_evolve.overlay.switch import Ended, Switch, says_nothing
 from harness_evolve.propose.runs import SESSION as TRIALS
 from harness_evolve.rollout.drift import SESSION as WATCH
 from harness_evolve.rollout.way import NOT_YET
@@ -37,6 +40,9 @@ _MOST_RUNS: Final = 500
 # In these sessions the engine keeps what its trials may spend. Such an account is open as long as
 # its change is, and nobody works in it.
 _ACCOUNTS: Final = frozenset({TRIALS, WATCH})
+# What can come on the overlay, or what the record calls in use while the files do not have it, as
+# after a way back. Everything else has been ended by the gate or by the person.
+_WAITS: Final = frozenset({"awaiting_approval", "approved", "shadow", "canary", "promoted"})
 
 
 @dataclass(slots=True)
@@ -84,6 +90,7 @@ class Overlay:
             "release": None if base is None else self.release(base, own),
             "own": [shown(one) for one in own if one.release is None],
             "changed": seen.changed,
+            "left_out": seen.left_out,
             "beside": seen.beside,
             "conflicts": seen.conflicts,
             "begun": seen.begun,
@@ -132,12 +139,13 @@ class Overlay:
         return tags[0] or base[:12]
 
     def _waiting(self, own: Iterable[Own]) -> list[Json]:
-        """Changes that the gate has accepted and that are not in the overlay."""
+        """Changes that the gate has accepted and that are not on the overlay."""
         inside = {one.change for one in own if not one.is_out}
         place = bundles(self.app_home)
         names = sorted(one.name for one in place.iterdir()) if place.is_dir() else []
         there = [name for name in names if (place / name / ABOUT).is_file() and name not in inside]
-        return [found for name in there if (found := self._about(name)) is not None]
+        told = [found for name in there if (found := self._about(name)) is not None]
+        return [one for one in told if one["status"] in _WAITS]
 
     def _about(self, change: str) -> Json | None:
         try:
@@ -186,7 +194,10 @@ class Overlay:
             if onto is None:
                 return told
             tip = self._with_edits(seen, edits) if edits else seen.commit
-            refs = (Ref(TIP, self.tip(), tip), Ref(BASE, self._ref(BASE), base))
+            # What is kept belongs to an overlay that is not there any more. A way back would go to
+            # that one, so its names move to where the way back does not look.
+            aside = set_aside(self.checkout) if self.tip() is None else ()
+            refs = (Ref(TIP, self.tip(), tip), Ref(BASE, self._ref(BASE), base), *aside)
             self.switch.go(Move("begin", seen.commit, tip, refs, BRANCH))
             remember(self.app_home, base, None)
             return {**told, "commit": tip}
@@ -304,9 +315,12 @@ class Overlay:
     def _whole(self, seen: Look) -> None:
         if seen.begun or seen.conflicts:
             raise Refused("ERR_RECONCILE_BEGUN", *filter(None, (seen.begun, *seen.conflicts)))
+        if seen.left_out:
+            raise Refused("ERR_INVALID_SPARSE", *seen.left_out)
 
-    def ready(self, onto: str | None) -> Look:
-        """On the overlay, with nothing that is not committed, and nobody works with the files."""
+    def ready(self, onto: str | None, *, without_kernel: bool = False) -> Look:
+        """On the overlay, with nothing that is not committed, and nobody works with the files.
+        `without_kernel`: when it does not answer, that is said and stops nothing."""
         seen = look(self.checkout)
         self._is_as_shown(seen, onto)
         self._whole(seen)
@@ -316,11 +330,18 @@ class Overlay:
             raise Refused("ERR_INVALID_PLACE", seen.branch or seen.commit[:12])
         if seen.changed:
             raise Refused("ERR_HUMAN_DRIFT_OPEN", *seen.changed)
+        try:
+            if self.kernel is not None:
+                self._is_the_kernels()
+            works = [] if self.kernel is None else self._at_work()
+        except (KernelError, OSError):
+            if not without_kernel:
+                raise
+            self.kernel = None
+            works = []
         if self.kernel is None:
             self.notes.add("no_kernel")
-            return seen
-        self._is_the_kernels()
-        if works := self._at_work():
+        if works:
             raise Refused("ERR_IN_USE", *works)
         return seen
 

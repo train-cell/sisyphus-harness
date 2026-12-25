@@ -5,23 +5,27 @@ from __future__ import annotations
 import base64
 import json
 import os
+import signal
 import subprocess
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import pytest
 from harness_eval.core.objects import Git
+from harness_evolve.overlay.journal import JOURNAL, Move, Ref
 from harness_evolve.overlay.names import BASE, BRANCH, TIP
+from harness_evolve.overlay.paths import FOLDER
 from harness_evolve.overlay.standing import look
-from harness_evolve.overlay.switch import FOLDER, JOURNAL, Move, Ref
 from tests.harness_eval.core.core_support import PERSON, Checkout
 from tests.harness_evolve.core.core_bench import CoreBench, small_checkout
 
 # What a file is: text, bytes, `#!` for a program, a link, or None when it goes away.
 What = str | bytes | tuple[str, str] | None
 REFUSED = "refused"
+# The name of a file that somebody writes right after the switch has begun.
+WRITES = "KILLED_WRITES"
 REPO = Path(__file__).resolve().parents[4]
 DRIVER = REPO / "packages/cli/test/tui/support/pseudo-terminal.py"
 
@@ -122,22 +126,30 @@ def to_overlay(old: str, new: str) -> Move:
     return Move("begin", old, new, (Ref(TIP, None, new), Ref(BASE, None, old)), BRANCH)
 
 
-def killed_at(step: int, repo: Repo, state: Path, wanted: Move | None) -> bool:
-    """The same work in a program of its own, which the system ends without a word at this step.
-    False when it came to its end before."""
-    words = [str(step), str(repo.root), str(state)]
+def killed_at(
+    step: int,
+    repo: Repo,
+    state: Path,
+    wanted: Move | None,
+    number: signal.Signals = signal.SIGKILL,
+    writes: str | None = None,
+) -> bool:
+    """The same work in a program of its own, which gets this signal at this step. False when it
+    came to its end before. `writes`: a file that somebody writes in the middle of it."""
+    words = [str(step), str(int(number)), str(repo.root), str(state)]
     if wanted is not None:
-        words += [wanted.old, wanted.new]
+        words.append(json.dumps(asdict(wanted)))
     done = subprocess.run(
         [sys.executable, "-m", "tests.harness_evolve.overlay.killed", *words],
         cwd=REPO / "python",
+        env={**os.environ, **({} if writes is None else {WRITES: writes})},
         capture_output=True,
         text=True,
         check=False,
     )
     is_refused = done.returncode == 1 and done.stderr.startswith(REFUSED)
-    assert done.returncode in (0, -9) or is_refused, done.stderr
-    return done.returncode == -9
+    assert done.returncode in (0, -number) or is_refused, done.stderr
+    return done.returncode == -number
 
 
 def an_installation(folders: pytest.TempPathFactory) -> Checkout:

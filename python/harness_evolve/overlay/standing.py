@@ -46,6 +46,8 @@ class Look:
     conflicts: tuple[str, ...]
     # Files of which one version is chosen for the next commit and another one is on the disk.
     halves: tuple[str, ...]
+    # Files that git has been told not to write here (`git sparse-checkout`). They are not deleted.
+    left_out: tuple[str, ...]
     begun: str | None
 
 
@@ -57,9 +59,11 @@ def quiet(folder: Path, **more: str) -> Git:
 def look(checkout: Path) -> Look:
     git = quiet(checkout)
     commit = git.commit()
-    held, chosen = git.entries(commit), _chosen(git)
+    held, (chosen, skipped) = git.entries(commit), _chosen(git)
     changed = {path for path in {*held, *chosen} if held.get(path) != chosen.get(path)}
-    edited = {path for path, entry in chosen.items() if stands(checkout, path, entry) != entry}
+    here = {path: stands(checkout, path, entry) for path, entry in chosen.items()}
+    left_out = {path for path in skipped if here[path] is None}
+    edited = {path for path, entry in chosen.items() if here[path] != entry} - left_out
     beside = git.ask("ls-files", "-z", "--others", "--exclude-standard").split(b"\0")[:-1]
     return Look(
         branch=branch_of(git),
@@ -68,6 +72,7 @@ def look(checkout: Path) -> Look:
         beside=tuple(sorted(map(os.fsdecode, beside))),
         conflicts=tuple(sorted(path for path, entry in chosen.items() if entry == OTHER)),
         halves=tuple(sorted(changed & edited)),
+        left_out=tuple(sorted(left_out)),
         begun=_begun(git),
     )
 
@@ -80,14 +85,17 @@ def branch_of(git: Git) -> str | None:
     return name.removeprefix("refs/heads/")
 
 
-def _chosen(git: Git) -> dict[str, Entry]:
-    """What the next commit would hold."""
+def _chosen(git: Git) -> tuple[dict[str, Entry], set[str]]:
+    """What the next commit would hold, and which of it git does not write on the disk."""
     found: dict[str, Entry] = {}
-    for line in git.ask("ls-files", "--stage", "-z").split(b"\0")[:-1]:
+    skipped = set()
+    for line in git.ask("ls-files", "--stage", "-t", "-z").split(b"\0")[:-1]:
         head, _, path = line.partition(b"\t")
-        mode, blob, stage = head.decode().split(" ")
+        letter, mode, blob, stage = head.decode().split(" ")
         found[os.fsdecode(path)] = Entry(mode, blob) if stage == "0" else OTHER
-    return found
+        if letter == "S":
+            skipped.add(os.fsdecode(path))
+    return found, skipped
 
 
 def _begun(git: Git) -> str | None:

@@ -11,17 +11,11 @@ from pathlib import Path
 import pytest
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.overlay import moves
+from harness_evolve.overlay.journal import JOURNAL
 from harness_evolve.overlay.names import BASE, BRANCH, TIP
+from harness_evolve.overlay.paths import FOLDER, is_safe
 from harness_evolve.overlay.standing import look
-from harness_evolve.overlay.switch import (
-    FINISHED,
-    FOLDER,
-    JOURNAL,
-    TAKEN_BACK,
-    Disturbed,
-    Switch,
-    is_safe,
-)
+from harness_evolve.overlay.switch import FINISHED, TAKEN_BACK, Disturbed, Switch
 from tests.harness_evolve.overlay.overlay_support import (
     Repo,
     What,
@@ -115,18 +109,15 @@ def test_a_kill_at_any_step_leaves_the_old_or_the_new_and_the_next_command_ends_
         step += 1
         own = copied(repo, tmp_path / f"own-{step}")
         state = folder(tmp_path / f"state-{step}")
-        if how == "back":
-            # A file in the way of the last one: everything that has changed goes back.
-            own.put({"way.txt": "μένει\n"})
-            (own.root / "new").write_text("ένα αρχείο στη θέση του φακέλου\n", encoding="utf-8")
-        was_killed = killed_at(step, own, state, to_overlay(old, new))
+        # A file in the way of the last one: everything that has changed goes back.
+        writes = "new" if how == "back" else None
+        was_killed = killed_at(step, own, state, to_overlay(old, new), writes=writes)
         ended = Switch(own.root, state).recover()
         if not was_killed:
             assert ended is None
             break
         ends.append(ended and ended.how)
         if how == "back":
-            (own.root / "way.txt").unlink()
             (own.root / "new").unlink()
         after = own.git.commit()
         assert after in (old, new)

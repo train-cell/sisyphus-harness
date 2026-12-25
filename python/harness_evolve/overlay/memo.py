@@ -6,6 +6,7 @@ calls the release, and it is made again when it is gone or says something else t
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -15,6 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Final
 
+from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.journal import write_atomically
 
 from harness_evolve.overlay.names import BRANCH, MOST_KEPT
@@ -52,7 +54,8 @@ def _told(app_home: Path) -> dict[str, Any]:
 
 
 def remember(app_home: Path, base: str, release: str | None) -> None:
-    """The names of the last releases stay, because the overlay can go back to them."""
+    """The names of the last releases stay, because the overlay can go back to them. When the disk
+    is full only such a name is lost, and that makes no failure of an update that has come."""
     names = _told(app_home).get("names")
     known = dict(names) if isinstance(names, dict) else {}
     if release is not None:
@@ -61,7 +64,9 @@ def remember(app_home: Path, base: str, release: str | None) -> None:
     kept = dict(list(known.items())[-MOST_KEPT - 1 :])
     told = {"format": FORM, "branch": BRANCH, "base": base, "names": kept}
     text = json.dumps(told, ensure_ascii=False, indent=1) + "\n"
-    write_atomically(state_of(app_home) / MEMO, text)
+    # intentionally ignored: git has the commits and the names below `refs/harness/`
+    with contextlib.suppress(OSError, ArenaError):
+        write_atomically(state_of(app_home) / MEMO, text)
 
 
 @contextmanager

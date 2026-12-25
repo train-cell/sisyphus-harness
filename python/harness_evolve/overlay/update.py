@@ -9,15 +9,16 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
-from harness_eval.core.errors import CoreError
+from harness_eval.arena.errors import ArenaError
 
 from harness_evolve.observe.record import Json
 from harness_evolve.overlay.checks import Trial, clear
 from harness_evolve.overlay.commits import Maker, Own, maker, message_of
+from harness_evolve.overlay.journal import Move, Ref
+from harness_evolve.overlay.kept import forget, stamp, states
 from harness_evolve.overlay.memo import held, remember
 from harness_evolve.overlay.merged import Conflict, Sides, report, together
 from harness_evolve.overlay.names import (
@@ -33,10 +34,10 @@ from harness_evolve.overlay.names import (
     TIP,
 )
 from harness_evolve.overlay.overlay import Overlay, shown
+from harness_evolve.overlay.paths import refuse_repositories, refuse_unsafe
 from harness_evolve.overlay.refusals import Refused
 from harness_evolve.overlay.source import Release, Source
 from harness_evolve.overlay.standing import Look, quiet
-from harness_evolve.overlay.switch import Move, Ref, refuse_unsafe
 
 CONFLICTS: Final = "CONFLICTS.md"
 
@@ -58,20 +59,22 @@ class Wish:
 def update(overlay: Overlay, wish: Wish) -> Json:
     with held(overlay.app_home, "update"):
         overlay.first()
-        clear(overlay.app_home)
+        only_looks = wish.onto is None or wish.to is None
+        clear(overlay.app_home, only_looks=only_looks)
         seen = overlay.ready(wish.onto)
         source = Source.at(overlay.checkout, wish.source, wish.below)
         trial = Trial.new(overlay.app_home)
         hangs_on = f"{COMING}{trial.name}"
         try:
-            _forget(overlay.checkout, COMING, most=0)
-            release = source.fetch(wish.release, hangs_on)
+            forget(overlay.checkout, COMING, most=0)
+            own = overlay.own(seen)
+            release = source.fetch(wish.release, hangs_on, [one.commit for one in own])
             if wish.to is not None and release.commit != wish.to:
                 raise Refused("ERR_STALE_RELEASE", release.name)
             with maker(overlay.checkout) as make:
-                told, new = _joined(overlay, make, seen, release, trial, wish)
-            if wish.onto is None or wish.to is None:
-                _forget(overlay.checkout, COMING, most=0)
+                told, new = _joined(overlay, make, seen, own, release, trial, wish)
+            if only_looks:
+                forget(overlay.checkout, COMING, most=0)
                 trial.remove()
                 return told
             _name(overlay.checkout, hangs_on, new)
@@ -86,18 +89,26 @@ def update(overlay: Overlay, wish: Wish) -> Json:
             # The person looks at what has failed, or joins the release with the own git, which
             # needs its commits.
             if code != "ERR_RECONCILE_UPDATE":
-                _forget(overlay.checkout, COMING, most=0)
-            if code not in ("ERR_UPDATE_RED", "ERR_RECONCILE_UPDATE"):
+                forget(overlay.checkout, COMING, most=0)
+            if not code.startswith(("ERR_UPDATE_RED", "ERR_RECONCILE_UPDATE")):
                 trial.remove()
             raise
-        trial.remove()
-        _forget(overlay.checkout, COMING, most=0)
-        _forget(overlay.checkout, KEPT, most=MOST_KEPT)
+        # intentionally ignored: the new state stands, and the next update clears this away
+        with contextlib.suppress(OSError, ArenaError):
+            trial.remove()
+        forget(overlay.checkout, COMING, most=0)
+        forget(overlay.checkout, KEPT, most=MOST_KEPT)
         return {**told, "commit": new}
 
 
 def _joined(
-    overlay: Overlay, make: Maker, seen: Look, release: Release, trial: Trial, wish: Wish
+    overlay: Overlay,
+    make: Maker,
+    seen: Look,
+    own: list[Own],
+    release: Release,
+    trial: Trial,
+    wish: Wish,
 ) -> tuple[Json, str]:
     """What comes, and the commit that has it."""
     base = overlay.base()
@@ -106,7 +117,6 @@ def _joined(
         raise Refused("ERR_INVALID_SAME", release.name)
     if overlay.comes_from(base, release.commit):
         raise Refused("ERR_INVALID_OLDER", release.name)
-    own = overlay.own(seen)
     sides = Sides(overlay.checkout, base, seen.commit, release.commit, own)
     # Whoever has solved the conflicts by hand has joined the release already.
     is_joined = overlay.comes_from(seen.commit, release.commit)
@@ -119,6 +129,9 @@ def _joined(
     result = make.git.entries(tree)
     paths = overlay.between(seen.commit, tree)
     refuse_unsafe(overlay.checkout, result, paths)
+    refuse_repositories(result)
+    if there := overlay.switch.in_the_way(seen.commit, tree):
+        raise Refused("ERR_HUMAN_DRIFT_WAY", *there)
     protected = sides.own_protected(result)
     if protected and not wish.keep_own_ring0:
         more: Json = {"protected": _named(protected)}
@@ -168,7 +181,7 @@ def _named(protected: dict[str, tuple[Own, ...]]) -> list[Json]:
 def _goes(overlay: Overlay, old: str, new: str, release: Release) -> None:
     base = overlay.base()
     assert base is not None
-    kept = f"{KEPT}{_stamp()}/"
+    kept = f"{KEPT}{stamp()}/"
     refs = (
         Ref(TIP, old, new),
         Ref(BASE, base, release.commit),
@@ -197,22 +210,24 @@ def back(overlay: Overlay, onto: str | None = None) -> Json:
     own, and the answer says which one."""
     with held(overlay.app_home, "back"):
         overlay.first()
-        seen = overlay.ready(onto)
+        seen = overlay.ready(onto, without_kernel=True)
         base = overlay.base()
-        kept = _kept(overlay.checkout)
+        kept = states(overlay.checkout)
         if not kept:
             raise Refused("ERR_NOT_FOUND_KEPT")
         name, state = kept[-1]
         tip, under = state[KEPT_TIP], state[KEPT_BASE]
-        left = f"{LEFT}{_stamp()}"
         since = [one for one in overlay.own(seen) if not overlay.comes_from(tip, one.commit)]
+        lost = [one for one in since if one.release is None]
+        # Nobody but the person takes this name away: nothing else leads to that work.
+        left = f"{LEFT}{stamp()}" if lost else None
         told: Json = {
             "onto": seen.commit,
             "to": tip,
             "base": under,
             "release": overlay.release(under, []),
             "from": None if base is None else overlay.release(base, overlay.own(seen)),
-            "lost": [shown(one) for one in since if one.release is None],
+            "lost": [shown(one) for one in lost],
             "left": left,
             "paths": overlay.between(seen.commit, tip),
             "notes": overlay.notes.all,
@@ -222,47 +237,13 @@ def back(overlay: Overlay, onto: str | None = None) -> Json:
         refs = (
             Ref(TIP, seen.commit, tip),
             Ref(BASE, base, under),
-            Ref(left, None, seen.commit),
+            *([Ref(left, None, seen.commit)] if left else []),
             Ref(f"{name}/{KEPT_TIP}", tip, None),
             Ref(f"{name}/{KEPT_BASE}", under, None),
         )
         overlay.switch.go(Move("back", seen.commit, tip, refs, BRANCH))
         remember(overlay.app_home, under, None)
-        _forget(overlay.checkout, LEFT, most=MOST_KEPT)
         return {**told, "commit": tip}
-
-
-def _kept(checkout: Path) -> list[tuple[str, dict[str, str]]]:
-    """Every state that a way back can reach, the oldest first."""
-    found: dict[str, dict[str, str]] = {}
-    for name, commit in _refs(checkout, KEPT):
-        state, _, part = name.rpartition("/")
-        found.setdefault(state, {})[part] = commit
-    whole = {KEPT_TIP, KEPT_BASE}
-    return [(name, state) for name, state in sorted(found.items()) if set(state) == whole]
-
-
-def _refs(checkout: Path, below: str) -> list[tuple[str, str]]:
-    said = quiet(checkout).line("for-each-ref", "--format=%(refname) %(objectname)", below)
-    lines = [line.split(" ") for line in said.splitlines()]
-    return sorted((name, commit) for name, commit in lines)
-
-
-def _forget(checkout: Path, below: str, *, most: int) -> None:
-    """Of what stands below this name only the newest ones stay."""
-    names = _refs(checkout, below)
-    states = sorted({name.removeprefix(below).split("/")[0] for name, _ in names})
-    old = set(states[: max(0, len(states) - most)])
-    lines = [
-        f"delete {name} {commit}\n"
-        for name, commit in names
-        if name.removeprefix(below).split("/")[0] in old
-    ]
-    if lines:
-        # intentionally ignored: a name that is still there costs a little room, and the next
-        # command tries it again
-        with contextlib.suppress(CoreError):
-            quiet(checkout, **IDENTITY).ask("update-ref", "--stdin", given="".join(lines).encode())
 
 
 def _name(checkout: Path, name: str, commit: str) -> None:
@@ -272,8 +253,3 @@ def _name(checkout: Path, name: str, commit: str) -> None:
 
 def _count(checkout: Path, old: str, new: str) -> int:
     return int(quiet(checkout).line("rev-list", "--count", new, f"^{old}"))
-
-
-def _stamp() -> str:
-    """The names stand in the order of the time."""
-    return f"{datetime.now(UTC):%Y%m%dT%H%M%S%fZ}"
