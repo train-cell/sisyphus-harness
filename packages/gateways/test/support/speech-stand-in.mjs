@@ -31,9 +31,24 @@ for await (const line of createInterface({ input: process.stdin })) {
     );
     continue;
   }
+  if (request.op === "say" && process.env.STAND_IN_SAY === "fail") {
+    console.log(
+      JSON.stringify({
+        id: request.id,
+        error: {
+          code: "ERR_VOICE_FAILED",
+          detail: "the stand-in fails to speak on purpose",
+          text_el: "Η φωνή απέτυχε.",
+          text_en: "The voice failed.",
+        },
+      }),
+    );
+    continue;
+  }
+  // The sound of a say is the words it was given, so that a test can read them back from the bytes that arrived.
   const ok =
     request.op === "hear"
       ? { text: heard, language, seconds: 2, by: "stand-in", passed_over: [] }
-      : { data: "", form: "ogg" };
+      : { data: Buffer.from(`sound:${request.text}`).toString("base64"), form: "ogg" };
   console.log(JSON.stringify({ id: request.id, ok }));
 }

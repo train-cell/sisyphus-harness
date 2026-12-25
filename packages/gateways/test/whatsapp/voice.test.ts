@@ -268,3 +268,85 @@ describe("voice", () => {
     await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}Answers: always text.`);
   });
 });
+
+describe("voice out", () => {
+  const answerOf = (text: string): string => `answer to ${text}`;
+  // The stand-in speaks the words it is given: the bytes that arrive are `sound:` and the words.
+  const sounds = (): string[] =>
+    channel.sounds().map((item) => Buffer.from(item.bytes).toString("utf8"));
+
+  it("/voice audio: the answer to a typed text comes as sound, and its text is not sent", async () => {
+    await start({ STAND_IN_TEXT: "unused" }, ["hear", "speak"]);
+    channel.push(from("/voice audio"));
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}Answers: always with sound.`);
+    channel.push(from("hello there"));
+    await expect.poll(() => sounds()).toEqual([`sound:${answerOf("hello there")}`]);
+    expect(channel.sounds()[0]?.mimetype).toBe("audio/ogg; codecs=opus");
+    expect(texts()).not.toContain(`${REPLY_PREFIX}${answerOf("hello there")}`);
+  });
+
+  it("/voice text: no sound is made, and the answer is text", async () => {
+    await start({ STAND_IN_TEXT: "unused" }, ["hear", "speak"]);
+    channel.push(from("/voice text"));
+    channel.push(from("hello there"));
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${answerOf("hello there")}`);
+    expect(channel.sounds()).toEqual([]);
+    expect(heardLines().filter((line) => line.startsWith("say "))).toEqual([]);
+  });
+
+  it("/voice audio while the voice is off: the answer is text, and the note says no sound is sent", async () => {
+    await start({ STAND_IN_TEXT: "unused" }, ["hear"]);
+    channel.push(from("/voice audio"));
+    await expect
+      .poll(() => texts())
+      .toContain(
+        `${REPLY_PREFIX}Answers: always with sound.\n${say("voice_sound_not_sent", "en")}`,
+      );
+    channel.push(from("hello there"));
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${answerOf("hello there")}`);
+    expect(channel.sounds()).toEqual([]);
+  });
+
+  it("when the speech program fails, the answer comes as text, and no sound is sent", async () => {
+    await start({ STAND_IN_TEXT: "unused", STAND_IN_SAY: "fail" }, ["hear", "speak"]);
+    channel.push(from("/voice audio"));
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}Answers: always with sound.`);
+    channel.push(from("hello there"));
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${answerOf("hello there")}`);
+    expect(heardLines().filter((line) => line.startsWith("say "))).toHaveLength(1);
+    expect(channel.sounds()).toEqual([]);
+  });
+
+  it("when the channel refuses the sound, the answer comes as text", async () => {
+    await start({ STAND_IN_TEXT: "unused" }, ["hear", "speak"]);
+    channel.refuseSounds(true);
+    channel.push(from("/voice audio"));
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}Answers: always with sound.`);
+    channel.push(from("hello there"));
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${answerOf("hello there")}`);
+    expect(channel.sounds()).toEqual([]);
+  });
+
+  it("the sound is gone from the temporary folder after its turn", async () => {
+    await start({ STAND_IN_TEXT: "unused" }, ["hear", "speak"]);
+    channel.push(from("/voice audio"));
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}Answers: always with sound.`);
+    channel.push(from("hello there"));
+    await expect.poll(() => sounds()).toHaveLength(1);
+    await expect.poll(() => tmpFiles()).toEqual([]);
+  });
+
+  it("in auto, a spoken question is answered as sound, its echo stays text, and a typed one is answered as text", async () => {
+    await start({ STAND_IN_TEXT: "what is the status", STAND_IN_LANGUAGE: "en" }, [
+      "hear",
+      "speak",
+    ]);
+    channel.push(voiceFrom());
+    await expect.poll(() => sounds()).toEqual([`sound:${answerOf("what is the status")}`]);
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}I heard: “what is the status”`);
+    expect(texts()).not.toContain(`${REPLY_PREFIX}${answerOf("what is the status")}`);
+    channel.push(from("and now typed"));
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${answerOf("and now typed")}`);
+    expect(sounds()).toHaveLength(1);
+  });
+});

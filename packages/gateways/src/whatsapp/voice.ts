@@ -20,6 +20,11 @@ export interface VoiceWiring {
   readonly fetchSound: (mediaRef: string) => Promise<Uint8Array>;
 }
 
+/** The mimetype that WhatsApp takes for a sound of the given form: an opus voice note in an ogg file, or a wav file. */
+export function mimetypeOf(form: "ogg" | "wav"): string {
+  return form === "ogg" ? "audio/ogg; codecs=opus" : "audio/wav";
+}
+
 /** The temporary folder of the plugin for the audio of the turns that are running. */
 export class SoundCache {
   readonly #folder: string;

@@ -6,7 +6,7 @@
  */
 import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
-import { Voice, VoiceModes } from "@harness/voice";
+import { answerMode, Voice, VoiceModes } from "@harness/voice";
 import { Allowlist, checkRules } from "../core/allow.ts";
 import { type RunningChannel, startChannel } from "../core/channel.ts";
 import { isOwnEcho, REPLY_PREFIX } from "../core/echo.ts";
@@ -29,6 +29,7 @@ import {
   type LookupResult,
   type OutboundMessage,
   parseInbound,
+  partKey,
 } from "../core/types.ts";
 import { OutboxWorker } from "../core/worker.ts";
 import { passAlerts } from "./alerts.ts";
@@ -41,7 +42,7 @@ import { WHATSAPP_FLAG } from "./loader.ts";
 import type { MemoryPort } from "./memory.ts";
 import { ensurePluginFolder } from "./paths.ts";
 import { answerSubscribe, type SubscriptionLimits } from "./subscribe.ts";
-import { SoundCache, type VoiceWiring } from "./voice.ts";
+import { mimetypeOf, SoundCache, type VoiceWiring } from "./voice.ts";
 import { languageOf, say } from "./words.ts";
 
 /** The name of this channel in the outbox, the lock and the rules. */
@@ -96,6 +97,8 @@ const OWNER_ONLY: ReadonlySet<Command["kind"]> = new Set([
 
 /** A bare short code, as on a card: the owner typed the code and nothing else. It is never an answer on its own. */
 const CODE_ALONE = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+/** How many voice notes of this process are remembered for `auto`: the oldest goes first. */
+const HEARD_KEPT = 1000;
 
 export type WhatsAppChannel = RunningChannel;
 
@@ -151,15 +154,18 @@ class CommandTransport implements ChannelTransport {
   readonly #inner: MockTransport;
   readonly #spell: (raw: unknown) => unknown;
   readonly #route: (spelled: unknown) => Promise<unknown>;
+  readonly #sendPart: (message: OutboundMessage, index: number) => Promise<DeliveryResult>;
 
   constructor(
     inner: MockTransport,
     spell: (raw: unknown) => unknown,
     route: (spelled: unknown) => Promise<unknown>,
+    sendPart: (message: OutboundMessage, index: number) => Promise<DeliveryResult>,
   ) {
     this.#inner = inner;
     this.#spell = spell;
     this.#route = route;
+    this.#sendPart = sendPart;
   }
 
   get traits(): ChannelTraits {
@@ -172,7 +178,7 @@ class CommandTransport implements ChannelTransport {
     return this.#inner.close();
   }
   send(message: OutboundMessage, index: number): Promise<DeliveryResult> {
-    return this.#inner.send(message, index);
+    return this.#sendPart(message, index);
   }
   lookup(key: string): Promise<LookupResult> {
     return this.#inner.lookup(key);
@@ -204,6 +210,14 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   const hearer =
     wiring === undefined ? undefined : new Voice({ program: wiring.program, flags: wiring.flags });
   const modes = new VoiceModes();
+  // The voice notes heard in this process. An answer to one of them is a spoken answer when the chat chooses `auto`.
+  const heardIds = new Set<string>();
+  // The replies that the channel writes itself (echoes, voice words, command answers): they stay text, whatever the choice.
+  const plainKeys = new Set<string>();
+  const remember = (set: Set<string>, value: string): void => {
+    set.add(value);
+    if (set.size > HEARD_KEPT) set.delete(set.values().next().value as string);
+  };
   const aliases = options.aliases ?? new Map<string, string>();
   const account = canonicalId(options.account, aliases) ?? options.account;
   const ownerChat = canonicalId(options.ownerChat, aliases) ?? options.ownerChat;
@@ -232,7 +246,20 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     answer: options.answer,
     note,
   });
-  const worker = new OutboxWorker({ kernel, transport, channel: CHANNEL, lease: lease(), clock });
+  // Both the outbox and the inbound messages go through this transport: its parts may come with a sound (see `sendPart`).
+  const wrapped = new CommandTransport(
+    transport,
+    (raw) => spelledAs(raw, aliases),
+    (spelled) => routeMessage(spelled),
+    (message, index) => sendPart(message, index),
+  );
+  const worker = new OutboxWorker({
+    kernel,
+    transport: wrapped,
+    channel: CHANNEL,
+    lease: lease(),
+    clock,
+  });
   let isFull = false;
 
   // The cards of the open questions. One sweep runs at a time, so that a card is made once even when two sweeps meet.
@@ -261,7 +288,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     return alerting;
   };
 
-  /** `/voice auto|text|audio`: the answer for the choice, and the note that the sound is not sent in this version. */
+  /** `/voice auto|text|audio`: the answer for the choice, and a note when the voice is off, since then no sound is sent. */
   const voiceModeAnswer = (
     chat: string,
     text: string,
@@ -272,7 +299,10 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       throw new GatewayError("ERR_VOICE_COMMAND", "the text is not a /voice command");
     const words =
       language === "el" ? reply.el : language === "en" ? reply.en : `${reply.el}\n${reply.en}`;
-    return modes.of(chat) === "text" ? words : `${words}\n${say("voice_sound_not_sent", language)}`;
+    const speaking = wiring?.flags.isOn("speak") === true;
+    return modes.of(chat) === "text" || speaking
+      ? words
+      : `${words}\n${say("voice_sound_not_sent", language)}`;
   };
 
   /** The owner's commands: a card is answered only from the owner's own account; a setting only from the owner's own chat. */
@@ -329,6 +359,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   const replyTo = async (message: InboundMessage, text: string, tag: string): Promise<void> => {
     // The kernel takes the stored secrets out of the text before it is written down, as for any reply.
     const { text: clean } = await kernel.call("trust.redact", { text });
+    const key = replyKey(`${tag}${messageKey(message)}`);
+    remember(plainKeys, key);
     await enqueueReply(
       kernel,
       {
@@ -336,7 +368,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         chat_id: message.chat_id,
         reply_to: message.message_id,
         parts: partsOf(clean),
-        idempotency_key: replyKey(`${tag}${messageKey(message)}`),
+        idempotency_key: key,
       },
       clock,
     );
@@ -348,6 +380,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
    */
   const answerVoice = async (message: InboundMessage): Promise<InboundMessage | undefined> => {
     takeSlot();
+    remember(heardIds, message.message_id);
     if (wiring === undefined || hearer === undefined || !wiring.flags.isOn("hear")) {
       await replyTo(message, say("voice_off", "both"), "v");
       return undefined;
@@ -424,7 +457,38 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     return (await answerCommandOf(message)) ? undefined : spelled;
   };
 
-  const wrapped = new CommandTransport(transport, (raw) => spelledAs(raw, aliases), routeMessage);
+  /**
+   * One text part of an answer. Its sound goes out first when the chat's choice and the voice say so, and its text follows unless the choice
+   * is sound only. A sound that is not sent, or a voice that is off or fails, leaves the text to come: the text is never lost for the sound.
+   */
+  const sendPart = async (message: OutboundMessage, index: number): Promise<DeliveryResult> => {
+    const mode = modes.of(message.chat_id);
+    const cameAsVoice = message.reply_to !== undefined && heardIds.has(message.reply_to);
+    const choice = answerMode(mode, cameAsVoice);
+    if (hearer === undefined || choice === "text" || plainKeys.has(message.idempotency_key))
+      return transport.send(message, index);
+    // The marker of a text reply is not spoken: the words are the answer.
+    const words = (message.parts[index] ?? "").replace(new RegExp(`^${REPLY_PREFIX}`, "u"), "");
+    const reply = await hearer.reply(words, mode, cameAsVoice);
+    if (reply.note !== undefined)
+      note({ what: "answer_failed", code: "ERR_VOICE_OUT", detail: reply.note });
+    if (reply.sound === undefined) return transport.send(message, index);
+    const sent = await sounds.turn(reply.sound.data, (bytes) =>
+      transport.sendSound(
+        message.channel,
+        message.chat_id,
+        partKey(message, index),
+        bytes,
+        mimetypeOf(reply.sound?.form ?? "ogg"),
+      ),
+    );
+    if (sent !== "delivered") {
+      note({ what: "answer_failed", code: "ERR_VOICE_OUT", detail: "the sound was not sent" });
+      return transport.send(message, index);
+    }
+    return choice === "audio" ? "delivered" : transport.send(message, index);
+  };
+
   await sweep();
   const running = await startChannel({
     transport: wrapped,

@@ -20,6 +20,13 @@ export interface Delivery {
   readonly text: string;
 }
 
+export interface Sound {
+  readonly key: string;
+  readonly chat_id: string;
+  readonly mimetype: string;
+  readonly bytes: Uint8Array;
+}
+
 export interface FakeChannel {
   readonly url: string;
   /** The next sends get these outcomes, in order. A send after the list is `ok`. */
@@ -32,6 +39,10 @@ export interface FakeChannel {
   holdNextLookup(work: () => Promise<void>): void;
   /** Every part that arrived, in order of arrival. */
   arrived(): readonly Delivery[];
+  /** Every sound that arrived, in order: its key, its chat, its form and its bytes. */
+  sounds(): readonly Sound[];
+  /** Sounds are refused (the channel cannot send them) when true. Text is not affected. */
+  refuseSounds(on: boolean): void;
   /** How many times a key arrived. More than one means a second copy. */
   countOf(key: string): number;
   /** An inbound message from the channel, as the owner sends it. */
@@ -46,6 +57,8 @@ export interface FakeChannel {
 /** stands in: the servers of a real channel, which no test may reach. */
 export async function startFakeChannel(): Promise<FakeChannel> {
   const arrivals: Delivery[] = [];
+  const sounds: Sound[] = [];
+  let refusingSounds = false;
   const outcomes: SendOutcome[] = [];
   const late: Delivery[] = [];
   const inbound: Array<{ seq: number; message: Record<string, unknown> }> = [];
@@ -95,6 +108,22 @@ export async function startFakeChannel(): Promise<FakeChannel> {
       }
       return reply(response, 200, { result: "delivered" });
     }
+    if (request.method === "POST" && url.pathname === "/sound") {
+      const body = JSON.parse(await readBody(request)) as {
+        key: string;
+        chat_id: string;
+        mimetype: string;
+        audio_base64: string;
+      };
+      if (refusingSounds) return reply(response, 503, { error: "down" });
+      sounds.push({
+        key: body.key,
+        chat_id: body.chat_id,
+        mimetype: body.mimetype,
+        bytes: new Uint8Array(Buffer.from(body.audio_base64, "base64")),
+      });
+      return reply(response, 200, { result: "delivered" });
+    }
     if (request.method === "GET" && url.pathname === "/lookup") {
       const key = url.searchParams.get("key") ?? "";
       if (unknown) return reply(response, 200, { state: "unknown" });
@@ -140,6 +169,12 @@ export async function startFakeChannel(): Promise<FakeChannel> {
     },
     arrived() {
       return arrivals.map((item) => ({ ...item }));
+    },
+    sounds() {
+      return sounds.map((item) => ({ ...item }));
+    },
+    refuseSounds(on) {
+      refusingSounds = on;
     },
     countOf(key) {
       return arrivals.filter((item) => item.key === key).length;
