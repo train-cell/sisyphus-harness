@@ -29,9 +29,9 @@ special. `docs/PLAN.md` §0 and §19 are above everything written here.
   such as `.cache/own-target`. Without it cargo ends with `Operation not permitted`. It starts tests
   with `.venv/bin/python -m pytest`, because `uv sync` would write into `.venv/`.
 - The kit for plugins (`packages/organ-sdk/`) and `node_modules/` are Ring 0 for the same reason (D55).
-  So such a run keeps the files of vitest in a folder of its own:
-  `VITEST_FS_MODULE_CACHE_PATH="$PWD/.cache/own-vitest" node_modules/.bin/vitest run --configLoader runner <file>`.
-  `tsc --noEmit` and `biome` write nothing there and work as they are.
+  `vitest run`, `tsc --noEmit` and `biome` work there as they are, because they write nothing that they
+  need: `vitest.config.cts` is CommonJS, which Vite loads without a file in `node_modules`. What vitest
+  would keep for its next start (compiled files, times) is not written then.
 - Put temporary files in a temporary folder made by the test, never in the user's home folder.
   Tests use a temporary `$APP_HOME`, an in-memory secret store, a fixed clock and free ports.
 - No personal data, real names, mail addresses, phone numbers or home paths, also not in fixtures.
