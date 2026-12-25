@@ -129,10 +129,48 @@ describe("approvals", () => {
     await cardOut(card);
     channel.push(owner("approve SIS-1 ZZZZ-ZZZZ"));
     await expect
-      .poll(() => sentTexts().some((text) => text.includes(say("refused_code", "en"))), {
-        interval: 20,
-        timeout: 30_000,
-      })
+      .poll(
+        () =>
+          sentTexts().some((text) =>
+            text.includes(say("refused_code_tries", "en", { tries: "1" })),
+          ),
+        {
+          interval: 20,
+          timeout: 30_000,
+        },
+      )
+      .toBe(true);
+    expect(await waitingIds()).toContain(card.approval_id);
+  });
+
+  it("a wrong short code is refused with the count of wrong tries on that question, and the question stays open", async () => {
+    const card = await makeCard(home);
+    await cardOut(card);
+    channel.push(owner("approve SIS-1 ZZZZ-ZZZZ"));
+    await expect
+      .poll(
+        () =>
+          sentTexts().some((text) =>
+            text.includes(say("refused_code_tries", "en", { tries: "1" })),
+          ),
+        {
+          interval: 20,
+          timeout: 30_000,
+        },
+      )
+      .toBe(true);
+    channel.push(owner("approve SIS-1 YYYY-YYYY"));
+    await expect
+      .poll(
+        () =>
+          sentTexts().some((text) =>
+            text.includes(say("refused_code_tries", "en", { tries: "2" })),
+          ),
+        {
+          interval: 20,
+          timeout: 30_000,
+        },
+      )
       .toBe(true);
     expect(await waitingIds()).toContain(card.approval_id);
   });
@@ -213,10 +251,16 @@ describe("approvals", () => {
     const before = await home.system.call("trust.approval_list", {});
     channel.push(owner("approve SIS-1 ZZZZ-ZZZZ"));
     await expect
-      .poll(() => sentTexts().some((text) => text.includes(say("refused_code", "en"))), {
-        interval: 20,
-        timeout: 30_000,
-      })
+      .poll(
+        () =>
+          sentTexts().some((text) =>
+            text.includes(say("refused_code_tries", "en", { tries: "1" })),
+          ),
+        {
+          interval: 20,
+          timeout: 30_000,
+        },
+      )
       .toBe(true);
     const after = await home.system.call("trust.approval_list", {});
     expect(after).toEqual(before);

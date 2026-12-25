@@ -30,6 +30,8 @@ export interface CardEntry {
 export class CardBook {
   readonly #file: string;
   #entries: CardEntry[];
+  /** The wrong codes per question, in this program: a restart starts the count again. */
+  readonly #wrong = new Map<string, number>();
 
   private constructor(file: string, entries: CardEntry[]) {
     this.#file = file;
@@ -56,6 +58,13 @@ export class CardBook {
 
   byApproval(approvalId: string): CardEntry | undefined {
     return this.#entries.find((entry) => entry.approval_id === approvalId);
+  }
+
+  /** Counts a wrong code on a question, and gives the count of wrong codes so far. */
+  wrongTry(approvalId: string): number {
+    const tries = (this.#wrong.get(approvalId) ?? 0) + 1;
+    this.#wrong.set(approvalId, tries);
+    return tries;
   }
 
   /** Writes a card down. The file is replaced as a whole, so a stop leaves the old book or the new one. */
@@ -172,8 +181,12 @@ export async function answerCard(
   if (message.reply_to !== undefined && (command.kind === "approve" || command.kind === "reject"))
     return say("refused_quote", language);
   if (timeOf(message.received_at) < entry.sent_ms) return say("refused_before_card", language);
-  if (command.kind === "approve" && command.code !== question.short_code)
-    return say("refused_code", language);
+  if (command.kind === "approve" && command.code !== question.short_code) {
+    if (command.code === "") return say("refused_code", language);
+    return say("refused_code_tries", language, {
+      tries: String(book.wrongTry(question.approval.approval_id)),
+    });
+  }
   const approve = command.kind === "approve";
   try {
     // The kernel decides. The caller names the device that answers; the kernel refuses any device that the owner did not let act.

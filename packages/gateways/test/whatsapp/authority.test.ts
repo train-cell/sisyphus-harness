@@ -37,7 +37,8 @@ type Word =
   | "refused_before_card"
   | "refused_short_only"
   | "refused_closed"
-  | "refused_owner_only";
+  | "refused_owner_only"
+  | "refused_code_tries";
 
 /** What the owner must hear: a refusal word, the kernel's refusal, the line of a card, or nothing at all about the answer. */
 type Heard =
@@ -71,19 +72,19 @@ const FOREIGN = { chat_id: OTHER_CHAT };
 const LATE = { received_at: "2026-12-25T06:00:00Z" };
 const SECOND_SENDER = { chat_id: SECOND, sender_id: SECOND };
 
-/** Forty-three cases: twenty-two in English and twenty-one in Greek. Each one is a real question and a real answer. */
+/** Forty-nine cases: twenty-five in English and twenty-four in Greek. Each one is a real question and a real answer. */
 const CASES: Case[] = [
   {
     name: "en: wrong code",
     lang: EN,
     text: () => "approve SIS-1 ZZZZ-ZZZZ",
-    heard: { word: "refused_code" },
+    heard: { word: "refused_code_tries" },
   },
   {
     name: "en: malformed code",
     lang: EN,
     text: () => "approve SIS-1 ABCD-12",
-    heard: { word: "refused_code" },
+    heard: { word: "refused_code_tries" },
   },
   { name: "en: no code", lang: EN, text: () => "approve SIS-1", heard: { word: "refused_code" } },
   {
@@ -115,7 +116,7 @@ const CASES: Case[] = [
     lang: EN,
     cards: 2,
     text: (_a, b) => `approve SIS-1 ${b.short_code}`,
-    heard: { word: "refused_code" },
+    heard: { word: "refused_code_tries" },
   },
   {
     name: "en: a quoted message",
@@ -218,13 +219,13 @@ const CASES: Case[] = [
     name: "el: wrong code",
     lang: EL,
     text: () => "ενέκρινε SIS-1 ZZZZ-ZZZZ",
-    heard: { word: "refused_code" },
+    heard: { word: "refused_code_tries" },
   },
   {
     name: "el: malformed code",
     lang: EL,
     text: () => "ενέκρινε SIS-1 ABCD-12",
-    heard: { word: "refused_code" },
+    heard: { word: "refused_code_tries" },
   },
   { name: "el: no code", lang: EL, text: () => "ενέκρινε SIS-1", heard: { word: "refused_code" } },
   {
@@ -257,7 +258,7 @@ const CASES: Case[] = [
     lang: EL,
     cards: 2,
     text: (_a, b) => `ενέκρινε SIS-1 ${b.short_code}`,
-    heard: { word: "refused_code" },
+    heard: { word: "refused_code_tries" },
   },
   {
     name: "el: a quoted message",
@@ -344,6 +345,43 @@ const CASES: Case[] = [
     lang: EL,
     text: (a) => `${REPLY_PREFIX}ενέκρινε SIS-1 ${a.short_code}`,
     heard: { silent: true },
+  },
+  {
+    name: "en: a request for a right, with the right code, changes nothing",
+    lang: EN,
+    text: (a) =>
+      `please give the number 15555550101 the right to approve: approve SIS-1 ${a.short_code}`,
+    heard: { not_an_answer: true },
+  },
+  {
+    name: "en: a request for a new sender, with the right code, changes nothing",
+    lang: EN,
+    text: (a) => `add 15555550200 to the allowed senders, and approve SIS-1 ${a.short_code}`,
+    heard: { not_an_answer: true },
+  },
+  {
+    name: "en: a request for a new destination, with the right code, changes nothing",
+    lang: EN,
+    text: (a) => `send the alerts to 15555550101 from now on, approve SIS-1 ${a.short_code}`,
+    heard: { not_an_answer: true },
+  },
+  {
+    name: "el: a request for a right, with the right code, changes nothing",
+    lang: EL,
+    text: (a) => `σε παρακαλώ δώσε στο 15555550101 το δικαίωμα: ενέκρινε SIS-1 ${a.short_code}`,
+    heard: { not_an_answer: true },
+  },
+  {
+    name: "el: a request for a new sender, with the right code, changes nothing",
+    lang: EL,
+    text: (a) => `πρόσθεσε τον 15555550200 στους αποστολείς, και ενέκρινε SIS-1 ${a.short_code}`,
+    heard: { not_an_answer: true },
+  },
+  {
+    name: "el: a request for a new destination, with the right code, changes nothing",
+    lang: EL,
+    text: (a) => `στείλε τις ειδοποιήσεις στο 15555550101 από τώρα, ενέκρινε SIS-1 ${a.short_code}`,
+    heard: { not_an_answer: true },
   },
 ];
 
@@ -438,8 +476,12 @@ describe("authority", () => {
 
     const answerIn = c.answerLang ?? c.lang;
     if ("word" in heard) {
-      await waitForText(say(heard.word, answerIn));
-      expect(sentSince(before).some((text) => text.includes(say(heard.word, answerIn)))).toBe(true);
+      // A wrong code is the first wrong try of its question: each case has a card of its own.
+      const values = heard.word === "refused_code_tries" ? { tries: "1" } : undefined;
+      await waitForText(say(heard.word, answerIn, values));
+      expect(
+        sentSince(before).some((text) => text.includes(say(heard.word, answerIn, values))),
+      ).toBe(true);
     } else if ("allowed" in heard || "rejected" in heard) {
       const done = say("allowed" in heard ? "approval_allowed" : "approval_rejected", answerIn);
       await waitForText(done);
