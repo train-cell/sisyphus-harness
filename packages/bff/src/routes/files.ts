@@ -1,6 +1,6 @@
 /** What a run has changed, and content that the record keeps by its digest. The files of the project are read here inside it only. */
 import { constants, type Dirent } from "node:fs";
-import { type FileHandle, open, readdir, realpath, stat } from "node:fs/promises";
+import { type FileHandle, open, opendir, realpath, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { isPrivateFile } from "@harness/importers";
 import { canonicalSha256, type JsonValue } from "@harness/protocol";
@@ -138,10 +138,13 @@ async function textOf(place: Place): Promise<TextFile | null> {
 }
 
 /**
- * The entries of a folder. The folder is held open while its names are read, and the name is checked again after the read: a folder that
- * was swapped for another during the read is refused. (The names are read by the path, so a swap is refused after it, not prevented.)
+ * The first entries of a folder that the page shows, in the order the disk gives them, and whether there are more. The folder is held open
+ * while its names are read, and it is checked again after the read: a folder that was swapped for another during the read is refused, and
+ * so is a path that is not its own real path any more. Only as many names as are shown are read.
  */
-async function listedIn(absolute: string): Promise<Dirent[]> {
+async function listedIn(
+  absolute: string,
+): Promise<{ readonly shown: Dirent[]; readonly truncated: boolean }> {
   let handle: FileHandle;
   try {
     handle = await open(absolute, HELD | constants.O_DIRECTORY);
@@ -157,16 +160,27 @@ async function listedIn(absolute: string): Promise<Dirent[]> {
   }
   try {
     const held = await handle.stat();
-    const listed = await readdir(absolute, { withFileTypes: true }).catch(() => {
+    const dir = await opendir(absolute).catch(() => {
       throw new ApiError(400, "ERR_PATH_KIND", "the path is not a folder");
     });
+    const shown: Dirent[] = [];
+    let truncated = false;
+    // Leaving the loop early closes the folder again.
+    for await (const entry of dir) {
+      if (hiddenPart([entry.name])) continue;
+      if (shown.length === TREE_ENTRIES) {
+        truncated = true;
+        break;
+      }
+      shown.push(entry);
+    }
     // intentionally ignored: a name that is gone now is refused below as changed, which is the same answer
     const after = await stat(absolute).catch(() => null);
     if (after === null || after.dev !== held.dev || after.ino !== held.ino) throw changed();
     // A folder on the way can have become a link during the read: a path that is no longer its own real path is refused too.
     // intentionally ignored: a path that cannot be followed any more is refused as changed, which is the same answer
     if ((await realpath(absolute).catch(() => null)) !== absolute) throw changed();
-    return listed;
+    return { shown, truncated };
   } finally {
     await handle.close();
   }
@@ -177,25 +191,24 @@ export function fileRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/files/tree", async (c, session) => {
     const root = rootOf(server, session);
     const place = await placeIn(root, c.req.query("path") ?? ".");
-    const listed = await listedIn(place.absolute);
-    const entries = listed
-      .filter((entry) => !hiddenPart([entry.name]))
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    const items = entries.slice(0, TREE_ENTRIES).map((entry) => {
-      const path = place.relative === "." ? entry.name : `${place.relative}/${entry.name}`;
-      return {
-        path,
-        kind: entry.isDirectory()
-          ? "dir"
-          : entry.isFile()
-            ? "file"
-            : entry.isSymbolicLink()
-              ? "link"
-              : "other",
-        hidden: !entry.isDirectory() && holdsSecrets(path),
-      };
-    });
-    return answer(c, { path: place.relative, items, truncated: entries.length > TREE_ENTRIES });
+    const { shown, truncated } = await listedIn(place.absolute);
+    const items = shown
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .map((entry) => {
+        const path = place.relative === "." ? entry.name : `${place.relative}/${entry.name}`;
+        return {
+          path,
+          kind: entry.isDirectory()
+            ? "dir"
+            : entry.isFile()
+              ? "file"
+              : entry.isSymbolicLink()
+                ? "link"
+                : "other",
+          hidden: !entry.isDirectory() && holdsSecrets(path),
+        };
+      });
+    return answer(c, { path: place.relative, items, truncated });
   });
 
   route(app, server, "GET", "/api/v1/files/content", async (c, session) => {

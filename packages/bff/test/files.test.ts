@@ -5,7 +5,7 @@
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, mkdir, mkdtemp, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, opendir, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -260,6 +260,25 @@ describe("the files of the project", () => {
     // The swap happened in every batch, so the looks were made on a folder that changed under them.
     expect(swaps).toBe(24);
     expect(leaks).toEqual([]);
+  });
+
+  it("a folder of more than 500 entries shows the first 500 that the disk gives, in name order, and says that there are more", async () => {
+    const many = join(folder, "many");
+    await mkdir(many);
+    for (let n = 0; n < 600; n++)
+      await writeFile(join(many, `f-${String(n).padStart(3, "0")}.txt`), "x");
+    // The order of the disk itself, as a program that does not sort the names sees it.
+    const dir = await opendir(many);
+    const disk: string[] = [];
+    for await (const entry of dir) disk.push(entry.name);
+    const expected = disk.slice(0, 500).sort();
+    const server = await lab.serve({ ports: { ...lab.ports, project, root: folder } });
+    const browser = await Browser.signIn(server, ALL);
+    const listed = await browser.read<{ items: { path: string }[]; truncated: boolean }>(
+      "/files/tree?path=many",
+    );
+    expect(listed.truncated).toBe(true);
+    expect(listed.items.map((item) => item.path.slice("many/".length))).toEqual(expected);
   });
 
   it("a pipe in the project is refused at once: nothing waits for somebody to write into it", async () => {
