@@ -4,15 +4,16 @@
  */
 
 import { names } from "./judge.ts";
-import type { KeptLesson } from "./kept.ts";
+import { isLineOf, type KeptLesson } from "./kept.ts";
 import { type Claim, claimOfText, relationOf } from "./rule.ts";
-import { type Shelf, type Shelved, SKILL_FILE, SKILL_PREFIX, type Version } from "./shelf.ts";
-
-/** A file of the person with rules for the AI. */
-export interface OwnFile {
-  readonly path: string;
-  readonly text: string;
-}
+import {
+  type OwnFile,
+  type Shelf,
+  type Shelved,
+  SKILL_FILE,
+  SKILL_PREFIX,
+  type Version,
+} from "./shelf.ts";
 
 export type PlaceReason =
   /** What is there says the opposite, so that line is replaced. */
@@ -42,8 +43,14 @@ export type Decision =
       readonly target: Shelved;
       /** The lessons whose lines go away. */
       readonly replaces: readonly KeptLesson[];
+      readonly beside?: string;
     }
-  | { readonly kind: "create"; readonly reason: "nothing_fits" };
+  | {
+      readonly kind: "create";
+      readonly reason: "nothing_fits";
+      /** A line of the person that speaks of the same thing, and says neither this nor the opposite. It stays as it is. */
+      readonly beside?: string;
+    };
 
 export interface Search {
   readonly claim: Claim;
@@ -53,12 +60,31 @@ export interface Search {
 }
 
 export async function placeFor(search: Search, shelf: Shelf): Promise<Decision> {
-  const { claim, project_id, request } = search;
-  const own = inOwnFiles(search);
+  const { claim, project_id, ownFiles } = search;
+  const all = await shelf.learned();
+  const called = await shelf.skillFor(search.request);
+  const fits = called === "project" || (called && isOfAnother(called, project_id)) ? null : called;
+  // What the person has written over by hand is theirs. It is read like a file of their own, and never changed.
+  const isRead = ({ lessons }: Version) => lessons.some((one) => one.project_id === project_id);
+  const here = all.filter((item) => isRead(newestOf(item)));
+  const theirs = [...here, ...(fits === null ? [] : [fits])].flatMap(({ edited }) => edited ?? []);
+  const read = [...ownFiles, ...theirs.map((file) => ofProject(file, project_id))];
+  const own = inOwnFiles(claim, read);
   if (own !== null) return own;
-  const learned = await shelf.learned();
-  const called = await shelf.skillFor(request);
-  const skill = called === "project" || (called && isOfAnother(called, project_id)) ? null : called;
+  const learned = all.filter(({ edited }) => edited === undefined);
+  const skill = fits?.edited === undefined ? fits : null;
+  const decision = placeIn(search, learned, skill);
+  if (decision.kind === "stop") return decision;
+  const beside = lineAbout(claim, read);
+  return beside === null ? decision : { ...decision, beside };
+}
+
+/** Where it belongs in what the harness has learned, and in the skill of the harness for this kind of request. */
+function placeIn(
+  { claim, project_id }: Search,
+  learned: readonly Shelved[],
+  skill: Shelved | null,
+): Decision {
   const shelved = [...learned];
   if (skill !== null && !learned.some((item) => isSame(item, skill))) shelved.push(skill);
   // Rules of another project say nothing here, and nobody is told of them.
@@ -124,20 +150,40 @@ const isSame = (one: Shelved, two: Shelved): boolean =>
 const MAX_LINES = 2_000;
 const MAX_LINE = 400;
 
-function inOwnFiles({ claim, ownFiles }: Search): Decision | null {
+/** A line for another project stays empty, so that each line keeps its number. */
+const ofProject = ({ path, text }: OwnFile, project_id: string): OwnFile => ({
+  path,
+  text: text
+    .split("\n")
+    .map((line) => (isLineOf(line, project_id) ? line : ""))
+    .join("\n"),
+});
+
+function* linesIn(files: readonly OwnFile[]): Generator<{ line: string; where: string }> {
+  for (const { path, text } of files)
+    for (const [at, line] of text.split("\n").slice(0, MAX_LINES).entries())
+      if (line.length <= MAX_LINE) yield { line, where: `${path}:${at + 1}` };
+}
+
+function inOwnFiles(claim: Claim, files: readonly OwnFile[]): Decision | null {
   let same: string | null = null;
-  for (const { path, text } of ownFiles) {
-    for (const [at, line] of text.split("\n").slice(0, MAX_LINES).entries()) {
-      if (line.length > MAX_LINE) continue;
-      const relation = relationOf(claim, claimOfText(line));
-      const where = `${path}:${at + 1}`;
-      if (relation === "opposite") {
-        return { kind: "stop", reason: "your_file_says_the_opposite", where };
-      }
-      if (relation === "same") same ??= where;
+  for (const { line, where } of linesIn(files)) {
+    const relation = relationOf(claim, claimOfText(line));
+    if (relation === "opposite") {
+      return { kind: "stop", reason: "your_file_says_the_opposite", where };
     }
+    if (relation === "same") same ??= where;
   }
   return same === null ? null : { kind: "stop", reason: "your_file_says_it", where: same };
+}
+
+/** The first line of the person about the same thing, so that they hear of it before their yes. */
+function lineAbout(claim: Claim, files: readonly OwnFile[]): string | null {
+  for (const { line, where } of linesIn(files)) {
+    if (relationOf(claim, claimOfText(line)) === "same_subject") return where;
+    if (everyName(claim).some((name) => names(line, name))) return where;
+  }
+  return null;
 }
 
 const everyName = (claim: Claim): string[] => [

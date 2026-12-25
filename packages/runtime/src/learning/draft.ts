@@ -1,6 +1,13 @@
 /** Makes the new version of a rule or a skill out of a lesson. It is only text here, and nothing is written yet. */
 import { canonicalSha256 } from "@harness/protocol";
-import { type KeptLesson, LESSONS_FILE, readLessons, writeLessons } from "./kept.ts";
+import {
+  inProject,
+  isLineOf,
+  type KeptLesson,
+  LESSONS_FILE,
+  readLessons,
+  writeLessons,
+} from "./kept.ts";
 import type { Language } from "./lesson.ts";
 import { type Decision, newestOf } from "./place.ts";
 import {
@@ -154,13 +161,6 @@ export function withSection(
   return `${above}\n\n${heading}\n\n${note}\n\n${lines}\n`;
 }
 
-/** A skill serves every project, and what a person said in one of them counts only there. */
-const inProject = ({ project_id, line }: KeptLesson, greek: boolean): string =>
-  greek ? `Στο project \`${project_id}\`: ${line}` : `In the project \`${project_id}\`: ${line}`;
-
-/** A line that `inProject` has written, with its project. */
-const IN_PROJECT = /^\s*- (?:Στο project|In the project) `([^`]+)`:/u;
-
 /** An artifact with its files, as the store keeps it. A trial puts it in place of the store's copy. */
 export type Artifact = Pick<Version, "artifact_id" | "kind" | "files">;
 type Text = Artifact;
@@ -205,8 +205,8 @@ export function textFor(version: Text, project_id: string, isEdited = false): st
   const file = files.get(isSkill ? SKILL_FILE : RULE_FILE);
   const text = (file?.toString("utf8") ?? "").replace(HEADER, "");
   if (isEdited) {
-    const isMine = (line: string) => (IN_PROJECT.exec(line)?.[1] ?? project_id) === project_id;
-    return text.split("\n").filter(isMine).join("\n").trim();
+    const mine = text.split("\n").filter((line) => isLineOf(line, project_id));
+    return mine.join("\n").trim();
   }
   if (!isSkill) return lessons.map((lesson) => `- ${lesson.line}`).join("\n");
   const { above, isGreek } = partsOf(text);

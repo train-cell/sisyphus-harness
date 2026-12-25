@@ -30,12 +30,12 @@ import {
 import type { Expectation, Language, Lesson } from "./lesson.ts";
 import { lessonLock, locked, STORE_LOCK } from "./lock.ts";
 import { Lineage, type OriginOf } from "./origin.ts";
-import { type Decision, type OwnFile, placeFor } from "./place.ts";
+import { type Decision, placeFor } from "./place.ts";
 import { read } from "./reading.ts";
 import { type Finding, recognize } from "./recognize.ts";
 import { recordedInKernel, roundsOf } from "./record.ts";
 import { type Claim, claimOf, ruleOf } from "./rule.ts";
-import { StoreShelf } from "./shelf.ts";
+import { type OwnFile, StoreShelf } from "./shelf.ts";
 import type { SkillDesk } from "./skill-desk.ts";
 import { type LessonTest, type Replayer, testOf, tryLesson } from "./trial.ts";
 import { changesOf, type DigestNow, digestsBelow, undoneIn } from "./undone.ts";
@@ -55,8 +55,10 @@ export interface LearnerDeps {
   readonly replay: Replayer;
   /** Called once before the first try: two tries take minutes and tokens, and the person hears of them before they begin. */
   readonly beforeTries?: (lesson: LessonToTry) => Promise<void>;
-  /** Null when the memory program is not there. Then only rules are changed or made. */
+  /** Null when the memory program is not there. Then no skill of the harness gets the line of a correction. */
   readonly skills: SkillDesk | null;
+  /** False when no run of this model reads a skill of the harness. Then nothing is learned into one: a try could not show anything. */
+  readonly readsSkills?: boolean;
   /** The files in which the person keeps rules for the AI, such as `AGENTS.md`. They are only read. */
   readonly ownFiles?: () => Promise<readonly OwnFile[]>;
   readonly flags?: readonly ContractTypes["FeatureFlag"][];
@@ -69,6 +71,8 @@ export interface LessonToTry {
   readonly language: Language;
   /** The run that went wrong. */
   readonly about: string;
+  /** From a hard task that worked in the end, and not from a word of the person. */
+  readonly isFromWork: boolean;
 }
 
 /** The runs of one conversation, oldest first. The last one has the newest message. */
@@ -123,9 +127,9 @@ export class Learner {
 
   /** Looks at the newest message, after its run has ended. It does nothing unless a flag is on. */
   watch(conversation: Conversation, signal: AbortSignal): Promise<Learned> {
-    const { flags = [], model } = this.#deps;
+    const { flags = [], model, readsSkills = true } = this.#deps;
     const corrections = learningIsOn("corrections", model.model_id, flags);
-    const experience = learningIsOn("experience", model.model_id, flags);
+    const experience = readsSkills && learningIsOn("experience", model.model_id, flags);
     return this.#inOrder(async () => {
       if (!corrections && !experience) return this.#told("learning_is_off", "correction", "en");
       const heard = await this.#heard(conversation.runs.slice(-RECENT_RUNS));
@@ -276,6 +280,10 @@ export class Learner {
       expects: commands.map((term) => ({ kind: "uses", term, places: ["command"] })),
     };
     const taught = round.source;
+    if (this.#deps.readsSkills === false) {
+      const { language } = hard;
+      return this.#ended("skills_are_off", { way, reason: "hard_task", language, taught });
+    }
     const refusal = refusalOf(
       { lesson: named, said: round.said, span: "always", request: null },
       this.#deps.redact,
@@ -336,7 +344,8 @@ export class Learner {
     const isClosed = await closed();
     if (isClosed !== null) return [isClosed, {}];
     const about = lead.about.run_id;
-    await this.#deps.beforeTries?.({ line, language: lead.language, about });
+    const isFromWork = lead.reason === "hard_task";
+    await this.#deps.beforeTries?.({ line, language: lead.language, about, isFromWork });
     const { outcome, not_run } = await tryLesson(
       test,
       { ...draft.guidance, about },
@@ -373,17 +382,18 @@ export class Learner {
       instead_of: decision.kind === "update" ? decision.replaces.map((old) => old.line) : [],
       test,
       not_run,
+      beside: decision.beside ?? null,
     };
     return ["proposed", { proposal }];
   }
 
   /** Where the lesson belongs now, and the text that it would give there. */
   async #plan(lead: Lead, example: string, test: LessonTest): Promise<Plan> {
-    const { system, appHome, project, skills } = this.#deps;
+    const { system, appHome, project, skills, readsSkills = true } = this.#deps;
     const { claim, line, language, request } = lead;
     const { project_id } = project;
     const ownFiles = (await this.#deps.ownFiles?.()) ?? [];
-    const shelf = new StoreShelf(system, appHome, project.root, skills);
+    const shelf = new StoreShelf(system, appHome, project.root, readsSkills ? skills : null);
     const decision = await placeFor({ claim, project_id, request, ownFiles }, shelf);
     if (decision.kind === "stop") return { decision, draft: null };
     const source = linkOf(lead.taught);

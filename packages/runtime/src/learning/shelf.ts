@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ContractTypes, KernelClient, MethodResults } from "@harness/protocol";
-import { RuntimeError } from "../errors.ts";
+import { codeOf, RuntimeError } from "../errors.ts";
 import { type KeptLesson, LESSONS_FILE, readLessons } from "./kept.ts";
 import type { SkillDesk } from "./skill-desk.ts";
 
@@ -32,6 +32,14 @@ export interface Shelved {
   readonly waiting: Version | null;
   /** The highest number that the store has, also of a version that the person did not want. The next one comes after it. */
   readonly highest?: string;
+  /** The text that is in place, when a person has written over it by hand. Then it is theirs, like a file of their own. */
+  readonly edited?: OwnFile;
+}
+
+/** A file of the person with rules for the AI. */
+export interface OwnFile {
+  readonly path: string;
+  readonly text: string;
 }
 
 export interface Shelf {
@@ -139,11 +147,26 @@ export class StoreShelf implements Shelf {
       waiting = newest === null || newest.sha256 === current ? null : newest;
     }
     if (live === null && waiting === null) return null;
+    const edited = live === null ? null : await this.#edited(live);
     return {
       live: live === null ? null : await this.#version(live),
       waiting: waiting === null ? null : await this.#version(waiting),
       highest: newestOfAll.version,
+      ...(edited === null ? {} : { edited }),
     };
+  }
+
+  /** What the person has made of the text in use. One that they have taken away is a text without a word. */
+  async #edited({ artifact_id, kind }: Manifest): Promise<OwnFile | null> {
+    const { drifted } = await this.#system.call("store.check_drift", { artifact_id });
+    if (!drifted) return null;
+    const name = kind === "skill" ? SKILL_FILE : RULE_FILE;
+    const path = join(this.#artifacts, artifact_id, "live", name);
+    const text = await readFile(path, "utf8").catch((error: unknown) => {
+      if (codeOf(error) !== "ENOENT") throw error;
+      return "";
+    });
+    return { path, text };
   }
 
   /** The versions that the person has refused or taken back. They wait for nobody, so the same words said again are a new lesson. */

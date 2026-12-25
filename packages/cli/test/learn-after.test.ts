@@ -64,7 +64,7 @@ const TOLD = {
     costs: "Ως 10 λεπτά και 60.000 tokens με το replay/replay-model.",
     free: "Το Ctrl-C σταματά μόνο αυτή τη δοκιμή.",
     later: "\n  sisyphus learn 'Χρησιμοποίησε pnpm, όχι npm.'",
-    stopped: "Η δοκιμή σταμάτησε και δεν γράφτηκε κανένας κανόνας.",
+    stopped: "Η δοκιμή σταμάτησε και δεν γράφτηκε τίποτα.",
     broke: "Η μάθηση διακόπηκε. Η εργασία σου και οι κανόνες μένουν όπως ήταν.",
   },
   "in English": {
@@ -72,7 +72,7 @@ const TOLD = {
     costs: "That takes at most 10 minutes and 60,000 tokens of replay/replay-model.",
     free: "Ctrl-C ends only this try.",
     later: "\n  sisyphus learn 'Use yarn, not npm.'",
-    stopped: "The try was stopped, and no rule was written.",
+    stopped: "The try was stopped, and nothing was written.",
     broke: "Learning broke off. Your task and the rules stay as they were.",
   },
 } as const;

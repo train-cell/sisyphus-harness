@@ -7,6 +7,7 @@ import type { Language } from "../history/language.ts";
 import type { LearnWords } from "../history/learn-words.ts";
 import { wordsIn } from "../history/words.ts";
 import type { Output } from "../output.ts";
+import { SKILLS_FLAG } from "../parts/skill.ts";
 import { hung, type Look } from "../show/look.ts";
 import { type Ground, TRIAL_CAPS, type Trial } from "./room.ts";
 
@@ -24,12 +25,17 @@ const TRIES = 2;
 const MINUTE = 60_000;
 
 /** What a person hears before anything is tried: the lesson, how long it takes at most and what it costs, and how to end it. */
-export function beforeLines({ line, language }: LessonToTry, { model, project }: Ground): string[] {
+export function beforeLines(
+  { line, language, isFromWork }: LessonToTry,
+  { model, project }: Ground,
+): string[] {
   const words = wordsIn(language).learn;
   const numbers = language === "el" ? "el-GR" : "en-US";
   const tokens = (TRIES * TRIAL_CAPS.max_tokens).toLocaleString(numbers);
   const minutes = (TRIES * TRIAL_CAPS.max_wall_ms) / MINUTE;
-  const lines = [words.heard, `  ${line}`, words.tries, words.costs(minutes, tokens, model.name)];
+  // What the harness has seen in its own work is no word of the person.
+  const what = isFromWork ? words.seen : words.heard;
+  const lines = [what, `  ${line}`, words.tries, words.costs(minutes, tokens, model.name)];
   if (!model.isLocal) {
     const most = (TRIES * TRIAL_CAPS.max_cost_usd).toFixed(2);
     lines.push(model.info.price === null ? words.noPrice : words.price(most));
@@ -64,7 +70,7 @@ export function learnedLines(learned: Learned, { width }: Pick<Look, "width">): 
   const opens = OPENS[code];
   if (opens !== undefined) lines.push(words.toAllow, `  ${BRAND.command} ${opens}`);
   if (proposal === null) return lines;
-  const { artifact_id, sha256, line, is_new, instead_of, kind, not_run } = proposal;
+  const { artifact_id, sha256, line, is_new, instead_of, kind, not_run, beside } = proposal;
   const title =
     kind === "skill"
       ? [words.changedSkill, words.newSkill][Number(is_new)]
@@ -73,6 +79,7 @@ export function learnedLines(learned: Learned, { width }: Pick<Look, "width">): 
   if (instead_of.length > 0) lines.push(words.insteadOf, ...instead_of.map((one) => `  ${one}`));
   if (not_run.length > 0)
     lines.push(words.notRun, ...not_run.map((one) => `  ${oneLine(one, 200)}`));
+  if (beside !== null) lines.push(words.beside, `  ${beside}`);
   return [...lines, ...yesLines(artifact_id, sha256, words)];
 }
 
@@ -80,6 +87,7 @@ export function learnedLines(learned: Learned, { width }: Pick<Look, "width">): 
 const OPENS: { readonly [code in LearnedCode]?: string } = {
   switched_off: "learn on",
   changes_are_off: "learn on --changes",
+  skills_are_off: `flags set ${SKILLS_FLAG.flag_id} on`,
 };
 
 /** The digest goes along, so the yes is to exactly the text that was tried. A skill is compared before anybody is asked about it. */

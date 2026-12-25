@@ -161,7 +161,7 @@ describe("a try gets no right", () => {
     expect(await resultsOf(second?.run_id ?? "")).toMatchObject([{ code: "ERR_DENIED" }]);
     expect(yesIn(said)[0]).toBe("");
     expect(flat(said)).toContain(
-      "Σε μία δοκιμή με τον κανόνα πήγε πάλι λάθος, οπότε δεν έγραψα τίποτα.",
+      "Σε μία δοκιμή με το μάθημα πήγε πάλι λάθος, οπότε δεν έγραψα τίποτα.",
     );
     expect(existsSync(shop.inProject("ξένο.txt"))).toBe(false);
   });

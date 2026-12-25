@@ -57,7 +57,7 @@ const SAID = {
     stays: "Όσα έχουν το ναι σου μένουν σε χρήση. Τα παίρνει πίσω το sisyphus undo.",
     open: "Ο πυρήνας αφήνει ακόμη το sisyphus evolve να αλλάζει κομμάτια. Κλείνει με:",
     already: "Η ίδια πρόταση περιμένει ήδη.",
-    didNotHelp: "Σε μία δοκιμή με τον κανόνα πήγε πάλι λάθος, οπότε δεν έγραψα τίποτα.",
+    didNotHelp: "Σε μία δοκιμή με το μάθημα πήγε πάλι λάθος, οπότε δεν έγραψα τίποτα.",
     room: "αυτό το έργο δεν έχει commit στο git για να αντιγραφεί",
     budget:
       "Ο προϋπολογισμός της ημέρας ή του μήνα έχει εξαντληθεί, οπότε η δοκιμή δεν έτρεξε και δεν προτάθηκε τίποτα.",
@@ -73,7 +73,7 @@ const SAID = {
     stays: "What you said yes to stays in use. sisyphus undo takes it back.",
     open: "The kernel still lets sisyphus evolve make or change parts. To close that too:",
     already: "The same proposal waits already.",
-    didNotHelp: "In one try with the rule it went wrong again, so I wrote nothing.",
+    didNotHelp: "In one try with the lesson it went wrong again, so I wrote nothing.",
     room: "this project has no commit in git to copy",
     budget:
       "The budget of the day or of the month is used up, so the trial did not run and nothing was proposed.",
@@ -102,7 +102,10 @@ describe("learn on and learn off", () => {
       for (const line of `${on}\n${off}`.split("\n")) expect([...line].length).toBeLessThan(81);
       if (name === "in Greek") {
         // The names of the flags are for `flags set`. Everything else is in the language of the person.
-        const words = `${on}\n${off}`.replace(/\(learning\.\w+\)|sisyphus( [\w-]+)*|skill/g, "");
+        const words = `${on}\n${off}`.replace(
+          /\((?:learning|skills)\.\w+\)|sisyphus( [\w.-]+)*|skill/g,
+          "",
+        );
         expect(words).not.toMatch(/[a-z]{3,}/i);
       }
     });

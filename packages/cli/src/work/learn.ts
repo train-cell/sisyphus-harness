@@ -3,7 +3,6 @@
  * it looks at the newest message of its conversation, before a new run it asks what the person has taken back, and `learn`
  * answers for the person. The learner decides what counts. What it proposes waits for the yes of the person (`learn yes`).
  */
-import { readProject } from "@harness/importers";
 import type { KernelClient } from "@harness/protocol";
 import {
   Learner,
@@ -15,8 +14,8 @@ import {
 } from "@harness/runtime";
 import { byForm } from "@harness/tools";
 import { wordsIn } from "../history/words.ts";
-import { memoryProgram } from "../parts/skill.ts";
-import { storedFlags } from "./flags.ts";
+import { memoryProgram, SKILLS_FLAG } from "../parts/skill.ts";
+import { isOn, storedFlags } from "./flags.ts";
 import {
   beforeLines,
   brokeLines,
@@ -25,6 +24,7 @@ import {
   laterLines,
   learnedLines,
 } from "./learn-lines.ts";
+import { ownFiles } from "./own-files.ts";
 import { groundOf, roomFor, type Trial } from "./room.ts";
 import { sweepTrials } from "./trial-copy.ts";
 
@@ -70,8 +70,10 @@ async function learnerFor(
 ): Promise<Learner> {
   const { appHome, project, model, trial } = place;
   const room = { appHome, system, project, trial };
+  const flags = await storedFlags(system);
   const deps: LearnerDeps = {
-    ...{ system, appHome, project, model, skills },
+    ...{ system, appHome, project, model, skills, flags },
+    readsSkills: isOn(SKILLS_FLAG.flag_id, model.model_id, flags),
     originOf: (runId) => originOf(system, runId),
     redact: byForm,
     replay: roomFor(room),
@@ -80,9 +82,7 @@ async function learnerFor(
       onTry(lesson.line);
       for (const text of beforeLines(lesson, ground)) trial.note(text);
     },
-    ownFiles: async () =>
-      (await readProject(project.root)).instructions.map(({ path, text }) => ({ path, text })),
-    flags: await storedFlags(system),
+    ownFiles: () => ownFiles(appHome, project.root),
   };
   return new Learner(deps);
 }

@@ -18,6 +18,7 @@ import type { LearnWords } from "../history/learn-words.ts";
 import { countedLines } from "../history/lines.ts";
 import { setFlagsAll } from "../history/status.ts";
 import { type Words, wordsIn } from "../history/words.ts";
+import { SKILLS_FLAG } from "../parts/skill.ts";
 import { findRun } from "../runs.ts";
 import { fit, wrapped } from "../show/look.ts";
 import { askPython, refusalIn } from "../trials/python.ts";
@@ -90,13 +91,13 @@ export const learnYes: Command = {
   options: {},
   summary: "say yes to a lesson that waits, so that it counts from the next run on",
   help: `ARTIFACT and DIGEST are the two words that the proposal of the lesson prints. You see exactly what changes before you say yes, and
-nothing counts before that. A skill is compared on other tasks first, and this command asks for that.`,
+nothing counts before that. A skill has to be compared on other tasks first (docs/guides/PROMOTION.md), and this command hands it over.`,
   run: yesCommand,
 };
 
 /**
  * Whether learning is on: both learning flags for every model, and the kill switch for new parts. A lesson that changes what is in use
- * needs the other kill switch as well.
+ * needs the other kill switch as well, and one for a skill needs tasks that get their skills.
  */
 async function statusOf(system: KernelClient) {
   const [rows, switches] = await Promise.all([
@@ -108,7 +109,8 @@ async function statusOf(system: KernelClient) {
     on: isOn(flag_id, EVERY_MODEL, rows),
   }));
   const { growth_enabled: new_parts, evolution_enabled: changes } = switches;
-  return { on: new_parts && flags.every(({ on }) => on), new_parts, changes, flags };
+  const skills = isOn(SKILLS_FLAG.flag_id, EVERY_MODEL, rows);
+  return { on: new_parts && flags.every(({ on }) => on), new_parts, changes, skills, flags };
 }
 
 type Status = Awaited<ReturnType<typeof statusOf>>;
@@ -128,9 +130,13 @@ async function tellStatus(
       status.on ? look.good(words.on) : words.off,
       line(corrections?.on === true, `${words.corrections} (${corrections?.flag_id})`),
       line(experience?.on === true, `${words.experience} (${experience?.flag_id})`),
+      line(status.skills, `${words.skills} (${SKILLS_FLAG.flag_id})`),
       line(status.new_parts, words.newParts),
       line(status.changes, words.changes),
       ...more(words, status),
+      ...(status.on && !status.skills
+        ? [words.forSkills, `  ${BRAND.command} flags set ${SKILLS_FLAG.flag_id} on`]
+        : []),
     ].join("\n"),
   );
   return EXIT.success;
@@ -196,6 +202,7 @@ async function yesCommand(invocation: Invocation): Promise<ExitCode> {
 
 export const handedOver = ({ candidate }: Proposal, words: LearnWords): string[] => [
   words.handedOver,
+  words.notAlone,
   words.seeIt,
   `  ${BRAND.command} evolve show ${candidate.candidate_id}`,
 ];
@@ -254,6 +261,8 @@ async function askEngine(io: Invocation["io"], appHome: string, words: Words): P
 /** Why the engine has proposed nothing: by its code where a command helps, and else in its own sentence. */
 function whyNot(why: Answer | undefined, words: LearnWords): string | null {
   if (why?.code === "learning_off") return `${words.offNow} ${BRAND.command} learn on`;
+  if (why?.code === "held") return words.byHand;
+  if (why?.code === "level") return `${words.notShown} ${BRAND.command} bench model PROVIDER/MODEL`;
   if (why?.code === "proposals_off")
     return `${words.proposalsOff} ${BRAND.command} flags set evolve.propose on`;
   return why?.reason ?? null;

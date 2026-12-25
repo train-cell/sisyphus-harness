@@ -6,11 +6,12 @@ import {
   readLessons,
   writeLessons,
 } from "../../src/learning/kept.ts";
-import { type Decision, type OwnFile, placeFor } from "../../src/learning/place.ts";
+import { type Decision, placeFor } from "../../src/learning/place.ts";
 import { claimOfText } from "../../src/learning/rule.ts";
 import {
   isNewer,
   nextVersion,
+  type OwnFile,
   RULE_FILE,
   type Shelf,
   type Shelved,

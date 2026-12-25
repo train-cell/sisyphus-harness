@@ -25,6 +25,8 @@ export type LearnedCode =
   | "switched_off"
   /** It would change a part that is in use, and the owner has not opened that. */
   | "changes_are_off"
+  /** It would be a skill, and no run of this model reads one. */
+  | "skills_are_off"
   | "works_without_it"
   | "does_not_help"
   | "learning_failed"
@@ -57,6 +59,8 @@ export interface Proposal {
   readonly test: LessonTest;
   /** The commands of the try with the lesson that nobody could allow. They were chosen, and they did not run (D47). */
   readonly not_run: readonly string[];
+  /** A line of the person that speaks of the same thing. It is not changed, and they hear where it is. */
+  readonly beside: string | null;
 }
 
 export interface Learned {
@@ -183,13 +187,17 @@ const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: str
     "This would change a rule or a skill that is in use, and you have not allowed that, so I wrote nothing.",
     "Αυτό θα άλλαζε κανόνα ή skill που ισχύει ήδη, και δεν το έχεις επιτρέψει, οπότε δεν έγραψα τίποτα.",
   ],
+  skills_are_off: [
+    "This would be a skill, and skills are not read now, so I wrote nothing.",
+    "Αυτό θα ήταν skill, και τα skills δεν διαβάζονται τώρα, οπότε δεν έγραψα τίποτα.",
+  ],
   works_without_it: [
-    "In one try it worked without a new rule, so I wrote nothing. One try can be chance.",
-    "Σε μία δοκιμή πέτυχε και χωρίς νέο κανόνα, οπότε δεν έγραψα τίποτα. Μία δοκιμή μπορεί να είναι τύχη.",
+    "In one try it worked without the lesson too, so I wrote nothing. One try can be chance.",
+    "Σε μία δοκιμή πέτυχε και χωρίς το μάθημα, οπότε δεν έγραψα τίποτα. Μία δοκιμή μπορεί να είναι τύχη.",
   ],
   does_not_help: [
-    "In one try with the rule it went wrong again, so I wrote nothing. One try can be chance.",
-    "Σε μία δοκιμή με τον κανόνα πήγε πάλι λάθος, οπότε δεν έγραψα τίποτα. Μία δοκιμή μπορεί να είναι τύχη.",
+    "In one try with the lesson it went wrong again, so I wrote nothing. One try can be chance.",
+    "Σε μία δοκιμή με το μάθημα πήγε πάλι λάθος, οπότε δεν έγραψα τίποτα. Μία δοκιμή μπορεί να είναι τύχη.",
   ],
   learning_failed: [
     "Learning broke off. No rule and no skill in use has changed.",

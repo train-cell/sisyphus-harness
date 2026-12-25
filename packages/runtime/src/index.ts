@@ -49,12 +49,12 @@ export {
 } from "./learning/learner.ts";
 export { lessonLock, locked } from "./learning/lock.ts";
 export type { OriginOf } from "./learning/origin.ts";
-export type { OwnFile } from "./learning/place.ts";
 export { recordedInKernel, roundsOf } from "./learning/record.ts";
 export {
   type Files,
   isAsListed,
   type Manifest,
+  type OwnFile,
   RULE_FILE,
   RULE_PREFIX,
   SKILL_FILE,

@@ -110,7 +110,6 @@ describe("the words", () => {
       forReport: ["ERR_APPROVAL_REQUIRED"],
       // The place is a path, which is as long as it is.
       isAt: [""],
-      ownSkill: [""],
     };
     for (const language of ["en", "el"] as const)
       for (const [name, word] of Object.entries(wordsIn(language).learn)) {

@@ -34,12 +34,12 @@ afterEach(async () => {
 const TOLD = {
   "in Greek": {
     heard: "Κρατάω τη διόρθωσή σου ως μάθημα:",
-    stopped: "Η δοκιμή σταμάτησε και δεν γράφτηκε κανένας κανόνας.",
+    stopped: "Η δοκιμή σταμάτησε και δεν γράφτηκε τίποτα.",
     later: "/learn 'Χρησιμοποίησε pnpm, όχι npm.'",
   },
   "in English": {
     heard: "I take your correction as a lesson:",
-    stopped: "The try was stopped, and no rule was written.",
+    stopped: "The try was stopped, and nothing was written.",
     later: "/learn 'Use yarn, not npm.'",
   },
 } as const;
