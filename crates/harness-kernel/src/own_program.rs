@@ -84,6 +84,17 @@ impl Program {
             })
     }
 
+    /// The Node of this installation: what `scripts/setup.sh` has linked, because a sandbox reads no folder of the installation.
+    pub fn node(&self) -> Result<PathBuf, KernelError> {
+        let linked = self.root()?.join(NODE);
+        let node = std::fs::read_link(&linked).unwrap_or(linked);
+        if node.is_absolute() && node.is_file() {
+            return Ok(node);
+        }
+        Err(self
+            .silent("the Node of this installation is not there. In a checkout: scripts/setup.sh"))
+    }
+
     /// Starts the program of this installation and asks it one thing. `path` is where it finds other programs, for one that needs any.
     pub fn ask(
         &self,

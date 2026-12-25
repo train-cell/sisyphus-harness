@@ -6,7 +6,7 @@ use crate::error::{Code, Result, TrustError};
 use crate::paths::{Access, CheckedPath, PathGuard};
 use crate::rules::{Hit, Pattern, RuleSet, Verdict};
 use harness_protocol::canonical::canonical_sha256;
-use harness_protocol::contracts_generated::organ_generated::PermissionName;
+use harness_protocol::contracts_generated::organ_generated::{PermissionGrant, PermissionName};
 use harness_protocol::contracts_generated::run_generated::RunMode;
 use serde_json::Value;
 use std::path::Path;
@@ -91,6 +91,13 @@ impl Engine {
             Ok(request) => self.check(&request),
             Err(error) => Decision::deny(UNKNOWN, error.message()),
         }
+    }
+
+    /// The same rules for an organ that works in the run: only what its manifest names is left.
+    #[must_use]
+    pub fn for_organ(mut self, grants: Vec<PermissionGrant>) -> Self {
+        self.rights = self.rights.for_organ(grants);
+        self
     }
 
     /// Decides again after a hook changed the arguments. A refusal of the first form stays.

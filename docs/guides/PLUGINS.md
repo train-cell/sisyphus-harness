@@ -117,6 +117,18 @@ The checks: `manifest`, `content_scan` (secrets, personal data, hidden character
 `cases_file`, `cases_run`, `negative_minimum`, `negative_battery`, `positive_accepted`, `own_tests`, `own_tests_not_trivial`,
 `host_errors_stay`, `host_hang_stopped`, `host_flood_bounded`.
 
+## How a plugin works in a run
+
+When a change with a tool pack is in use, the kernel runs its program for a run that asks (`trust.run_part`). Each question starts the program once:
+`run(input, { project })` gets the input and gives back one JSON value, or throws a refusal that the model reads.
+
+- It runs the version with which the run began. A version that was taken back, a part that you put away, and one that
+  reads your project while you change your rules end at once.
+- It has the rights of `organ.json` and nothing more: no network, no home folder, no key, no other program.
+- `project` is the folder of the project when the manifest has `fs_read` for `.`, and null otherwise. It can only be read, and what your rules close stays closed.
+- `fs_write` for `.` is the plugin's own copy of its files. That copy goes with the answer, so nothing is remembered between two questions.
+- It has 10 seconds unless the run gives it more, and at most two minutes. Its answer may be up to one megabyte.
+
 ## Tests of the organ
 
 `organ.json` names at least one test. A test is a command: either a text test or a program of the plugin.

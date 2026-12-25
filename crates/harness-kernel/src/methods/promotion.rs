@@ -94,7 +94,7 @@ pub fn propose(context: &Context<'_>, params: &Value) -> Result<Value, KernelErr
 }
 
 /// The kind of organ that an artifact is, when it is one (plan H3).
-const fn organ_kind(kind: ArtifactKind) -> Option<&'static str> {
+pub const fn organ_kind(kind: ArtifactKind) -> Option<&'static str> {
     match kind {
         ArtifactKind::Skill | ArtifactKind::Hook => Some("skill_hook"),
         ArtifactKind::TokenizerProfile | ArtifactKind::TokenizerCodec => Some("tokenizer"),

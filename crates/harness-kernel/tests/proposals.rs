@@ -162,6 +162,42 @@ fn nobody_proposes_a_change_of_the_judge_or_of_the_soul() {
 }
 
 #[test]
+fn a_plugin_is_of_the_kind_and_the_ring_that_it_says() {
+    let mut desk = Desk::new();
+    let trial = desk.trial("tool.one", "growth");
+    let mut refusal = |kind: &str, ring: &str, says: &str| {
+        let new = desk.stage("tool.one", kind, ring, &[("organ.json", says)]);
+        let ask = wish("cand-1", "tool.one", None, &new, &trial);
+        desk.refusal(ask)
+    };
+    let says = |kind: &str, ring: &str| format!(r#"{{"kind": "{kind}", "ring": "{ring}"}}"#);
+    for (kind, ring, says) in [
+        // What the owner would take for a skill is code of the host.
+        ("skill", "ring_2b", says("gateway", "ring_1")),
+        ("skill", "ring_2b", says("gateway", "ring_2b")),
+        ("mcp_policy", "ring_2b", says("toolpack", "ring_2a")),
+        ("mcp_policy", "ring_1", says("toolpack", "ring_2b")),
+        ("core_code", "ring_1", says("toolpack", "ring_1")),
+        ("prompt_module", "ring_2a", says("skill_hook", "ring_2a")),
+    ] {
+        assert_eq!(refusal(kind, ring, &says), "ERR_CONTRACT_RULE", "{says}");
+    }
+    let mut kept = |kind: &str, ring: &str, says: &str| {
+        let id = says.replace(|letter: char| !letter.is_ascii_lowercase(), "");
+        let new = desk.stage(&id, kind, ring, &[("organ.json", says)]);
+        let trial = desk.trial(&id, "growth");
+        let ask = wish(&format!("cand-{id}"), &id, None, &new, &trial);
+        let made = call(&mut desk.system, "promotion.propose", ask);
+        assert_eq!(made["candidate"]["trust_ring"], ring, "{says}");
+    };
+    kept("skill", "ring_2a", &says("skill_hook", "ring_2a"));
+    kept("mcp_policy", "ring_2b", &says("toolpack", "ring_2b"));
+    kept("core_code", "ring_1", &says("backend", "ring_1"));
+    // The kit says what is wrong with such a file.
+    kept("mcp_policy", "ring_2b", "nothing of the kind");
+}
+
+#[test]
 fn each_kind_of_change_has_its_own_switch() {
     let (mut desk, wish) = with_a_better_rule();
     for evolution in [false, true] {

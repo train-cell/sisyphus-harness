@@ -19,6 +19,7 @@ pub mod devices;
 pub mod evolving;
 pub mod fake;
 pub mod in_process;
+pub mod installed;
 pub mod kills;
 pub mod loss;
 pub mod machine;
