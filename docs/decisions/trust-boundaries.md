@@ -62,7 +62,12 @@ without it.
   warden and the next kernel never work on the same run, and nobody removes the folder while somebody else still looks. The kernel takes the
   same lock before it removes a folder. A new kernel does not touch the lock of a run that has no `ready` yet: its warden is just starting and
   would be refused. It does so only when the maker of the folder is gone for certain: that program holds a lock on the file `maker` as long as it
-  lives, and the file is older than a minute. The file `member` is removed first, because without it nobody looks like a member. A folder with the same name and another number is not removed.
+  lives, and the file is older than a minute. A folder with the same name and another number is not removed.
+- **Whoever removes a folder can be killed in the middle of it.** So its names go in a fixed order, and after each one the next kernel can still go
+  on: first `ready` and the pipe, because without them nobody looks for programs of this run any more; then `member`, because without it nobody
+  looks like a member, while without `canary` everybody would; then the rest; `held` and `maker` at the very end. An empty folder with such a name
+  goes too when it is private and older than a minute. Before, the system chose the order. Then sometimes only the file `held` was left, and that
+  folder stayed until macOS cleared its temporary files.
 - **A command gets its three streams and no other open file of the kernel.** The sandbox judges a path when it is opened, so a file that is open
   already is open for the command too: a test read a key of the home that way. The kernel can have such files from the program that started it.
   And macOS makes a pipe first and closes it for children after that, so of many commands that began at the same moment one could get the pipe of
@@ -115,8 +120,10 @@ without it.
   program no way to limit the memory of a whole run; on Linux a cgroup could do it, and that is not built.
 - On Linux a project without `.git` could get one from a sandboxed command, because `bwrap` cannot refuse a name that does not exist. It is put aside
   after the command like a new file of Ring 2B. Between the two something outside of the sandbox could read it.
-- A program that is killed after it has made the folder of a run and before the first file in it (`maker`) leaves an empty folder. Nobody removes
-  it, like the folders of versions before this file: they do not say whose they are.
+- A program that is killed after it has made the folder of a run and before the first file in it (`maker`) leaves an empty folder. A later kernel
+  removes it when it is a minute old and only its owner can change it. A file that carries a flag against every change (`chflags uchg`)
+  stays with its folder, and every later kernel tries it again. Folders of versions before this file stay when something is in them: they do
+  not say whose they are.
 - A person or an editor that makes a kept file by hand in the same project while a command runs finds it put aside, and the run names it.
 - Two things of a person can still get another name, and the run names both. A link that was there and showed nothing becomes a small text file with
   its target when a package behind it brings a kept file: an earlier command could have made that link. And a file `HEAD` is put aside when a command

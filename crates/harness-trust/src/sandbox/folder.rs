@@ -18,7 +18,8 @@ pub(super) const SIGN: &str = "inside";
 
 const PREFIX: &str = "harness-box-";
 
-/// Made first, and locked by the program that makes the folder as long as it lives. The system frees the lock also when it is killed.
+/// Made first, and locked by the program that makes the folder as long as it lives. The system frees the lock also when it is killed. It goes
+/// last too: with it the next kernel knows that a folder of which only a part is left is its to remove.
 const MAKER: &str = "maker";
 /// A program that has made this file and not locked it yet is not older than this.
 const FIRST_STEP: Duration = Duration::from_secs(60);
@@ -130,10 +131,129 @@ pub(super) fn remove_unused(top: &Path, _maker: &File) -> bool {
         Err(error) => is_missing(error),
     };
     if is_free {
-        // intentionally ignored: what cannot be removed stays in the folder for temporary files, which the system clears.
-        let _ = fs::remove_dir_all(top);
+        remove(top);
     }
     is_free
+}
+
+/// Removes a folder whose maker was killed before the first file in it, or after the last one. An empty folder says nothing of who made it,
+/// and to remove it takes nothing from anybody.
+pub(super) fn remove_empty(top: &Path) {
+    let is_old = || {
+        fs::symlink_metadata(top)
+            .ok()?
+            .modified()
+            .ok()?
+            .elapsed()
+            .ok()
+    };
+    if is_private(top) && is_old().is_some_and(|age| age >= FIRST_STEP) {
+        // intentionally ignored: with something in it the folder stays, and the system says so here.
+        let _ = fs::remove_dir(top);
+    }
+}
+
+/// The locks of a folder. Who has them may remove it.
+const LAST: [&str; 2] = ["held", MAKER];
+
+/// The names in a folder of a run, in the order in which they are removed. Whoever removes it can be killed after each one, and the next
+/// kernel must be able to go on. First `ready` and the pipe, because without them nobody looks for programs of this run any more. Then the file that says
+/// who belongs to the run, before the one that keeps everybody else out: without `member` nobody looks like a program of the run, and without
+/// `canary` everybody could. The two locks go last, and only when nothing else is left: without them no kernel comes for the folder again.
+fn order(top: &Path) -> Vec<PathBuf> {
+    const FIRST: [&str; 3] = ["ready", "life", "member"];
+    let entries = fs::read_dir(top).into_iter().flatten().flatten();
+    let others = entries
+        .map(|entry| entry.path())
+        .filter(|path| !FIRST.iter().chain(&LAST).any(|name| path.ends_with(name)));
+    let named = |name: &str| top.join(name);
+    FIRST
+        .map(named)
+        .into_iter()
+        .chain(others)
+        .chain(LAST.map(named))
+        .filter(|path| fs::symlink_metadata(path).is_ok())
+        .collect()
+}
+
+fn remove(top: &Path) {
+    // intentionally ignored: what cannot be opened stays behind, and removing the rest goes on.
+    let _ = open_folder(top);
+    for path in order(top) {
+        let is_lock = LAST.iter().any(|name| path.ends_with(name));
+        if is_lock && holds_more(top) {
+            return;
+        }
+        remove_one(&path);
+    }
+    // intentionally ignored: an empty folder that stays goes with a later kernel.
+    let _ = fs::remove_dir(top);
+}
+
+/// True when something beside the locks is there, or when nobody can say so.
+fn holds_more(top: &Path) -> bool {
+    let is_lock = |entry: fs::DirEntry| LAST.iter().any(|name| entry.path().ends_with(name));
+    fs::read_dir(top).map_or(true, |mut entries| {
+        !entries.all(|entry| entry.is_ok_and(is_lock))
+    })
+}
+
+fn remove_one(path: &Path) {
+    let is_folder = fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir());
+    if is_folder {
+        remove_tree(path);
+    } else {
+        // intentionally ignored: what cannot be removed keeps its folder there, and every later kernel tries it again.
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Removes a folder in which a command has worked, however deep it is. A command can put folders into each other until no path reaches the last
+/// one, and until a function that calls itself for each of them has no stack left, which ends the whole kernel. So every folder comes up to the
+/// top before anybody looks into it. Whoever goes on after a kill finds it there. A command can also take away its own rights to a folder, so each
+/// one is opened. Links are not followed. What cannot be removed stays, and the folder with it.
+pub fn remove_tree(top: &Path) {
+    let mut waiting = vec![top.to_path_buf()];
+    let mut number = 0_u64;
+    while let Some(folder) = waiting.pop() {
+        // intentionally ignored here and below: what cannot be opened, moved or removed stays, and the rest goes.
+        let _ = open_folder(&folder);
+        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                let _ = fs::remove_file(path);
+            } else if folder == top {
+                waiting.push(path);
+            } else {
+                let up = free_name(top, &mut number);
+                // One that its owner may not change cannot be moved.
+                if open_folder(&path)
+                    .and_then(|()| fs::rename(&path, &up))
+                    .is_ok()
+                {
+                    waiting.push(up);
+                }
+            }
+        }
+        if folder != top {
+            let _ = fs::remove_dir(&folder);
+        }
+    }
+    let _ = fs::remove_dir(top);
+}
+
+fn free_name(top: &Path, number: &mut u64) -> PathBuf {
+    loop {
+        *number += 1;
+        let name = top.join(format!("up-{number}"));
+        if fs::symlink_metadata(&name).is_err() {
+            return name;
+        }
+    }
+}
+
+fn open_folder(folder: &Path) -> std::io::Result<()> {
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o700))
 }
 
 impl PrivateFolder {
@@ -307,28 +427,8 @@ impl Drop for PrivateFolder {
         if held.is_none() {
             return;
         }
-        // This file goes first. Without it nobody looks like a program of the run. Without the canary everybody could.
-        // intentionally ignored: a folder that is not whole any more is no ground for a signal, so the order is a second wall.
-        let _ = fs::remove_file(self.member());
-        open_folders(&self.top);
-        // intentionally ignored: what cannot be removed stays in the folder for temporary files, which the system clears.
-        let _ = fs::remove_dir_all(&self.top);
+        remove(&self.top);
         drop(held);
-    }
-}
-
-/// Makes every folder removable. A program may have taken away its own rights to a folder. Links are not followed.
-pub(super) fn open_folders(top: &Path) {
-    let mut waiting = vec![top.to_path_buf()];
-    while let Some(folder) = waiting.pop() {
-        // intentionally ignored: what cannot be opened stays behind, and removing the rest goes on.
-        let _ = fs::set_permissions(&folder, fs::Permissions::from_mode(0o700));
-        let entries = fs::read_dir(&folder).into_iter().flatten().flatten();
-        waiting.extend(
-            entries
-                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-                .map(|entry| entry.path()),
-        );
     }
 }
 
