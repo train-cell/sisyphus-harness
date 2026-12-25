@@ -237,6 +237,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const ofModel = { modelId: model.info.id, providerId: model.provider.id };
   const onProblem = ({ hook_id, text }: HookProblem) => note(`the hook ${hook_id}: ${text}`);
   const forHooks = { appHome, folders: [...options.hookFolders], run, flags: rows, ...ofModel };
+  // A trial keeps no note, reads nothing of the past and starts no helper, and a hook that only watches does not hear of it (D47).
+  const isTrial = options.asking.trial === true;
   const helpers =
     options.helpers === undefined
       ? null
@@ -248,7 +250,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           close,
         );
   const ownTools = opened.add(
-    new OwnTools({ appHome, modelId: model.info.id, flags: rows, system, helpers }),
+    new OwnTools({
+      ...{ appHome, modelId: model.info.id, system, helpers },
+      flags: isTrial ? [] : rows,
+    }),
     close,
   );
   for (const [source, more] of Map.groupBy(
@@ -263,6 +268,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const settings = { ...usual, outputBytes: Math.min(usual.outputBytes, effort.toolOutputBytes) };
   const hooks = await connectHooks({
     ...forHooks,
+    guardsOnly: isTrial,
     misfit: ({ tool_name, arguments: values }) => misfitOf(registry.get(tool_name ?? ""), values),
     requestsOf: async ({ tool_name, arguments: values }) => {
       const tool = registry.get(tool_name ?? "");
