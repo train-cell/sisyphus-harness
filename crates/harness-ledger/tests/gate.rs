@@ -8,12 +8,13 @@ use common::candidates::{proposal, trial};
 use common::exams::{Work, ran, work};
 use common::runs::{SESSION, submit_goal};
 use common::{Home, fresh_clocked, hash_of, seed_session_on};
-use harness_ledger::arena::{self, Allowance, NewArenaRun, NewExperiment, Split};
+use harness_ledger::arena::{self, Allowance, NewArenaRun, NewExperiment, NewResult, Split};
 use harness_ledger::evolution::candidates::CandidateStatus as Status;
 use harness_ledger::evolution::gate::{self, Known};
 use harness_ledger::evolution::pages::{self, Filter};
 use harness_ledger::evolution::proposals::{self, Proposal};
 use harness_ledger::{FixedClock, Ledger, LedgerError};
+use harness_protocol::canonical::canonical_sha256;
 use rusqlite::Transaction;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -397,6 +398,46 @@ fn a_change_whose_new_version_has_run_does_not_get_a_second_try_because_of_the_t
 }
 
 #[test]
+fn another_world_gives_a_second_try_only_before_the_new_version_has_run() {
+    for (check, code) in [
+        ("critic", "REJECT_ABILITY_LEVEL"),
+        ("runs", "REJECT_NO_WALL"),
+        ("runs", "REJECT_SCORER_CHANGED"),
+        ("base", "REJECT_STALE_BASE"),
+    ] {
+        let changed = decision("reject", &[(check, "failed", code)]);
+        // Only the old version has run, so nobody knows anything about the change.
+        let before = world();
+        before
+            .run_for("usual", "baseline", &before.ledger.now())
+            .unwrap();
+        assert!(before.decide(&changed, true).unwrap().is_untried, "{code}");
+        assert!(before.register("plan-two", Some(ID)).is_err(), "{code}");
+        before.comes_again().unwrap();
+
+        // Whoever has seen numbers that prove nothing could change the judge and draw again, until they are good by chance.
+        for has_a_word in [false, true] {
+            let after = world();
+            after.run("compared", &after.ledger.now()).unwrap();
+            if has_a_word {
+                let few = decision("defer", &[("regression", "open", "DEFER_UNDECIDED")]);
+                after.decide(&few, true).unwrap();
+            }
+            let ended = after.decide(&changed, true).unwrap();
+            assert_eq!(
+                (ended.candidate.status, ended.is_untried),
+                (Status::Undecided, false),
+                "{code}"
+            );
+            let again = after.comes_again().unwrap_err();
+            assert_eq!(again.code(), "ERR_CHANGE_KNOWN", "{code}");
+            let second = after.register("plan-two", Some(ID)).unwrap_err();
+            assert_eq!(second.code(), "ERR_TRIAL_KNOWN", "{code}");
+        }
+    }
+}
+
+#[test]
 fn an_undecided_change_does_not_come_back_beside_an_open_one() {
     let world = world();
     world
@@ -575,6 +616,44 @@ fn the_ledger_says_when_something_was_told_and_not_the_one_who_tells_it() {
 }
 
 #[test]
+fn the_ledger_keeps_every_attempt_that_it_was_told_of() {
+    let world = world();
+    world.run("one", &world.ledger.now()).unwrap();
+    let told = || {
+        let run = world.known().runs.remove(0);
+        (run.results, run.results_sha256)
+    };
+    assert_eq!(told(), (0, canonical_sha256(&json!([]))));
+    // Nothing is known of this one but its outcome. A member that nobody has named stays out, and what is unknown is null.
+    let first = json!({
+        "task_id": "task-1", "repetition": 0, "attempt": 1, "outcome": "crashed", "isolation": null, "turns": null,
+        "tool_errors": null, "wall_ms": null, "evidence_sha256": hash_of("one"),
+        "usage": {"input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null, "cost_usd": null},
+    });
+    let second = json!({
+        "task_id": "task-1", "repetition": 0, "attempt": 2, "outcome": "solved", "isolation": "macos-sandbox-exec", "turns": 3,
+        "tool_errors": 1, "wall_ms": 1200, "evidence_sha256": hash_of("two"),
+        "usage": {
+            "input_uncached_tokens": 1000, "input_cached_tokens": 20, "cache_write_tokens": 4, "output_tokens": 30,
+            "reasoning_tokens": 2, "cost_usd": 0.1, "cost_source": "dated_price_table",
+        },
+    });
+    let tell = |result: &Value| {
+        let result: NewResult = serde_json::from_value(result.clone()).unwrap();
+        arena::record_result(&world.ledger, "one", &result).map(drop)
+    };
+    tell(&second).unwrap();
+    tell(&first).unwrap();
+    let both = (2, canonical_sha256(&json!([first, second])));
+    assert_eq!(told(), both, "in the order of their numbers");
+    // Whoever makes the attempts once more has other results, and the first ones stay.
+    let mut again = second;
+    again["outcome"] = json!("failed");
+    assert_eq!(tell(&again).unwrap_err().code(), "ERR_COMMAND_CONFLICT");
+    assert_eq!(told(), both);
+}
+
+#[test]
 fn a_word_about_another_trial_opens_no_unseen_tasks() {
     let world = world();
     world.register("plan-two", None).unwrap();
@@ -671,6 +750,12 @@ fn an_answer_belongs_to_the_version_and_not_to_the_trial() {
             "the second question",
         )
     };
+    // Whoever can guess the next question has an answer to it before anybody has asked.
+    let guessed = Work {
+        goal: "the second question".into(),
+        ..work("guessed")
+    };
+    ran(&world.ledger, &guessed);
     world.ledger.write(ask).unwrap();
     let second = Work {
         goal: "the second question".into(),

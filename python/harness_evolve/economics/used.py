@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Iterable, Iterator, Sequence
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -16,7 +17,7 @@ from harness_eval.arena.finished import attempts_so_far
 from harness_eval.arena.journal import JOURNAL
 from harness_eval.arena.record import Attempt
 from harness_eval.gate.evidence import tokens_of
-from harness_eval.gate.trial import FILE, LABEL, read
+from harness_eval.gate.trial import CANDIDATE, FILE, LABEL, read
 
 from harness_evolve.observe.record import Json
 
@@ -107,12 +108,15 @@ class Spending:
         )
         tokens = _tokens(attempts, each)
         if _does_not_fit(tokens, each, self._tokens, left):
-            return _why(f"{sum(one or 0 for one in tokens):,}", f"{self._tokens:,} tokens", left)
+            who = _who(attempts, tokens, each)
+            used = f"{sum(one or 0 for one in tokens):,}"
+            return _why(who, used, f"{self._tokens:,} tokens", left)
         if self._dollars is not None:
-            costs = _costs(folder, attempts)
-            if _does_not_fit(costs, self._dollars / self._attempts, self._dollars, left):
-                used = math.fsum(one or 0 for one in costs)
-                return _why(f"{used:.2f}", f"{self._dollars:.2f} dollars", left)
+            costs, part = _costs(folder, attempts), self._dollars / self._attempts
+            if _does_not_fit(costs, part, self._dollars, left):
+                who = _who(attempts, costs, part)
+                used = f"{math.fsum(one or 0 for one in costs):.2f}"
+                return _why(who, used, f"{self._dollars:.2f} dollars", left)
         return None
 
     def _attempts_in(self, place: Path) -> list[Attempt | None]:
@@ -129,10 +133,26 @@ def _does_not_fit(used: Sequence[float | None], each: float, set_aside: float, l
     return any(one > each for one in known) and set_aside - math.fsum(known) < left * each
 
 
-def _why(used: str, set_aside: str, left: int) -> str:
+def _who(
+    attempts: Sequence[Attempt | None], used: Sequence[float | None], each: float
+) -> dict[str, int]:
+    """How many attempts of each version have gone over their part. When the old one does, the
+    trial needs more money, and when only the new one does, that says something about the change."""
+    above = Counter(
+        "new" if attempt is not None and attempt.arm == CANDIDATE else "old"
+        for attempt, one in zip(attempts, used, strict=True)
+        if one is not None and one > each
+    )
+    return {name: above[name] for name in ("old", "new") if above[name]}
+
+
+def _why(who: Mapping[str, int], used: str, set_aside: str, left: int) -> str:
+    names = [
+        f"{count} attempt{'s' * (count > 1)} of the {name} version" for name, count in who.items()
+    ]
     return (
-        f"an attempt has used more than its part: {used} of the {set_aside} that were set aside "
-        f"are gone, and the rest is not enough for {left} more attempts"
+        f"{' and '.join(names)} used more than one attempt may: {used} of the {set_aside} that "
+        f"were set aside are gone, and the rest is not enough for {left} more attempts"
     )
 
 
