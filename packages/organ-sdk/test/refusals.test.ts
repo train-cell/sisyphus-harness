@@ -8,7 +8,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { systemNode } from "@harness/hooks";
+import { systemNode } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { KernelHome } from "../../runtime/test/support/kernel-run.ts";
 import { answerOf, commandWords, loadSource, type PluginAnswer, PluginRun } from "../src/index.ts";

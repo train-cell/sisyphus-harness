@@ -6,8 +6,6 @@
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { approveHook, readHook, withdrawHook } from "@harness/hooks";
-import { textFor } from "@harness/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   momentsAfter,
@@ -17,6 +15,7 @@ import {
   Zone,
 } from "../../cron/src/index.ts";
 import { parseOutbound } from "../../gateways/src/core/types.ts";
+import { approveHook, readHook, withdrawHook } from "../../hooks/src/index.ts";
 import {
   about,
   endScene,
@@ -26,6 +25,7 @@ import {
   scene,
 } from "../../hooks/test/kernel/support.ts";
 import { AT } from "../../hooks/test/support/folder.ts";
+import { textFor } from "../../runtime/src/index.ts";
 import { loadCases, loadSource, ORGAN_KINDS } from "../src/index.ts";
 import { removeFolders } from "./support/folder.ts";
 import { failing, kit, KIT_WAIT as WAIT } from "./support/kit.ts";

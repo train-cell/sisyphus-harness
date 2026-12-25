@@ -9,8 +9,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type KernelClient, PROTOCOL_VERSION } from "@harness/protocol";
-import { type Clock, systemClock } from "@harness/runtime";
+import { type KernelClient, MAX_OUTPUT_BYTES, PROTOCOL_VERSION } from "@harness/protocol";
 import {
   CASES_FILE,
   canonicalJson,
@@ -38,8 +37,6 @@ import { findingsOf } from "./scan.ts";
 
 /** Fewest counted cases that the plugin must hold. Each organ is tested against at least this many refusals. */
 export const MIN_NEGATIVE = 10;
-/** The output of a hook above this many bytes is not an answer. It is the same limit that the hook runner uses. */
-const OUTPUT_LIMIT_BYTES = 64 * 1024;
 /** The longest time of one case or one test, and of all cases or all tests together. The kernel waits ten minutes for the whole kit. */
 const ONE_TIMEOUT_MS = 60_000;
 const ALL_TIMEOUT_MS = 180_000;
@@ -85,6 +82,10 @@ export interface Check {
   /** Safe to show: file names, line numbers and case IDs, never the text that was found or the values of the inputs. */
   readonly detail: string;
 }
+
+/** The time in ms since 1970, for the date of the report. */
+type Clock = { readonly now: () => number };
+const systemClock: Clock = { now: () => Date.now() };
 
 export interface CheckEnv {
   /** A folder for the kit's own work. The kit makes one folder in it and removes that folder when it is done. */
@@ -570,7 +571,7 @@ async function judge(plugin: Plugin, ctx: Context): Promise<Conformance> {
   checks.push(
     await attempt("host_flood_bounded", async () => {
       const { end, answer } = await probe("flood", ctx, PROBE_TIMEOUT_MS);
-      if (end !== null && end.outputBytes > OUTPUT_LIMIT_BYTES && !answer.ok)
+      if (end !== null && end.outputBytes > MAX_OUTPUT_BYTES && !answer.ok)
         return pass("host_flood_bounded", `${end.outputBytes} bytes, not read as an answer`);
       return fail("host_flood_bounded", null, "a flooding plugin was read as an answer");
     }),

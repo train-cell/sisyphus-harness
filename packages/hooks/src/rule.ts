@@ -8,8 +8,8 @@
  * the rules of the product or of the owner have to say it.
  */
 import { createHash } from "node:crypto";
+import { commandLine } from "@harness/protocol";
 import { HookError } from "./errors.ts";
-import { lineOf } from "./program.ts";
 
 const EMPTY = `# Rules of the owner. The kernel reads this file again when it has changed.
 version = 1
@@ -30,9 +30,9 @@ export function ruleText(hookId: string, words: readonly string[]): string {
     `prefix = [${words.map(text).join(", ")}]`,
     "reads_only = true",
     `reason = ${text(`The owner approved the hook ${hookId}.`)}`,
-    `match = [${text(lineOf(words))}]`,
+    `match = [${text(commandLine(words))}]`,
     // One word less is never enough, whatever the words are. An example that fits would spoil the whole file.
-    `not_match = [${text(lineOf(words.slice(0, -1)))}]`,
+    `not_match = [${text(commandLine(words.slice(0, -1)))}]`,
     endOf(hookId),
     "",
   ].join("\n");

@@ -8,14 +8,25 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type HookEnd, HookError, KernelHookRunner, systemNode } from "@harness/hooks";
-import type { KernelClient } from "@harness/protocol";
-import type { RunGrant, TaskContract } from "@harness/runtime";
+import {
+  type ContractTypes,
+  commandLine,
+  type KernelClient,
+  type MethodResults,
+  type ProgramEnd,
+  ProgramError,
+  ProgramRunner,
+  systemNode,
+} from "@harness/protocol";
 import { OrganError } from "./errors.ts";
 import { HOST_SCRIPT } from "./host.ts";
 import type { PermissionName } from "./kinds.ts";
 import type { Plugin } from "./plugin.ts";
 import { WHOLE_SCOPE } from "./policy.ts";
+
+type Contract = ContractTypes["TaskContract"];
+/** What the kernel gives for a new run. */
+type Grant = MethodResults["run.submit"];
 
 /** The program that the kit runs. Every plugin that has a program has this one. */
 export const ENTRY = "entry.mjs";
@@ -28,7 +39,7 @@ export type PluginAnswer =
 export interface PluginEnd {
   readonly answer: PluginAnswer;
   /** How the program has ended, or null when its output was no text. */
-  readonly end: HookEnd | null;
+  readonly end: ProgramEnd | null;
 }
 
 export interface RunOptions {
@@ -62,13 +73,13 @@ export function modeOf(plugin: Plugin): "plan" | "accept_edits" {
 /** A run that the SDK started. Each command is a word list; the kernel allows only the commands that the rules name. */
 export class PluginRun {
   readonly #options: RunOptions;
-  readonly #grant: RunGrant;
-  readonly #runner: KernelHookRunner;
+  readonly #grant: Grant;
+  readonly #runner: ProgramRunner;
 
-  private constructor(options: RunOptions, grant: RunGrant) {
+  private constructor(options: RunOptions, grant: Grant) {
     this.#options = options;
     this.#grant = grant;
-    this.#runner = new KernelHookRunner({
+    this.#runner = new ProgramRunner({
       appHome: options.appHome,
       run: grant.run,
       client: options.client,
@@ -116,13 +127,13 @@ export class PluginRun {
       const end = await this.command(words, { files, input, project }, timeoutMs, signal);
       return { answer: answerOf(end), end };
     } catch (error) {
-      if (!(error instanceof HookError)) throw error;
-      if (error.code === "ERR_HOOK_INPUT")
+      if (!(error instanceof ProgramError)) throw error;
+      if (error.code === "ERR_PROGRAM_INPUT")
         throw new OrganError(
           "ERR_TOO_LARGE",
           "the input and the list of the files are longer than a program can be given",
         );
-      if (error.code === "ERR_HOOK_ANSWER") return { answer: NO_ANSWER, end: null };
+      if (error.code === "ERR_PROGRAM_OUTPUT") return { answer: NO_ANSWER, end: null };
       throw error;
     }
   }
@@ -133,7 +144,7 @@ export class PluginRun {
     body: unknown,
     timeoutMs: number,
     signal: AbortSignal = new AbortController().signal,
-  ): Promise<HookEnd> {
+  ): Promise<ProgramEnd> {
     return this.#runner.run({ words, input: JSON.stringify(body), timeoutMs }, signal);
   }
 
@@ -157,7 +168,7 @@ const NO_ANSWER: PluginAnswer = {
  * Reads the last line of the output as the answer of the host. The host ends with 0 after every answer, so a program that was stopped or
  * has crashed has given none, whatever it had printed before.
  */
-export function answerOf(end: HookEnd): PluginAnswer {
+export function answerOf(end: ProgramEnd): PluginAnswer {
   if (end.end === "deadline")
     return { ok: false, code: "ERR_NO_END", message: "the plugin did not end in time" };
   if (end.end !== "exited" || end.code !== 0) return NO_ANSWER;
@@ -187,7 +198,7 @@ export function commandWords(plugin: Plugin, entry: string = ENTRY): string[] {
   return [...nodeWords(plugin), "--input-type=module", "-e", HOST_SCRIPT, "--", entry];
 }
 
-function contractFor(options: RunOptions, sessionId: string): TaskContract {
+function contractFor(options: RunOptions, sessionId: string): Contract {
   return {
     run_id: `plugin-${randomUUID()}`,
     session_id: sessionId,
@@ -220,9 +231,6 @@ const ruleId = (words: readonly string[], readsOnly: boolean): string =>
 
 /** The exact text of one rule: the command with every word, and examples that the kernel checks when it reads the file. */
 function ruleText(words: readonly string[], readsOnly: boolean): string {
-  const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
-  const line = words.map(quoted).join(" ");
-  const short = words.slice(0, -1).map(quoted).join(" ");
   const toml = (text: string) => JSON.stringify(text).replaceAll("\u007f", "\\u007f");
   return [
     "[[command]]",
@@ -231,8 +239,8 @@ function ruleText(words: readonly string[], readsOnly: boolean): string {
     `prefix = [${words.map(toml).join(", ")}]`,
     `reads_only = ${readsOnly}`,
     `reason = ${toml("The SDK starts this program of a plugin in its run.")}`,
-    `match = [${toml(line)}]`,
-    `not_match = [${toml(short)}]`,
+    `match = [${toml(commandLine(words))}]`,
+    `not_match = [${toml(commandLine(words.slice(0, -1)))}]`,
     "",
   ].join("\n");
 }

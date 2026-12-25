@@ -5,7 +5,6 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { systemClock } from "@harness/runtime";
 import { afterAll, describe, expect, it } from "vitest";
 import { kernelsOf } from "../../protocol/test/client/support/real-kernel.ts";
 import { checkPlugin, loadSource, type Report } from "../src/index.ts";
@@ -105,7 +104,7 @@ if ((await run({ text: "Γεια" })).letters !== 4) process.exit(1);
       const root = goodSkill(projectFolder());
       const scratch = shortScratch();
       // stands in: the clock of the computer, because a fixed moment has to come back in the report
-      const clock = { ...systemClock, now: () => Date.UTC(2026, 11, 24, 12, 0, 0) };
+      const clock = { now: () => Date.UTC(2026, 11, 24, 12, 0, 0) };
       const conformance = await checkPlugin(loadSource(root), { scratch, clock });
       expect(conformance.checked_utc).toBe("2026-12-24T12:00:00.000Z");
     },
