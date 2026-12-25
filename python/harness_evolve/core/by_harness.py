@@ -3,7 +3,8 @@
 It reads `{"step": …, "tree": …, "order": …}` and gives the order to `run` of the command line. That
 works in that folder like in every project: with the tools, the limits and the sandbox of a run that
 nobody watches. So it may change files there, and what would need a yes is refused. The kernel knows
-the run as a trial, and nobody learns from it.
+the run as a trial, and nobody learns from it. At its end it starts no tests of the project: those
+of the first step have to fail, and the engine looks at both steps itself.
 """
 
 from __future__ import annotations
@@ -29,7 +30,8 @@ def main(arguments: list[str] | None = None) -> int:
     options.add_argument("--max-tokens", type=int, help="for each of the two steps")
     given = options.parse_args(arguments)
     asked = json.load(sys.stdin)
-    words = ["run", "-", "--json", "--no-servers", "--mode", "accept-edits"]
+    words = ["run", "-", "--json", "--no-servers", "--no-check"]
+    words += ["--mode", "accept-edits"]
     words += ["--model", given.model, "--project", asked["tree"], "--budget", "large"]
     words += ["--max-cost", given.max_cost] if given.max_cost else []
     words += ["--max-tokens", str(given.max_tokens)] if given.max_tokens else []

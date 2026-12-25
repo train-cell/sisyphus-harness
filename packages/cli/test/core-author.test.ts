@@ -3,7 +3,7 @@
  * `run`, in a folder that it was told. The program, the engine and the kernel are real, and the model says what a test wants.
  */
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { says, text } from "../../runtime/test/support/replay.ts";
@@ -67,6 +67,15 @@ describe("the harness as an author", () => {
     const { runs: trials } = await shop.at.system.call("run.list", wish);
     expect(trials.map(({ state }) => state)).toEqual(["succeeded"]);
     expect(await runs()).toHaveLength(1);
+  });
+
+  it("starts no tests of the project at the end, because new ones have to fail", async () => {
+    const server = await shop.scene([writes("α.test.ts", "// red\n"), says(text("Έγινε."))]);
+    const scripts = { test: "touch ran.txt; false" };
+    writeFileSync(shop.inProject("package.json"), JSON.stringify({ scripts }));
+    expect(await author("Γράψε ένα τεστ που αποτυγχάνει.")).toMatchObject({ exit: 0 });
+    expect(existsSync(shop.inProject("ran.txt"))).toBe(false);
+    expect(server.player.requests).toHaveLength(2);
   });
 
   it("refuses what would need the word of a person, and does not wait for one", async () => {

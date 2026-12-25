@@ -6,7 +6,7 @@ import { parseStrict } from "../../../packages/protocol/src/index.ts";
 import { ExperimentError } from "./errors.ts";
 import { HERE } from "./settings.ts";
 
-const PROGRAM = resolve(HERE, "../../packages/cli/src/bin.ts");
+const PROGRAM = "packages/cli/src/bin.ts";
 /** After Ctrl-C the program ends its helpers first. */
 const END_MS = 20_000;
 
@@ -27,6 +27,8 @@ export interface Asked {
   readonly env: NodeJS.ProcessEnv;
   readonly cwd: string;
   readonly signal: AbortSignal;
+  /** The checkout whose program it is. Without it that is this one. */
+  readonly checkout?: string;
 }
 
 /** What the arm needs of the answer of `run --json`. */
@@ -45,10 +47,11 @@ export async function runProduct(words: readonly string[], asked: Asked): Promis
 /** Any command. `goal` is what stands on its standard input. */
 export async function runCommand(
   words: readonly string[],
-  { goal, env, cwd, signal }: Asked,
+  { goal, env, cwd, signal, checkout = resolve(HERE, "../..") }: Asked,
 ): Promise<Output> {
   const began = performance.now();
-  const program = spawn(process.execPath, [PROGRAM, ...words], { cwd, env, stdio: "pipe" });
+  const file = resolve(checkout, PROGRAM);
+  const program = spawn(process.execPath, [file, ...words], { cwd, env, stdio: "pipe" });
   let [out, notes] = ["", ""];
   program.stdout.setEncoding("utf8").on("data", (piece: string) => {
     out += piece;

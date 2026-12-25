@@ -130,7 +130,7 @@ class Room:
         if has_history:
             _remember(tree)
         given = set(give_packages(self._checkout, tree))
-        _give_programs(self._tools.programs, tree / BUILT / "debug")
+        give_programs(self._tools.programs, tree / BUILT / "debug")
         found = Stand(tree, wall, dict(self.base), frozenset(ours | given))
         for change in changes:
             found.write(change)
@@ -161,7 +161,7 @@ def give_packages(checkout: Path, tree: Path) -> Iterator[str]:
             yield (below / PACKAGES).as_posix()
 
 
-def _give_programs(source: Path, target: Path) -> None:
+def give_programs(source: Path, target: Path) -> None:
     """A copy for each version. By a second name of the same file, a test could change the kernel of
     the installation. On the disks of macOS a copy takes no room and no time."""
     target.mkdir(mode=0o700, parents=True)

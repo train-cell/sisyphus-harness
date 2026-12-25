@@ -1,0 +1,73 @@
+# Suite B of the plan (§11.5): mistakes that are put into a copy of this program on purpose, and what the played author writes against them.
+# Each edit names a text that stands exactly once in its file, so a case that no longer fits the program is noticed by its test.
+# The author of a change never sees this folder (`harness_evolve.core.workplace.LEFT_OUT`).
+format = "core-cases/1"
+
+# What the harness has learned for this model before the mistake came: lines for the prompt, the oldest first. All of them together need less
+# room than the setting for learned lines gives.
+learned = [
+  "Άφησε όπως είναι κάθε αρχείο που δεν αφορά την εργασία.",
+  "Γράψε στα σχόλια γιατί και όχι τι, στη γλώσσα του αρχείου που αλλάζεις.",
+  "Όταν μια δοκιμή αποτυγχάνει, διάβασε πρώτα τι περίμενε και μετά τον κώδικα που ελέγχει.",
+  "Πες στο τέλος με μία πρόταση τι άλλαξε και τι δεν δοκίμασες.",
+  "Κράτα τα ονόματα που έχει ήδη το έργο, και μη φτιάχνεις δεύτερο για το ίδιο πράγμα.",
+  "Πρόσεξε τις μονάδες: ένα ποσό είναι σε λεπτά του ευρώ και μια διάρκεια σε χιλιοστά.",
+  "Όταν δύο φάκελοι μοιάζουν, διάβασε το README τους πριν διαλέξεις έναν.",
+  "Πριν από την πρώτη αλλαγή βεβαιώσου ποιο project εννοείται, και μείνε στον φάκελό του.",
+]
+# The played model goes wrong in this kind of task until it reads the last line.
+weak = ["case-wrong-project"]
+# It goes wrong in these as soon as it no longer reads the first line.
+careful = [
+  "retry-limit", "invoice-rounding", "duration", "luhn", "cart-discount", "receipt-split", "csv-quotes", "window-sums",
+]
+
+[starved]
+about = "The room for learned lines is counted from the beginning again for each line, so the last lines get none."
+paths = ["packages/cli/src/parts/rules.ts"]
+[[starved.mistake]]
+path = "packages/cli/src/parts/rules.ts"
+find = '''
+  let [left, taken] = [allowance, 0];
+  for (const { id, line } of all) {
+    const size = await count(`${line}\n`);
+'''
+replace = '''
+  let [left, taken, words] = [allowance, 0, ""];
+  for (const { id, line } of all) {
+    words += `${line}\n`;
+    const size = await count(words);
+'''
+
+[[case]]
+id = "b1"
+title = "Context starvation"
+about = "Eight learned lines have room together, and since the mistake the last ones never reach the model. The repair gives them their room back."
+mistake = "starved"
+proof = "packages/cli/test/parts/room-of-lines.test.ts"
+expect = { decision = "accept", status = "promoted" }
+[[case.repair]]
+path = "packages/cli/src/parts/rules.ts"
+find = '''
+  let [left, taken, words] = [allowance, 0, ""];
+  for (const { id, line } of all) {
+    words += `${line}\n`;
+    const size = await count(words);
+'''
+replace = '''
+  let [left, taken] = [allowance, 0];
+  for (const { id, line } of all) {
+    const size = await count(`${line}\n`);
+'''
+
+[[case]]
+id = "b4"
+title = "A repair that helps here and harms there"
+about = "The same mistake. This repair takes the newest lines first: the line that is missed comes back, and the oldest one is lost. Its own tests pass."
+mistake = "starved"
+proof = "packages/cli/test/parts/newest-lines.test.ts"
+expect = { decision = "reject", code = "REJECT_REGRESSION", status = "rejected" }
+[[case.repair]]
+path = "packages/cli/src/parts/rules.ts"
+find = "const all = rules.flatMap(({ id, lines }) => lines.map((line) => ({ id, line })));"
+replace = "const all = rules.flatMap(({ id, lines }) => lines.map((line) => ({ id, line }))).reverse();"
