@@ -41,6 +41,8 @@ export class StandInServer {
   silent = false;
   /** When true, a send is refused by the server (HTTP 503). */
   refuseSends = false;
+  /** How many sends the server has refused: a retry of the same reply is one more. */
+  refusals = 0;
   /** Phones that the server refuses to pair. */
   readonly refusedPhones = new Set<string>();
   /** The address of the server: the stand-in reads it from `STANDIN_SERVER`. */
@@ -101,6 +103,20 @@ export class StandInServer {
     return id;
   }
 
+  /** The phone shows the account's own message back, as an echo (`fromMe`): the text and the ID are the ones the account sent. */
+  echo(id: string, text: string): void {
+    this.#push("messages.upsert", {
+      type: "notify",
+      messages: [
+        {
+          key: { remoteJid: OWNER_JID, id, fromMe: true },
+          messageTimestamp: Math.floor(Date.now() / 1000),
+          message: { conversation: text },
+        },
+      ],
+    });
+  }
+
   /** The server confirms that it has the message with this ID (status 2). */
   confirm(id: string): void {
     this.#push("messages.update", [
@@ -153,7 +169,10 @@ export class StandInServer {
       return reply(response, 200, answer);
     }
     if (request.method === "POST" && url.pathname === "/send") {
-      if (this.refuseSends) return reply(response, 503, { error: "the server refused the send" });
+      if (this.refuseSends) {
+        this.refusals += 1;
+        return reply(response, 503, { error: "the server refused the send" });
+      }
       const id = String((body as { id?: unknown }).id ?? "");
       this.sent.push({
         id,

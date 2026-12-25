@@ -2,11 +2,12 @@
  * The library mode of the gateway, as a process (plan §13, H14 P4). The library is the stand-in module of the tests, which speaks with a
  * server on this computer: nothing reaches WhatsApp, and no phone is paired. The session is written here as a paired one.
  */
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
+import { QUESTIONS } from "../../gateways/src/core/questions.ts";
 import { installStandIn } from "../../gateways/test/support/standin-library.ts";
 import { StandInServer } from "../../gateways/test/support/whatsapp-server.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
@@ -58,6 +59,24 @@ function libraryGateway(server: StandInServer) {
     APP_GATEWAY_MODE: "library",
     ...NUMBERS,
   });
+}
+
+/** How many replies of the channel still wait in the outbox: a reply that went out is closed, and one that did not stays. */
+async function waitingReplies(workshop: Workshop): Promise<number> {
+  const rows = (await workshop.at.system.call("ledger.outbox_pending", {
+    target: "gateway/whatsapp",
+    limit: 50,
+  })) as unknown as unknown[];
+  return rows.length;
+}
+
+/** How many questions of the channel wait for the owner: the owner is asked there, and nothing is sent to the chat by itself. */
+async function waitingQuestions(workshop: Workshop): Promise<number> {
+  const rows = (await workshop.at.system.call("ledger.outbox_pending", {
+    target: QUESTIONS,
+    limit: 50,
+  })) as unknown as unknown[];
+  return rows.length;
 }
 
 /** The answer that the channel has sent to the owner's chat, as text. */
@@ -140,5 +159,95 @@ describe("the library mode of the gateway, through the stand-in and the server",
       registered: true,
     });
     expect(await gateway.stop()).toBe(0);
+  });
+  it("a session file that others can read is refused in one sentence, before anything is read, and the file is not changed", async () => {
+    const server = await StandInServer.start();
+    onTestFinished(() => server.close());
+    await setWhatsApp(shop.at.owner, true);
+    const file = join(pairedSession(), "creds.json");
+    chmodSync(file, 0o644);
+    const before = readFileSync(file, "utf8");
+    installStandIn(shop.at.home, server.url);
+    server.goOnline();
+    const started = await startGatewayProcess(shop, { APP_GATEWAY_MODE: "library", ...NUMBERS });
+    expect(JSON.stringify(started.first)).toContain("can be read by others");
+    expect(server.connections).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect((statSync(file).mode & 0o777).toString(8)).toBe("644");
+  });
+
+  it("a session file that is cut in the middle is kept: one sentence says so, and nothing connects", async () => {
+    const server = await StandInServer.start();
+    onTestFinished(() => server.close());
+    await setWhatsApp(shop.at.owner, true);
+    const file = join(pairedSession(), "creds.json");
+    const whole = readFileSync(file, "utf8");
+    writeFileSync(file, whole.slice(0, Math.floor(whole.length / 2)), { mode: 0o600 });
+    const cut = readFileSync(file, "utf8");
+    installStandIn(shop.at.home, server.url);
+    server.goOnline();
+    const started = await startGatewayProcess(shop, { APP_GATEWAY_MODE: "library", ...NUMBERS });
+    expect(JSON.stringify(started.first)).toContain(
+      "the session file could not be read; pair again at the terminal",
+    );
+    expect(server.connections).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(cut);
+  });
+
+  it("our own answer that comes back as an echo is not answered again, and its confirmation closes the reply", async () => {
+    const server = await StandInServer.start();
+    onTestFinished(() => server.close());
+    await setWhatsApp(shop.at.owner, true);
+    pairedSession();
+    server.goOnline();
+    const gateway = await libraryGateway(server);
+    expect(await gateway.first).toMatchObject({ channels: ["whatsapp"] });
+    server.receive("/status");
+    await expect.poll(() => server.sent.length, { timeout: 30_000 }).toBe(1);
+    const answer = server.sent[0];
+    server.echo(answer?.id ?? "", answerOf(server, 0));
+    // The owner's next message comes after the echo on the same connection, and the channel takes the messages in their order: when its
+    // answer is out, the echo has had its turn. A second answer to the echo would come before it, and would make three.
+    server.receive("/status");
+    await expect
+      .poll(
+        () =>
+          server.sent.length >= 2 &&
+          answerOf(server, server.sent.length - 1).includes("Connections"),
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    expect(server.sent).toHaveLength(2);
+    expect(await waitingReplies(shop)).toBe(0);
+    expect(await gateway.stop()).toBe(0);
+  });
+
+  it("a reply that the server refuses stays in the outbox, and after a restart the owner is asked instead of a second send", async () => {
+    const server = await StandInServer.start();
+    onTestFinished(() => server.close());
+    await setWhatsApp(shop.at.owner, true);
+    pairedSession();
+    server.goOnline();
+    server.refuseSends = true;
+    const first = await libraryGateway(server);
+    expect(await first.first).toMatchObject({ channels: ["whatsapp"] });
+    server.receive("/status");
+    // The server refuses the send. The reply must then still be in the outbox: a reply that is closed after a refusal is lost. The short
+    // pause lets the worker finish the pass that met the refusal before the outbox is read.
+    await expect.poll(() => server.refusals, { timeout: 60_000 }).toBeGreaterThanOrEqual(1);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(await waitingReplies(shop)).toBe(1);
+    expect(server.sent).toHaveLength(0);
+    expect(await first.stop()).toBe(0);
+    server.refuseSends = false;
+    const second = await libraryGateway(server);
+    expect(await second.first).toMatchObject({ channels: ["whatsapp"] });
+    // After a send that threw, the channel cannot say whether the answer arrived. So nothing is sent again by itself: the owner is asked
+    // (a question that waits for the owner), and the reply stays in the outbox until the owner answers.
+    await expect.poll(() => waitingQuestions(shop), { timeout: 60_000 }).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    expect(server.sent).toHaveLength(0);
+    expect(await waitingReplies(shop)).toBe(1);
+    expect(await second.stop()).toBe(0);
   });
 });
