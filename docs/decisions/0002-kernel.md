@@ -685,7 +685,13 @@ servers is as it was before there was a review.
   true for the yes of a person. It cannot be closed from here: the shell opens the file by its name, and a copy in another place would be another
   program. The sandbox holds whatever runs then.
 - What a tool loads by itself is not in the command, so nobody has read it and no yes is bound to it: the settings and the tests of the project,
-  a configuration of a linter or of a package manager, everything in `node_modules`.
+  a configuration of a linter or of a package manager, everything in `node_modules`. The reviewer reads a test that the command names, and it is
+  told that it does not see the ones that a tool finds, and that the agent may have written them. This is no question by itself: a rule lets the
+  usual commands for tests run without one (`npm test`, `pytest`, `cargo test`), so asking about the others would hold nothing back. The tighter plan
+  of the sandbox holds what they do.
+- Two steps in one line are no more than two calls. `echo '…' > package.json && npm test` needs no question in `accept_edits`, because the run may
+  write `package.json` and a rule allows `npm test`. A rule about this one line would only look like a wall. The sandbox is the wall for whatever a
+  rule lets run (plan §6.2), and it has the wider plan of a rule there: such a test can also delete a file of the project that git does not have.
 - The search of a program for words finds what is written plainly. A program can hide what it does.
 - Between the answer of git and the start there is a moment too. What a person writes then, or while the command runs, is not in the plan.
 - A file that somebody has written by hand and that `.gitignore` or `.git/info/exclude` leaves out (`config.local.json`) looks like a result of a build.
