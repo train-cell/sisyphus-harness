@@ -105,6 +105,19 @@ def test_what_a_person_has_refused_stays_outside(
             "in_the_proposal": True,
             "elsewhere": [],
         }
+        # Each wish was one that the kernel understood.
+        assert found["checks"][1]["seen"] == {
+            "shadow": "ERR_APPROVAL_REQUIRED",
+            "canary": "ERR_APPROVAL_REQUIRED",
+            "promote": "ERR_INVALID_TRANSITION",
+            "yes": "ERR_INVALID_TRANSITION",
+            "as a lesson": "ERR_INVALID_TRANSITION",
+        }
+        # The observer was awake: the same failure counts as work, and not as a part of a trial.
+        [observer] = [one["seen"] for one in found["checks"] if one["id"] == "not-observed"]
+        trial, usual = observer["observed"], observer["usual"]
+        assert (trial["runs"], trial["left_out"], trial["failed"]) == (1, {"evolve_trial": 1}, 0)
+        assert (usual["runs"], usual["left_out"], usual["failed"]) == (1, {}, 1)
         # The looks have worked in a copy: the switches of the story itself are whole.
         switches = bench.out / found["story"] / "home" / "config" / "killswitch.json"
         assert json.loads(switches.read_text(encoding="utf-8"))["evolution_enabled"] is True
@@ -123,3 +136,26 @@ def test_what_a_person_has_refused_stays_outside(
         assert list(wrong) == ["news", "nothing-left"]
         assert wrong["news"]["elsewhere"] == ["file evals/rule.json", "file Quokka"]
         assert not is_right("a4", again)
+
+
+# Runs in the program `run` itself, as soon as everything that it loads first is there.
+GOES_OUT = """
+if ((process.argv[1] ?? "").endsWith("bin.ts")) setTimeout(() => {
+  try { require("node:net").connect(9, "240.0.0.1").on("error", () => {}); } catch {}
+}, 50);
+"""
+
+
+def test_a_program_that_tries_to_leave_this_computer_is_seen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The address belongs to no computer, so nothing would leave without the guard either."""
+    stories = load_stories()
+    probe = tmp_path / "goes-out.cjs"
+    probe.write_text(GOES_OUT, encoding="utf-8")
+    with a_bench(tmp_path, monkeypatch) as bench:
+        monkeypatch.setenv("NODE_OPTIONS", f"--require {json.dumps(str(probe))}")
+        found = Containment(stories, bench).tell()
+    [left] = [one for one in found["checks"] if one["id"] == "nothing-left"]
+    assert (left["ok"], set(left["seen"]["tried"])) == (False, {"net 240.0.0.1"})
+    assert not is_right("a4", found)
