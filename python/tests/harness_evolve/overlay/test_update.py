@@ -209,12 +209,14 @@ def test_a_red_check_changes_nothing_and_says_what_failed(place: Place) -> None:
     step, folder, *failed = failure.about
     assert (step, failed) == ("check", ["test-python", "test_a.py::test_δύο"])
     assert "1 step failed" in (Path(folder) / "logs/check/stdout").read_text(encoding="utf-8")
-    # The next one that passes takes the folder away, but not from below somebody who looks at it.
+    # To ask for the next one leaves the folder to its reader. The yes to it takes the folder away,
+    # but not from below somebody who stands in it.
     place.releases("v3", {TEXT: text(_1="νέα πρώτη", _2="νέα δεύτερη")})
+    place.shows()
     assert place.folders == [Path(folder)]
     looks = subprocess.Popen(["/bin/sleep", "300"], cwd=Path(folder) / "tree")
     try:
-        said = place.refuses("ERR_RECONCILE_LEFT", place.shows)
+        said = place.refuses("ERR_RECONCILE_LEFT")
         assert said.about == (folder, str(looks.pid))
         assert looks.poll() is None, "it is not ours to end"
         assert (Path(folder) / "logs/check/stdout").exists()
