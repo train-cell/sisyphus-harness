@@ -207,9 +207,9 @@ class Prover:
         return {"decision": decision, "proposal": self._candidate(candidate_id)}
 
     def _give_up(self, candidate_id: str, why: str) -> None:
-        """Nobody can try it with this money, so it does not stand in the way of the next one."""
-        command = {"command_id": f"{candidate_id}.dear", "candidate_id": candidate_id}
-        self._system.call("promotion.reject", {**command, "reason": why})
+        """Nobody will try it, so it does not stand in the way of the next one."""
+        command = {"command_id": f"{candidate_id}.given-up", "candidate_id": candidate_id}
+        self._system.call("promotion.reject", {**command, "reason": why[:LONGEST_REASON]})
 
     def _stop_here(self, candidate_id: str, why: str) -> None:
         """Before the new version has done anything, nothing is known about the change, and it may
@@ -343,6 +343,9 @@ class Prover:
         asks, works = self._money(candidate_id)
         if why := self._stops(one["candidate"], asks):
             raise EvolveFailure("ERR_RUN_STOPPED", why)
+        if why := self._fails_the_kit(one["candidate"]):
+            self._give_up(candidate_id, why)
+            return
         work = self._declared(one, asks, works)
         for stage in (REPAIR, REGRESSION):
             if stage in work.trial.stages:
@@ -361,6 +364,20 @@ class Prover:
             said = self._ask_gate(work)
         if said["decision"]["decision"] == "defer" and not waits_for_somebody(said):
             self._ask_gate(work, is_last=True)
+
+    def _fails_the_kit(self, candidate: Json) -> str | None:
+        """A part with a program has to pass the kit for plugins, which costs no model anything, so
+        that comes before the first attempt. The kernel starts it and keeps what it has found, for
+        the gate. After a stop it is asked again: only a check with the kit of now counts."""
+        if not self._policy.rings[candidate["trust_ring"]].needs_conformance:
+            return None
+        wish: Json = {"candidate_id": candidate["candidate_id"]}
+        receipt: Json = self._system.call("promotion.check_part", wish)
+        if receipt["passed"]:
+            return None
+        found = "; ".join(f"{one['check_id']}: {one['detail']}" for one in receipt["failed"])
+        counts = f"{receipt['checks_passed']} of {receipt['checks_total']}"
+        return f"only {counts} checks of its kind have passed. {found}"
 
     def _ask_gate(self, work: _Work, *, is_last: bool = False) -> Json:
         said: Json = self._system.call("promotion.evaluate", {**work.asked, "is_last": is_last})

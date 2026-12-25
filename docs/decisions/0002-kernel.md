@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 77 reads, 81 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 77 reads, 82 writes with a
 `command_id`, one same-key write and ten `not_safe` methods.
 
-- `command_id` (81 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (82 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -1037,10 +1037,11 @@ known or nothing was paid.
 
 ## The gate of a change
 
-Step 9 of the cycle (plan §10.3, §11.3, §11.4, H11). M4.3 makes `promotion.evaluate` and `profiles.verify` of Appendix B, and adds four methods.
+Step 9 of the cycle (plan §10.3, §11.3, §11.4, H11). M4.3 makes `promotion.evaluate` and `profiles.verify` of Appendix B, and adds four methods. M5.1 adds one.
 
 | Method | What it does |
 |---|---|
+| `promotion.check_part` | M5.1. The kernel starts the kit for plugins on the version of a candidate and keeps the receipt that the gate reads |
 | `promotion.evaluate` | The gate looks at everything that there is about a candidate and a trial. Its word is written down with every check, and the candidate moves on accordingly. With `is_last` nobody does more for this trial, and what is still open stays undecided |
 | `promotion.decision` | The newest word of the gate about a candidate, or null |
 | `promotion.ask_critic` | The question for the critic, word for word. The kernel draws which version is called A. It keeps the letter and the digest of the question, and says neither |
@@ -1053,6 +1054,16 @@ whether the base is still the live one, the files that belong to Ring 0, what th
 registration, the runs, the looks and the seal. It starts the gate of its own installation (`python -m harness_eval.gate`), which reads the runs in
 `evals/trials/<experiment>` of the app home itself. Before the decision is written, the kernel compares what it knows with what the gate was told. When
 something has changed meanwhile, the answer is `ERR_STALE_BASE`, and nothing is written.
+
+**A part with a program passes the kit first (M5.1, D50).** `promotion.check_part` names a candidate and nothing else. The kernel lays out the version
+from its own store, every file checked against its digest, in a new folder among the temporary files. It starts `packages/organ-sdk/src/judge.ts` of its own
+installation with `.venv/bin/node`, which `scripts/setup.sh` links; the search path of the caller names neither. The kit works with a kernel and a home of
+its own in that folder, so no lock of the store is held meanwhile. The kernel counts the checks itself, takes secrets out of the reasons and writes the
+receipt (`conformance_receipts`, migration 19) with the digest of the version and the one of the kit's files. The gate hears the newest receipt, and only
+when both digests are those of now. One check runs at a time (`ERR_KIT_BUSY`). A kit that is missing, that says nothing readable, that needs more than ten
+minutes, or that was changed while it worked is `ERR_KIT_SILENT`, and nothing is written. The kit ends with whoever has asked: when the caller is gone it is
+told to end, and when the kernel dies it ends by itself, each time after its own kernel. A folder goes only when no kernel works in it any more. What a killed
+kernel leaves is taken away at the next start of the same home. After the gate has accepted a version, no check changes that (`ERR_GATE_HAS_ACCEPTED`).
 
 **The rules are part of the build.** `policy/promotion.json` is compiled into the kernel, and the gate says with which rules it has decided. Other
 rules, damaged ones, no answer, too much of it or none within ten minutes are `ERR_GATE_CLOSED`: nothing passes then.
@@ -1356,6 +1367,7 @@ The sixth one (`0006_cron.sql`) adds `cron_jobs.asked_utc` and an index over the
 (`0007_interaction.sql`) adds the run and the exact message of an entry and the folder of a run, and the eighth one (`0008_hardware.sql`) the
 measurements of the computer. The twelfth one (`0012_observed.sql`) adds the runs that the observer has read.
 The thirteenth one (`0013_proposals.sql`) adds what a proposal needs beyond its candidate, an index over its content for all artifacts, and one over the cases of the trials.
+The nineteenth one (`0019_conformance.sql`) adds the receipts of the kit for plugins.
 The sixteenth one (`0016_rollout.sql`) adds the way of a change into use: its steps with the yes of the owner, the version of each session, what a shadow
 would have chosen, how each change ended, the good states and the ways back.
 

@@ -30,6 +30,14 @@ class Tree:
     def freeze(self) -> None:
         freeze(self.root, confirm=True)
 
+    def with_kit(self) -> Path:
+        """The kit for plugins too: a copy of its files, with the packages of this tree."""
+        ours, own = REPO_ROOT / "packages/organ-sdk", self.root / "packages/organ-sdk"
+        shutil.copytree(ours / "src", own / "src")
+        for name in ("node_modules", "package.json"):
+            (own / name).symlink_to(ours / name)
+        return own / "src"
+
     @property
     def gate(self) -> list[str]:
         """The command with which its kernel starts its gate."""

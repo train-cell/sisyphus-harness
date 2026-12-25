@@ -8006,6 +8006,35 @@
         }
       }
     },
+    "promotion.check_part": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 840000,
+      "types": {
+        "params": "CandidateRef",
+        "result": "ConformanceReceipt"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "ConformanceReceipt"
+      }
+    },
     "promotion.decision": {
       "principals": [
         "owner",

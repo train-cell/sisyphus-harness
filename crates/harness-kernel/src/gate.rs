@@ -6,7 +6,8 @@ use crate::app::App;
 use crate::built_in;
 use crate::errors::{KernelError, short};
 use crate::exam::last_text;
-use crate::own_program::Program;
+use crate::kit;
+use crate::own_program::{Program, Starts};
 use crate::proposed::ring0_of;
 use harness_ledger::arena::{Allowance, NewExperiment};
 use harness_ledger::evolution::gate::{self, Known};
@@ -26,7 +27,7 @@ use std::time::Duration;
 
 const GATE: Program = Program {
     file: "python/harness_eval/gate/__main__.py",
-    module: "harness_eval.gate",
+    starts: Starts::Python("harness_eval.gate"),
     who: "the gate",
     code: "ERR_GATE_CLOSED",
 };
@@ -272,8 +273,7 @@ fn facts(app: &App, known: &Known) -> Result<Value, KernelError> {
         "authors": authors(&app.ledger, &known.proposal)?,
         "is_sealed": promotion.unsealed.is_none(),
         "is_switched_on": promotion.switched_on,
-        // The checks of a part come with the parts that grow (M5.1). Until then nobody has run any, and the gate waits for them.
-        "conformance": null,
+        "conformance": kit::of_now(known.conformance.as_ref()),
         "registration": known.registration.as_ref().map(registered),
         "runs": known.runs,
         "looks": known.looks,
