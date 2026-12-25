@@ -116,12 +116,14 @@ describe("away mode, the organs and a rollback", () => {
     expect([on.status, codeOf(on)]).toEqual([404, "ERR_NOT_FOUND"]);
   });
 
-  it("refuses a rollback over changed files, and says when nothing is promoted", async () => {
+  it("refuses a rollback over changed files, asks for the digest the person saw, and says when nothing is promoted", async () => {
     const server = await lab.serve();
     const browser = await Browser.signIn(server, ALL);
+    const digest = "a".repeat(64);
     const over = await browser.post("/evolve/rollback/artifact-none", {
       command_id: "rollback-drift-1",
       reason: "back",
+      candidate_sha256: digest,
       force_overwrite_drift: true,
     });
     expect([over.status, codeOf(over)]).toEqual([501, "ERR_UNAVAILABLE"]);
@@ -129,13 +131,26 @@ describe("away mode, the organs and a rollback", () => {
     const flag = await browser.post("/evolve/rollback/artifact-none", {
       command_id: "rollback-flag-1",
       reason: "back",
+      candidate_sha256: digest,
       force_overwrite_drift: "yes",
     });
     expect([flag.status, codeOf(flag)]).toEqual([400, "ERR_INVALID_REQUEST"]);
-    const none = await browser.post("/evolve/rollback/artifact-none", {
-      command_id: "rollback-none-1",
+    const unseen = await browser.post("/evolve/rollback/artifact-none", {
+      command_id: "rollback-unseen-1",
       reason: "back",
     });
+    expect([unseen.status, codeOf(unseen)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    const malformed = await browser.post("/evolve/rollback/artifact-none", {
+      command_id: "rollback-bad-1",
+      reason: "back",
+      candidate_sha256: "not-a-digest",
+    });
+    expect([malformed.status, codeOf(malformed)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    // Nothing is promoted in this kernel: the same command asked twice gives the same refusal, and nothing is taken back.
+    const body = { command_id: "rollback-none-1", reason: "back", candidate_sha256: digest };
+    const none = await browser.post("/evolve/rollback/artifact-none", body);
     expect([none.status, codeOf(none)]).toEqual([409, "ERR_INVALID_TRANSITION"]);
+    const again = await browser.post("/evolve/rollback/artifact-none", body);
+    expect([again.status, codeOf(again)]).toEqual([409, "ERR_INVALID_TRANSITION"]);
   });
 });

@@ -417,7 +417,7 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/evolve/rollback/:artifactId", "evolution", "local", {
     scope: "person",
-    body: ["command_id", "reason", "with_later", "force_overwrite_drift"],
+    body: ["command_id", "reason", "with_later", "candidate_sha256", "force_overwrite_drift"],
     command: true,
     answer: "RolloutStory",
     via: ["promotion.candidates", "promotion.roll_back"],

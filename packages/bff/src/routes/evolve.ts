@@ -136,7 +136,8 @@ export function evolveRoutes(app: App, server: Server): void {
     );
   });
 
-  // A rollback takes back the promoted version of one part. A rollback over changed files is not offered: the kernel has no such method.
+  // A rollback takes back the promoted version of one part, and only the one the person looked at: the page names its digest, and a
+  // version that was promoted meanwhile is not taken back. The look is inside the command, so the same command gives the same answer.
   route(app, server, "POST", "/api/v1/evolve/rollback/:artifactId", async (c, session, input) => {
     const artifact_id = idOf(c.req.param("artifactId") ?? "");
     if (input.fields.force_overwrite_drift === true)
@@ -151,30 +152,45 @@ export function evolveRoutes(app: App, server: Server): void {
     )
       throw badRequest("force_overwrite_drift has to be true or false");
     const reason = textIn(input.fields, "reason", 200);
-    const with_later = boolOptionalIn(input.fields, "with_later");
-    const page = await read(session.kernel, (kernel) =>
-      kernel.call("promotion.candidates", { artifact_id, status: "promoted", limit: 1 }),
-    );
-    const [promoted] = page.items;
-    if (promoted === undefined)
-      throw new ApiError(
-        409,
-        "ERR_INVALID_TRANSITION",
-        "no version of this part is promoted, so there is nothing to roll back",
+    const candidate_sha256 = textIn(input.fields, "candidate_sha256", 64);
+    if (!/^[0-9a-f]{64}$/.test(candidate_sha256))
+      throw badRequest(
+        "candidate_sha256 has to be the digest of the promoted version, 64 hex letters",
       );
+    const with_later = boolOptionalIn(input.fields, "with_later") ?? false;
     return answer(
       c,
-      await changeOnce(
-        server,
+      await server.commands.once(
         session,
-        input,
-        "promotion.roll_back",
-        {
-          candidate_id: promoted.candidate.candidate_id,
-          reason,
-          ...(with_later === undefined ? {} : { with_later }),
+        input.commandId,
+        { act: "rollback", artifact_id, candidate_sha256, reason, with_later },
+        "asks",
+        async () => {
+          const page = await read(session.kernel, (kernel) =>
+            kernel.call("promotion.candidates", { artifact_id, status: "promoted", limit: 1 }),
+          );
+          const [promoted] = page.items;
+          if (promoted === undefined)
+            throw new ApiError(
+              409,
+              "ERR_INVALID_TRANSITION",
+              "no version of this part is promoted, so there is nothing to roll back",
+            );
+          if (promoted.candidate.candidate_sha256 !== candidate_sha256)
+            throw new ApiError(
+              409,
+              "ERR_STALE_BASE",
+              "another version was promoted meanwhile. Look at the page again",
+            );
+          return change(session.kernel, (kernel) =>
+            kernel.call("promotion.roll_back", {
+              command_id: input.commandId,
+              candidate_id: promoted.candidate.candidate_id,
+              reason,
+              with_later,
+            }),
+          );
         },
-        "rollback",
       ),
     );
   });
