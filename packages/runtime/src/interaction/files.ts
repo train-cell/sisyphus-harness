@@ -9,6 +9,7 @@ import {
   lstat,
   mkdir,
   open,
+  readdir,
   readFile,
   readlink,
   rename,
@@ -16,7 +17,7 @@ import {
   symlink,
   unlink,
 } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { RuntimeError } from "../errors.ts";
 
 /** The content of a longer file is not kept. Its digest is known, so a change of it is still seen. */
@@ -66,6 +67,12 @@ export async function look(root: string, path: string): Promise<Seen | null> {
   return lookAt(placeIn(root, path));
 }
 
+/** The same for a path that nothing leads out of the project: what is behind a link in the place of a folder is another file. */
+export async function lookStraight(root: string, path: string): Promise<Seen | null> {
+  const absolute = placeIn(root, path);
+  return (await crooked(root, path)) === null ? lookAt(absolute) : null;
+}
+
 export async function lookAt(absolute: string): Promise<Seen | null> {
   const found = await lstatOrNull(absolute);
   if (found === null) return null;
@@ -110,7 +117,7 @@ export async function putBack(
 ): Promise<void> {
   const absolute = placeIn(root, path);
   await mustBeStraight(root, path);
-  await removeEmptyFolder(absolute);
+  await removeEmptyFolders(absolute);
   await mkdir(dirname(absolute), { recursive: true });
   const part = join(dirname(absolute), `.${randomBytes(8).toString("hex")}.part`);
   try {
@@ -119,6 +126,8 @@ export async function putBack(
     await mustStillBe(absolute, now);
     // `link` refuses a name that is taken, so a file that somebody made in this moment stays. It would follow a symbolic link.
     if (now === null && next.state.kind === "file") await link(part, absolute);
+    // The same for a link: `symlink` refuses a name that is taken, too.
+    else if (now === null) await symlink(next.content.toString("utf8"), absolute);
     else await rename(part, absolute);
   } catch (error) {
     throw systemCode(error) === "EEXIST" ? changed() : error;
@@ -154,23 +163,37 @@ async function mustStillBe(absolute: string, now: MaybeFile): Promise<void> {
 
 /** Every folder on the way is a real folder or is missing. Through a link the file would be somewhere else. */
 async function mustBeStraight(root: string, path: string): Promise<void> {
+  const part = await crooked(root, path);
+  if (part === null) return;
+  throw new RuntimeError("ERR_PATH_KIND", `${part} on the way to the file is no folder`);
+}
+
+/** The first thing on the way to a file that is no folder, or null. */
+async function crooked(root: string, path: string): Promise<string | null> {
   let folder = root;
   for (const part of path.split("/").slice(0, -1)) {
     folder = join(folder, part);
     const found = await lstatOrNull(folder);
-    if (found === null) return;
-    if (!found.isDirectory()) {
-      throw new RuntimeError(
-        "ERR_PATH_KIND",
-        `${basename(folder)} on the way to the file is no folder`,
-      );
-    }
+    if (found === null) return null;
+    if (!found.isDirectory()) return part;
   }
+  return null;
 }
 
-/** A folder can have taken the name of the file. Only an empty one is removed; the system refuses every other. */
-async function removeEmptyFolder(absolute: string): Promise<void> {
-  if ((await lstatOrNull(absolute))?.isDirectory()) await rmdir(absolute);
+/** A folder can have taken the name of the file. It goes only when it has nothing but folders in it. */
+async function removeEmptyFolders(absolute: string): Promise<void> {
+  if (!(await lstatOrNull(absolute))?.isDirectory()) return;
+  const folders = [absolute];
+  // What is added here is visited too.
+  for (const folder of folders) {
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      if (!entry.isDirectory())
+        throw new RuntimeError("ERR_PATH_KIND", "a folder with files has its name, so it stays");
+      folders.push(join(folder, entry.name));
+    }
+  }
+  // The system refuses a folder that has got a file meanwhile.
+  for (const folder of folders.reverse()) await rmdir(folder);
 }
 
 async function lstatOrNull(absolute: string) {

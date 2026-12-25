@@ -16,11 +16,11 @@ const REWIND = "Rewind of run ";
 export const rewindGoal = (run: Pick<RunSummary, "run_id">): string => `${REWIND}${shortId(run)}`;
 export const isRewind = ({ goal }: Pick<RunSummary, "goal">): boolean => goal.startsWith(REWIND);
 
-/** `wanted` leaves runs out of what `last` can mean. */
+/** `last` is the last work of the person. `wanted` says what else it can mean: a rewind is a run too, and no work. */
 export async function findRun(
   kernel: KernelClient,
   typed: string,
-  wanted: (run: RunSummary) => boolean = () => true,
+  wanted: (run: RunSummary) => boolean = (run) => !isRewind(run),
 ): Promise<string> {
   if (typed === "last") {
     // Work of the harness itself is not what a person means, however much of it came after.

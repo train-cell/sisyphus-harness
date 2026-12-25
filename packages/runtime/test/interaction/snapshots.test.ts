@@ -205,7 +205,7 @@ describe("a rewind", () => {
       await writeFile(join(root, "new.txt"), "x");
     });
     const plan = await planOf(h);
-    expect(plan.actions.map((action) => action.path)).toEqual(["a.txt", "new.txt"]);
+    expect(plan.actions.map((action) => action.path)).toEqual(["new.txt", "a.txt"]);
     const done = await applyOf(h, plan);
     expect({ restored: done.restored, removed: done.removed, failed: done.failed }).toEqual({
       restored: ["a.txt"],
@@ -224,7 +224,7 @@ describe("a rewind", () => {
     await writeFile(join(root, "a.txt"), "mine");
     const plan = await planOf(h);
     expect(plan.kept).toEqual([
-      { path: "a.txt", why: "changed by a person after the harness, so it stays" },
+      { path: "a.txt", why: "changed after the harness by somebody else, so it stays" },
     ]);
     await applyOf(h, plan);
     expect(await textOf(join(root, "a.txt"))).toBe("mine");
@@ -333,10 +333,10 @@ describe("a rewind", () => {
       await mkdir(join(root, "a.txt"));
       await writeFile(join(root, "a.txt", "inside.txt"), "x");
     });
+    await writeFile(join(root, "a.txt", "of a person.txt"), "y");
     const done = await back(h);
     expect(done.failed.map((note) => note.path)).toEqual(["a.txt"]);
-    expect((await lstat(join(root, "a.txt"))).isDirectory()).toBe(true);
-    expect(await exists(join(root, "a.txt", "inside.txt"))).toBe(false);
+    expect(await readdir(join(root, "a.txt"))).toEqual(["of a person.txt"]);
   });
 
   it("does not touch a file whose content was not kept, and says so", async () => {

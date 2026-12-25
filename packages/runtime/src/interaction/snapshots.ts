@@ -55,8 +55,9 @@ export function withSnapshots(options: SnapshotOptions): SnapshotHost {
   };
 }
 
-/** What a call began with: the files that it names, or the whole project. Null: too many files. */
+/** What a call began with: the files that it names, or the whole project. Null: too many files. "job": it goes on after its end. */
 type Before =
+  | "job"
   | { readonly named: ReadonlyMap<string, MaybeFile> }
   | { readonly tree: Tree | null; readonly work: WorkTree };
 
@@ -78,11 +79,15 @@ class Snapshots {
       const why = `It was not run, because the files could not be kept first. ${messageOf(error)}`;
       return { ok: false, code: codeOf(error, "ERR_SNAPSHOT"), text: why, effect: "none" };
     }
+    let outcome: ToolOutcome | null = null;
     try {
-      return await this.#options.host.run(call, signal);
+      outcome = await this.#options.host.run(call, signal);
+      return outcome;
     } finally {
-      // intentionally ignored: the change stays open in the record, and a rewind says that nobody knows what it did
-      await this.#end(call, root, before).catch(() => undefined);
+      // A job that did not begin has changed nothing. Any other stays open.
+      if (before !== "job" || outcome?.effect === "none")
+        // intentionally ignored: the change stays open in the record, and a rewind says that nobody knows what it did
+        await this.#end(call, root, before).catch(() => undefined);
     }
   }
 
@@ -92,7 +97,7 @@ class Snapshots {
   }
 
   async #begin(call: PlannedCall, root: string): Promise<Before> {
-    const { effects, summary } = call.plan;
+    const { effects, summary, background } = call.plan;
     const payload = { phase: BEGIN, turn: call.turn, call_id: call.callId, summary };
     if (effects.length > 0 && effects.every(({ kind }) => kind === FILE_WRITE)) {
       const named = new Map<string, MaybeFile>();
@@ -113,15 +118,21 @@ class Snapshots {
       }
       return { named };
     }
+    if (background === true) {
+      await this.#write({ ...payload, files: null, covered: true, background });
+      return "job";
+    }
     this.#work ??= new WorkTree(root, this.#options.scratch, this.#options.maxFiles);
     const tree = await this.#work.look();
-    await this.#write({ ...payload, files: null, covered: tree !== null });
+    await this.#write({ ...payload, files: null, covered: tree !== null && this.#work.isWhole });
     return { tree, work: this.#work };
   }
 
   async #end(call: PlannedCall, root: string, before: Before): Promise<void> {
     const changes: FileChange[] = [];
-    if ("named" in before) {
+    if (before === "job") {
+      // It did not begin, so its end is empty.
+    } else if ("named" in before) {
       for (const [path, was] of before.named) {
         const after = await this.#kept(await look(root, path));
         if (!isSame(was, after)) changes.push({ path, before: was, after });

@@ -17,9 +17,11 @@ import {
   type FileChange,
   FileLog,
   partsOf,
+  type Unknown,
 } from "./file-log.ts";
-import { isSame, look, type MaybeFile, putBack, takeAway } from "./files.ts";
+import { isSame, lookStraight, type MaybeFile, putBack, type Seen, takeAway } from "./files.ts";
 import { keptOf } from "./snapshots.ts";
+import { type KeyOf, keysOn, otherSpelling } from "./spelling.ts";
 
 export interface Target {
   readonly session: string;
@@ -39,7 +41,7 @@ export interface Action {
   readonly path: string;
   /** The state to bring back: what the file was before the calls. Null: it is taken away. */
   readonly to: MaybeFile;
-  /** What the file is now: it must still be so when it is changed. Null: there is no file. */
+  /** What the file is now, with the handles that the harness has of it: it must still be so when it is changed. Null: there is no file. */
   readonly now: MaybeFile;
 }
 
@@ -51,9 +53,9 @@ export interface Note {
 export interface Plan {
   readonly target: Target;
   readonly actions: readonly Action[];
-  /** Files that a person changed after the harness: they stay. */
+  /** What somebody else has changed after the harness, and names that this disk takes for the same: it stays. */
   readonly kept: readonly Note[];
-  /** Files whose state nobody knows, or whose content was not kept: they are not touched. */
+  /** Files whose state nobody knows, or whose content was not kept: they are not touched. The path "." is for a whole command. */
   readonly unknown: readonly Note[];
 }
 
@@ -78,10 +80,10 @@ const turnOf = (event: RunEvent): number | undefined => {
 };
 
 /** The changes of the runs of a session from the target on. The events of the target before its turn are left out. */
-export function logOf(runs: readonly RunRecord[], target: Target): FileLog {
+export function logOf(runs: readonly RunRecord[], target: Target, keyOf?: KeyOf): FileLog {
   const from = runs.findIndex((run) => run.runId === target.run);
   if (from < 0) throw new RangeError(`the run ${target.run} is not in the session`);
-  const log = new FileLog();
+  const log = new FileLog(keyOf);
   for (const [index, run] of runs.slice(from).entries()) {
     const events =
       index === 0 && target.turn !== undefined
@@ -94,26 +96,30 @@ export function logOf(runs: readonly RunRecord[], target: Target): FileLog {
   return log;
 }
 
+const UNKNOWN: Readonly<Record<Unknown["reason"], (summary: string) => string>> = {
+  large: () => "the project has more files than the snapshots keep: the rest is not known",
+  cut: (summary) => `a change of the harness was cut off, so nobody knows what it did (${summary})`,
+  background: (summary) =>
+    `it began a job in the background, and nobody has seen which files the job changed (${summary})`,
+};
+
 /** What a rewind of the target would do, read without changing anything. */
 export async function planRewind(
   root: string,
   runs: readonly RunRecord[],
   target: Target,
 ): Promise<Plan> {
-  const log = logOf(runs, target);
+  const log = logOf(runs, target, await keysOn(root));
   const actions: Action[] = [];
   const kept: Note[] = [];
   const unknown: Note[] = log.unknown.map(({ reason, summary }) => ({
     path: ".",
-    why:
-      reason === "large"
-        ? "the project has more files than the snapshots keep: the rest is not known"
-        : `a change of the harness was cut off, so nobody knows what it did (${summary})`,
+    why: UNKNOWN[reason](summary),
   }));
   for (const path of log.paths) {
-    let now: MaybeFile;
+    let seen: Seen | null;
     try {
-      now = (await look(root, path))?.state ?? null;
+      seen = await lookStraight(root, path);
     } catch (error) {
       unknown.push({
         path,
@@ -121,21 +127,35 @@ export async function planRewind(
       });
       continue;
     }
+    const now = seen?.state ?? null;
     const way = log.wayBack(path, now);
-    if (way === "nothing") continue;
     if (way === "foreign") {
-      kept.push({ path, why: "changed by a person after the harness, so it stays" });
+      kept.push({ path, why: now === null ? TAKEN_AWAY : CHANGED });
       continue;
     }
+    if (now !== null && (way === "nothing" || way.to !== null) && log.hasNames(path)) {
+      const other = await otherSpelling(root, path);
+      if (other !== null) kept.push({ path, why: `only the letters of its name: it is ${other}` });
+    }
+    if (way === "nothing" || (now === null && way.to === null)) continue;
     if (way.to !== null && way.to.content === undefined) {
       unknown.push({ path, why: "its content was not kept, so it is not touched" });
       continue;
     }
-    if (now === null && way.to === null) continue;
-    actions.push({ path, to: way.to, now });
+    // Every rewind can be undone, so what could not come back is not taken away either.
+    if (seen !== null && seen.content === null) {
+      unknown.push({ path, why: "it is too long to be kept, so it could not come back" });
+      continue;
+    }
+    actions.push({ path, to: way.to, now: way.left });
   }
+  // What is taken away first can be a file in the place of a folder, or the files of a folder in the place of a file.
+  actions.sort((one, other) => Number(one.to !== null) - Number(other.to !== null));
   return { target, actions, kept, unknown };
 }
+
+const CHANGED = "changed after the harness by somebody else, so it stays";
+const TAKEN_AWAY = "taken away after the harness by somebody else, so it does not come back";
 
 /**
  * Does it. Each file is looked at again just before it changes, and is left as it is when it changed since the plan. The rewind writes
@@ -156,9 +176,9 @@ export async function applyRewind(
   const before = new Map<string, MaybeFile>();
   const ready: Action[] = [];
   for (const action of plan.actions) {
-    let seen: Awaited<ReturnType<typeof look>>;
+    let seen: Seen | null;
     try {
-      seen = await look(root, action.path);
+      seen = await lookStraight(root, action.path);
     } catch (error) {
       failed.push({
         path: action.path,
@@ -170,7 +190,8 @@ export async function applyRewind(
       failed.push({ path: action.path, why: "somebody changed the file, so it was left as it is" });
       continue;
     }
-    const was = await keptOf(record, seen);
+    // What the harness left is in the store already, and the event below names it again.
+    const was = action.now?.content === undefined ? await keptOf(record, seen) : action.now;
     before.set(action.path, was);
     files.push({ path: action.path, before: was, after_sha256: action.to?.sha256 ?? null });
     ready.push(action);
@@ -200,7 +221,8 @@ export async function applyRewind(
         await putBack(root, action.path, action.now, { state: action.to, content });
         restored.push(action.path);
       }
-      const after = await keptOf(record, await look(root, action.path));
+      const is = await lookStraight(root, action.path);
+      const after = isSame(is?.state ?? null, action.to) ? action.to : await keptOf(record, is);
       if (!isSame(was, after)) changes.push({ path: action.path, before: was, after });
     } catch (error) {
       failed.push({
@@ -234,8 +256,8 @@ export async function copyFiles(
   paths: readonly string[],
 ): Promise<void> {
   for (const path of paths) {
-    const now = await look(from, path);
-    const there = await look(into, path);
+    const now = await lookStraight(from, path);
+    const there = await lookStraight(into, path);
     if (now === null) {
       if (there !== null) await takeAway(into, path, there.state);
       continue;

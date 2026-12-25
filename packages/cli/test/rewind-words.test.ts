@@ -39,10 +39,8 @@ describe("what rewind says about a plan", () => {
     ).toBe("2 commands whose changes nobody knows");
   });
 
-  it("names a file that is not touched, with its state unknown", () => {
-    expect(summaryOf(plan({ unknown: [{ path: "a.txt", why: "x" }] }))).toBe(
-      "1 file not touched, state unknown",
-    );
+  it("names a file that is not touched", () => {
+    expect(summaryOf(plan({ unknown: [{ path: "a.txt", why: "x" }] }))).toBe("1 file not touched");
     expect(
       summaryOf(
         plan({
@@ -52,7 +50,7 @@ describe("what rewind says about a plan", () => {
           ],
         }),
       ),
-    ).toBe("2 files not touched, state unknown");
+    ).toBe("2 files not touched");
   });
 
   it("counts back, taken away and kept files, each only when there are some", () => {
@@ -60,9 +58,7 @@ describe("what rewind says about a plan", () => {
     expect(summaryOf(plan({ actions: [action("a.txt", true), action("n.txt", false)] }))).toBe(
       "1 file back, 1 file taken away",
     );
-    expect(summaryOf(plan({ kept: [{ path: "a.txt", why: "x" }] }))).toBe(
-      "1 file kept: changed by a person",
-    );
+    expect(summaryOf(plan({ kept: [{ path: "a.txt", why: "x" }] }))).toBe("1 file stays as it is");
     expect(
       summaryOf(
         plan({
@@ -71,6 +67,6 @@ describe("what rewind says about a plan", () => {
           unknown: [{ path: ".", why: "x" }],
         }),
       ),
-    ).toBe("2 files back, 1 file kept: changed by a person, 1 command whose changes nobody knows");
+    ).toBe("2 files back, 1 file stays as it is, 1 command whose changes nobody knows");
   });
 });
