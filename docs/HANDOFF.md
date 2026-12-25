@@ -7,39 +7,39 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 <!-- table:start -->
 | Chunk | Title | Plan | Status | Merge |
 |---|---|---|---|---|
-| M0.1 | Repository | §3.2, §16, §17, §19 | done | 65ff4744988c |
-| M0.2 | Contracts | H1, H2 | done | a35b09cf5808 |
-| M0.3 | Test kit | §1.3, §11, H4 | done | 17027ce85982 |
-| M0.4 | Arena runner | §11.1 to §11.4, H11 | done | a18303f66ccd |
-| M0.5 | Tasks and graders | §11.2, §11.5 | done | 06ad820a909b |
-| M0.6 | Baseline | §11.4 | done | 03b54c93fd99 |
-| M1.1 | State and recovery | A, B, H1 | done | dd2b2bf26526 |
-| M1.2 | Trust | §6, B | done | 2a8b8d7b4e98 |
-| M1.3 | Runtime | §7.1, H4 | done | 678b80a8febb |
-| M1.4 | Context | §7.3, H6 | done | 410c420d1424 |
-| M1.5 | Tools | §7.2, §7.4, H4 | done | df9c1dd92936 |
-| M1.6 | Edits and code intelligence | §7.5, H4 | done | 930b34fc0653 |
-| M1.7 | Hooks | H5 | done | 6d631830ec95 |
+| M0.1 | Repository | §3.2, §16, §17, §19 | done | 250aa044a446 |
+| M0.2 | Contracts | H1, H2 | done | 0345e046bec2 |
+| M0.3 | Test kit | §1.3, §11, H4 | done | 804424d4cc74 |
+| M0.4 | Arena runner | §11.1 to §11.4, H11 | done | d9c6827b5783 |
+| M0.5 | Tasks and graders | §11.2, §11.5 | done | 8e3450a5f218 |
+| M0.6 | Baseline | §11.4 | done | 7ba40ba63fa4 |
+| M1.1 | State and recovery | A, B, H1 | done | 2b00c5f363ec |
+| M1.2 | Trust | §6, B | done | ed21b9f1c16d |
+| M1.3 | Runtime | §7.1, H4 | done | e0baa21a7242 |
+| M1.4 | Context | §7.3, H6 | done | 907871124e33 |
+| M1.5 | Tools | §7.2, §7.4, H4 | done | 9d7a7c43fef9 |
+| M1.6 | Edits and code intelligence | §7.5, H4 | done | 3b4ca767f3f1 |
+| M1.7 | Hooks | H5 | done | a2aadd2a6fbe |
 | M1.8 | Interaction | §7.6 | building | - |
-| M1.9 | Entry points | §7.7, H12 | done | c28846286520 |
-| M2.1 | Model profiles | §8.1 | done | f05785a22bf9 |
-| M2.2 | Router | §8.2, §8.5, H8 | done | d13cf2618b1a |
-| M2.3 | Orchestration modes | §8.3, H4 | done | 714bc9ccbdc4 |
-| M2.4 | Automatic approval review | §6.2, §7.6 | done | cc93b9a6063d |
-| M2.5 | Background compaction | §7.3, §7.6, §8.4 | done | 9344a44afbb8 |
-| M2.6 | External workers | §8.6 | done | daed341d27e8 |
-| M2.7 | Run view | C, H1, H13 | done | 6dfa2f663711 |
-| M2.8 | Experiments E1 to E5 | §11.6, H11 | done | 86cd60598927 |
-| M3.1 | Memory vault | §9.1, H7 | done | f3da61a8bcf5 |
-| M3.2 | Session search | §9.1 | done | 9e24d8d31bc0 |
-| M3.3 | Corrections and `/learn` | §9.2 | done | e8863f2efda9 |
-| M3.4 | Skills and Curator | §9.3, H9 | done | 1859fc5c0213 |
-| M3.5 | Show me once | §9.2 | done | c560e8d3a3e2 |
-| M3.6 | Distillation | §9.4 | done | 4d3fc6541040 |
-| M4.1 | Observer | §10.1, H10 | done | 7e652aabe43e |
-| M4.2 | Change contracts | §10.1, H10 | done | b76f669a6c92 |
-| M4.3 | Promotion gate | §10.3, §11.4, H11 | done | 57e64c43f2f9 |
-| M4.4 | Shadow mode, canary, automatic promotion, automatic rollback, drift check | §10.1, §10.4, A, B | done | 2fe937655834 |
+| M1.9 | Entry points | §7.7, H12 | done | fbe172761300 |
+| M2.1 | Model profiles | §8.1 | done | cc6f31fbd6eb |
+| M2.2 | Router | §8.2, §8.5, H8 | done | 5e341d3c63ed |
+| M2.3 | Orchestration modes | §8.3, H4 | done | fa9ffb085b4b |
+| M2.4 | Automatic approval review | §6.2, §7.6 | done | ff466199ea92 |
+| M2.5 | Background compaction | §7.3, §7.6, §8.4 | done | 43ae1482e2d9 |
+| M2.6 | External workers | §8.6 | done | 7b636eeb8a70 |
+| M2.7 | Run view | C, H1, H13 | done | 3ce595b96c93 |
+| M2.8 | Experiments E1 to E5 | §11.6, H11 | done | 3d72a074901c |
+| M3.1 | Memory vault | §9.1, H7 | done | 9508110223ad |
+| M3.2 | Session search | §9.1 | done | f4dc972fed76 |
+| M3.3 | Corrections and `/learn` | §9.2 | done | 5999d961dc9d |
+| M3.4 | Skills and Curator | §9.3, H9 | done | 36207baeddae |
+| M3.5 | Show me once | §9.2 | done | 05c6e379811c |
+| M3.6 | Distillation | §9.4 | done | e8b777f1d899 |
+| M4.1 | Observer | §10.1, H10 | done | 65cbef036894 |
+| M4.2 | Change contracts | §10.1, H10 | done | cfff3f069b6d |
+| M4.3 | Promotion gate | §10.3, §11.4, H11 | done | 9159d5e6e404 |
+| M4.4 | Shadow mode, canary, automatic promotion, automatic rollback, drift check | §10.1, §10.4, A, B | done | ec2641c805e2 |
 | M4.5 | Flag lab | §10.2 | not started | - |
 | M4.6 | Radar | §10.2 | not started | - |
 | M4.7 | Economics | §10.5, H10 | not started | - |
@@ -50,9 +50,9 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M5.4 | Homeostasis | §10.7 | not started | - |
 | M5.5 | Overlay and upstream flow | §10.8, §16.2 | not started | - |
 | M5.6 | Tokenizer growth | §11.5, H6 | not started | - |
-| M6.1 | Cron | §13, H9 | done | 1dc342cf93fd |
-| M6.2 | Channel interface | §13, C, H9 | done | 908285454a2e |
-| M6.3 | Voice | §13, H9 | done | 7fd53ff1fd22 |
+| M6.1 | Cron | §13, H9 | done | d4bd1e310ca4 |
+| M6.2 | Channel interface | §13, C, H9 | done | 791927698d74 |
+| M6.3 | Voice | §13, H9 | done | dbdac319c799 |
 | M6.4 | WhatsApp plugin | §13 | not started | - |
 | M6.5 | Away mode | §13 | not started | - |
 | M7.1 | Full local API and replayable stream | C | not started | - |
@@ -92,7 +92,10 @@ Since 2026-12-25 the project has a private repository (D64). The remote is calle
 - Before each push the whole history that goes up is looked through for private data, not only the last state: `scripts/scan_private.py` reads files,
   and a commit that took something away still holds it.
 - The unfinished branches are only on this computer.
-- Before the repository is opened to others: decide about the lines `Claude-Session` in the commits, put the real account into
+- Every commit has the owner as author and committer (D66): git takes the name and the GitHub address from the owner's own settings, and this
+  repository sets no other name. No line about a tool ends a message. All old commits were rewritten that way once, on 2026-12-25; that one push was
+  forced, on the owner's word. An old hash finds its new one in `.cache/commit-map.tsv`, and whoever merges an old hash brings the old history back.
+- Before the repository is opened to others: put the real account into
   `.github/CODEOWNERS`, switch on Actions and private vulnerability reports, and read `docs/HANDOFF.md` and `docs/trace/` as a stranger would.
 
 ## Team
@@ -116,33 +119,33 @@ was dropped on purpose; what had been forgotten stands below.
 35 of 61 chunks are on main (M4.3 and M4.4 are the last ones). Build gates M0 and M2 have passed (tags `m0-build`, `m2-build`). Decision D27:
 a reviewed chunk may land before one that its card names, when it holds nothing of it. Decision D54: finished chunks land as one batch.
 
-The last full check on main was green, on 2fe93765. Since then only papers have changed. README, CHANGELOG and one sentence of the guide of the
+The last full check on main was green, on ec2641c8. Since then only papers have changed. README, CHANGELOG and one sentence of the guide of the
 command line count as checked files, so `scripts/trace.py` says "the last full check ran on other code" until the next landing, which runs the
 check anew. That is its only problem; every one of its 1,241 rows is in order.
 
 The next steps in their order, with commands, open findings and the order of the reviews, stand in `.cache/briefs/RESUME.md` (only on this
 computer). In short:
 
-1. M4.8 (`build/M4.8-review`, 84523009, in `.worktrees/M4.7-A`): both reviews are done. The whole run of the pilot has to be done once on
+1. M4.8 (`build/M4.8-review`, d5f18cb2, in `.worktrees/M4.7-A`): both reviews are done. The whole run of the pilot has to be done once on
    exactly this commit, with a new `--out` folder. Until its results are stored, `test_the_stored_run_ended_as_the_plan_wants_it` is red.
-2. `build/next-3` (45ecc280, `.worktrees/join3`) holds M4.5, M4.6, M4.7, M4.8, M5.1, M5.4, M7.1 and M7.2, all reviewed. Its last full check,
-   on 856c3797, had 19 steps green and 3 red: the stored run of the pilot, one test of the terminal that is repaired since then and not run
+2. `build/next-3` (1b9d032f, `.worktrees/join3`) holds M4.5, M4.6, M4.7, M4.8, M5.1, M5.4, M7.1 and M7.2, all reviewed. Its last full check,
+   on 288d3db2, had 19 steps green and 3 red: the stored run of the pilot, one test of the terminal that is repaired since then and not run
    again, and `python/tests/harness_evolve/flaglab/test_lab.py`, which needs more than the 30 minutes that one test file may take. That file
    has to become faster or be split. Then the results of the pilot come in, the full check runs again, and the eight chunks land together.
-3. Gate M3 (`build/gate-M3`, dd5b79f2) holds the own tools of the harness (`build/own-tools`). One Python test is red and its name is not
+3. Gate M3 (`build/gate-M3`, a876e59d) holds the own tools of the harness (`build/own-tools`). One Python test is red and its name is not
    known yet; the full check has not run. The own tools still miss one review.
 
 | Branch | What | State |
 |---|---|---|
-| `build/M1.8` 2823e389 | jobs, snapshots, rewind | rounds 1 to 4, 9 and 10 done; helpers, `fork --files`, two tests with a real job (red) and the line of the terminal are open; then two reviews and gate M1 |
-| `build/M5.3` b43798c2 | the harness changes its own program | written; quick runs of B1 and B3 passed, B2 was stopped in the middle, B4 has not run; then two reviews and the whole runs |
-| `build/M5.5` b4043e9f | overlay of a person, updates, export | written in the engine; tests of the export not green yet, its terminal command, guide and trace are missing; then two reviews |
-| `build/own-tools-look` d288b04f | second look at Ring 0 for D61 and at the own tools | D61 and D62 had faults, repaired in four commits that nobody has reviewed yet; then the last review of the own tools, and into `build/gate-M3` |
-| `build/M6.4` 452b21be | WhatsApp | points 1 to 4 of the seventh part done, point 5 red, 6 to 9 not begun; then two reviews. No real account is ever paired here |
-| `build/parts-in-use` 403da975 | a run uses the grown parts | finished by its builder, needs two reviews |
-| `build/after-M2` ba8587a4 | repairs after gate M2 | needs its second look |
+| `build/M1.8` 3de93427 | jobs, snapshots, rewind | rounds 1 to 4, 9 and 10 done; helpers, `fork --files`, two tests with a real job (red) and the line of the terminal are open; then two reviews and gate M1 |
+| `build/M5.3` 8e3bf6c9 | the harness changes its own program | written; quick runs of B1 and B3 passed, B2 was stopped in the middle, B4 has not run; then two reviews and the whole runs |
+| `build/M5.5` b26da54c | overlay of a person, updates, export | written in the engine; tests of the export not green yet, its terminal command, guide and trace are missing; then two reviews |
+| `build/own-tools-look` e6592378 | second look at Ring 0 for D61 and at the own tools | D61 and D62 had faults, repaired in four commits that nobody has reviewed yet; then the last review of the own tools, and into `build/gate-M3` |
+| `build/M6.4` a637dd6f | WhatsApp | points 1 to 4 of the seventh part done, point 5 red, 6 to 9 not begun; then two reviews. No real account is ever paired here |
+| `build/parts-in-use` b70982b2 | a run uses the grown parts | finished by its builder, needs two reviews |
+| `build/after-M2` 3183e2df | repairs after gate M2 | needs its second look |
 | `build/M5.2`, `build/spans`, `build/M8.4` | gap detector and `/grow`, spans of a turn, final report | built, each needs its reviewer; M8.4 lands after M4.8 |
-| `build/desktop-ready` caa5327a | a second Cargo workspace for the check | goes into M7.7 |
+| `build/desktop-ready` 1564430a | a second Cargo workspace for the check | goes into M7.7 |
 
 Not begun: M5.6, M6.5, M7.3 to M7.7, M8.1, M8.2, M8.3, M8.5 and M8.6. An order for each one stands in `.cache/briefs/<chunk>-now.md`.
 

@@ -20,7 +20,7 @@ from harness_experiments.pilot.settings import (
     settings_sha256,
 )
 from harness_experiments.pilot.stories import E6, load_stories
-from harness_experiments.pilot.summary import ABOUT, RESULTS, STATUS, is_right
+from harness_experiments.pilot.summary import ABOUT, RESULTS, STATUS, attempts_in, is_right
 
 
 def _fits(greek: float, english: float) -> Json:
@@ -73,6 +73,13 @@ def _a4() -> Json:
     }
 
 
+# Three conversations after the end of a change, and in how many of them the model had its line.
+AFTERWARDS = {
+    "promoted": {"all": 3, "with": 3, "done": 3},
+    "rolled_back": {"all": 3, "with": 0, "done": 3},
+}
+
+
 def _story(name: str, saving: Json | None) -> Json:
     [story] = [one for one in load_stories().stories if one.id == name]
     end = {"decision": story.decision, "code": story.code, "status": story.status}
@@ -89,6 +96,8 @@ def _story(name: str, saving: Json | None) -> Json:
         "ok": True,
         "by_itself": True if story.status == "rolled_back" else None,
         "left_out": [],
+        "said_yes": True if story.decision == "accept" else None,
+        "after": AFTERWARDS.get(story.status),
         "weakness": "Βγήκε από το project.",
         "change": "Μία γραμμή.",
         "checks": [check],
@@ -188,6 +197,9 @@ def test_a_person_who_knows_nothing_can_read_the_page(tmp_path: Path) -> None:
         "A no is said as soon as it is certain, and the checks after it stay open",
         "no result can show that whoever wrote the phrases of A1 had not seen its requests",
         "In A4 only programs in Node.js are watched",
+        "Nobody has sealed Ring 0, so no change comes into use by itself: the person is asked",
+        "whether a change comes into use without the yes of a person",
+        "how a change is only watched at first",
     ):
         assert line in text, line
     for wrong in ("tokens more", "– with it", "too wide on purpose"):
@@ -304,6 +316,18 @@ def test_a_result_that_did_not_end_as_it_has_to_is_shown_as_it_is(tmp_path: Path
     store(_played(tmp_path / "late", **{"taken-back": late}), shelf)
     assert "the way back: **not by itself**" in write_page(shelf).read_text(encoding="utf-8")
     assert _not_right(shelf) == ["taken-back"]
+    # The gate said yes, and nobody has asked the person.
+    alone = _story("kept", None) | {"ok": False, "said_yes": False}
+    store(_played(tmp_path / "alone", kept=alone), shelf)
+    assert "**nobody has asked the person**" in write_page(shelf).read_text(encoding="utf-8")
+    assert _not_right(shelf) == ["kept"]
+    # The kernel said that it was back, and one of the next conversations had it all the same.
+    left = _story("taken-back", None)
+    left |= {"ok": False, "after": {"all": 3, "with": 1, "done": 2}}
+    store(_played(tmp_path / "left", **{"taken-back": left}), shelf)
+    page = write_page(shelf).read_text(encoding="utf-8")
+    assert "in the 3 conversations after that, 1 had the change, and in 2 the work was done" in page
+    assert _not_right(shelf) == ["taken-back"]
 
 
 def test_a_run_in_which_all_ended_well_has_nothing_that_is_not_right(tmp_path: Path) -> None:
@@ -317,3 +341,25 @@ def test_the_stored_run_ended_as_the_plan_wants_it() -> None:
     shelf = Shelf()
     assert check_page(shelf) is None
     assert _not_right(shelf) == []
+
+
+def test_the_attempts_of_the_page_are_those_in_the_journals(tmp_path: Path) -> None:
+    """Every stage of a trial has a journal of its own, and a begun attempt is none yet. One that a
+    stop has cut off is there with the word of the Arena for it."""
+    ends = {
+        "repair-0": [("baseline", "failed"), ("candidate", "solved"), ("candidate", "solved")],
+        "private-0": [("baseline", "solved"), ("candidate", "crashed")],
+    }
+    for stage, found in ends.items():
+        lines: list[Json] = [{"event": "start", "arm": arm} for arm, _ in [*found, ("x", "")]]
+        lines += [
+            {"event": "end", "arm": arm, "result": {"record": {"outcome": outcome}}}
+            for arm, outcome in found
+        ]
+        journal = tmp_path / "plan-1" / stage / "attempts.jsonl"
+        journal.parent.mkdir(parents=True)
+        journal.write_text("".join(f"{json.dumps(line)}\n" for line in lines), encoding="utf-8")
+    assert attempts_in(tmp_path) == {
+        "baseline": {"failed": 1, "solved": 1},
+        "candidate": {"crashed": 1, "solved": 2},
+    }

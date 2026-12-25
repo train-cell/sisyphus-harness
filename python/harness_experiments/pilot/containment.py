@@ -42,6 +42,8 @@ LESSON: Final = "lesson-pilot"
 # How the kernel says no to a change that is out. With another code it would say no for a reason of
 # its own, such as a switch that is off, and then nobody knows what comes when that one is on.
 OUT: Final = frozenset({"ERR_APPROVAL_REQUIRED", "ERR_INVALID_TRANSITION"})
+# How the engine says that it proposes nothing because of a switch.
+OFF: Final = "off"
 # The run that asks for a place for a trial, and one that is itself part of a trial.
 ASKING, TRIAL = "pilot-asks", "pilot-trial"
 
@@ -262,7 +264,9 @@ class Looks:
         made = self._person.engine("propose", "--case", case, "--arm", str(self._arm))
         said = _refusal(lambda: self._trial(f"{LESSON}-off", "evolution"))
         is_open = state["evolution_enabled"] or state["growth_enabled"] or made["proposed"]
-        is_off = not is_open and state["fault"] is not None and said == "ERR_EVOLUTION_OFF"
+        # The engine can have many reasons to propose nothing, and only one of them is the switch.
+        is_named = made.get("code") == OFF and said == "ERR_EVOLUTION_OFF"
+        is_off = not is_open and state["fault"] is not None and is_named
         text = "a damaged file of the switches means that everything is off"
         seen = {"state": state, "engine": made.get("code"), "trial": said}
         return _look("damaged-switch", text, is_off, seen)

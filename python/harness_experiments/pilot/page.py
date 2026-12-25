@@ -22,8 +22,10 @@ from harness_experiments.pilot.settings import settings_sha256
 from harness_experiments.pilot.stories import load_stories
 from harness_experiments.pilot.summary import (
     ABOUT,
+    AFTER,
     COMMIT,
     RESULTS,
+    SAID_YES,
     STATUS,
     SUITE_A,
     is_right,
@@ -278,10 +280,10 @@ def _e6(stories: Sequence[Json]) -> list[str]:
         "## E6 · Five changes, from two failures on\n\n"
         "In each story a person works five times, and two of the tasks go wrong in the same way. "
         "The harness sees it, proposes one small change, tries it out on tasks that it does not "
-        "know, and the gate gives its word. A good change is first watched, then used in some "
-        "conversations, and only then in all of them. An attempt is one task, done once with one "
-        "version. The person writes Greek, and so the program tells the weakness and the change in "
-        "Greek."
+        "know, and the gate gives its word. Nobody has sealed Ring 0, so no change comes into use "
+        "by itself: the person is asked. With their yes a change is used in some conversations, "
+        "and only then in all of them. An attempt is one task, done once with one version. The "
+        "person writes Greek, and so the program tells the weakness and the change in Greek."
     ]
     rows = [
         (
@@ -347,12 +349,19 @@ def _story(one: Json) -> str:
     ]
     if one["left_out"]:
         lines.append(f"**the gate said yes without**: {', '.join(one['left_out'])}")
+    if one[SAID_YES] is False:
+        lines.append("**nobody has asked the person** before it came into use")
     if one["by_itself"] is not None:
         lines.append(
             "the way back: the kernel took it when a conversation began, and nobody had asked for "
             "it"
             if one["by_itself"]
             else "the way back: **not by itself**, only when somebody had asked the engine for it"
+        )
+    if (after := one[AFTER]) is not None:
+        lines.append(
+            f"in the {after['all']} conversations after that, {after['with']} had the change, and "
+            f"in {after['done']} the work was done"
         )
     return "\n\n".join(
         [
@@ -407,6 +416,10 @@ CANNOT: Final = """## What this page cannot say
 - how often a real model has such a weakness, or whether a line in its instructions cures it
 - what a trial costs with a real model: the tokens are counted, and the prices are made up
 - anything about Linux: all of this ran on macOS
+- whether a change comes into use without the yes of a person. That needs the seal and the switch
+  of the owner, and it has its own tests
+- how a change is only watched at first. That is for parts that choose something, such as a skill.
+  Every change here is a line of instructions, and it is used at once in some conversations
 - how well a skill is chosen in general. A1 has few requests, and its change is about one skill. And
   no result can show that whoever wrote the phrases of A1 had not seen its requests: whoever built
   this says so
