@@ -1,0 +1,44 @@
+/**
+ * `gateway` as a process of its own, with the environment that the test gives and nothing else (plan §13, H14). The test does not pass a
+ * port into the program: the program makes its own, as the owner's command does. The first line of its output is its result.
+ */
+import { spawn } from "node:child_process";
+import { resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { onTestFinished } from "vitest";
+import type { Workshop } from "./workshop.ts";
+
+export const PROGRAM = resolve(import.meta.dirname, "../../src/bin.ts");
+
+/** Starts `gateway` in the project of the workshop, until the test ends it with `stop`. */
+export async function startGatewayProcess(shop: Workshop, env: Record<string, string>) {
+  const child = spawn(
+    process.execPath,
+    [PROGRAM, "gateway", "--json", "--port", "0", "--hooks-port", "0", "--project", shop.root],
+    { cwd: shop.root, env: { ...process.env, ...shop.env, ...env } },
+  );
+  const ended = new Promise<number | null>((done) => child.once("close", done));
+  let all = "";
+  child.stdout.on("data", (piece) => {
+    all += String(piece);
+  });
+  child.stderr.on("data", (piece) => {
+    all += String(piece);
+  });
+  const first = await Promise.race([
+    new Promise<Record<string, unknown>>((done) =>
+      createInterface({ input: child.stdout }).once("line", (line) =>
+        done(JSON.parse(line) as Record<string, unknown>),
+      ),
+    ),
+    ended.then((code) => Promise.reject(new Error(`it ended with ${code}: ${all}`))),
+  ]);
+  const stop = (): Promise<number | null> => {
+    child.kill("SIGTERM");
+    return ended;
+  };
+  onTestFinished(async () => {
+    await stop();
+  });
+  return { first, stop, said: () => all };
+}

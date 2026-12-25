@@ -33,6 +33,7 @@ import { startTaker } from "../gateway/calendar.ts";
 import { readHooks } from "../gateway/hooks-file.ts";
 import { keepKernel } from "../gateway/keep-kernel.ts";
 import { phoneTasks } from "../gateway/phone-task.ts";
+import { reviewPort } from "../gateway/review.ts";
 import type { Io } from "../io.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { MODE_HELP, modeOf } from "../work/contract.ts";
@@ -276,6 +277,7 @@ async function connectWhatsapp(
         closing: io.interrupted,
       }),
     ),
+    review: reviewPort(system, appHome),
     projects: async () => [{ project_id: project.project_id, name: basename(task.root) }],
     note: (event) => note(`! ${oneLine(`${event.code}: ${event.detail}`, 400)}`),
   });
