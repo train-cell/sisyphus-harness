@@ -40,8 +40,9 @@ async function spansOfLastRun(): Promise<Span[]> {
 }
 
 it("each request has one count and one context span under its own turn, and they agree", async () => {
-  writeFileSync(shop.inProject("a.txt"), "ένα\n");
+  // The project of the run is made by `scene`, so the file goes there after it.
   await shop.scene([read("a.txt", "c1"), says(text("Έγινε."))]);
+  writeFileSync(shop.inProject("a.txt"), "ένα\n");
   expect((await shop.cli(["run", "Διάβασε το a.txt"])).exit).toBe(0);
 
   const spans = await spansOfLastRun();
