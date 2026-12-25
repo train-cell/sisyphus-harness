@@ -32,7 +32,7 @@ critic is a program as a JSON list of words, for example `["harness", "evolve", 
 ## Whose word it takes
 
 A change never reaches the evidence. The one who runs its trial is the engine of the installation, with the key of the system, and it can
-be wrong or be started twice. So the gate takes from it only what it cannot find out itself.
+be wrong or be started twice. So the gate takes from it only what it cannot find out itself, and what it does take is named below.
 
 - **When.** The kernel writes with its own clock when the trial was registered, when it heard of each run, and when a look at unseen tasks
   was asked for. A time in the call decides nothing. A run that began before its trial was registered, or before the kernel had heard of it,
@@ -40,13 +40,34 @@ be wrong or be started twice. So the gate takes from it only what it cannot find
   (`REJECT_LOOK_NOT_COUNTED`). Five seconds are allowed between the clock of a journal and the one of the kernel.
 - **What.** The gate loads the tasks itself: the open suites of its own installation, and the batches and examples of the home. The family of
   a task, whether it is protected, how much it may use and what is in it come from there. A declaration that says anything else is refused
-  (`REJECT_NOT_DECLARED`).
-- **How it went.** The gate reads the journals itself, and the digest of each one has to be the one that the kernel was told.
+  (`REJECT_NOT_DECLARED`). So is one task that stands there twice as two families, and an open task that is said to be one that nobody
+  has seen.
+- **What is compared.** The arms of a trial may differ in one thing: the folder with the files of the part, and the version that is written
+  beside it. The program and its other words, the model, how its usage is read and whether it runs on this computer have to be the same,
+  or a part that does nothing would look good beside a dearer model (`REJECT_NOT_DECLARED`).
+- **How it went.** The gate reads the journals itself. The digest of each one has to be the one that the kernel was told at its end, and
+  every attempt in it the one that the kernel was told before the next one began. So a run whose numbers somebody did not like cannot be
+  cut off and made again (`REJECT_EVIDENCE_CHANGED`).
 
-**What this does not stop.** Whoever has the key of the system and writes a whole false journal, line by line and in the right order of
-time, can still deceive the gate. The runner and the gate belong to the same user on the same computer, and nothing on it can tell such a
-journal from a real one (`docs/guides/ARENA.md` says the same of the journal and its head). This is one more reason why nothing goes into use by itself
-before Ring 0 is sealed: until then a person has the last word after every accept.
+### What this does not stop
+
+Whoever has the key of the system and wants to deceive the gate still can. The runner and the gate belong to the same user on the same
+computer, and nothing on it can tell what they make up from something real (`docs/guides/ARENA.md` says the same of the journal and its
+head). These are the ways that we know:
+
+- They write a whole false journal, line by line and in the right order of time, and tell the kernel the same.
+- They keep an attempt with a bad result from the kernel, take it out of the journal and make it again. The kernel knows only what it is
+  told.
+- They change what the same words lead to while the new version works: another program behind the name in the command, another model behind
+  the name of a model on this computer, or other files in the folder of the part. The driver compares that folder with the store after
+  every stage. The gate does not.
+- They make the unseen tasks themselves. A batch does not say how its tasks were made. The gate finds one task that stands there twice,
+  word for word. It does not find one that was changed in a single word, or one that was chosen because the new version is good at it.
+- They make the runs that show what is usual again until those suit them. The kernel hears of a trial when it is declared, and those runs
+  come before.
+
+This is one more reason why nothing goes into use by itself before Ring 0 is sealed: until then a person has the last word after every
+accept.
 
 ## What a trial is
 

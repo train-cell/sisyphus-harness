@@ -21,8 +21,9 @@ from pathlib import Path
 from typing import Any
 
 from harness_eval.arena.adapters import Arm, load_arms
+from harness_eval.arena.finished import run_so_far
 from harness_eval.arena.record import utc_now
-from harness_eval.gate.evidence import Evidence, gather
+from harness_eval.gate.evidence import Evidence, gather, results_of
 from harness_eval.gate.facts import (
     PRIVATE_LOOK,
     SEALED_LOOK,
@@ -36,12 +37,14 @@ from harness_eval.gate.size import Size
 from harness_eval.gate.tasks import BATCHES, batch_in, sealed_name
 from harness_eval.gate.trial import (
     ARMS,
+    BASELINE,
     CANDIDATE,
     PRIVATE,
     PROTECTED,
     REGRESSION,
     SEALED,
     Trial,
+    version_of,
 )
 from harness_eval.graders.authoring import write_task
 from tests.harness_eval.arena.arena_kit import last_line, question_draft
@@ -118,19 +121,27 @@ def killed_in_an_attempt(bench: Bench, stage: str, flag: Path) -> None:
 
 
 def arms_for(folder: Path, scripts: Mapping[str, str]) -> list[Arm]:
-    entries: list[dict[str, Any]] = [
-        {
-            "name": name,
-            "version": f"skill.short-answers@{(NEW if name == CANDIDATE else OLD)[:12]}",
-            "adapter": "generic",
-            "command": [sys.executable, "-c", scripts.get(name, script(4000, 5))],
-            "stdin": "prompt",
-            "usage_dialect": "openai_responses",
-            "model_id": "local/tiny",
-            "local": True,
-        }
-        for name in ARMS
-    ]
+    """What a version does stands in its folder, and everything else is the same. The second run of
+    the old version is the old version."""
+    entries: list[dict[str, Any]] = []
+    for name in ARMS:
+        sha256 = NEW if name == CANDIDATE else OLD
+        part = folder / "parts" / sha256[:32]
+        part.mkdir(parents=True, exist_ok=True)
+        does = scripts.get(CANDIDATE if name == CANDIDATE else BASELINE, script(4000, 5))
+        (part / "does.py").write_text(does, encoding="utf-8")
+        entries.append(
+            {
+                "name": name,
+                "version": version_of("tiny", sha256),
+                "adapter": "generic",
+                "command": [sys.executable, str(part / "does.py")],
+                "stdin": "prompt",
+                "usage_dialect": "openai_responses",
+                "model_id": "local/tiny",
+                "local": True,
+            }
+        )
     place = folder / "arms.json"
     place.write_text(json.dumps(entries), encoding="utf-8")
     return load_arms(place)
@@ -217,8 +228,9 @@ class Bench:
             for one in self.ends()
             for run_id in one["runs"]
         }
+        results = self._results()
         known = tuple(
-            KnownRun(run_id, told, *ended.get(run_id, (None, None)))
+            KnownRun(run_id, told, *ended.get(run_id, (None, None)), *results[run_id])
             for header, told in self.began
             for run_id in header["run"]["arena_run_ids"].values()
         )
@@ -233,6 +245,15 @@ class Bench:
         )
         given: dict[str, Any] = {"registration": registration, "runs": known} | changes
         return replace(facts_for(trial), **given)
+
+    def _results(self) -> dict[str, tuple[int, str]]:
+        """What the harness has told of the attempts of each arm."""
+        found = {}
+        for place in self.folder.glob("*/attempts.jsonl"):
+            header, attempts, _ = run_so_far(place.parent)
+            for arm, run_id in header["run"]["arena_run_ids"].items():
+                found[run_id] = results_of(attempts, arm)
+        return found
 
     def ends(self) -> list[dict[str, Any]]:
         """The end of every whole run, read from its journal as the harness reports it."""

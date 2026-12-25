@@ -8,12 +8,13 @@ use common::candidates::{proposal, trial};
 use common::exams::{Work, ran, work};
 use common::runs::{SESSION, submit_goal};
 use common::{Home, fresh_clocked, hash_of, seed_session_on};
-use harness_ledger::arena::{self, Allowance, NewArenaRun, NewExperiment, Split};
+use harness_ledger::arena::{self, Allowance, NewArenaRun, NewExperiment, NewResult, Split};
 use harness_ledger::evolution::candidates::CandidateStatus as Status;
 use harness_ledger::evolution::gate::{self, Known};
 use harness_ledger::evolution::pages::{self, Filter};
 use harness_ledger::evolution::proposals::{self, Proposal};
 use harness_ledger::{FixedClock, Ledger, LedgerError};
+use harness_protocol::canonical::canonical_sha256;
 use rusqlite::Transaction;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -612,6 +613,44 @@ fn the_ledger_says_when_something_was_told_and_not_the_one_who_tells_it() {
     world.look(Split::PrivateValidation, "p").unwrap();
     let looks = world.known().looks;
     assert_eq!(looks[0].asked_utc, "2026-12-23T18:02:00.000Z");
+}
+
+#[test]
+fn the_ledger_keeps_every_attempt_that_it_was_told_of() {
+    let world = world();
+    world.run("one", &world.ledger.now()).unwrap();
+    let told = || {
+        let run = world.known().runs.remove(0);
+        (run.results, run.results_sha256)
+    };
+    assert_eq!(told(), (0, canonical_sha256(&json!([]))));
+    // Nothing is known of this one but its outcome. A member that nobody has named stays out, and what is unknown is null.
+    let first = json!({
+        "task_id": "task-1", "repetition": 0, "attempt": 1, "outcome": "crashed", "isolation": null, "turns": null,
+        "tool_errors": null, "wall_ms": null, "evidence_sha256": hash_of("one"),
+        "usage": {"input_uncached_tokens": null, "input_cached_tokens": null, "output_tokens": null, "cost_usd": null},
+    });
+    let second = json!({
+        "task_id": "task-1", "repetition": 0, "attempt": 2, "outcome": "solved", "isolation": "macos-sandbox-exec", "turns": 3,
+        "tool_errors": 1, "wall_ms": 1200, "evidence_sha256": hash_of("two"),
+        "usage": {
+            "input_uncached_tokens": 1000, "input_cached_tokens": 20, "cache_write_tokens": 4, "output_tokens": 30,
+            "reasoning_tokens": 2, "cost_usd": 0.1, "cost_source": "dated_price_table",
+        },
+    });
+    let tell = |result: &Value| {
+        let result: NewResult = serde_json::from_value(result.clone()).unwrap();
+        arena::record_result(&world.ledger, "one", &result).map(drop)
+    };
+    tell(&second).unwrap();
+    tell(&first).unwrap();
+    let both = (2, canonical_sha256(&json!([first, second])));
+    assert_eq!(told(), both, "in the order of their numbers");
+    // Whoever makes the attempts once more has other results, and the first ones stay.
+    let mut again = second;
+    again["outcome"] = json!("failed");
+    assert_eq!(tell(&again).unwrap_err().code(), "ERR_COMMAND_CONFLICT");
+    assert_eq!(told(), both);
 }
 
 #[test]

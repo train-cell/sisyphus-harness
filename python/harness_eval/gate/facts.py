@@ -55,6 +55,9 @@ class KnownRun:
     told_utc: str | None
     finished_utc: str | None
     journal_sha256: str | None
+    # The attempts that it was told of, one after the other while the run was going on.
+    results: int
+    results_sha256: str
 
 
 @dataclass(frozen=True, slots=True)

@@ -44,9 +44,7 @@ from harness_eval.gate.trial import FILE as DECLARATION
 from harness_eval.stats import Metric
 from harness_eval.usage import PriceTable
 from harness_memory.distill.place import keep
-from harness_protocol.arena_run_generated import ArenaAttempt
 from harness_protocol.client import KernelClient, KernelError
-from harness_protocol.decode import encode_named
 
 from harness_evolve.clock import Clock, utc_text
 from harness_evolve.errors import EvolveFailure
@@ -71,6 +69,7 @@ from harness_evolve.prove.arm import FILE as ARMS_FILE
 from harness_evolve.prove.arm import PLACES, Places, Tried
 from harness_evolve.prove.critic import Critic
 from harness_evolve.prove.tasks import Tasks
+from harness_evolve.prove.telling import Telling
 from harness_evolve.suites import protected_in, tasks_in
 from harness_evolve.switches import PROPOSE, is_on
 
@@ -145,6 +144,7 @@ class Prover:
         self._tasks = tasks or Tasks(app_home, self._policy)
         self._prices = prices
         self._spending: Spending | None = None
+        self._telling = Telling(system)
 
     def prove(self, candidate_id: str) -> Json:
         """The last word of the gate with every check, and the candidate as it stands then. When it
@@ -244,6 +244,10 @@ class Prover:
             raise EvolveFailure("ERR_NO_MONEY", "nothing is set aside for this comparison any more")
         return asks, works
 
+    def _before_an_attempt(self, folder: Path, candidate: Json, asks: str) -> str | None:
+        self._telling.so_far(folder)
+        return self._stops(candidate, asks)
+
     def _stops(self, candidate: Json, asks: str) -> str | None:
         """Asked before each attempt: why nobody goes on with this trial now."""
         switch = "growth" if candidate["mode"] == "organic_growth" else "evolution"
@@ -285,7 +289,7 @@ class Prover:
         if folder.name.startswith(OPEN):
             ground = self._ground(folder, places, candidate, benefit, asks)
             versions = {
-                arm: (candidate["candidate_sha256"] if arm == CANDIDATE else base or "none")[:12]
+                arm: candidate["candidate_sha256"] if arm == CANDIDATE else base
                 for arm in (BASELINE, "baseline-again", CANDIDATE)
             }
             arms = self._tried.arms(folder, places, versions)
@@ -336,7 +340,7 @@ class Prover:
             host_env=dict(os.environ),
             prices=self._prices,
             is_live=self._tried.is_live,
-            stops=lambda: self._stops(candidate, asks),
+            stops=lambda: self._before_an_attempt(folder, candidate, asks),
         )
 
     def _register(self, folder: Path, trial: Trial, change: str) -> None:
@@ -449,13 +453,8 @@ class Prover:
     def _ended(self, out: Path, tasks: list[str]) -> None:
         found = read_finished(out, tasks)
         groups = _read(out / "report.json")["groups"]
+        self._telling.of(found.run, found.attempts)
         for name, run_id in found.run["arena_run_ids"].items():
-            for item in found.attempts:
-                if item.arm == name:
-                    result = encode_named(ArenaAttempt.__name__, item.record)
-                    told: Json = {"arena_run_id": run_id, "result": result}
-                    command = f"{run_id}.{item.record.attempt}"
-                    self._system.call("arena.record_result", {"command_id": command, **told})
             end: Json = {
                 "command_id": f"{run_id}.end",
                 "arena_run_id": run_id,

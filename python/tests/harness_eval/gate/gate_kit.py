@@ -6,6 +6,7 @@ Nothing of the gate or of the statistics is replaced. The attempts come from the
 
 from __future__ import annotations
 
+import hashlib
 import random
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -28,6 +29,7 @@ from harness_eval.gate.facts import (
 from harness_eval.gate.policy import load
 from harness_eval.gate.trial import (
     AGAIN,
+    ARMS,
     BASELINE,
     CANDIDATE,
     FIX,
@@ -38,6 +40,7 @@ from harness_eval.gate.trial import (
     SEALED,
     Stage,
     Trial,
+    version_of,
 )
 from harness_eval.stats import AttemptRow, Suite, TaskFacts
 from tests.harness_eval.stats.synthetic import (
@@ -109,6 +112,13 @@ def limits_of(suite: Suite) -> Limits:
     return {task.task: {"time_limit_s": 60, "token_limit": 10_000_000} for task in suite.tasks}
 
 
+def arm_with(sha256: str | None) -> dict[str, Any]:
+    """The harness with one version of the part, as the driver declares it."""
+    folder = hashlib.sha256(f"{sha256}".encode()).hexdigest()[:32]
+    command = ["harness", "run", "--part", f"/parts/{folder}"]
+    return {"version": version_of("ours-1", sha256), "command": command, "model_id": "local/tiny"}
+
+
 def stage_of(stage: str, *, protected: Sequence[int] = ()) -> Stage:
     suite = suite_of(stage, SHAPES[stage], protected)
     return Stage((suite,), (limits_of(suite),), REPETITIONS[stage], seed=7)
@@ -168,7 +178,7 @@ def _trial(benefit: str, what: World3, names: Sequence[str]) -> Evidence:
         policy_sha256=POLICY.sha256,
         judge_sha256=JUDGE,
         python_sha256=PYTHON,
-        arms={name: {"version": name} for name in (BASELINE, AGAIN, CANDIDATE)},
+        arms={name: arm_with(NEW if name == CANDIDATE else OLD) for name in ARMS},
         usual={name: (run_named(f"{what.seed} usual {name}"),) for name in measured},
         stages=stages,
     )

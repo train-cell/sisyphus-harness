@@ -14,7 +14,7 @@ from typing import Final
 
 from harness_eval.arena.adapters import Arm, load_arms
 from harness_eval.arena.cleanup import remove_tree
-from harness_eval.gate.trial import ARMS, CANDIDATE
+from harness_eval.gate.trial import ARMS, CANDIDATE, version_of
 from harness_memory.distill.place import keep
 
 from harness_evolve.errors import EvolveFailure
@@ -43,13 +43,13 @@ class Tried:
         """What a model on this computer uses has no price."""
         return self.arm.get("local") is not True
 
-    def arms(self, folder: Path, places: Places, versions: Mapping[str, str]) -> list[Arm]:
+    def arms(self, folder: Path, places: Places, versions: Mapping[str, str | None]) -> list[Arm]:
         """The old version twice, so that its noise is seen, and the new one."""
         entries = []
         for name in ARMS:
             which = places.new if name == CANDIDATE else places.old
             command = [str(word).replace(PLACE, which) for word in self.arm["command"]]
-            label = f"{self.arm['version']}+{versions[name]}"
+            label = version_of(self.arm["version"], versions[name])
             entries.append({**self.arm, "name": name, "version": label, "command": command})
         keep(folder / FILE, entries)
         return load_arms(folder / FILE)

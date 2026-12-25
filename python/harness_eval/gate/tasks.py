@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Final
 
+from harness_protocol.canonical import canonical_sha256
+
+from harness_eval.arena.task import Suite, Task
 from harness_eval.gate.errors import GateError
 from harness_eval.gate.trial import PRIVATE, REGRESSION, REPAIR, SEALED, UNREADABLE, WRONG, Trial
 
@@ -31,6 +34,29 @@ def sealed_name(candidate_id: str) -> str:
 
 def batch_in(app_home: Path, split: str, name: str) -> Path:
     return app_home / "evals" / "batches" / name / "evals" / split
+
+
+def one_as_two(suites: Iterable[Suite], before: Iterable[Suite] = ()) -> tuple[str, str] | None:
+    """Two tasks that ask the same thing about the same project and are said to be of two families.
+    Whatever is proven counts families, so a task under two names would count twice. The second one
+    is a task of these suites, and the first one can also be in those from before."""
+    seen = {_asked(task): task for suite in before for task in suite.tasks}
+    for suite in suites:
+        for task in suite.tasks:
+            first = seen.setdefault(_asked(task), task)
+            if first.spec.family != task.spec.family:
+                return first.spec.id, task.spec.id
+    return None
+
+
+def _asked(task: Task) -> str:
+    """Everything that an arm gets of a task."""
+    files = {
+        path.relative_to(task.repo_dir).as_posix(): path.read_bytes().hex()
+        for path in task.repo_dir.rglob("*")
+        if path.is_file()
+    }
+    return canonical_sha256({"prompt": task.spec.prompt, "files": files})
 
 
 def places_of(

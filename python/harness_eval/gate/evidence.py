@@ -7,21 +7,26 @@ does not fit is a fault with its place. Such a trial proves nothing, whatever it
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
+from harness_protocol.arena_run_generated import ArenaAttempt
+from harness_protocol.canonical import canonical_sha256
+from harness_protocol.decode import encode_named
+
 from harness_eval.arena.errors import ArenaError, of_the_machine
-from harness_eval.arena.finished import NOT_FINISHED, Finished, read_finished
+from harness_eval.arena.finished import NOT_FINISHED, Finished, read_finished, run_so_far
 from harness_eval.arena.guard import code_digest
 from harness_eval.arena.limits import with_limits
 from harness_eval.arena.record import Attempt
+from harness_eval.arena.task import Suite as Loaded
 from harness_eval.arena.task import load_suite
 from harness_eval.gate.again import second_look
 from harness_eval.gate.facts import Facts
-from harness_eval.gate.tasks import OPEN_SUITES, places_of
+from harness_eval.gate.tasks import OPEN_SUITES, one_as_two, places_of
 from harness_eval.gate.trial import (
     BASELINE,
     FILE,
@@ -104,6 +109,23 @@ def gather(facts: Facts, folder: Path, open_suites: tuple[Path, ...] = OPEN_SUIT
     return Evidence(facts, trial, rows, usual, tuple(reader.faults), tuple(reader.journals))
 
 
+@dataclass(frozen=True, slots=True)
+class _Shown:
+    """One arm of a run, as its journal shows it."""
+
+    stage: str
+    journal_sha256: str
+    results: int
+    results_sha256: str
+
+
+def results_of(attempts: Iterable[Attempt], arm: str) -> tuple[int, str]:
+    """How many attempts there are of one arm, and the digest of all of them in their order. The
+    ledger makes the same two out of what it was told."""
+    found = [encode_named(ArenaAttempt.__name__, one.record) for one in attempts if one.arm == arm]
+    return len(found), canonical_sha256(found)
+
+
 class _Reader:
     def __init__(self, facts: Facts, trial: Trial, folder: Path) -> None:
         self.facts = facts
@@ -111,7 +133,8 @@ class _Reader:
         self.folder = folder
         self.faults: list[Fault] = []
         self.journals: list[str] = []
-        self._seen: dict[str, tuple[str, str]] = {}
+        self._seen: dict[str, _Shown] = {}
+        self._tasks: dict[str, tuple[Loaded, ...]] = {}
         if trial.judge_sha256 != code_digest():
             text = "the programs that judge have changed since the trial was declared"
             self.faults.append(Fault("", SCORER, text))
@@ -125,8 +148,16 @@ class _Reader:
             if from_suites(found) == stage.suites:
                 for suite, limits in zip(found, stage.limits, strict=True):
                     with_limits(suite, limits)
-                return
-            code, why = NOT_DECLARED, "other tasks lie there than those that were declared"
+                known = [suite for suites in self._tasks.values() for suite in suites]
+                self._tasks[name] = found
+                # An open task can be an example of the weakness too, but no unseen one can be both.
+                before = known if name in (PRIVATE, SEALED) else ()
+                if (twice := one_as_two(found, before)) is None:
+                    return
+                why = f"{' and '.join(twice)} are one task that is said to be of two families"
+            else:
+                why = "other tasks lie there than those that were declared"
+            code = NOT_DECLARED
         except (ArenaError, OSError, MemoryError) as error:
             code, why = NOT_NOW if _is_for_now(error) else NOT_DECLARED, _named(error)
         self.faults.append(Fault(name, code, f"the tasks of the stage {name}: {why}"))
@@ -137,11 +168,31 @@ class _Reader:
             try:
                 run = read_finished(self.folder / place, [task.task for task in suite.tasks])
             except (ArenaError, OSError, MemoryError) as error:
-                self.faults.append(_unread(name, place, error))
+                fault = _unread(name, place, error)
+                is_cut = self._cut_off(name, place) if fault.code == WAITS else None
+                self.faults.append(is_cut or fault)
                 continue
             self.journals.append(run.journal_sha256)
             self._check(place, name, stage, index, run, usual=usual)
             yield from rows_of(run, suite)
+
+    def _cut_off(self, name: str, place: str) -> Fault | None:
+        """A run that goes on later shows every attempt that the kernel was told of. It can have one
+        more, because the last one is told before the next begins, and one that has no verdict yet
+        is told later. So only as many or fewer say something."""
+        known = {run.arena_run_id: run for run in self.facts.runs}
+        try:
+            header, attempts, _ = run_so_far(self.folder / place)
+            of_arms = dict(header["run"]["arena_run_ids"])
+        except (ArenaError, OSError, MemoryError, LookupError, TypeError, ValueError):
+            return None
+        for arm, run_id in of_arms.items():
+            if (told := known.get(run_id)) is None:
+                continue
+            shown = results_of((one for one in attempts if not one.ungraded), arm)
+            if told.results >= shown[0] and shown != (told.results, told.results_sha256):
+                return Fault(name, CHANGED, _other_results(run_id, shown[0], told.results))
+        return None
 
     def _check(
         self, place: str, name: str, stage: Stage, index: int, run: Finished, *, usual: bool
@@ -175,8 +226,9 @@ class _Reader:
             self.faults.append(Fault(name, NO_WALL, text))
         if not usual:
             self._check_time(place, name, run)
-            for run_id in run.run["arena_run_ids"].values():
-                self._seen[run_id] = (name, run.journal_sha256)
+            for arm, run_id in run.run["arena_run_ids"].items():
+                results = results_of(run.attempts, arm)
+                self._seen[run_id] = _Shown(name, run.journal_sha256, *results)
 
     def _check_time(self, place: str, name: str, run: Finished) -> None:
         """First the kernel hears of a trial, then of a run or of a look at unseen tasks, and only
@@ -203,7 +255,8 @@ class _Reader:
 
     def compare_with_register(self) -> None:
         """The kernel knows every run that has begun for this trial. One that nobody shows was kept
-        back, and one that it does not know was made somewhere else."""
+        back, and one that it does not know was made somewhere else. It was told of each attempt
+        while the run was going on. So a journal that was cut and made again shows other ones."""
         known = {run.arena_run_id: run for run in self.facts.runs}
         # What cannot be read at this moment may be any of them.
         is_unread = any(fault.code == NOT_NOW for fault in self.faults)
@@ -216,13 +269,23 @@ class _Reader:
             text = f"the kernel does not know the run {run_id}"
             self.faults.append(Fault("", KEPT_BACK, text))
         for run_id in sorted(self._seen.keys() & known.keys()):
-            stage, digest = self._seen[run_id]
-            if known[run_id].journal_sha256 is None:
+            told, shown = known[run_id], self._seen[run_id]
+            if told.journal_sha256 is None:
                 text = f"the end of the run {run_id} was not written down yet"
-                self.faults.append(Fault(stage, WAITS, text))
-            elif known[run_id].journal_sha256 != digest:
+                self.faults.append(Fault(shown.stage, WAITS, text))
+            elif told.journal_sha256 != shown.journal_sha256:
                 text = f"the journal of the run {run_id} is not the one that was written down"
-                self.faults.append(Fault(stage, CHANGED, text))
+                self.faults.append(Fault(shown.stage, CHANGED, text))
+            elif (told.results, told.results_sha256) != (shown.results, shown.results_sha256):
+                text = _other_results(run_id, shown.results, told.results)
+                self.faults.append(Fault(shown.stage, CHANGED, text))
+
+
+def _other_results(run_id: str, shown: int, told: int) -> str:
+    return (
+        f"the journal of the run {run_id} has {shown} attempts, and they are not the {told} that "
+        "the kernel was told of"
+    )
 
 
 def _unread(stage: str, place: str, error: BaseException) -> Fault:

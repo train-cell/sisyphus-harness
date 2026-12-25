@@ -13,6 +13,7 @@ from harness_eval.gate.evidence import NOT_DECLARED, NOT_NOW, WAITS, Evidence, F
 from harness_eval.gate.facts import Author, Look
 from harness_eval.gate.trial import (
     AGAIN,
+    ARMS,
     BASELINE,
     CANDIDATE,
     PRIVATE,
@@ -30,6 +31,7 @@ from tests.harness_eval.gate.gate_kit import (
     POLICY,
     SAID,
     Change,
+    arm_with,
     both,
     receipt,
     repair_trial,
@@ -437,21 +439,94 @@ REGISTERED: dict[str, Change] = {
     "for another part": with_facts(artifact_id="skill.other"),
     "for another version": with_facts(candidate_sha256="f" * 64),
     "for another base": with_facts(baseline_sha256="f" * 64),
-    "for no change that the kernel knows": lambda found: _registered_for(None)(found),
-    "as the trial of another change": lambda found: _registered_for("cand-2")(found),
+    "for no change that the kernel knows": lambda found: _registered(candidate_id=None)(found),
+    "as the trial of another change": lambda found: _registered(candidate_id="cand-2")(found),
 }
 
 
-def _registered_for(candidate_id: str | None) -> Change:
-    """The declaration names this candidate, and the kernel has bound the trial to another one."""
+def _registered(**changes: Any) -> Change:
+    """The declaration is as it was, and the kernel has written down something else."""
 
     def changed(found: Evidence) -> Evidence:
         registration = found.facts.registration
         assert registration is not None
-        other = replace(registration, candidate_id=candidate_id)
-        return with_facts(registration=other)(found)
+        return with_facts(registration=replace(registration, **changes))(found)
 
     return changed
+
+
+def _arm(name: str, **changes: Any) -> Change:
+    """One arm of the declaration is another one, and the kernel has registered it so."""
+    return lambda found: with_trial(
+        arms={**found.trial.arms, name: {**found.trial.arms[name], **changes}}
+    )(found)
+
+
+def _started_with(*command: str) -> Change:
+    """`{part}` is the folder of the version."""
+
+    def changed(found: Evidence) -> Evidence:
+        *_, place = found.trial.arms[CANDIDATE]["command"]
+        words = [word.replace("{part}", place) for word in command]
+        return _arm(CANDIDATE, command=words)(found)
+
+    return changed
+
+
+# Two versions of a part, and something else that differs too. Each one would make a part that does
+# nothing look good.
+NOT_ONLY_THE_PART: dict[str, tuple[Change, str]] = {
+    "another model": (_arm(CANDIDATE, model_id="cloud/cheap"), "the same model_id"),
+    "a model that costs nothing": (_arm(CANDIDATE, local=True), "the same local"),
+    "another way to count": (_arm(CANDIDATE, usage_dialect="other"), "the same usage_dialect"),
+    "another adapter": (_arm(CANDIDATE, adapter="ours"), "the same adapter"),
+    "another harness": (
+        _arm(CANDIDATE, version=f"ours-2+{NEW[:12]}"),
+        "calls itself another version",
+    ),
+    "the old version under both names": (
+        _arm(CANDIDATE, version=f"ours-1+{OLD[:12]}"),
+        "calls itself another version",
+    ),
+    "another program": (_started_with("other", "run", "--part", "{part}"), "the same command"),
+    "a word more": (
+        _started_with("harness", "run", "--part", "{part}", "--fast"),
+        "the same command",
+    ),
+    "another word": (_started_with("harness", "try", "--part", "{part}"), "the same command"),
+    "a program out of the folder": (
+        _started_with("{part}", "run", "--part", "{part}"),
+        "the same command",
+    ),
+    "no folder of its own": (
+        lambda found: _arm(CANDIDATE, command=found.trial.arms[BASELINE]["command"])(found),
+        "exactly one folder",
+    ),
+    "a second folder": (
+        _started_with("harness", "run", "--part", "{part}", f"/more/{'5' * 32}"),
+        "exactly one folder",
+    ),
+    "a second run of the old version that is another one": (
+        _arm(AGAIN, model_id="cloud/dear"),
+        "two runs of the old version",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", NOT_ONLY_THE_PART)
+def test_a_trial_compares_two_versions_of_one_part_and_nothing_else(name: str) -> None:
+    change, why = NOT_ONLY_THE_PART[name]
+    found = decide(change(saving_trial()), POLICY)
+    [check] = [one for one in found.checks if one.check == "registration"]
+    assert (found.decision, check.code) == ("reject", NOT_DECLARED)
+    assert why in check.text
+
+
+def test_the_first_version_of_a_part_is_compared_with_the_built_in_text() -> None:
+    """There is no version before it, and its folder has the text that the program brings along."""
+    arms = {name: arm_with(NEW if name == CANDIDATE else None) for name in ARMS}
+    found = decide(with_trial(baseline_sha256=None, arms=arms)(saving_trial()), POLICY)
+    assert (found.decision, found.codes) == ("accept", ())
 
 
 @pytest.mark.parametrize("name", [*REJECTED, *DEFERRED, *CONFORMANCE])
