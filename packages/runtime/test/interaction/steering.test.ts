@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import type { CheckRunner } from "../../src/loop/ports.ts";
+import type { CheckRunner, TaskContract } from "../../src/loop/ports.ts";
 import { eachDeath, killWorkers } from "../support/deaths.ts";
 import {
   args,
@@ -51,21 +51,28 @@ function told(body: string | undefined): string[] {
     );
 }
 
-/** The shell waits until the file go is there, and then says ready: a job of a run, in the sandbox of the kernel. */
-const GO_WHEN_THERE = "sh -c 'while [ ! -e go ]; do sleep 0.1; done; echo ready'";
+/**
+ * A job that waits until the file go is there, then prints ready. The owner's rules read a plain command only, so a loop in the
+ * command itself is refused (ERR_APPROVAL_REQUIRED): the loop stands in a script file, and the command is `perl wait.pl`.
+ */
+const WAITS_FOR_GO = "$| = 1;\nuntil (-e \"go\") { select(undef, undef, undef, 0.1); }\nprint \"ready\\n\";\n";
+const WAIT_COMMAND = "perl wait.pl";
 const isJobReport = (text: string) => text.startsWith("<job>");
 
-/** Waits until the kernel says that the job of the session has ended. */
+/** Puts the script of the job into the folder of a run, and lets the owner's rules allow the command. */
+function allowWaitingJob(at: Place): void {
+  writeFileSync(join(at.root, "wait.pl"), WAITS_FOR_GO);
+  at.rules.command("allow", ["perl", "wait.pl"]);
+}
+
+/** Waits until the kernel says that every job of the session has ended. */
 async function jobEnded(system: KernelHome["system"], session_id: string): Promise<void> {
-  let last: unknown = null;
   for (let tries = 0; tries < 600; tries++) {
     const jobs = await system.call("jobs.list", { session_id, limit: 10 });
-    last = jobs;
     if (jobs.length > 0 && jobs.every((job) => job.state !== "running")) return;
     await new Promise((done) => setTimeout(done, 50));
   }
-  const everything = await system.call("jobs.list", { limit: 10 });
-  throw new Error(`the job did not end: ${JSON.stringify(last).slice(0, 300)} ALL ${JSON.stringify(everything).slice(0, 500)} SESSION ${session_id}`);
+  throw new Error("the job of the session did not end in time");
 }
 
 describe.each(DIALECTS)("a message through %s", (dialect) => {
@@ -271,11 +278,12 @@ describe("a message", () => {
 
   it("of a job stands before the next request, once: the job is a real background job of the shell", async () => {
     const { adapter, bodies } = await replay("openai", [
-      calls(...[call("j1", "bash"), args({ command: GO_WHEN_THERE, background: true })]),
+      calls(...[call("j1", "bash"), args({ command: WAIT_COMMAND, background: true })]),
       calls(...edit("e1", "a.md")),
       done,
     ]);
     const at = await Place.make();
+    allowWaitingJob(at);
     const { system } = await sharedKernel();
     at.before.set("write", async ({ values }) => {
       if (values.path !== "a.md") return;
@@ -294,24 +302,29 @@ describe("a message", () => {
 
   it("of a job that ends after its run has ended comes to the next run of the conversation, once", async () => {
     const first = await replay("openai", [
-      calls(...[call("j2", "bash"), args({ command: GO_WHEN_THERE, background: true })]),
+      calls(...[call("j2", "bash"), args({ command: WAIT_COMMAND, background: true })]),
       done,
     ]);
     const a = await Place.make();
+    allowWaitingJob(a);
     const { system } = await sharedKernel();
     await a.run(first.adapter, inboxOf(a));
-    // The run has ended with the job running: the kernel ends the job with its run, and the report waits for the conversation.
+    // The run has ended with the job still running: the job goes on, and its report waits for the conversation.
     writeFileSync(join(a.root, "go"), "");
     await jobEnded(system, a.contract.session_id);
-    const second = await replay("openai", [done, done]);
-    const b = await Place.make({
-      contract: { session_id: a.contract.session_id, project: a.contract.project },
+    const next = (contract: Partial<TaskContract>) => ({
+      contract: { session_id: a.contract.session_id, project: a.contract.project, ...contract },
     });
+    const second = await replay("openai", [done]);
+    const b = await Place.make(next({}));
     await b.run(second.adapter, inboxOf(b));
-    const reports = told(second.bodies[0]).filter(isJobReport);
-    expect(reports).toHaveLength(1);
-    expect(told(second.bodies.at(-1)).filter(isJobReport)).toHaveLength(1);
+    expect(told(second.bodies[0]).filter(isJobReport)).toHaveLength(1);
     expect(await waiting(b)).toEqual([]);
+    // The report has been told once: a later run of the conversation does not hear it again.
+    const third = await replay("openai", [done]);
+    const c = await Place.make(next({}));
+    await c.run(third.adapter, inboxOf(c));
+    expect(told(third.bodies[0]).filter(isJobReport)).toEqual([]);
   });
 });
 
