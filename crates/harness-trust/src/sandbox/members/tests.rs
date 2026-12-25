@@ -365,14 +365,21 @@ fn a_folder_that_goes_away_during_a_look_makes_nobody_a_member() {
     println!("{looked} looks");
 }
 
-/// What the system says about this program itself, which runs, is free, and began before every folder that it makes.
+/// What the system has to say about a program that no sandbox of ours holds. Behind the wall of `scripts/no-network.sh` this program and
+/// every one that it starts are in the sandbox of that wall. Everywhere else they are free.
+#[cfg(target_os = "macos")]
+fn behind_a_wall() -> Option<bool> {
+    Some(std::env::var("HARNESS_NO_NETWORK").is_ok_and(|value| value == "1"))
+}
+
+/// What the system says about this program itself, which runs, is in no sandbox of ours, and began before every folder that it makes.
 #[cfg(target_os = "macos")]
 #[test]
 fn the_system_says_when_a_program_began_and_whether_it_is_free() {
     let folder = PrivateFolder::new().unwrap();
     let own = system::began(Pid::this()).unwrap();
     assert!(own < folder.since(), "{own} {}", folder.since());
-    assert_eq!(system::is_in_a_sandbox(Pid::this()), Some(false));
+    assert_eq!(system::is_in_a_sandbox(Pid::this()), behind_a_wall());
     let mut child = Own::start("/bin/sleep", &["20"]);
     let pid = child.pid();
     let theirs = system::began(pid).unwrap();
@@ -381,7 +388,7 @@ fn the_system_says_when_a_program_began_and_whether_it_is_free() {
         "{theirs} {}",
         folder.since()
     );
-    assert_eq!(system::is_in_a_sandbox(pid), Some(false));
+    assert_eq!(system::is_in_a_sandbox(pid), behind_a_wall());
     child.end();
     assert_eq!(system::began(pid), None);
 }
@@ -489,7 +496,7 @@ fn every_answer_is_about_the_process_and_the_files() {
         (later.may_write_canary_later, later.may_write_member_later),
         (Some(true), Some(true))
     );
-    assert_eq!(later.is_in_a_sandbox, Some(false));
+    assert_eq!(later.is_in_a_sandbox, behind_a_wall());
     assert_eq!(judge(&later, 0), Member::Unknown);
     free.end();
     let of_an_ended_one = Answers {
