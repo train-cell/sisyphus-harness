@@ -1,15 +1,17 @@
 /** The way in: the code of the terminal becomes a session. The page keeps neither of them where a script could read it later. */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiFailed, signIn } from "../api/client.ts";
 import { useNewSession } from "../api/session.ts";
 import { NAME } from "../ui/name.ts";
 import { Button, Wrong } from "../ui/parts.tsx";
 import { useWords } from "../words/index.ts";
 
-export function SignIn() {
+/** `handed` is the code that the address gave: it signs in once, as if somebody had typed it, and a wrong one shows this form. */
+export function SignIn({ handed = null }: { handed?: string | null }) {
   const words = useWords();
   const setSession = useNewSession();
   const field = useRef<HTMLInputElement>(null);
+  const asked = useRef(false);
   const [code, setCode] = useState("");
   const [isBusy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -20,35 +22,45 @@ export function SignIn() {
     field.current?.focus();
   }, [words]);
 
-  const enter = async () => {
-    if (isBusy) return;
-    setError(null);
-    if (code.trim() === "") {
-      setProblem(words.signIn.empty);
-      field.current?.focus();
-      return;
-    }
-    setBusy(true);
-    try {
-      setSession(await signIn(code.trim()));
-    } catch (why) {
-      setBusy(false);
-      if (why instanceof ApiFailed && (why.status === 401 || why.status === 400)) {
-        setProblem(words.signIn.wrong);
-        // A code works once, so nothing of a wrong one is worth keeping.
-        setCode("");
-      } else if (why instanceof ApiFailed && why.status === 429) setProblem(words.signIn.tooMany);
-      else setError(why);
-      field.current?.focus();
-    }
-  };
+  const enter = useCallback(
+    async (typed: string) => {
+      if (isBusy) return;
+      setError(null);
+      if (typed.trim() === "") {
+        setProblem(words.signIn.empty);
+        field.current?.focus();
+        return;
+      }
+      setBusy(true);
+      try {
+        setSession(await signIn(typed.trim()));
+      } catch (why) {
+        setBusy(false);
+        if (why instanceof ApiFailed && (why.status === 401 || why.status === 400)) {
+          setProblem(words.signIn.wrong);
+          // A code works once, so nothing of a wrong one is worth keeping.
+          setCode("");
+        } else if (why instanceof ApiFailed && why.status === 429) setProblem(words.signIn.tooMany);
+        else setError(why);
+        field.current?.focus();
+      }
+    },
+    [isBusy, words, setSession],
+  );
+
+  // The code of the address is used once: the ref holds, however often this form is drawn or its effects run twice in development.
+  useEffect(() => {
+    if (handed === null || asked.current) return;
+    asked.current = true;
+    void enter(handed);
+  }, [handed, enter]);
 
   return (
     <form
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        void enter();
+        void enter(code);
       }}
       className="space-y-5 rounded-lg border border-subtle bg-surface p-5 sm:p-7"
     >
