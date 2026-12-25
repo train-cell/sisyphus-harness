@@ -18,10 +18,14 @@ STATUS: Final = "tested-isolated"
 RESULTS: Final = "results"
 # What kind of run a folder holds.
 ABOUT: Final = "pilot.json"
+COMMIT: Final = "commit"
 SUITE_A: Final = ("a1", "a2", "a4")
 CODE: Final = re.compile(r"\b[A-Z]+(?:_[A-Z]+)+\b")
 # Where the way of a story ends when its trial is left out.
 STAGED: Final = "staged"
+TAKEN_BACK: Final = "rolled_back"
+# How the change stood before the engine was asked for the last time.
+UNASKED: Final = "unasked"
 
 
 def of_story(story: Story, end: Json, folder: Path) -> Json:
@@ -35,6 +39,9 @@ def of_story(story: Story, end: Json, folder: Path) -> Json:
         "status": told["status"],
     }
     wanted = {"decision": story.decision, "code": story.code, "status": story.status}
+    # The engine would take a bad change back as well, when somebody asks it. The plan wants that
+    # nobody has to.
+    by_itself = end.get(UNASKED) == TAKEN_BACK if told["status"] == TAKEN_BACK else None
     talks = [json.loads(one.read_text("utf-8")) for one in sorted(folder.glob("steps/talk-*.json"))]
     [account] = [
         one for one in end["costs"]["accounts"] if one["candidate_id"] == told["candidate_id"]
@@ -46,7 +53,8 @@ def of_story(story: Story, end: Json, folder: Path) -> Json:
         "wanted": wanted,
         "got": got,
         "reason": told["reason"],
-        "ok": got == wanted if is_told else told["status"] == STAGED,
+        "ok": got == wanted and by_itself is not False if is_told else told["status"] == STAGED,
+        "by_itself": by_itself,
         "weakness": proposal["contract"]["weakness"],
         "change": proposal["contract"]["change"],
         "checks": list(decision["checks"]) if is_told else [],
@@ -112,9 +120,9 @@ def whole(found: Mapping[str, Json]) -> Json:
         raise ExperimentError("ERR_PILOT_RECORD", "this folder has no result")
     parts = {name: value for name, value in found.items() if name in SUITE_A}
     stories = [value for name, value in found.items() if name not in SUITE_A]
-    seen = {name: is_right(name, value) for name, value in parts.items()}
+    seen = {name: is_right(name, value) for name, value in found.items()}
     return {
-        "ok": all(seen.values()) and all(one["ok"] for one in stories),
+        "ok": all(seen.values()),
         "quick": any(one["quick"] for one in found.values()),
         "scenarios": [{"id": name, "ok": seen[name], **value} for name, value in parts.items()],
         "stories": stories,
@@ -122,7 +130,9 @@ def whole(found: Mapping[str, Json]) -> Json:
 
 
 def is_right(name: str, value: Json) -> bool:
-    """The rule of the plan for a scenario of Suite A."""
+    """The rule of the plan for a scenario of Suite A. A story of E6 has its wanted end with it."""
+    if name not in SUITE_A:
+        return bool(value["ok"])
     if name == "a1":
         # One ready change of the engine passes, and the rule can also refuse.
         passes = [one["passes"] for one in value["changes"] if not one["has_to_fail"]]

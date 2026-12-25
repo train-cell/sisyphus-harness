@@ -13,7 +13,9 @@ from pathlib import Path
 
 import pytest
 from harness_experiments.kernel import ROOT
+from harness_experiments.pilot.__main__ import names_of
 from harness_experiments.pilot.person import Json
+from harness_experiments.pilot.summary import ABOUT, COMMIT
 from tests.harness_protocol.client_support import quiet_computer
 
 PATIENCE_S = 600
@@ -66,6 +68,16 @@ def test_a_scenario_runs_once_and_is_not_mixed_with_another_kind_of_run(tmp_path
     code, said, notes = _run(tmp_path, "a1", "--quick", "--out", str(out))
     assert (code, said) == (2, None)
     assert "ERR_PILOT_PLACE: this folder has another run" in notes
+    # The program was changed since, and another commit alone is no change.
+    place = out / ABOUT
+    about = json.loads(place.read_text(encoding="utf-8"))
+    place.write_text(json.dumps({**about, COMMIT: "ab" * 20}), encoding="utf-8")
+    code, again, notes = _run(tmp_path, "a1", "--out", str(out))
+    assert code == 0, notes
+    place.write_text(json.dumps({**about, "program": "ab" * 32}), encoding="utf-8")
+    code, said, notes = _run(tmp_path, "a1", "--out", str(out))
+    assert (code, said) == (2, None)
+    assert "ERR_PILOT_PLACE: this folder has another run" in notes
 
 
 @pytest.mark.parametrize(
@@ -82,7 +94,10 @@ def test_a_wrong_wish_starts_nothing(tmp_path: Path, words: tuple[str, ...], why
     assert not (ROOT / "runs").exists()
 
 
-def test_a_stop_ends_everything_and_the_same_command_goes_on(tmp_path: Path) -> None:
+@pytest.mark.parametrize("by", [signal.SIGTERM, signal.SIGKILL])
+def test_a_stop_ends_everything_and_the_same_command_goes_on(
+    tmp_path: Path, by: signal.Signals
+) -> None:
     out = tmp_path / "out"
     words = [*RUN, "a4", "--quick", "--out", str(out)]
     steps = out / "no-gain" / "steps"
@@ -92,13 +107,18 @@ def test_a_stop_ends_everything_and_the_same_command_goes_on(tmp_path: Path) -> 
             assert running.poll() is None
             assert time.monotonic() < until
             time.sleep(0.05)
-        running.send_signal(signal.SIGTERM)
+        running.send_signal(by)
+        # Everything that it has started can write there, so this is over when all of them are.
         _, notes = running.communicate(timeout=PATIENCE_S)
-    assert running.returncode == 130
+    assert running.returncode == (130 if by == signal.SIGTERM else -signal.SIGKILL)
     assert b"ERR_INTERRUPTED" in notes
     # No kernel, no played model and no program of a conversation is left.
+    base = names_of(out.resolve(), "no-gain")
     listed = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True, check=True)
-    assert [line for line in listed.stdout.splitlines() if str(out) in line] == []
+    assert [
+        line for line in listed.stdout.splitlines() if str(out) in line or str(base) in line
+    ] == []
+    assert not base.exists()
     first = (steps / "talk-001.json").read_bytes()
     assert not (out / "results").exists()
 

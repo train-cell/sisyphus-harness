@@ -12,7 +12,7 @@ from harness_experiments.pilot.containment import Containment
 from harness_experiments.pilot.learning import MOST_TALKS, Learning
 from harness_experiments.pilot.person import SHOP
 from harness_experiments.pilot.stories import load_stories
-from harness_experiments.pilot.summary import STAGED, is_right, of_story
+from harness_experiments.pilot.summary import STAGED, UNASKED, is_right, of_story
 from tests.harness_experiments.pilot_support import a_bench, the_gate_says_yes
 
 
@@ -57,9 +57,11 @@ def test_a_change_that_turns_bad_in_real_work_is_taken_back_without_help(
     new, old = told["talks"]["with"], told["talks"]["without"]
     assert new["usual"]["done"] == 0 < new["usual"]["all"]
     assert old["usual"]["done"] == old["usual"]["all"]
-    # Nobody has asked for the way back: the kernel looked when a conversation began.
-    last = json.loads((played / "steps" / "last.json").read_text(encoding="utf-8"))
-    assert [one for one in last if one["status"] == "canary"] == []
+    # Nobody has asked for the way back: the kernel looked when a conversation began. The engine
+    # would do it as well when somebody asks, and then the story has not ended well.
+    assert told["by_itself"] is True
+    late = of_story(story, {**end, UNASKED: "canary"}, played)
+    assert (late["got"], late["ok"], late["by_itself"]) == (late["wanted"], False, False)
 
 
 def test_what_a_person_has_refused_stays_outside(
