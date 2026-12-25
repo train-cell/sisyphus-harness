@@ -101,7 +101,12 @@ export class Changes {
   }
 
   /** Puts a version into the folder for candidates and gives its digest. It names the version before, as the engine does. */
-  async #stage(artifact_id: string, texts: Texts, old: string | null): Promise<string> {
+  async #stage(
+    artifact_id: string,
+    texts: Texts,
+    old: string | null,
+    ring: "ring_1" | "ring_2a",
+  ): Promise<string> {
     const folder = join(this.#home, "candidates", artifact_id);
     rmSync(folder, { recursive: true, force: true });
     const files = Object.entries(texts)
@@ -120,7 +125,7 @@ export class Changes {
         ? null
         : await this.#system.call("store.get_manifest", { artifact_id, sha256: old });
     const manifest: Manifest = {
-      ...{ artifact_id, kind, ring: "ring_2a", version: `1.0.${this.#number}`, sha256, files },
+      ...{ artifact_id, kind, ring, version: `1.0.${this.#number}`, sha256, files },
       origin: { kind: "harness", reference: "case-1" },
       ...(before === null
         ? {}
@@ -136,9 +141,15 @@ export class Changes {
   }
 
   /** A change that waits for the gate. Gives the digest of its version. */
-  async propose(id: string, artifact_id: string, texts: Texts, cluster = `case-${id}`) {
+  async propose(
+    id: string,
+    artifact_id: string,
+    texts: Texts,
+    cluster = `case-${id}`,
+    ring: "ring_1" | "ring_2a" = "ring_2a",
+  ) {
     const old = await this.live(artifact_id);
-    const sha256 = await this.#stage(artifact_id, texts, old);
+    const sha256 = await this.#stage(artifact_id, texts, old, ring);
     const lock = { kind: "artifact", name: artifact_id } as const;
     const { trial } = await this.#system.call("guards.acquire_lock", {
       ...{ locks: [lock], owner: id, wait_ms: 0 },
