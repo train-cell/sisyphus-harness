@@ -3,10 +3,13 @@
 
 use crate::blobs;
 use crate::clock::{utc_input, utc_millis};
-use crate::codec::{canonical, check_contract, check_word, enum_of, fitting, text_of, to_json};
+use crate::codec::{
+    canonical, check_contract, check_word, digest, enum_of, fitting, parse_stored, text_of, to_json,
+};
 use crate::error::{LedgerError, Result};
 use crate::evolution;
 use crate::ledger::Ledger;
+use crate::lists::{Page, check_limit};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -358,6 +361,10 @@ pub struct KnownRun {
     pub told_utc: Option<String>,
     pub finished_utc: Option<String>,
     pub journal_sha256: Option<String>,
+    /// How many attempts the ledger was told of, and the digest of all of them in their order (`ArenaAttempt` of the contract). It hears
+    /// of each one before the next one begins, so a journal that somebody has cut off shows other ones.
+    pub results: i64,
+    pub results_sha256: String,
 }
 
 /// Every run that has begun for an experiment.
@@ -372,9 +379,145 @@ pub(crate) fn runs_on(connection: &Connection, experiment_id: &str) -> Result<Ve
             told_utc: row.get(1)?,
             finished_utc: row.get(2)?,
             journal_sha256: row.get(3)?,
+            results: 0,
+            results_sha256: String::new(),
+        })
+    })?;
+    let mut runs = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    for run in &mut runs {
+        let told = results_on(connection, &run.arena_run_id)?;
+        run.results = i64::try_from(told.len())
+            .map_err(|_| LedgerError::Internal("too many results".into()))?;
+        run.results_sha256 = digest(&to_json(&told)?);
+    }
+    Ok(runs)
+}
+
+/// Every attempt that a run was told of, by its number.
+fn results_on(connection: &Connection, arena_run_id: &str) -> Result<Vec<NewResult>> {
+    let mut statement = connection.prepare(
+        "SELECT task_id, repetition, attempt, outcome, isolation, turns, tool_errors, wall_ms, evidence_sha256,
+             input_uncached_tokens, input_cached_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost_usd, cost_source
+         FROM arena_results WHERE arena_run_id = ?1 ORDER BY attempt",
+    )?;
+    let rows = statement.query_map([arena_run_id], |row| {
+        Ok(NewResult {
+            task_id: row.get(0)?,
+            repetition: row.get(1)?,
+            attempt: row.get(2)?,
+            outcome: row.get(3)?,
+            isolation: row.get(4)?,
+            turns: row.get(5)?,
+            tool_errors: row.get(6)?,
+            wall_ms: row.get(7)?,
+            evidence_sha256: row.get(8)?,
+            usage: Usage {
+                input_uncached_tokens: row.get(9)?,
+                input_cached_tokens: row.get(10)?,
+                cache_write_tokens: row.get(11)?,
+                output_tokens: row.get(12)?,
+                reasoning_tokens: row.get(13)?,
+                cost_usd: row.get(14)?,
+                cost_source: row.get(15)?,
+            },
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A run as the lists show it: whose it is, and how many of its attempts have solved their task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RunRow {
+    pub arena_run_id: String,
+    pub experiment_id: Option<String>,
+    /// The change that it was the trial of, and the word of that trial.
+    pub candidate_id: Option<String>,
+    pub verdict: Option<String>,
+    pub purpose: String,
+    pub arm: String,
+    pub model_id: String,
+    pub suite_id: String,
+    pub started_utc: String,
+    pub finished_utc: Option<String>,
+    pub attempts: i64,
+    pub solved: i64,
+}
+
+/// One run with its report, in the words of whoever made it: the intervals and the noise are in there. Null before its end.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RunReport {
+    pub run: RunRow,
+    pub report: Option<Value>,
+}
+
+const RUN_ROW: &str = "SELECT r.arena_run_id, r.experiment_id, e.candidate_id, e.verdict, r.purpose, r.arm, r.model_id, r.suite_id,
+        r.started_utc, r.finished_utc,
+        (SELECT count(*) FROM arena_results a WHERE a.arena_run_id = r.arena_run_id),
+        (SELECT count(*) FROM arena_results a WHERE a.arena_run_id = r.arena_run_id AND a.outcome = 'solved'), r.report_json
+    FROM arena_runs r LEFT JOIN experiments e ON e.experiment_id = r.experiment_id";
+
+fn run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> {
+    Ok(RunRow {
+        arena_run_id: row.get(0)?,
+        experiment_id: row.get(1)?,
+        candidate_id: row.get(2)?,
+        verdict: row.get(3)?,
+        purpose: row.get(4)?,
+        arm: row.get(5)?,
+        model_id: row.get(6)?,
+        suite_id: row.get(7)?,
+        started_utc: row.get(8)?,
+        finished_utc: row.get(9)?,
+        attempts: row.get(10)?,
+        solved: row.get(11)?,
+    })
+}
+
+/// The runs of the arena, the newest first. The cursor is the last run of the page before.
+pub fn runs(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Page<RunRow>> {
+    let limit = check_limit(limit)?;
+    ledger.read(|connection| {
+        let from = match after {
+            Some(id) => Some(find_run(connection, id)?.0.started_utc),
+            None => None,
+        };
+        let sql = format!(
+            "{RUN_ROW} WHERE ?1 IS NULL OR (r.started_utc, r.arena_run_id) < (?1, ?2)
+             ORDER BY r.started_utc DESC, r.arena_run_id DESC LIMIT ?3"
+        );
+        let mut statement = connection.prepare(&sql)?;
+        let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
+        let mut items = statement
+            .query_map(params![from, after, fetch], run_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let is_more = items.len() > limit;
+        items.truncate(limit);
+        Ok(Page {
+            next_cursor: items
+                .last()
+                .filter(|_| is_more)
+                .map(|run| run.arena_run_id.clone()),
+            items,
+        })
+    })
+}
+
+/// One run with its report.
+pub fn run(ledger: &Ledger, arena_run_id: &str) -> Result<RunReport> {
+    let (run, report) = ledger.read(|connection| find_run(connection, arena_run_id))?;
+    let report = report.map(|text| parse_stored(&text)).transpose()?;
+    Ok(RunReport { run, report })
+}
+
+fn find_run(connection: &Connection, arena_run_id: &str) -> Result<(RunRow, Option<String>)> {
+    connection
+        .query_row(
+            &format!("{RUN_ROW} WHERE r.arena_run_id = ?1"),
+            [arena_run_id],
+            |row| Ok((run_row(row)?, row.get(12)?)),
+        )
+        .optional()?
+        .ok_or_else(|| LedgerError::NotFound(format!("arena run {arena_run_id}")))
 }
 
 /// Records an arena run with the attempts, the finish and the report that it has, all of it or nothing. A run that

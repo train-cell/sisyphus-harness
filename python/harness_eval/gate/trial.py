@@ -8,6 +8,7 @@ A run belongs to the trial only when it carries that name and has exactly what s
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -53,6 +54,8 @@ FIX: Final = "repair"
 STEADY: Final = "steady"
 # What stands for the part in such a trial. Its versions are the digests of the two lists of parts.
 EVERY_PART: Final = "every-part"
+# The folder with the files of one version, in the command of its arm. Its name says nothing.
+PLACE: Final = re.compile(r"(?<=/)[0-9a-f]{32}(?![0-9a-f])")
 # What goes wrong in a text that has another shape than ours.
 UNREADABLE: Final = (ValueError, KeyError, TypeError, AttributeError, RecursionError)
 
@@ -183,6 +186,37 @@ class Trial:
         return canonical_json(self.to_json())
 
 
+def version_of(harness: str, sha256: str | None) -> str:
+    """What an arm calls itself: the harness that runs it, and the version of the part it has."""
+    return f"{harness}+{(sha256 or 'none')[:12]}"
+
+
+def more_than_the_part(trial: Trial) -> str | None:
+    """What else the declaration changes between the two versions. They are the same program, asked
+    in the same way, with the same model. Only the folder of the part is another one, and the name
+    of the version. Whoever could compare two models would call a cheaper model a better part."""
+    old, again, new = (dict(trial.arms[name]) for name in ARMS)
+    if old != again:
+        return "the two runs of the old version are not made in the same way"
+    harness = old["version"].rpartition("+")[0]
+    for arm, sha256 in ((old, trial.baseline_sha256), (new, trial.candidate_sha256)):
+        if arm.pop("version") != version_of(harness, sha256):
+            return "an arm calls itself another version than the one that it is there for"
+    before, after = old.pop("command"), new.pop("command")
+    names = sorted(name for name in old.keys() | new.keys() if old.get(name) != new.get(name))
+    if names:
+        return f"the versions do not have the same {', '.join(names)}"
+    left, right = (
+        {one for word in words for one in PLACE.findall(word)} for words in (before, after)
+    )
+    if len(left - right) != 1 or len(right - left) != 1:
+        return "the commands of the versions do not differ in exactly one folder"
+    [was], [now] = left - right, right - left
+    if after != [before[0], *(word.replace(was, now) for word in before[1:])]:
+        return "the versions are not started with the same command"
+    return None
+
+
 def arms_of(stage: str) -> tuple[str, ...]:
     """The second run of the old version shows the noise, and a second look has a rule for that."""
     return (BASELINE, CANDIDATE) if stage == PROTECTED else ARMS
@@ -277,6 +311,10 @@ def _trial(data: Mapping[str, Any]) -> Trial:
         raise TypeError("the base is a digest or null")
     if not isinstance(data["money_unknown"], bool):
         raise TypeError("money_unknown is true or false")
+    for arm in data["arms"].values():
+        words = (arm["version"], *arm["command"])
+        if not arm["command"] or not all(isinstance(word, str) for word in words):
+            raise TypeError("an arm has a version, and a command of texts")
     return Trial(
         **{name: data[name] for name in (*texts, "python_sha256", "benefit")},
         baseline_sha256=data["baseline_sha256"],

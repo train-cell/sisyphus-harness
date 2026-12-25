@@ -3,6 +3,7 @@
 
 use super::brake::{self, Outcome};
 use super::candidates::{self, CandidateStatus as Status, Evidence};
+use super::conformance;
 use super::proposals::{self, Proposal};
 use crate::ability::runs::{newest_run_in, told_by};
 use crate::arena::{
@@ -42,8 +43,8 @@ const ABOUT_THE_TRIAL: [&str; 11] = [
     "REJECT_STALE_BASE",
     "REJECT_TOO_MANY_LOOKS",
 ];
-/// Of these nobody has to be blamed: the world is another one than at the beginning of the trial. The same change may come again. Whoever
-/// could get a second try with damaged runs or runs that were kept back would try until the numbers are good by chance.
+/// Of these nobody has to be blamed: the world is another one than at the beginning of the trial. The same change may come again, as long
+/// as its new version has not run. Damaged runs or runs that were kept back give no second try at all: nobody can say what they were.
 const OF_THE_WORLD: [&str; 4] = [
     "REJECT_ABILITY_LEVEL",
     "REJECT_NO_WALL",
@@ -92,6 +93,8 @@ pub struct Known {
     pub asked: Option<Asked>,
     /// What the critics have answered about this version, the oldest first.
     pub answers: Vec<Answered>,
+    /// What the kit for plugins has found last about this candidate, in whatever version of the kit.
+    pub conformance: Option<Value>,
 }
 
 /// Reads what the ledger knows. A candidate that is decided already has no gate any more.
@@ -109,6 +112,7 @@ pub fn known_on(connection: &Connection, candidate_id: &str, experiment_id: &str
         looks: arena::looks_on(connection, experiment_id, version)?,
         asked: asked_on(connection, candidate_id, experiment_id)?,
         answers: answers_on(connection, candidate_id, experiment_id, version)?,
+        conformance: conformance::newest_on(connection, candidate_id)?,
         proposal,
     })
 }

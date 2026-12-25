@@ -3,7 +3,7 @@
 //!
 //! A last line that was cut off by a crash is ignored: its write never returned.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
@@ -23,6 +23,7 @@ use harness_store::{ErrorCode, StoreError};
 pub struct FileJournal {
     path: PathBuf,
     rows: Mutex<BTreeMap<String, PromotionJournal>>,
+    under_way: Mutex<BTreeSet<String>>,
 }
 
 fn damaged(detail: &str) -> StoreError {
@@ -63,7 +64,22 @@ impl FileJournal {
         Ok(Self {
             path,
             rows: Mutex::new(rows),
+            under_way: Mutex::default(),
         })
+    }
+
+    /// The rows of the switches on which somebody works now.
+    #[allow(dead_code)] // Not every test file asks.
+    pub fn under_way(&self) -> Vec<String> {
+        let rows = lock(&self.under_way).expect("nobody has panicked");
+        rows.iter().cloned().collect()
+    }
+
+    /// The state of a row, also of one that is closed.
+    #[allow(dead_code)] // Not every test file asks.
+    pub fn state_of(&self, journal_id: &str) -> Option<PromotionState> {
+        let rows = lock(&self.rows).ok()?;
+        rows.get(journal_id).map(|row| row.state)
     }
 
     fn append(&self, row: &PromotionJournal) -> Result<(), StoreError> {
@@ -100,7 +116,13 @@ impl Journal for FileJournal {
         }
         self.append(row)?;
         rows.insert(row.journal_id.0.clone(), row.clone());
+        lock(&self.under_way)?.insert(row.journal_id.0.clone());
         Ok(())
+    }
+
+    fn let_go(&self, journal_id: &str) {
+        let mut rows = lock(&self.under_way).expect("nobody has panicked");
+        rows.remove(journal_id);
     }
 
     fn move_to(&self, journal_id: &str, to: PromotionState, at: &str) -> Result<(), StoreError> {

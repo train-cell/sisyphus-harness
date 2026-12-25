@@ -40,8 +40,8 @@ use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::{Ledger, Space};
 use harness_protocol::error::{Code, ContractError};
 use harness_protocol::validate;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::sync::{Arc, PoisonError};
 
@@ -240,6 +240,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "promotion.accounts" => Some(accounts::accounts),
         "promotion.go_on" => Some(accounts::go_on),
         "promotion.reject" => Some(promotion::reject),
+        "promotion.check_part" => Some(gate::check_part),
         "promotion.evaluate" => Some(gate::evaluate),
         "promotion.decision" => Some(gate::decision),
         "promotion.ask_critic" => Some(gate::ask_critic),
@@ -262,6 +263,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.query_gaps" => Some(ledger::query_gaps),
         "ledger.write_span" => Some(ledger::write_span),
         "ledger.query_trace" => Some(ledger::query_trace),
+        "ledger.list_traces" => Some(ledger::list_traces),
+        "ledger.session_turns" => Some(ledger::session_turns),
         "ledger.save_turn_snapshot" => Some(ledger::save_turn_snapshot),
         "ledger.get_turn_snapshots" => Some(ledger::get_turn_snapshots),
         "ledger.fork_session" => Some(ledger::fork_session),
@@ -300,6 +303,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "profiles.get" => Some(records::profiles_get),
         "profiles.stage" => Some(records::profiles_stage),
         "memory.get_note" => Some(memory::get_note),
+        "memory.graph" => Some(memory::graph),
         "memory.fts_search" => Some(memory::fts_search),
         "memory.approve_probation" => Some(memory::approve_probation),
         "memory.reject_probation" => Some(memory::reject_probation),
@@ -307,6 +311,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "arena.record_run" => Some(records::arena_record_run),
         "arena.record_result" => Some(records::arena_record_result),
         "arena.report" => Some(records::arena_report),
+        "arena.list_runs" => Some(records::arena_list_runs),
+        "arena.get_run" => Some(records::arena_get_run),
         "ideas.add" => Some(records::ideas_add),
         "ideas.resolve" => Some(records::ideas_resolve),
         "kernel.ping" => Some(kernel::ping),
@@ -370,6 +376,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "store.rollback" => Some(artifacts::rollback),
         "store.check_drift" => Some(artifacts::check_drift),
         "store.archive_organ" => Some(artifacts::archive_organ),
+        "store.disable_organ" => Some(artifacts::disable_organ),
+        "store.enable_organ" => Some(artifacts::enable_organ),
         "store.restore_organ" => Some(artifacts::restore_organ),
         "tokenizer.count" => Some(token_count::count),
         "tokenizer.compress_tool_output" => Some(token_count::compress_tool_output),
@@ -415,6 +423,11 @@ pub fn only_keys(params: &Value, allowed: &[&str]) -> Result<(), KernelError> {
         }
     }
     Ok(())
+}
+
+/// Tells `null` from a member that was left out.
+pub fn given<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }
 
 /// Decodes the parameters of a method into the ledger's own input type. A key that the type does not have

@@ -9,7 +9,7 @@ import signal
 import subprocess
 import sys
 import textwrap
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,9 +17,10 @@ from typing import Any
 import pytest
 from harness_eval.gate.policy import load as load_policy
 from harness_eval.graders.authoring import write_task
+from harness_evolve.observe.cases import Case
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
-from harness_evolve.observe.reproduce import reproduce
-from harness_evolve.propose import Proposal
+from harness_evolve.observe.reproduce import Reproduction, reproduce
+from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.part import CAREFUL, of_model
 from harness_evolve.prove import PLACE, Critic, Prover, Tasks, Tried
 from harness_evolve.switches import OBSERVE, PROPOSE
@@ -37,6 +38,8 @@ SETTING = f"context.for-{of_model('small')}"
 LONG_S = 10 * PATIENCE_S
 # What each of the two tasks used in which the weakness was seen.
 SEEN = 3_239
+# What is proposed for the weakness.
+Change = Callable[[Desk, Case, Reproduction], Proposal | NoProposal]
 
 
 def tasks_at(root: Path, stage: str, count: int) -> Path:
@@ -181,7 +184,13 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Bench]:
     yield from a_bench(tmp_path, tree.open_suites)
 
 
-def a_bench(tmp_path: Path, open_suites: tuple[Path, ...]) -> Iterator[Bench]:
+def a_setting(desk: Desk, case: Case, shown: Reproduction) -> Proposal | NoProposal:
+    return desk.proposer().propose(case, shown, artifact_id=SETTING)
+
+
+def a_bench(
+    tmp_path: Path, open_suites: tuple[Path, ...], change: Change = a_setting
+) -> Iterator[Bench]:
     """A weakness that was really shown in the arena, and one change that is proposed for it. The
     suites are those of the installation of the kernel."""
     for work in a_work():
@@ -197,7 +206,7 @@ def a_bench(tmp_path: Path, open_suites: tuple[Path, ...]) -> Iterator[Bench]:
         case = using(a_case(CONTEXT_LOSS, case_id=CASE_ID), SEEN)
         shown = reproduce(desk.system, desk.home, case, made.arm(str(now)))
         assert len(shown.shown_by) == 2, shown
-        proposed = desk.proposer().propose(case, shown, artifact_id=SETTING)
+        proposed = change(desk, case, shown)
         assert isinstance(proposed, Proposal), proposed
         made.made = proposed
         made.unseen(2, 1)

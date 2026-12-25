@@ -99,6 +99,11 @@ export interface PromotionMethods {
   "promotion.propose": { params: ProposeRequest; result: Proposal };
   "promotion.candidates": { params: CandidatesRequest; result: ProposalPage };
   "promotion.reject": { params: CandidateRejection; result: EndedCandidate };
+  /** The kernel starts the kit for plugins on the version of this candidate. The answer is the receipt that the gate reads. */
+  "promotion.check_part": {
+    params: { readonly candidate_id: string };
+    result: ContractTypes["ConformanceReceipt"];
+  };
   "promotion.evaluate": { params: EvaluateRequest; result: Evaluated };
   /** The newest word of the gate. null: it has not said anything about this candidate. */
   "promotion.decision": {
@@ -110,6 +115,8 @@ export interface PromotionMethods {
 
 /** The gate reads every attempt of a trial and draws from them some thousand times. */
 const GATE_MS = 630_000;
+/** The kit has ten minutes, and then some time to end what it has started. */
+const KIT_MS = 840_000;
 
 const author = object<ChangeAuthor>({
   provider_id: str,
@@ -189,6 +196,15 @@ export const promotionSpecs: Specs<PromotionMethods> = {
       status: contract("CandidateStatus"),
       reason: str,
     }),
+  },
+  "promotion.check_part": {
+    principals: OWNER_SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "CandidateRef", result: "ConformanceReceipt" },
+    params: object<{ readonly candidate_id: string }>({ candidate_id: str }),
+    result: contract("ConformanceReceipt"),
+    deadlineMs: KIT_MS,
   },
   "promotion.evaluate": {
     principals: SYSTEM,

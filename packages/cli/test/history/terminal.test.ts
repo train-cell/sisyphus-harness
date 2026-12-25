@@ -19,7 +19,7 @@ let shop: Workshop;
 let changes: Changes;
 const open: Terminal[] = [];
 beforeAll(async () => {
-  shop = await Workshop.open();
+  shop = await Workshop.open({ keepsSecrets: true });
   changes = await Changes.in(shop);
   await shop.scene([says(text("Έτοιμο."))]);
   await changes.taught("lesson-first", RULE, ruleOf("Γράφε σύντομα"));

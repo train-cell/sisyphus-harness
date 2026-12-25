@@ -1,0 +1,61 @@
+/** The scanner: Greek, English and mixed text pass; real-looking secrets, hidden characters and personal data are found by line. */
+import { describe, expect, it } from "vitest";
+import { findingsOf } from "../src/index.ts";
+
+const file = (text: string) => ({ path: "SKILL.md", bytes: new TextEncoder().encode(text) });
+const codes = (text: string) =>
+  findingsOf([file(text)]).map((finding) => `${finding.code}@${finding.line}`);
+
+describe("scanner", () => {
+  it("passes Greek text, English text and mixed text, with accents and final sigma", () => {
+    expect(codes("Γράφε σύντομα και καθαρά.\n")).toEqual([]);
+    expect(codes("Write briefly and clearly.\n")).toEqual([]);
+    expect(codes("Γράφε briefly, όπως ο χρήστης θέλει.\nΤο ς τελικό: ςςς.\n")).toEqual([]);
+  });
+
+  it("finds a key-shaped secret, built at run time, on its own line", () => {
+    const fake = `api_key = "${"q".repeat(24)}"`;
+    expect(codes(`Γειά\n${fake}\n`)).toEqual(["ERR_SECRET@2"]);
+    expect(codes(`token: ${"z".repeat(20)}\n`)).toEqual(["ERR_SECRET@1"]);
+  });
+
+  it("finds a zero-width space, a bidi control and a control character, and not the tab or line feed", () => {
+    expect(codes("a\u200Bb\n")).toEqual(["ERR_HIDDEN_CHARACTER@1"]);
+    expect(codes("a\u202Eb\n")).toEqual(["ERR_HIDDEN_CHARACTER@1"]);
+    expect(codes("a\u0007b\n")).toEqual(["ERR_HIDDEN_CHARACTER@1"]);
+    expect(codes("a\tb\r\nc\n")).toEqual([]);
+  });
+
+  it("finds a home folder, a mail address and a telephone number, but not the placeholders", () => {
+    const home = ["", "Users", "pat", "notes"].join("/");
+    const mail = ["pat", "@", "mail.test"].join("");
+    const phone = `+30 ${[6, 9, 4, 5, 5, 5, 1, 2, 3, 4].join("")}`;
+    expect(codes(`${home}\n`)).toEqual(["ERR_PERSONAL_DATA@1"]);
+    expect(codes(`${mail}\n`)).toEqual(["ERR_PERSONAL_DATA@1"]);
+    expect(codes(`${phone}\n`)).toEqual(["ERR_PERSONAL_DATA@1"]);
+    expect(codes("/Users/example/notes\n")).toEqual([]);
+    expect(codes("who@example.com\n+1 555 555 0100\n")).toEqual([]);
+  });
+
+  it("refuses a file that is not UTF-8 text with ERR_ENCODING, and never reads it as words", () => {
+    const binary = new Uint8Array([0x00, 0xff, 0x41, 0x00, 0x42]);
+    let code: unknown;
+    try {
+      findingsOf([{ path: "blob.bin", bytes: binary }]);
+    } catch (error) {
+      code = (error as { code?: unknown }).code;
+    }
+    expect(code).toBe("ERR_ENCODING");
+  });
+
+  it("refuses bytes that are not valid UTF-8 even without a NUL byte", () => {
+    const invalid = new Uint8Array([0x41, 0xc3, 0x28]);
+    let code: unknown;
+    try {
+      findingsOf([{ path: "SKILL.md", bytes: invalid }]);
+    } catch (error) {
+      code = (error as { code?: unknown }).code;
+    }
+    expect(code).toBe("ERR_ENCODING");
+  });
+});

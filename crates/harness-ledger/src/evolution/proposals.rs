@@ -3,7 +3,7 @@
 //! rejected stays with its reason, so the same change is known when it comes again. Pages of them stand in `pages.rs`.
 
 use crate::budget;
-use crate::codec::{check_id, check_word, from_stored, text_of, to_json};
+use crate::codec::{check_id, check_word, from_stored, text_of, to_json, written};
 use crate::error::{LedgerError, Result, is_unreadable};
 use crate::evolution::accounts;
 use crate::evolution::brake::{self, Outcome};
@@ -241,7 +241,7 @@ fn check_known(tx: &Transaction<'_>, new: &NewProposal) -> Result<()> {
                 new.change_key,
                 new.candidate.mode == Mode::OrganicGrowth
             ],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, written(row, 2)?)),
         )
         .optional()?;
     let Some((candidate_id, status, reason)) = known else {
@@ -354,9 +354,7 @@ pub fn lapse_in(
     }
     let to = CandidateStatus::Undecided;
     end_anyway(ledger, tx, candidate_id, to, reason)?;
-    if !has_run(tx, candidate_id)? {
-        may_come_again(tx, candidate_id)?;
-    }
+    may_come_again(tx, candidate_id)?;
     Ok(ended(candidate_id, to, reason))
 }
 
@@ -367,8 +365,12 @@ fn has_run(tx: &Transaction<'_>, candidate_id: &str) -> Result<bool> {
     Ok(tx.query_row(sql, [candidate_id], |row| row.get(0))?)
 }
 
-/// Nothing is known against a candidate that has ended, so its reason does not stand in the way of the same change.
+/// The reason of a candidate that has ended does not stand in the way of the same change, as long as nobody can know anything about it.
+/// This is the only way back, whoever has ended it: once its new version has run there is no second try.
 pub(super) fn may_come_again(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
+    if has_run(tx, candidate_id)? {
+        return Ok(());
+    }
     tx.execute(
         "UPDATE evolution_candidates SET is_untried = 1 WHERE candidate_id = ?1",
         [candidate_id],
@@ -376,7 +378,7 @@ pub(super) fn may_come_again(tx: &Transaction<'_>, candidate_id: &str) -> Result
     Ok(())
 }
 
-pub(super) fn check_reason(reason: &str) -> Result<()> {
+pub fn check_reason(reason: &str) -> Result<()> {
     if !says_something(reason) || reason.chars().count() > LONGEST_REASON {
         return Err(rule(
             "/reason",
@@ -433,7 +435,7 @@ pub fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
     ) = connection.query_row(
         "SELECT trial_id, change_key, authors_json, reason, is_untried FROM evolution_candidates WHERE candidate_id = ?1",
         [candidate_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, written(row, 3)?, row.get(4)?)),
     )?;
     Ok(Proposal {
         candidate,

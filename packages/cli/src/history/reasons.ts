@@ -24,11 +24,19 @@ export const CODES: Readonly<Record<string, Both>> = {
     "failures of our own test runs hide the answer",
     "βλάβες των δικών μας δοκιμών κρύβουν την απάντηση",
   ],
+  DEFER_NOT_READABLE_NOW: [
+    "its test runs could not be read at that moment",
+    "οι δοκιμές της δεν διαβάζονταν εκείνη τη στιγμή",
+  ],
   DEFER_NUMBERS_MISSING: ["numbers are missing", "λείπουν αριθμοί"],
   DEFER_OWNER_REVIEW: ["it is for you to decide", "αποφασίζεις εσύ"],
   DEFER_PRIVATE_MISSING: [
     "it was not tried on unseen tasks",
     "δεν δοκιμάστηκε σε άγνωστες εργασίες",
+  ],
+  DEFER_PROTECTED_AGAIN: [
+    "a protected task has to be tried once more",
+    "μια προστατευμένη εργασία πρέπει να δοκιμαστεί ξανά",
   ],
   DEFER_RUNS_MISSING: ["test runs are missing", "λείπουν δοκιμές"],
   DEFER_SAMPLE_TOO_SMALL: ["too few test runs", "πολύ λίγες δοκιμές"],

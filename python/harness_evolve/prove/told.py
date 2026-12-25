@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
@@ -16,22 +15,26 @@ from harness_eval.arena.record import arena_runs
 from harness_eval.gate.run import Ground, run_stage, to_do
 from harness_eval.gate.trial import STEADY, Trial, arms_of, folder_of
 from harness_memory.distill.place import keep
-from harness_protocol.arena_run_generated import ArenaAttempt
 from harness_protocol.client import KernelClient
-from harness_protocol.decode import encode_named
 
 from harness_evolve.clock import Clock, utc_text
 from harness_evolve.observe.record import Json
+from harness_evolve.prove.telling import Telling
 
 REGISTERED: Final = "registered.json"
 
 
-@dataclass(frozen=True, slots=True)
 class Told:
     """Every step has a name of its own, so after a stop it is told once."""
 
-    system: KernelClient
-    clock: Clock
+    def __init__(self, system: KernelClient, clock: Clock) -> None:
+        self._system = system
+        self._clock = clock
+        self._telling = Telling(system)
+
+    def so_far(self, folder: Path) -> None:
+        """Before each attempt: what the ones before it have shown."""
+        self._telling.so_far(folder)
 
     def register(self, folder: Path, trial: Trial, hypothesis: str, margin: float) -> None:
         """Before the first run in which the versions take turns."""
@@ -55,11 +58,11 @@ class Told:
     def registered(self, kept: Path, declared: Json) -> None:
         """`kept` holds what was said the first time. Said again, it is the same with its time."""
         if not kept.is_file():
-            registered_utc = utc_text(self.clock.now())
+            registered_utc = utc_text(self._clock.now())
             keep(kept, {**declared, "registered_utc": registered_utc, "verdict": None})
         wish = read_json(kept)
         command = f"{wish['experiment_id']}.register"
-        self.system.call("arena.register_experiment", {"command_id": command, **wish})
+        self._system.call("arena.register_experiment", {"command_id": command, **wish})
 
     def run(self, ground: Ground, trial: Trial, arms: Sequence[Arm], stage: str) -> None:
         run_stage(ground, trial, arms, stage, began=self.began)
@@ -71,18 +74,13 @@ class Told:
         """The kernel knows of a run before its first attempt, so nobody can keep one back."""
         for run in arena_runs(header, [], {}, None):
             wish: Json = {"command_id": f"{run['arena_run_id']}.begin", **run}
-            self.system.call("arena.record_run", wish)
+            self._system.call("arena.record_run", wish)
 
     def ended(self, out: Path, tasks: list[str]) -> None:
         found = read_finished(out, tasks)
         groups = read_json(out / "report.json")["groups"]
+        self._telling.of(found.run, found.attempts)
         for name, run_id in found.run["arena_run_ids"].items():
-            for item in found.attempts:
-                if item.arm == name:
-                    result = encode_named(ArenaAttempt.__name__, item.record)
-                    told: Json = {"arena_run_id": run_id, "result": result}
-                    command = f"{run_id}.{item.record.attempt}"
-                    self.system.call("arena.record_result", {"command_id": command, **told})
             end: Json = {
                 "command_id": f"{run_id}.end",
                 "arena_run_id": run_id,
@@ -90,7 +88,7 @@ class Told:
                 "journal_sha256": found.journal_sha256,
                 "report": groups[name],
             }
-            self.system.call("arena.finish_run", end)
+            self._system.call("arena.finish_run", end)
 
 
 def read_json(path: Path) -> Any:

@@ -42,6 +42,8 @@ fn every_ledger_method_is_for_the_system_only() {
         "ledger.query_gaps",
         "ledger.write_span",
         "ledger.query_trace",
+        "ledger.list_traces",
+        "ledger.session_turns",
         "ledger.save_turn_snapshot",
         "ledger.get_turn_snapshots",
         "ledger.fork_session",
@@ -313,6 +315,20 @@ fn an_arena_experiment_is_registered_run_and_reported_through_the_ledger() {
         report["result"]["counts"].is_array(),
         "the report counts outcomes: {report}"
     );
+    let told = json!({"tokens": {"median": 1200, "interval": [1100, 1300]}});
+    let end = json!({"arena_run_id": "arun-1", "finished_utc": now(), "journal_sha256": digest, "report": told});
+    let ended = system.call("arena.finish_run", end);
+    assert!(ended.get("result").is_some(), "ended: {ended}");
+    let runs = owner.call("arena.list_runs", json!({}));
+    let row = &runs["result"]["items"][0];
+    assert_eq!(row["arena_run_id"], json!("arun-1"), "{runs}");
+    assert_eq!((&row["attempts"], &row["solved"]), (&json!(2), &json!(1)));
+    assert_eq!(runs["result"]["next_cursor"], json!(null));
+    let one = owner.call("arena.get_run", json!({"arena_run_id": "arun-1"}));
+    assert_eq!(&one["result"]["run"], row);
+    assert_eq!(one["result"]["report"], told);
+    let nobody = owner.call("arena.get_run", json!({"arena_run_id": "arun-9"}));
+    assert_eq!(nobody["error"]["data"]["code"], json!("ERR_NOT_FOUND"));
     let typo = system.call(
         "arena.register_experiment",
         json!({"experiment_id": "exp-2", "hypothesis": "x", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z", "verdict": null, "marjin": 1}),

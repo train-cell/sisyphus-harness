@@ -30,6 +30,14 @@ class Tree:
     def freeze(self) -> None:
         freeze(self.root, confirm=True)
 
+    def with_kit(self) -> Path:
+        """The kit for plugins too: a copy of its files, with the packages of this tree."""
+        ours, own = REPO_ROOT / "packages/organ-sdk", self.root / "packages/organ-sdk"
+        shutil.copytree(ours / "src", own / "src")
+        for name in ("node_modules", "package.json"):
+            (own / name).symlink_to(ours / name)
+        return own / "src"
+
     @property
     def gate(self) -> list[str]:
         """The command with which its kernel starts its gate."""
@@ -38,10 +46,11 @@ class Tree:
 
     def kernel(self) -> Path:
         """The same program under another path, and no new one: a kernel starts the gate of the
-        installation in which it lies. The two programs that tests use beside it lie there too."""
+        installation in which it lies. The programs that tests use beside it lie there too."""
         built, place = kernel_binary(), self.root / ".cache/target/debug"
         if not place.exists():
             place.mkdir(parents=True)
-            for program in (built, *map(built.with_name, ("store-probe", "exam-probe"))):
+            beside = ("store-probe", "exam-probe", "word-probe")
+            for program in (built, *map(built.with_name, beside)):
                 os.link(program, place / program.name)
         return place / built.name

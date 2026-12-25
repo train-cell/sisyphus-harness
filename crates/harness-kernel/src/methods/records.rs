@@ -289,6 +289,25 @@ pub fn ideas_resolve(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     )
 }
 
+/// `arena.list_runs`: the runs of the arena, the newest first.
+pub fn arena_list_runs(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: Listing| {
+        arena::runs(ledger, request.limit, request.cursor.as_deref())
+    })
+}
+
+#[derive(Serialize, Deserialize)]
+struct RunName {
+    arena_run_id: String,
+}
+
+/// `arena.get_run`: one run with the report that it was ended with.
+pub fn arena_get_run(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: RunName| {
+        arena::run(ledger, &request.arena_run_id)
+    })
+}
+
 /// The limit and cursor of a list. A list without a limit holds 50 records.
 #[derive(Serialize, Deserialize)]
 pub(super) struct Listing {

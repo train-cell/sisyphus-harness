@@ -20,7 +20,6 @@ mod tree;
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -158,6 +157,11 @@ impl ArtifactStore {
         self.archives.join(format!(".inventory-{id}.json"))
     }
 
+    /// The sign that the owner turned this organ off, beside its inventory. It counts only while the organ is in the archive.
+    pub(crate) fn off_path(&self, id: &str) -> PathBuf {
+        self.archives.join(format!(".off-{id}"))
+    }
+
     pub(crate) fn deps(&self) -> &Deps {
         &self.deps
     }
@@ -270,16 +274,14 @@ impl ArtifactStore {
             ));
         }
 
-        let mut shebang = Vec::new();
+        let mut not_plain = Vec::new();
         for file in &checked.files {
             let source = resolve_inside(candidate, &file.path.0)?;
-            let mut head = Vec::new();
-            File::open(&source)?.take(2).read_to_end(&mut head)?;
-            if head == b"#!" {
-                shebang.push(file.path.0.clone());
+            if !ring::is_plain(File::open(&source)?)? {
+                not_plain.push(file.path.0.clone());
             }
         }
-        let needed = effective_ring(&checked, &shebang);
+        let needed = effective_ring(&checked, &not_plain);
         if rank(checked.ring) < rank(needed) {
             return Err(StoreError::new(
                 ErrorCode::RingTooLow,
@@ -326,6 +328,13 @@ impl ArtifactStore {
         digest: &str,
     ) -> Result<String, StoreError> {
         let id = manifest.artifact_id.0.as_str();
+        // A new version would make a second folder of the same artifact, and what the owner turned off would come back by another door.
+        if fsx::exists_no_follow(&self.archived_dir(id)) {
+            return Err(StoreError::new(
+                ErrorCode::InvalidTransition,
+                "the artifact is in the archive; bring it back first",
+            ));
+        }
         make_dirs(&self.versions_dir(id))?;
         if fsx::exists_no_follow(&self.version_dir(id, digest)) {
             self.check_version_tree(id, digest, manifest)?;

@@ -39,7 +39,9 @@ def test_one_command_runs_all_and_the_page_is_made_from_what_it_stored(tmp_path:
     assert (said["status"], said["out"]) == ("tested-isolated", str(out))
     assert [one["id"] for one in said["experiments"]] == ["e1", "e2"]
     for one in said["experiments"]:
-        assert [(arm["solved"], arm["attempts"]) for arm in one["arms"]] == [(2, 2)] * 3
+        solved = [(arm["solved"], arm["attempts"]) for arm in one["arms"]]
+        # The folder is gone when somebody reads this, so the reason has to stand here.
+        assert solved == [(2, 2)] * 3, (one["left_out"], done.stderr)
     assert "e1: registered as" in done.stderr
     assert "e2: registered as" in done.stderr
 

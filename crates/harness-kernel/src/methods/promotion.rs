@@ -151,7 +151,7 @@ struct RejectRequest {
 /// makes room, and the same change may come again. It works on a full disk too: a no must not wait for room.
 pub fn reject(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let is_the_owner = *context.principal == Principal::Owner;
-    write_with(
+    let ended = write_with(
         Space::Reserve,
         context,
         "promotion.reject",
@@ -164,7 +164,9 @@ pub fn reject(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
                 proposals::reject_in(ledger, tx, id, why, is_the_owner)?
             })
         },
-    )
+    )?;
+    crate::left::tidy(context.app);
+    Ok(ended)
 }
 
 fn to_value(value: &impl Serialize) -> harness_ledger::Result<Value> {

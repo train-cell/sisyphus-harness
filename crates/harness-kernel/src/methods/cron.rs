@@ -2,7 +2,7 @@
 //! writes down what it did with each moment.
 
 use super::records::Listing;
-use super::{Context, ledger_call, write, write_with};
+use super::{Context, given, ledger_call, write, write_with};
 use crate::errors::KernelError;
 use harness_ledger::cron::{
     self, Ending, HistoryQuery, MissedRunPolicy, Moment, NewJob, OriginKind,
@@ -10,7 +10,7 @@ use harness_ledger::cron::{
 use harness_ledger::error::LedgerError;
 use harness_ledger::{Space, lists};
 use harness_protocol::contracts_generated::cron_generated::CronStatus;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 /// The members of a new job as the contract `CronJob` names them. The server sets `enabled`, the run fields and
@@ -189,11 +189,6 @@ struct ExecutionReport {
     tokens_used: Option<i64>,
     delivery_status: Option<String>,
     summary: Option<Map<String, Value>>,
-}
-
-/// Tells `null` from a member that was left out.
-fn given<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
-    Option::deserialize(value).map(Some)
 }
 
 /// The steps of an execution that one report can be.

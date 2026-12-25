@@ -171,12 +171,12 @@ The `run.event` example:
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
 `[T]` for a list. `params` is `null` only for the sixteen methods that take nothing. `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 77
-methods are reads, 81 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 82
+methods are reads, 84 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
 `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
 
-Registered now, by namespace (169 methods):
+Registered now, by namespace (177 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), and the measurement of a model (system only):
   `exam_plan`, `begin_exam`, `next_exercise`, `judge`, `end_exam`; `brake`, `release_brake` (owner only).
@@ -193,20 +193,20 @@ Registered now, by namespace (169 methods):
   `append_event`, `dispatch_effect`, `settle_effect`, `finish`; for a run whose worker is lost `take_over`, `close`.
 - `tokenizer.*` (system only): `count`, `compress_tool_output`, `discover_local`, `list_profiles`, `tokenize_search`.
 - `ledger.*` (system only, but the owner may also call `session_search`, `get_entry`, `organ_accounts` and `organ_usage`): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
-  `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `observe`, `keep_findings`, `write_span`, `query_trace`,
-  `save_turn_snapshot`, `get_turn_snapshots`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`, `outbox_pending`,
+  `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `observe`, `keep_findings`, `write_span`, `query_trace`, `list_traces`,
+  `save_turn_snapshot`, `get_turn_snapshots`, `session_turns`, `append_stream_event`, `replay_stream_events`, `outbox_enqueue`, `outbox_pending`,
   `outbox_ack`, `save_handoff`, `get_latest_handoff`, `append_entry`, `get_entry`, `get_branch`, `session_entries`, `prune_expired`,
   `record_organ`, `organ_accounts`, `organ_usage`, `pin_organ` (owner only).
 - `store.*`: `put_blob`, `get_blob`, `stage_candidate`, `get_manifest`, `list_artifacts`, `list_organs`,
   `check_drift`, `rollback`, `approve_and_promote`, `archive_organ`, `restore_organ`, `last_good`,
-  `restore_good`, `keep_good` (these two for the owner only).
+  `restore_good`, `keep_good`, `disable_organ`, `enable_organ` (these four for the owner only).
 - `cron.*`: `register`, `pause`, `resume`, `trigger_now`, `history`, `list`, `record_execution` (system only).
 - `flags.*`: `set`, `get`, `list`. `profiles.*`: `get`, `list`, `stage`, `verify` (system only). `ideas.*`: `add`, `resolve`, `list`.
-- `promotion.*`: `propose`, `evaluate`, `ask_critic` (these three for the system only), `candidates`, `decision`, `reject`,
+- `promotion.*`: `propose`, `evaluate`, `ask_critic` (these three for the system only), `check_part`, `candidates`, `decision`, `reject`,
   `rollout`, `roll_back`, `accounts`, `approve` and `go_on` (owner only); for the system only `start_shadow`, `start_canary`, `promote`, `versions`, `note_shadow`, `drift_check`,
   `settle_drift`.
-- `memory.*`: `get_note`, `fts_search`, `index_sync` (system only), `list_probation`, `approve_probation`, `reject_probation`.
-- `arena.*`: `register_experiment`, `record_run`, `record_result`, `finish_run`, `look`, `report`.
+- `memory.*`: `get_note`, `graph`, `fts_search`, `index_sync` (system only), `list_probation`, `approve_probation`, `reject_probation`.
+- `arena.*`: `register_experiment`, `record_run`, `record_result`, `finish_run`, `look`, `report`, `list_runs`, `get_run`.
 
 `store.approve_and_promote` takes the next step of the change that brings this version, and a version without an accepted change is refused with
 `ERR_APPROVAL_REQUIRED` for every caller. `store.rollback` works also when the kill switch is off, and only to a version that came before the live one.
@@ -309,8 +309,8 @@ A client may send a write again, for example after a lost connection. Each regis
 - `same_key`: `store.put_blob` only. Its key is the hash of the content, so a repeat with the same bytes changes nothing.
   It takes no command ID.
 - `not_safe`: `kernel.shutdown`, `trust.secret_set` and `trust.device_pair`, and the table says why.
-- A store write that acts on files (`store.stage_candidate`, `store.rollback`, `store.archive_organ`, `store.restore_organ`)
-  records an intent before the act, with the decision the act needs (the artifact, the digest before and after, and the answer),
+- A store write that acts on files (`store.stage_candidate`, `store.rollback`, `store.archive_organ`, `store.restore_organ`, `store.disable_organ`,
+  `store.enable_organ`) records an intent before the act, with the decision the act needs (the artifact, the digest before and after, and the answer),
   and its answer after it. A start, before the socket opens, decides each intent that a crash left open against the store:
   finished when the store is in the state after the act (the recorded answer is then the answer), reverted when it is in the
   state before (the retry runs the act again), and reviewed in any other case (every repeat answers `ERR_NEEDS_REVIEW`). An act
