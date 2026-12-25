@@ -190,3 +190,62 @@ fn what_one_program_cannot_remove_stays_for_a_later_kernel() {
     assert_eq!(left, BTreeSet::from(expected), "the warden ended: {ended}");
     assert!(is_gone_later(&boxes, &folder), "{:?}", names(&folder));
 }
+
+/// An older version took `member` away first, after its last look, and then the rest in any order. Killed in between, it left a folder that had
+/// its pipe and that nobody could judge, so no kernel ever came for it.
+#[test]
+fn what_an_older_version_had_begun_to_remove_goes_after_a_day() {
+    const HOUR: u64 = 60 * 60;
+    let boxes = tempfile::tempdir().unwrap();
+    let boxes = boxes.path().canonicalize().unwrap();
+    let begun = |name: &str, missing: &[&str], hours: u64| {
+        let (folder, life) = over(&boxes, 0);
+        drop(life);
+        fs::write(folder.join("ready"), "").unwrap();
+        for name in missing {
+            fs::remove_file(folder.join(name)).unwrap();
+        }
+        let place = boxes.join(name);
+        fs::rename(&folder, &place).unwrap();
+        if let Ok(maker) = File::open(place.join("maker")) {
+            let then = SystemTime::now() - Duration::from_secs(hours * HOUR);
+            maker.set_modified(then).unwrap();
+        }
+        place
+    };
+    let gone = [
+        begun("harness-box-pipe", &["ready", "member"], 25),
+        begun("harness-box-both", &["ready", "member", "canary"], 25),
+        begun("harness-box-ready", &["member"], 25),
+    ];
+
+    let young = begun("harness-box-young", &["ready", "member"], 23);
+    let locked = |folder: &Path, name: &str| {
+        let file = File::open(folder.join(name)).unwrap();
+        file.try_lock().unwrap();
+        file
+    };
+    let alive = begun("harness-box-alive", &["ready", "member"], 25);
+    let _maker = locked(&alive, "maker");
+    let looked = begun("harness-box-looked", &["ready", "member"], 25);
+    let _warden = locked(&looked, "held");
+    // Nobody can say who made this one, and it has no lock that could be asked.
+    let unsigned = begun("harness-box-unsigned", &["ready", "member", "maker"], 25);
+    // No version left this one behind, and a program of the run may still be there.
+    let damaged = begun("harness-box-damaged", &["ready", "canary"], 25);
+    let other = begun("documents", &["ready", "member"], 25);
+    let kept = [young, alive, looked, unsigned, damaged, other];
+    let before = kept.each_ref().map(|folder| names(folder));
+
+    end_left_runs(&boxes);
+    for folder in gone {
+        assert!(
+            !folder.exists(),
+            "{}: {:?}",
+            folder.display(),
+            names(&folder)
+        );
+    }
+    assert_eq!(kept.each_ref().map(|folder| names(folder)), before);
+    assert!(kept.iter().all(|folder| folder.join("in/sign").exists()));
+}

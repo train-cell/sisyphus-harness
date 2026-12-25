@@ -29,6 +29,8 @@ const PREFIX: &str = "harness-box-";
 const MAKER: &str = "maker";
 /// A program that has made this file and not locked it yet is not older than this.
 const FIRST_STEP: Duration = Duration::from_secs(60);
+/// What an older version left is taken only after this time.
+const A_DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Removed with everything in it when it is dropped.
 #[derive(Debug)]
@@ -112,6 +114,11 @@ fn is_private(top: &Path) -> bool {
     is_named && is_real && is_only_ours
 }
 
+/// How long ago somebody last changed it.
+fn age(meta: std::io::Result<fs::Metadata>) -> Option<Duration> {
+    meta.ok()?.modified().ok()?.elapsed().ok()
+}
+
 /// The lock of a program that was killed, taken over by whoever asks. Nothing while that program lives, and nothing when the folder does
 /// not say who made it: then it is from an older version, or from somebody else.
 pub(super) fn lock_of_killed(top: &Path) -> Option<File> {
@@ -119,16 +126,21 @@ pub(super) fn lock_of_killed(top: &Path) -> Option<File> {
         return None;
     }
     let maker = own_file(top, MAKER).ok()?;
-    let age = maker.metadata().ok()?.modified().ok()?.elapsed().ok()?;
-    (age >= FIRST_STEP && maker.try_lock().is_ok()).then_some(maker)
+    let is_old = age(maker.metadata())? >= FIRST_STEP;
+    (is_old && maker.try_lock().is_ok()).then_some(maker)
 }
 
-/// Removes a folder in which nothing was ever started. True when that is so: the pipe is made before the first program. Without the pipe
-/// somebody can still look after the run, so the folder has to be free too, as far as it came to have the file for that.
-pub(super) fn remove_unused(top: &Path, _maker: &File) -> bool {
+/// Removes a folder in which nothing was ever started, or from which somebody has begun to take things away. True when that is so. The pipe is
+/// made before the first program, and it goes among the first. An older version took `member` away first, after its last look, and the pipe at
+/// some time after that. Somebody can still look after the run, so the folder has to be free too, as far as it came to have the file for that.
+pub(super) fn remove_unused(top: &Path, maker: &File) -> bool {
     let is_missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
-    let life = fs::symlink_metadata(top.join("life"));
-    if !life.is_err_and(|error| is_missing(&error)) {
+    let is_gone = |name: &str| {
+        let meta = fs::symlink_metadata(top.join(name));
+        meta.is_err_and(|error| is_missing(&error))
+    };
+    let is_old = || age(maker.metadata()).is_some_and(|age| age >= A_DAY);
+    if !(is_gone("life") || is_gone("member") && is_old()) {
         return false;
     }
     let held = own_file(top, "held");
@@ -145,15 +157,8 @@ pub(super) fn remove_unused(top: &Path, _maker: &File) -> bool {
 /// Removes a folder whose maker was killed before the first file in it, or after the last one. An empty folder says nothing of who made it,
 /// and to remove it takes nothing from anybody.
 pub(super) fn remove_empty(top: &Path) {
-    let is_old = || {
-        fs::symlink_metadata(top)
-            .ok()?
-            .modified()
-            .ok()?
-            .elapsed()
-            .ok()
-    };
-    if is_private(top) && is_old().is_some_and(|age| age >= FIRST_STEP) {
+    let is_old = || age(fs::symlink_metadata(top)).is_some_and(|age| age >= FIRST_STEP);
+    if is_private(top) && is_old() {
         // intentionally ignored: with something in it the folder stays, and the system says so here.
         let _ = fs::remove_dir(top);
     }

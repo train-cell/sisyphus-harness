@@ -68,6 +68,10 @@ without it.
   looks like a member, while without `canary` everybody would; then the rest; `held` and `maker` at the very end. An empty folder with such a name
   goes too when it is private and older than a minute. Before, the system chose the order. Then sometimes only the file `held` was left, and that
   folder stayed until macOS cleared its temporary files.
+- **What an older version had begun to remove goes too, when it says whose it is.** That version took `member` away first, after its last look, and
+  the rest in any order. So a folder with a pipe and without `member` is over. It goes when it is private, its file `maker` is older than a day, and
+  nobody holds `maker` or `held`. One without `maker` stays: it has no lock that could be asked, and in the first version a command could
+  outlive its kernel. macOS clears what nobody has used for three days.
 - **A command gets its three streams and no other open file of the kernel.** The sandbox judges a path when it is opened, so a file that is open
   already is open for the command too: a test read a key of the home that way. The kernel can have such files from the program that started it.
   And macOS makes a pipe first and closes it for children after that, so of many commands that began at the same moment one could get the pipe of
