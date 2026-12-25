@@ -1,13 +1,14 @@
 /** The end of a background job as one line (plan R31): on the terminal and in the plain output of `run`, in English and in Greek. A phase
  * that the reader does not know says nothing. The streams are real, and nothing here runs a job: `jobs-run` tests the program. */
-import { PassThrough } from "node:stream";
+import { PassThrough, type Writable } from "node:stream";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import type { Language } from "../../src/history/language.ts";
+import type { Io } from "../../src/io.ts";
 import { Output } from "../../src/output.ts";
 import { EventLines } from "../../src/show/events.ts";
 import { jobLine } from "../../src/show/job.ts";
-import type { Look } from "../../src/show/look.ts";
+import { type Look, lookOf } from "../../src/show/look.ts";
 import { type Block, View } from "../../src/tui/view.ts";
 import { told } from "./support/events.ts";
 
@@ -19,18 +20,21 @@ const ended = {
   last_line: "built 12 files",
 };
 
-const asIs = (text: string) => text;
-function lookIn(language: Language): Look {
-  return {
-    width: 120,
-    language,
-    strong: asIs,
-    quiet: asIs,
-    good: asIs,
-    bad: asIs,
-    warn: asIs,
-    amber: asIs,
-  };
+/**
+ * The look of the plain output, from the real `lookOf`. stands in: the terminal of the process (its streams and its environment), which
+ * the test gives its own: the language is the one that LANG names.
+ */
+function lookIn(language: Language, stdout: Writable): Look {
+  const env = { LANG: language === "el" ? "el_GR.UTF-8" : "en_US.UTF-8" };
+  const io = {
+    stdin: stdout,
+    stdout,
+    stderr: stdout,
+    env,
+    cwd: "/",
+    interrupted: new AbortController().signal,
+  } as unknown as Io;
+  return lookOf(io, true);
 }
 
 /** The plain output of one event, as `run` prints it. */
@@ -41,7 +45,7 @@ async function plainOf(payload: Record<string, unknown>, language: Language): Pr
   out.on("data", (chunk: Buffer) => {
     text += chunk.toString("utf8");
   });
-  const lines = new EventLines(new Output("human", out, err), lookIn(language), false);
+  const lines = new EventLines(new Output("human", out, err), lookIn(language, out), false);
   const event = told()("status", payload as never);
   lines.show(event);
   await nextTurn();
