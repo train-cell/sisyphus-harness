@@ -307,7 +307,8 @@ export const evolveCosts: Command = {
   summary: "what the harness has spent on changing itself, and what that saves",
   help: `  --limit N       so many of its trials, the newest first (${TRIALS})
 A saving is what the conversations with the new version surely used less, for each task. As long as it can be chance it is 0.
-After a month that has cost more than it saved, no trial begins by itself until you say so (${BRAND.command} evolve go-on).`,
+After a month that has cost more than it saved, no trial begins by itself. That ends when the last 30 days have saved more than they cost and
+the last finished month is not below zero any more, or when you say so (${BRAND.command} evolve go-on).`,
   async run(invocation) {
     const { given, io, output, kernel, look } = invocation;
     const limit = numberOf(given, "limit") ?? TRIALS;

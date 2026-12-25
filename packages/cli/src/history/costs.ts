@@ -1,12 +1,17 @@
 /** What the trials of the harness have cost and what came of them (plan §10.5, H8). Tokens, dollars and minutes stand side by side. */
 import type { EvolutionAccounts, MonthResult, Spent } from "@harness/protocol";
-import { type Look, localTime, table, wrapped } from "../show/look.ts";
+import { cells, facts, fit, hung, type Look, localTime, table, wrapped } from "../show/look.ts";
 import { type AnyChange, idOf, shortChange, whatOf } from "./changes.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";
 
 const EXEMPT = " *";
 const NOT_YET = "-";
+/** What a trial was for needs so many columns beside its numbers. */
+const LEAST = 24;
+
+/** The change, what was spent, what it saves, and what it was for. */
+type TrialRow = readonly [id: string, spent: string, saved: string, what: string];
 
 export function accountsText(
   told: EvolutionAccounts,
@@ -38,7 +43,7 @@ export function accountsText(
     ...(isEarly ? [quiet(words.judgedFrom(numbers.day(judged_from)))] : []),
     [
       look.strong(words.trials),
-      table([words.trialHead, ...rowsOf(told, changes, numbers)], look.width),
+      trialsText(rowsOf(told, changes, numbers), words, look),
       ...(accounts.some((one) => one.exempt_reason !== null) ? [quiet(words.exempt)] : []),
       ...(minutes > 0 ? [quiet(words.estimated(numbers.of(minutes)))] : []),
     ].join("\n"),
@@ -57,19 +62,39 @@ function monthText(name: string, month: MonthResult, numbers: Numbers, look: Loo
       : month.result < 0
         ? [words.lost(amount), look.bad]
         : [words.even, look.quiet];
-  const rows = [
-    ["", words.spent, numbers.both(month.spent)],
-    ["", words.saved, numbers.both(month.saved)],
-    ["", words.result, tone(text)],
-  ];
-  return [look.strong(name), table(rows, look.width)].join("\n");
+  const widest = Math.max(...[words.spent, words.saved, words.result].map(cells));
+  const row = (about: string, said: string) =>
+    facts([[about.padEnd(widest), said]], look.width - 2).replaceAll(/^/gm, "  ");
+  return [
+    look.strong(wrapped(name, look.width)),
+    row(words.spent, numbers.both(month.spent)),
+    row(words.saved, numbers.both(month.saved)),
+    // The colors come last, because they take no room.
+    tone(row(words.result, text)),
+  ].join("\n");
+}
+
+function trialsText(rows: readonly TrialRow[], words: Words, look: Look): string {
+  const all = [words.trialHead, ...rows];
+  const widthOf = (at: number) => Math.max(...all.map((row) => cells(row[at] ?? ""))) + 2;
+  if (widthOf(0) + widthOf(1) + widthOf(2) + LEAST <= look.width) return table(all, look.width);
+  // On a small terminal each number stands below the trial with its name, and one that is not there takes no line.
+  const below = (about: string, said: string) =>
+    said === NOT_YET ? [] : [`    ${hung(`${about} ${said}`, look.width - 4, "      ")}`];
+  return rows
+    .flatMap(([id, spent, saved, what]) => [
+      fit(id === NOT_YET ? what : `${id} · ${what}`, look.width),
+      ...below(words.spent, spent),
+      ...below(words.saved, saved),
+    ])
+    .join("\n");
 }
 
 function rowsOf(
   { accounts }: EvolutionAccounts,
   changes: readonly AnyChange[],
   numbers: Numbers,
-): string[][] {
+): TrialRow[] {
   const { words } = numbers;
   const names = new Map(changes.map((one) => [idOf(one), whatOf(one, words)]));
   return accounts.map(({ candidate_id: id, artifact_id, exempt_reason, cost, saving }) => [

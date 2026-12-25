@@ -3,11 +3,14 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { stripVTControlCharacters } from "node:util";
 import type { EvolutionAccounts } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { contractOf } from "../../../runtime/test/support/contract.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
-import { cells } from "../../src/show/look.ts";
+import { accountsText } from "../../src/history/costs.ts";
+import { cells, lookOf } from "../../src/show/look.ts";
 import { Changes, RULE, ruleOf } from "../support/changes.ts";
 import type { Around } from "../support/terminal.ts";
 import { Workshop } from "../support/workshop.ts";
@@ -59,6 +62,17 @@ async function compares(
   await system.call("guards.settle", { run_id, lease_epoch: 0, entry_id, ...used });
 }
 
+/** A terminal of a person. */
+const inColors = (columns: number) =>
+  lookOf(
+    {
+      ...{ stdin: process.stdin, stderr: process.stderr, cwd: "/", env: { TERM: "xterm" } },
+      stdout: Object.assign(new PassThrough(), { isTTY: true, columns }),
+      interrupted: new AbortController().signal,
+    },
+    false,
+  );
+
 const costs = async () =>
   (await shop.cli(["evolve", "costs", "--json"])).json() as EvolutionAccounts;
 
@@ -90,7 +104,9 @@ describe("what the harness spends on itself", () => {
     // Nobody has read it yet, so it has cost no time of theirs.
     expect(seen.out).not.toContain("Your time");
     const greek = await shop.cli(["evolve", "costs"], inGreek({ columns: 48 }));
-    expect(greek.out).toMatch(/ξόδεψε +900 tokens\n/);
+    expect(greek.out).toContain("  σύνολο   ξόδεψε 900 tokens παραπάνω\n");
+    // There is no room for a table, so each number stands below the change with its name.
+    expect(greek.out).toMatch(/\ncand-short · Κρατά και τον κλάδο\n {4}ξόδεψε 900 tokens\n/);
     for (const line of greek.out.split("\n")) expect(cells(line)).toBeLessThanOrEqual(48);
     for (const limit of ["0", "201", "x"])
       expect((await shop.cli(["evolve", "costs", "--limit", limit])).exit).toBe(2);
@@ -107,6 +123,19 @@ describe("what the harness spends on itself", () => {
     const seen = await shop.cli(["evolve", "costs"]);
     expect(seen.out).toContain("! No new trial begins by itself");
     expect(seen.out).not.toContain("The first month ends");
+    // A person reads all of it on a small terminal too, also in colors, which take no room.
+    const told = await costs();
+    for (const language of ["el", "en"] as const)
+      for (const columns of [48, 80]) {
+        const around = language === "el" ? inGreek({ columns }) : { columns };
+        const painted = accountsText(told, [], language, inColors(columns));
+        const plain = stripVTControlCharacters(painted);
+        expect(painted).not.toBe(plain);
+        for (const shown of [plain, (await shop.cli(["evolve", "costs"], around)).out]) {
+          for (const line of shown.split("\n")) expect(cells(line)).toBeLessThanOrEqual(columns);
+          expect(shown).not.toContain("…");
+        }
+      }
     // The month of the kernel begins at midnight in UTC, and at this moment it is still the day before in New York.
     const { since_last_costs } = await costs();
     const first = since_last_costs?.from_utc.slice(0, 10);
