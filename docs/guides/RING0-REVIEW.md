@@ -167,7 +167,7 @@ kernel itself needs another target folder: `.cache/target` holds the name of the
 
 ## 3. What to read, in which order
 
-2,195 files with 372,033 lines are too many to read by eye. The files named in the tables below hold 31,227 lines. Read those. At 400 lines an
+2,195 files with 372,057 lines are too many to read by eye. The files named in the tables below hold 31,245 lines. Read those. At 400 lines an
 hour that is about 78 hours; put in your own pace. For the rest, read the names of the tests and choose samples. The numbers in the titles are
 lines of written code, with the tests that stand in the same file, and lines of tests. To count one part again:
 
@@ -177,7 +177,7 @@ scripts/seal_ring0.sh --list | grep '^crates/harness-trust/' | xargs cat | wc -l
 
 A path begins at the folder in the title. The names behind it are functions or types in that file.
 
-### 3.1 The list, the policies and the seal (482 lines without the test, all of it)
+### 3.1 The list, the policies and the seal (494 lines without the test, all of it)
 
 | Question | Where the answer stands |
 |---|---|
@@ -292,7 +292,7 @@ top). It runs with your rights. The guard notices a changed judge. A journal tha
 
 ### 3.9 Frozen tasks, scripts, CI and settings (at the top)
 
-`evals/frozen` holds 14,798 lines, `scripts` 8,060 with 7,146 of tests, `.github` 215. Of 9,086 lines of settings 8,598 are three lock files.
+`evals/frozen` holds 14,798 lines, `scripts` 8,066 with 7,244 of tests, `.github` 215. Of 9,086 lines of settings 8,598 are three lock files.
 
 | Question | Where the answer stands |
 |---|---|
