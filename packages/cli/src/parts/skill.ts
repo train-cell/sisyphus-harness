@@ -26,7 +26,7 @@ const ROOT = resolve(fileURLToPath(import.meta.url), "../../../../..");
 const PYTHON = join(ROOT, ".venv/bin/python");
 
 /** The memory program of this installation, or null where Python is not set up. It starts with the first question. */
-export const memoryProgram = (appHome: string): (SkillDesk & { close(): Promise<void> }) | null =>
+export const memoryProgram = (appHome: string): MemoryProgram | null =>
   existsSync(PYTHON)
     ? new MemoryProgram({
         command: PYTHON,

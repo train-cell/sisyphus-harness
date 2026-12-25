@@ -7,24 +7,34 @@ import { mkdirSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SimClock } from "@harness/cron";
+import { type MemoryPort, memoryPortOf } from "@harness/gateways";
+import { MemoryProgram } from "@harness/runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { REPLY_PREFIX } from "../../src/core/echo.ts";
-import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.ts";
-import { type MemoryPort, startMemory } from "../../src/whatsapp/memory.ts";
-import { say } from "../../src/whatsapp/words.ts";
-import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
-import { openHome, type TestHome } from "../support/kernel.ts";
-import { setWhatsApp } from "./support.ts";
+import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
+import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp/channel.ts";
+import { say } from "../../gateways/src/whatsapp/words.ts";
+import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
+import { openHome, type TestHome } from "../../gateways/test/support/kernel.ts";
+import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 
 const ASSISTANT = "15555550199";
 const OWNER_ID = "15555550100@s.whatsapp.net";
 // The root of the repository: the memory program is its Python, in `python/`, with the venv of the worktree.
-const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
+const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const PYTHON = {
   command: join(ROOT, ".venv/bin/python"),
   args: ["-m", "harness_memory"],
   cwd: join(ROOT, "python"),
 };
+/** The phone's client of the memory program, or the owner's one (`asOwner`): the same program, with the same words for both. */
+const clientOf = (appHome: string, asOwner = false) =>
+  new MemoryProgram({
+    command: PYTHON.command,
+    args: [...PYTHON.args, "--app-home", appHome, ...(asOwner ? ["--as-owner"] : [])],
+    cwd: PYTHON.cwd,
+  });
+const portOf = (appHome: string, asOwner = false) => memoryPortOf(clientOf(appHome, asOwner));
+
 const RULES = {
   allowed_senders: ["+1 555 555 0100", "+1 555 555 0101"],
   groups_enabled: false,
@@ -48,8 +58,8 @@ beforeEach(async () => {
   channel = await startFakeChannel();
   seq = 0;
   await setWhatsApp(home.owner, true);
-  phone = startMemory({ python: PYTHON, appHome: home.home });
-  owner = startMemory({ python: PYTHON, appHome: home.home, asOwner: true });
+  phone = portOf(home.home);
+  owner = portOf(home.home, true);
   running = await startWhatsapp({
     kernel: home.system,
     appHome: home.home,

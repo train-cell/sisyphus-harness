@@ -14,6 +14,7 @@ import {
   isOn,
   listTokens,
   loadSocketLibrary,
+  memoryPortOf,
   type OwnerRules,
   ownerRulesOf,
   startLocalApi,
@@ -24,6 +25,7 @@ import {
   type WhatsAppChannel,
 } from "@harness/gateways";
 import { BRAND, type KernelClient } from "@harness/protocol";
+import type { MemoryProgram } from "@harness/runtime";
 import { oneLine } from "@harness/tools/text";
 import { numberOf, textOf } from "../arguments.ts";
 import { messageOf } from "../cause.ts";
@@ -37,6 +39,7 @@ import { keepKernel } from "../gateway/keep-kernel.ts";
 import { phoneTasks } from "../gateway/phone-task.ts";
 import { reviewPort } from "../gateway/review.ts";
 import type { Io } from "../io.ts";
+import { memoryProgram } from "../parts/skill.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { MODE_HELP, modeOf } from "../work/contract.ts";
 import { projectAt, projectId } from "../work/project.ts";
@@ -107,6 +110,8 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   };
   const clock = new SystemClock();
   const taker = hasHooks ? startTaker(system, hooks, note) : null;
+  // The one client of the memory program: the skill desk and the WhatsApp channel ask it, and the first question starts it.
+  const memory = hasWhatsapp ? memoryProgram(kernel.appHome) : null;
   const doors: Door[] = [];
   let whatsapp: WhatsAppChannel | null = null;
   try {
@@ -137,6 +142,7 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
         root: found.ref.root,
         words: wordsOf(given),
         localOnly: given.options["local-only"] === true,
+        memory,
       });
     }
     output.result({ api, webhooks, channels: whatsapp === null ? [] : ["whatsapp"] }, () =>
@@ -167,6 +173,7 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   } finally {
     // The runs whose callers wait here are stopped before the connection to the kernel ends.
     await whatsapp?.close();
+    await memory?.close();
     await Promise.all(doors.map((door) => door.close()));
     await taker?.stop();
     await keeper.stop();
@@ -222,6 +229,8 @@ interface WhatsappTask {
   readonly root: string;
   readonly words: readonly string[];
   readonly localOnly: boolean;
+  /** The memory program of the owner, when the memory is installed; null otherwise. */
+  readonly memory: MemoryProgram | null;
 }
 
 /**
@@ -269,7 +278,7 @@ async function connectWhatsapp(
     url,
     account,
     timezone: rules.timezone,
-    subscriptions: rules.subscriptions,
+    ...(rules.subscriptions === undefined ? {} : { subscriptions: rules.subscriptions }),
     ownerChat: `${owner}@s.whatsapp.net`,
     rules: {
       allowed_senders: [owner],
@@ -289,6 +298,7 @@ async function connectWhatsapp(
       }),
     ),
     review: reviewPort(system, appHome),
+    ...(task.memory === null ? {} : { memory: memoryPortOf(task.memory) }),
     projects: async () => [{ project_id: project.project_id, name: basename(task.root) }],
     note: (event) => note(`! ${oneLine(`${event.code}: ${event.detail}`, 400)}`),
   });

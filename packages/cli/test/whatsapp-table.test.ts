@@ -9,11 +9,11 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SimClock } from "@harness/cron";
-import { type VoiceFlag, VoiceFlags, VoiceProgram } from "@harness/gateways";
+import { memoryPortOf, type VoiceFlag, VoiceFlags, VoiceProgram } from "@harness/gateways";
 import type { ContractTypes } from "@harness/protocol";
+import { MemoryProgram } from "@harness/runtime";
 import { describe, expect, it } from "vitest";
 import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp/channel.ts";
-import { startMemory } from "../../gateways/src/whatsapp/memory.ts";
 import { codeOf } from "../../gateways/src/whatsapp/review.ts";
 import { answerWithTask } from "../../gateways/src/whatsapp/task.ts";
 import { languageOf, say, WORDS } from "../../gateways/src/whatsapp/words.ts";
@@ -1301,7 +1301,13 @@ async function runAssistant(lang: Lang): Promise<void> {
   const shop = await Workshop.open({ keepsSecrets: false });
   const channel = await startFakeChannel();
   const closing = new AbortController();
-  const phone = startMemory({ python: PYTHON, appHome: shop.at.home });
+  const phone = memoryPortOf(
+    new MemoryProgram({
+      command: PYTHON.command,
+      args: [...PYTHON.args, "--app-home", shop.at.home],
+      cwd: PYTHON.cwd,
+    }),
+  );
   let running: WhatsAppChannel | undefined;
   try {
     await shop.scene([says(text("unused"))]);

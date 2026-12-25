@@ -5,16 +5,15 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { createInterface } from "node:readline";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { PROGRAM, startGatewayProcess } from "./support/gateway-process.ts";
 import { Workshop } from "./support/workshop.ts";
 
-const PROGRAM = resolve(import.meta.dirname, "../src/bin.ts");
 const OWNER = "15555550100";
 const ASSISTANT = "15555550199";
 const OWNER_ID = `${OWNER}@s.whatsapp.net`;
@@ -66,39 +65,6 @@ function runCli(
   });
 }
 
-/** The channel of the gateway, in a process until it is stopped. Its first line is its result. */
-async function startGateway(env: Record<string, string>) {
-  const child = spawn(
-    process.execPath,
-    [PROGRAM, "gateway", "--json", "--port", "0", "--hooks-port", "0", "--project", shop.root],
-    { cwd: shop.root, env: { ...process.env, ...shop.env, ...env } },
-  );
-  const ended = new Promise<number | null>((done) => child.once("close", done));
-  let all = "";
-  child.stdout.on("data", (piece) => {
-    all += String(piece);
-  });
-  child.stderr.on("data", (piece) => {
-    all += String(piece);
-  });
-  const first = await Promise.race([
-    new Promise<Record<string, unknown>>((done) =>
-      createInterface({ input: child.stdout }).once("line", (line) =>
-        done(JSON.parse(line) as Record<string, unknown>),
-      ),
-    ),
-    ended.then((code) => Promise.reject(new Error(`it ended with ${code}: ${all}`))),
-  ]);
-  const stop = (): Promise<number | null> => {
-    child.kill("SIGTERM");
-    return ended;
-  };
-  onTestFinished(async () => {
-    await stop();
-  });
-  return { first, stop, said: () => all };
-}
-
 let channel: FakeChannel;
 const from = (text: string) => ({
   channel: "whatsapp",
@@ -130,7 +96,7 @@ describe("the WhatsApp channel of the owner, from the command", () => {
     await setWhatsApp(shop.at.owner, true);
     channel = await startFakeChannel();
     onTestFinished(() => channel.close());
-    const gateway = await startGateway({
+    const gateway = await startGatewayProcess(shop, {
       APP_GATEWAY_MODE: "mock",
       APP_WHATSAPP_MOCK_URL: channel.url,
       ...NUMBERS,

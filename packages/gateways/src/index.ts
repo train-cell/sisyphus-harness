@@ -74,6 +74,13 @@ export { allowApprovals, denyApprovals } from "./whatsapp/device.ts";
 export { removePluginFolder } from "./whatsapp/folder.ts";
 export { canonicalId } from "./whatsapp/identity.ts";
 export { loadSocketLibrary, SOCKET_LIBRARY, WHATSAPP_FLAG } from "./whatsapp/loader.ts";
+export {
+  type MemoryClient,
+  type MemoryHit,
+  type MemoryPort,
+  memoryPortOf,
+  type WaitingNote,
+} from "./whatsapp/memory.ts";
 export { assertZeroExternalEgress } from "./whatsapp/mock-mode.ts";
 export { computerZone, type OwnerRules, ownerRulesOf } from "./whatsapp/owner-rules.ts";
 export { pluginFolder } from "./whatsapp/paths.ts";

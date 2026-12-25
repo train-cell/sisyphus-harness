@@ -1,12 +1,14 @@
 /**
  * Stands for the memory program where the real one cannot be made to fail. The first argument is a file with one answer
- * for each question, in order: a value, or `"broken"`, `"silent"` or `"end"`.
+ * for each question, in order: a value, or `"broken"`, `"silent"` or `"end"`. A file `<file>.stubborn` keeps it running after its input closes.
  */
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const [file = ""] = process.argv.slice(2);
 appendFileSync(`${file}.starts`, "start\n");
+// A program that keeps running when its input is closed, for the test of a program that is killed when it does not end.
+if (existsSync(`${file}.stubborn`)) setInterval(() => undefined, 1_000);
 const asked = `${file}.asked`;
 for await (const line of createInterface({ input: process.stdin })) {
   const { id } = JSON.parse(line) as { id: string };

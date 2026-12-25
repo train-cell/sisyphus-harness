@@ -79,6 +79,31 @@ describe("the ports of the channel, from the gateway command", () => {
   });
 });
 
+describe("the memory of the owner, from the gateway command", () => {
+  it("the memory program is connected: /recall is answered by the memory itself, not by 'not built yet'", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    const recall = await startFakeChannel();
+    try {
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: recall.url,
+        ...NUMBERS,
+      });
+      await gateway.first;
+      recall.push(from("/recall harbour"));
+      await expect
+        .poll(
+          () => recall.arrived().some((message) => message.text.includes("memory of this project")),
+          { timeout: 60_000 },
+        )
+        .toBe(true);
+      await gateway.stop();
+    } finally {
+      await recall.close();
+    }
+  });
+});
+
 describe("the time zone of the owner, from the gateway command (reminders)", () => {
   it("a reminder is read in the owner's time zone from the owner's file, not in the zone of this computer", async () => {
     const folder = join(shop.at.home, "gateways", "whatsapp");
