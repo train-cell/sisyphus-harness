@@ -126,8 +126,9 @@ describe("away mode, the organs and a rollback", () => {
       candidate_sha256: digest,
       force_overwrite_drift: true,
     });
-    expect([over.status, codeOf(over)]).toEqual([501, "ERR_UNAVAILABLE"]);
-    expect(JSON.parse(over.text).error.message).toContain("no kernel method");
+    // A forced rollback names the digest of the edits that the person saw; without it the page refuses the request as a request.
+    expect([over.status, codeOf(over)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    expect(JSON.parse(over.text).error.message).toContain("edited_sha256");
     const flag = await browser.post("/evolve/rollback/artifact-none", {
       command_id: "rollback-flag-1",
       reason: "back",
