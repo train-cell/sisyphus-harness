@@ -339,6 +339,27 @@ describe("a rewind", () => {
     expect(await readdir(join(root, "a.txt"))).toEqual(["of a person.txt"]);
   });
 
+  it("knows no file behind a link that the harness has put in the place of a folder, also where git still lists it", async () => {
+    const h = await setup();
+    const { root } = h;
+    for (const folder of ["dir", "other"]) {
+      await mkdir(join(root, folder));
+      await writeFile(join(root, folder, "x"), folder);
+    }
+    const git = (...words: string[]) => promisify(execFile)("git", ["-C", root, ...words]);
+    await git("init", "--quiet");
+    await git("add", ".");
+    await change(h, 1, "c1", async () => {
+      await rm(join(root, "dir"), { recursive: true });
+      await symlink("other", join(root, "dir"));
+    });
+    const done = await back(h);
+    expect({ kept: done.kept, failed: done.failed }).toEqual({ kept: [], failed: [] });
+    expect((await lstat(join(root, "dir"))).isDirectory()).toBe(true);
+    expect(await textOf(join(root, "dir", "x"))).toBe("dir");
+    expect(await textOf(join(root, "other", "x"))).toBe("other");
+  });
+
   it("does not touch a file whose content was not kept, and says so", async () => {
     const h = await setup();
     const { root } = h;

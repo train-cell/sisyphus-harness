@@ -63,12 +63,8 @@ export function placeIn(root: string, path: string): string {
   return join(root, ...parts);
 }
 
+/** Null also when something on the way is no folder: what is behind a link in the place of a folder is another file. */
 export async function look(root: string, path: string): Promise<Seen | null> {
-  return lookAt(placeIn(root, path));
-}
-
-/** The same for a path that nothing leads out of the project: what is behind a link in the place of a folder is another file. */
-export async function lookStraight(root: string, path: string): Promise<Seen | null> {
   const absolute = placeIn(root, path);
   return (await crooked(root, path)) === null ? lookAt(absolute) : null;
 }

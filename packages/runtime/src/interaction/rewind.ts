@@ -19,15 +19,7 @@ import {
   partsOf,
   type Unknown,
 } from "./file-log.ts";
-import {
-  dropPart,
-  isSame,
-  lookStraight,
-  type MaybeFile,
-  putBack,
-  type Seen,
-  takeAway,
-} from "./files.ts";
+import { dropPart, isSame, look, type MaybeFile, putBack, type Seen, takeAway } from "./files.ts";
 import { keptOf } from "./snapshots.ts";
 import { type KeyOf, keysOn, otherSpelling } from "./spelling.ts";
 
@@ -134,7 +126,7 @@ export async function planRewind(
   for (const path of log.paths) {
     let seen: Seen | null;
     try {
-      seen = await lookStraight(root, path);
+      seen = await look(root, path);
     } catch (error) {
       unknown.push({
         path,
@@ -193,7 +185,7 @@ export async function applyRewind(
   for (const action of plan.actions) {
     let seen: Seen | null;
     try {
-      seen = await lookStraight(root, action.path);
+      seen = await look(root, action.path);
     } catch (error) {
       failed.push({
         path: action.path,
@@ -235,7 +227,7 @@ export async function applyRewind(
         const content = await applying.read(action.to.content ?? []);
         await putBack(root, action.path, action.now, { state: action.to, content }, rewindId);
       }
-      const is = await lookStraight(root, action.path);
+      const is = await look(root, action.path);
       const after = isSame(is?.state ?? null, action.to) ? action.to : await keptOf(record, is);
       outcomes.set(action, isSame(was, after) ? null : { path: action.path, before: was, after });
     } catch (error) {
@@ -297,8 +289,8 @@ export async function copyFiles(
   paths: readonly string[],
 ): Promise<void> {
   for (const path of paths) {
-    const now = await lookStraight(from, path);
-    const there = await lookStraight(into, path);
+    const now = await look(from, path);
+    const there = await look(into, path);
     if (now === null) {
       if (there !== null) await takeAway(into, path, there.state);
       continue;

@@ -40,6 +40,8 @@ export class WorkTree {
   /** What is known of each file, and the signs of the system by which a change of it shows. */
   #known = new Map<string, { readonly signs: string; readonly state: FileState }>();
 
+  /** For one look: whether each folder is a real one, and every folder above it. */
+  readonly #straight = new Map<string, Promise<boolean>>();
   /** False when the last look left a repository inside of the project out, because it has too many files. */
   isWhole = true;
 
@@ -57,6 +59,7 @@ export class WorkTree {
     let count = 0;
     const folders = [""];
     this.isWhole = true;
+    this.#straight.clear();
     // What is added here is visited too.
     for (const folder of folders) {
       const paths = await this.#paths(folder);
@@ -98,6 +101,7 @@ export class WorkTree {
   }
 
   async #one(path: string) {
+    if (!(await this.#isStraight(dirname(path)))) return null;
     const absolute = join(this.#root, path);
     const found = await lstat(absolute, { bigint: true }).catch(() => null); // intentionally ignored: then there is no file
     // Git names the folder of a repository inside of this one, and not what is in it.
@@ -109,6 +113,22 @@ export class WorkTree {
     if (known?.signs === signs) return known;
     const state = await this.#keep(absolute, found.isSymbolicLink(), size);
     return state === null ? null : { signs, state };
+  }
+
+  /** Git goes on to list the files of a folder that a link has replaced. What is behind the link is another file. */
+  #isStraight(folder: string): Promise<boolean> {
+    if (folder === ".") return Promise.resolve(true);
+    const known = this.#straight.get(folder);
+    if (known !== undefined) return known;
+    const isFolder = lstat(join(this.#root, folder)).then(
+      (found) => found.isDirectory(),
+      () => false, // intentionally ignored: then there are no files in it
+    );
+    const asked = Promise.all([this.#isStraight(dirname(folder)), isFolder]).then((all) =>
+      all.every(Boolean),
+    );
+    this.#straight.set(folder, asked);
+    return asked;
   }
 
   /** The copy is made first and read afterwards, so the digest is the one of the copy also when somebody writes meanwhile. */

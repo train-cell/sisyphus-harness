@@ -1,5 +1,13 @@
 /** A join of a part into the folder of the lead, taken back by a rewind of the lead: the real kernel, its record and real files. */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, onTestFinished } from "vitest";
@@ -62,6 +70,28 @@ describe("a join of a part into the folder of the lead", () => {
     expect(readFileSync(join(at.root, "keep.md"), "utf8")).toBe("πριν\n");
     expect(existsSync(join(at.root, "made.md"))).toBe(false);
     expect(readFileSync(join(at.root, "gone.md"), "utf8")).toBe("θα μείνει\n");
+  });
+
+  it("is taken back when the part has put a link in the place of a folder, and nothing behind the link changes", async () => {
+    const at = await Place.make({ files: { "dir/x": "dir", "other/x": "other" } });
+    await at.store.open();
+    const part = copyWith({});
+    mkdirSync(join(part, "other"));
+    writeFileSync(join(part, "other", "x"), "other");
+    symlinkSync("other", join(part, "dir"));
+    const mark = await new JoinLog(at.store, at.root).before(["dir", "dir/x"], part);
+    rmSync(join(at.root, "dir"), { recursive: true });
+    symlinkSync("other", join(at.root, "dir"));
+    await mark.arrived();
+    await mark.end();
+    const target = { session: at.contract.session_id, run: at.runId };
+    const plan = await planRewind(at.root, await leadRecord(at), target);
+    const undo = await rewinding(at);
+    const read = (handles: readonly string[]) => at.store.bytes(handles);
+    const done = await applyRewind(at.root, plan, { record: undo.store, read }, "rewind-link");
+    expect({ kept: done.kept, failed: done.failed }).toEqual({ kept: [], failed: [] });
+    expect(readFileSync(join(at.root, "dir", "x"), "utf8")).toBe("dir");
+    expect(readFileSync(join(at.root, "other", "x"), "utf8")).toBe("other");
   });
 
   it("keeps a change of a person made after the join, and names it", async () => {
