@@ -19,6 +19,7 @@ import type {
 import { type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/settings.ts";
 import { changeModels } from "../models/write.ts";
 import { writePrivate } from "../private-file.ts";
+import { memorySiteOf, pythonOf } from "./memory.ts";
 
 const SOUL_FILE = "SOUL.md";
 
@@ -157,5 +158,7 @@ export function siteOf(appHome: string): Site {
         await writePrivate(join(appHome, SOUL_FILE), text);
         return { kind: "written", revision: digestOf(text) };
       }),
+    // The memory program is asked by its own turns; a checkout without Python says so as the reason.
+    ...memorySiteOf(appHome, pythonOf()),
   };
 }

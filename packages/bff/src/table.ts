@@ -628,7 +628,7 @@ export const TABLE: readonly Entry[] = [
   // Memory and galaxy
   row("GET", "/api/v1/memory/search", "memory", "session", {
     scope: "project",
-    answer: "Page of MemoryHit",
+    answer: "MemorySearch: items of MemoryHit (with score and parts), mode, worker",
     via: ["memory.fts_search"],
   }),
   row("GET", "/api/v1/memory/galaxy", "memory", "session", {
@@ -638,8 +638,9 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/memory/note", "memory", "session", {
     scope: "project",
-    answer: "NoteHeader",
-    via: ["memory.get_note"],
+    answer: "SiteMemoryNote, by path",
+    needs: ["site"],
+    via: ["memory.graph"],
   }),
   row("GET", "/api/v1/memory/probation", "memory", "session", {
     scope: "project",

@@ -11,6 +11,8 @@ export type {
   Ports,
   Project,
   Site,
+  SiteMemory,
+  SiteMemoryNote,
   SiteModels,
   SiteModelsChange,
   SiteModelsWrite,

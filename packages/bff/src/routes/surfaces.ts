@@ -4,10 +4,12 @@
  * person: their rows say so (scope person), and a session for some projects is refused them in the router.
  */
 import { createHash } from "node:crypto";
+import { type ContractTypes, contractSchemas } from "@harness/protocol";
 import { textIn } from "../body.ts";
-import { badRequest, notFound } from "../errors.ts";
+import { ApiError, badRequest, notFound } from "../errors.ts";
 import { idOf, read } from "../kernel.ts";
 import { allows, type Session } from "../sessions.ts";
+import { NEEDS } from "../table.ts";
 import { changeOnce, pageOf } from "./evolve.ts";
 import { idIn } from "./runs.ts";
 import { limitIn, queryText, systemOf } from "./sessions.ts";
@@ -21,16 +23,33 @@ const DEFAULT_LIMIT = 20;
 
 export function surfaceRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/memory/search", async (c, session) => {
-    const project_id = projectOf(c, session);
+    const project = projectOf(c, session, "project");
     const query = c.req.query("q");
     if (query === undefined || query.trim() === "" || [...query].length > LONGEST_QUERY)
       throw badRequest(`q has to be a text with 1 to ${LONGEST_QUERY} letters`);
-    const for_ai = flagOf(c.req.query("for_ai"), "for_ai");
+    const mode = modeIn(c.req.query("mode"));
     const limit = limitIn(c.req.query("limit")) ?? DEFAULT_LIMIT;
+    const site = server.ports.site;
+    const asked =
+      site?.memorySearch === undefined
+        ? null
+        : await site.memorySearch({ project, query, mode, limit });
+    if (asked?.kind === "answered")
+      return answer(c, {
+        mode: asked.value.mode,
+        worker: { available: true, reason: null },
+        items: visibleHits(asked.value.hits, project),
+      });
+    // Without the memory program the kernel's own full-text search still answers, and the page says why the program did not.
+    const reason = asked === null ? NEEDS.site : asked.reason;
     const hits = await read(session.kernel, (kernel) =>
-      kernel.call("memory.fts_search", { project_id, query, for_ai, limit }),
+      kernel.call("memory.fts_search", { project_id: project, query, for_ai: true, limit }),
     );
-    return answer(c, { items: hits });
+    return answer(c, {
+      mode: "keyword",
+      worker: { available: false, reason },
+      items: visibleHits(hits, project),
+    });
   });
 
   route(app, server, "GET", "/api/v1/memory/galaxy", async (c, session) => {
@@ -52,8 +71,33 @@ export function surfaceRoutes(app: App, server: Server): void {
   });
 
   route(app, server, "GET", "/api/v1/memory/note", async (c, session) => {
-    const note = await noteOf(session, queryText(c, "note_id"));
-    return answer(c, note);
+    const project = projectOf(c, session, "project");
+    const path = queryText(c, "path");
+    // A path that is not a note of a layer, or that is in a private folder, gets the answer of a path that is not there.
+    if (path === undefined || !notePathOk(path)) throw notFound();
+    const site = server.ports.site;
+    if (site?.memorySync === undefined || site.memoryNote === undefined)
+      throw new ApiError(503, "ERR_UNAVAILABLE", NEEDS.site);
+    const synced = await site.memorySync();
+    if (synced.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", synced.reason);
+    // The kernel's galaxy gives the ID of the note at this path; the memory program reads the note itself.
+    const graph = await read(session.kernel, (kernel) =>
+      kernel.call("memory.graph", { project_id: project, limit: GALAXY_LIMIT }),
+    );
+    const node = graph.nodes.find((found) => found.rel_path === path && found.ai_visible);
+    if (node === undefined) {
+      if (graph.left_out > 0)
+        throw new ApiError(
+          503,
+          "ERR_UNAVAILABLE",
+          "the project has more notes than the page looks through, so this one cannot be found by its path",
+        );
+      throw notFound();
+    }
+    const found = await site.memoryNote(project, node.note_id);
+    if (found.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", found.reason);
+    if (found.value === null || found.value.rel_path !== path) throw notFound();
+    return answer(c, found.value);
   });
 
   route(app, server, "GET", "/api/v1/memory/probation", async (c, session) => {
@@ -231,11 +275,76 @@ export function surfaceRoutes(app: App, server: Server): void {
 }
 
 /** The project a read is for. It is named, and a session that may not see it is told that there is no such project. */
-function projectOf(c: Request, session: Session): string {
-  const project_id = queryText(c, "project_id");
-  if (project_id === undefined) throw badRequest("name the project_id");
+function projectOf(c: Request, session: Session, name = "project_id"): string {
+  const project_id = queryText(c, name);
+  if (project_id === undefined) throw badRequest(`name the ${name}`);
   if (!allows(session.grant, project_id)) throw notFound();
   return project_id;
+}
+
+const MODES: readonly string[] = ["auto", "keyword", "hybrid", "deep"];
+const GALAXY_LIMIT = 2000;
+const LAYER_FOLDERS: readonly string[] = [
+  "00_working",
+  "10_episodic",
+  "20_semantic",
+  "30_procedural",
+];
+
+/** The way the search is made: the memory program picks the steps by itself when none is named (`auto`). */
+function modeIn(value: string | undefined): string {
+  if (value === undefined) return "auto";
+  if (MODES.includes(value)) return value;
+  throw badRequest(`mode has to be one of ${MODES.join(", ")}`);
+}
+
+/**
+ * A folder that is private, as the memory program names it: `private`, with any marks on its letters and in any case. A note in such a
+ * folder, or a note that asks to stay away from the AI, is never shown; the program does not index it, and the page checks it again.
+ */
+function isPrivateFolder(name: string): boolean {
+  return name.normalize("NFKD").replace(/\p{M}/gu, "").trim().toLowerCase() === "private";
+}
+
+/** A path of a note as the memory program names it: a Markdown file in a layer folder, with no private folder and no hidden name. */
+function notePathOk(path: string): boolean {
+  const parts = path.split("/");
+  const folders = parts.slice(0, -1);
+  const name = parts[parts.length - 1] ?? "";
+  return (
+    parts.length >= 2 &&
+    parts.length <= 9 &&
+    LAYER_FOLDERS.includes(parts[0] ?? "") &&
+    parts.every((part) => part !== "" && part !== "." && part !== ".." && !part.includes("\\")) &&
+    !parts.some((part) => part.startsWith(".")) &&
+    !folders.some(isPrivateFolder) &&
+    name.toLowerCase().endsWith(".md")
+  );
+}
+
+/**
+ * The hits a page may show: each one checked against the kernel's contract, of the project asked, and outside private folders. A
+ * `conflicts_with` is shown only when every note in it is shown too, so that no hidden note is named by its ID.
+ */
+type MemoryHit = ContractTypes["MemoryHit"];
+
+function visibleHits(hits: readonly unknown[], project: string): MemoryHit[] {
+  const checked = hits.map((hit) => {
+    const found = contractSchemas.MemoryHit.safeParse(hit);
+    if (!found.success)
+      throw new ApiError(503, "ERR_UNAVAILABLE", "the memory answered a hit in another form");
+    return found.data;
+  });
+  const shown = checked.filter(
+    (hit) =>
+      hit.project_id === project && !hit.rel_path.split("/").slice(0, -1).some(isPrivateFolder),
+  );
+  const ids = new Set(shown.map((hit) => hit.note_id));
+  return shown.map((hit) =>
+    hit.conflicts_with === undefined || hit.conflicts_with.every((id) => ids.has(id))
+      ? hit
+      : { ...hit, conflicts_with: undefined },
+  );
 }
 
 /** A note of a project that the session may see. Any other note is not there, as far as the session can tell. */
@@ -244,11 +353,4 @@ async function noteOf(session: Session, note_id: string | undefined) {
   const note = await read(session.kernel, (kernel) => kernel.call("memory.get_note", { note_id }));
   if (!allows(session.grant, note.project_id)) throw notFound();
   return note;
-}
-
-/** A switch of the page in the query: true or false, and nothing else. */
-function flagOf(value: string | undefined, name: string): boolean {
-  if (value === undefined || value === "false") return false;
-  if (value === "true") return true;
-  throw badRequest(`${name} has to be true or false`);
 }

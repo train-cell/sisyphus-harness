@@ -21,23 +21,37 @@ describe("memory", () => {
     const whole = await Browser.signIn(server);
     const bare = await whole.get("/memory/search?q=anything");
     expect([bare.status, codeOf(bare)]).toEqual([400, "ERR_INVALID_REQUEST"]);
-    const found = await whole.read<{ items: unknown[] }>(
-      "/memory/search?q=anything&project_id=demo",
-    );
+    const unknown = await whole.get("/memory/search?q=anything&project=demo&mode=magic");
+    expect([unknown.status, codeOf(unknown)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    // Without the memory program the kernel's full-text search still answers, and says why the program does not.
+    const found = await whole.read<{
+      items: unknown[];
+      worker: { available: boolean; reason: string };
+    }>("/memory/search?q=anything&project=demo");
     expect(Array.isArray(found.items)).toBe(true);
+    expect(found.worker.available).toBe(false);
+    expect(found.worker.reason.length).toBeGreaterThan(10);
     const other = await Browser.signIn(server, elsewhere);
-    const hidden = await other.get("/memory/search?q=anything&project_id=demo");
+    const hidden = await other.get("/memory/search?q=anything&project=demo");
     expect([hidden.status, codeOf(hidden)]).toEqual([404, "ERR_NOT_FOUND"]);
   });
 
-  it("a note that the kernel does not have is not made up, and a session sees no note of a project it may not see", async () => {
+  it("a note is read by its path only with the memory program, and a session sees no note of a project it may not see", async () => {
     const server = await lab.serve();
     const whole = await Browser.signIn(server);
-    const missing = await whole.get("/memory/note?note_id=note-unknown-1");
-    expect(missing.status).toBeGreaterThanOrEqual(400);
+    // Without the program the note says that it is unavailable, and makes up no note.
+    const unavailable = await whole.get("/memory/note?project=demo&path=20_semantic/unknown.md");
+    expect(unavailable.status).toBe(501);
+    expect(codeOf(unavailable)).toBe("ERR_UNAVAILABLE");
+    const private_ = await whole.get("/memory/note?project=demo&path=20_semantic/private/a.md");
+    const notThere = await whole.get("/memory/note?project=demo&path=20_semantic/nothing.md");
+    expect(private_.status).toBe(notThere.status);
+    expect(private_.text).toBe(notThere.text);
     const other = await Browser.signIn(server, elsewhere);
-    const hidden = await other.get("/memory/note?note_id=note-unknown-1");
+    // This lab has no memory program, so the unavailable answer comes first, and it names no note for any session.
+    const hidden = await other.get("/memory/note?project=demo&path=20_semantic/a.md");
     expect(hidden.status).toBeGreaterThanOrEqual(400);
+    expect(hidden.text).not.toMatch(/"body"|"members"/);
   });
 
   it("the probation of a project is listed, and an approval or rejection of a note that the kernel does not have does nothing", async () => {
@@ -130,5 +144,71 @@ describe("organs, hardware, tokenizer and traces", () => {
     expect(Array.isArray(tokenizer.items)).toBe(true);
     const trace = await browser.read<{ items: unknown[] }>("/traces/trace-unknown-1");
     expect(trace.items).toEqual([]);
+  });
+});
+
+describe("the hits that the memory program sends, as the page checks them", () => {
+  const hit = (
+    note_id: string,
+    rel_path: string,
+    project_id = "demo",
+    conflicts_with?: string[],
+  ) => ({
+    note_id,
+    rel_path,
+    project_id,
+    title: `Σημείωση ${note_id}`,
+    passage: "κείμενο της σημείωσης",
+    valid_from: "2026-12-01T10:00:00.000Z",
+    stale: false,
+    search_mode: "keyword",
+    score: { lexical: 0.5, exact_terms: 0, fused: 0.5, reason: "η λέξη βρέθηκε" },
+    ...(conflicts_with === undefined ? {} : { conflicts_with }),
+  });
+  // stands in: the memory program that the command line runs (python/harness_memory). Only its search answer is given here; the
+  // other operations of the port are not asked by this test, and they say so when they are asked.
+  const programWith = (hits: unknown[]) => {
+    const notAsked = async () => {
+      throw new Error("this test asks the search only");
+    };
+    return {
+      ...lab.ports,
+      site: {
+        models: notAsked,
+        changeModels: notAsked,
+        soul: notAsked,
+        writeSoul: notAsked,
+        memorySearch: async () => ({ kind: "answered" as const, value: { mode: "keyword", hits } }),
+        memorySync: async () => ({ kind: "answered" as const, value: null }),
+        memoryNote: async () => ({ kind: "answered" as const, value: null }),
+      },
+    };
+  };
+
+  it("a hit from a private folder, of another project, or a conflict that names a private note is not shown, and its count is not shown", async () => {
+    const hits = [
+      hit("note-open", "10_episodic/open.md", "demo", ["note-secret"]),
+      hit("note-secret", "10_episodic/private/secret.md"),
+      hit("note-other", "10_episodic/other.md", "elsewhere"),
+      hit("note-shared", "20_semantic/shared.md"),
+    ];
+    const server = await lab.serve({ ports: programWith(hits) });
+    const whole = await Browser.signIn(server);
+    const found = await whole.read<{
+      items: { note_id: string; conflicts_with?: string[] }[];
+      worker: { available: boolean };
+    }>(`/memory/search?q=${encodeURIComponent("λέξη")}&project=demo`);
+    expect(found.worker.available).toBe(true);
+    expect(found.items.map((item) => item.note_id)).toEqual(["note-open", "note-shared"]);
+    // The conflict names a note that is not shown, so it is not shown either: the page does not name a hidden note by its ID.
+    expect(found.items[0]?.conflicts_with).toBeUndefined();
+  });
+
+  it("a hit that the program answers in another form is refused as unavailable, and no hit of it is shown", async () => {
+    const server = await lab.serve({ ports: programWith([{ note_id: "note-broken" }]) });
+    const whole = await Browser.signIn(server);
+    const found = await whole.get(`/memory/search?q=${encodeURIComponent("λέξη")}&project=demo`);
+    expect([found.status, codeOf(found)]).toEqual([503, "ERR_UNAVAILABLE"]);
+    expect(found.text).not.toContain("note-broken");
   });
 });

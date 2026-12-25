@@ -152,9 +152,9 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/memory/search` | a signed-in session | no | none | no | no | Page of MemoryHit | `memory.fts_search` | built |
+| `GET /api/v1/memory/search` | a signed-in session | no | none | no | no | MemorySearch: items of MemoryHit (with score and parts), mode, worker | `memory.fts_search` | built |
 | `GET /api/v1/memory/galaxy` | a signed-in session | no | none | no | no | NoteGraph | `memory.graph` | built |
-| `GET /api/v1/memory/note` | a signed-in session | no | none | no | no | NoteHeader | `memory.get_note` | built |
+| `GET /api/v1/memory/note` | a signed-in session | no | none | no | no | SiteMemoryNote, by path | `memory.graph` | built |
 | `GET /api/v1/memory/probation` | a signed-in session | no | none | no | no | Page of NoteHeader | `memory.list_probation` | built |
 | `POST /api/v1/memory/probation/:id/approve` | a session started at this computer | no | `command_id`, `content_sha256` | yes | no | ApprovedNote | `memory.approve_probation` | built |
 | `POST /api/v1/memory/probation/:id/reject` | a session started at this computer | no | `command_id`, `content_sha256`, `reason` | yes | no | NoteHeader | `memory.reject_probation` | built |

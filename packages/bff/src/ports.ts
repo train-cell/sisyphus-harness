@@ -70,6 +70,19 @@ export type SiteSoulChange =
   | { readonly kind: "written"; readonly revision: string }
   | { readonly kind: "stale"; readonly revision: string | null };
 
+/** One answer of the memory program that the page can use: the value, or why the program could not be asked. */
+export type SiteMemory<T> =
+  | { readonly kind: "answered"; readonly value: T }
+  | { readonly kind: "unavailable"; readonly reason: string };
+
+/** A note as the memory program reads it: its path, its header and its text. Only a note that the AI may see is read at all. */
+export interface SiteMemoryNote {
+  readonly rel_path: string;
+  readonly note: Readonly<Record<string, unknown>>;
+  readonly members: Readonly<Record<string, unknown>>;
+  readonly body: string;
+}
+
 /**
  * What the command line already knows about the person's setup, given as functions (never the text of its output). It reads and
  * writes the files of the app home with the command's own rules. A secret is named, never given: its value is not in any answer.
@@ -83,6 +96,24 @@ export interface Site {
   ) => Promise<SiteModelsChange>;
   readonly soul: () => Promise<SiteSoul>;
   readonly writeSoul: (expected: string | null, text: string) => Promise<SiteSoulChange>;
+  /**
+   * The memory search of the memory program (`harness_memory`): the hits, best first, and the step that the search ended with. The
+   * program never returns a note that asks to stay away from the AI or that is in a private folder. Unavailable, with the reason, when
+   * the program is not there.
+   */
+  readonly memorySearch?: (asked: {
+    readonly project: string;
+    readonly query: string;
+    readonly mode: string;
+    readonly limit: number;
+  }) => Promise<SiteMemory<{ readonly mode: string; readonly hits: readonly unknown[] }>>;
+  /** Brings the index of the memory program in line with the files of the person, so that the next question sees them. */
+  readonly memorySync?: () => Promise<SiteMemory<null>>;
+  /** One note of a project by its ID, or null when the program has no such note that the AI may see. */
+  readonly memoryNote?: (
+    project: string,
+    note_id: string,
+  ) => Promise<SiteMemory<SiteMemoryNote | null>>;
 }
 
 export interface Ports {
