@@ -7,6 +7,7 @@
 
 use crate::ability::{Policy, lowest_in};
 use crate::app::App;
+use crate::core_base::{self, Stands};
 use crate::errors::KernelError;
 use crate::gate::{self, Rules};
 use crate::left;
@@ -31,6 +32,8 @@ use harness_store::ErrorCode;
 const CHOOSES: [&str; 3] = ["context_policy", "routing_policy", "skill"];
 /// So many of the versions that were live before are compared with a new change.
 const MOST_BEFORE: u32 = 100;
+/// The base of a change of the core is not there any more.
+const MOVED_ON: &str = "the code that this change starts from is another one now";
 /// Why nobody waits any longer for the sessions.
 const TOO_FEW: &str = "too few sessions";
 const NO_CLEAR_ANSWER: &str = "the sessions gave no clear answer";
@@ -261,6 +264,11 @@ impl<'a> Way<'a> {
         let id = &self.candidate.candidate_id;
         match self.status() {
             Status::Shadow | Status::Canary | Status::Promoted => return Ok(()),
+            Status::Evaluating | Status::AwaitingApproval | Status::Approved
+                if self.has_moved_on()? =>
+            {
+                return self.give_up(MOVED_ON);
+            }
             Status::AwaitingApproval => return Ok(()),
             Status::Evaluating if !self.is_automatic()? => {
                 self.check_word()?;
@@ -273,13 +281,28 @@ impl<'a> Way<'a> {
             _ => {}
         }
         if self.candidate.trust_ring == TrustRing::Ring1 {
-            return Err(KernelError::new(
-                -32005,
-                "ERR_OWNER_MERGES",
-                "a change of the core is merged by the owner and has a preview of its own",
-            ));
+            return self.merged();
         }
         self.go(|tx, level| rollout::shadow_in(ledger, tx, id, pilot_project_id, level))
+    }
+
+    /// Somebody has changed the code of the core that this change starts from, and has not merged the change. Of every other change the live
+    /// version says the same (`check`).
+    fn has_moved_on(&self) -> Result<bool, KernelError> {
+        Ok(self.candidate.trust_ring == TrustRing::Ring1
+            && core_base::stands(self.app, &self.candidate)? == Some(Stands::Neither))
+    }
+
+    /// A change of the core is in use as soon as its person has merged it. The kernel looks for its files in the checkout out of which it runs,
+    /// and never puts them there.
+    fn merged(&self) -> Result<(), KernelError> {
+        self.check_word()?;
+        self.check_yes()?;
+        if core_base::stands(self.app, &self.candidate)? != Some(Stands::New) {
+            return Err(owner_merges("the owner merges a change of the core"));
+        }
+        let (ledger, id) = (&self.app.ledger, &self.candidate.candidate_id);
+        self.write(|tx| rollout::merged_in(ledger, tx, id))
     }
 
     /// Some new sessions of the pilot project get the new version.
@@ -545,6 +568,10 @@ pub fn roll_back(app: &App, id: &str, undo: Undo<'_>) -> Result<(), KernelError>
             return Ok(ledger.write_with(Space::Reserve, take_back)?);
         }
     }
+    let candidate = ledger.read(|connection| candidates::columns_on(connection, id))?;
+    if candidate.is_some_and(|one| one.trust_ring == Some(TrustRing::Ring1)) {
+        return unmerge(app, id, reason);
+    }
     if !story.later.is_empty() && !with_later {
         return Err(KernelError::new(
             -32002,
@@ -578,6 +605,23 @@ pub fn roll_back(app: &App, id: &str, undo: Undo<'_>) -> Result<(), KernelError>
         None => app.store.artifacts.withdraw(part).map(drop)?,
     }
     Ok(())
+}
+
+/// A person has merged this change, so a person takes it out of the code. Then the record says so too.
+fn unmerge(app: &App, id: &str, reason: &str) -> Result<(), KernelError> {
+    let ledger = &app.ledger;
+    if core_base::stands(app, &candidates::get(ledger, id)?)? != Some(Stands::Old) {
+        return Err(owner_merges(
+            "this change is in the code; take it out there first, with `git revert`",
+        ));
+    }
+    Ok(ledger.write_with(Space::Reserve, |tx| {
+        rollout::unmerged_in(ledger, tx, id, reason)
+    })?)
+}
+
+fn owner_merges(message: &'static str) -> KernelError {
+    KernelError::new(-32005, "ERR_OWNER_MERGES", message)
 }
 
 /// The live version, when nothing speaks against a switch to `before`. A file that a person has edited stays, and nothing is written down.

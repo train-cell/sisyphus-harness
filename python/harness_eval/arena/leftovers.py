@@ -172,7 +172,10 @@ def find_marked(
 def programs_in(folder: Path, known: Table) -> tuple[Process, ...]:
     """The processes of this user that began after `known` was written and whose own program file
     lies in this folder. Only for a folder that the caller has made under a random name and has
-    filled itself: then nobody else starts a program from there, and this proves that it is ours."""
+    filled itself: then nobody else starts a program from there, and this proves that it is ours.
+
+    macOS knows a file with two names by any of them. So a program that somebody has started under
+    its other name, outside of the folder, could look like one from inside: it proves nothing."""
     me, table = os.getuid(), process_table()
     new = {
         pid: process
@@ -182,7 +185,18 @@ def programs_in(folder: Path, known: Table) -> tuple[Process, ...]:
     }
     inside = f"{folder.resolve()}{os.sep}"
     programs = _program_files(new)
-    return tuple(new[pid] for pid, name in programs.items() if name.startswith(inside))
+    return tuple(
+        new[pid]
+        for pid, name in programs.items()
+        if name.startswith(inside) and _has_one_name(name)
+    )
+
+
+def _has_one_name(path: str) -> bool:
+    try:
+        return os.lstat(path).st_nlink == 1
+    except OSError:
+        return False
 
 
 def _program_files(pids: Collection[int]) -> dict[int, str]:

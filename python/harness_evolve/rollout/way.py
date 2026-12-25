@@ -120,7 +120,11 @@ class Way:
             # What a person has taught and said yes to is not tried on them.
             method = "promotion.promote"
         elif method == "promotion.start_shadow":
-            is_asked = status == "evaluating" and self._decision(candidate)["decides"] == "owner"
+            # Nobody tries a change of the program itself on a project: a person merges it.
+            is_merged = candidate["trust_ring"] == "ring_1"
+            is_asked = is_merged or (
+                status == "evaluating" and self._decision(candidate)["decides"] == "owner"
+            )
             wish["pilot_project_id"] = NOT_YET if is_asked else self._pilot(candidate["cluster_id"])
         found: Json = self._system.call(method, wish)
         return found

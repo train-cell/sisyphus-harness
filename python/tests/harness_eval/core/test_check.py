@@ -98,7 +98,7 @@ def test_a_word_of_the_person_in_the_code_is_found(checkout: Checkout, tmp_path:
 
 def test_a_changed_test_of_the_base_helps_nobody(checkout: Checkout, tmp_path: Path) -> None:
     """The code breaks what the old test wants, and the change says that the test was wrong."""
-    code = share.REPAIRED.replace("weight >= 0", "weight > 0").replace("0 and 1", "nothing and one")
+    code = share.REPAIRED.replace("weight >= 0", "weight > 0")
     test = share.NEW_TEST.replace("    expect(shareOf(8, 0)).toBe(0);\n", "")
     old = {**OLD, TEST: text(share.OLD_TEST)}
     new = {

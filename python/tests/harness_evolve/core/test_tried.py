@@ -55,9 +55,10 @@ def test_each_arm_is_the_whole_program_and_only_the_change_differs(
         tried.prepare(folder, places, old, new)
         arms = tried.arms(folder, places, dict.fromkeys(("baseline", "baseline-again"), "a" * 64)
                           | {"candidate": "b" * 64})  # fmt: skip
+        commands = [arm.adapter.command("") for arm in arms]
         said = [
-            subprocess.run(arm.command(""), capture_output=True, text=True, check=True).stdout
-            for arm in arms
+            subprocess.run(words, capture_output=True, text=True, check=True).stdout
+            for words in commands
         ]
         assert [one.split()[0] for one in said] == ["3", "3", "2"]
         trees = [Path(tried.where(place)) for place in (places.old, places.new)]

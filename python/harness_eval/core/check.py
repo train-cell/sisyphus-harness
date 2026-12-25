@@ -165,7 +165,7 @@ class Check:
         log = self.candidate.tree / REPORT
         for name in names:
             step = report["steps"].get(name, {"status": "failed", "note": "it did not run"})
-            wrong = [_last_lines(log.with_name(f"{name}.log"), step["note"])]
+            wrong = [_last_lines(log.with_name(f"{name}.log"), step["note"], self.change)]
             self.found.add(name, wrong if step["status"] == "failed" else ())
         return all(check["ok"] for check in self.found.checks)
 
@@ -326,11 +326,14 @@ def is_refusal(name: str) -> bool:
     return _REFUSES.match(title) is not None
 
 
-def _last_lines(log: Path, note: str) -> str:
-    """What the step has written at its end, without the command, the colours and the frames."""
+def _last_lines(log: Path, note: str, changed: Iterable[str]) -> str:
+    """Which files of the change the step has named, and what it has written at its end, without the
+    command, the colours and the frames."""
     try:
         text = _COLOUR.sub("", log.read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return note
     lines = [" ".join(line.split()) for line in text.splitlines() if not line.startswith("$ ")]
-    return " | ".join([line for line in lines if _WORD.search(line)][-MOST_LINES:]) or note
+    last = " | ".join([line for line in lines if _WORD.search(line)][-MOST_LINES:]) or note
+    named = [path for path in sorted(changed) if path in text and path not in last]
+    return f"{', '.join(named[:MOST_NAMED])}: {last}" if named else last

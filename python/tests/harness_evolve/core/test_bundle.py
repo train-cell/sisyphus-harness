@@ -14,10 +14,12 @@ from harness_evolve.core.tried import CoreTried
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.propose import Proposal
 from harness_evolve.prove.arm import Places, below
+from harness_protocol.client import KernelError
 from tests.harness_eval.core import share
 from tests.harness_eval.core.core_support import PERSON
 from tests.harness_evolve.core.core_bench import CoreBench, a_core_bench, small_checkout
 from tests.harness_evolve.core.test_tried import ARM
+from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.rollout.rollout_support import Road
 from tests.harness_protocol.client_support import keep_secrets
 
@@ -55,6 +57,45 @@ def tried(bench: CoreBench, made: Proposal) -> None:
         places.close()
 
 
+def judged(bench: CoreBench, made: Proposal) -> Json:
+    """The kernel starts the judge out of its own checkout. This is the real one, with all of its
+    checks, and it takes some minutes."""
+    wish: Json = {"candidate_id": made.candidate_id}
+    receipt: Json = bench.desk.system.call("promotion.check_part", wish)
+    assert receipt["passed"], receipt
+    assert receipt["candidate_sha256"] == made.sha256
+    assert receipt["negative_refused"] == receipt["negative_total"] >= 10
+    assert "not_judged" in receipt
+    assert "organ_id" not in receipt, "the program is no plugin"
+    return receipt
+
+
+def merged_and_taken_out(bench: CoreBench, made: Proposal, place: Path) -> None:
+    """The record follows what a person does in the code, and does nothing there itself."""
+    desk, root = bench.desk, bench.checkout.root
+    road = Road(desk)
+
+    def goes() -> tuple[str, str | None]:
+        [step] = road.way()
+        return step.status, step.held
+
+    assert goes() == ("awaiting_approval", None)
+    road.yes(made)
+    assert goes() == ("approved", "ERR_OWNER_MERGES")
+    assert (root / share.CODE).read_text(encoding="utf-8") == share.FAULTY, "nobody merged it"
+
+    git = Git(root, **PERSON)
+    git.ask("apply", "--index", str(place / "change.patch"))
+    git.ask("commit", "-q", "-m", "Η αλλαγή του harness")
+    assert goes() == ("promoted", None)
+    assert road.way() == [], "nothing is left to do"
+    undo: Json = {"candidate_id": made.candidate_id, "reason": "δεν το θέλω"}
+    with pytest.raises(KernelError, match="ERR_OWNER_MERGES"):
+        desk.owner.call("promotion.roll_back", undo)
+    git.ask("revert", "--no-edit", "HEAD")
+    assert desk.owner.call("promotion.roll_back", undo)["status"] == "rolled_back"
+
+
 def test_a_bundle_gives_the_code_that_was_tried_and_says_when_it_is_old(
     bench: CoreBench, tmp_path: Path
 ) -> None:
@@ -69,6 +110,7 @@ def test_a_bundle_gives_the_code_that_was_tried_and_says_when_it_is_old(
     with pytest.raises(EvolveFailure, match="ERR_NOT_ACCEPTED"):
         written()
     assert not bundles(desk.home).exists()
+    receipt = judged(bench, made)
     Road(desk).decided(made, decides="owner_merge")
     place = written()
     assert place == desk.home / "store" / "prs" / made.candidate_id
@@ -80,7 +122,8 @@ def test_a_bundle_gives_the_code_that_was_tried_and_says_when_it_is_old(
     assert about["base"] == {"commit": commit, "tree": Git(root).tree_of(commit)}
     assert about["paths"] == [share.CODE, share.MORE]
     assert about["decision"]["decision"] == "accept"
-    assert about["checks"]["passed"]
+    # The word of the gate stands on this receipt, and whoever asks later hears the same one.
+    assert about["checks"] == receipt
     assert len(about["frozen_sha256"]) == 64
     guide = (place / "REVERT.md").read_text(encoding="utf-8")
     assert commit in guide
@@ -110,6 +153,8 @@ def test_a_bundle_gives_the_code_that_was_tried_and_says_when_it_is_old(
     now, why = state()
     assert now == "outdated"
     assert "in 1 files" in why
+
+    merged_and_taken_out(bench, made, place)
     bench.checkout.write(share.CODE, share.FAULTY + "// άλλο\n")
     bench.checkout.commit()
     assert share.CODE in state()[1]

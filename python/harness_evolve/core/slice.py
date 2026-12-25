@@ -108,13 +108,21 @@ def slice_of(stand: Stand, starts: Iterable[str]) -> Slice:
         found: dict[str, Any] = json.loads(said.text.splitlines()[0])["ok"]
     except (IndexError, ValueError, KeyError, TypeError):
         raise CoreError("ERR_CODE_INDEX", f"no answer: {said.text.strip()[-300:]}") from None
-    callers = {one["path"] for one in found["callers"]}.difference(files)
-    tests = {one["path"] for one in found["tests"]} | set(found.get("more_test_files", ()))
+    more = [{"path": path, "hop": HOPS + 1} for path in found.get("more_test_files", ())]
+    callers = [path for path in _nearest(found["callers"]) if path not in files]
+    tests = [path for path in _nearest([*found["tests"], *more]) if language_of(path) is not None]
     return Slice(
         owner=owner,
         artifact_id=part_name(owner),
         files=files,
-        callers=tuple(sorted(path for path in callers if not is_proof(path))[:MOST_TOLD]),
-        tests=tuple(sorted(path for path in tests if language_of(path) is not None)[:MOST_TOLD]),
+        callers=tuple([path for path in callers if not is_proof(path)][:MOST_TOLD]),
+        tests=tuple(tests[:MOST_TOLD]),
         is_complete=bool(found["is_complete"]),
     )
+
+
+def _nearest(found: Iterable[Mapping[str, Any]]) -> list[str]:
+    """Each file once: first those that use the code themselves, then those that use these. Only so
+    many are told, and the far ones are the ones that somebody can do without."""
+    ranked = sorted((not one.get("is_sure", True), one["hop"], one["path"]) for one in found)
+    return list(dict.fromkeys(path for _, _, path in ranked))

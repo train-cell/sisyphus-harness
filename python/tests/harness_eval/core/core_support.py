@@ -19,6 +19,8 @@ from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
 _TEST: Final = re.compile(
     r"packages/[^/]+/test/.*\.test\.ts|apps/.*\.(?:spec|test)\.tsx?"
     r"|(?:python|scripts)/tests/.*test_[^/]*\.py|crates/[^/]+/tests/.*"
+    # It gives the tests beside it what a test file has.
+    r"|python/tests/harness_evolve/radar/conftest\.py"
 )
 # Everything but what the installation has fetched and built.
 OF_THE_CODE: Final = (".", ":!.venv", ":!.cache", ":(exclude,glob)**/node_modules")

@@ -112,6 +112,7 @@ fn nothing_is_checked_again_once_the_gate_has_accepted_or_refused() {
     let good = receipt("r-1", "v2", 11);
     accepted.note(&good).unwrap();
     conformance::waiting(&accepted.ledger, ID).unwrap();
+    assert_eq!(conformance::accepted(&accepted.ledger, ID).unwrap(), None);
     accepted.decide("accept", "PASS");
     for error in [
         accepted.note(&receipt("r-2", "v2", 10)).unwrap_err(),
@@ -119,7 +120,9 @@ fn nothing_is_checked_again_once_the_gate_has_accepted_or_refused() {
     ] {
         assert_eq!(error.code(), "ERR_GATE_HAS_ACCEPTED");
     }
-    assert_eq!(accepted.heard(), Some(good));
+    assert_eq!(accepted.heard(), Some(good.clone()));
+    let stands = conformance::accepted(&accepted.ledger, ID).unwrap();
+    assert_eq!(stands, Some(good), "whoever asks later hears the same one");
 
     let refused = world();
     refused.decide("reject", "REJECT_CONTRACT");

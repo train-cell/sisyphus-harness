@@ -19,6 +19,7 @@ from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.objects import FILE, Entry, Git, blob_id, tree_id
 from harness_eval.gate.trial import FILE as DECLARATION
 from harness_memory.distill.place import keep
+from harness_protocol.brand_generated import COMMAND
 from harness_protocol.client import KernelClient
 
 from harness_evolve.core.pipeline import CORE
@@ -65,13 +66,19 @@ sandbox of their own: {not_judged} of them here. The full check runs them too.
 
 ## Take it
 
-Commit it on that branch and merge it as you merge everything else.
+1. Say yes to it: `{command} evolve approve {candidate_id}`.
+2. Commit it on that branch and merge it as you merge everything else.
+3. Build the program again and start it. The engine's `rollout` then finds the change in the code
+   and writes down that it is in use. If you merge something else than this patch, the change ends
+   as undecided, because nobody has measured that.
 
 ## Take it back
 
 ```sh
 git revert <the commit that you have made of it>
 ```
+
+Then `{command} undo {candidate_id}` writes that down too.
 
 The program reads nothing out of this folder, so you can delete it at any time.
 """
@@ -139,6 +146,7 @@ def write(
             (beside / PROOFS / name).write_bytes((trial / name).read_bytes())
     guide = _GUIDE.format(
         candidate_id=candidate_id,
+        command=COMMAND,
         change=about["change"],
         commit=commit,
         branch=f"evolve/{candidate_id}",

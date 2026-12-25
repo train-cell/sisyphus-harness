@@ -82,5 +82,7 @@ async function unlessDecided<Said>(
 }
 
 /** What comes after a yes. */
-export const afterYes = ({ status }: RolloutStory, words: Words): string =>
-  status === "promoted" ? words.inUseNow : words.goesOn;
+export function afterYes(story: RolloutStory, words: Words): string {
+  if (story.artifact_type === "core_code") return words.mergeIt(story.candidate_id);
+  return story.status === "promoted" ? words.inUseNow : words.goesOn;
+}

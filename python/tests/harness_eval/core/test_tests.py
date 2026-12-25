@@ -4,6 +4,7 @@ test programs run behind the wall."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 from harness_eval.arena.cleanup import remove_tree
@@ -180,6 +181,20 @@ def test_a_test_of_rust(stand: Stand) -> None:
         f"{RUST}::left_out": LEFT_OUT,
         f"{NO_RUST}::{NOT_LOADED}": BROKEN,
     }
+
+
+def test_a_test_that_waits_for_ever_ends_and_the_others_go_on(stand: Stand) -> None:
+    """Behind the wall some things never answer, and then a whole suite would wait for each."""
+    name = "packages/context/test/waits.test.ts"
+    words = """import { expect, it } from "vitest";
+it("waits", () => new Promise(() => {}));
+it("goes on", () => expect(1).toBe(1));
+"""
+    stand.write({name: text(words)})
+    wall = replace(stand.wall, test_limit_s=3)
+    found = run_tests(wall, stand.tree, [name], 120)
+    assert found == {f"{name}::waits": BROKEN, f"{name}::goes on": PASSED}
+    stand.write({name: None})
 
 
 def test_a_run_without_an_end_is_no_result(stand: Stand) -> None:

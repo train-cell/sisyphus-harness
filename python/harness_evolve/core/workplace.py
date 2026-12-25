@@ -20,7 +20,7 @@ from typing import Final
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.objects import FILE, PROGRAM
 from harness_eval.core.room import File, Room, Stand, tools_of
-from harness_eval.core.tree import CHANGED, GONE, MODE, STRANGE
+from harness_eval.core.tree import GONE, MODE, STRANGE
 from harness_memory.distill.place import keep
 from harness_protocol.client import KernelClient
 
@@ -36,6 +36,7 @@ MOST_BYTES: Final = 512 << 10
 # What Python remembers of a file that it has read. It is never a part of a change.
 _REMEMBERED: Final = ("__pycache__", ".pytest_cache")
 _PLACES: Final = "core"
+_OTHER_MODE: Final = "{} may be started now, or not any more"
 
 type Files = dict[str, File | None]
 
@@ -106,25 +107,26 @@ def changes_in(stand: Stand) -> Files:
         if any(name in _REMEMBERED for name in one.path.split("/")):
             continue
         if one.fate == STRANGE:
-            raise EvolveFailure(UNFIT, f"{one.path} is a link, or no file at all")
+            what = "a link, a second name of another file, or no file at all"
+            raise EvolveFailure(UNFIT, f"{one.path} is {what}")
         if one.fate == MODE:
-            raise EvolveFailure(UNFIT, f"{one.path} may be started now, or not any more")
+            raise EvolveFailure(UNFIT, _OTHER_MODE.format(one.path))
         if not unicodedata.is_normalized("NFC", one.path):
             raise EvolveFailure(UNFIT, f"the name {one.path!a} has letters in two parts")
         if one.fate == GONE:
             found[one.path] = None
             continue
         place = stand.tree / one.path
-        if place.lstat().st_nlink != 1:
-            # It could be a file from outside, which has no business in a change.
-            raise EvolveFailure(UNFIT, f"{one.path} is a second name of another file")
         size += place.lstat().st_size
         if size > MOST_BYTES:
             raise EvolveFailure(UNFIT, f"the change has more than {MOST_BYTES >> 10} KiB")
-        is_program = place.lstat().st_mode & 0o111
-        if is_program and one.fate != CHANGED:
+        mode = PROGRAM if place.lstat().st_mode & 0o111 else FILE
+        known = stand.files.get(one.path)
+        if known is None and mode == PROGRAM:
             raise EvolveFailure(UNFIT, f"{one.path} is a new program that can be started")
-        found[one.path] = File(place.read_bytes(), PROGRAM if is_program else FILE)
+        if known is not None and mode != known.mode:
+            raise EvolveFailure(UNFIT, _OTHER_MODE.format(one.path))
+        found[one.path] = File(place.read_bytes(), mode)
     return found
 
 

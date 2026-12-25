@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import socket
 import subprocess
+import tempfile
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -25,12 +26,15 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Checkout:
 
 
 @pytest.fixture(scope="module")
-def stand(checkout: Checkout, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Stand]:
-    place = tmp_path_factory.mktemp("place")
-    room = checkout.room(place / "room")
-    room.stand("other")
-    yield room.stand("one")
-    remove_tree(place / "room")
+def stand(checkout: Checkout) -> Iterator[Stand]:
+    # As short as the place that the kernel gives: the socket of a kernel has no long name.
+    place = Path(tempfile.mkdtemp(prefix="hc-")).resolve()
+    try:
+        room = checkout.room(place)
+        room.stand("other")
+        yield room.stand("one")
+    finally:
+        remove_tree(place)
 
 
 def python(stand: Stand, code: str, *words: object) -> tuple[int | None, str]:
@@ -184,7 +188,9 @@ os.execve(sys.argv[1], sys.argv[1:], {})
 """
 
 
-def test_a_built_program_that_has_left_everything_behind_is_ended_too(stand: Stand) -> None:
+def test_a_built_program_that_has_left_everything_behind_is_ended_too(
+    stand: Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
     kernel = stand.tree / ".cache/target/debug/harness-kernel"
     home = stand.wall.folder / "lost"
     # The run ends only when nothing of it is left, so the lost one has to be seen first.
@@ -201,11 +207,11 @@ def test_a_built_program_that_has_left_everything_behind_is_ended_too(stand: Sta
         home,
     )
     assert (code, text.strip()) == (0, "True")
+    monkeypatch.chdir(home / "run")
     with (
         socket.socket(socket.AF_UNIX) as asked,
         pytest.raises((ConnectionRefusedError, FileNotFoundError)),
     ):
-        os.chdir(home / "run")
         asked.connect("kernel.sock")
 
 

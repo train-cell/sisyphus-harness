@@ -1,10 +1,13 @@
 //! From what a change of the core starts (plan §10.8, H10 "Core change review", decision D57). A part of the store has a live version. The core has none:
 //! it is the checkout itself, out of which this kernel runs. So the base of such a change is live when each of its files stands there with the
 //! same bytes, and when nothing stands where a new file goes. Nobody can name another checkout.
+//!
+//! In the same way the kernel sees that a person has merged a change: then the files of the new version stand there. It never writes them.
 
 use crate::app::App;
 use crate::errors::KernelError;
 use crate::named_files::digest;
+use harness_ledger::evolution::candidates::CandidateRecord;
 use harness_protocol::contracts_generated::artifact_generated::{ArtifactKind, ArtifactManifest};
 use harness_trust::paths::Ring0List;
 use nix::errno::Errno;
@@ -36,8 +39,46 @@ pub fn is_in_use(
     if live.is_some() || base.is_some() != old.is_some() {
         return Ok(false);
     }
-    let old = old.map_or_else(Vec::new, files_of);
-    if old.iter().map(|file| file.bytes).sum::<u64>() > MOST_BYTES {
+    has(app, &old.map_or_else(Vec::new, files_of), &files_of(new))
+}
+
+/// Which version of a change of the core stands in the checkout of this kernel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stands {
+    /// Nobody has merged the change yet, or somebody has taken it back.
+    Old,
+    /// A person has merged it.
+    New,
+    /// The code has moved on, so what was measured says nothing about it.
+    Neither,
+}
+
+/// Where a change of the core has come to. `None` for every other change, also for host code with the paths of a plugin.
+pub fn stands(app: &App, change: &CandidateRecord) -> Result<Option<Stands>, KernelError> {
+    let version = |sha256: &str| {
+        app.store
+            .artifacts
+            .get_manifest(&change.artifact_id, sha256)
+    };
+    let new = version(&change.candidate_sha256)?;
+    if !is_core(&new) {
+        return Ok(None);
+    }
+    let old = change.baseline_sha256.as_deref().map(version).transpose()?;
+    let old = old.as_ref().map_or_else(Vec::new, files_of);
+    let new = files_of(&new);
+    Ok(Some(if has(app, &old, &new)? {
+        Stands::Old
+    } else if has(app, &new, &old)? {
+        Stands::New
+    } else {
+        Stands::Neither
+    }))
+}
+
+/// Whether these files stand in the checkout, and none that only `other` has.
+fn has(app: &App, files: &[Listed<'_>], other: &[Listed<'_>]) -> Result<bool, KernelError> {
+    if files.iter().map(|file| file.bytes).sum::<u64>() > MOST_BYTES {
         let message = "the files that this change touches are too large for one change of the core";
         return Err(KernelError::new(-32004, "ERR_CHANGE_TOO_LARGE", message));
     }
@@ -48,7 +89,7 @@ pub fn is_in_use(
             "this kernel was not started out of a checkout, so there is no code of the core to change",
         ));
     };
-    is_live(checkout, &old, &files_of(new)).map_err(|error| {
+    is_live(checkout, files, other).map_err(|error| {
         let message = format!("the checkout cannot be read: {}", error.kind());
         KernelError::new(-32005, "ERR_UNAVAILABLE", message)
     })

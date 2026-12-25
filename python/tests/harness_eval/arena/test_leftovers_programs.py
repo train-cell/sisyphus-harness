@@ -4,6 +4,7 @@ tests ask, and send a signal only to what they have started themselves, by its h
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from collections.abc import Iterator
 from contextlib import ExitStack
@@ -34,7 +35,7 @@ def test_only_a_new_program_from_the_folder_is_ours(tmp_path: Path, ending: Exit
     ours, other = tmp_path / "ours", tmp_path / "ours-not"
     for folder in (ours, other):
         folder.mkdir()
-        os.link(code, folder / "program")
+        shutil.copy2(code, folder / "program")
     waits = str(tmp_path)
     before = started(ending, [str(ours / "program"), waits], tmp_path)
     known = process_table()
@@ -44,9 +45,12 @@ def test_only_a_new_program_from_the_folder_is_ours(tmp_path: Path, ending: Exit
     beside = started(ending, [str(other / "program"), waits], tmp_path)
     # A person who looks around in the folder, and one who has a file of it open.
     looking = started(ending, ["/bin/cat"], ours)
+    # A program from outside that has a second name in the folder.
+    os.link(other / "program", ours / "same")
+    linked = started(ending, [str(ours / "same"), waits], tmp_path)
     naming = started(ending, ["/usr/bin/tail", "-f", str(ours / "program")], tmp_path)
     everyone = process_table()
-    assert {new, beside, looking, naming} <= set(everyone)
+    assert {new, beside, looking, linked, naming} <= set(everyone)
     assert [one.pid for one in programs_in(ours, known)] == [new]
     # Without a list from before the run there is no proof that it began later, so all are named.
     assert {one.pid for one in programs_in(ours, {})} == {before, new}
