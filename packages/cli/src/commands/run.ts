@@ -95,6 +95,8 @@ ${WAY_HELP}`,
 
 async function start(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
+  // Only a try of a plugin says so: the option is not in the list of the command, so nobody types it.
+  const origin = given.options.origin === "test" ? ("test" as const) : undefined;
   const typed = await goalOf(invocation);
   const found = await chooseProject(invocation, textOf(given, "project"), typed);
   const isDetached = given.options.detach === true;
@@ -269,6 +271,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       ...(copy === null
         ? {}
         : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
+      ...(origin === undefined ? {} : { origin }),
     });
     return { grant, ...stood };
   };
@@ -288,12 +291,26 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),
     ...(parts === null ? {} : { parts }),
+    ...(origin === undefined ? {} : { origin }),
     ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
   };
   if (atTerminal) output.note(beginText(grant.run.contract, project.branch, look));
   if (copy !== null)
     output.note(look.quiet(`· works in ${copy.folder} on the branch ${copy.branch}`));
   return goOn(invocation, job, isDetached);
+}
+
+/** A try of a plugin (plan §12, point 6): the run has the parts of `folder` in place of the stored ones, and its origin is a test. */
+export function runTested(invocation: Invocation, folder: string, goal: string): Promise<ExitCode> {
+  const { given } = invocation;
+  return start({
+    ...invocation,
+    given: {
+      ...given,
+      places: [goal],
+      options: { ...given.options, parts: folder, origin: "test" },
+    },
+  });
 }
 
 export function preferenceIn(given: Given, usual: Preference = "balanced"): Preference {

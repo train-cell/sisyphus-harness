@@ -210,12 +210,22 @@ owner or kind is no new version (`ERR_OTHER_PLUGIN`).
 
 Nothing here needs an account or a server. The SDK opens no connection.
 
+## Try a plugin, and turn it off and on
+
+`plugin try FOLDER GOAL` checks the folder with the kit first (`checkPlugin`, the same check as the one that runs on a plugin before it is stored). If the kit does not pass the folder,
+nothing of it is kept, and the checks that failed are said. If it passes, the folder goes into the store as a candidate. Nobody proposes it,
+so it passes no gate and no run is given it as a version in use. The conversation that follows is of origin `test`: its run is given the tools
+of this folder, and nothing that it does counts as use in the record of any part.
+
+`plugin off ID` and `plugin on ID` put the plugin away and bring it back, with the owner's connection (`store.disable_organ` and
+`store.enable_organ`). While it is off, no run is given its tools; the next run after `plugin on` is given them again. A call that is open when
+it goes off ends at once with the words "this part is put away".
+
 ## What does not work yet
 
 | What | Today | Card |
 | --- | --- | --- |
 | The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Shown from start to end in `packages/cli/test/parts/grown-tools.test.ts`, where the word of the gate is written by a stand-in (`Changes`) and no trial of the arena runs. Not shown: a run that has no `shell` class, and a version that goes live while a run is open (the kernel refuses it until the run ends) | M5.2 |
-| Try a plugin folder, and turn a plugin off and on | There are no commands for them yet (`plugin try FOLDER`, `plugin off ID`, `plugin on ID`). The kernel has `store.disable_organ` and `store.enable_organ` for them | M5.1 §12, point 6 |
 | Add a plugin of a stranger from a folder | There is no command for it yet. The functions for a stranger are in the kit (`strangers.ts`), and no command calls them | M5.1 §12, point 6 |
 | Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart | no card has it |
 | Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person | M5.4 |

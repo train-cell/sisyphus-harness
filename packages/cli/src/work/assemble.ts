@@ -120,6 +120,8 @@ export interface WorkOptions {
   readonly editFormat?: ProfileSettings["edit_format"];
   /** For a trial: a folder with the parts of the harness, which count in place of the ones of the store. */
   readonly parts?: string;
+  /** For a try of a plugin: a run of a test tells the record nothing of what it used. */
+  readonly origin?: "test";
 }
 
 export interface WorkResult extends RunResult {
@@ -403,9 +405,16 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
     ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired }),
   });
-  store.tellsUse(() =>
-    usedIn({ modelId: model.info.id, fired: fired(), parts: parts.spent, offered: parts.offered }),
-  );
+  // A run of a test counts nothing as use: the record is not told what it used.
+  if (options.origin === undefined)
+    store.tellsUse(() =>
+      usedIn({
+        modelId: model.info.id,
+        fired: fired(),
+        parts: parts.spent,
+        offered: parts.offered,
+      }),
+    );
   const result =
     hooks === null
       ? { ...(await runTask(contract, deps)), refused: null }

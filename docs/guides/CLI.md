@@ -53,6 +53,9 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `hooks` | the hooks that are here, and which of them run |
 | `hooks approve ID` | lets one hook run |
 | `hooks withdraw ID` | lets it run no more |
+| `plugin try FOLDER GOAL` | checks a plugin folder with the kit, and has its tools in a conversation that counts nothing as use |
+| `plugin off ID` | turns a plugin off: no run is given it |
+| `plugin on ID` | turns a plugin on again |
 | `external` | programs of others that may do a part of a task, and which of them are on |
 | `external on NAME` | shows what it means that such a program works for you, asks, and switches it on |
 | `external off NAME` | lets it do nothing more |

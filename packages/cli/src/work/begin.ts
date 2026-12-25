@@ -33,6 +33,8 @@ export interface Job {
   readonly team?: { readonly plan: Plan; readonly choice: WayChoice } | null;
   /** For a trial: the folder with the parts of the harness that count in place of the stored ones. */
   readonly parts?: string;
+  /** For a try of a plugin: the origin of a test, which counts nothing as use. */
+  readonly origin?: TestOrigin;
   /** What the choice of the model was made from, when another model may take the task over. */
   readonly route?: Relayed;
 }
@@ -47,12 +49,16 @@ export interface Relayed {
 
 export const newRunId = (): string => `run-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
 
+/** The origin of a try of a plugin: a conversation of a test, which counts nothing as use (plan §12, point 6). */
+export type TestOrigin = "test";
+
 export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
   readonly chosen: Chosen;
   /** The conversation to go on with. */
   readonly tree?: SessionTree;
   /** The copy of the project in which the run works. */
   readonly copy?: { readonly folder: string; readonly branch: string; readonly original: string };
+  readonly origin?: TestOrigin;
 }
 
 export async function begin(system: KernelClient, given: NewRun): Promise<RunGrant> {
@@ -71,7 +77,13 @@ export async function begin(system: KernelClient, given: NewRun): Promise<RunGra
       })
     ).session_id;
   const contract = contractOf({ ...given, sessionId, privacy: chosen.privacy });
-  return submit(system, contract, recordOfChoice(chosen, contract.run_id, 0));
+  return submit(
+    system,
+    contract,
+    recordOfChoice(chosen, contract.run_id, 0),
+    undefined,
+    given.origin,
+  );
 }
 
 /** The run and the decision who does it. The decision stands in the record before anything is asked. */
@@ -80,10 +92,17 @@ export async function submit(
   contract: TaskContract,
   decision: ContractTypes["RouteDecision"],
   parent_run_id?: string,
+  origin?: TestOrigin,
 ): Promise<RunGrant> {
   const { run_id } = contract;
   const above = parent_run_id === undefined ? {} : { parent_run_id };
-  const grant = await system.call("run.submit", { contract, command_id: run_id, ...above });
+  const from = origin === undefined ? {} : { origin_id: origin };
+  const grant = await system.call("run.submit", {
+    contract,
+    command_id: run_id,
+    ...above,
+    ...from,
+  });
   await system.call("route.record", decision);
   return grant;
 }

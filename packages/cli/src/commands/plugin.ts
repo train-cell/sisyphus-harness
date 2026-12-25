@@ -1,0 +1,54 @@
+/** `plugin try`, `plugin off` and `plugin on`: a plugin is tried from a folder, and turned off and on (plan §12, point 6). */
+import { BRAND } from "@harness/protocol";
+import type { Command, Invocation } from "../command.ts";
+import { EXIT, type ExitCode } from "../exit.ts";
+import { languageOf } from "../history/language.ts";
+import { tryFolder } from "../plugins/try.ts";
+import { pluginWords } from "../plugins/words.ts";
+
+export const pluginTry: Command = {
+  name: "plugin try",
+  places: ["FOLDER", "GOAL..."],
+  options: {},
+  summary:
+    "check a plugin folder with the kit, and try its tools in a conversation that counts nothing as use",
+  help: `The kit checks the folder first. If it passes, the folder goes into the store as a candidate. Nobody proposes it, so it
+passes no gate and is not in use. The conversation is of origin test: its tools are there, and nothing it does is counted as use.
+  ${BRAND.command} plugin try FOLDER GOAL    the conversation, with GOAL as its first message`,
+  run: tryFolder,
+};
+
+export const pluginOff: Command = {
+  name: "plugin off",
+  places: ["ID"],
+  options: {},
+  summary: "turn a plugin off: no run is given it, and it is kept",
+  help: `The kernel puts the plugin into the archive. Nothing is removed: \`${BRAND.command} plugin on ID\` brings it back.`,
+  run: (invocation) => switchTo(invocation, "store.disable_organ", "off"),
+};
+
+export const pluginOn: Command = {
+  name: "plugin on",
+  places: ["ID"],
+  options: {},
+  summary: "turn a plugin on again",
+  help: `The plugin that \`${BRAND.command} plugin off ID\` turned off comes back into use, with every byte it had.`,
+  run: (invocation) => switchTo(invocation, "store.enable_organ", "on"),
+};
+
+/** The owner's connection does it, because putting a plugin away is the person's own word. */
+async function switchTo(
+  invocation: Invocation,
+  method: "store.disable_organ" | "store.enable_organ",
+  state: "off" | "on",
+): Promise<ExitCode> {
+  const { given, io, output, kernel } = invocation;
+  const words = pluginWords(languageOf(io.env));
+  const artifact_id = given.places[0] ?? "";
+  const owner = await kernel.owner();
+  await owner.call(method, { artifact_id });
+  output.result({ artifact_id, state }, () =>
+    state === "off" ? words.off(artifact_id) : words.on(artifact_id),
+  );
+  return EXIT.success;
+}
