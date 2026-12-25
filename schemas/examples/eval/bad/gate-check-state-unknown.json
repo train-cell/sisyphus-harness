@@ -1,0 +1,38 @@
+{
+  "type": "GateDecision",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/checks/0/state"
+  },
+  "value": {
+    "format": "gate_decision/1",
+    "candidate_id": "candidate-7",
+    "artifact_id": "rule.greek-follow-up",
+    "trust_ring": "ring_2a",
+    "candidate_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "baseline_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "experiment_id": "plan-cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "decision": "defer",
+    "decides": "owner",
+    "checks": [
+      {
+        "check": "regression",
+        "state": "skipped",
+        "code": "PASS",
+        "text": "not worse on the open tasks",
+        "value": -0.021,
+        "needed": -0.1
+      },
+      {
+        "check": "sealed",
+        "state": "open",
+        "code": "DEFER_SEALED_MISSING",
+        "text": "the tasks that nobody has seen were not tried yet",
+        "value": null,
+        "needed": null
+      }
+    ],
+    "policy_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "evidence_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  }
+}

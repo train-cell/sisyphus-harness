@@ -290,9 +290,9 @@ pub fn standing(ledger: &Ledger, model: &ModelRef<'_>) -> Result<Standing> {
     ledger.read(|connection| standing_on(connection, model))
 }
 
-/// `standing`, in a transaction that the caller holds.
-pub fn standing_in(tx: &Transaction<'_>, model: &ModelRef<'_>) -> Result<Standing> {
-    standing_on(tx, model)
+/// `standing`, on a connection that the caller holds.
+pub fn standing_in(connection: &Connection, model: &ModelRef<'_>) -> Result<Standing> {
+    standing_on(connection, model)
 }
 
 /// Lowers what the newest measurement of a model gives. It can only go down; more comes only from a new measurement.

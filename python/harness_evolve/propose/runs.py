@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Iterable
+from pathlib import Path
 from typing import Final
 
 from harness_memory.distill.purse import KernelPurse, Need
@@ -16,6 +17,7 @@ from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import Clock, utc_text
 from harness_evolve.observe.record import Json
+from harness_evolve.propose.used import used_by
 
 SESSION: Final = "evolve-engine"
 # A candidate that did not stay.
@@ -24,6 +26,10 @@ GONE: Final = frozenset({"rejected", "rolled_back", "undecided"})
 NOBODY: Final = "unknown"
 DECIDED: Final = "its candidate did not stay"
 TOO_LATE: Final = "its time is over"
+# A change that nobody could try is no worse for that, so it may be proposed again.
+NOT_TRIED: Final = "nobody has tried it in its time"
+# So begins the case of a lesson. It has one example, and that proves nothing.
+OF_A_LESSON: Final = "lesson-"
 LAST_STATES: Final = frozenset({"succeeded", "failed", "cancelled", "budget_exhausted"})
 
 
@@ -40,11 +46,16 @@ def writes_of(asks: str) -> str:
     return f"{asks}.text"
 
 
-def tidy(system: KernelClient, clock: Clock, candidates: Callable[[], Iterable[Json]]) -> list[str]:
+def tidy(
+    system: KernelClient, app_home: Path, clock: Clock, candidates: Callable[[], Iterable[Json]]
+) -> list[str]:
     """Ends the trials whose candidate did not stay and those that nobody can finish in time, and
-    gives their money back. The owner can reject a candidate whenever they want, and then nobody of
-    ours is there. `candidates` reads all of them, the newest first. Answers with the runs of the
-    trials that still have no candidate."""
+    gives back the money that they did not use. The owner can reject a candidate whenever they want,
+    and then nobody of ours is there. `candidates` reads all of them, the newest first. Answers with
+    the runs of the trials that still have no candidate.
+
+    A change whose time is over does not stay open, because no other one could take its turn. Only a
+    lesson does: it waits for a person, and a person has time."""
     ask: Json = {"session_id": SESSION, "open": True, "limit": 500}
     runs = system.call("run.list", ask)["runs"]
     waits = {candidate_of(run["run_id"]): run for run in runs if run["parent_run_id"] is None}
@@ -54,24 +65,46 @@ def tidy(system: KernelClient, clock: Clock, candidates: Callable[[], Iterable[J
         candidate = one["candidate"]
         run = waits.pop(candidate["candidate_id"], None)
         if run is not None and candidate["status"] in GONE:
-            close(system, run["run_id"], DECIDED)
+            close(system, app_home, run["run_id"], DECIDED)
+        elif run is not None and is_late(system, clock, run["run_id"]):
+            _too_late(system, app_home, candidate, run["run_id"])
         if not waits:
             return []
     still_open = []
     for run in waits.values():
-        left = run_of(system, run["run_id"])
-        if left is not None and left["contract"]["deadline_utc"] < utc_text(clock.now()):
-            close(system, run["run_id"], TOO_LATE)
+        if is_late(system, clock, run["run_id"]):
+            close(system, app_home, run["run_id"], TOO_LATE)
         else:
             still_open.append(str(run["run_id"]))
     return still_open
 
 
-def close(system: KernelClient, asks: str, why: str) -> None:
+def is_late(system: KernelClient, clock: Clock, asks: str) -> bool:
+    run = run_of(system, asks)
+    return run is not None and bool(run["contract"]["deadline_utc"] < utc_text(clock.now()))
+
+
+def _too_late(system: KernelClient, app_home: Path, candidate: Json, asks: str) -> None:
+    name = candidate["candidate_id"]
+    decision = system.call("promotion.decision", {"candidate_id": name})
+    if decision is not None and decision["decision"] == "accept":
+        return
+    if not candidate["cluster_id"].startswith(OF_A_LESSON):
+        make_room(system, name, NOT_TRIED if decision is None else TOO_LATE)
+    close(system, app_home, asks, TOO_LATE)
+
+
+def make_room(system: KernelClient, candidate_id: str, why: str) -> None:
+    """The trial is over and nothing is known against the change, so the same one may come again."""
+    wish: Json = {"candidate_id": candidate_id, "reason": why, "is_untried": True}
+    system.call("promotion.reject", {"command_id": f"{candidate_id}.over", **wish})
+
+
+def close(system: KernelClient, app_home: Path, asks: str, why: str) -> None:
     """Ends the runs of a trial, and gives back what its comparison did not use."""
     works = run_of(system, works_of(asks))
     if works is not None and works["state"] not in LAST_STATES:
-        _give_back(system, works)
+        settle(system, app_home, asks, works)
     for run_id in (writes_of(asks), works_of(asks), asks):
         wish: Json = {"command_id": f"{run_id}.end", "run_id": run_id, "reason": why}
         try:
@@ -82,14 +115,14 @@ def close(system: KernelClient, asks: str, why: str) -> None:
                 raise
 
 
-def _give_back(system: KernelClient, works: Json) -> None:
-    """Nothing was compared, so nothing is charged. When somebody has compared, it is settled
-    already, and that stays."""
+def settle(system: KernelClient, app_home: Path, asks: str, works: Json) -> None:
+    """Charges what the comparison has used up to now, and gives the rest back. It happens once."""
     purse = purse_of(system, works)
     if set_aside(purse, works):
         return
+    used = used_by(app_home, candidate_of(asks))
     try:
-        purse.settle(_comparison(works), 0, 0.0)
+        purse.settle(_comparison(works), used.tokens, used.cost_usd)
     except KernelError as problem:
         if problem.code != "ERR_COMMAND_CONFLICT":
             raise

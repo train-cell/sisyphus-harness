@@ -9,7 +9,7 @@ started because of us, the line says so, and it is no result of the arm.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -61,6 +61,8 @@ class Run:
     around: Surroundings
     host_env: Mapping[str, str]
     prices: PriceTable | None
+    # Asked before each attempt: why the run stops here, or nothing.
+    stops: Callable[[], str | None] | None = None
 
     @property
     def journal(self) -> Journal:

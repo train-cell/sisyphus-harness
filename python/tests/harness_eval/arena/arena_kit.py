@@ -191,6 +191,7 @@ class Bench:
         labels: RunLabels | None = None,
         prices: PriceTable | None = None,
         tell: Callable[[str], None] | None = None,
+        stops: Callable[[], str | None] | None = None,
         live: tuple[str, ...] = (),
     ) -> RunSummary:
         return run_suite(
@@ -205,6 +206,7 @@ class Bench:
             labels=labels,
             prices=prices,
             tell=tell,
+            stops=stops,
         )
 
     def command(self, *entries: dict[str, Any], more: tuple[str, ...] = ()) -> list[str]:

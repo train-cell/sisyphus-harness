@@ -71,7 +71,7 @@ impl App {
         passphrase_file: Option<PathBuf>,
     ) -> io::Result<Self> {
         let tokens = Tokens::create(&home.run_dir())?;
-        crate::exam::place::sweep(&home);
+        crate::own_program::place::sweep(&home);
         let instance_id = format!("kernel-{:016x}", random::<u64>());
         let ledger = Arc::new(
             Ledger::open(

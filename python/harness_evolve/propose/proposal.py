@@ -15,6 +15,10 @@ from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.task import load_suite
+from harness_eval.gate.policy import load as load_policy
+from harness_eval.gate.size import attempts_of
+from harness_eval.gate.trial import FIX
+from harness_eval.stats import Metric
 from harness_memory.distill.author import NOT_STARTED
 from harness_memory.errors import MemoryFailure
 from harness_protocol.client import KernelClient, KernelError
@@ -22,15 +26,23 @@ from harness_protocol.client import KernelClient, KernelError
 from harness_evolve.clock import Clock
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.cases import CHANGE, Case, Occasion
-from harness_evolve.observe.examples import CODE_OF, EXAMPLES
+from harness_evolve.observe.examples import CODE_OF
 from harness_evolve.observe.record import Json
-from harness_evolve.observe.reproduce import OPEN_SUITE, REPEAT, Reproduction
+from harness_evolve.observe.reproduce import Reproduction
 from harness_evolve.propose.answer import LostAnswer, answer_of, forget, forget_others
 from harness_evolve.propose.one import the_one_change
 from harness_evolve.propose.operators import Draft, drafts_for, parts_for, say
 from harness_evolve.propose.part import EDITED, RULE, SKILL, Part, part_of
-from harness_evolve.propose.rank import SAVING, Amount, Costs, Worth, weigh, with_upkeep
-from harness_evolve.propose.runs import GONE, NOBODY, tidy, writes_of
+from harness_evolve.propose.rank import (
+    SAVING,
+    Amount,
+    Costs,
+    Worth,
+    lane_of,
+    weigh,
+    with_upkeep,
+)
+from harness_evolve.propose.runs import GONE, NOBODY, OF_A_LESSON, tidy, writes_of
 from harness_evolve.propose.stage import stage
 from harness_evolve.propose.trial import Refused, Trial, Writing
 from harness_evolve.propose.words import (
@@ -44,12 +56,13 @@ from harness_evolve.propose.words import (
     weakness,
 )
 from harness_evolve.propose.writer import UNFIT, Writer, draft_from, wish_for
+from harness_evolve.suites import OPEN_SUITE, largest_limit, protected_in, tasks_in
 from harness_evolve.switches import PROPOSE, is_on
 
-# The new version and the one of now (plan §11.4).
-ARMS: Final = 2
-# When nobody has counted what a task of this kind uses.
+# An ordinary task. So much is set aside at least, and it counts when nobody has counted a task.
 A_TASK_TOKENS: Final = 30_000
+# The contract of a run allows no larger number.
+MOST_TOKENS: Final = 100_000_000
 # What a person needs to read a change of text.
 REVIEW: Final = Amount(0.0, 0, 2.0)
 # The most that one answer of a writing model may use.
@@ -145,7 +158,7 @@ class Proposer:
 
     def _tidy(self) -> None:
         """What earlier calls have left: trials without a candidate, and answers without a trial."""
-        still_open = tidy(self._system, self._clock, self.candidates_of)
+        still_open = tidy(self._system, self._home, self._clock, self.candidates_of)
         forget_others(self._home, map(writes_of, still_open))
 
     # ---------- which change ----------
@@ -169,6 +182,8 @@ class Proposer:
             is_open = False
             for one in self.candidates_of(artifact_id):
                 candidate = one["candidate"]
+                if one.get("is_untried"):
+                    continue
                 if candidate["status"] in GONE:
                     # What the kernel cannot read is known by its content only.
                     what = one["contract"]["change"] if "contract" in one else ""
@@ -205,12 +220,12 @@ class Proposer:
 
     def _try(self, case: Case, shown: Reproduction, draft: Draft) -> Proposal | NoProposal:
         the_one_change(draft.part.files, draft.files)
-        worth = self.worth_of(case, shown, draft.tokens_each)
+        worth = self.worth_of(case, draft.tokens_each)
         if not worth.goes:
             return none_for(case, "waits", worth.why(case.language or "en"), worth)
         with self._trial(case, draft.part) as trial:
             try:
-                trial.begin(worth.costs.trial)
+                trial.begin(self._comparison(case))
             except Refused as refused:
                 return none_for(case, refused.code, refused.why, worth)
             return self._keep(case, shown, draft, worth, trial, [])
@@ -223,41 +238,59 @@ class Proposer:
         if not is_on(self._system, PROPOSE):
             raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is proposed")
         self._tidy()
-        worth = self.worth_of(case, shown, draft.tokens_each)
+        worth = self.worth_of(case, draft.tokens_each)
         with self._trial(case, draft.part) as trial:
             try:
-                trial.begin(worth.costs.trial)
+                trial.begin(self._comparison(case))
             except Refused as refused:
                 return none_for(case, refused.code, refused.why, worth)
             return self._keep(case, shown, draft, worth, trial, authors, is_staged=is_staged)
 
-    def worth_of(self, case: Case, shown: Reproduction, tokens_each: int = 0) -> Worth:
+    def worth_of(self, case: Case, tokens_each: int = 0) -> Worth:
         """What the change is expected to bring, against the whole comparison, the time of the
         person who reads it, and its tokens in every session."""
-        costs = Costs(self._comparison(case, len(shown.shown_by)), REVIEW)
+        costs = Costs(self._expected(case), REVIEW)
         return weigh(case, with_upkeep(costs, tokens_each=tokens_each, sessions=case.of_tasks))
 
     def worth_before(self, case: Case) -> Worth:
-        """The same before anybody has shown the case again, for the order of the cases. The
-        examples of a case are at most so many."""
-        return weigh(case, Costs(self._comparison(case, EXAMPLES), REVIEW))
+        """The same before anybody has shown the case again, for the order of the cases."""
+        return weigh(case, Costs(self._expected(case), REVIEW))
 
-    def _comparison(self, case: Case, examples: int) -> Amount:
-        """The examples of the case and the whole open suite, a few times, with both versions. Each
-        attempt is taken for as expensive as the most expensive task that was seen. One that nobody
-        has counted can have been any of them, so it counts as an ordinary one."""
-        tasks = examples + len(load_suite(self._suite).tasks)
-        attempts = tasks * REPEAT * ARMS
+    def _attempts(self, case: Case) -> int:
+        """The whole trial that the gate asks for (`harness_eval.gate.size`), if it goes to its end.
+        A lesson is not compared: a person reads it and decides."""
+        if case.case_id.startswith(OF_A_LESSON):
+            return 0
+        benefit = Metric.TOKENS if lane_of(case) == SAVING else FIX
+        return attempts_of(load_policy(), benefit, tasks_in(), protected_in())
+
+    def _expected(self, case: Case) -> Amount:
+        """What the comparison will probably cost: each attempt as much as the most expensive task
+        that was seen. This decides which change comes first and whether it pays."""
+        return self._comparison(case, at_least=0)
+
+    def _comparison(self, case: Case, *, at_least: int = A_TASK_TOKENS) -> Amount:
+        """What is set aside for it, and no attempt gets more than its part. The tasks of the arena
+        can be larger than those in which the weakness was seen, so each attempt has room for an
+        ordinary one. It never gets more than a task of the arena may use. A task that nobody has
+        counted can have been any of them, so it counts as an ordinary one."""
+        attempts = self._attempts(case)
+        if attempts == 0:
+            return Amount(0.0, 0, 0.0)
         tokens = [A_TASK_TOKENS if one.tokens is None else one.tokens for one in case.occasions]
         dollars = [self._cost_of(one) for one in case.occasions]
         known = [cost for cost in dollars if cost is not None]
         dearest = max(known) if known and len(known) == len(dollars) else None
-        most = max(tokens, default=0) or A_TASK_TOKENS
+        seen = max(tokens, default=0) or A_TASK_TOKENS
+        most = min(max(seen, at_least), largest_limit(), MOST_TOKENS // attempts)
+        if dearest is not None:
+            dearest *= most / seen
         return Amount(dearest, most, 0.0).times(attempts)
 
     def _trial(self, case: Case, part: Part, writing: Writing | None = None) -> Trial:
         return Trial(
             self._system,
+            self._home,
             self._clock,
             case,
             part,
@@ -322,7 +355,7 @@ class Proposer:
         level = self._system.call("ability.level", model.named())
         if level["level"] < 1:
             return none_for(case, "level", level["text"])
-        worth = self.worth_of(case, shown)
+        worth = self.worth_of(case)
         most = Amount(self._writer.most_usd, WRITING_TOKENS, 0.0)
         costs = Costs(worth.costs.trial.plus(most), REVIEW, worth.costs.upkeep)
         worth = Worth(worth.lane, worth.occasions, worth.saving_each, costs)
@@ -331,7 +364,7 @@ class Proposer:
         writing = Writing(model.provider_id, model.model_id, most)
         with self._trial(case, part, writing) as trial:
             try:
-                trial.begin(self._comparison(case, len(shown.shown_by)))
+                trial.begin(self._comparison(case))
                 # A lesson that was tried for this part has words of a person in it.
                 mine = [
                     (one.what, one.how) for one in tried if one.case_id == case.case_id and one.what
@@ -380,9 +413,9 @@ class Proposer:
     ) -> Proposal | NoProposal:  # fmt: skip
         part = draft.part
         candidate_id = trial.candidate_id
-        # A trial that was left goes on with its first numbers, and they can be larger.
-        trial_costs = worth.costs.trial.at_least(trial.spent)
-        worth = replace(worth, costs=replace(worth.costs, trial=trial_costs))
+        # The kernel hears the most that it may cost, and that is what was set aside. A trial that
+        # was left goes on with its first numbers.
+        most = replace(worth.costs, trial=worth.costs.trial.at_least(trial.spent))
         mode = "repair_optimize" if part.sha256 is not None else "organic_growth"
         wish: Json = {
             "command_id": f"{candidate_id}.propose",
@@ -410,7 +443,7 @@ class Proposer:
                 "expected_time_delta": None,
                 "undo": undo(part, case.language),
             },
-            "economics": _economics(candidate_id, worth),
+            "economics": _economics(candidate_id, replace(worth, costs=most)),
         }
         try:
             if not is_staged:

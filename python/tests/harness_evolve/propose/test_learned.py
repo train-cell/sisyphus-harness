@@ -14,7 +14,7 @@ from harness_evolve.propose.part import RULE, Part
 from harness_evolve.propose.stage import stage
 from harness_protocol.canonical import canonical_json
 from tests.harness_evolve.observe.evolve_support import Json
-from tests.harness_evolve.propose.propose_support import Desk, goes_live, stored
+from tests.harness_evolve.propose.propose_support import Desk, goes_live, held_tokens, stored
 
 NAME = "rule.learned-0123456789abcdef"
 PNPM = "Χρησιμοποίησε `pnpm`, όχι `npm`."
@@ -64,13 +64,16 @@ def answers(desk: Desk) -> list[Proposal | NoProposal]:
     return [answer for name, answer in found if name == NAME]
 
 
-def test_a_lesson_whose_conversation_is_gone_has_no_known_price_and_waits(desk: Desk) -> None:
+def test_a_lesson_costs_nothing_also_when_its_conversation_is_gone(desk: Desk) -> None:
+    """Nothing is compared: a person reads the lines and decides. So no price is needed."""
     waits(desk, "1.0.0", [PNPM], [lesson(PNPM)])
     [answer] = answers(desk)
-    assert isinstance(answer, NoProposal)
-    assert answer.code == "queued"
-    assert "price of this call is unknown" in answer.reason
-    assert desk.candidates() == []
+    assert isinstance(answer, Proposal), answer
+    economics = answer.kept["economics"]
+    # The lines are read with every task of 30 days. That is all it costs.
+    assert 0 < economics["trial_cost_tokens"] < 100
+    assert economics["trial_cost_usd"] == 0
+    assert held_tokens(desk) == (0, 0)
 
 
 def test_a_text_that_says_more_than_its_lesson_is_no_proposal(desk: Desk) -> None:
@@ -84,8 +87,8 @@ def test_a_text_that_says_more_than_its_lesson_is_no_proposal(desk: Desk) -> Non
 @pytest.mark.parametrize(
     ("text", "code"),
     [
-        # Only its price is unknown, because its conversation is gone.
-        ([YARN, ENGLISH, TESTS], "queued"),
+        # Only the line of the old lesson is another one.
+        ([YARN, ENGLISH, TESTS], None),
         # Another line went than the one of the old lesson.
         ([YARN, PNPM, TESTS], "unfit"),
         # The order is another one, and a line stands there once more.
@@ -95,13 +98,17 @@ def test_a_text_that_says_more_than_its_lesson_is_no_proposal(desk: Desk) -> Non
     ],
 )
 def test_the_text_changes_in_the_line_of_the_lesson_and_nowhere_else(
-    desk: Desk, text: list[str], code: str
+    desk: Desk, text: list[str], code: str | None
 ) -> None:
     others = [lesson(ENGLISH, number=1), lesson(TESTS, number=2)]
     in_use = waits(desk, "1.0.0", [PNPM, ENGLISH, TESTS], [lesson(PNPM), *others])
     goes_live(desk, NAME, in_use)
     waits(desk, "1.1.0", text, [lesson(YARN, "says_the_opposite", 3), *others])
     [answer] = answers(desk)
+    if code is None:
+        assert isinstance(answer, Proposal), answer
+        assert answer.change == YARN
+        return
     assert isinstance(answer, NoProposal)
     assert answer.code == code, answer.reason
 

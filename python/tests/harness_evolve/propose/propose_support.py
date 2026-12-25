@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from harness_eval.gate.trial import FIX
 from harness_evolve.clock import SimClock
 from harness_evolve.observe.cases import CHANGE, FAILURE, Case, Occasion
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
@@ -153,6 +154,15 @@ def runs_of(desk: Desk) -> dict[str, str]:
     return {row["run_id"]: row["state"] for row in rows if row["run_id"].startswith("evolve-")}
 
 
+def whole_trial(benefit: str) -> int:
+    """All attempts that the rules of the gate ask for, counted here by hand: 36 open tasks four
+    times, because 125 pairs are wanted, 80 private ones five times, 10 sealed ones three times and
+    12 examples of a weakness three times, each with three arms. What is usual is seen three times
+    on the open and the private tasks. A second look at the 6 protected tasks has two arms."""
+    compared = 36 * 4 + 80 * 5 + 10 * 3 + (12 * 3 if benefit == FIX else 0)
+    return compared * 3 + (36 + 80) * 3 + 6 * 9 * 2
+
+
 def _day(desk: Desk) -> Json:
     ask: Json = {
         "run_id": next(iter(runs_of(desk))),
@@ -178,9 +188,8 @@ def used_tokens(desk: Desk) -> int:
 
 
 def whole_comparison(tokens: int) -> int:
-    """One example and the open tasks, three times with both versions."""
-    tasks = len(list((REPO_ROOT / "evals" / "dev" / "tasks").iterdir()))
-    return (tasks + 1) * 3 * 2 * tokens
+    """What a whole trial of a repair may use when each attempt uses so many."""
+    return whole_trial(FIX) * tokens
 
 
 # ---------- a model that has been measured, and one that writes ----------

@@ -2,7 +2,9 @@
 //! `policy/ability.json`, each time anew. No receipt, model, plugin or project file can name a level, and everything that is missing,
 //! old or damaged means level 0.
 
-use harness_ledger::ability::{Measurement, Newest, Standing, lower_bound};
+use harness_ledger::ability::{self, Measurement, ModelRef, Newest, Standing, lower_bound};
+use harness_ledger::evolution::proposals::Author;
+use harness_ledger::{Connection, LedgerError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::OnceLock;
@@ -243,6 +245,63 @@ impl Judged {
             held_by: Vec::new(),
             evidence: None,
         }
+    }
+}
+
+/// Nothing records which version of a model has answered, so the version that somebody names here can only lower the level: it has to be
+/// measured itself, and every other version of the model that was measured in the last weeks counts too. The lowest one decides.
+pub fn level_of(
+    connection: &Connection,
+    author: &Author,
+    now_ms: i64,
+) -> harness_ledger::Result<(u8, String)> {
+    let policy = Policy::built_in();
+    let named = judged(connection, policy, author, now_ms)?;
+    let mut lowest = (named.level, named.reason.text().to_owned());
+    let days = policy.map_or(0, |policy| policy.counted_days);
+    let since_ms = now_ms.saturating_sub(days.saturating_mul(1000 * DAY_SECONDS));
+    let found =
+        ability::versions_since(connection, &author.provider_id, &author.model_id, since_ms);
+    let versions = match found {
+        Ok(versions) => versions,
+        Err(LedgerError::Corrupt(_)) => return Ok((0, Reason::Damaged.text().to_owned())),
+        Err(error) => return Err(error),
+    };
+    for (version, quantization) in versions {
+        let other = Author {
+            version,
+            quantization,
+            ..author.clone()
+        };
+        let found = judged(connection, policy, &other, now_ms)?;
+        // What was measured with another ruler says nothing here.
+        if found.reason != Reason::OtherExercises && found.level < lowest.0 {
+            let why = format!(
+                "its version {} has this level, and nobody can prove which one was asked",
+                other.version
+            );
+            lowest = (found.level, why);
+        }
+    }
+    Ok(lowest)
+}
+
+fn judged(
+    connection: &Connection,
+    policy: Option<&Policy>,
+    author: &Author,
+    now_ms: i64,
+) -> harness_ledger::Result<Judged> {
+    let model = ModelRef {
+        provider_id: &author.provider_id,
+        model_id: &author.model_id,
+        version: &author.version,
+        quantization: author.quantization.as_deref(),
+    };
+    match ability::standing_in(connection, &model) {
+        Ok(standing) => Ok(judge(policy, &standing, now_ms)),
+        Err(LedgerError::Corrupt(_)) => Ok(Judged::nothing(Reason::Damaged)),
+        Err(error) => Err(error),
     }
 }
 

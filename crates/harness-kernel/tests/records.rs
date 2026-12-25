@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{Client, Home, start};
+use common::{Client, Home, now, start};
 use serde_json::json;
 
 fn session(home: &Home) -> Client {
@@ -261,6 +261,7 @@ fn an_arena_experiment_is_registered_run_and_reported_through_the_ledger() {
     let mut system = Client::connect(&home.socket());
     system.handshake(Some(&home.token("system.token")));
     let digest = "ab".repeat(32);
+    let before = now();
     let registered = system.call(
         "arena.register_experiment",
         json!({"experiment_id": "exp-1", "hypothesis": "ο βοηθός απαντά σωστά", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z", "verdict": null}),
@@ -270,9 +271,16 @@ fn an_arena_experiment_is_registered_run_and_reported_through_the_ledger() {
         json!("exp-1"),
         "registered: {registered}"
     );
+    let stamp = registered["result"]["registered_utc"]
+        .as_str()
+        .expect("a time");
+    assert!(
+        (before.as_str()..=now().as_str()).contains(&stamp),
+        "the time is that of the kernel: {registered}"
+    );
     let started = system.call(
         "arena.record_run",
-        json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": "candidate", "arm": "candidate", "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": digest, "started_utc": "2026-12-23T10:01:00.000Z", "settings": {"temperature": 0}, "cache_state": "unknown", "attempts": []}),
+        json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": "candidate", "arm": "candidate", "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": digest, "started_utc": now(), "settings": {"temperature": 0}, "cache_state": "unknown", "attempts": []}),
     );
     assert_eq!(
         started["result"]["arena_run_id"],

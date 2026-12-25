@@ -5,6 +5,7 @@ pub mod canary;
 pub mod candidates;
 pub mod contracts;
 pub mod economics;
+pub mod gate;
 pub mod ideas;
 pub mod organs;
 pub mod pages;

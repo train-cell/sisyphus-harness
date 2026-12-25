@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://harness.invalid/schemas/eval.schema.json",
   "title": "Receipts and approvals",
-  "description": "Verdicts, evaluation and grader receipts, conformance and critic receipts, approval records and decisions, and rollback receipts (plan Appendix A section 13, Appendix B and Appendix H11).",
+  "description": "Verdicts, evaluation and grader receipts, conformance and critic receipts, decisions of the promotion gate, approval records and decisions, and rollback receipts (plan Appendix A section 13, Appendix B and Appendix H11).",
   "x-version": "1.0.0",
   "$defs": {
     "Verdict": {
@@ -300,6 +300,128 @@
         "critic_model_id",
         "correlated_with_proposer",
         "created_utc"
+      ],
+      "additionalProperties": false
+    },
+    "GateCheck": {
+      "type": "object",
+      "description": "One check of the promotion gate, with the one number that decided and what it was compared with.",
+      "properties": {
+        "check": {
+          "type": "string",
+          "description": "Name of the check, for example regression.",
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "state": {
+          "type": "string",
+          "description": "One failed check rejects a change, and one open check keeps it waiting.",
+          "enum": ["passed", "failed", "open", "not_needed"],
+          "maxLength": 10
+        },
+        "code": {
+          "type": "string",
+          "description": "Stable code of the outcome, for example REJECT_REGRESSION.",
+          "maxLength": 64,
+          "minLength": 4,
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "text": {
+          "type": "string",
+          "description": "The outcome in plain words. Of unseen tasks it says only whether they passed.",
+          "maxLength": 1000,
+          "minLength": 1
+        },
+        "value": {
+          "type": ["number", "null"],
+          "minimum": -1000000000,
+          "maximum": 1000000000,
+          "description": "The number that decided, or null when none did."
+        },
+        "needed": {
+          "type": ["number", "null"],
+          "minimum": -1000000000,
+          "maximum": 1000000000,
+          "description": "What it was compared with, or null."
+        }
+      },
+      "required": ["check", "state", "code", "text", "value", "needed"],
+      "additionalProperties": false
+    },
+    "GateDecision": {
+      "type": "object",
+      "description": "Decision of the promotion gate about one candidate version. Only an accept is a pass: not enough evidence is a defer.",
+      "properties": {
+        "format": {
+          "type": "string",
+          "description": "Version of this record.",
+          "enum": ["gate_decision/1"],
+          "maxLength": 15
+        },
+        "candidate_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "artifact_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "trust_ring": {
+          "$ref": "change-contract.schema.json#/$defs/CandidateTrustRing"
+        },
+        "candidate_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "baseline_sha256": {
+          "type": ["string", "null"],
+          "description": "Digest of the version that it was compared with, or null for a new artifact.",
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "experiment_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "decision": {
+          "type": "string",
+          "description": "What the gate says.",
+          "enum": ["accept", "reject", "defer"],
+          "maxLength": 6
+        },
+        "decides": {
+          "type": "string",
+          "description": "Who says the last word after an accept: the harness alone, the owner, or the owner by merging it.",
+          "enum": ["automatic", "owner", "owner_merge"],
+          "maxLength": 11
+        },
+        "checks": {
+          "type": "array",
+          "description": "Every check, in a fixed order.",
+          "items": {
+            "$ref": "#/$defs/GateCheck"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "policy_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "evidence_sha256": {
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        }
+      },
+      "required": [
+        "format",
+        "candidate_id",
+        "artifact_id",
+        "trust_ring",
+        "candidate_sha256",
+        "baseline_sha256",
+        "experiment_id",
+        "decision",
+        "decides",
+        "checks",
+        "policy_sha256",
+        "evidence_sha256"
       ],
       "additionalProperties": false
     },

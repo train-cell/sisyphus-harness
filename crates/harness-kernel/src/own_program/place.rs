@@ -1,4 +1,4 @@
-//! The folder in which one examiner works. While it judges, the right answers of the exercise lie there. An examiner that something
+//! The folder in which one program that judges works. The right answers of an exercise lie there meanwhile. An examiner that something
 //! kills cannot take them away, and a model that works on this computer could read them in the folder for the temporary files of all
 //! programs. So each has a folder in the home of the harness, which no run may read, and the kernel takes it away.
 
