@@ -27,7 +27,8 @@ import { writeLiveHooks } from "../../src/parts/live-hooks.ts";
 import { fileFacts } from "../../src/tui/facts.ts";
 import { hookFolders, hookFoldersLive } from "../../src/work/hook-places.ts";
 import { Changes, folderTexts, HOOK_PLACE, TOOL_PACK } from "../support/changes.ts";
-import { Workshop, writes } from "../support/workshop.ts";
+import { startedRunId } from "../support/open-run.ts";
+import { bash, Workshop, writes } from "../support/workshop.ts";
 
 const FIXTURES = fileURLToPath(new URL("./fixtures", import.meta.url));
 const GUARD = join(FIXTURES, "guard-hook");
@@ -179,23 +180,34 @@ describe("a yes is taken back only for the hook that it is for, and a run that i
 
   it("a run that is open while its hook is put away does not run that hook for the next call", async () => {
     expect(await stateOf(shop, HOOK)).toBe("ready");
-    rmSync(shop.inProject("αργά.txt"), { force: true });
     rmSync(shop.inProject("γ.txt"), { force: true });
-    // The first call is slow, so the hook is in flight while the owner puts the part away; the second call writes γ.txt.
-    await shop.scene([writes("αργά.txt", "x"), writes("γ.txt", "x"), says(text("Έτοιμο."))]);
-    const run = shop.cli(["run", "Γράψε δύο", "-m", "accept-edits"]);
+    // The first call is bash, which waits for the file go: it is in flight while the owner puts the hook away. The owner's answer to the
+    // question about bash is given by the terminal run itself. The bash call runs in the project folder, so the file is named by its name.
+    await shop.scene([
+      bash(`while [ ! -e go ]; do sleep 0.1; done`),
+      writes("γ.txt", "x"),
+      says(text("Έτοιμο.")),
+    ]);
+    const run = shop.cli(["run", "Γράψε δύο", "-m", "accept-edits"], {
+      isTerminal: true,
+      replies: [["Allow this once?", "y"]],
+    });
     try {
-      await pause(2_000);
+      await startedRunId(shop);
       await must(shop, ["plugin", "off", HOOK]);
       // The yes itself is taken back, not only the part.
       expect((await readApprovals(shop.at.home)).has(HOOK), await seen(shop)).toBe(false);
-      await run;
+      writeFileSync(shop.inProject("go"), "");
+      const ran = await run;
       // The guard refuses γ.txt, so the file lands only because the hook was not run for that call.
+      expect(ran.exit, await seen(shop)).toBe(0);
       expect(existsSync(shop.inProject("γ.txt")), await seen(shop)).toBe(true);
     } finally {
+      // Cleanup only: a failure above is the failure that is reported, so nothing here asserts. The run is waited for, and the part is put on.
+      writeFileSync(shop.inProject("go"), "");
       // intentionally ignored: a failure of the run is the failure the assertions above report; here only its end is waited for.
       await run.catch(() => undefined);
-      await must(shop, ["plugin", "on", HOOK]);
+      await shop.cli(["plugin", "on", HOOK]);
     }
     expect(await stateOf(shop, HOOK), await seen(shop)).toBe("off");
   }, 300_000);
