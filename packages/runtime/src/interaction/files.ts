@@ -111,7 +111,6 @@ const partOf = (change: string, path: string): string =>
 /** Takes away what a change that was killed has written beside a file and never given its name. */
 export async function dropPart(root: string, path: string, change: string): Promise<void> {
   const absolute = placeIn(root, path);
-  if ((await crooked(root, path)) !== null) return;
   await unlink(join(dirname(absolute), partOf(change, path))).catch((error: unknown) => {
     if (!["ENOENT", "ENOTDIR"].includes(systemCode(error))) throw error;
   });

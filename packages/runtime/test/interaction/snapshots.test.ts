@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import { MAX_KEPT_BYTES, putBack, sha256Of } from "../../src/interaction/files.ts";
+import { MAX_KEPT_BYTES, putBack, sha256Of, takeAway } from "../../src/interaction/files.ts";
 import { applyRewind, type Done, type Plan, planRewind } from "../../src/interaction/rewind.ts";
 import { withSnapshots } from "../../src/interaction/snapshots.ts";
 import { WorkTree } from "../../src/interaction/work-tree.ts";
@@ -205,7 +205,7 @@ describe("a rewind", () => {
       await writeFile(join(root, "new.txt"), "x");
     });
     const plan = await planOf(h);
-    expect(plan.actions.map((action) => action.path)).toEqual(["new.txt", "a.txt"]);
+    expect(plan.actions.map((action) => action.path)).toEqual(["a.txt", "new.txt"]);
     const done = await applyOf(h, plan);
     expect({ restored: done.restored, removed: done.removed, failed: done.failed }).toEqual({
       restored: ["a.txt"],
@@ -360,6 +360,79 @@ describe("a rewind", () => {
     expect(await textOf(join(root, "other", "x"))).toBe("other");
   });
 
+  it("counts a change once when git has the file under two spellings of its name", async () => {
+    const h = await setup();
+    const { root } = h;
+    const git = (...words: string[]) => promisify(execFile)("git", ["-C", root, ...words]);
+    await writeFile(join(root, "a.txt"), "one");
+    await git("init", "--quiet");
+    await git("add", ".");
+    // As a repository has it that was made on a disk where the two are two files.
+    const { stdout } = await git("rev-parse", ":a.txt");
+    await git("update-index", "--add", "--cacheinfo", `100644,${stdout.trim()},A.txt`);
+    await change(h, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
+    await change(h, 2, "c2", () => writeFile(join(root, "a.txt"), "three"));
+    const done = await back(h);
+    expect({ kept: done.kept, failed: done.failed }).toEqual({ kept: [], failed: [] });
+    expect(await textOf(join(root, "a.txt"))).toBe("one");
+  });
+
+  it("knows that a job in the background which could not begin has changed nothing", async () => {
+    const h = await setup();
+    const store = h.stores.get(RUN) ?? (await recordOf(RUN, h.root));
+    const text = "eight jobs run already";
+    const host = withSnapshots({
+      // stands in: a kernel that takes no more jobs
+      host: {
+        ...standIn(async () => undefined),
+        run: async () => ({ ok: false, text, effect: "none" }),
+      },
+      ...{ store, scratch: h.scratch },
+    });
+    const call = callOf(h, 1, "c1", []);
+    const job = { ...call, plan: { ...call.plan, background: true } };
+    expect(await host.run(job, new AbortController().signal)).toMatchObject({ text });
+    await host.close();
+    expect((await planOf(h)).unknown).toEqual([]);
+  });
+
+  it("covers a project that the repository around it ignores", async () => {
+    const h = await setup();
+    const { root } = h;
+    const git = (...words: string[]) =>
+      promisify(execFile)("git", ["-C", join(root, ".."), ...words]);
+    await git("init", "--quiet");
+    await writeFile(join(root, "..", ".gitignore"), "*\n");
+    await writeFile(join(root, "a.txt"), "one");
+    await change(h, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
+    await back(h);
+    expect(await textOf(join(root, "a.txt"))).toBe("one");
+  });
+
+  it("covers the project also when a repository inside of it has too many files, and says that the rest is not known", async () => {
+    const h = await setup(4);
+    const { root } = h;
+    const git = (folder: string) => promisify(execFile)("git", ["-C", folder, "init", "--quiet"]);
+    await mkdir(join(root, "inside"));
+    await git(root);
+    await git(join(root, "inside"));
+    for (let index = 0; index < 5; index += 1)
+      await writeFile(join(root, "inside", `f${index}.txt`), "x");
+    await writeFile(join(root, "a.txt"), "one");
+    await change(h, 1, "c1", async () => {
+      await writeFile(join(root, "a.txt"), "two");
+      await writeFile(join(root, "inside", "f0.txt"), "changed");
+    });
+    const done = await back(h);
+    expect(done.restored).toEqual(["a.txt"]);
+    expect(done.unknown).toEqual([
+      {
+        path: ".",
+        why: "the project has more files than the snapshots keep: the rest is not known",
+      },
+    ]);
+  });
+
   it("does not touch a file whose content was not kept, and says so", async () => {
     const h = await setup();
     const { root } = h;
@@ -480,6 +553,54 @@ describe("a rewind", () => {
 });
 
 describe("a look that fails, and a file that a person makes in the moment of a rewind", () => {
+  it("a file that is another one by now is neither written over nor taken away", async () => {
+    const { root } = await setup();
+    const file = join(root, "a.txt");
+    const stateOf = (text: string) => {
+      const content = Buffer.from(text);
+      const state = { kind: "file", sha256: sha256Of(content), mode: 0o644, bytes: content.length };
+      return { state: { ...state, kind: "file" as const }, content };
+    };
+    await writeFile(file, "of the person", { mode: 0o644 });
+    const { state: old } = stateOf("two");
+    const changed = { code: "ERR_FILE_CHANGED" };
+    await expect(putBack(root, "a.txt", old, stateOf("one"))).rejects.toMatchObject(changed);
+    await expect(takeAway(root, "a.txt", old)).rejects.toMatchObject(changed);
+    expect(await textOf(file)).toBe("of the person");
+    expect(await readdir(root)).toEqual(["a.txt"]);
+  });
+
+  it.each(["file", "link"] as const)(
+    "a file that a person makes at the very moment in which a %s comes back is never lost",
+    async (kind) => {
+      const { root } = await setup();
+      const content = Buffer.from("one");
+      const state = { kind, sha256: sha256Of(content), mode: 0o644, bytes: content.length };
+      let wins = 0;
+      // The person comes a little later after each time that they were first, and a little earlier after the others: so nearly every
+      // round is about the moment itself.
+      let delay = 0;
+      for (let round = 0; round < 400; round += 1) {
+        const [path, file] = [`f${round}`, join(root, `f${round}`)];
+        const until = performance.now() + delay;
+        const person = async () => {
+          while (performance.now() < until) await new Promise((done) => setImmediate(done));
+          await writeFile(file, "mine", { flag: "wx" });
+        };
+        const [, made] = await Promise.allSettled([
+          putBack(root, path, null, { state, content }),
+          person(),
+        ]);
+        const isFirst = made.status === "fulfilled";
+        delay = Math.max(0, delay + (isFirst ? 0.2 : -0.2));
+        if (!isFirst) continue;
+        wins += 1;
+        expect(await textOf(file)).toBe("mine");
+      }
+      expect(wins).toBeGreaterThan(0);
+    },
+  );
+
   it("before a change: the call is not run, and the answer says why", async () => {
     const h = await setup();
     await mkdir(join(h.root, "locked"));

@@ -156,8 +156,6 @@ export async function planRewind(
     }
     actions.push({ path, to: way.to, now: way.left });
   }
-  // What is taken away first can be a file in the place of a folder, or the files of a folder in the place of a file.
-  actions.sort((one, other) => Number(one.to !== null) - Number(other.to !== null));
   return { target, actions, kept, unknown };
 }
 
