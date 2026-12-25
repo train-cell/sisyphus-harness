@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import sqlite3
 import subprocess
 import time
 from datetime import timedelta
@@ -90,6 +91,13 @@ def test_a_change_that_cures_nothing_ends_with_its_examples_also_after_kills(
     assert len(attempts_in(folder)) == len(ended)
     _the_next_one_is_expected_to_cost_as_much(bench, used_tokens(bench.desk) / len(ended))
 
+    # The kernel has put its mark beside this word. Whoever stands on a word looks for the mark
+    # first, and only then at what the word says.
+    assert _stands_on_the_word(bench) == "ERR_PROFILE_UNPROVEN"
+    with sqlite3.connect(bench.desk.home / "state" / "ledger.sqlite", timeout=30) as ledger:
+        ledger.execute("UPDATE gate_decisions SET decision_mark = NULL")
+    assert _stands_on_the_word(bench) == "ERR_APPROVAL_TAMPERED"
+
 
 def _the_next_one_is_expected_to_cost_as_much(bench: Bench, seen: float) -> None:
     """The whole trial of the rules, with what an attempt has really used. As much as it may use at
@@ -105,6 +113,13 @@ def _the_next_one_is_expected_to_cost_as_much(bench: Bench, seen: float) -> None
     assert expected.tokens == Tokens(round(seen) * whole_trial(FIX))
     assert made.kept["economics"]["trial_cost_tokens"] == number_of(made.worth.costs.all.tokens)
     assert held_tokens(desk)[0] == 1_000 * whole_trial(FIX)
+
+
+def _stands_on_the_word(bench: Bench) -> str:
+    wish: Json = {"profile_id": "p-1", "candidate_id": bench.candidate_id}
+    with pytest.raises(KernelError) as refused:
+        bench.desk.system.call("profiles.verify", wish)
+    return refused.value.code
 
 
 def _killed_in_the_middle(bench: Bench) -> None:

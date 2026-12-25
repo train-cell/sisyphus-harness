@@ -17,7 +17,8 @@ use harness_protocol::contracts_generated::artifact_generated::{
 use harness_protocol::contracts_generated::rpc_generated::{Id, Sha256};
 use harness_store::artifacts::RecoveryAction;
 use harness_store::{
-    Deps, ErrorCode, FixedClock, Journal, MemoryBlobIndex, RandomIds, Store, StoreError,
+    Deps, ErrorCode, FixedClock, Journal, MemoryBlobIndex, MemoryJournal, RandomIds, Store,
+    StoreError,
 };
 
 /// What happens at one step of the journal, between two steps of the switch.
@@ -30,6 +31,8 @@ enum Event {
     Fail(PromotionState),
     /// Whoever keeps the journal does not let the switch end, because the change that it brings has ended.
     Refuse,
+    /// No step can be written down from here on.
+    Lock,
 }
 
 /// A journal on disk with one event that happens at the first step that it fits.
@@ -46,7 +49,7 @@ impl Journal for Meddled {
         match &*event {
             Some(Event::Edit(path, text)) => fs::write(path, text).expect("the person saves"),
             Some(Event::Hide(from, to)) => fs::rename(from, to).expect("the file is moved"),
-            Some(Event::Fail(_) | Event::Refuse) | None => return Ok(()),
+            Some(Event::Fail(_) | Event::Refuse | Event::Lock) | None => return Ok(()),
         }
         *event = None;
         Ok(())
@@ -57,6 +60,9 @@ impl Journal for Meddled {
         if matches!(&*event, Some(Event::Fail(step)) if *step == to) {
             *event = None;
             return Err(StoreError::new(ErrorCode::LowDisk, "no space left"));
+        }
+        if matches!(&*event, Some(Event::Lock)) {
+            return Err(StoreError::new(ErrorCode::Locked, "somebody else writes"));
         }
         // It stays a no, however often somebody asks.
         if matches!(&*event, Some(Event::Refuse)) && to == PromotionState::Finalized {
@@ -70,6 +76,10 @@ impl Journal for Meddled {
 
     fn list_open(&self) -> Result<Vec<PromotionJournal>, StoreError> {
         self.journal.list_open()
+    }
+
+    fn let_go(&self, id: &str) {
+        self.journal.let_go(id);
     }
 }
 
@@ -187,6 +197,40 @@ fn an_edit_while_a_forced_overwrite_copies_the_first_edit_is_kept_too() {
     assert_eq!(text(&copy.join("ΟΔΗΓΙΕΣ.md")), "the second edit");
     assert_eq!(text(&file), "πρώτη");
     assert_eq!(read_pointer(&bench.root, "tool-force"), first);
+}
+
+/// Whoever asks whether a part is being switched gets a no when nobody works on it any more, also when its row could not be closed.
+#[test]
+fn a_switch_is_under_way_only_as_long_as_somebody_works_on_it() {
+    let bench = Bench::new();
+    let artifacts = &bench.store.artifacts;
+    let (first, second) = bench.promoted("tool-left");
+    artifacts.promote("tool-left", &second).unwrap();
+    artifacts.rollback("tool-left", &first).unwrap();
+    fs::write(bench.live_file("tool-left"), "μια αλλαγή").unwrap();
+    artifacts.force_overwrite_drift("tool-left").unwrap();
+    let under_way = || bench.journal.journal.under_way();
+    assert_eq!(under_way(), Vec::<String>::new());
+    bench.happens(Event::Lock);
+    let refused = artifacts.promote("tool-left", &second);
+    assert_eq!(
+        refused.expect_err("nothing is written").code(),
+        ErrorCode::Locked
+    );
+    assert_eq!(bench.journal.list_open().unwrap().len(), 1);
+    assert_eq!(under_way(), Vec::<String>::new());
+    // The journal in memory keeps the same two apart: a row that is open, and one on which somebody works.
+    let journal = MemoryJournal::default();
+    let row = bench.journal.list_open().unwrap().remove(0);
+    let row = PromotionJournal {
+        state: PromotionState::Prepared,
+        ..row
+    };
+    journal.prepare(&row).unwrap();
+    assert!(journal.is_under_way(&row.journal_id.0));
+    journal.let_go(&row.journal_id.0);
+    assert!(!journal.is_under_way(&row.journal_id.0));
+    assert_eq!(journal.list_open().unwrap(), [row]);
 }
 
 /// A crash after the live folder was moved aside and before it was compared. The folder holds the edit.

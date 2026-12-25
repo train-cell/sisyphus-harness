@@ -3,11 +3,11 @@
 //! yes of the owner or a change that is worth its trial, and a canary that ended well (`rollout`).
 
 use crate::blobs;
-use crate::codec::{canonical, enum_of, fitting, parse_stored, text_of};
+use crate::codec::{canonical, enum_of, fitting, parse_stored, text_of, written};
 use crate::error::{LedgerError, Result};
 use crate::evolution::rollout::{self, DecidedBy};
 use crate::evolution::{brake, canary};
-use crate::journal::{self, JournalState};
+use crate::journal;
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -157,30 +157,32 @@ impl Columns {
     }
 }
 
-/// The columns of a candidate, or `None` when there is no row.
+/// The columns of a candidate, or `None` when there is no row. Only its state has to read. A part whose name does not is known by the switch
+/// that brought it.
 pub fn columns_on(connection: &Connection, id: &str) -> Result<Option<Columns>> {
-    let found = connection
+    connection
         .query_row(
-            "SELECT artifact_id, cluster_id, artifact_type, status, reason, trust_ring FROM evolution_candidates WHERE candidate_id = ?1",
+            "SELECT status, artifact_id, cluster_id, artifact_type, reason, trust_ring,
+                    (SELECT j.artifact_id FROM promotion_journal j WHERE j.candidate_id = c.candidate_id ORDER BY j.rowid DESC LIMIT 1)
+             FROM evolution_candidates c WHERE candidate_id = ?1",
             [id],
-            |row| {
-                let (status, ring): (String, String) = (row.get(3)?, row.get(5)?);
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, status, row.get(4)?, ring))
-            },
+            |row| Ok(read_columns(row, id)),
         )
-        .optional()?;
-    let Some((artifact_id, cluster_id, artifact_type, status, reason, ring)) = found else {
-        return Ok(None);
-    };
-    Ok(Some(Columns {
+        .optional()?
+        .transpose()
+}
+
+fn read_columns(row: &Row<'_>, id: &str) -> Result<Columns> {
+    let name = |at: usize| Ok::<_, LedgerError>(written(row, at)?.unwrap_or_default());
+    Ok(Columns {
         candidate_id: id.to_owned(),
-        artifact_id,
-        cluster_id,
-        artifact_type,
-        trust_ring: enum_of(&ring).ok(),
-        status: enum_of(&status)?,
-        reason,
-    }))
+        artifact_id: written(row, 1)?.map_or_else(|| name(6), Ok)?,
+        cluster_id: name(2)?,
+        artifact_type: name(3)?,
+        trust_ring: written(row, 5)?.and_then(|ring| enum_of(&ring).ok()),
+        status: enum_of(&row.get::<_, String>(0)?)?,
+        reason: written(row, 4)?,
+    })
 }
 
 /// The same for a candidate that has to be there.
@@ -278,7 +280,7 @@ pub fn move_to_in(
     evidence: &Evidence,
 ) -> Result<CandidateRecord> {
     check_step(tx, candidate_id, to)?;
-    check_no_switch(tx, candidate_id)?;
+    check_no_switch(ledger, tx, candidate_id)?;
     write_move(ledger, tx, candidate_id, to, evidence)?;
     load(tx, candidate_id)
 }
@@ -304,7 +306,7 @@ pub(super) fn end_in(
 ) -> Result<Columns> {
     let before = must_have(tx, candidate_id)?;
     check_move(before.status, to)?;
-    check_no_switch(tx, candidate_id)?;
+    check_no_switch(ledger, tx, candidate_id)?;
     write_move(ledger, tx, candidate_id, to, &Evidence::default())?;
     Ok(before)
 }
@@ -331,14 +333,11 @@ fn check_move(from: CandidateStatus, to: CandidateStatus) -> Result<()> {
     })
 }
 
-/// While the files of its part are switched, nobody moves a candidate: the switch would bring it into use against a no.
-fn check_no_switch(connection: &Connection, candidate_id: &str) -> Result<()> {
-    let Some(state) = journal::open_for(connection, candidate_id)? else {
+/// While this program switches the files of its part, nobody moves a candidate: the switch would bring it into use against a no. A switch that
+/// was cut off stands in nobody's way: whoever ends the change then ends its switch too.
+fn check_no_switch(ledger: &Ledger, connection: &Connection, candidate_id: &str) -> Result<()> {
+    if !journal::is_under_way(ledger, connection, candidate_id)? {
         return Ok(());
-    };
-    if state == JournalState::NeedsReview {
-        let what = "a switch of this change was cut off, and somebody has edited the files of the part since";
-        return Err(LedgerError::ReconcileRequired(what.into()));
     }
     Err(LedgerError::Refused {
         code: SWITCH_UNDER_WAY,

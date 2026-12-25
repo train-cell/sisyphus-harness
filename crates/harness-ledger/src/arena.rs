@@ -4,8 +4,7 @@
 use crate::blobs;
 use crate::clock::{utc_input, utc_millis};
 use crate::codec::{
-    canonical, check_contract, check_word, digest, enum_of, fitting, parse_stored, text_of,
-    to_json,
+    canonical, check_contract, check_word, digest, enum_of, fitting, parse_stored, text_of, to_json,
 };
 use crate::error::{LedgerError, Result};
 use crate::evolution;

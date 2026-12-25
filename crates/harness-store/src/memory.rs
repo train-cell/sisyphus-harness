@@ -14,6 +14,15 @@ use crate::ports::{BlobIndex, BlobRow, Journal, RetentionClass, transition};
 #[derive(Debug, Default)]
 pub struct MemoryJournal {
     rows: Mutex<BTreeMap<String, PromotionJournal>>,
+    under_way: Mutex<BTreeSet<String>>,
+}
+
+impl MemoryJournal {
+    /// Whether somebody works on the switch of this row now.
+    #[must_use]
+    pub fn is_under_way(&self, journal_id: &str) -> bool {
+        lock(&self.under_way).contains(journal_id)
+    }
 }
 
 impl Journal for MemoryJournal {
@@ -32,7 +41,12 @@ impl Journal for MemoryJournal {
             ));
         }
         rows.insert(row.journal_id.0.clone(), row.clone());
+        lock(&self.under_way).insert(row.journal_id.0.clone());
         Ok(())
+    }
+
+    fn let_go(&self, journal_id: &str) {
+        lock(&self.under_way).remove(journal_id);
     }
 
     fn move_to(&self, journal_id: &str, to: PromotionState, at: &str) -> Result<(), StoreError> {

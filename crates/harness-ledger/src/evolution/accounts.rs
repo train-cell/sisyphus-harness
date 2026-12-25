@@ -11,7 +11,7 @@ use crate::clock::{utc_millis, utc_text};
 use crate::codec::{canonical, check_id, enum_of, from_stored, to_json};
 use crate::error::Result;
 use crate::evolution::candidates::CandidateStatus;
-use crate::evolution::look::{self, Session};
+use crate::evolution::look::{self, Heard, Session, Steps};
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -466,8 +466,10 @@ fn whole(number: f64) -> i64 {
 
 /// The sessions of the canary fell to the two versions by lot, so their difference comes from the change or from chance.
 fn each_task(connection: &Connection, candidate_id: &str) -> Result<Option<EachTask>> {
-    let newest = |arm: &str| -> Result<Vec<Session>> {
-        let mut found = look::sessions(connection, candidate_id, arm)?;
+    let mut steps = Steps::default();
+    let mut heard = Heard::with(&mut steps);
+    let mut newest = |arm: &str| -> Result<Vec<Session>> {
+        let mut found = look::sessions(connection, candidate_id, arm, &mut heard)?;
         Ok(found.split_off(found.len().saturating_sub(MOST_SESSIONS)))
     };
     let (old, new) = (newest("old")?, newest("new")?);

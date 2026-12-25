@@ -1054,6 +1054,10 @@ registration, the runs, the looks and the seal. It starts the gate of its own in
 `evals/trials/<experiment>` of the app home itself. Before the decision is written, the kernel compares what it knows with what the gate was told. When
 something has changed meanwhile, the answer is `ERR_STALE_BASE`, and nothing is written.
 
+**A word of the gate has the mark of the kernel** (`gate_decisions.decision_mark`), made with the key and the function of the owner's yes, over the change and the digest of the whole word. The word decides who decides,
+so whoever can write into the ledger could else bring a change into use with nobody's yes. A yes, each step into use and `profiles.verify` look for the mark first (`ERR_APPROVAL_TAMPERED`). What takes
+back or ends a change asks for none. A word from before the mark was there has to be said again by `promotion.evaluate`.
+
 **The rules are part of the build.** `policy/promotion.json` is compiled into the kernel, and the gate says with which rules it has decided. Other
 rules, damaged ones, no answer, too much of it or none within ten minutes are `ERR_GATE_CLOSED`: nothing passes then.
 
@@ -1108,15 +1112,23 @@ small to act on and too large for luck (3 of 20 against none) keeps it open for 
 is so small that all looks together are wrong in one of twenty changes at most. The store does the switch, and the journal says for which change.
 Steps against a safety rule are read in every run, also in one that is still going on or that the person has stopped, because a stop is often the answer to them. One of a kind that the old version never
 shows ends the change at once. A kind that both show is compared as a share of the sessions (`CANARY_SAFETY`), and there a doubt comes earlier than about the quality.
-To read all sessions takes long and every new session asks, so the kernel notes up to which event it has looked (`rollouts.looked_through`) and looks again only when something has happened in one of them.
+To read all sessions takes long and every new session asks, so the kernel notes up to which event it has looked (`rollouts.looked_through`) and looks again only when something has happened in one of them. Then
+each session is read once for all canaries together, and the steps of a run once as long as the kernel runs, because events are only added (`look::Steps`). With 14 canaries and 1,180 small sessions the first question after the end
+of a task took 287 ms and takes 25 ms, and the next one takes 1 ms (release build, busy computer).
 
 **A step and a no at the same moment.** One act of the store runs at a time. The transaction that writes the row of a switch asks once more whether the change may still take this step, so a no that came
-between the last check and the switch wins. While the files of a change are being switched nobody can end it, and `promotion.versions` leaves its look for the next time. What the gate takes minutes to read
+between the last check and the switch wins. While this kernel switches the files of a change nobody can end it, and `promotion.versions` leaves its look for the next time. The transaction that ends the switch looks at the
+sessions once more, and what they have shown meanwhile against the change puts the old files back. What the gate takes minutes to read
 (`promotion.settle_drift`) is read without that lock, and both states are looked at again before anything follows from it.
 
-**A record that does not read any more** is one more reason to take a change back, and never a reason against it. An undo, a way back and the end of an overtaken change work from the plain columns, and
-`promotion.candidates` gives such a change beside the others (`unreadable`). It gets no yes, goes no further, and its canary gives nobody its version. A start of the kernel writes an open row of the journal that does not
-read anew from its change. A switch that cannot be ended stays open, the kernel starts, and only this part waits. `kernel.health` names each of these cases in `troubles`, and `doctor` shows them.
+**A switch that was cut off** keeps nobody from anything. Only a switch on which this process works stands in the way of a no, an undo, the archive and the end of a canary. A row that is left over, because a
+person has edited the files or a version is damaged, is given up by whoever ends the change: the version before is the live one again, and edited files stay as they are. Until then a session gets the version
+from before the switch out of its own folder, when its bytes are the ones of its digest. When they are not, the session gets no version of this part, and the part is named in `troubles`. Nobody ever gets bytes that were not compared.
+
+**A record that does not read any more** is one more reason to take a change back, and never a reason against it. Each column that a person or a model has written is read by one function that knows damage (`codec::written`).
+An undo, a way back and the end of an overtaken change work from the plain columns, and
+`promotion.candidates` gives such a change beside the others (`unreadable`). It gets no yes, goes no further, and its canary gives nobody its version. An open row of the journal that does not
+read is ended at the start by the live version alone: what the pointer and the files say has happened, and the changes follow. A switch that cannot be ended stays open, the kernel starts, and only this part waits. `kernel.health` names each of these cases in `troubles`, and `doctor` shows them.
 
 **Nobody goes back to what was never live.** `store.rollback` needs no gate, so it leads only to a version that came before the live one. `store.approve_and_promote` knows a change by its version,
 and takes the next step of it that is allowed. It is no shorter way. A content is compared with every version that the part has had. When one of them cannot be compared, because its files are damaged, nothing new is
@@ -1137,14 +1149,16 @@ pause (`economy_pauses`) with the numbers it stands on; the refusal is `ERR_MONT
 **The brake.** Three changes of one model that fail one after the other stop that model, five of everybody stop everything that goes by itself, and only the owner lets them go on (`ability.release_brake` answers whether anybody was held, and to let everybody go on does not let a model go on that is held for itself; a
 new measurement also counts for its own model). A change that came into use and stayed ends the row. Undone together with another one it counts for nobody. What was live before does not come back
 as a new change (`ERR_CHANGE_KNOWN`), so nothing runs in a circle. In 24 hours at most five changes come into use, whoever wrote them, and three of models of level 1. The level is the one of the moment in which the change comes
-into use, and it is written with that step. A change that ends after the accept of the gate has failed, also when the program and not the person has said no: else it could hide harm from the brake. What a person teaches is held by none of this.
+into use, and it is written with that step. A change that ends after the accept of the gate has failed, also when the program and not the person has said no: else it could hide harm from the brake. When something else ends a canary
+(another live version, other rules, a damaged record, its time), its sessions are asked first, and harm that they have shown is a failure. What a person teaches is held by none of this.
 
 **The last good state** is the list of all live versions with its digest. The first one is kept before the first change. Ten changes without a decision of the owner, thirty days with a change, or
 measured losses that add up to more than five points make a comparison due, and until it is made nothing goes on by itself. Not worse makes a new good
 state. Worse takes back everything that came since. When the runs show neither, nothing changes, and nothing goes on by itself until the owner has said something (`store.keep_good`,
 `store.restore_good`, an undo). The first answer about the same two states is kept and is the only one: whoever could compare until it says yes would get a yes by luck. Runs that say
 nothing about the two states, because the judge or the program has changed since, are no answer (`ERR_DRIFT_RUNS`), and other ones are made. The way back needs no model, no switch and no seal. Its plan is written down
-first, so the next kernel goes on with it before anybody can ask for anything. A file that a person has edited stays as it is and is named. The way back of the owner also brings back what was
+first, so the next kernel goes on with it before anybody can ask for anything. A part that cannot go back, because a person has edited its files or its version is damaged, stays as it is and is named (`left`, `troubles`), and all others go. A
+plan that does not read is ended and named, and the way back to the newest good state is planned anew in the same transaction. The way back of the owner also brings back what was
 taken away since then, and the one of the comparison never does: an undo of the owner is no loss. A part that was put away comes back with the version that it had then, and goes back from there to the one of the good state.
 
 **What takes back works on a full disk.** An undo, a no, a way back and the end of a canary that does harm use the space that is kept for what has begun ("Low disk").

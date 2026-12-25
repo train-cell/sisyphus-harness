@@ -4,6 +4,7 @@
 use super::{Context, command_key, decode, write};
 use crate::errors::KernelError;
 use crate::gate;
+use crate::word;
 use harness_guards::killswitch::Part;
 use harness_ledger::arena::Split;
 use harness_ledger::evolution::candidates::{CandidateRecord, Mode};
@@ -46,12 +47,13 @@ pub fn evaluate(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     let before = kept::known(ledger, &ask.candidate_id, &ask.experiment_id)?;
     check_switch(context, &before.proposal.candidate)?;
     let decision = gate::decide(context.app, &before, &ask.experiment_id)?;
+    let approvals = context.app.trust.approvals()?;
     write(context, NAME, params, |ledger, tx, ask: EvaluateRequest| {
         // What has changed since the gate looked, it has not seen.
         if kept::known_on(tx, &ask.candidate_id, &ask.experiment_id)? != before {
             return Err(LedgerError::StaleBase);
         }
-        let proposal = kept::decide_in(ledger, tx, &decision, ask.is_last)?;
+        let proposal = word::write_in(ledger, tx, &approvals, &decision, ask.is_last)?;
         Ok(json!({"decision": decision, "proposal": proposal}))
     })
 }
@@ -156,6 +158,7 @@ pub fn verify_profile(context: &Context<'_>, params: &Value) -> Result<Value, Ke
     let ask: VerifyRequest = decode(params)?;
     let ledger = &context.app.ledger;
     let refused = |message: &str| KernelError::new(-32002, "ERR_PROFILE_UNPROVEN", message);
+    word::check(context.app, &ask.candidate_id)?;
     let decision = kept::latest(ledger, &ask.candidate_id)?
         .filter(|decision| decision["decision"] == "accept")
         .ok_or_else(|| refused("the gate has not accepted this change"))?;

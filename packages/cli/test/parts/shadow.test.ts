@@ -11,7 +11,7 @@ import { Workshop, writes } from "../support/workshop.ts";
 let shop: Workshop;
 let changes: Changes;
 beforeAll(async () => {
-  shop = await Workshop.open();
+  shop = await Workshop.open({ keepsSecrets: true });
   changes = await Changes.in(shop);
   await shop.scene([says(text("Έτοιμο."))]);
 });
