@@ -367,7 +367,7 @@ impl Session {
         if let Some(principal) = self.app.tokens.resolve(token) {
             return Ok(principal);
         }
-        match self.app.runs.verify(token, unix_now(&self.app)) {
+        match self.app.runs.verify(token, ledger_now(&self.app)) {
             Ok(claims) => Ok(Principal::Worker(claims)),
             Err(TokenError::Expired) => Err("the token has expired"),
             Err(TokenError::Malformed | TokenError::BadMac) => self
@@ -571,8 +571,17 @@ impl Session {
 
 pub use harness_ledger::runs::HOME_PROJECT;
 
-/// The current time in unix seconds, on the clock of the ledger, so that a debug build can move it (`HARNESS_CLOCK`).
-pub fn unix_now(app: &App) -> i64 {
+pub fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
+        })
+}
+
+/// The current time in unix seconds, on the clock of the ledger, so that a debug build can move it (`HARNESS_CLOCK`). Tokens and
+/// the renewal of a run are judged by this clock.
+pub fn ledger_now(app: &App) -> i64 {
     app.ledger.now_ms().div_euclid(1000)
 }
 
@@ -587,7 +596,7 @@ fn project_of(principal: &Principal) -> String {
 /// Refuses a worker whose token has expired and a device that was removed, for a call and for what a subscriber is sent.
 fn check_token(app: &App, principal: &Principal) -> Result<(), KernelError> {
     match principal {
-        Principal::Worker(run) if unix_now(app) >= run.expires_at => {
+        Principal::Worker(run) if ledger_now(app) >= run.expires_at => {
             Err(KernelError::unauthenticated("the token has expired"))
         }
         Principal::Device(device_id) => match devices::get(&app.ledger, device_id) {

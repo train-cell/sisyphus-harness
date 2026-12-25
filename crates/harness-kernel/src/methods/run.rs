@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::errors::KernelError;
 use crate::project_folder;
 use crate::room;
-use crate::session::{MAX_LINE, Principal, unix_now};
+use crate::session::{MAX_LINE, Principal, ledger_now};
 use crate::tokens::RunClaims;
 use harness_ledger::Space;
 use harness_ledger::effects;
@@ -221,7 +221,7 @@ pub fn renew_token(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
         return Err(KernelError::stale_lease());
     }
     super::trust::open_run(&record)?;
-    let now = unix_now(context.app);
+    let now = ledger_now(context.app);
     let longest = now.saturating_add(DEFAULT_TOKEN_LIFETIME);
     let deadline = match record.deadline_utc.as_deref() {
         Some(deadline) => unix_of(deadline)?,
