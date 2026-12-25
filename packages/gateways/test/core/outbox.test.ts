@@ -146,7 +146,10 @@ describe("OutboxWorker", () => {
       await home.crashAndRestart();
       const next = await workerOn(home.system, channel).drain();
       expect([next.waiting, next.asked]).toEqual([0, 0]);
-      expect(channel.countOf(part("unsure"))).toBe(copies);
+      // A copy sent after `again` goes under an ID of its own, so the copies are counted by their words.
+      expect(channel.arrived().filter((item) => item.text === "Ερώτηση, a question")).toHaveLength(
+        copies,
+      );
       expect(channel.countOf(part("behind"))).toBe(1);
       expect(await leftovers()).toEqual([]);
     });
