@@ -26,6 +26,32 @@ describe("the guide", () => {
       expect(GUIDE).toContain(heading);
   });
 
+  it("names the owner's file, its keys, its defaults and its limits, and that the owner's own chat is a destination", () => {
+    for (const text of [
+      "owner.json",
+      "0600",
+      "subscriptions.destinations",
+      "subscriptions.max_days",
+      "timezone",
+      "aliases",
+      "64 KiB",
+      "The owner's own chat is allowed as a destination",
+    ])
+      expect(GUIDE).toContain(text);
+  });
+
+  it("names what a second copy of each command does: one job, one pause, one subscription, no change to the memory", () => {
+    for (const text of [
+      "## Second deliveries",
+      "remind me",
+      "stop the reminder",
+      "`/subscribe`",
+      "`/recall`",
+      "reminders.json.damaged-",
+    ])
+      expect(GUIDE).toContain(text);
+  });
+
   it("names the switch by the flag that the code reads, and says that it is off by default", () => {
     expect(GUIDE).toContain(WHATSAPP_FLAG.flag_id);
     expect(GUIDE).toMatch(/Off by default/u);
