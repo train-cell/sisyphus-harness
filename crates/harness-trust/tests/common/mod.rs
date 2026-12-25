@@ -5,7 +5,8 @@
 pub mod scene;
 
 use harness_trust::sandbox::Warden;
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// The probe program. It is an example: `cargo test -p harness-trust` builds it into `<target>/debug/examples`.
@@ -32,4 +33,19 @@ pub fn probe_path() -> PathBuf {
 /// The kernel starts itself as the warden. A test program cannot, so the probe is it, with the same function.
 pub fn warden() -> Warden {
     Warden::at(&probe_path())
+}
+
+/// Folders in each other, more than a path has room for, and into the last one nobody may look. Each new one gets the ones before it, so no
+/// path here is long.
+pub fn deep(at: &Path, levels: u32) {
+    let (whole, next) = (at.join("d"), at.join("next"));
+    let last = whole.join("last");
+    fs::create_dir_all(&last).unwrap();
+    fs::write(last.join("αρχείο"), "x").unwrap();
+    fs::set_permissions(&last, Permissions::from_mode(0o000)).unwrap();
+    for _ in 0..levels {
+        fs::create_dir(&next).unwrap();
+        fs::rename(&whole, next.join("d")).unwrap();
+        fs::rename(&next, &whole).unwrap();
+    }
 }
