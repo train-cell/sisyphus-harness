@@ -61,7 +61,8 @@ def vitest_results(root: Path, report: Path) -> dict[str, str]:
             outcome = {"passed": PASSED, "failed": FAILED}.get(case["status"], SKIPPED)
             keep_worst(found, f"{path}::{title}", outcome)
         states = {case["status"] for case in file["assertionResults"]}
-        if file["status"] == "failed" and "failed" not in states:
+        # `message` is what went wrong outside of the tests, also when a test failed too.
+        if file["status"] == "failed" and ("failed" not in states or file["message"]):
             found[f"{path}{OUTSIDE if states else NOT_LOADED}"] = FAILED
     return found
 

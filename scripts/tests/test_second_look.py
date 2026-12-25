@@ -76,6 +76,15 @@ TAKES_AWAY = SLOW_ONCE.replace("test_quick()", "test_quick(request)").replace(
 CRASHES = "import os\n\n\ndef test_ends():\n    os._exit(1)\n"
 # Its program ends well before any result is written, so only the missing results show it.
 ENDS_EARLY = "import os\n\n\ndef test_ends():\n    os._exit(0)\n"
+# One of its tests is too slow for once, and while it was loaded it tried to leave the computer.
+LEAVES = """import contextlib
+import socket
+from pathlib import Path
+
+if not Path(__file__).with_suffix(".seen").exists():
+    with contextlib.suppress(OSError):
+        socket.create_connection(("192.0.2.1", 9), timeout=0.2)
+""" + SLOW_ONCE.replace("from pathlib import Path\n", "")
 # A test of it fails once, and its results are written. Then the program dies, once.
 DIES_AFTERWARDS = (
     "import atexit\nimport os\n"
@@ -190,6 +199,7 @@ def test_the_second_look_of_an_earlier_check_does_not_count(
         {"slow": SLOW_ONCE, "early": ENDS_EARLY},
         {"dies": DIES_AFTERWARDS},
         {"takes": TAKES_AWAY},
+        {"leaves": LEAVES},
     ],
     ids=[
         "four files",
@@ -198,6 +208,7 @@ def test_the_second_look_of_an_earlier_check_does_not_count(
         "one without results",
         "one that crashed after its tests",
         "one that never started a test",
+        "one that tried to leave the computer",
     ],
 )
 def test_nobody_looks_again_when_it_is_no_accident(looked: Look, files: dict[str, str]) -> None:
@@ -424,6 +435,17 @@ def test_a_hook_that_fails_is_a_failure_of_its_file(
     last = done["test-typescript"][0]
     assert last.status == (steps.FAILED if always else steps.PASSED)
     assert (f"packages/x/hook.test.ts{OUTSIDE}" in last.tests) is always
+
+
+def test_a_hook_that_fails_beside_a_test_is_told_too(
+    typescript_project: Callable[..., steps.Context],
+) -> None:
+    """The guard against the network speaks in such a hook, so nobody may overlook it."""
+    context = typescript_project(both=HOOKS["after"].replace("BAD", "isFirst") + TS_SLOW)
+    done = {"test-typescript": (steps.step_test_typescript(context), 1.0)}
+    assert [(look["tests"], look["passed"]) for look in look_again(context, done)] == [
+        ([f"packages/x/both.test.ts{OUTSIDE}", "packages/x/both.test.ts::is quick"], True)
+    ]
 
 
 SKIPS = {

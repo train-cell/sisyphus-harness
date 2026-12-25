@@ -73,7 +73,8 @@ once more, alone, when everything else has ended (D53). It counts as passed only
 file is there again and passes; only one that was skipped at first may be skipped again. A hook that
 fails (`beforeAll`, `afterAll`) is a failure of its file, also when no test failed. Nobody looks again
 when more than three files failed, when a test file did not run, when a program crashed, hung or could
-not be read, or when another step failed. The run without a network follows the same rule.
+not be read, when a Python file tried to leave the computer outside of its tests, or when another step
+failed. The run without a network follows the same rule.
 
 Such a pass is never silent. The end of the check says `seen twice: <test>`, the report has it under
 `second_look`, the evidence ledger and the gate name it, and both logs stay
