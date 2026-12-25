@@ -292,8 +292,12 @@ class Vault:
             return self._seen(self._stored(note_id))
 
     def inspect_at(self, project: str, rel_path: str) -> Seen:
-        """The note whose file is at this path, in this project. A note in a private folder, or one that asks to stay away from the AI,
-        is not in the index, so it is not there either: the answer for it is the answer for a path that is not there."""
+        """The note whose file is at this path, in this project.
+
+        A note in a private folder, or one that asks to stay away from the AI,
+        is not in the index, so it is not there either: its answer is the one
+        for a path that is not there.
+        """
         missing = MemoryFailure("ERR_NOT_FOUND", "there is no note at this path")
         if any(is_private(folder) for folder in rel_path.split("/")[:-1]):
             raise missing
