@@ -197,9 +197,8 @@ async function setup(invocation: Invocation): Promise<ExitCode> {
     );
     return EXIT.success;
   }
-  output.result({ steps: plan.steps, stoppedAt: plan.stoppedAt, pairing: "asked" }, () =>
-    lines.join("\n"),
-  );
+  // The steps are for the person at the terminal: the one result comes at the end, if a result is asked for at all.
+  output.text(lines.join("\n"));
   /** The pairing program, at this terminal: with the phone's number, or with `--qr` for the code the phone scans. */
   async function pairWith(phone: string | null): Promise<PairingRun> {
     return runPairing({

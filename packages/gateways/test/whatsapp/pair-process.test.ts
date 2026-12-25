@@ -15,10 +15,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import qrcode from "qrcode-generator";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { PAIR_PROGRAM, PAIRING_EXIT } from "../../src/index.ts";
 import { matrixOf } from "../../src/whatsapp/qr.ts";
+import { codeRowsOf } from "../support/qr-code.ts";
 import { installStandIn } from "../support/standin-library.ts";
 import { PAIRING_CODE, StandInServer } from "../support/whatsapp-server.ts";
 
@@ -156,28 +156,6 @@ const KEY = `${"a".repeat(43)}=`;
 const LINK = "https://wa.me/settings/linked_devices#";
 const FIRST = `${LINK}1@first,${KEY},${KEY},${KEY},1`;
 const SECOND = `${LINK}2@second,${KEY},${KEY},${KEY},1`;
-/** The quiet zone of a code, in modules, on each side. */
-const QUIET = 4;
-
-/** The rows that the code of a text has, as the QR package makes it: two rows of modules for each drawn line, with the quiet zone light. */
-function codeRowsOf(text: string): boolean[][] {
-  const code = qrcode(0, "M");
-  code.addData(text);
-  code.make();
-  const modules = code.getModuleCount();
-  const size = modules + 2 * QUIET;
-  const rows: boolean[][] = [];
-  for (let row = 0; row < Math.ceil(size / 2) * 2; row += 1) {
-    const line: boolean[] = [];
-    for (let col = 0; col < size; col += 1) {
-      const r = row - QUIET;
-      const c = col - QUIET;
-      line.push(row < size && r >= 0 && c >= 0 && r < modules && c < modules && code.isDark(r, c));
-    }
-    rows.push(line);
-  }
-  return rows;
-}
 
 /** The rows of every drawn code in what the program has written so far: a drawn line is one with the black ink of the drawing. */
 function drawnRowsOf(out: string): boolean[][] {
