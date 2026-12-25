@@ -69,6 +69,7 @@ _EARLY: Final = re.compile(
     r"(?<![a-z])(alpha|beta|canary|nightly|preview|rc|pre|prerelease|dev|next|snapshot)(?![a-z])",
     re.I,
 )
+_SPACES: Final = re.compile(r"\s+")
 # Letters without a picture. The other signs that nobody sees are known by their kind.
 FILLERS: Final = frozenset("\u115f\u1160\u2800\u3164\uffa0")
 # Steps out of the folder, also written with the numbers of the signs.
@@ -141,8 +142,9 @@ def judge(item: Item, feed: Feed, policy: HostPolicy, now: datetime) -> Verdict:
 
 def fold(text: str) -> str:
     """The text for matching: decomposed, with invisible signs and accents removed, in lower case.
-    A zero width letter inside a word therefore does not hide the word."""
-    decomposed = unicodedata.normalize("NFD", text)
+    A zero width letter inside a word therefore does not hide the word. The end of a line is a
+    control sign too, and stays as a space: without it the words of two lines would be one."""
+    decomposed = unicodedata.normalize("NFD", _SPACES.sub(" ", text))
     kept = "".join(
         sign
         for sign in decomposed

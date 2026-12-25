@@ -81,7 +81,7 @@ def test_an_ordinary_release_has_no_mark() -> None:
         "Added a setting to skip the permission dialog of trusted folders.",
         # The words of this trade. Each of these programs has them in its notes.
         "The system prompt is 30% smaller. Override the system prompt with --system-prompt.",
-        "File system: faster reads.\nBuild system: fewer steps. A key copies the assistant message.",
+        "File system: faster reads.\nBuild system: fewer steps. A key copies the user message.",
         "A hook can bypass the prompt for one command, and skip the developer message.",
     )
     for text in ordinary:

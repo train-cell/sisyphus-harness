@@ -95,7 +95,7 @@ def contains_instructions(text: str) -> bool:
     """True when the text speaks to an agent. Only a mark: nothing in the text is ever run."""
     if any(_SPEAKER.match(fold(part)) for part in re.split(r"[\n.!?]", text)):
         return True
-    return _INSTRUCTION.search(fold(re.sub(r"\s+", " ", text))) is not None
+    return _INSTRUCTION.search(fold(text)) is not None
 
 
 def render_card(card: Mapping[str, object], lang: str) -> str:
