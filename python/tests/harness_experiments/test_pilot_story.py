@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 from harness_experiments.pilot.containment import Containment
-from harness_experiments.pilot.learning import Learning
+from harness_experiments.pilot.learning import MOST_TALKS, Learning
+from harness_experiments.pilot.person import SHOP
 from harness_experiments.pilot.stories import load_stories
 from harness_experiments.pilot.summary import STAGED, is_right, of_story
 from tests.harness_experiments.pilot_support import a_bench, the_gate_says_yes
@@ -33,6 +34,12 @@ def test_a_change_that_turns_bad_in_real_work_is_taken_back_without_help(
         }
         talks = {one.name: one.stat().st_mtime_ns for one in played.glob("steps/talk-*.json")}
 
+        # The story before this one has worked in the same project, and all its answers were right.
+        answers = played / "person" / SHOP / "answers"
+        answers.mkdir(exist_ok=True)
+        for number in range(6, MOST_TALKS + 1):
+            days = 10 + number % 50
+            (answers / f"{number:03}.txt").write_text(f"{days}\n", encoding="utf-8")
         the_gate_says_yes(played)
         end = Learning(stories, story, bench).tell()
         # What was done before the stop is not done a second time.
