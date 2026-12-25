@@ -261,7 +261,7 @@ describe("the answers", () => {
         path,
         expect.stringContaining("<title>page"),
       ]);
-    for (const path of ["/admin", "/learning", "/learn/", "/learn/a/b/c/d", "/learn/%2e%2e", "/m"])
+    for (const path of ["/admin", "/learning", "/learn/", "/learn/a/b/c/d", "/runs", "/m"])
       expect([path, (await send(server, "GET", path)).status]).toEqual([path, 404]);
   });
 
@@ -275,6 +275,7 @@ describe("the answers", () => {
       "/etc/passwd",
       "/runs/",
       "/runs/a/b",
+      "/learn/%2e%2e",
       "/package.json",
       "/assets/page-2.js",
     ]) {

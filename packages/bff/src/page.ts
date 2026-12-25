@@ -62,8 +62,10 @@ async function filesIn(folder: string): Promise<string[]> {
  * The addresses that the page itself has: the start, a run, and the areas of the Studio with what stands below them. All of them are the
  * same file, and the page looks at the address. It says itself when it knows no page for one.
  */
-const VIEWS =
-  /^\/(?:(?:runs|work|review|history|learn|settings)(?:\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}){0,3})?$/;
+const NAME = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
+const VIEWS = new RegExp(
+  `^/(?:runs/${NAME}|(?:work|review|history|learn|settings)(?:/${NAME}){0,3})?$`,
+);
 
 export function fileFor(page: Page, path: string): PageFile | null {
   return page.get(VIEWS.test(path) ? START : path) ?? null;

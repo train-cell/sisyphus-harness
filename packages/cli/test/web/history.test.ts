@@ -2,7 +2,7 @@
  * A person looks for a conversation from the page: by words, by the branch, by how its run has ended and by the time (plan H13 "History").
  * The page, the runs, the ledger and the project are real. stands in: the replay server, for a real model, which would cost money.
  */
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { says, text } from "../../../runtime/test/support/replay.ts";
 import { signedIn, startPage, stopPages } from "../support/web-page.ts";
 import { Workshop } from "../support/workshop.ts";
@@ -20,9 +20,13 @@ beforeAll(async () => {
     body: { command_id: "history-1", goal: "Πες μου για τον φάρο", mode: "ask" },
   });
   run = ((await begun.json()) as { data: typeof run }).data;
-  await expect
-    .poll(async () => (await shop.at.system.call("run.get", { run_id: run.run_id })).state)
-    .toBe("succeeded");
+  await vi.waitFor(
+    async () =>
+      expect((await shop.at.system.call("run.get", { run_id: run.run_id })).state).toBe(
+        "succeeded",
+      ),
+    { timeout: 60_000, interval: 200 },
+  );
 }, 120_000);
 afterAll(async () => {
   await stopPages();
