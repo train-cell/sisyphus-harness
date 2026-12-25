@@ -85,6 +85,21 @@ describe("a run that asks what was said earlier", () => {
     );
   });
 
+  it("does not call the task of a scheduled job the word of the person", async () => {
+    const { system } = shop.at;
+    const { run_id } = await talked("Πού μένει η φάλαινα;", "Στη θάλασσα.");
+    const { project_id } = (await system.call("run.get", { run_id })).contract.project;
+    const { session_id } = await system.call("ledger.session_create", {
+      ...{ surface: "cron", mode: "accept_edits", model_profile: MODEL, project_id },
+    });
+    const entry = { turn_index: 1, role: "user", body: "Μέτρα κάθε φάλαινα.", project_id };
+    await system.call("ledger.append_entry", { session_id, ...entry });
+    const { told } = await answersTo([past({ query: "φάλαινα" })]);
+    const who = placesIn(told[0]).map((place) => [place.text, place.who]);
+    expect(who).toContainEqual(["Μέτρα κάθε φάλαινα.", "a job of the harness"]);
+    expect(who).toContainEqual(["Πού μένει η φάλαινα;", "user"]);
+  });
+
   it("opens one place whole, and goes on where it was cut", async () => {
     const long = `${"Αρχή. ".repeat(3_000)}Το σύνθημα είναι ανεμώνη. ${"Τέλος. ".repeat(3_000)}`;
     await talked("Πες μου πολλά.", long);

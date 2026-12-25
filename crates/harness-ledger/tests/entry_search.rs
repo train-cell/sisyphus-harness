@@ -680,6 +680,9 @@ fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_
     let told_nobody = talk(&ledger, "waits", false, None);
     let stays = [
         talk(&ledger, "local", true, set_up(true)),
+        // Its contract is all that says it: it ended before it had asked a model.
+        talk(&ledger, "promised", true, None),
+        talk(&ledger, "torn", false, set_up(false)),
         // A program of somebody else was allowed, and the model of the task still worked here.
         talk(&ledger, "mixed", false, set_up(true)),
         talk(&ledger, "unsaid", false, Some(json!({"phase": "setup"}))),
@@ -700,12 +703,16 @@ fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_
         "DELETE FROM stream_events WHERE run_id = 'run-forgotten' AND run_seq = 1",
         "DELETE FROM stream_events WHERE run_id = 'run-gap' AND run_seq = 2",
         "UPDATE stream_events SET payload_json = '{' WHERE run_id = 'run-damaged' AND run_seq = 2",
+        "UPDATE runs SET contract_json = '{' WHERE run_id = 'run-torn'",
     ] {
         assert_eq!(raw.execute(damage, []).unwrap(), 1);
     }
     let query = "κωδικός";
     let words = words(query);
-    let base = question(ONE, query, &words);
+    let base = EntrySearch {
+        limit: 50,
+        ..question(ONE, query, &words)
+    };
     let found = |asked: EntrySearch<'_>| {
         let mut ids = ids(&search(&ledger, &asked, no_text).unwrap());
         ids.sort();
@@ -720,7 +727,7 @@ fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_
         }),
         expected
     );
-    assert_eq!(found(base).len(), 10, "without the wish nothing is hidden");
+    assert_eq!(found(base).len(), 12, "without the wish nothing is hidden");
     for entry in [&away, &told_nobody] {
         assert!(entry_search::place(&ledger, ONE, entry, true).is_ok());
     }
