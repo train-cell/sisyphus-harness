@@ -1,21 +1,48 @@
-/** `gateway whatsapp allow-approvals` and `gateway whatsapp deny-approvals`: the owner lets the WhatsApp account of the owner answer approvals, and takes that back (D49). */
-import { allowApprovals, denyApprovals } from "@harness/gateways";
+/**
+ * `gateway whatsapp ACTION`: the WhatsApp channel on this computer (plan §13, H14, D49). `allow-approvals` and `deny-approvals`: the owner lets
+ * the WhatsApp account of the owner answer approvals, and takes that back. `status` shows whether the channel is on, set up and its library
+ * installed. `setup` writes the owner's number and the assistant's, and stops before the pairing of a phone, which the owner starts. `remove`
+ * takes the device back and deletes the folder of the channel, and nothing else, after a question. The channel itself is switched on with
+ * `flags set gateway.whatsapp on`.
+ */
+import {
+  allowApprovals,
+  denyApprovals,
+  isOn,
+  loadSocketLibrary,
+  pluginFolder,
+  removePluginFolder,
+  setupPlan,
+  WHATSAPP_FLAG,
+} from "@harness/gateways";
 import { BRAND } from "@harness/protocol";
-import type { Command } from "../command.ts";
+import { askYes } from "../ask.ts";
+import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
-import { EXIT } from "../exit.ts";
+import { EXIT, type ExitCode } from "../exit.ts";
 
-const ACTIONS = ["allow-approvals", "deny-approvals"] as const;
+const ACTIONS = ["allow-approvals", "deny-approvals", "status", "setup", "remove"] as const;
+const MARK = { done: "✓", owner: "→", "pending-live": "·", stopped: "■" } as const;
 
 export const gatewayWhatsapp: Command = {
   name: "gateway whatsapp",
   places: ["ACTION"],
   options: {},
-  summary: "let the WhatsApp account of the owner answer approvals, or take that back",
-  help: `ACTION is allow-approvals or deny-approvals. Until the first one is done, a card in WhatsApp says to answer at the computer.
+  summary:
+    "the WhatsApp channel: its status, its set-up, its removal, and the approvals of the owner's account",
+  help: `ACTION is one of:
+  allow-approvals   the WhatsApp account of the owner answers approvals. Until then a card in WhatsApp says to answer at the computer
+  deny-approvals    takes that back
+  status            whether the channel is on, set up, and its library installed
+  setup             what is still to do, step by step. It stops before the pairing of your phone, which you start yourself
+  remove            takes the device back and deletes the folder of the channel, after a question. Nothing else is touched
 Example: ${BRAND.command} gateway whatsapp allow-approvals`,
-  async run({ given, output, kernel, look }) {
+  async run(invocation) {
+    const { given, output, kernel, look } = invocation;
     const action = given.places[0] ?? "";
+    if (action === "status") return status(invocation);
+    if (action === "setup") return setup(invocation);
+    if (action === "remove") return remove(invocation);
     if (action === "allow-approvals") {
       const device_id = await allowApprovals(
         await kernel.owner(),
@@ -39,3 +66,52 @@ Example: ${BRAND.command} gateway whatsapp allow-approvals`,
     );
   },
 };
+
+async function status(invocation: Invocation): Promise<ExitCode> {
+  const { kernel, output, look } = invocation;
+  const system = await kernel.system();
+  const on = await isOn(system, WHATSAPP_FLAG);
+  const numbers = ["APP_WHATSAPP_OWNER", "APP_WHATSAPP_ACCOUNT"].every(
+    (name) => (invocation.io.env[name] ?? "") !== "",
+  );
+  const library = await loadSocketLibrary(system).then(
+    () => "installed",
+    () => "not installed",
+  );
+  const lines = [
+    `channel: ${on ? "on" : "off"} (${BRAND.command} flags set ${WHATSAPP_FLAG.flag_id} on|off)`,
+    `numbers: ${numbers ? "given in APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT" : "not given: set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT"}`,
+    `library: ${library}`,
+  ];
+  output.result({ on, numbers, library }, () => lines.map((line) => look.quiet(line)).join("\n"));
+  return EXIT.success;
+}
+
+async function setup(invocation: Invocation): Promise<ExitCode> {
+  const { kernel, output, look } = invocation;
+  const plan = await setupPlan(await kernel.system(), "both");
+  output.result({ steps: plan.steps, stoppedAt: plan.stoppedAt }, () =>
+    [look.quiet(plan.notice), ...plan.steps.map((step) => `${MARK[step.state]} ${step.text}`)].join(
+      "\n",
+    ),
+  );
+  return EXIT.success;
+}
+
+async function remove(invocation: Invocation): Promise<ExitCode> {
+  const { io, kernel, output, look } = invocation;
+  const yes = await askYes(
+    io,
+    `Take the WhatsApp device back, and delete the folder ${pluginFolder("$APP_HOME")}? Nothing else is touched.`,
+    "nothing was removed",
+  );
+  if (!yes) return EXIT.success;
+  await denyApprovals(await kernel.owner(), kernel.appHome);
+  const removed = removePluginFolder(kernel.appHome);
+  output.result({ removed }, () =>
+    removed
+      ? `${look.good("✓")} the WhatsApp device is taken back and its folder is deleted`
+      : look.quiet("there was no folder of the WhatsApp channel"),
+  );
+  return EXIT.success;
+}

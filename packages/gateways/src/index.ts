@@ -1,4 +1,6 @@
 /** Public surface of @harness/gateways: the message shapes, the core path, the outbox worker and the mock transport (plan §13). */
+
+export { VOICE_FLAGS, type VoiceFlag } from "@harness/voice";
 export {
   Allowlist,
   type ChannelRules,
@@ -69,6 +71,11 @@ export {
 export { type TakerOptions, takeWebhooks } from "./webhooks/taker.ts";
 export { startWhatsapp, type WhatsAppChannel, type WhatsAppOptions } from "./whatsapp/channel.ts";
 export { allowApprovals, denyApprovals } from "./whatsapp/device.ts";
+export { removePluginFolder } from "./whatsapp/folder.ts";
+export { canonicalId } from "./whatsapp/identity.ts";
+export { loadSocketLibrary, SOCKET_LIBRARY, WHATSAPP_FLAG } from "./whatsapp/loader.ts";
+export { assertZeroExternalEgress } from "./whatsapp/mock-mode.ts";
+export { pluginFolder } from "./whatsapp/paths.ts";
 export {
   type ChangeFacts,
   codeOf,
@@ -77,6 +84,7 @@ export {
   type ReviewPort,
   type Ring,
 } from "./whatsapp/review.ts";
+export { type SetupPlan, type SetupStep, setupPlan } from "./whatsapp/setup.ts";
 export {
   answerWithTask,
   type PhoneTask,
@@ -84,3 +92,4 @@ export {
   type TaskPort,
   taskText,
 } from "./whatsapp/task.ts";
+export { type Language, languageOf, say } from "./whatsapp/words.ts";

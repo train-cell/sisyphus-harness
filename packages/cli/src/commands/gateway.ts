@@ -4,18 +4,27 @@
  */
 import { SystemClock } from "@harness/cron";
 import {
+  assertZeroExternalEgress,
+  canonicalId,
   type Door,
   GATEWAY_FLAGS,
   gatewayModeOf,
   isOn,
+  languageOf,
   listTokens,
+  loadSocketLibrary,
+  say,
   startLocalApi,
   startWebhooks,
+  startWhatsapp,
   type Trouble,
+  WHATSAPP_FLAG,
+  type WhatsAppChannel,
 } from "@harness/gateways";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import { numberOf, textOf } from "../arguments.ts";
+import { messageOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
 import { NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
@@ -23,6 +32,7 @@ import { apiPorts } from "../gateway/api-ports.ts";
 import { startTaker } from "../gateway/calendar.ts";
 import { readHooks } from "../gateway/hooks-file.ts";
 import { keepKernel } from "../gateway/keep-kernel.ts";
+import type { Io } from "../io.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { MODE_HELP, modeOf } from "../work/contract.ts";
 import { projectAt } from "../work/project.ts";
@@ -59,7 +69,10 @@ ${BUDGET_HELP}`,
 
 async function serve(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
-  gatewayModeOf(io.env);
+  const noteLine = (line: string) => output.note(look.warn(line));
+  // The library mode is the real transport: it is refused here, or told what the library needs (see `connectWhatsapp`).
+  const isLibrary = io.env.APP_GATEWAY_MODE === "library";
+  if (!isLibrary) gatewayModeOf(io.env);
   // What is wrong in the words is said before anything listens.
   const [port, hooksPort] = [
     portIn(given, "port", API_PORT),
@@ -69,9 +82,15 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   capsOf(given);
   const system = await kernel.system();
   const { api: hasApi, webhooks: hasHooks } = await switched(system);
-  if (!hasApi && !hasHooks)
+  const hasWhatsapp = await isOn(system, WHATSAPP_FLAG);
+  if (isLibrary) {
+    if (!hasWhatsapp) gatewayModeOf(io.env);
+    await connectWhatsapp(io, system, kernel.appHome, new SystemClock(), noteLine);
+    return EXIT.success;
+  }
+  if (!hasApi && !hasHooks && !hasWhatsapp)
     throw new NotAvailable(
-      `everything here is switched off. For the local API: ${BRAND.command} flags set ${GATEWAY_FLAGS.api.flag_id} on. For webhooks: ${BRAND.command} flags set ${GATEWAY_FLAGS.webhooks.flag_id} on`,
+      `everything here is switched off. For WhatsApp: ${BRAND.command} flags set ${WHATSAPP_FLAG.flag_id} on. For the local API: ${BRAND.command} flags set ${GATEWAY_FLAGS.api.flag_id} on. For webhooks: ${BRAND.command} flags set ${GATEWAY_FLAGS.webhooks.flag_id} on`,
     );
   const hooks = () => readHooks(kernel.appHome);
   // A file that is wrong is better noticed here than by a sender.
@@ -86,6 +105,7 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   const clock = new SystemClock();
   const taker = hasHooks ? startTaker(system, hooks, note) : null;
   const doors: Door[] = [];
+  let whatsapp: WhatsAppChannel | null = null;
   try {
     if (hasApi) {
       const found = await projectAt(textOf(given, "project") ?? io.cwd, io.env);
@@ -107,9 +127,13 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
       doors.push(door);
       webhooks = `${door.url}/hooks/`;
     }
-    output.result({ api, webhooks, channels: [] }, () =>
+    if (hasWhatsapp) whatsapp = await connectWhatsapp(io, system, kernel.appHome, clock, noteLine);
+    output.result({ api, webhooks, channels: whatsapp === null ? [] : ["whatsapp"] }, () =>
       [
         ...(api === null ? [] : [`${look.good("✓")} the local API is at ${look.strong(api)}`]),
+        ...(whatsapp === null
+          ? []
+          : [`${look.good("✓")} the WhatsApp channel is connected (mock mode)`]),
         ...(webhooks === null
           ? []
           : [`${look.good("✓")} webhooks are taken at ${look.strong(`${webhooks}NAME`)}`]),
@@ -121,10 +145,17 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
       output.note(
         look.warn(`no sender is set up yet: ${BRAND.command} gateway hook NAME --event EVENT`),
       );
-    output.note(look.quiet("no channel for messages is connected. Ctrl-C closes it"));
+    output.note(
+      look.quiet(
+        whatsapp === null
+          ? "no channel for messages is connected. Ctrl-C closes it"
+          : "Ctrl-C closes it",
+      ),
+    );
     await untilStopped(io.interrupted);
   } finally {
     // The runs whose callers wait here are stopped before the connection to the kernel ends.
+    await whatsapp?.close();
     await Promise.all(doors.map((door) => door.close()));
     await taker?.stop();
     await keeper.stop();
@@ -159,3 +190,63 @@ const untilStopped = (interrupted: AbortSignal): Promise<void> =>
     if (interrupted.aborted) done();
     interrupted.addEventListener("abort", () => done(), { once: true });
   });
+
+/**
+ * Connects the WhatsApp channel of the owner (plan §13, H14). The mock mode talks to a played transport on this computer, and to nothing
+ * else; its numbers come from `APP_WHATSAPP_OWNER` and `APP_WHATSAPP_ACCOUNT`. The library mode is the real transport, which this build does
+ * not connect: it says what the library needs, and ends with exit 6.
+ */
+async function connectWhatsapp(
+  io: Io,
+  system: KernelClient,
+  appHome: string,
+  clock: SystemClock,
+  note: (line: string) => void,
+): Promise<WhatsAppChannel | null> {
+  if (io.env.APP_GATEWAY_MODE === "library") {
+    try {
+      await loadSocketLibrary(system);
+    } catch (error) {
+      throw new NotAvailable(`${messageOf(error)}. Next: ${BRAND.command} gateway whatsapp status`);
+    }
+    throw new NotAvailable(
+      "this build connects WhatsApp only in the mock mode: set APP_GATEWAY_MODE=mock and APP_WHATSAPP_MOCK_URL",
+    );
+  }
+  const owner = canonicalId(io.env.APP_WHATSAPP_OWNER ?? "");
+  const account = canonicalId(io.env.APP_WHATSAPP_ACCOUNT ?? "");
+  if (owner === undefined || account === undefined)
+    throw new NotAvailable(
+      `the WhatsApp channel is on but has no numbers: set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT. Next: ${BRAND.command} gateway whatsapp status`,
+    );
+  const url = io.env.APP_WHATSAPP_MOCK_URL;
+  if (url === undefined || url === "")
+    throw new NotAvailable(
+      "the mock mode needs APP_WHATSAPP_MOCK_URL: the address of the played transport",
+    );
+  try {
+    assertZeroExternalEgress(url);
+  } catch (error) {
+    throw new NotAvailable(messageOf(error));
+  }
+  return startWhatsapp({
+    kernel: system,
+    appHome,
+    env: { APP_GATEWAY_MODE: "mock" },
+    clock,
+    url,
+    account,
+    ownerChat: `${owner}@s.whatsapp.net`,
+    rules: {
+      allowed_senders: [owner],
+      groups_enabled: false,
+      allowed_groups: [],
+      mention: "@assistant",
+      max_replies_per_minute: 30,
+    },
+    // The free text of the owner gets a run in the product; this build has none, so the answer says so.
+    answer: async (request) => say("not_built", languageOf(request.text ?? "")),
+    projects: async () => [],
+    note: (event) => note(`! ${oneLine(`${event.code}: ${event.detail}`, 400)}`),
+  });
+}
