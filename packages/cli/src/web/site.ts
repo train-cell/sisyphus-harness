@@ -2,7 +2,8 @@
  * The setup of the person, as the command line keeps it, given to the server as its `site` port (plan Appendix C). The models file
  * (`config/models.json`) and the persona file (`SOUL.md`) are read and written here with the command's own rules: the same file, the
  * same validation, the same private mode. A key is a NAME in the file and never its value: the value is in the kernel, and nothing
- * here reads it. A write names the digest of what was read; a file that changed since is not written.
+ * here reads it. A write names the revision of what was read, and the revision is compared in the same turn as the write: a change that
+ * came in since the read is not written. The turns of one app home wait for each other.
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -15,13 +16,20 @@ import type {
   SiteSoul,
   SiteSoulChange,
 } from "@harness/bff";
-import { MODELS_FILE, type ModelsFile, modelsIn, NO_MODELS } from "../models/settings.ts";
+import { type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/settings.ts";
 import { changeModels } from "../models/write.ts";
 import { writePrivate } from "../private-file.ts";
 
 const SOUL_FILE = "SOUL.md";
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+/**
+ * The revision of the models as the command reads them: a digest of the file as it was parsed, so the same models have the same revision
+ * whatever their spacing is. Null when there is no file.
+ */
+const revisionOf = (file: ModelsFile): string | null =>
+  file === NO_MODELS ? null : digestOf(JSON.stringify(file));
 
 /** The text of a file of the person, or null when there is no such file. */
 async function textOf(place: string): Promise<string | null> {
@@ -33,15 +41,17 @@ async function textOf(place: string): Promise<string | null> {
   }
 }
 
-/** The models of the person, read from the same text that the digest names, so the two never disagree. */
-async function modelsOf(
-  appHome: string,
-): Promise<{ readonly file: ModelsFile; readonly revision: string | null }> {
-  const text = await textOf(join(appHome, MODELS_FILE));
-  return text === null
-    ? { file: NO_MODELS, revision: null }
-    : { file: modelsIn(text), revision: digestOf(text) };
+/** A write that named a revision the file does not have now. Nothing is written. */
+class Stale extends Error {
+  readonly revision: string | null;
+  constructor(revision: string | null) {
+    super("the file changed since it was read");
+    this.revision = revision;
+  }
 }
+
+/** A file that the reader of the command would refuse. Nothing is written. */
+class Refused extends Error {}
 
 function viewOf(file: ModelsFile, revision: string | null): SiteModels {
   return {
@@ -90,42 +100,62 @@ function fileFor(before: ModelsFile, next: SiteModelsWrite): ModelsFile {
   };
 }
 
+/** The last turn of each app home. A turn waits for the one before it, so no two writes of one server read the same revision. */
+const turns = new Map<string, Promise<unknown>>();
+
+/** Runs a job after the turns that came before it on the same app home, and gives the job's answer or error to its caller. */
+function oneAtATime<T>(appHome: string, job: () => Promise<T>): Promise<T> {
+  const before = turns.get(appHome) ?? Promise.resolve();
+  const turn = before.then(job);
+  // intentionally ignored: the next turn waits for this one whatever it did, and this caller gets the error from `turn` itself
+  turns.set(
+    appHome,
+    turn.catch(() => undefined),
+  );
+  return turn;
+}
+
 /** The site port for the app home of this person. */
 export function siteOf(appHome: string): Site {
   return {
     models: async () => {
-      const { file, revision } = await modelsOf(appHome);
-      return viewOf(file, revision);
+      const file = await readModels(appHome);
+      return viewOf(file, revisionOf(file));
     },
-    changeModels: async (expected, next): Promise<SiteModelsChange> => {
-      const current = await modelsOf(appHome);
-      if (current.revision !== expected) return { kind: "stale", revision: current.revision };
-      const built = fileFor(current.file, next);
-      // The file that would be written is checked by the reader's rules first: a file that the reader refuses is not written.
-      try {
-        modelsIn(`${JSON.stringify(built, null, 2)}\n`);
-      } catch (error) {
-        return {
-          kind: "refused",
-          reason: error instanceof Error ? error.message : "the file is not valid",
-        };
-      }
-      await changeModels(appHome, () => built);
-      return {
-        kind: "written",
-        models: viewOf(built, digestOf(`${JSON.stringify(built, null, 2)}\n`)),
-      };
-    },
+    changeModels: (expected, next) =>
+      oneAtATime(appHome, async (): Promise<SiteModelsChange> => {
+        try {
+          const after = await changeModels(appHome, (before) => {
+            // The revision is that of the file as it is in this turn, so the write follows the comparison without a read in between.
+            const now = revisionOf(before);
+            if (now !== expected) throw new Stale(now);
+            const built = fileFor(before, next);
+            // The file that would be written is checked by the reader's rules first: a file that the reader refuses is not written.
+            try {
+              modelsIn(`${JSON.stringify(built, null, 2)}\n`);
+            } catch (error) {
+              throw new Refused(error instanceof Error ? error.message : "the file is not valid");
+            }
+            return built;
+          });
+          return { kind: "written", models: viewOf(after, revisionOf(after)) };
+        } catch (error) {
+          if (error instanceof Stale) return { kind: "stale", revision: error.revision };
+          if (error instanceof Refused) return { kind: "refused", reason: error.message };
+          throw error;
+        }
+      }),
     soul: async (): Promise<SiteSoul> => {
       const text = await textOf(join(appHome, SOUL_FILE));
       return { text: text ?? "", revision: text === null ? null : digestOf(text) };
     },
-    writeSoul: async (expected, text): Promise<SiteSoulChange> => {
-      const current = await textOf(join(appHome, SOUL_FILE));
-      const revision = current === null ? null : digestOf(current);
-      if (revision !== expected) return { kind: "stale", revision };
-      await writePrivate(join(appHome, SOUL_FILE), text);
-      return { kind: "written", revision: digestOf(text) };
-    },
+    writeSoul: (expected, text) =>
+      oneAtATime(appHome, async (): Promise<SiteSoulChange> => {
+        const current = await textOf(join(appHome, SOUL_FILE));
+        const revision = current === null ? null : digestOf(current);
+        if (revision !== expected) return { kind: "stale", revision };
+        await writePrivate(join(appHome, SOUL_FILE), text);
+        return { kind: "written", revision: digestOf(text) };
+      }),
   };
 }

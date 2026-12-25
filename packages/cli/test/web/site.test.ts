@@ -125,6 +125,33 @@ describe("the setup of the person, through the command line's own functions", ()
     expect(changed.models.routing).toMatchObject({ models: ["lab/small"], local_only: true });
   });
 
+  it("two changes of the providers at once on one revision: exactly one is written, and the other hears stale", async () => {
+    const site = siteOf(join(home, "race"));
+    const start = await site.models();
+    const [first, second] = await Promise.all([
+      site.changeModels(start.revision, { default: "lab/small", providers: [provider] }),
+      site.changeModels(start.revision, {
+        default: "lab/small",
+        providers: [{ ...provider, base_url: "http://127.0.0.1:9/other" }],
+      }),
+    ]);
+    expect([first.kind, second.kind].sort()).toEqual(["stale", "written"]);
+    const loser = [first, second].find((one) => one.kind === "stale");
+    expect(loser).toEqual({ kind: "stale", revision: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    // The file has the change that won, and only that one.
+    const won = [first, second].find((one) => one.kind === "written");
+    expect((await site.models()).revision).toBe(won?.kind === "written" ? won.models.revision : "");
+  });
+
+  it("two changes of the persona at once on one revision: exactly one is written, and the other hears stale", async () => {
+    const site = siteOf(join(home, "soul-race"));
+    const [first, second] = await Promise.all([
+      site.writeSoul(null, "# first\n"),
+      site.writeSoul(null, "# second\n"),
+    ]);
+    expect([first.kind, second.kind].sort()).toEqual(["stale", "written"]);
+  });
+
   it("the persona is read and written whole, and a write names the digest that was read", async () => {
     const app = join(home, "soul");
     const site = siteOf(app);
