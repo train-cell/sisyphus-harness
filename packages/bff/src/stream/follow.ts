@@ -4,7 +4,7 @@
  * without what the reader has already. What cannot be given any more becomes a reset with the run as it stands.
  */
 import { type FollowOptions, KernelError } from "@harness/protocol";
-import { isLost, type KernelClient } from "../kernel.ts";
+import { isLost, type KernelClient, read } from "../kernel.ts";
 import type { KernelLine } from "../sessions.ts";
 import type { ResetReason, Run, RunEvent, StreamMessage } from "../wire.ts";
 import { type Held, type Limits, LiveBuffer } from "./buffer.ts";
@@ -13,7 +13,7 @@ import { type Held, type Limits, LiveBuffer } from "./buffer.ts";
 const LIMITS: Limits = { events: 1_000, bytes: 8 << 20 };
 const PAGE = 500;
 /** So often in a row the kernel is looked for before the reader is told that it is not there. */
-const MOST_LOSSES = 10;
+export const MOST_LOSSES = 10;
 /** Without a new event in between, a second jump at the same place means that the record itself is broken. */
 const MOST_JUMPS = 3;
 
@@ -114,6 +114,27 @@ export async function* follow(
   }
 }
 
+/** The last events up to this one, at most so many. What the record has not any more is left out. */
+export async function eventsBefore(
+  line: KernelLine,
+  run_id: string,
+  cursor: number,
+  most: number,
+): Promise<readonly RunEvent[]> {
+  const found: RunEvent[] = [];
+  for (let after_seq = Math.max(0, cursor - most); after_seq < cursor; ) {
+    const limit = Math.min(PAGE, cursor - after_seq);
+    const page = await read(line, (kernel) =>
+      kernel.call("run.events", { run_id, after_seq, limit }),
+    );
+    const last = page.events.at(-1);
+    if (page.reset !== undefined || last === undefined) break;
+    found.push(...page.events);
+    after_seq = last.run_seq;
+  }
+  return found;
+}
+
 /** Reads on without waiting for the reader, so that a slow one holds up nobody and fills nothing but this buffer. */
 function gather(
   client: KernelClient,
@@ -129,11 +150,11 @@ function gather(
     onReset: ({ cursor, snapshot }) =>
       buffer.put({ kind: "reset", why: "expired", cursor, run: snapshot }),
   };
-  const read = async () => {
+  const readOn = async () => {
     for await (const event of client.follow(runId, mark, options)) buffer.put(heldOf(event));
     buffer.put({ kind: "end" });
   };
-  read().catch((error: unknown) => buffer.fail(error));
+  readOn().catch((error: unknown) => buffer.fail(error));
 }
 
 const heldOf = (event: RunEvent): Held => ({
@@ -160,12 +181,12 @@ const jumped = (runId: string, cursor: number) =>
   });
 
 /** A kernel that stops in the middle of an answer lets the call run out of time. */
-const isGone = (error: unknown): boolean =>
+export const isGone = (error: unknown): boolean =>
   isLost(error) || (error instanceof KernelError && error.code === "ERR_DEADLINE");
 
-const pauseAfter = (losses: number): number => Math.min(2_000, 50 * 2 ** losses);
+export const pauseAfter = (losses: number): number => Math.min(2_000, 50 * 2 ** losses);
 
-function pause(ms: number, signal: AbortSignal): Promise<void> {
+export function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((done) => {
     const finish = () => {
       clearTimeout(timer);

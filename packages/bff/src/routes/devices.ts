@@ -29,7 +29,8 @@ export function deviceRoutes(app: App, server: Server): void {
     const invitation = made.invitation;
     if (invitation === null) throw new Error("the kernel gave no invitation to the owner");
     const { words, until } = server.pairings.offer(invitation.code, session);
-    return answer(c, { words, expires_at: new Date(until).toISOString() }, 201);
+    const offer = { words, expires_at: new Date(until).toISOString() };
+    return answer(c, offer, 201, null, { asIs: ["words"] });
   });
 
   // The device sends the words and its name. It gets its own session, bound to its ID, and nothing else of the owner's.
@@ -57,14 +58,18 @@ export function deviceRoutes(app: App, server: Server): void {
       // Only over HTTPS, which is the home-network listener.
       secure: server.secure,
     });
-    return answer(
-      c,
-      {
-        device: { device_id: device.device_id, name: device.name, paired_at: device.paired_at },
-        csrf_token: session.csrf,
-      },
-      201,
-    );
+    const { device_id, paired_at } = device;
+    const paired = {
+      device: { device_id, name: device.name, paired_at },
+      csrf_token: session.csrf,
+    };
+    try {
+      return await answer(c, paired, 201, null, { asIs: ["csrf_token"] });
+    } catch (error) {
+      // The device never gets the token of its session, so nobody could use what was paired.
+      server.sessions.endDevice(device_id);
+      return takenBack(line, device_id, error);
+    }
   });
 
   route(app, server, "DELETE", "/api/v1/devices/:id", async (c, session, input) => {

@@ -6,6 +6,7 @@ import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { parseStrict } from "@harness/protocol";
 import { type WebSocket, WebSocketServer } from "ws";
+import type { Cleaner } from "../clean.ts";
 import { ApiError, apiErrorOf, badRequest, failureOf } from "../errors.ts";
 import { type Address, check } from "../guard.ts";
 import { runFor } from "../kernel.ts";
@@ -18,7 +19,8 @@ import {
   STREAM_PROTOCOL,
   TICKET_PREFIX,
 } from "../wire.ts";
-import { type FollowRequest, follow } from "./follow.ts";
+import { followClean } from "./clean.ts";
+import type { FollowRequest } from "./follow.ts";
 import type { Places } from "./places.ts";
 import { ALIVE_MS } from "./sse.ts";
 
@@ -34,6 +36,8 @@ export interface SocketOptions {
   /** Whose sessions this listener takes. */
   readonly kind: SessionKind;
   readonly places: Places;
+  /** Takes the stored secrets out of what is sent. */
+  readonly cleaner: Cleaner;
   readonly address: () => Address;
   readonly follow?: Pick<FollowRequest, "limits" | "pauseMs">;
   readonly aliveMs?: number;
@@ -167,14 +171,16 @@ class Line {
       await stillPaired(this.#options.sessions, this.#session);
       await runFor(this.#session, runId);
       const line = this.#session.kernel;
-      for await (const message of follow({ line, runId, after, signal, ...this.#options.follow })) {
+      const request = { line, runId, after, signal, ...this.#options.follow };
+      for await (const message of followClean(request, this.#options.cleaner)) {
         this.#say({ run_id: runId, ...message });
         await this.#drained(signal);
       }
     };
     read()
-      .catch((error: unknown) => {
-        if (!signal.aborted) this.#say({ run_id: runId, type: "failure", error: failureOf(error) });
+      .catch(async (error: unknown) => {
+        const clean = await this.#options.cleaner.failure(error);
+        if (!signal.aborted) this.#say({ run_id: runId, type: "failure", error: failureOf(clean) });
       })
       .finally(() => {
         this.#runs.delete(runId);

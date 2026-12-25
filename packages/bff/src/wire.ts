@@ -178,6 +178,8 @@ export interface BlobPart {
   readonly total: number;
   readonly next_offset: number | null;
   readonly data_base64: string;
+  /** Whether a stored secret is hidden in this part. Each byte of it is a `*` then, so the places of all others stay. */
+  readonly redacted: boolean;
 }
 
 export interface Health {

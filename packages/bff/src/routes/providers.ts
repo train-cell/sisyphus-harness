@@ -129,13 +129,9 @@ export function providerRoutes(app: App, server: Server): void {
         };
       }),
     );
-    return answer(c, {
-      revision: view.revision,
-      default: view.default,
-      providers,
-      routing: view.routing,
-      ask_ports: view.ask_ports,
-    });
+    const { revision, routing, ask_ports } = view;
+    const shown = { revision, default: view.default, providers, routing, ask_ports };
+    return answer(c, shown, 200, null, { tells: true });
   });
 
   route(app, server, "GET", "/api/v1/providers/models", async (c) => {
@@ -165,7 +161,11 @@ export function providerRoutes(app: App, server: Server): void {
         { act: "providers", expected, next_sha256: digestOf(next) },
         "stays",
         async () => {
-          const change = await siteOf(server).changeModels(expected, next);
+          const site = siteOf(server);
+          const now = await site.models();
+          // Another version is refused below for that, whatever is in it.
+          if (now.revision === expected) await server.cleaner.mayReplace(now, next);
+          const change = await site.changeModels(expected, next);
           if (change.kind === "stale")
             throw new ApiError(
               409,
@@ -179,7 +179,9 @@ export function providerRoutes(app: App, server: Server): void {
     );
   });
 
-  route(app, server, "GET", "/api/v1/soul", async (c) => answer(c, await siteOf(server).soul()));
+  route(app, server, "GET", "/api/v1/soul", async (c) =>
+    answer(c, await siteOf(server).soul(), 200, null, { tells: true }),
+  );
 
   route(app, server, "PUT", "/api/v1/soul", async (c, session, input) => {
     const expected = expectedIn(input.fields);
@@ -194,7 +196,10 @@ export function providerRoutes(app: App, server: Server): void {
         { act: "soul", expected, text_sha256: digestOf(text) },
         "stays",
         async () => {
-          const change = await siteOf(server).writeSoul(expected, text);
+          const site = siteOf(server);
+          const now = await site.soul();
+          if (now.revision === expected) await server.cleaner.mayReplace(now.text, text);
+          const change = await site.writeSoul(expected, text);
           if (change.kind === "stale")
             throw new ApiError(
               409,

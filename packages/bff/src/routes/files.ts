@@ -17,7 +17,6 @@ import { ApiError, badRequest, notFound } from "../errors.ts";
 import { read, runFor } from "../kernel.ts";
 import { allows, type Session } from "../sessions.ts";
 import type { BlobPart, DiffView, Run } from "../wire.ts";
-import { systemOf } from "./sessions.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
 /** The most that the kernel gives at once. */
@@ -221,18 +220,14 @@ export function fileRoutes(app: App, server: Server): void {
       );
     const file = await textOf(place);
     if (file === null) throw notFound();
-    // Every text that leaves the server has the stored secret values replaced by the kernel's redactor, as the other rows do. The digest
-    // stays the one of the real bytes, so the page can check the file it has.
-    const clean = await read(systemOf(server), (kernel) =>
-      kernel.call("trust.redact", { text: file.text }),
-    );
-    return answer(c, {
+    // The digest stays the one of the real bytes, so the page can check the file it has, also when a secret in it is hidden.
+    const shown = {
       path: place.relative,
-      text: clean.text,
+      text: file.text,
       sha256: file.sha256,
       line_end: file.text.includes("\r\n") ? "\r\n" : file.text.includes("\n") ? "\n" : null,
-      redacted: clean.text !== file.text,
-    });
+    };
+    return answer(c, shown, 200, null, { tells: true });
   });
 
   /**
@@ -284,12 +279,11 @@ export function fileRoutes(app: App, server: Server): void {
     // Content belongs to a project. The kernel gives it to no other one, whoever asks.
     const { project_id } = run;
     if (project_id === undefined) throw notFound();
+    // The secrets go out of the bytes, because nobody would find them in base64. The kernel does it, which also sees the ends of the part.
     const part = await read(session.kernel, (kernel) =>
       kernel.call("store.get_blob", {
-        project_id,
-        sha256,
-        offset: Number(typed),
-        length: PART_BYTES,
+        ...{ project_id, sha256, offset: Number(typed), length: PART_BYTES },
+        redacted: true,
       }),
     );
     const bytes = Buffer.from(part.data_hex, "hex");
@@ -301,8 +295,9 @@ export function fileRoutes(app: App, server: Server): void {
       next_offset: end < part.total ? end : null,
       // Never as a type that a browser would show by itself.
       data_base64: bytes.toString("base64"),
+      redacted: part.redacted === true,
     };
-    return answer(c, blob);
+    return answer(c, blob, 200, null, { asIs: ["data_base64"] });
   });
 }
 

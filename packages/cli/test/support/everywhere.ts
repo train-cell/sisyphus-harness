@@ -44,9 +44,10 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
   );
   // Nobody can read this one, and the list names its folder.
   own(`hooks/${word}/hook.json`, "{}");
-  const skill = (name: string) =>
-    `---\nname: ${name}\ndescription: Μιλά για ${word}\n---\nΔιάβασε αργά το ${word}.\n`;
-  own(`skills/${word}/SKILL.md`, skill(word));
+  file(
+    shop.inProject(`.agents/skills/${word}/SKILL.md`),
+    `---\nname: ${word}\ndescription: Μιλά για ${word}\n---\nΔιάβασε αργά το ${word}.\n`,
+  );
   file(shop.inProject("by-hand.txt"), `by hand ${word}\n`);
   file(shop.inProject(`name-${word}.txt`), "a name\n");
   file(

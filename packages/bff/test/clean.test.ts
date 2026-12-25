@@ -1,0 +1,106 @@
+/**
+ * The one writer of the answers (plan §6.4): it asks the redactor of the kernel for every text of an answer and shows nothing when it
+ * cannot. What each row of the table shows is in `packages/cli/test/web/secrets.test.ts`, and the streams are in `secret-streams.test.ts`.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Cleaner } from "../src/clean.ts";
+import { ApiError } from "../src/errors.ts";
+import { KernelLine } from "../src/sessions.ts";
+import { Lab } from "./support/lab.ts";
+import { Browser, codeOf, dataOf } from "./support/web.ts";
+
+const WORD = "korydallos-7741-amvrosia-93";
+let lab: Lab;
+let line: KernelLine;
+let calls: string[];
+beforeAll(async () => {
+  lab = await Lab.open();
+  await lab.at.owner.call("trust.secret_set", { name: "probe", value: WORD });
+  line = new KernelLine(async () => {
+    const client = await lab.ports.openSystem?.();
+    if (client === undefined) throw new Error("the lab has a system connection");
+    const { call } = client;
+    // watches: how often the kernel is asked for one answer
+    client.call = ((method, params, options) => {
+      calls.push(method);
+      return call.call(client, method, params, options);
+    }) as typeof call;
+    return client;
+  });
+}, 60_000);
+afterAll(async () => {
+  line.close();
+  await lab.close();
+});
+
+describe("the texts of an answer", () => {
+  it("are asked for once, whatever number there is of them", async () => {
+    calls = [];
+    const items = Array.from({ length: 5_000 }, (_, at) => ({ id: `item-${at}-long`, name: WORD }));
+    const { value, isChanged } = await new Cleaner(line).value({ items });
+    expect(calls).toEqual(["trust.redact_many"]);
+    expect(isChanged).toBe(true);
+    expect(value).toEqual({ items: items.map((one) => ({ ...one, name: "***" })) });
+  });
+
+  it("are asked for in parts when they are more than the kernel takes at once", async () => {
+    calls = [];
+    // Each sign is an escape of six on its way, so these are far more than one line to the kernel.
+    const texts = Array.from({ length: 4 }, (_, at) => `${at}${"\u0001".repeat(300_000)} ${WORD}`);
+    const { value } = await new Cleaner(line).value(texts);
+    expect(calls.length).toBeGreaterThan(1);
+    expect(value).toEqual(texts.map((text) => text.replace(WORD, "***")));
+  });
+
+  it("are left alone when there is nothing in them, and nobody is asked about a number", async () => {
+    calls = [];
+    const plain = { a: 1, b: null, c: [true, "short"], d: { e: 0.5 } };
+    const { value, isChanged } = await new Cleaner(line).value(plain);
+    expect([value, isChanged, calls]).toEqual([plain, false, []]);
+    const same = { "ένα κείμενο": "χωρίς μυστικό εδώ" };
+    expect((await new Cleaner(line).value(same)).value).toBe(same);
+  });
+
+  it("two names that look the same without the secret stay two", async () => {
+    const { value } = await new Cleaner(line).value({ [WORD]: 1, "***": 2 });
+    expect(Object.values(value as object).sort()).toEqual([1, 2]);
+    expect(JSON.stringify(value)).not.toContain(WORD);
+  });
+
+  it("a name that every object has already is a name like any other", async () => {
+    const given = JSON.parse(`{"__proto__": {"says": "${WORD}"}, "constructor": "${WORD}"}`);
+    const { value } = await new Cleaner(line).value(given);
+    expect(JSON.stringify(value)).toBe('{"__proto__":{"says":"***"},"constructor":"***"}');
+  });
+});
+
+describe("without the kernel", () => {
+  const nobody = new Cleaner(null);
+  it("no text is shown", async () => {
+    await expect(nobody.value({ text: "λίγα λόγια" })).rejects.toMatchObject({
+      status: 503,
+      code: "ERR_UNAVAILABLE",
+    });
+  });
+
+  it("a failure keeps its code and says nothing of what it was about", async () => {
+    const error = new ApiError(404, "ERR_NOT_FOUND", `there is no ${WORD}`);
+    const { status, code, message } = await nobody.failure(error);
+    expect([status, code]).toEqual([404, "ERR_NOT_FOUND"]);
+    expect(message).not.toContain(WORD);
+  });
+
+  it("a page hears so, and nobody is signed in with an answer that they never got", async () => {
+    const { openSystem: _none, ...ports } = lab.ports;
+    const project = { id: "demo", name: "ένα έργο", branch: "main" };
+    const begin = lab.begin;
+    const server = await lab.serve({ ports: { ...ports, project, begin } });
+    const refused = await Browser.signIn(server).catch((error: Error) => error.message);
+    expect(refused).toBe("503 ERR_UNAVAILABLE");
+    const bare = await Browser.signIn(await lab.serve({ ports }));
+    const runs = await bare.get("/runs");
+    expect([runs.status, codeOf(runs)]).toEqual([503, "ERR_UNAVAILABLE"]);
+    // How the server is can be asked for all the same.
+    expect(dataOf(await bare.get("/health"))).toMatchObject({ status: "ok" });
+  });
+});

@@ -61,7 +61,8 @@ export function setupRoutes(app: App, server: Server): void {
       "stays",
       () => add({ name, event, secret, replaces }),
     );
-    return answer(c, made, 201);
+    // A secret that was made here is shown this once, to whoever has to give it to the sender.
+    return answer(c, made, 201, null, { asIs: ["value"] });
   });
 
   route(app, server, "DELETE", "/api/v1/webhooks", async (c, session, input) => {
@@ -88,7 +89,12 @@ export function setupRoutes(app: App, server: Server): void {
       input.commandId,
       { act: "tool-server-add", name, settings, replaces },
       "asks",
-      () => add({ name, settings, replaces }),
+      async () => {
+        const { servers } = replaces ? await of(server, "toolServers")() : { servers: [] };
+        const now = servers.filter((one) => one.from === "own" && one.name === name);
+        await server.cleaner.mayReplace(now, settings);
+        return add({ name, settings, replaces });
+      },
     );
     return answer(c, await of(server, "toolServers")(), 201);
   });

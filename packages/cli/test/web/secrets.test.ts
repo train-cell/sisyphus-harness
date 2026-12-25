@@ -4,13 +4,13 @@
  * answer, that it is not there any more, and that everything else, the IDs, digests, revisions and cursors that a page sends back, is still
  * the same. Every row that changes something gets the word in what it is told. A new row fails here until it stands in this file.
  */
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TABLE } from "../../../bff/src/table.ts";
 import { Phone, typeWords } from "../../../bff/test/support/home.ts";
 import type { Answer } from "../../../bff/test/support/web.ts";
 import { dataOf, send } from "../../../bff/test/support/web.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
+import { NIGHT } from "../support/changes.ts";
 import { FINDS, NOTES, type Placed, putEverywhere, TRACE, TURN } from "../support/everywhere.ts";
 import { type PageInside, pageInside } from "../support/page-inside.ts";
 import { bash, Workshop } from "../support/workshop.ts";
@@ -93,7 +93,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/flags": () => shows("/flags"),
   "/profiles": () => never("numbers for a model", "/profiles"),
   "/evolve/economics": () => ({
-    ...never("numbers for a change", "/evolve/economics"),
+    ...shows("/evolve/economics"),
     moves: ["from_utc", "to_utc"],
   }),
   "/ideas": () => shows("/ideas"),
@@ -213,6 +213,15 @@ const withoutPrice = (model: object) => ({ ...model, priced: undefined });
 const revision = async (path: string) =>
   (await page.owner.read<{ revision: string | null }>(path)).revision;
 
+/** A run that began before would take the words that the model says to the next one. */
+async function othersEnd(): Promise<void> {
+  const works = async () => {
+    const { runs } = await page.owner.read<{ runs: { run_id: string }[] }>("/runs?open=true");
+    return runs.map(({ run_id }) => run_id).filter((id) => id !== NIGHT);
+  };
+  await expect.poll(works, SLOWLY).toEqual([]);
+}
+
 const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
   "POST /auth/session": () => ({ at: "/auth/session", body: { code: WORD }, status: 401 }),
   "POST /auth/ws-ticket": () => ({ at: "/auth/ws-ticket", body: {}, status: 201 }),
@@ -252,6 +261,7 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     ...{ status: 201, repeats: true },
   }),
   "POST /sessions/:id/messages": async () => {
+    await othersEnd();
     await shop.modelSays([says(text(`Πάλι ${WORD}.`))]);
     return {
       ...{ at: `/sessions/${placed.session_id}/messages`, body: { text: `Και το ${WORD};` } },
@@ -295,7 +305,7 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
   ...Object.fromEntries(
     ["enable", "disable", "archive", "restore"].map((act) => [
       `POST /organs/:id/${act}`,
-      () => ({ at: `/organs/organ.${WORD}/${act}`, status: 404, repeats: true }),
+      () => ({ at: `/organs/organ.${WORD}/${act}`, status: 404 }),
     ]),
   ),
   ...Object.fromEntries(
@@ -393,15 +403,19 @@ describe("every row that changes something", () => {
     expect(Object.keys(CHANGES).sort()).toEqual(all.map(({ key }) => key).sort());
   });
 
-  it.each(all)("$key does not say the word again", async ({ key, method, command }) => {
-    const wish = await CHANGES[key]?.();
-    if (wish === undefined || typeof wish === "string") return;
-    const body = { ...wish.body, ...(command ? { command_id: command_id() } : {}) };
-    const answer = await page.owner.change(method, wish.at, body);
-    expect(answer.status, answer.text).toBe(wish.status);
-    expect(isIn(answer), answer.text).toBe(false);
-    expect(answer.text.includes("***"), answer.text).toBe(wish.repeats === true);
-  });
+  it.each(all)(
+    "$key does not say the word again",
+    async ({ key, method, command }) => {
+      const wish = await CHANGES[key]?.();
+      if (wish === undefined || typeof wish === "string") return;
+      const body = { ...wish.body, ...(command ? { command_id: command_id() } : {}) };
+      const answer = await page.owner.change(method, wish.at, body);
+      expect(answer.status, answer.text).toBe(wish.status);
+      expect(isIn(answer), answer.text).toBe(false);
+      expect(answer.text.includes("***"), answer.text).toBe(wish.repeats === true);
+    },
+    90_000,
+  );
 
   it("a phone whose name has it comes in, and its token works", async () => {
     const { words } = dataOf<{ words: string }>(await page.owner.post("/devices/pair"));
@@ -410,8 +424,9 @@ describe("every row that changes something", () => {
     expect(paired.text).toContain("phone ***");
     expect(isIn(paired)).toBe(false);
     const phone = new Phone(page.server, page.certificate, paired);
-    const runs = await phone.ask("GET", "/runs");
-    expect([runs.status, isIn(runs)]).toEqual([200, false]);
+    const sessions = await phone.ask("GET", "/sessions");
+    expect([sessions.status, isIn(sessions)]).toEqual([200, false]);
+    expect(sessions.text).toContain("***");
   });
 
   it("what is shown once is shown as it is: the secret of a new sender", async () => {
@@ -423,34 +438,36 @@ describe("every row that changes something", () => {
 });
 
 describe("a question about a command", () => {
-  it("hides the word, and the yes to what is shown is a yes to the real command", async () => {
-    await shop.modelSays([bash(`echo ${WORD} > c.txt`), says(text("Έτοιμο."))]);
-    const wish = { command_id: command_id(), goal: "Φτιάξε το c.txt", mode: "ask" };
-    const { run_id } = dataOf<{ run_id: string }>(await page.owner.post("/runs", wish));
+  it("hides a word that has become a secret since, and the yes to what is shown is the yes to that command", async () => {
+    // The kernel runs no command with a stored secret in it, so this one is stored only when the question waits.
+    const later = "melpomeni_5521_thaleia_08";
+    await othersEnd();
+    // Whoever is away is asked nothing.
+    await page.owner.post("/away", { command_id: command_id(), enabled: false });
+    await shop.modelSays([bash(`touch ${later}`), says(text("Έτοιμο."))]);
+    const wish = { command_id: command_id(), goal: "Πες το", mode: "ask" };
+    const begun = await page.owner.post("/runs", wish);
+    expect(begun.status, begun.text).toBe(201);
     type Listed = {
       questions: { approval_id: string; decision_revision: number; payload_sha256: string }[];
     };
-    let listed: Answer | null = null;
-    await expect
-      .poll(async () => {
-        listed = await page.owner.get("/approvals");
-        return dataOf<Listed>(listed).questions.length;
-      }, SLOWLY)
-      .toBe(1);
-    const seen = listed as unknown as Answer;
+    const list = () => page.owner.get("/approvals");
+    await expect.poll(async () => (await list()).text, SLOWLY).toContain(later);
+    const before = dataOf<Listed>(await list()).questions[0];
+    await shop.at.owner.call("trust.secret_set", { name: "later", value: later });
+    const seen = await list();
     expect(seen.text).toContain("***");
-    expect(isIn(seen), seen.text).toBe(false);
+    expect(seen.text).not.toContain(later);
     const [question] = dataOf<Listed>(seen).questions;
+    expect(question?.payload_sha256).toBe(before?.payload_sha256);
     const yes = await page.owner.post(`/approvals/${question?.approval_id}/approve`, {
       command_id: command_id(),
       expected_revision: question?.decision_revision,
       payload_sha256: question?.payload_sha256,
     });
-    expect([yes.status, isIn(yes)], yes.text).toEqual([200, false]);
-    const stateOf = async () =>
-      (await page.owner.read<{ run: { state: string } }>(`/runs/${run_id}`)).run.state;
-    await expect.poll(stateOf, SLOWLY).toBe("succeeded");
-    expect(readFileSync(shop.inProject("c.txt"), "utf8")).toBe(`${WORD}\n`);
+    expect(yes.status, yes.text).toBe(200);
+    expect(yes.text).not.toContain(later);
+    await othersEnd();
   }, 120_000);
 });
 
