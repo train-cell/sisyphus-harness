@@ -164,7 +164,7 @@ describe("the tool of the notes", () => {
     );
   });
 
-  it("is on the shelf with `tools.deferral`, and loading it changes nothing of what was sent before", async () => {
+  it("is on the shelf with tools.deferral, and loading it changes nothing of what was sent before", async () => {
     await shop.scene([DONE]);
     await flag("tools.recall", "on");
     await flag("tools.deferral", "on");
