@@ -3,16 +3,19 @@
  * folder is a real one, in a temporary place: its files, a link out of it, a binary file. The tree does not follow a link; the content of
  * one that leads out is refused, and the secret it points to is never in an answer.
  */
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Lab } from "./support/lab.ts";
 import { ALL, Browser, codeOf } from "./support/web.ts";
 
 const SECRET = "the secret of the other place";
 const SECRET_VALUE = "value-kept-by-the-kernel-7731";
+const run = promisify(execFile);
 let lab: Lab;
 let folder: string;
 let outside: string;
@@ -150,5 +153,13 @@ describe("the files of the project", () => {
       "/files/content?path=a.txt",
     );
     expect(plain.redacted).toBe(false);
+  });
+
+  it("a pipe in the project is refused at once: nothing waits for somebody to write into it", async () => {
+    await run("mkfifo", [join(folder, "pipe")]);
+    const server = await lab.serve({ ports: { ...lab.ports, project, root: folder } });
+    const browser = await Browser.signIn(server, ALL);
+    const answer = await browser.get("/files/content?path=pipe");
+    expect([answer.status, codeOf(answer)]).toEqual([400, "ERR_PATH_KIND"]);
   });
 });

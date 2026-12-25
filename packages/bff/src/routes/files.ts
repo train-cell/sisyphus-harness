@@ -1,6 +1,7 @@
 /** What a run has changed, and content that the record keeps by its digest. The files of the project are read here inside it only. */
 import { createHash } from "node:crypto";
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { constants, type Dirent } from "node:fs";
+import { type FileHandle, open, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { canonicalSha256, type JsonValue } from "@harness/protocol";
 import { ApiError, badRequest, notFound } from "../errors.ts";
@@ -74,15 +75,96 @@ async function placeIn(root: string, given: string): Promise<Place | null> {
   return { absolute, relative: relative(realRoot, named).split(sep).join("/") || "." };
 }
 
-/** The bytes of a file of the project, or null when there is none. A folder, or a file too large, is refused. */
+/** The reads of a file or a folder open it once, without following a link and without waiting for a pipe; what is read is checked on that handle. */
+const HELD = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+/** The system code of a failed call (ELOOP, ENOENT), when it has one. */
+const systemCodeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException).code;
+
+const changed = () =>
+  new ApiError(
+    409,
+    "ERR_PATH_CHANGED",
+    "the file changed while the page read it: send the request again",
+  );
+
+/** The bytes of a file of the project, or null when there is none. A folder, a pipe, or a file too large is refused. */
 async function bytesOf(absolute: string): Promise<Buffer | null> {
   // intentionally ignored: a file that cannot be looked at is not found, and no reason of the disk is said
-  const status = await stat(absolute).catch(() => null);
-  if (status === null) return null;
-  if (!status.isFile()) throw new ApiError(400, "ERR_PATH_KIND", "the path is not a file");
-  if (status.size > FILE_BYTES)
-    throw new ApiError(413, "ERR_FILE_TOO_LARGE", `the file is larger than ${FILE_BYTES} bytes`);
-  return readFile(absolute);
+  const seen = await stat(absolute).catch(() => null);
+  if (seen === null) return null;
+  if (!seen.isFile()) throw new ApiError(400, "ERR_PATH_KIND", "the path is not a file");
+  let handle: FileHandle;
+  try {
+    handle = await open(absolute, HELD);
+  } catch (error) {
+    // A link put in the place after the look: the open refuses it, and the page says the path is outside the project.
+    if (systemCodeOf(error) === "ELOOP")
+      throw new ApiError(
+        403,
+        "ERR_PATH_OUTSIDE",
+        "that file is outside the project, through a link",
+      );
+    if (systemCodeOf(error) === "ENOENT") return null;
+    throw changed();
+  }
+  try {
+    const held = await handle.stat();
+    if (!held.isFile()) throw new ApiError(400, "ERR_PATH_KIND", "the path is not a file");
+    if (held.dev !== seen.dev || held.ino !== seen.ino) throw changed();
+    // Read from this handle only, and never more than the limit: a file that grew since the look is refused, not read whole.
+    const parts: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const chunk = Buffer.alloc(64 * 1024);
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+      if (total > FILE_BYTES)
+        throw new ApiError(
+          413,
+          "ERR_FILE_TOO_LARGE",
+          `the file is larger than ${FILE_BYTES} bytes`,
+        );
+      parts.push(chunk.subarray(0, bytesRead));
+    }
+    // The name still points at the file that was read.
+    const after = await stat(absolute).catch(() => null);
+    if (after === null || after.dev !== held.dev || after.ino !== held.ino) throw changed();
+    return Buffer.concat(parts);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * The entries of a folder. The folder is held open while its names are read, and the name is checked again after the read: a folder that
+ * was swapped for another during the read is refused. (The names are read by the path, so a swap is refused after it, not prevented.)
+ */
+async function listedIn(absolute: string): Promise<Dirent[]> {
+  let handle: FileHandle;
+  try {
+    handle = await open(absolute, HELD | constants.O_DIRECTORY);
+  } catch (error) {
+    if (systemCodeOf(error) === "ELOOP")
+      throw new ApiError(
+        403,
+        "ERR_PATH_OUTSIDE",
+        "that folder is outside the project, through a link",
+      );
+    throw new ApiError(400, "ERR_PATH_KIND", "the path is not a folder");
+  }
+  try {
+    const held = await handle.stat();
+    const listed = await readdir(absolute, { withFileTypes: true }).catch(() => {
+      throw new ApiError(400, "ERR_PATH_KIND", "the path is not a folder");
+    });
+    const after = await stat(absolute).catch(() => null);
+    if (after === null || after.dev !== held.dev || after.ino !== held.ino) throw changed();
+    return listed;
+  } finally {
+    await handle.close();
+  }
 }
 
 export function fileRoutes(app: App, server: Server): void {
@@ -91,9 +173,7 @@ export function fileRoutes(app: App, server: Server): void {
     const root = rootOf(server, session);
     const place = await placeIn(root, c.req.query("path") ?? ".");
     if (place === null) throw notFound();
-    const listed = await readdir(place.absolute, { withFileTypes: true }).catch(() => {
-      throw new ApiError(400, "ERR_PATH_KIND", "the path is not a folder");
-    });
+    const listed = await listedIn(place.absolute);
     const entries = listed
       .filter((entry) => !hiddenPart([entry.name]))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
