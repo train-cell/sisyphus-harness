@@ -10,6 +10,8 @@ export type LearnedCode =
   /** Not looked at, and not noted either. */
   | "learning_is_off"
   | "not_of_a_person"
+  /** The kernel lists 500 runs of a conversation, so nobody can tell whether the older ones are all of the person. */
+  | "conversation_too_long"
   | "no_correction"
   /** Noted, and nothing is written. */
   | "unclear_correction"
@@ -122,6 +124,10 @@ const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: str
   not_of_a_person: [
     "This run is not the work of a person, so nothing is learned from it.",
     "Αυτή η εκτέλεση δεν είναι δουλειά ανθρώπου, οπότε δεν μαθαίνω τίποτα από αυτήν.",
+  ],
+  conversation_too_long: [
+    "This conversation has 500 tasks or more, and I cannot see any more whether all of them are yours, so I learn nothing from it. In a new conversation I learn again.",
+    "Αυτή η συζήτηση έχει 500 εργασίες ή περισσότερες, και δεν βλέπω πια αν είναι όλες δικές σου, οπότε δεν μαθαίνω από αυτήν. Σε νέα συζήτηση μαθαίνω ξανά.",
   ],
   no_correction: ["There was no correction.", "Δεν υπήρχε διόρθωση."],
   unclear_correction: [

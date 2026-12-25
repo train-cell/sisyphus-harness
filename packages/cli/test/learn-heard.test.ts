@@ -102,3 +102,40 @@ describe("the learner hears", () => {
     expect(await triesOf(shop)).toEqual([]);
   });
 });
+
+describe("a conversation with more tasks than the kernel lists", () => {
+  const TOLD = [
+    [
+      IN_GREEK,
+      "Αυτή η συζήτηση έχει 500 εργασίες ή περισσότερες, και δεν βλέπω πια αν είναι όλες δικές σου, οπότε δεν μαθαίνω από αυτήν. Σε νέα συζήτηση μαθαίνω ξανά.",
+    ],
+    [
+      IN_ENGLISH,
+      "This conversation has 500 tasks or more, and I cannot see any more whether all of them are yours, so I learn nothing from it. In a new conversation I learn again.",
+    ],
+  ] as const;
+  for (const [language, sentence] of TOLD) {
+    it(`${language.name}: the person hears it when they correct something, and not after each task`, async () => {
+      expect((await runWithYes(shop, ["run", INSTALL])).exit).toBe(0);
+      const { contract } = await newest();
+      // Short tasks that somebody has stopped. The kernel keeps them all, and lists 500.
+      for (let at = 0; at < 500; at += 1) {
+        const run_id = `many-${at}`;
+        await shop.at.system.call("run.submit", {
+          contract: { ...contract, run_id, goal: `Η ${at}` },
+        });
+        await shop.at.owner.call("run.cancel", { command_id: `stop-${at}`, run_id });
+      }
+      await shop.modelSays([...WITHOUT]);
+      const quiet = await runWithYes(shop, ["run", INSTALL, "--continue"]);
+      expect(quiet.exit).toBe(0);
+      expect(flat(quiet)).not.toContain(sentence);
+      const { said } = await corrects(shop, language);
+      expect(said.exit).toBe(0);
+      expect(flat(said)).toContain(sentence);
+      expect(flat(said).split(sentence)).toHaveLength(2);
+      expect(await notesOf(shop)).toEqual(["conversation_too_long"]);
+      expect(await triesOf(shop)).toEqual([]);
+    });
+  }
+});

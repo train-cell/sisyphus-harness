@@ -102,6 +102,13 @@ type Plan =
   | { readonly decision: Stop; readonly draft: null }
   | { readonly decision: Exclude<Decision, Stop>; readonly draft: Draft };
 
+/** What was said and done in the last runs of a conversation. */
+type Heard = {
+  readonly rounds: readonly Round[];
+  /** False when the conversation is longer than anybody can look through. */
+  readonly isWhole: boolean;
+};
+
 /** What came of a lesson, before it is told and noted. */
 type Came = readonly [code: LearnedCode, more: Partial<Learned>];
 
@@ -121,8 +128,9 @@ export class Learner {
     const experience = learningIsOn("experience", model.model_id, flags);
     return this.#inOrder(async () => {
       if (!corrections && !experience) return this.#told("learning_is_off", "correction", "en");
-      const rounds = await this.#rounds(conversation.runs.slice(-RECENT_RUNS));
-      if (rounds === null) return this.#told("not_of_a_person", "correction", "en");
+      const heard = await this.#heard(conversation.runs.slice(-RECENT_RUNS));
+      if (heard === null) return this.#told("not_of_a_person", "correction", "en");
+      const { rounds, isWhole } = heard;
       const last = rounds.at(-1);
       if (last === undefined) return this.#told("no_correction", "correction", "en");
       const before = rounds.slice(0, -1);
@@ -130,13 +138,14 @@ export class Learner {
         const undone = conversation.undone ?? (await this.#undone(conversation.runs, before));
         const finding = recognize({ said: last.said, before, undone });
         if (finding.verdict !== "none") {
+          if (!isWhole) return this.#tooLong(last, "correction");
           return this.#follow(finding, last, "correction", signal);
         }
       }
       const hard = experience ? experienceIn(last) : null;
-      return hard === null
-        ? this.#told("no_correction", "correction", languageOf(last.said))
-        : this.#fromExperience(hard, rounds, last, "experience", signal);
+      if (hard === null) return this.#told("no_correction", "correction", languageOf(last.said));
+      if (!isWhole) return this.#tooLong(last, "experience");
+      return this.#fromExperience(hard, rounds, last, "experience", signal);
     });
   }
 
@@ -146,8 +155,12 @@ export class Learner {
    */
   learn(conversation: Conversation, focus: string, signal: AbortSignal): Promise<Learned> {
     return this.#inOrder(async () => {
-      const rounds = await this.#rounds(conversation.runs.slice(-RUNS_FOR_LEARN));
-      if (rounds === null) return this.#told("not_of_a_person", "learn", languageOf(focus));
+      const heard = await this.#heard(conversation.runs.slice(-RUNS_FOR_LEARN));
+      if (heard === null) return this.#told("not_of_a_person", "learn", languageOf(focus));
+      const { rounds, isWhole } = heard;
+      const newest = rounds.at(-1);
+      if (newest !== undefined && !isWhole)
+        return this.#tooLong(newest, "learn", focus || newest.said);
       const found = leadOf(rounds, focus);
       if (found !== null) return this.#follow(found.finding, found.round, "learn", signal);
       for (const [at, round] of [...rounds.entries()].reverse()) {
@@ -181,13 +194,16 @@ export class Learner {
   }
 
   /** The rounds of these runs, or null when one of them is no work of a person. */
-  async #rounds(runs: readonly string[]): Promise<Round[] | null> {
+  async #heard(runs: readonly string[]): Promise<Heard | null> {
     const { system, originOf, project } = this.#deps;
     const rounds: Round[] = [];
     const lineage = new Lineage(system, originOf);
+    let isWhole = true;
     for (const runId of runs) {
       const recorded = await recordedInKernel(system, runId);
-      if (!(await lineage.isOfPerson(recorded.run))) return null;
+      const whose = await lineage.whose(recorded.run);
+      if (whose === "other") return null;
+      if (whose === "unseen") isWhole = false;
       // A lesson of one project is never made of the work in another one.
       if (recorded.run.contract.project.project_id !== project.project_id) return null;
       // What a helper did belongs to its task. Its goal is not in the words of the person.
@@ -195,7 +211,12 @@ export class Learner {
       const before = await lineage.goalBefore(recorded.run);
       rounds.push(...(await roundsOf(recorded, before)));
     }
-    return rounds;
+    return { rounds, isWhole };
+  }
+
+  #tooLong(round: Round, way: Way, words = round.said): Promise<Learned> {
+    const of = { way, language: languageOf(words), taught: round.source };
+    return this.#ended("conversation_too_long", of);
   }
 
   /** Later changes count too, so a file that the newest run has written again is not taken for one that was undone. */
