@@ -11,6 +11,8 @@ export const ROOT = resolve(fileURLToPath(import.meta.url), "../../../../..");
 export interface Asked {
   readonly args: readonly string[];
   readonly io: Io;
+  /** The program knows `--stop-when-stdin-closes`, and it ends with this one, also when nobody could tell it: after a SIGKILL. */
+  readonly isTied?: boolean;
   /** Each line that the program says about its work, while it works. */
   readonly onLine?: (line: string) => void;
 }
@@ -23,12 +25,15 @@ export interface Answered {
 }
 
 /** Runs it to its end. After Ctrl-C it is told once, and it gets the time that it needs to end what it has started. */
-export async function askPython({ args, io, onLine }: Asked): Promise<Answered> {
+export async function askPython({ args, io, isTied = false, onLine }: Asked): Promise<Answered> {
   const python = resolve(ROOT, ".venv/bin/python");
   if (!existsSync(python)) {
     throw new NotAvailable("Python is not set up for trials. In a checkout: scripts/setup.sh");
   }
-  const program = spawn(python, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
+  const words = isTied ? [...args, "--stop-when-stdin-closes"] : args;
+  const program = spawn(python, words, { cwd: ROOT, stdio: "pipe" });
+  // Nothing is written into it. The system closes it when this program ends, however that is.
+  if (!isTied) program.stdin.end();
   const stop = () => program.kill("SIGTERM");
   if (io.interrupted.aborted) stop();
   io.interrupted.addEventListener("abort", stop, { once: true });

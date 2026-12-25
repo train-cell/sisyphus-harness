@@ -1,7 +1,7 @@
 {
   "organ_id": "memory-context-template",
   "owner": "owner",
-  "purpose": "Πρότυπο μνήμης με δύο θέσεις, το προφίλ και το έργο (template: a memory slot with a checked write)",
+  "purpose": "Πρότυπο αναζήτησης που βρίσκει ποιες σημειώσεις ταιριάζουν σε μια ερώτηση (template: a retrieval algorithm)",
   "kind": "memory_context",
   "ring": "ring_1",
   "version": "0.1.0",
@@ -9,13 +9,9 @@
     {
       "permission": "process_exec",
       "scopes": ["entry.mjs"]
-    },
-    {
-      "permission": "memory_read",
-      "scopes": ["."]
     }
   ],
-  "prompt_cost_tokens": 272,
+  "prompt_cost_tokens": 474,
   "flags": [],
   "compatibility": {
     "protocol_min": {
@@ -36,6 +32,6 @@
       "command": ["organ-sdk", "text-test", "text-test.json"]
     }
   ],
-  "uninstall": ["Αφαίρεση των θέσεων της μνήμης", "Διαγραφή του φακέλου της μνήμης"],
+  "uninstall": ["Επαναφορά της προεπιλεγμένης αναζήτησης", "Διαγραφή του φακέλου της αναζήτησης"],
   "files": []
 }

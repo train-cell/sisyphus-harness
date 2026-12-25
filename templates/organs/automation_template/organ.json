@@ -1,7 +1,7 @@
 {
   "organ_id": "automation-template",
   "owner": "owner",
-  "purpose": "Πρότυπο αυτοματισμού που προγραμματίζει μια δουλειά σε διάστημα λεπτών (template: a scheduled job)",
+  "purpose": "Πρότυπο αυτοματισμού που γράφει μια υπενθύμιση για τον προγραμματιστή εργασιών (template: a cron blueprint)",
   "kind": "automation",
   "ring": "ring_2b",
   "version": "0.1.0",
@@ -9,13 +9,9 @@
     {
       "permission": "process_exec",
       "scopes": ["entry.mjs"]
-    },
-    {
-      "permission": "cron_register",
-      "scopes": ["."]
     }
   ],
-  "prompt_cost_tokens": 287,
+  "prompt_cost_tokens": 458,
   "flags": [],
   "compatibility": {
     "protocol_min": {
@@ -37,7 +33,7 @@
     }
   ],
   "uninstall": [
-    "Διακοπή του προγραμματισμού της δουλειάς",
+    "Διακοπή της εργασίας στον προγραμματιστή",
     "Διαγραφή του φακέλου του αυτοματισμού"
   ],
   "files": []

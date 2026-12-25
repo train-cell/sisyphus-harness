@@ -1,39 +1,68 @@
 /**
- * A plugin run in the real kernel. The run has a project (the folder of the plugin's copy), its rules are the exact commands that
- * the SDK starts, and each command goes through `trust.run_sandboxed`. A command that no rule allows is refused by the kernel before
- * it starts, so the rules are the list of programs that a plugin's run may start.
+ * A plugin run in the real kernel. The run belongs to one plugin: its project is the folder of the plugin, what it may change follows from
+ * the rights that the plugin declares, and its rules are the exact commands that the SDK starts. Each command goes through
+ * `trust.run_sandboxed`. A command that no rule allows is refused by the kernel before it starts. A right that is withdrawn ends what
+ * runs, at once.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type HookEnd, KernelHookRunner, systemNode } from "@harness/hooks";
-import type { KernelClient } from "@harness/protocol";
-import type { RunGrant, TaskContract } from "@harness/runtime";
+import {
+  type ContractTypes,
+  commandLine,
+  type KernelClient,
+  type MethodResults,
+  type ProgramEnd,
+  ProgramError,
+  ProgramRunner,
+  systemNode,
+} from "@harness/protocol";
 import { OrganError } from "./errors.ts";
 import { HOST_SCRIPT } from "./host.ts";
 import type { PermissionName } from "./kinds.ts";
 import type { Plugin } from "./plugin.ts";
+import { WHOLE_SCOPE } from "./policy.ts";
+
+type Contract = ContractTypes["TaskContract"];
+/** What the kernel gives for a new run. */
+type Grant = MethodResults["run.submit"];
+
+/** The program that the kit runs. Every plugin that has a program has this one. */
+export const ENTRY = "entry.mjs";
 
 /** The answer of a plugin's entry: the host prints it as the last line of its output. */
 export type PluginAnswer =
   | { readonly ok: true; readonly answer: unknown }
   | { readonly ok: false; readonly code: string; readonly message: string };
 
+export interface PluginEnd {
+  readonly answer: PluginAnswer;
+  /** How the program has ended, or null when its output was no text. */
+  readonly end: ProgramEnd | null;
+}
+
 export interface RunOptions {
   readonly client: KernelClient;
   /** The home of the kernel. Its `config/rules.toml` holds the rules of the run. */
   readonly appHome: string;
-  /** The folder of the run. Only this folder is read by the plugin; it is the project of the run. */
-  readonly root: string;
+  readonly plugin: Plugin;
   readonly goal: string;
-  /** `plan` changes nothing; `accept_edits` lets a command write in the project. */
-  readonly mode: "plan" | "accept_edits";
 }
 
 /** The right of a plugin that is declared in its manifest. A right that is not declared is not given. */
 export function hasRight(plugin: Plugin, permission: PermissionName): boolean {
   return plugin.manifest.permissions.some((grant) => grant.permission === permission);
+}
+
+/** Refuses to start a program that no scope of `process_exec` names. */
+function checkMayStart(plugin: Plugin, program: string): void {
+  const grants = plugin.manifest.permissions.filter((one) => one.permission === "process_exec");
+  if (grants.some(({ scopes }) => scopes.includes(WHOLE_SCOPE) || scopes.includes(program))) return;
+  throw new OrganError(
+    "ERR_RIGHT_NOT_DECLARED",
+    `the plugin does not declare process_exec for ${program}, so it is not started`,
+  );
 }
 
 /** A plugin that may write in its folder runs in a run that may change the project. Any other plugin runs in a read-only one. */
@@ -44,29 +73,33 @@ export function modeOf(plugin: Plugin): "plan" | "accept_edits" {
 /** A run that the SDK started. Each command is a word list; the kernel allows only the commands that the rules name. */
 export class PluginRun {
   readonly #options: RunOptions;
-  readonly #grant: RunGrant;
-  readonly #runner: KernelHookRunner;
+  readonly #grant: Grant;
+  readonly #runner: ProgramRunner;
 
-  private constructor(options: RunOptions, grant: RunGrant) {
+  private constructor(options: RunOptions, grant: Grant) {
     this.#options = options;
     this.#grant = grant;
-    this.#runner = new KernelHookRunner({
+    this.#runner = new ProgramRunner({
       appHome: options.appHome,
       run: grant.run,
       client: options.client,
     });
   }
 
-  /** Submits the run. The rules are written first, because the kernel reads them when it starts a command. */
+  /**
+   * Submits the run. The rules are written first, because the kernel reads them when it starts a command. Without `commands` the run
+   * may start the entry of the plugin and nothing else.
+   */
   static async open(
     options: RunOptions,
-    commands: readonly (readonly string[])[],
+    commands: readonly (readonly string[])[] = [commandWords(options.plugin)],
   ): Promise<PluginRun> {
+    const mode = modeOf(options.plugin);
     // A run that only plans may start only commands that only read: the kernel refuses any other one before it starts.
-    writeRules(options.appHome, commands, options.mode === "plan");
+    writeRules(options.appHome, commands, mode === "plan");
     const session = await options.client.call("ledger.session_create", {
       surface: "tui",
-      mode: options.mode,
+      mode,
       model_profile: "plugin-check",
       project_id: "plugin",
     });
@@ -77,28 +110,32 @@ export class PluginRun {
 
   /**
    * Runs one program of the plugin in the sandbox. The host checks the files, runs the entry with `input`, and prints its answer.
-   * A command that the kernel refuses throws with the kernel's code. A command that was run gives its end and its output.
+   * A command that the kernel refuses throws with the kernel's code.
    */
   async call(
-    plugin: Plugin,
-    entry: string,
     input: unknown,
     timeoutMs: number,
-    signal: AbortSignal,
-  ): Promise<HookEnd> {
-    if (!hasRight(plugin, "process_exec")) {
-      throw new OrganError(
-        "ERR_RIGHT_NOT_DECLARED",
-        "the plugin does not declare process_exec, so it cannot be started",
-      );
-    }
+    signal?: AbortSignal,
+    entry: string = ENTRY,
+  ): Promise<PluginEnd> {
+    const { plugin } = this.#options;
+    checkMayStart(plugin, entry);
     const files = plugin.files.map((file) => ({ path: file.path, sha256: file.sha256 }));
-    return this.command(
-      commandWords(this.#options.root, entry),
-      { files, input },
-      timeoutMs,
-      signal,
-    );
+    try {
+      const words = commandWords(plugin, entry);
+      const project = hasRight(plugin, "fs_read") ? plugin.folder : null;
+      const end = await this.command(words, { files, input, project }, timeoutMs, signal);
+      return { answer: answerOf(end), end };
+    } catch (error) {
+      if (!(error instanceof ProgramError)) throw error;
+      if (error.code === "ERR_PROGRAM_INPUT")
+        throw new OrganError(
+          "ERR_TOO_LARGE",
+          "the input and the list of the files are longer than a program can be given",
+        );
+      if (error.code === "ERR_PROGRAM_OUTPUT") return { answer: NO_ANSWER, end: null };
+      throw error;
+    }
   }
 
   /** Runs any word list that the rules of this run name, with `body` as its standard input. The kernel decides and the sandbox runs. */
@@ -106,22 +143,9 @@ export class PluginRun {
     words: readonly string[],
     body: unknown,
     timeoutMs: number,
-    signal: AbortSignal,
-  ): Promise<HookEnd> {
+    signal: AbortSignal = new AbortController().signal,
+  ): Promise<ProgramEnd> {
     return this.#runner.run({ words, input: JSON.stringify(body), timeoutMs }, signal);
-  }
-
-  /** Reads the last line of the output as the answer of the host. Anything else is a failure of the plugin. */
-  static answerOf(end: HookEnd): PluginAnswer {
-    const line = (end.output ?? "").trimEnd().split("\n").at(-1) ?? "";
-    try {
-      const value = JSON.parse(line) as PluginAnswer;
-      if (typeof value === "object" && value !== null && typeof value.ok === "boolean")
-        return value;
-    } catch {
-      // intentionally ignored: the last line is not JSON, so it is a failure below
-    }
-    return { ok: false, code: "ERR_NO_ANSWER", message: "the plugin printed no answer" };
   }
 
   /** The ID of the run in the kernel, for the kernel's own checks of an action. */
@@ -134,25 +158,51 @@ export class PluginRun {
   }
 }
 
-/** The words of the host: Node with its permissions, the folder of the run, then the entry. */
-export function commandWords(root: string, entry: string): string[] {
-  return [
-    systemNode(),
-    "--permission",
-    `--allow-fs-read=${root}/*`,
-    "--input-type=module",
-    "-e",
-    HOST_SCRIPT,
-    "--",
-    entry,
-  ];
+const NO_ANSWER: PluginAnswer = {
+  ok: false,
+  code: "ERR_NO_ANSWER",
+  message: "the plugin printed no answer",
+};
+
+/**
+ * Reads the last line of the output as the answer of the host. The host ends with 0 after every answer, so a program that was stopped or
+ * has crashed has given none, whatever it had printed before.
+ */
+export function answerOf(end: ProgramEnd): PluginAnswer {
+  if (end.end === "deadline")
+    return { ok: false, code: "ERR_NO_END", message: "the plugin did not end in time" };
+  if (end.end !== "exited" || end.code !== 0) return NO_ANSWER;
+  const line = (end.output ?? "").trimEnd().split("\n").at(-1) ?? "";
+  try {
+    const value = JSON.parse(line) as Partial<Record<"answer" | "code" | "message", unknown>> & {
+      ok?: unknown;
+    };
+    if (value?.ok === true) return { ok: true, answer: value.answer ?? null };
+    if (value?.ok === false && typeof value.code === "string")
+      return { ok: false, code: value.code, message: String(value.message ?? "") };
+  } catch {
+    // intentionally ignored: the last line is not JSON, so there is no answer
+  }
+  return NO_ANSWER;
 }
 
-function contractFor(options: RunOptions, sessionId: string): TaskContract {
+/** Node as a program of the plugin gets it: it reads the folder, writes there only with the right to, and starts nothing. */
+function nodeWords(plugin: Plugin): string[] {
+  const place = `${plugin.folder}/*`;
+  const write = hasRight(plugin, "fs_write") ? [`--allow-fs-write=${place}`] : [];
+  return [systemNode(), "--permission", `--allow-fs-read=${place}`, ...write];
+}
+
+/** The words of the host: Node with its permissions, then the entry. */
+export function commandWords(plugin: Plugin, entry: string = ENTRY): string[] {
+  return [...nodeWords(plugin), "--input-type=module", "-e", HOST_SCRIPT, "--", entry];
+}
+
+function contractFor(options: RunOptions, sessionId: string): Contract {
   return {
     run_id: `plugin-${randomUUID()}`,
     session_id: sessionId,
-    project: { project_id: "plugin", root: options.root, display_name: "plugin" },
+    project: { project_id: "plugin", root: options.plugin.folder, display_name: "plugin" },
     base_revision: null,
     contract_revision: 1,
     goal: options.goal,
@@ -165,7 +215,7 @@ function contractFor(options: RunOptions, sessionId: string): TaskContract {
         required: true,
       },
     ],
-    mode: options.mode,
+    mode: modeOf(options.plugin),
     editable_scope: ["."],
     tool_classes: ["read", "edit", "shell"],
     privacy: { local_only: true, allowed_providers: [] },
@@ -181,9 +231,6 @@ const ruleId = (words: readonly string[], readsOnly: boolean): string =>
 
 /** The exact text of one rule: the command with every word, and examples that the kernel checks when it reads the file. */
 function ruleText(words: readonly string[], readsOnly: boolean): string {
-  const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
-  const line = words.map(quoted).join(" ");
-  const short = words.slice(0, -1).map(quoted).join(" ");
   const toml = (text: string) => JSON.stringify(text).replaceAll("\u007f", "\\u007f");
   return [
     "[[command]]",
@@ -192,8 +239,8 @@ function ruleText(words: readonly string[], readsOnly: boolean): string {
     `prefix = [${words.map(toml).join(", ")}]`,
     `reads_only = ${readsOnly}`,
     `reason = ${toml("The SDK starts this program of a plugin in its run.")}`,
-    `match = [${toml(line)}]`,
-    `not_match = [${toml(short)}]`,
+    `match = [${toml(commandLine(words))}]`,
+    `not_match = [${toml(commandLine(words.slice(0, -1)))}]`,
     "",
   ].join("\n");
 }
@@ -245,30 +292,23 @@ export function isTextTest(command: readonly string[]): boolean {
 }
 
 /**
- * The words of one test of a plugin. A test is `node <file>.mjs` with arguments, and the file lies inside the folder of the plugin.
- * `organ-sdk text-test <fixture.json>` is the test of a text-only organ: the SDK's own program reads the fixture and the text.
- * Both run with the same permission limits as the host, so a test reads only the plugin's folder.
+ * The words of one test of a plugin. A test is `node <file>.mjs` with arguments, and the file is a program of the plugin that it may start.
+ * `organ-sdk text-test <fixture.json>` is the test of a text: the SDK's own program reads the fixture and the text. Both run with the same
+ * limits as the host, so a test reads only the folder of the plugin.
  */
-export function testWords(root: string, command: readonly string[]): string[] {
+export function testWords(plugin: Plugin, command: readonly string[]): string[] {
   const inside = (path: string | undefined): path is string =>
     path !== undefined && !isAbsolute(path) && !path.split("/").includes("..");
   if (isTextTest(command)) {
     const fixture = command[2];
-    if (!inside(fixture) || !fixture.endsWith(".json"))
+    if (!inside(fixture) || !fixture.endsWith(".json") || command.length !== 3)
       throw new OrganError(
         "ERR_TEST_COMMAND",
-        "a text test names a JSON fixture inside the plugin folder",
+        "a text test names one JSON fixture inside the plugin folder",
       );
-    return [
-      systemNode(),
-      "--permission",
-      `--allow-fs-read=${root}/*`,
-      "--input-type=module",
-      "-e",
-      readFileSync(TEXT_TEST, "utf8"),
-      "--",
-      join(root, fixture),
-    ];
+    const script = readFileSync(TEXT_TEST, "utf8");
+    const words = [...nodeWords(plugin), "--input-type=module", "-e", script, "--"];
+    return [...words, join(plugin.folder, fixture)];
   }
   const [program, file] = command;
   if (program !== "node" || !inside(file) || !file.endsWith(".mjs"))
@@ -276,11 +316,6 @@ export function testWords(root: string, command: readonly string[]): string[] {
       "ERR_TEST_COMMAND",
       "a test is `node <file>.mjs` or `organ-sdk text-test <fixture.json>`",
     );
-  return [
-    systemNode(),
-    "--permission",
-    `--allow-fs-read=${root}/*`,
-    join(root, file),
-    ...command.slice(2),
-  ];
+  checkMayStart(plugin, file);
+  return [...nodeWords(plugin), join(plugin.folder, file), ...command.slice(2)];
 }

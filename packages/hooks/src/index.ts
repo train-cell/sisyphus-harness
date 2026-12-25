@@ -11,7 +11,7 @@ export { compactionSteps } from "./compaction.ts";
 export { type ConnectedHooks, type ConnectOptions, connectHooks } from "./connect.ts";
 export { HookError } from "./errors.ts";
 export { canChange, canRefuse, type HookEvent, type HookManifest, isSecurity } from "./events.ts";
-export { HOOKS_FLAG, hookFlagRow, hooksAreOn } from "./flags.ts";
+export { HOOKS_FLAG, hooksAreOn } from "./flags.ts";
 export { type Answer, type HookProblem, RunHooks, type RunHooksOptions } from "./hooks.ts";
 export {
   type HookExecution,

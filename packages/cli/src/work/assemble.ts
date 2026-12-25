@@ -19,8 +19,8 @@ import {
   withNotices,
   withReadCache,
 } from "@harness/context";
-import { connectHooks, HOOKS_FLAG, runWithHooks, toolHooks } from "@harness/hooks";
-import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
+import { compactionSteps, connectHooks, HOOKS_FLAG, runWithHooks, toolHooks } from "@harness/hooks";
+import { type FoundSkill, instructionText, type ProjectSetup, Source } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { REVIEW_FLAG } from "@harness/orchestrator";
 import { type JsonValue, KernelClient } from "@harness/protocol";
@@ -39,6 +39,7 @@ import {
   type RunResult,
   runTask,
   SessionMessages,
+  ShortenWishes,
   type Steering,
   settingsOf,
   type TaskContract,
@@ -73,6 +74,7 @@ import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
 import { isOn, storedFlags } from "./flags.ts";
+import { FolderRules } from "./folder-rules.ts";
 import { inputCheck } from "./input-check.ts";
 import { isCall } from "./named.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
@@ -263,6 +265,17 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     flags: contextFlags,
     note,
   });
+  const git = gitIn(root);
+  const folderRules = new FolderRules({
+    source: new Source(root, {
+      mayRead: async ({ absolute }) => {
+        const look = { permission: "fs_read", tool_class: "read" } as const;
+        const { verdict } = await kernel.check({ ...look, paths: [absolute] }, signal);
+        return verdict === "allow";
+      },
+    }),
+    ...{ git, known: setup.instructions, note },
+  });
   const tools = new RunTools({
     contract,
     kernel,
@@ -272,6 +285,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     approver,
     editFormat: code.format(options.editFormat ?? profile.settings.edit_format),
     watch: code.watch,
+    onFiles: (paths) => folderRules.saw(paths),
     ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });
@@ -316,7 +330,6 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     type: "status",
     payload: { ...setupOf(options, tools, profile, adds, parts.used), phase: "setup" },
   });
-  const git = gitIn(root);
   const notices = new Notices();
   const look = new SharedLook(git);
   const kept = new Set<string>();
@@ -369,6 +382,16 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
       onRoom: (room, policy) => parts.look(room, policy),
       trace,
+      // What was read before is no longer in the conversation, and the same call has to bring everything again.
+      onShortened: () => {
+        cached.clear();
+        folderRules.forget();
+      },
+      onMessages: (messages) => folderRules.sees(messages),
+      ...(hooks === null
+        ? {}
+        : { stepsOf: (turn, stop) => compactionSteps(hooks.hooks, contract, turn, stop) }),
+      wishes: new ShortenWishes(system, contract.session_id),
     }),
     close,
   );
@@ -386,7 +409,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     steering: withNotices(
       notices,
       async () => ({ date: today(), git: await look.read() }),
-      once(skill, tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal }))),
+      once(
+        skill,
+        folderRules.steering(
+          tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal })),
+        ),
+      ),
     ),
     inbox: messages.inboxOf(run.run_id),
     context: context.door,
@@ -457,6 +485,7 @@ function setupOf(
     model_quantization: model.facts.quantization,
     profile: { id: profile.id, source: profile.source, status: profile.status },
     is_local: model.isLocal,
+    context_window: model.info.contextWindow,
     ...(reviewer === undefined ? {} : { reviewer }),
     instructions: setup.instructions.map(({ path }) => path),
     own_instructions: own.instructions.length,

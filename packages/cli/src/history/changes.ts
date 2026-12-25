@@ -1,11 +1,11 @@
 /** The changes that the harness has made in itself, as a person asks about them (plan §4 rule 6, §10.1, Appendix J4). */
+import { type AnyChange, isDamaged, isLesson, standingOf } from "@harness/bff/wire";
 import type {
   ContractTypes,
   KernelClient,
   Proposal,
   ProposalPage,
   RolloutStory,
-  UnreadableProposal,
 } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import { codeOf } from "../cause.ts";
@@ -21,9 +21,6 @@ type System = Pick<KernelClient, "call">;
 type Status = ContractTypes["CandidateStatus"];
 type Decision = ContractTypes["GateDecision"];
 
-/** A change of which only the names and the state read. It goes on nowhere, and the person can take it back like every other one. */
-export type AnyChange = Proposal | UnreadableProposal;
-
 export interface Change {
   readonly proposal: AnyChange;
   readonly story: RolloutStory;
@@ -37,7 +34,6 @@ const PAGE = 100;
 const SHORTEST = 4;
 /** More changes than anybody reads through. The older ones are found by their whole ID. */
 const MOST = 2_000;
-const LESSON = "lesson-";
 
 /** The newest first. Nobody knows when a damaged one was made, so it comes behind the others of its page. */
 export async function* allChanges(system: System): AsyncGenerator<AnyChange> {
@@ -50,8 +46,6 @@ export async function* allChanges(system: System): AsyncGenerator<AnyChange> {
     cursor = page.next_cursor;
   } while (cursor !== null && seen < MOST);
 }
-
-export const isDamaged = (one: AnyChange): one is UnreadableProposal => "problem" in one;
 
 export const idOf = (one: AnyChange): string =>
   isDamaged(one) ? one.candidate_id : one.candidate.candidate_id;
@@ -115,21 +109,6 @@ export async function changeOf(
   ]);
   return { proposal, story, decision, files };
 }
-
-/** A person reads lines in words and decides. Everything else goes through the gate, whatever its case is called, as the kernel has it. */
-export const isLesson = (one: AnyChange): boolean =>
-  !isDamaged(one) &&
-  one.candidate.cluster_id.startsWith(LESSON) &&
-  one.candidate.artifact_type === "prompt_module" &&
-  one.candidate.trust_ring === "ring_2a";
-
-/** Where a change stands for a person. No gate looks at a correction, so it waits for the yes from the beginning. */
-export const standingOf = (one: AnyChange): Status => {
-  if (isDamaged(one)) return one.status as Status;
-  const { status } = one.candidate;
-  const isWaiting = isLesson(one) && (status === "staged" || status === "evaluating");
-  return isWaiting ? "awaiting_approval" : status;
-};
 
 const SIGNS: Readonly<Record<Status, string>> = {
   staged: "·",

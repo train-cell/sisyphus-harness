@@ -10,9 +10,13 @@ function fieldsOf(input, allowed) {
   return input;
 }
 
+/** The sign that joins several emoji into one, such as a family. There a reader sees what it does. */
+const JOINER =
+  /(?<=\p{Extended_Pictographic}|\p{Emoji_Modifier}|\ufe0f)\u200d(?=\p{Extended_Pictographic})/gu;
+
 /** The refusal code of a text that a reader does not see, or null. Tab, line feed and carriage return are allowed. */
 function unseenIn(text) {
-  for (const char of text) {
+  for (const char of text.replaceAll(JOINER, "")) {
     const code = char.codePointAt(0);
     if (code === 0x7f || (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d))
       return "ERR_CONTROL";
@@ -41,5 +45,5 @@ export async function run(input) {
   if (!Array.isArray(object.args)) throw refuse("ERR_SHAPE");
   if (object.args.length > 10) throw refuse("ERR_TOO_MANY");
   for (const arg of object.args) textOf(arg, 200);
-  return { run: object.command, args: object.args.length };
+  return { command: object.command, args: object.args };
 }

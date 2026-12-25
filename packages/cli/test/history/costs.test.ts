@@ -3,11 +3,14 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { stripVTControlCharacters } from "node:util";
 import type { EvolutionAccounts } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { contractOf } from "../../../runtime/test/support/contract.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
-import { cells } from "../../src/show/look.ts";
+import { accountsText } from "../../src/history/costs.ts";
+import { cells, lookOf } from "../../src/show/look.ts";
 import { Changes, RULE, ruleOf } from "../support/changes.ts";
 import type { Around } from "../support/terminal.ts";
 import { Workshop } from "../support/workshop.ts";
@@ -37,8 +40,12 @@ const inGreek = (around: Around = {}): Around => ({
   env: { ...shop.env, LANG: "el_GR.UTF-8" },
 });
 
-/** A run of the engine below the one that asks for its trials, and what it uses. */
-async function compares(run_id: string, tokens: number): Promise<void> {
+/** A run of the engine below the one that asks for its trials, and what it uses. `null`: nobody knows the price. */
+async function compares(
+  run_id: string,
+  tokens: number,
+  cost_usd: number | null = 0,
+): Promise<void> {
   const { system } = shop.at;
   const night = await system.call("run.get", { run_id: "run-night" });
   const contract = contractOf({
@@ -49,11 +56,22 @@ async function compares(run_id: string, tokens: number): Promise<void> {
   await system.call("run.submit", { ...wish, command_id: randomUUID() });
   const asks = { run_id, lease_epoch: 0, attempt: 1, provider_id: "local" };
   const { entry_id } = await system.call("guards.reserve", {
-    ...{ ...asks, tokens_high: tokens, cost_usd_high: 0 },
+    ...{ ...asks, tokens_high: tokens, cost_usd_high: cost_usd },
   });
-  const used = { outcome: "used", tokens, cost_usd: 0 } as const;
+  const used = { outcome: "used", tokens, ...(cost_usd === null ? {} : { cost_usd }) } as const;
   await system.call("guards.settle", { run_id, lease_epoch: 0, entry_id, ...used });
 }
+
+/** A terminal of a person. */
+const inColors = (columns: number) =>
+  lookOf(
+    {
+      ...{ stdin: process.stdin, stderr: process.stderr, cwd: "/", env: { TERM: "xterm" } },
+      stdout: Object.assign(new PassThrough(), { isTTY: true, columns }),
+      interrupted: new AbortController().signal,
+    },
+    false,
+  );
 
 const costs = async () =>
   (await shop.cli(["evolve", "costs", "--json"])).json() as EvolutionAccounts;
@@ -86,7 +104,9 @@ describe("what the harness spends on itself", () => {
     // Nobody has read it yet, so it has cost no time of theirs.
     expect(seen.out).not.toContain("Your time");
     const greek = await shop.cli(["evolve", "costs"], inGreek({ columns: 48 }));
-    expect(greek.out).toMatch(/ξόδεψε +900 tokens\n/);
+    expect(greek.out).toContain("  σύνολο   ξόδεψε 900 tokens παραπάνω\n");
+    // There is no room for a table, so each number stands below the change with its name.
+    expect(greek.out).toMatch(/\ncand-short · Κρατά και τον κλάδο\n {4}ξόδεψε 900 tokens\n/);
     for (const line of greek.out.split("\n")) expect(cells(line)).toBeLessThanOrEqual(48);
     for (const limit of ["0", "201", "x"])
       expect((await shop.cli(["evolve", "costs", "--limit", limit])).exit).toBe(2);
@@ -103,6 +123,28 @@ describe("what the harness spends on itself", () => {
     const seen = await shop.cli(["evolve", "costs"]);
     expect(seen.out).toContain("! No new trial begins by itself");
     expect(seen.out).not.toContain("The first month ends");
+    // A person reads all of it on a small terminal too, also in colors, which take no room.
+    const told = await costs();
+    for (const language of ["el", "en"] as const)
+      for (const columns of [48, 80]) {
+        const around = language === "el" ? inGreek({ columns }) : { columns };
+        const painted = accountsText(told, [], language, inColors(columns));
+        const plain = stripVTControlCharacters(painted);
+        expect(painted).not.toBe(plain);
+        for (const shown of [plain, (await shop.cli(["evolve", "costs"], around)).out]) {
+          for (const line of shown.split("\n")) expect(cells(line)).toBeLessThanOrEqual(columns);
+          expect(shown).not.toContain("…");
+        }
+      }
+    // The month of the kernel begins at midnight in UTC, and at this moment it is still the day before in New York.
+    const { since_last_costs } = await costs();
+    const first = since_last_costs?.from_utc.slice(0, 10);
+    expect(first).toMatch(/^\d{4}-\d\d-01$/);
+    for (const zone of ["America/New_York", "Pacific/Auckland"]) {
+      vi.stubEnv("TZ", zone);
+      expect((await shop.cli(["evolve", "costs"])).out).toContain(`Since ${first}, the last month`);
+    }
+    vi.stubEnv("TZ", undefined);
     // One case.
     const one = await shop.cli(["evolve", "go-on", "case-cand-two"], inGreek());
     expect(one.out).toBe("✓ Μπορεί να ξεκινήσει μία δοκιμή για case-cand-two.\n");
@@ -117,5 +159,38 @@ describe("what the harness spends on itself", () => {
     await three();
     expect(await costs()).toMatchObject({ pause: null, last_30_days: { spent: { tokens: 0 } } });
     expect((await shop.cli(["evolve"])).out).not.toContain("No new trial");
+  });
+
+  it("goes on with their word also when nobody can read any more why it waits", async () => {
+    await compares("run-again", 90);
+    pass(62);
+    const four = () => changes.propose("cand-four", "rule.four", ruleOf("Τέσσερα"));
+    await expect(four()).rejects.toMatchObject({ code: "ERR_MONTH_NEGATIVE" });
+    changes.damage("owner", "UPDATE economy_pauses SET month_json = '{' WHERE ended_by IS NOT ?");
+    await expect(four()).rejects.toMatchObject({ code: "ERR_MONTH_NEGATIVE" });
+    expect(await costs()).toMatchObject({ pause: { month: null } });
+    for (const command of [["evolve"], ["evolve", "costs"]])
+      expect((await shop.cli(command)).out).toContain("! No new trial begins by itself");
+    const doctor = (await shop.cli(["doctor", "--no-servers"])).out.replace(/\s+/g, " ");
+    expect(doctor).toMatch(
+      /! Its own parts the harness: the record of the pause .* `evolve go-on`/,
+    );
+    const all = await shop.cli(["evolve", "go-on"]);
+    expect([all.exit, all.out]).toEqual([0, expect.stringContaining("may try again")]);
+    await four();
+    expect((await shop.cli(["doctor", "--no-servers"])).out).toMatch(/Its own parts +in order/);
+  });
+
+  it("does not look free when nobody knows the price", async () => {
+    shop.limits({ day: { max_cost_usd: null }, month: { max_cost_usd: null } });
+    await compares("run-elsewhere", 10, null);
+    expect(await costs()).toMatchObject({
+      last_30_days: { spent: { tokens: 10, cost_usd: 0, is_cost_known: false } },
+    });
+    const seen = await shop.cli(["evolve", "costs"]);
+    expect(seen.out).toMatch(/ spent +10 tokens, price not known\n +saved +0 tokens\n/);
+    const greek = await shop.cli(["evolve", "costs"], inGreek({ columns: 48 }));
+    expect(greek.out).toMatch(/ ξόδεψε +10 tokens, άγνωστη τιμή\n/);
+    for (const line of greek.out.split("\n")) expect(cells(line)).toBeLessThanOrEqual(48);
   });
 });

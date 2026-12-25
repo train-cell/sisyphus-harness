@@ -1,5 +1,6 @@
-"""The arm of the pilot knows which task it stands in (plan §11.6 E6). It is the real one, with the
-program, a kernel and a sandbox of its own.
+"""The arm of the pilot knows which task it stands in, and works differently only when the harness
+has sent the words of a change (plan §11.6 E6). It is the real one, with the program, a kernel and
+a sandbox of its own.
 
 stands in: the played model behind its address, for a real one, which would cost money.
 """
@@ -12,13 +13,17 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from harness_eval.graders.authoring import write_task
 from harness_evolve.observe import Case
 from harness_evolve.observe.examples import drafts_for
+from harness_evolve.propose import operators
+from harness_evolve.propose.part import built_in
 from harness_experiments.kernel import alone, short_base
+from harness_experiments.pilot.stories import load_stories
 from tests.harness_protocol.client_support import REPO_ROOT
 
 ARM = REPO_ROOT / "evals" / "experiments" / "e6" / "arm.py"
@@ -55,11 +60,15 @@ class Place:
         self._folder = folder
         self._attempts = 0
         self.tasks, self.copies = folder / "tasks", folder / "copies"
+        self._names = names
         self._told = folder / "told.json"
-        tasks = [str(root / "*") for root in (self.tasks, self.copies)]
-        about = {"tasks": tasks, "model": MODEL, "names": str(names)}
-        self._told.write_text(json.dumps(about), encoding="utf-8")
+        self.plays(MODEL)
         (folder / "parts").mkdir()
+
+    def plays(self, model: dict[str, object]) -> None:
+        tasks = [str(root / "*") for root in (self.tasks, self.copies)]
+        about = {"tasks": tasks, "model": model, "names": str(self._names)}
+        self._told.write_text(json.dumps(about), encoding="utf-8")
 
     def write(self) -> list[Path]:
         """Two examples that ask the same words, each about a shop of its own."""
@@ -70,8 +79,11 @@ class Place:
         assert len({asked(folder) for folder in folders}) == 1
         return folders
 
-    def attempt(self, folder: Path, prompt: str | None = None) -> subprocess.CompletedProcess[str]:
-        """What the arm says in the project of this task, as the Arena would start it."""
+    def attempt(
+        self, folder: Path, prompt: str | None = None, parts: str = "parts"
+    ) -> subprocess.CompletedProcess[str]:
+        """What the arm says in the project of this task, as the Arena would start it. `parts` is
+        the folder with one version of the part."""
         self._attempts += 1
         work, home = (self._folder / f"{name}-{self._attempts}" for name in ("work", "home"))
         shutil.copytree(folder / "repo", work)
@@ -80,7 +92,7 @@ class Place:
             subprocess.run(["git", *author, *words], cwd=work, check=True)
         home.mkdir(mode=0o700)
         return subprocess.run(
-            [sys.executable, "-I", str(ARM), str(self._folder / "parts"), str(self._told)],
+            [sys.executable, "-I", str(ARM), str(self._folder / parts), str(self._told)],
             input=asked(folder) if prompt is None else prompt,
             cwd=work, env=os.environ | {"APP_HOME": str(home)}, capture_output=True, text=True,
             check=False,
@@ -116,6 +128,32 @@ def test_two_tasks_that_ask_the_same_get_their_own_answers(place: Place) -> None
     assert wanted(first) != wanted(second)
     for folder in (first, second):
         assert last_line(place.attempt(folder)) == wanted(folder)
+
+
+@pytest.mark.parametrize(("is_cured", "heeded"), [(True, True), (False, False)])
+def test_a_change_works_by_its_words_and_not_by_the_name_of_its_folder(
+    place: Place, tmp_path: Path, is_cured: bool, heeded: bool
+) -> None:
+    """The model of the story, and the change that the engine itself would propose. It lies in the
+    folder with the name of the old version, so whoever went by the name would get it wrong."""
+    stories = load_stories()
+    told = {**stories.named("kept" if is_cured else "no-gain").model, "heeds": [*stories.heeds]}
+    place.plays(told)
+    first, _ = place.write()
+    case = replace(CASE, model_id=str(told["id"]))
+    [(artifact_id, kind)] = operators.parts_for(case)
+    drafts = operators.drafts_for(case, built_in(artifact_id, kind))
+    # The first rule is the one that the stories propose. The second one says something else.
+    for name, draft in zip(("baseline", "other"), drafts, strict=True):
+        for path, data in draft.files.items():
+            (tmp_path / name / artifact_id).mkdir(parents=True)
+            (tmp_path / name / artifact_id / path).write_bytes(data)
+    (tmp_path / "candidate").mkdir()
+    is_right = {
+        name: last_line(place.attempt(first, parts=name)) == wanted(first)
+        for name in ("baseline", "candidate", "other")
+    }
+    assert is_right == {"baseline": heeded, "candidate": False, "other": False}
 
 
 def test_the_same_task_may_lie_in_two_places_but_only_with_one_answer(place: Place) -> None:

@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 from harness_experiments.errors import ExperimentError
+from harness_experiments.kernel import ROOT
 from harness_experiments.pilot.__main__ import main
 from harness_experiments.pilot.page import Shelf, check_page, store, write_page
 from harness_experiments.pilot.person import Json
-from harness_experiments.pilot.settings import settings_sha256
-from harness_experiments.pilot.stories import load_stories
-from harness_experiments.pilot.summary import ABOUT, RESULTS, STATUS, is_right
+from harness_experiments.pilot.settings import (
+    PLAYED,
+    PROGRAM,
+    commit,
+    program_sha256,
+    settings_sha256,
+)
+from harness_experiments.pilot.stories import E6, load_stories
+from harness_experiments.pilot.summary import ABOUT, RESULTS, STATUS, attempts_in, is_right
 
 
 def _fits(greek: float, english: float) -> Json:
@@ -65,6 +73,13 @@ def _a4() -> Json:
     }
 
 
+# Three conversations after the end of a change, and in how many of them the model had its line.
+AFTERWARDS = {
+    "promoted": {"all": 3, "with": 3, "done": 3},
+    "rolled_back": {"all": 3, "with": 0, "done": 3},
+}
+
+
 def _story(name: str, saving: Json | None) -> Json:
     [story] = [one for one in load_stories().stories if one.id == name]
     end = {"decision": story.decision, "code": story.code, "status": story.status}
@@ -79,6 +94,10 @@ def _story(name: str, saving: Json | None) -> Json:
         "got": end,
         "reason": None,
         "ok": True,
+        "by_itself": True if story.status == "rolled_back" else None,
+        "left_out": [],
+        "said_yes": True if story.decision == "accept" else None,
+        "after": AFTERWARDS.get(story.status),
         "weakness": "Βγήκε από το project.",
         "change": "Μία γραμμή.",
         "checks": [check],
@@ -102,9 +121,24 @@ def _played(folder: Path, **change: Json) -> Path:
     found["kept"] = _story("kept", saving)
     for name, value in (found | change).items():
         (results / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
-    about = {"quick": False, "settings": settings_sha256(load_stories())}
-    (folder / ABOUT).write_text(json.dumps(about), encoding="utf-8")
+    _is_about(folder)
     return folder
+
+
+def _is_about(folder: Path, **change: str | None) -> None:
+    about = {"quick": False, "settings": settings_sha256(load_stories())}
+    about |= {"program": "cd" * 32, "commit": "0123456789abcdef"} | change
+    (folder / ABOUT).write_text(json.dumps(about), encoding="utf-8")
+
+
+def _not_right(shelf: Shelf) -> list[str]:
+    """The scenarios and stories of the stored results that did not end as the plan wants it."""
+    parts: dict[str, Json] = {}
+    for name in ("suite-a.json", "e6.json"):
+        parts |= json.loads((shelf.recorded / name).read_text("utf-8"))["parts"]
+    assert set(parts) == {"a1", "a2", "a4", *(story.id for story in load_stories().stories)}
+    assert [name for name, part in parts.items() if part["quick"]] == []
+    return [name for name, part in parts.items() if not is_right(name, part)]
 
 
 def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
@@ -119,11 +153,13 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
         "| Too wide. | 0.50 | 0.62 | 1 | refused: 1 of the protected requests get worse |",
         "| ναι / συνέχισε | ask | ask | stay |",
         "| a refused change is not in use | yes |",
-        "so it is paid back after 2,000 tasks",
-        "Nothing was saved: the change is not in use",
+        "with the change surely uses 3,000 tokens less, so it is paid back after 2,000 tasks",
+        "Nothing was saved: the change was never in use",
         "2,088",
         "6,000,000",
         "2 of them after a shortening. Missing: 0",
+        "with the program of commit `0123456789ab`.",
+        "nobody had asked for",
         "What this page cannot say",
     ):
         assert line in text
@@ -132,6 +168,42 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
     # No path of this computer gets into a public page.
     assert str(tmp_path) not in text
     assert main(["report", "--check", *into]) == 0
+
+
+def test_a_person_who_knows_nothing_can_read_the_page(tmp_path: Path) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    unsure = {"each": {"tokens": 0.0, "cost_usd": 0.0}, "tasks": 25, "saved": None}
+    refused = _story("no-gain", None)
+    refused["talks"] = {**refused["talks"], "with": {"usual": {"all": 0, "done": 0},
+                                                     "weak": {"all": 0, "done": 0}}}  # fmt: skip
+    run = _played(tmp_path / "run", **{"taken-back": _story("taken-back", unsure),
+                                          "kept": _story("kept", None)})  # fmt: skip
+    (run / RESULTS / "no-gain.json").write_text(json.dumps(refused), encoding="utf-8")
+    store(run, shelf)
+    text = " ".join(write_page(shelf).read_text(encoding="utf-8").split())
+    # "The same trial as before" is the one of the story above it, and no order of the alphabet.
+    titles = [f"### {story.title}" for story in load_stories().stories]
+    assert sorted(titles, key=text.index) == titles
+    for line in (
+        "F1 is one number for two things",
+        "whoever wrote the phrases knew these",
+        "without them 0 of 1. The 1 that goes wrong without them shows what the rules do",
+        "`ask`: nothing begins before the person has said which project they mean",
+        "Ring 0 is the part of the program that judges every change",
+        # The kernel tells the saving that is sure, and never less than nothing.
+        "No saving is shown: a task with the change can need as much as one without it, or more",
+        "What a task needs with it is not known: too few conversations had each version",
+        "1 of 4 done without the change, and nobody has worked with it",
+        "A no is said as soon as it is certain, and the checks after it stay open",
+        "no result can show that whoever wrote the phrases of A1 had not seen its requests",
+        "In A4 only programs in Node.js are watched",
+        "Nobody has sealed Ring 0, so no change comes into use by itself: the person is asked",
+        "whether a change comes into use without the yes of a person",
+        "how a change is only watched at first",
+    ):
+        assert line in text, line
+    for wrong in ("tokens more", "– with it", "too wide on purpose"):
+        assert wrong not in text
 
 
 def test_a_page_that_somebody_changed_is_found(
@@ -158,10 +230,62 @@ def test_a_run_with_other_settings_is_not_reported(tmp_path: Path) -> None:
     """Whoever changes a request after the run has to run it again."""
     shelf = Shelf.below(tmp_path / "docs")
     old = _played(tmp_path / "old")
-    (old / ABOUT).write_text(json.dumps({"quick": False, "settings": "ab" * 32}), encoding="utf-8")
+    _is_about(old, settings="ab" * 32)
     with pytest.raises(ExperimentError, match="run it again"):
         store(old, shelf)
     assert not shelf.recorded.exists()
+
+
+def test_a_played_model_that_was_changed_is_another_one(tmp_path: Path) -> None:
+    """Its code says how it behaves, so results from before a change say nothing about it."""
+    played = tmp_path / "e6"
+    shutil.copytree(E6, played)
+    shutil.copy2(E6.parent / "models.json", tmp_path)
+    stories = load_stories()
+    now = settings_sha256(stories, played)
+    assert now == settings_sha256(stories)
+    seen = {now}
+    for name in PLAYED:
+        with (played / name).open("a", encoding="utf-8") as file:
+            file.write("\n")
+        seen.add(settings_sha256(stories, played))
+    assert len(seen) == 1 + len(PLAYED)
+    # Every file that belongs to the played models is one of them.
+    beside = {one.name for one in E6.iterdir() if one.is_file()} - {"stories.json"}
+    assert beside == set(PLAYED) - {"../models.json"}
+
+
+def test_a_program_that_was_changed_is_another_one(tmp_path: Path) -> None:
+    seen = {program_sha256(tmp_path)}
+    for part in PROGRAM:
+        place = tmp_path / part.replace("*", "one")
+        file = place if place.suffix else place / "deep" / "code"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(part, encoding="utf-8")
+        seen.add(program_sha256(tmp_path))
+    assert len(seen) == 1 + len(PROGRAM)
+    # What Python writes down for itself is no part of it.
+    now = program_sha256(tmp_path)
+    kept = tmp_path / "python" / "harness_one" / "__pycache__"
+    kept.mkdir()
+    (kept / "code.pyc").write_bytes(b"x")
+    assert program_sha256(tmp_path) == now
+    # Nothing of the list has another name by now.
+    assert [part for part in PROGRAM if not any(ROOT.glob(part))] == []
+    found = commit()
+    assert found is not None
+    assert len(found.removesuffix("+")) == 40
+
+
+def test_results_of_two_runs_make_no_page(tmp_path: Path) -> None:
+    shelf, other = Shelf.below(tmp_path / "docs"), Shelf.below(tmp_path / "other")
+    store(_played(tmp_path / "run"), shelf)
+    later = _played(tmp_path / "later")
+    _is_about(later, program="ef" * 32)
+    store(later, other)
+    shutil.copy2(other.recorded / "e6.json", shelf.recorded)
+    with pytest.raises(ExperimentError, match="of two runs"):
+        write_page(shelf)
 
 
 def test_only_a_whole_run_is_reported(tmp_path: Path) -> None:
@@ -180,19 +304,62 @@ def test_a_result_that_did_not_end_as_it_has_to_is_shown_as_it_is(tmp_path: Path
     shelf = Shelf.below(tmp_path / "docs")
     bad = _story("worse", None)
     bad |= {"ok": False, "got": {"decision": "accept", "code": None, "status": "promoted"}}
+    bad |= {"left_out": ["private", "sealed"]}
     store(_played(tmp_path / "run", worse=bad), shelf)
     text = write_page(shelf).read_text(encoding="utf-8")
     assert f"| E6: {bad['title']} | **no** |" in text
     assert "| rejected (`REJECT_REGRESSION`) | promoted |" in text
+    assert "- **the gate said yes without**: private, sealed" in text
+    assert _not_right(shelf) == ["worse"]
+    # It is back, but the engine was asked for it first.
+    late = _story("taken-back", None) | {"ok": False, "by_itself": False}
+    store(_played(tmp_path / "late", **{"taken-back": late}), shelf)
+    assert "the way back: **not by itself**" in write_page(shelf).read_text(encoding="utf-8")
+    assert _not_right(shelf) == ["taken-back"]
+    # The gate said yes, and nobody has asked the person.
+    alone = _story("kept", None) | {"ok": False, "said_yes": False}
+    store(_played(tmp_path / "alone", kept=alone), shelf)
+    assert "**nobody has asked the person**" in write_page(shelf).read_text(encoding="utf-8")
+    assert _not_right(shelf) == ["kept"]
+    # The kernel said that it was back, and one of the next conversations had it all the same.
+    left = _story("taken-back", None)
+    left |= {"ok": False, "after": {"all": 3, "with": 1, "done": 2}}
+    store(_played(tmp_path / "left", **{"taken-back": left}), shelf)
+    page = write_page(shelf).read_text(encoding="utf-8")
+    assert "in the 3 conversations after that, 1 had the change, and in 2 the work was done" in page
+    assert _not_right(shelf) == ["taken-back"]
+
+
+def test_a_run_in_which_all_ended_well_has_nothing_that_is_not_right(tmp_path: Path) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    store(_played(tmp_path / "run"), shelf)
+    assert _not_right(shelf) == []
 
 
 def test_the_stored_run_ended_as_the_plan_wants_it() -> None:
     """The page of the repository: whole trials with the real program, each with the right end."""
     shelf = Shelf()
     assert check_page(shelf) is None
-    parts: dict[str, Json] = {}
-    for name in ("suite-a.json", "e6.json"):
-        parts |= json.loads((shelf.recorded / name).read_text("utf-8"))["parts"]
-    assert set(parts) == {"a1", "a2", "a4", *(story.id for story in load_stories().stories)}
-    assert [name for name, part in parts.items() if part["quick"]] == []
-    assert [name for name, part in parts.items() if not is_right(name, part)] == []
+    assert _not_right(shelf) == []
+
+
+def test_the_attempts_of_the_page_are_those_in_the_journals(tmp_path: Path) -> None:
+    """Every stage of a trial has a journal of its own, and a begun attempt is none yet. One that a
+    stop has cut off is there with the word of the Arena for it."""
+    ends = {
+        "repair-0": [("baseline", "failed"), ("candidate", "solved"), ("candidate", "solved")],
+        "private-0": [("baseline", "solved"), ("candidate", "crashed")],
+    }
+    for stage, found in ends.items():
+        lines: list[Json] = [{"event": "start", "arm": arm} for arm, _ in [*found, ("x", "")]]
+        lines += [
+            {"event": "end", "arm": arm, "result": {"record": {"outcome": outcome}}}
+            for arm, outcome in found
+        ]
+        journal = tmp_path / "plan-1" / stage / "attempts.jsonl"
+        journal.parent.mkdir(parents=True)
+        journal.write_text("".join(f"{json.dumps(line)}\n" for line in lines), encoding="utf-8")
+    assert attempts_in(tmp_path) == {
+        "baseline": {"failed": 1, "solved": 1},
+        "candidate": {"crashed": 1, "solved": 2},
+    }

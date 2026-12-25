@@ -8,6 +8,7 @@ import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
+import { devices, devicesAllow, devicesDisallow, devicesRemove } from "./commands/devices.ts";
 import { doctor } from "./commands/doctor.ts";
 import { evalExperiment } from "./commands/experiment.ts";
 import { external, externalOff, externalOn } from "./commands/external.ts";
@@ -32,6 +33,7 @@ import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
 import { EVOLVING } from "./history/commands.ts";
+import { PLUGINS } from "./plugins/commands.ts";
 import { tui } from "./tui/command.ts";
 
 export const COMMANDS: readonly Command[] = [
@@ -39,6 +41,10 @@ export const COMMANDS: readonly Command[] = [
   tui,
   watch,
   web,
+  devices,
+  devicesAllow,
+  devicesDisallow,
+  devicesRemove,
   review,
   approve,
   deny,
@@ -82,6 +88,7 @@ export const COMMANDS: readonly Command[] = [
   benchModel,
   rollback,
   ...EVOLVING,
+  ...PLUGINS,
   evalCompare,
   evalExperiment,
   evalPilot,

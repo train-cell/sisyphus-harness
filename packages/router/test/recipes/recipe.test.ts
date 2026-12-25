@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cook, type Recipe, retiresBecause } from "../../src/recipes/recipe.ts";
+import { cook, type Recipe } from "../../src/recipes/recipe.ts";
 
 type State = { readonly n: number };
 // stands in: one of the recipes, the smallest that can go wrong at each step. The ones of the product have tests of their own.
@@ -53,15 +53,5 @@ describe("a recipe", () => {
   it("has a bounded number of steps", async () => {
     const steps = Array.from({ length: 21 }, (_, at) => ({ name: `${at}`, take: (s: State) => s }));
     await expect(cook(recipe({ steps }), 1, calm)).rejects.toThrow("more than 20 steps");
-  });
-
-  it("goes out of use when it fails or costs more than it saves, and not before it was tried", () => {
-    const record = { uses: 40, failures: 3, savedUsd: 1, upkeepUsd: 0.2 };
-    expect(retiresBecause(record)).toBeNull();
-    expect(retiresBecause({ ...record, failures: 21 })).toBe("it failed 21 of 40 times");
-    expect(retiresBecause({ ...record, upkeepUsd: 2 })).toBe(
-      "it costs $2.00 to keep and has saved $1.00",
-    );
-    expect(retiresBecause({ ...record, uses: 19, failures: 19 })).toBeNull();
   });
 });

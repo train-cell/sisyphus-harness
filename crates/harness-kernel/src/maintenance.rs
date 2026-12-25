@@ -100,8 +100,8 @@ impl Drop for Call<'_> {
     }
 }
 
-/// Removes the content of the store that no reference holds, past the grace, and the command log and the messages of the outbox past their
-/// retention. The rows go first, then their files, then any file with no row. A kill in between loses no
+/// Removes the content of the store that no reference holds, past the grace, and the command log, the messages of the outbox and the uses of
+/// flags past their retention. The rows go first, then their files, then any file with no row. A kill in between loses no
 /// referenced content, and the next cleanup finishes.
 pub fn reclaim(app: &App) {
     match app.store.blobs.reclaim(GRACE_SECONDS) {
@@ -129,6 +129,16 @@ pub fn reclaim(app: &App) {
         Err(error) => logs::line(
             &app.home,
             &format!("message cleanup failed: {}", error.code()),
+        ),
+    }
+    match harness_ledger::retention::prune_uses(app.ledger.as_ref()) {
+        Ok(pruned) => logs::line(
+            &app.home,
+            &format!("cleanup pruned {pruned} old day(s) of flag uses"),
+        ),
+        Err(error) => logs::line(
+            &app.home,
+            &format!("cleanup of flag uses failed: {}", error.code()),
         ),
     }
 }

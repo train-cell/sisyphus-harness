@@ -1,0 +1,248 @@
+/**
+ * What a paired phone may do, and what ends it (plan Appendix C "Pairing", "Session policy"): the pairing leaves nothing behind when it
+ * fails, the words go with the owner who asked for them, and a phone that was withdrawn anywhere is out everywhere. The kernel is real,
+ * and the phone speaks HTTPS with the home listener.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { WebServer } from "../src/server.ts";
+import type { Capabilities, OpenApprovals, RunView } from "../src/wire.ts";
+import {
+  isDoneWithin,
+  Phone,
+  type TestCertificate,
+  testCertificate,
+  typeWords,
+} from "./support/home.ts";
+import { Lab } from "./support/lab.ts";
+import { Browser, codeOf, dataOf, send } from "./support/web.ts";
+
+let lab: Lab;
+let certificate: TestCertificate;
+beforeAll(async () => {
+  lab = await Lab.open();
+  certificate = testCertificate();
+});
+afterAll(() => lab.close());
+
+const atHome = () => ({
+  home: { address: "127.0.0.1", port: 0, cert: certificate.cert, key: certificate.key },
+});
+let commands = 0;
+const command_id = () => `cmd-phone-${++commands}`;
+
+const wordsFor = async (owner: Browser, wish: object = {}): Promise<string> =>
+  dataOf<{ words: string }>(await owner.post("/devices/pair", wish)).words;
+async function phoneOf(server: WebServer, owner: Browser, wish: object = {}): Promise<Phone> {
+  const paired = await typeWords(server, certificate, await wordsFor(owner, wish));
+  expect(paired.status, paired.text).toBe(201);
+  return new Phone(server, certificate, paired);
+}
+const devices = async () => (await lab.at.owner.call("trust.device_list", {})).devices;
+const yesTo = (question: { decision_revision: number; payload_sha256: string }) => ({
+  ...{ command_id: command_id(), expected_revision: question.decision_revision },
+  payload_sha256: question.payload_sha256,
+});
+
+describe("the pairing", () => {
+  it("leaves no device in the kernel when the session of the phone cannot begin", async () => {
+    // stands in: a kernel that goes away between the pairing and the first connection of the phone. The pairing itself is real.
+    const openDevice = () => Promise.reject(new Error("the kernel has gone"));
+    const server = await lab.serve({ ...atHome(), ports: { ...lab.ports, openDevice } });
+    const owner = await Browser.signIn(server);
+    const before = (await devices()).length;
+    const refused = await typeWords(server, certificate, await wordsFor(owner));
+    expect(refused.status).toBeGreaterThanOrEqual(500);
+    expect(refused.headers["set-cookie"]).toBeUndefined();
+    expect(await devices()).toHaveLength(before);
+  });
+
+  it("is not offered by a server that cannot let a phone in, and nothing is kept in the kernel", async () => {
+    const { openDevice: _, ...ports } = lab.ports;
+    const before = (await devices()).length;
+    for (const given of [{ ...atHome(), ports }, { ports: lab.ports }]) {
+      const server = await lab.serve(given);
+      const owner = await Browser.signIn(server);
+      const offer = await owner.post("/devices/pair", {});
+      expect([offer.status, codeOf(offer)]).toEqual([501, "ERR_UNAVAILABLE"]);
+      const { unavailable } = await owner.read<Capabilities>("/capabilities");
+      expect(unavailable.map(({ path }) => path)).toContain("/api/v1/devices/pair/redeem");
+      if (server.homeOrigin === null) continue;
+      const typed = await typeWords(server, certificate, "amber amber amber amber");
+      expect([typed.status, codeOf(typed)]).toEqual([501, "ERR_UNAVAILABLE"]);
+    }
+    expect(await devices()).toHaveLength(before);
+  });
+
+  it("happens at the home listener alone, never over plain HTTP, and the words are still good afterwards", async () => {
+    const server = await lab.serve(atHome());
+    const words = await wordsFor(await Browser.signIn(server));
+    const plain = await send(
+      server,
+      "POST",
+      "/api/v1/devices/pair/redeem",
+      { origin: server.origin, "content-type": "application/json" },
+      JSON.stringify({ words, name: "over-http" }),
+    );
+    expect([plain.status, codeOf(plain)]).toEqual([404, "ERR_NOT_FOUND"]);
+    expect((await devices()).map(({ name }) => name)).not.toContain("over-http");
+    expect((await typeWords(server, certificate, words)).status).toBe(201);
+  });
+
+  it("keeps the words when the name cannot be taken", async () => {
+    const server = await lab.serve(atHome());
+    const words = await wordsFor(await Browser.signIn(server));
+    const nameless = await typeWords(server, certificate, words, " ");
+    expect([nameless.status, codeOf(nameless)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    expect((await typeWords(server, certificate, words)).status).toBe(201);
+  });
+
+  it("ends when the owner who asked for the words signs out", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const words = await wordsFor(owner);
+    expect((await owner.change("DELETE", "/auth/session")).status).toBe(200);
+    const late = await typeWords(server, certificate, words, "too-late");
+    expect([late.status, codeOf(late)]).toEqual([401, "ERR_PAIRING"]);
+    expect((await devices()).map(({ name }) => name)).not.toContain("too-late");
+  });
+
+  it("says nothing of an answer for the owner unless the owner does, and then the phone may answer", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const plain = await phoneOf(server, owner);
+    const trusted = await phoneOf(server, owner, { acts_for_owner: true });
+    const acts = Object.fromEntries(
+      (await devices()).map(({ device_id, acts_for_owner }) => [device_id, acts_for_owner]),
+    );
+    expect([acts[plain.id], acts[trusted.id]]).toEqual([false, true]);
+    const wrong = await owner.post("/devices/pair", { acts_for_owner: "yes" });
+    expect([wrong.status, codeOf(wrong)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+
+    await lab.run("run-phone-answers");
+    const question = await lab.question("run-phone-answers", "touch a");
+    const path = `/approvals/${question.approval_id}/approve`;
+    expect(codeOf(await plain.ask("POST", path, yesTo(question)))).toBe("ERR_NOT_OPEN");
+    const yes = await trusted.ask("POST", path, yesTo(question));
+    expect([yes.status, dataOf<{ status: string }>(yes).status]).toEqual([200, "approved"]);
+  });
+});
+
+describe("a session is for the listener on which it began", () => {
+  it("neither the owner's session counts at the home listener nor the phone's at the other one", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const phone = await phoneOf(server, owner);
+    const portIn = (origin: string | null) => new URL(origin ?? "").port;
+    // A program can send any cookie under any name, so the name alone keeps nobody out.
+    const asHome = owner.cookie.replace(portIn(server.origin), portIn(server.homeOrigin));
+    const { homeSend } = await import("./support/home.ts");
+    const crossed = await homeSend(server, certificate, "GET", "/api/v1/auth/session", {
+      cookie: asHome,
+      "x-csrf-token": owner.csrf,
+    });
+    expect([crossed.status, codeOf(crossed)]).toEqual([401, "ERR_SESSION"]);
+    expect((await phone.ask("GET", "/auth/session")).status).toBe(200);
+  });
+});
+
+describe("a phone that was withdrawn", () => {
+  it("in the kernel: its next request is refused, its yes too, and its open stream ends within some seconds", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const [reader, answerer] = [
+      await phoneOf(server, owner),
+      await phoneOf(server, owner, { acts_for_owner: true }),
+    ];
+    await lab.run("run-withdrawn");
+    const question = await lab.question("run-withdrawn", "touch b");
+    const stream = await reader.open("/runs/run-withdrawn/events");
+    expect(stream.status).toBe(200);
+    for (const { id } of [reader, answerer])
+      await lab.at.owner.call("trust.device_revoke", { device_id: id });
+    const yes = await answerer.ask(
+      "POST",
+      `/approvals/${question.approval_id}/approve`,
+      yesTo(question),
+    );
+    expect([yes.status, codeOf(yes)]).toEqual([401, "ERR_SESSION"]);
+    // It asks for nothing more, and still the stream does not go on.
+    expect(await isDoneWithin(9_000, stream.ended)).toBe(true);
+    for (const path of ["/sessions", "/approvals", "/auth/session"])
+      expect((await reader.ask("GET", path)).status, path).toBe(401);
+  }, 30_000);
+
+  it("in the kernel and then at the page: the page ends its session too, though the kernel does not know it any more", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const phone = await phoneOf(server, owner);
+    await lab.run("run-withdrawn-twice");
+    const stream = await phone.open("/runs/run-withdrawn-twice/events");
+    await lab.at.owner.call("trust.device_revoke", { device_id: phone.id });
+    const again = await owner.change("DELETE", `/devices/${phone.id}`, {
+      command_id: command_id(),
+    });
+    expect(again.status).toBeLessThan(500);
+    // At once, and not with the next look of the server at its devices.
+    expect(await isDoneWithin(1_000, stream.ended)).toBe(true);
+  });
+
+  it("is told from a kernel that is away for a moment: the phone stays paired", async () => {
+    const own = await Lab.open();
+    try {
+      const server = await own.serve(atHome());
+      const phone = await phoneOf(server, await Browser.signIn(server));
+      await own.crash();
+      const away = await phone.ask("GET", "/sessions");
+      expect(away.status).toBeGreaterThanOrEqual(500);
+      await own.start();
+      expect((await phone.ask("GET", "/sessions")).status).toBe(200);
+    } finally {
+      await own.close();
+    }
+  }, 60_000);
+});
+
+describe("what a phone sees and takes", () => {
+  it("a run shows it only the questions that are addressed to it", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const plain = await phoneOf(server, owner);
+    const trusted = await phoneOf(server, owner, { acts_for_owner: true });
+    await lab.run("run-two-phones");
+    const { approval_id } = await lab.question("run-two-phones", "touch c");
+    const asked = async (who: { read<T>(path: string): Promise<T> }) => [
+      (await who.read<RunView>("/runs/run-two-phones")).approvals.questions,
+      (await who.read<OpenApprovals>("/approvals")).questions.filter(
+        ({ run_id }) => run_id === "run-two-phones",
+      ),
+    ];
+    const ids = async (who: Parameters<typeof asked>[0]) =>
+      (await asked(who)).map((questions) => questions.map((one) => one.approval_id));
+    expect(await ids(owner)).toEqual([[approval_id], [approval_id]]);
+    expect(await ids(trusted)).toEqual([[approval_id], [approval_id]]);
+    expect(await ids(plain)).toEqual([[], []]);
+  });
+
+  it("its tickets have an end, and those of the owner are not among them", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const phone = await phoneOf(server, owner);
+    const taken = await Promise.all(
+      Array.from({ length: 40 }, async () => phone.ask("POST", "/auth/ws-ticket", {})),
+    );
+    const good = taken.filter(({ status }) => status === 201).length;
+    expect(good).toBeGreaterThan(0);
+    expect(good).toBeLessThan(10);
+    expect(new Set(taken.filter(({ status }) => status !== 201).map(codeOf))).toEqual(
+      new Set(["ERR_TOO_MANY_TICKETS"]),
+    );
+    expect((await owner.post("/auth/ws-ticket", {})).status).toBe(201);
+  });
+});
+
+it("a session for some projects reads what the server can do, like every other one", async () => {
+  const server = await lab.serve();
+  const few = await Browser.signIn(server, { projects: new Set(["demo"]) });
+  const said = await few.get("/capabilities");
+  expect(said.status).toBe(200);
+});

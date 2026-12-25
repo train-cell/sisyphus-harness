@@ -75,6 +75,39 @@ fn the_least_ring_of_every_part_of_the_table_is_the_one_that_stands_there() {
     }
 }
 
+/// Its command would start with the first person who puts the file where hooks lie, whatever the part calls itself.
+#[test]
+fn the_manifest_of_a_hook_is_a_program_in_every_kind_of_part() {
+    let env = Env::new();
+    let kinds = [
+        ArtifactKind::Skill,
+        ArtifactKind::PromptModule,
+        ArtifactKind::ContextPolicy,
+    ];
+    for (number, kind) in kinds.into_iter().enumerate() {
+        for (path, is_hook) in [
+            ("hook.json", true),
+            ("a/HOOK.json", true),
+            ("hooks.json", false),
+        ] {
+            let id = format!("hidden-{number}-{}", path.len());
+            let folder = env.scratch(&id);
+            let files = [
+                part("a.md", b"# x\n"),
+                part(path, b"{\"command\":[\"node\"]}"),
+            ];
+            let manifest = write_candidate(&folder, &id, kind, TrustRing::Ring2a, None, &files);
+            let staged = env.store().artifacts.stage(&folder, &manifest);
+            let code = staged.map_err(|error| error.code()).err();
+            assert_eq!(
+                code,
+                is_hook.then_some(ErrorCode::RingTooLow),
+                "{path} in {kind:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn declared_ring_below_effective_is_refused() {
     let env = Env::new();

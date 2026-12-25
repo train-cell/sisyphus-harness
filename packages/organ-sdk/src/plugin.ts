@@ -3,22 +3,29 @@
  * is read as it is and its `files` are derived from the folder, so no one writes a checksum by hand. A package folder is a source
  * folder that was packed: its manifest and checksums must still match its files, or it is refused.
  */
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type ContractTypes, canonicalSha256, decode, parseStrict } from "@harness/protocol";
+import {
+  type ContractTypes,
+  canonicalSha256,
+  decode,
+  PROTOCOL_VERSION,
+  type ProtocolVersion,
+  parseStrict,
+} from "@harness/protocol";
 import { OrganError } from "./errors.ts";
-import { type PluginFile, readFolder } from "./files.ts";
+import {
+  CHECKSUMS_FILE,
+  MANIFEST_FILE,
+  type PluginFile,
+  readFolder,
+  readOwn,
+  sha256Of,
+} from "./files.ts";
 import { ORGAN_KINDS, PERMISSION_NAMES, type PermissionName } from "./kinds.ts";
 import { checkKindRing, checkScopes } from "./policy.ts";
 import { checkDeclaredRing, effectiveRing, type RingResult, SCRIPT_EXTENSIONS } from "./ring.ts";
-import { decodeText, findingsOf, refuseFindings, scanBytes } from "./scan.ts";
+import { findingsOf, refuseFindings, scanBytes } from "./scan.ts";
 
 export type OrganManifest = ContractTypes["OrganManifest"];
 export type ArtifactFile = OrganManifest["files"][number];
@@ -33,8 +40,12 @@ export interface Plugin {
   readonly files: readonly PluginFile[];
   /** The ring that the content and the rights of the plugin need. The manifest states a ring at least this strict. */
   readonly ring: RingResult;
-  /** The version digest, the same one the kernel computes for the same files. */
+  /** The digest of the content: the one that the kernel computes for the same files. The manifest is not in it. */
   readonly digest: string;
+  /** The digest of everything that the plugin says and holds: its manifest with its rights, and the digest of each file. */
+  readonly pin: string;
+  /** The digest of organ.json as it lies in the folder. */
+  readonly manifestSha256: string;
 }
 
 /** The entry of the list of files, as the manifest and the kernel write it. */
@@ -52,19 +63,38 @@ export function versionDigest(files: readonly PluginFile[]): string {
   return canonicalSha256(files.map(toArtifactFile));
 }
 
-function parseManifest(text: string): Record<string, unknown> {
-  refuseFindings(scanBytes("organ.json", new TextEncoder().encode(text)));
+/** One of the two files of the SDK, as a JSON object. It is scanned like the content. */
+function readObject(
+  folder: string,
+  name: string,
+): { value: Record<string, unknown>; text: string } {
+  const text = readOwn(folder, name);
+  if (text === null) throw new OrganError("ERR_MANIFEST", `there is no ${name}`);
+  refuseFindings(scanBytes(name, new TextEncoder().encode(text)));
   let value: unknown;
   try {
     value = parseStrict(text, MAX_MANIFEST_BYTES);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "the text is not JSON";
-    throw new OrganError("ERR_MANIFEST", `organ.json is not a strict JSON object: ${reason}`);
+    throw new OrganError("ERR_MANIFEST", `${name} is not a strict JSON object: ${reason}`);
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new OrganError("ERR_MANIFEST", "organ.json must be one JSON object");
+    throw new OrganError("ERR_MANIFEST", `${name} must be one JSON object`);
   }
-  return value as Record<string, unknown>;
+  return { value: value as Record<string, unknown>, text };
+}
+
+const isAfter = (a: ProtocolVersion, b: ProtocolVersion): boolean =>
+  a.major === b.major ? a.minor > b.minor : a.major > b.major;
+
+/** Refuses a plugin that was not written for the protocol of this harness. */
+function checkCompatible({ protocol_min, protocol_max }: OrganManifest["compatibility"]): void {
+  const text = ({ major, minor }: ProtocolVersion) => `${major}.${minor}`;
+  if (isAfter(protocol_min, PROTOCOL_VERSION) || isAfter(PROTOCOL_VERSION, protocol_max))
+    throw new OrganError(
+      "ERR_COMPATIBILITY",
+      `the plugin is for the protocol ${text(protocol_min)} to ${text(protocol_max)}, and this harness speaks ${text(PROTOCOL_VERSION)}`,
+    );
 }
 
 /** Rights come only from the manifest's list, never from the text of a file. An unknown name is refused, not ignored. */
@@ -100,13 +130,11 @@ function typed(value: Record<string, unknown>): OrganManifest {
   }
 }
 
-function assemble(
-  folder: string,
-  files: readonly PluginFile[],
-  value: Record<string, unknown>,
-): Plugin {
+function assemble(folder: string, value: Record<string, unknown>, text: string): Plugin {
+  const files = readFolder(folder);
   refuseFindings(findingsOf(files));
   const manifest = typed({ ...value, files: files.map(toArtifactFile) });
+  checkCompatible(manifest.compatibility);
   const permissions = manifest.permissions.map((grant) => grant.permission);
   // The programs of the plugin are the only things that a process_exec scope may name.
   const programs = files
@@ -116,25 +144,30 @@ function assemble(
   checkKindRing(manifest.kind, manifest.ring);
   const ring = effectiveRing(manifest.kind, files, permissions);
   checkDeclaredRing(manifest.ring, ring.ring);
-  return { folder, manifest, files, ring, digest: versionDigest(files) };
+  return {
+    folder,
+    manifest,
+    files,
+    ring,
+    digest: versionDigest(files),
+    pin: canonicalSha256(manifest),
+    manifestSha256: sha256Of(new TextEncoder().encode(text)),
+  };
 }
 
 /** Reads a source folder. Its files are derived from the folder; a `files` list in organ.json is replaced. */
 export function loadSource(folder: string): Plugin {
-  const value = parseManifest(readText(join(folder, "organ.json")));
-  return assemble(folder, readFolder(folder), value);
-}
-
-function readText(path: string): string {
-  if (!existsSync(path)) throw new OrganError("ERR_MANIFEST", `there is no ${path}`);
-  return decodeText(path, readFileSync(path));
+  const { value, text } = readObject(folder, MANIFEST_FILE);
+  // Checksums that lie in the folder count for nothing here, and nobody may hide anything in them.
+  const sums = readOwn(folder, CHECKSUMS_FILE);
+  if (sums !== null) refuseFindings(scanBytes(CHECKSUMS_FILE, new TextEncoder().encode(sums)));
+  return assemble(folder, value, text);
 }
 
 /** Reads a package folder and checks that its manifest and its checksums still match its files. */
 export function loadPackage(folder: string): Plugin {
-  const value = parseManifest(readText(join(folder, "organ.json")));
-  const files = readFolder(folder);
-  const plugin = assemble(folder, files, value);
+  const { value, text } = readObject(folder, MANIFEST_FILE);
+  const plugin = assemble(folder, value, text);
   const listed = Array.isArray(value.files) ? value.files : [];
   if (canonicalSha256(listed) !== canonicalSha256(plugin.manifest.files)) {
     throw new OrganError(
@@ -142,39 +175,57 @@ export function loadPackage(folder: string): Plugin {
       "the files of organ.json are not the files of the folder",
     );
   }
-  const sums = parseManifest(readText(join(folder, "checksums.json")));
-  if (sums.version_sha256 !== plugin.digest) {
+  const { value: sums } = readObject(folder, CHECKSUMS_FILE);
+  if (sums.version_sha256 !== plugin.digest || sums.plugin_sha256 !== plugin.pin) {
     throw new OrganError(
       "ERR_DIGEST",
-      "checksums.json does not name the version digest of the files",
+      "checksums.json does not name the digests of the files and of organ.json",
     );
   }
   return plugin;
 }
 
 /**
- * Builds a package folder: the content is copied with its modes, organ.json gets the files, and checksums.json names the version
- * digest. The destination must not exist, so a package is never written over another one.
+ * Writes the plugin as it was read into a new folder: the bytes that were digested, and not the files that lie in its folder now. `other`
+ * gives files another text, and null leaves one out.
+ */
+export function layOut(
+  plugin: Plugin,
+  destination: string,
+  other: Readonly<Record<string, string | null>> = {},
+): void {
+  mkdirSync(destination, { recursive: true, mode: 0o755 });
+  for (const { path, bytes, executable } of plugin.files) {
+    const body = other[path] === undefined ? bytes : other[path];
+    if (body === null) continue;
+    const target = join(destination, path);
+    mkdirSync(dirname(target), { recursive: true, mode: 0o755 });
+    writeFileSync(target, body, { mode: executable ? 0o755 : 0o644 });
+  }
+  const manifest = `${JSON.stringify(plugin.manifest, null, 2)}\n`;
+  writeFileSync(join(destination, MANIFEST_FILE), manifest);
+}
+
+/**
+ * Builds a package folder: the content with its modes, organ.json with the list of the files, and checksums.json with both digests. The
+ * destination must not exist, so a package is never written over another one.
  */
 export function packFolder(source: string, destination: string): Plugin {
+  return packPlugin(loadSource(source), destination);
+}
+
+export function packPlugin(plugin: Plugin, destination: string): Plugin {
   if (existsSync(destination)) {
     throw new OrganError(
       "ERR_PACKAGE_EXISTS",
       "the package folder already exists, and it is not written over",
     );
   }
-  const plugin = loadSource(source);
-  mkdirSync(destination, { recursive: true, mode: 0o755 });
-  for (const file of plugin.files) {
-    const target = join(destination, file.path);
-    mkdirSync(dirname(target), { recursive: true, mode: 0o755 });
-    copyFileSync(join(source, file.path), target);
-    chmodSync(target, file.executable ? 0o755 : 0o644);
-  }
-  writeFileSync(join(destination, "organ.json"), `${JSON.stringify(plugin.manifest, null, 2)}\n`);
+  layOut(plugin, destination);
+  const { digest: version_sha256, pin: plugin_sha256, manifest } = plugin;
   writeFileSync(
-    join(destination, "checksums.json"),
-    `${JSON.stringify({ version_sha256: plugin.digest, files: plugin.manifest.files }, null, 2)}\n`,
+    join(destination, CHECKSUMS_FILE),
+    `${JSON.stringify({ version_sha256, plugin_sha256, files: manifest.files }, null, 2)}\n`,
   );
   return loadPackage(destination);
 }

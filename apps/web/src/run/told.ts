@@ -1,12 +1,16 @@
 /** What a screen reader hears by itself: that somebody is asked, how a check went, that the run has ended. Never each word. */
 import { useEffect, useRef, useState } from "react";
+import { plain } from "../ui/text.ts";
+import { useWords } from "../words/index.ts";
 import type { Followed } from "./data.ts";
 import type { Card } from "./decide.ts";
-import { plain } from "./text.ts";
-import { useWords } from "./words/index.ts";
+import type { Checked } from "./timeline.ts";
 
 export function useTold(
-  { line, timeline }: Followed,
+  line: Followed["line"],
+  /** The newest check that is not for the person to decide. */
+  check: Checked | undefined,
+  /** The words for the end of the run, or null before it. */
   end: string | null,
   cards: readonly Card[],
 ): string {
@@ -14,7 +18,6 @@ export function useTold(
   const [told, setTold] = useState("");
   const heard = useRef({ questions: new Set<string>(), check: "", end: null as string | null });
   const isNow = line === "live" || line === "ended";
-  const check = timeline.checks.at(-1);
 
   useEffect(() => {
     for (const { question, step } of cards) {
@@ -39,7 +42,7 @@ export function useTold(
   useEffect(() => {
     if (end === null || heard.current.end === end) return;
     heard.current.end = end;
-    setTold(words.tell.ended(words.states[end] ?? end));
+    setTold(words.tell.ended(end));
   }, [end, words]);
 
   return told;

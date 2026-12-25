@@ -19,7 +19,7 @@ worker that takes the run over goes on in the same trace.
 - `harness.context.append`: one per request, with the tokens of its slots: `system_tokens`, `history_tokens` and
   `total_tokens`.
 - `harness.compaction`: one per compaction, from its one result. It has the outcome, the code of a refusal, the
-  `trigger` (`window` or `background`), `trigger_ratio`, `before_tokens`, `after_tokens`, `handoff_id`,
+  `trigger` (`window`, `background`, or `asked` when the person wanted it), `trigger_ratio`, `before_tokens`, `after_tokens`, `handoff_id`,
   `recall_verified` (the pinned fields matched after it) and `summary_model_asked`.
 - `harness.llm.call`: one attempt of a model request. It names its turn as parent. It has the provider and the
   model, `ttft_ms` (from the start of the attempt to its first piece), `decode_tps` (from the first piece to the

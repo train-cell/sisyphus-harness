@@ -74,14 +74,20 @@ def test_only_a_person_decides_about_a_skill(lab: Lab, program: Program) -> None
 
 def test_a_person_pins_puts_away_and_brings_back(person: Program) -> None:
     name = "skill.slow-command"
-    assert len(person.ok("skills")["skills"]) == 8
+    fresh = person.ok("skills")
+    assert len(fresh["skills"]) == 8 and fresh["away"] == []
+    assert {(one["state"], one["is_pinned"]) for one in fresh["skills"]} == {("new", False)}
     assert person.ok("archive_skill", skill=name)["state"] == "archived"
+    assert person.ok("skills")["away"] == [name]
     # The next request knows it already.
     assert person.code("open_skill", skill=name) == "ERR_SKILL_AWAY"
     assert len(person.ok("skills")["skills"]) == 7
     assert person.ok("restore_skill", skill=name)["state"] == "active"
     assert person.ok("pin_skill", skill=name, pinned=True)["pinned"] is True
-    assert person.ok("skills")["listing"]["shown"][0] == "slow-command"
+    now = person.ok("skills")
+    assert now["listing"]["shown"][0] == "slow-command" and now["away"] == []
+    ours = next(one for one in now["skills"] if one["skill"] == name)
+    assert (ours["state"], ours["is_pinned"]) == ("active", True)
     assert person.code("archive_skill", skill=name) == "ERR_SKILL_PINNED"
 
 

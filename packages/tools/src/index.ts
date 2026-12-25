@@ -20,9 +20,10 @@ export {
   type ShownLine,
 } from "./files/edit-format.ts";
 export type { Change, EditWatch } from "./files/edit-watch.ts";
+export { type HeldFolder, holdInside } from "./files/held-folder.ts";
 export { type Place, placeOf } from "./files/place.ts";
 export { type NewVersion, replaceFile } from "./files/replace.ts";
-export { readTextFile, sha256Of, type TextFile } from "./files/text-file.ts";
+export { readFileBytes, readTextFile, sha256Of, type TextFile } from "./files/text-file.ts";
 export {
   type CommandAsk,
   type CommandEnd,
@@ -48,7 +49,6 @@ export { schemaProblem } from "./schema/admit.ts";
 export { problems, type Schema } from "./schema/check.ts";
 export {
   ALL_OFF,
-  defaultToolFlags,
   TOOL_FLAGS,
   type ToolSettings,
   toolSettings,

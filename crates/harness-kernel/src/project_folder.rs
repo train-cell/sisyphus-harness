@@ -5,19 +5,28 @@
 use crate::app::App;
 use crate::base::checkout_of;
 use crate::errors::KernelError;
-use crate::places::{folder_at, overlap, real_or_new};
+use crate::places::{folder_at, lies_in, overlap, real_or_new};
 use harness_ledger::LedgerError;
 use harness_ledger::runs::{self, Folder, RunRecord};
 use harness_trust::sandbox::git_folders;
 use harness_trust::{Code, TrustError};
 use std::path::Path;
 
-/// Refuses a real place that is, holds or lies in the app home.
+/// Refuses a real place that is, holds or lies in the app home, and one that is or holds the folder for temporary files.
 fn check_apart(app: &App, place: &Path) -> Result<(), KernelError> {
     if overlap(place, &real_or_new(app.home.root())) {
         return Err(TrustError::new(
             Code::PathProtected,
             "the app home, a part of it or a folder around it is no project",
+        )
+        .into());
+    }
+    // The kernel lays the files of a plugin there while it judges them, and starts a kernel for them with tokens of its own (`Place`).
+    if lies_in(&real_or_new(&std::env::temp_dir()), place) {
+        return Err(TrustError::new(
+            Code::PathProtected,
+            "the folder for the temporary files of the kernel, or a folder around it, is no project; use a folder in it, or start the \
+             kernel with another TMPDIR",
         )
         .into());
     }

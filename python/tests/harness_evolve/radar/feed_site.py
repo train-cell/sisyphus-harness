@@ -174,6 +174,14 @@ def _slow(handler: BaseHTTPRequestHandler, site: FeedSite) -> None:
     site.event("slow-closed").set()
 
 
+def _held(handler: BaseHTTPRequestHandler, site: FeedSite) -> None:
+    """Answers when the test says so, and tells it that somebody has asked."""
+    site.event("held-asked").set()
+    site.event("held-go").wait(60)
+    with contextlib.suppress(OSError):
+        ROUTES["/atom.xml"](handler, site)
+
+
 def _slow_head(handler: BaseHTTPRequestHandler, site: FeedSite) -> None:
     """Each byte of the headers comes soon after the one before, and there is no end of them."""
     handler.wfile.write(b"HTTP/1.1 200 OK\r\nX-Long: ")
@@ -257,6 +265,7 @@ ROUTES: Final[dict[str, Callable[[BaseHTTPRequestHandler, FeedSite], None]]] = {
     "/same-host": _redirect(lambda handler: "/atom.xml"),
     # The name of the same server, as `localhost`: a reader that follows it asks this server again.
     "/other-host": _redirect(lambda handler: f"http://localhost:{_port(handler)}/atom.xml"),
+    "/held.xml": _held,
     "/slow": _slow,
     "/slow-head": _slow_head,
     "/no-http": _raw(b"\x16\x03\x01 this is no answer\r\n\r\n"),
