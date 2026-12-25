@@ -7,7 +7,8 @@ mod common;
 use common::evolving::{Lab, Task};
 use common::kills::promote;
 use common::machine::{ok, refused};
-use serde_json::json;
+use serde_json::{Value, json};
+use std::time::Duration;
 
 const RULE: &str = "rule.follow-up";
 const AWAY: &str = "store.archive_organ";
@@ -165,4 +166,44 @@ fn the_owner_puts_a_part_away_or_ends_its_open_change_first() {
     let no = json!({"candidate_id": "cand-4", "reason": "Δεν το θέλω."});
     ok(&mut lab.owner, "promotion.reject", no);
     ok(&mut lab.system, AWAY, other);
+}
+
+/// Between the look at the open changes and the last file of the part lies a moment. A change that comes then waits, and its version is not
+/// live any more. Otherwise it would be open for a part that is gone.
+#[test]
+fn a_change_that_comes_while_a_part_goes_away_waits_and_finds_no_ground() {
+    let point = "kernel.put_away.after_question";
+    // A call without a command waits its turn too.
+    for named in [json!({"command_id": "away-1"}), json!({})] {
+        let mut lab = Lab::new();
+        lab.in_use("cand-1", RULE, "Κράτα το έργο.");
+        lab.autopromote(true);
+        let wish = lab.wish("cand-2", RULE, "Κράτα το έργο μικρό.", |_| {});
+        let mut ask = named.clone();
+        ask["artifact_id"] = json!(RULE);
+        let mut held = lab.held_at(point, AWAY, &ask);
+        let mut other = lab.home.system();
+        other.send_raw(
+            &json!({"jsonrpc": "2.0", "id": "change", "method": "promotion.propose", "params": wish}).to_string(),
+        );
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(!other.has_message(), "{named}: the change did not wait");
+        assert!(held.waits());
+        let away = held.go_on();
+        assert!(away["result"]["archived_sha256"].is_string(), "{away}");
+        let told: Value = serde_json::from_str(&other.read_raw().unwrap()).unwrap();
+        assert_eq!(told["error"]["data"]["code"], "ERR_STALE_BASE", "{told}");
+        assert_eq!(lab.live(RULE), None);
+        let open = "SELECT count(*) FROM evolution_candidates WHERE status = 'staged'";
+        assert_eq!(lab.count(open), 0);
+    }
+    // A kernel that is killed there has moved nothing, and the same call does it then.
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", RULE, "Κράτα το έργο.");
+    lab.autopromote(true);
+    let ask = json!({"command_id": "away-1", "artifact_id": RULE});
+    lab.killed_at(point, AWAY, &ask);
+    assert!(lab.live(RULE).is_some());
+    ok(&mut lab.system, AWAY, ask);
+    assert_eq!(lab.live(RULE), None);
 }

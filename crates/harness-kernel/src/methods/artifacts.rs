@@ -328,6 +328,7 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             organs::check_free(&context.app.ledger, id)?;
             // A call without a command has no plan.
             may_put_away(context, id)?;
+            crate::fault::point("kernel.put_away.after_question");
             crate::left::give_up(context.app, id)?;
             let digest = context.app.store.artifacts.archive(id)?;
             Ok(json!({"artifact_id": id, "archived_sha256": digest}))

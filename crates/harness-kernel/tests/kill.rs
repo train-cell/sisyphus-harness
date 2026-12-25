@@ -151,6 +151,10 @@ const DRIVEN: &[(&str, &str)] = &[
         "kernel.settle_drift.before_act",
         "harness-kernel/tests/last_good.rs::a_comparison_says_nothing_about_versions_that_are_live_since",
     ),
+    (
+        "kernel.put_away.after_question",
+        "harness-kernel/tests/put_away.rs::a_change_that_comes_while_a_part_goes_away_waits_and_finds_no_ground",
+    ),
 ];
 
 /// The points that no test in this crate kills, with the test that does, and the reason.

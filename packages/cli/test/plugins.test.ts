@@ -75,6 +75,17 @@ describe("in both languages", () => {
     expect(Object.keys(pluginWords("el").kinds)).toEqual(kinds);
     expect(Object.keys(pluginWords("el").reasons)).toEqual(Object.keys(pluginWords("en").reasons));
   });
+
+  it("a plugin that an open change holds comes with what a person can do", () => {
+    for (const language of ["en", "el"] as const) {
+      const told = pluginWords(language).problems.not_put_away;
+      const held = told?.("memory-policy", "ERR_CANDIDATE_OPEN");
+      expect(held).not.toContain("ERR_");
+      for (const way of [" evolve", " evolve reject", " plugins archive memory-policy"])
+        expect(held).toContain(way);
+      expect(told?.("memory-policy", "ERR_Y")).toContain("ERR_Y");
+    }
+  });
 });
 
 describe("what real tasks have used", () => {

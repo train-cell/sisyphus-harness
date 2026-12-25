@@ -703,7 +703,7 @@ impl Lab {
         ]);
         let call = json!({"jsonrpc": "2.0", "id": "armed", "method": method, "params": ask});
         // What goes by itself is asked by the system, and going back by the owner.
-        let caller = if matches!(method, "promotion.promote" | "promotion.settle_drift") {
+        let caller = if BY_THE_HARNESS.contains(&method) {
             &mut self.system
         } else {
             &mut self.owner
@@ -743,7 +743,7 @@ impl Lab {
         let file = self.home.marker(&format!("hold-{number}"));
         let hold = format!("{point}:{}", file.to_str().unwrap());
         self.again(&[("HARNESS_HOLD", &hold)]);
-        let mut caller = if matches!(method, "promotion.promote" | "promotion.settle_drift") {
+        let mut caller = if BY_THE_HARNESS.contains(&method) {
             self.home.system()
         } else {
             self.home.owner()
@@ -759,6 +759,13 @@ impl Lab {
         Held { caller, file }
     }
 }
+
+/// What the harness asks for by itself. The rest is a word of the owner.
+const BY_THE_HARNESS: [&str; 3] = [
+    "promotion.promote",
+    "promotion.settle_drift",
+    "store.archive_organ",
+];
 
 /// A call that waits in the middle.
 pub struct Held {

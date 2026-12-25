@@ -106,19 +106,19 @@ where
     P: FnOnce() -> Result<Value, KernelError>,
     F: FnOnce() -> Result<Value, KernelError>,
 {
-    let Some(command_id) = context.command_id.as_deref() else {
-        return act();
-    };
-    let key = command_key(context, method, params, command_id);
-    let ledger = context.app.ledger.as_ref();
-    // One act at a time. A repeat that comes while the first call still acts waits for its answer, and the state that
-    // `plan` records is the state in which the act runs. The lock guards no data, so a panic in an act leaves
-    // nothing half-changed behind it.
+    // One act at a time, also one without a command. A repeat that comes while the first call still acts waits for its answer, and the
+    // state that `plan` records is the state in which the act runs. The lock guards no data, so a panic in an act leaves nothing
+    // half-changed behind it.
     let _one_at_a_time = context
         .app
         .store_acts
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    let Some(command_id) = context.command_id.as_deref() else {
+        return act();
+    };
+    let key = command_key(context, method, params, command_id);
+    let ledger = context.app.ledger.as_ref();
     // No act runs now, so an open intent is one whose last write failed, on a full disk for example. It is decided as
     // a start decides it.
     if !ledger.open_intents().map_err(KernelError::from)?.is_empty() {

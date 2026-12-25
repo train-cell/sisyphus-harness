@@ -3,6 +3,8 @@ import { BRAND } from "@harness/protocol";
 import type { Language } from "../history/language.ts";
 
 const run = BRAND.command;
+/** The kernel puts no part away while a change of it is open. */
+const CHANGE_OPEN = "ERR_CANDIDATE_OPEN";
 
 /** What a decision stands on, as the engine gives it. Null is unknown. */
 export interface Numbers {
@@ -86,7 +88,10 @@ const EN = {
       `more than ${count} runs are open, so any plugin may be at work. ${run} history --open --all shows them, and ${run} cancel ends one`,
     unreadable_run: (id: string) =>
       `nobody can read what the run ${id} works with, so any plugin may be at work. End it: ${run} cancel ${id}`,
-    not_put_away: (id: string, why: string) => `${id} was not put away (${why})`,
+    not_put_away: (id: string, why: string) =>
+      why === CHANGE_OPEN
+        ? `${id} stays, because a change of it is open: ${run} evolve. Let the change end, say no with ${run} evolve reject, or put the plugin away yourself: ${run} plugins archive ${id}`
+        : `${id} was not put away (${why})`,
   } as Readonly<Record<string, (about: string, why: string) => string>>,
   ask: (id: string, code: boolean) =>
     `${id} goes into the archive with every byte${code ? ". It runs code, and nobody can call it then" : ""}.`,
@@ -187,7 +192,10 @@ const EL: Words = {
       `είναι ανοιχτές πάνω από ${count} εργασίες, οπότε ίσως χρησιμοποιούν οποιοδήποτε πρόσθετο. Το ${run} history --open --all τις δείχνει, το ${run} cancel κλείνει μία`,
     unreadable_run: (id) =>
       `δεν διαβάζεται με τι δουλεύει η εργασία ${id}, οπότε ίσως χρησιμοποιεί οποιοδήποτε πρόσθετο. Κλείσε την: ${run} cancel ${id}`,
-    not_put_away: (id, why) => `το ${id} δεν μπήκε στο αρχείο (${why})`,
+    not_put_away: (id, why) =>
+      why === CHANGE_OPEN
+        ? `το ${id} μένει, γιατί μια αλλαγή του είναι ανοιχτή: ${run} evolve. Άφησέ την να τελειώσει, πες όχι με ${run} evolve reject, ή βάλε εσύ το πρόσθετο στο αρχείο: ${run} plugins archive ${id}`
+        : `το ${id} δεν μπήκε στο αρχείο (${why})`,
   },
   ask: (id, code) =>
     `Το ${id} πηγαίνει ολόκληρο στο αρχείο${code ? ". Τρέχει κώδικα, και τότε δεν θα μπορεί να το καλέσει κανείς" : ""}.`,

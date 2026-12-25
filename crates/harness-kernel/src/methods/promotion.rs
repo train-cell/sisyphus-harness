@@ -17,6 +17,7 @@ use harness_ledger::{LedgerError, Space};
 use harness_protocol::contracts_generated::artifact_generated::ArtifactKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::PoisonError;
 
 #[derive(Deserialize, Serialize)]
 struct ProposeRequest {
@@ -51,6 +52,11 @@ pub fn propose(context: &Context<'_>, params: &Value) -> Result<Value, KernelErr
     let asked = decode::<ProposeRequest>(params)?;
     let compared = proposed::compare(app, &asked.wish());
     let before = keys_before(app, &asked.artifact_id);
+    // No part goes away or comes back between the look at its live version and the word in the ledger that a change of it is open.
+    let _one_at_a_time = app
+        .store_acts
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     write(
         context,
         "promotion.propose",
