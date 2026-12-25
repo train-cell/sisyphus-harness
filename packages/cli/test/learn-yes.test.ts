@@ -172,7 +172,6 @@ describe("a lesson counts from its yes on", () => {
     expect(at.text).toContain("εγκρίθηκε: Χρησιμοποίησε `pnpm`, όχι `npm`.");
     // What nobody has read is not in use, whatever became of the older text.
     expect(await hasLessonNow(shop, "`yarn`")).toBe(false);
-    expect((await shop.cli(["learn", "on", "--changes"])).exit).toBe(0);
     const said = await yes(IN_GREEK, newer);
     expect(flat(said)).toMatch(/ισχύει αυτό.*`yarn`, όχι `pnpm`.*φεύγει αυτό:.*`pnpm`, όχι `npm`/);
     expect(said.exit).toBe(0);
@@ -231,13 +230,15 @@ describe("a lesson that is taken back", () => {
   it("leaves the lesson of before in use, and the first one leaves nothing", async () => {
     const first = await waits(IN_GREEK);
     expect((await yes(IN_GREEK, first)).exit).toBe(0);
-    // It is in use now, and changing what is in use is a switch of its own.
+    // It is in use now. A person can close the switch for such changes alone, and hears what was in the way and what opens it.
+    const closes = { command_id: "closes-changes", evolution_enabled: false };
+    await shop.at.owner.call("guards.set_killswitch", closes);
     const closed = flat(await correctsTo("pnpm", "yarn"));
     expect(closed).toContain(
       "Αυτό θα άλλαζε κανόνα ή skill που ισχύει ήδη, και δεν το έχεις επιτρέψει",
     );
-    expect(closed).toContain("Για να το επιτρέψεις: sisyphus learn on --changes");
-    expect((await shop.cli(["learn", "on", "--changes"])).exit).toBe(0);
+    expect(closed).toMatch(/Για να το επιτρέψεις: sisyphus learn on(?! --)/);
+    expect((await shop.cli(["learn", "on"])).exit).toBe(0);
     // A first lesson has no version before it, so there is nothing to roll back to, and only an undo takes it away.
     const none = await shop.cli(["rollback", first[0]], answering(shop, IN_ENGLISH, "back?"));
     expect(none.exit).not.toBe(0);
@@ -282,7 +283,6 @@ describe("a lesson that is taken back", () => {
 
   it("and so can a change of a lesson in use that was taken back", async () => {
     noRest();
-    expect((await shop.cli(["learn", "on", "--changes"])).exit).toBe(0);
     const first = await waits(IN_GREEK);
     expect((await yes(IN_GREEK, first)).exit).toBe(0);
     const second = await correctsAgain();

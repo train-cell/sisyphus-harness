@@ -86,7 +86,7 @@ export function learnedLines(learned: Learned, { width }: Pick<Look, "width">): 
 /** What opens the switch that was in the way. */
 const OPENS: { readonly [code in LearnedCode]?: string } = {
   switched_off: "learn on",
-  changes_are_off: "learn on --changes",
+  changes_are_off: "learn on",
   skills_are_off: `flags set ${SKILLS_FLAG.flag_id} on`,
 };
 

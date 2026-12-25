@@ -31,7 +31,7 @@ vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 let shop: Workshop;
 beforeEach(async () => {
   shop = await Workshop.open();
-  expect((await shop.cli(["learn", "on", "--changes"])).exit).toBe(0);
+  expect((await shop.cli(["learn", "on"])).exit).toBe(0);
   shop.limits({ trials: { cooldown_hours: 0 } });
   await shop.scene([...WITHOUT]);
 });
@@ -257,10 +257,10 @@ describe("a rule that the person has changed by hand", () => {
     // The switch for changes was closed meanwhile, and the person hears how to open it.
     const closes = { command_id: "closes-changes", evolution_enabled: false };
     await shop.at.owner.call("guards.set_killswitch", closes);
-    expect(flat(await agrees(artifact, digest))).toContain(
-      "Ο πυρήνας δεν το επιτρέπει τώρα: το έχεις κλειστό. Άνοιξέ το με: sisyphus learn on --changes",
+    expect(flat(await agrees(artifact, digest))).toMatch(
+      /Ο πυρήνας δεν το επιτρέπει τώρα: το έχεις κλειστό\. Άνοιξέ το με: sisyphus learn on(?! --)/,
     );
-    expect((await shop.cli(["learn", "on", "--changes"])).exit).toBe(0);
+    expect((await shop.cli(["learn", "on"])).exit).toBe(0);
     const mine = byHand(file, (now) => `${now}- Μίλα μου στον ενικό.\n`);
     const yes = await agrees(artifact, digest);
     expect(yes.exit).toBe(2);

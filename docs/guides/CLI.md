@@ -63,7 +63,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `flags` | the features that can be switched on and off |
 | `flags set FLAG VALUE` | switches one |
 | `learn` | says whether learning from your words is on, and what it may write |
-| `learn on` | turns learning on: the two learning flags, and new parts, which counts for `evolve` too. With `--changes` a lesson may also change a rule or a skill that is in use. Everything is off at the beginning |
+| `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
 | `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
 | `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
@@ -777,11 +777,12 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
 - **What is there comes first.** What you have written has the word: `AGENTS.md` and the like, the skills of the project and those in `skills/` of the app
   home. When a line there says the opposite, nothing is tried and you read which line it is. When one only speaks of the same thing, it stands beside the
   proposal. These files are never changed. A rule of the harness that you have changed by hand is yours too, and stays as you wrote it. A lesson that says the
-  opposite of a rule in use replaces its line, and that needs `learn on --changes`.
+  opposite of a rule in use replaces its line, after your yes like every other one.
 - **Skills.** While `skills.fitting` is on, a lesson goes into the skill of the harness for that kind of task, when that skill speaks of the same thing, and a
   hard task can become a skill of its own. While it is off no task reads a skill, so a correction becomes a rule and a hard task teaches nothing. `learn yes`
-  only hands a skill over: it has to be compared on other tasks before you are asked, and that does not begin by itself (`docs/guides/PROMOTION.md`). For a
-  skill from a hard task that also needs `evolve.propose`, and a model that `bench model` has found good enough to write it.
+  only hands a skill over: it has to be compared on other tasks before you are asked. That does not begin by itself, and it needs `evolve.propose`
+  (`docs/guides/PROMOTION.md`). A skill from a hard task needs `evolve.propose` already for the proposal, and a model that `bench model` has found good
+  enough to write it.
 - **When there is no try.** A project without a commit has nothing to copy. When the computer has no room, or the budget of the day or the month is used up,
   the try does not begin and you read why, at once. `learn` with the same words tries again later. A lesson about a git command cannot be shown to help, because
   git does not work in a copy yet: the sandbox does not open what a copy shares with the project.

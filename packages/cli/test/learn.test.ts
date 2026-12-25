@@ -93,7 +93,7 @@ describe("learn on and learn off", () => {
       const on = await learn("on");
       expect(on).toContain(says.on);
       expect(on).toContain(says.also);
-      expect(on).toContain(`${says.change}\n  sisyphus learn on --changes`);
+      expect(on).not.toContain(says.change);
       expect(await learn()).toContain(says.on);
       const off = await learn("off");
       expect(off).toContain(says.off);
@@ -111,24 +111,32 @@ describe("learn on and learn off", () => {
     });
   }
 
-  it("learn on switches both flags and new parts, and learn off only its two flags", async () => {
+  it("learn on lets a lesson change what is in use as well as make a new part, and learn off takes only its two flags", async () => {
     expect((await shop.cli(["learn", "--json"])).json()).toMatchObject({ on: false });
     expect((await shop.cli(["learn", "on", "--json"])).json()).toMatchObject({
-      on: true,
-      new_parts: true,
+      ...{ on: true, new_parts: true, changes: true },
     });
     expect([await flagValue(CORRECTIONS), await flagValue(EXPERIENCE)]).toEqual([true, true]);
     expect((await shop.cli(["learn", "off", "--json"])).json()).toMatchObject({ on: false });
     expect([await flagValue(CORRECTIONS), await flagValue(EXPERIENCE)]).toEqual([false, false]);
-    expect(await switches()).toMatchObject({ growth_enabled: true, evolution_enabled: false });
-  });
-
-  it("learn on --changes also lets a lesson change what is in use, and nothing of the engine", async () => {
-    const on = await shop.cli(["learn", "on", "--changes", "--json"]);
-    expect(on.json()).toMatchObject({ on: true, new_parts: true, changes: true });
     expect(await switches()).toMatchObject({ growth_enabled: true, evolution_enabled: true });
+    // The engine stays off: it has flags of its own.
     expect(await flagValue("evolve.propose")).toBe(false);
   });
+
+  for (const { name, env } of LANGUAGES) {
+    it(`${name}: who has closed the switch for changes reads what a lesson cannot do, and what opens it`, async () => {
+      await shop.cli(["learn", "on"]);
+      const closes = { command_id: "closes-changes", evolution_enabled: false };
+      await shop.at.owner.call("guards.set_killswitch", closes);
+      const { out } = await shop.cli(["learn"], { env: { ...shop.env, ...env } });
+      expect(out).toContain(SAID[name].on);
+      expect(out).toContain(`${SAID[name].change}\n  sisyphus learn on`);
+      expect(await switches()).toMatchObject({ evolution_enabled: false });
+      await shop.cli(["learn", "on"]);
+      expect(await switches()).toMatchObject({ evolution_enabled: true });
+    });
+  }
 
   it("learn off leaves the engine on that the person has switched on by its own name", async () => {
     expect((await shop.cli(["evolve", "on"])).exit).toBe(0);

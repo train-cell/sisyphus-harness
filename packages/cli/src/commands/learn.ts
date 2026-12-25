@@ -47,23 +47,20 @@ A lesson is only proposed. It counts from the next run on once you say yes: ${BR
 export const learnOn: Command = {
   name: "learn on",
   places: [],
-  options: { changes: { type: "boolean" } },
+  options: {},
   summary: "let the harness learn from your words; each lesson still waits for your yes",
-  help: `It sets the two learning flags for every model, and lets the kernel take new parts, without which no lesson can be written.
-  --changes       also let a lesson change a rule or a skill that is in use already
+  help: `It sets the two learning flags for every model, and lets the kernel change what is in use and take new parts: a lesson first looks
+for a rule or a skill that it can change, and only then makes a new one.
 Both switches of the kernel count for ${BRAND.command} evolve too, if that is on.`,
   async run(invocation) {
-    const { given, kernel } = invocation;
+    const { kernel } = invocation;
     const owner = await kernel.owner();
     // The flags go on first, so a command that is cut off leaves nothing on that is only half switched.
     await setFlagsAll(owner, LEARNING_FLAGS, true);
-    const also = given.options.changes === true ? { evolution_enabled: true } : {};
-    const wish = { command_id: randomUUID(), growth_enabled: true, ...also };
+    // Changing what is there comes before making something new (plan §9.2), so learning needs both.
+    const wish = { command_id: randomUUID(), evolution_enabled: true, growth_enabled: true };
     await owner.call("guards.set_killswitch", wish);
-    return tellStatus(invocation, owner, (words, { changes }) => [
-      words.alsoOpens,
-      ...(changes ? [] : [words.toChange, `  ${BRAND.command} learn on --changes`]),
-    ]);
+    return tellStatus(invocation, owner, (words) => [words.alsoOpens]);
   },
 };
 
@@ -96,8 +93,8 @@ nothing counts before that. A skill has to be compared on other tasks first (doc
 };
 
 /**
- * Whether learning is on: both learning flags for every model, and the kill switch for new parts. A lesson that changes what is in use
- * needs the other kill switch as well, and one for a skill needs tasks that get their skills.
+ * Whether learning is on: both learning flags for every model, and the kill switch for new parts. When only the one for changes is closed,
+ * no lesson can change what is in use, and that is said. One for a skill needs tasks that get their skills.
  */
 async function statusOf(system: KernelClient) {
   const [rows, switches] = await Promise.all([
@@ -134,6 +131,7 @@ async function tellStatus(
       line(status.new_parts, words.newParts),
       line(status.changes, words.changes),
       ...more(words, status),
+      ...(status.on && !status.changes ? [words.toChange, `  ${BRAND.command} learn on`] : []),
       ...(status.on && !status.skills
         ? [words.forSkills, `  ${BRAND.command} flags set ${SKILLS_FLAG.flag_id} on`]
         : []),
@@ -265,8 +263,7 @@ async function mustBeOpen(
   const { promoted } = await system.call("store.check_drift", { artifact_id });
   const switches = await system.call("guards.killswitch_status", {});
   if (promoted === null ? switches.growth_enabled : switches.evolution_enabled) return;
-  const also = promoted === null ? "" : " --changes";
-  throw new UsageError(`${words.kernelOff} ${BRAND.command} learn on${also}`);
+  throw new UsageError(`${words.kernelOff} ${BRAND.command} learn on`);
 }
 
 /** The engine looks at every lesson that waits, and proposes those that it may. */
