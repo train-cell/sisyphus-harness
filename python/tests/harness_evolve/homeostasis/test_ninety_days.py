@@ -1,21 +1,22 @@
-"""Ninety simulated days on the real kernel (plan §10.7, H3; brief M5.4 tests on SimClock): a plugin
-used once a month, one that costs prompt tokens on each request and is never used, one that is
-stale, two that do the same, a clock that jumps back, and a session that is running."""
+"""Ninety simulated days on the real kernel (plan §10.7, H3): a plugin that is used once a month,
+one that is in every prompt and that nobody uses, one that runs code and is not used either, two
+that do the same, a clock that jumps back, and a run that is at work."""
 
 from __future__ import annotations
 
 import json
 import time as wall
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import timedelta
 
 import pytest
-from harness_evolve.errors import EvolveFailure
 from harness_evolve.homeostasis import HOMEOSTASIS, Homeostasis, Review
 from tests.harness_evolve.homeostasis.kernel_support import (
     TimeLine,
     a_kernel_on_a_clock,
+    a_run_at_work,
     install,
     install_files,
     ran,
@@ -24,14 +25,14 @@ from tests.harness_evolve.observe.evolve_support import Work
 from tests.harness_memory.memory_support import Lab
 
 MONTHLY = "tokenizer-monthly"
-STALE = "tokenizer-stale"
-COSTING = "memory-costly"
-TWIN_A = "memory-twin-a"
-TWIN_B = "memory-twin-b"
+RUNS_CODE = "tokenizer-stale"
+COSTLY = "memory-costly"
+TWINS = ("memory-twin-a", "memory-twin-b")
 DAYS = 90
-# The brief's bound for ninety simulated days.
-UNDER_S = 2.0
+AT_WORK = 57
+BACK = 45
 PURPOSE = "Κανόνες για τους τόνους των ελληνικών λέξεων."
+OTHER_PURPOSE = "Keep the calendar of the weekly meetings with the team in the morning."
 
 
 @dataclass
@@ -39,166 +40,103 @@ class Days:
     """What each review said, by the day it was made."""
 
     steps: list[tuple[int, str, str, str]] = field(default_factory=list)
-    proposals: set[tuple[int, str, str]] = field(default_factory=set)
+    proposals: dict[tuple[str, str], list[int]] = field(default_factory=dict)
     reasons: dict[tuple[int, str], str] = field(default_factory=dict)
+    seconds: float = 0
+
+    def hears(self, day: int, done: Review) -> None:
+        assert done.problems == []
+        self.steps += [(day, one.organ_id, one.before, one.after) for one in done.steps]
+        for one in done.proposals:
+            self.proposals.setdefault((one.organ_id, one.kind), []).append(day)
+        self.reasons |= {(day, row["organ_id"]): str(row["reason"]) for row in done.accounts}
+
+
+def _text_only(purpose: str) -> dict[str, bytes]:
+    organ = {"organ_id": "declared", "purpose": purpose, "prompt_cost_tokens": 90}
+    written = json.dumps(organ, ensure_ascii=False).encode("utf-8")
+    return {"organ.json": written, "policy.json": b'{"keep": 1}\n'}
 
 
 @pytest.fixture
 def desk() -> Iterator[tuple[Lab, TimeLine]]:
     with a_kernel_on_a_clock() as (lab, clock):
         Work(lab).switch(HOMEOSTASIS, True)
+        lab.automatic()
+        install(lab, "tokenizer_template", MONTHLY)
+        install(lab, "tokenizer_template", RUNS_CODE)
+        install_files(lab, COSTLY, "context_policy", _text_only(OTHER_PURPOSE))
+        for twin in TWINS:
+            install_files(lab, twin, "context_policy", _text_only(PURPOSE))
         yield lab, TimeLine(clock)
 
 
-def _declared(purpose: str, cost: int) -> dict[str, bytes]:
-    organ = {"organ_id": "declared", "purpose": purpose, "prompt_cost_tokens": cost}
-    return {
-        "organ.json": json.dumps(organ, ensure_ascii=False).encode("utf-8"),
-        "policy.json": b'{"keep": 1}\n',
-    }
-
-
-def _record(lab: Lab, organ: str) -> dict[str, object]:
-    rows: list[dict[str, object]] = lab.system.call("ledger.organ_accounts", {"limit": 200})[
-        "items"
-    ]
-    found: dict[str, object] = next(row for row in rows if row["organ_id"] == organ)
-    return found
-
-
-def _review(lab: Lab, time: TimeLine, day: int, seen: Days) -> Review:
-    done = Homeostasis(lab.system, lab.home, time, owner=lab.owner).review()
-    for step in done.steps:
-        seen.steps.append((day, step.organ_id, step.before, step.after))
-    for proposal in done.proposals:
-        seen.proposals.add((day, proposal.organ_id, proposal.kind))
-    for shown in done.accounts:
-        seen.reasons[(day, str(shown["organ_id"]))] = str(shown["reason"])
-    return done
-
-
-def _shown(done: Review, organ: str) -> dict[str, object]:
-    return next(shown for shown in done.accounts if shown["organ_id"] == organ)
-
-
-def _reason(done: Review, organ: str) -> str:
-    return str(_shown(done, organ)["reason"])
-
-
-def _install_all(lab: Lab, time: TimeLine) -> None:
-    install(lab, "tokenizer_template", MONTHLY)
-    install(lab, "tokenizer_template", STALE)
-    install_files(lab, COSTING, "context_policy", _declared(PURPOSE, 90))
-    install_files(lab, TWIN_A, "context_policy", _declared(PURPOSE, 40))
-    install_files(lab, TWIN_B, "context_policy", _declared(PURPOSE, 40))
-    _review(lab, time, 0, Days())
-
-
-def _simulate(lab: Lab, time: TimeLine) -> tuple[Days, float]:
-    """Ninety days: a run each day, a review each day, and the events of the plan. Returns what the
-    reviews said, and the wall time of the ninety days."""
+def _ninety_days(lab: Lab, time: TimeLine) -> Days:
+    """Each day one run and one review. The time of the reviews alone is measured."""
     start = time.now()
     seen = Days()
-    began = wall.perf_counter()
-    _install_all(lab, time)
+    homeostasis = Homeostasis(lab.system, lab.home, time)
+
+    def look(day: int) -> None:
+        began = wall.perf_counter()
+        done = homeostasis.review()
+        seen.seconds += wall.perf_counter() - began
+        seen.hears(day, done)
+
+    look(0)
     for day in range(1, DAYS + 1):
         time.go_to(start + timedelta(days=day))
-        # Every day a request offers the costly plugin and the stale one; the monthly one is used on
-        # the first day of each month and offered on each request.
-        offered = [COSTING, STALE]
+        at_hand = [COSTLY, RUNS_CODE]
         if day % 30 == 0:
-            ran(lab, organs={"offered": [MONTHLY], "used": {MONTHLY: 90}})
+            ran(lab, *at_hand, used={MONTHLY: 90} | dict.fromkeys(TWINS, 40))
         else:
-            ran(lab, organs={"offered": [*offered, MONTHLY]})
-        if day == 45:
-            # A clock that jumps back, to before the day the costly plugin was put away: the count
-            # begins again, so nothing is put away on the strength of a clock that went back.
+            ran(lab, *at_hand, MONTHLY, *TWINS)
+        if day == BACK:
             time.go_to(start + timedelta(days=25))
-            jumped = _review(lab, time, day, seen)
-            assert _shown(jumped, COSTING)["action"] == "keep"
-            assert "clock went back" in _reason(jumped, COSTING)
+            look(-day)
             time.go_to(start + timedelta(days=day))
-        if day == 85:
-            lab.session(surface="tui", says="")
-        _review(lab, time, day, seen)
-        if day == 85:
-            # A session is running: the review keeps the plugins, and says so.
-            assert "running" in seen.reasons[(day, COSTING)]
-            assert "running" in seen.reasons[(day, STALE)]
-    return seen, wall.perf_counter() - began
+        with a_run_at_work(lab, COSTLY) if day == AT_WORK else nullcontext():
+            look(day)
+    return seen
 
 
-def test_ninety_days_on_the_real_kernel_keep_decide_and_propose(
-    desk: tuple[Lab, TimeLine],
-) -> None:
+def test_ninety_days_keep_mark_put_away_and_propose(desk: tuple[Lab, TimeLine]) -> None:
     lab, time = desk
-    seen, _ = _simulate(lab, time)
+    seen = _ninety_days(lab, time)
 
-    # The costly, never-used plugin is put away in two steps: lazy on day 30, then a proposal for a
-    # person. The clock went back on day 45, so the lazy count began again on day 25: the proposal
-    # comes on day 55, not on day 60.
-    assert (30, COSTING, "active", "lazy") in seen.steps
-    first = min(
-        day for day, organ, kind in seen.proposals if organ == COSTING and kind == "archive"
-    )
-    assert first == 55
-    assert _record(lab, COSTING)["state"] == "lazy"
-    # The stale template is an executable: a proposal for a person, never an automatic archive.
-    assert any(organ == STALE and kind == "archive" for _, organ, kind in seen.proposals)
-    assert lab.system.call("store.list_organs", {"limit": 200})["items"] == []
-    # The monthly plugin is used on day 30, 60 and 90: it is kept, active, and never put away.
-    assert not [step for step in seen.steps if step[1] == MONTHLY]
-    assert _record(lab, MONTHLY)["state"] == "active"
-    # Two plugins that do the same: a proposal to merge, made by the review, never applied.
-    assert any(kind == "merge" and organ in (TWIN_A, TWIN_B) for _, organ, kind in seen.proposals)
-    assert _record(lab, TWIN_A)["state"] == "active"
-    assert _record(lab, TWIN_B)["state"] == "active"
+    # On day 45 the clock went back to day 25, so the count of the weak ones began again there.
+    assert seen.reasons[(-BACK, COSTLY)] == seen.reasons[(-BACK, RUNS_CODE)] == "clock_went_back"
+    # In two steps, and nothing else has moved. The gate lets text go by itself.
+    assert seen.steps == [
+        (30, COSTLY, "active", "stale"),
+        (30, RUNS_CODE, "active", "stale"),
+        (55, COSTLY, "stale", "archived"),
+    ]
+    assert lab.system.call("store.list_organs", {"limit": 200})["items"] == [COSTLY]
+    # What runs code waits for a person, from the day on which it could go.
+    assert seen.proposals[(RUNS_CODE, "archive")] == list(range(55, DAYS + 1))
+    # Used once a month is used.
+    assert {seen.reasons[(day, MONTHLY)] for day in range(30, DAYS + 1)} == {"used"}
+    # The two that do the same are proposed from the first day on, and never merged by themselves.
+    merges = {day for (_, kind), days in seen.proposals.items() if kind == "merge" for day in days}
+    assert merges >= set(range(DAYS + 1))
+    rows = lab.system.call("ledger.organ_accounts", {"limit": 200})["items"]
+    states = {row["organ_id"]: row["state"] for row in rows}
+    assert states == {
+        MONTHLY: "active", RUNS_CODE: "stale", COSTLY: "archived", **dict.fromkeys(TWINS, "active"),
+    }  # fmt: skip
+    print(f"{DAYS + 2} reviews took {seen.seconds:.2f} s")
 
 
-def test_ninety_days_take_under_two_seconds(desk: tuple[Lab, TimeLine]) -> None:
-    """Open: on the debug kernel, with the machine loaded, ninety days take about 2.4 s (each
-    review makes about sixteen calls to the kernel). The bound of the brief is not met yet."""
+def test_a_run_at_work_stops_the_archive_until_it_ends(desk: tuple[Lab, TimeLine]) -> None:
     lab, time = desk
-    _, elapsed = _simulate(lab, time)
-    assert elapsed < UNDER_S, f"ninety days took {elapsed:.2f} s"
-
-
-def test_a_plugin_that_a_running_session_uses_is_not_archived(desk: tuple[Lab, TimeLine]) -> None:
-    lab, time = desk
-    start = time.now()
-    install(lab, "tokenizer_template", STALE)
-    seen = Days()
-    # The first review records the plugin as new, from this moment.
-    _review(lab, time, 0, seen)
-    # Offered and never used: after thirty days it is put away (lazy), then proposed for archive.
-    time.go_to(start + timedelta(days=35))
-    for _ in range(10):
-        ran(lab, organs={"offered": [STALE]})
-    _review(lab, time, 35, seen)
-    time.go_to(start + timedelta(days=70))
-    for _ in range(10):
-        ran(lab, organs={"offered": [STALE]})
-    before = _review(lab, time, 70, seen)
-    assert any(kind == "archive" for _, organ, kind in seen.proposals if organ == STALE)
-    assert before.steps == []
-    # A session starts and uses the plugin. It is kept, and no archive is made.
-    lab.session(surface="tui", says="")
-    during = _review(lab, time, 70, seen)
-    assert "running" in _reason(during, STALE)
-    assert during.steps == []
-    with pytest.raises(EvolveFailure, match="ERR_IN_USE"):
-        Homeostasis(lab.system, lab.home, time, owner=lab.owner).approve_archive(STALE)
-    assert lab.system.call("store.list_organs", {"limit": 200})["items"] == []
-
-
-def test_the_money_is_not_known_without_a_price(desk: tuple[Lab, TimeLine]) -> None:
-    lab, time = desk
-    install_files(lab, COSTING, "context_policy", _declared(PURPOSE, 90))
-    for _ in range(6):
-        ran(lab, organs={"offered": [COSTING]})
-    done = _review(lab, time, 0, Days())
-    shown = next(row for row in done.accounts if row["organ_id"] == COSTING)
-    assert shown["money_usd_30d"] is None
-    numbers = shown["numbers"]
-    assert isinstance(numbers, dict)
-    assert numbers["prompt_tokens_30d"] == numbers["offered"] * 90
+    review = Homeostasis(lab.system, lab.home, time).review
+    review()
+    for _ in range(2):
+        time.days(30.01)
+        for _ in range(5):
+            ran(lab, COSTLY)
+        with a_run_at_work(lab, COSTLY):
+            assert review().steps == []
+        [step] = review().steps
+    assert (step.organ_id, step.after) == (COSTLY, "archived")

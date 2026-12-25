@@ -30,7 +30,7 @@ class Twins:
 
 def twins(system: Caller, accounts: Sequence[Account]) -> list[Twins]:
     """The pairs of plugins of one kind that say nearly the same, the most alike first."""
-    by_kind: dict[str, list[Account]] = defaultdict(list)
+    by_kind: dict[str | None, list[Account]] = defaultdict(list)
     for account in accounts:
         if account.purpose.strip():
             by_kind[account.kind].append(account)

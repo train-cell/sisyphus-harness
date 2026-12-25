@@ -1,4 +1,4 @@
-"""`python -m harness_evolve homeostasis`, as a person starts it, on the real kernel (§10.7)."""
+"""`python -m harness_evolve homeostasis`, as the program starts it, on the real kernel (§10.7)."""
 
 from __future__ import annotations
 
@@ -13,122 +13,79 @@ import pytest
 from harness_evolve.homeostasis import HOMEOSTASIS
 from tests.harness_evolve.homeostasis.kernel_support import (
     a_kernel_on_a_clock,
+    a_run_at_work,
     install,
     install_files,
 )
 from tests.harness_evolve.observe.evolve_support import Work
-from tests.harness_memory.memory_support import Lab
+from tests.harness_memory.memory_support import PATIENCE_S, Lab
 
 PYTHON_FOLDER = Path(__file__).resolve().parents[3]
 ORGAN = "tokenizer-greek"
 
 
 @pytest.fixture
-def desk() -> Iterator[Lab]:
-    with a_kernel_on_a_clock() as (lab, _clock):
-        yield lab
+def lab() -> Iterator[Lab]:
+    with a_kernel_on_a_clock() as (made, _clock):
+        install(made, "tokenizer_template", ORGAN)
+        yield made
 
 
-def _run(lab: Lab, *words: str) -> tuple[int, dict[str, Any], str]:
-    command = [
-        sys.executable,
-        "-m",
-        "harness_evolve",
-        "homeostasis",
-        *words,
-        "--app-home",
-        str(lab.home),
-        "--json",
-    ]
+def _run(home: Path, *words: str) -> tuple[int, Any, str]:
+    command = [sys.executable, "-m", "harness_evolve", "homeostasis", *words]
     done = subprocess.run(
-        command, cwd=PYTHON_FOLDER, capture_output=True, text=True, check=False, timeout=120
-    )
-    answer: dict[str, Any] = json.loads(done.stdout) if done.stdout.strip() else {}
-    return done.returncode, answer, done.stderr
-
-
-def _kill_switch(lab: Lab, evolution: bool) -> None:
-    lab.owner.call(
-        "guards.set_killswitch", {"evolution_enabled": evolution, "growth_enabled": False}
-    )
-
-
-def test_accounts_shows_each_plugin_and_writes_nothing(desk: Lab) -> None:
-    Work(desk).switch(HOMEOSTASIS, True)
-    install(desk, "tokenizer_template", ORGAN)
-    code, answer, stderr = _run(desk, "accounts")
-    assert code == 0, stderr
-    assert answer["switched_on"] is True
-    [shown] = answer["accounts"]
-    assert shown["organ_id"] == ORGAN
-    assert shown["action"] == "keep"
-    assert shown["applied"] is False
-    assert desk.system.call("ledger.organ_accounts", {"limit": 200})["items"] == []
-
-
-def test_review_with_the_switch_off_changes_nothing(desk: Lab) -> None:
-    Work(desk).switch(HOMEOSTASIS, False)
-    install(desk, "tokenizer_template", ORGAN)
-    code, answer, stderr = _run(desk, "review")
-    assert code == 0, stderr
-    assert answer["switched_on"] is False
-    assert answer["steps"] == []
-    assert all(row["applied"] is False for row in answer["accounts"])
-    assert desk.system.call("ledger.organ_accounts", {"limit": 200})["items"] == []
-
-
-def test_a_person_archives_and_brings_back_a_plugin(desk: Lab) -> None:
-    Work(desk).switch(HOMEOSTASIS, True)
-    install(desk, "tokenizer_template", ORGAN)
-    _kill_switch(desk, True)
-    code, archived, stderr = _run(desk, "review", "--archive", ORGAN)
-    assert code == 0, stderr
-    assert (archived["before"], archived["after"]) == ("active", "archived")
-    code, back, stderr = _run(desk, "review", "--restore", ORGAN)
-    assert code == 0, stderr
-    assert back["after"] == "active"
-
-
-def test_the_kill_switch_refuses_an_archive_with_a_reason(desk: Lab) -> None:
-    Work(desk).switch(HOMEOSTASIS, True)
-    install(desk, "tokenizer_template", ORGAN)
-    _kill_switch(desk, False)
-    code, _, stderr = _run(desk, "review", "--archive", ORGAN)
-    assert code == 1
-    assert "ERR_KILL_SWITCH" in stderr
-
-
-def test_a_command_that_is_not_understood_is_refused(desk: Lab) -> None:
-    done = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "harness_evolve",
-            "homeostasis",
-            "sleep",
-            "--app-home",
-            str(desk.home),
-        ],
+        [*command, "--app-home", str(home), "--json"],
         cwd=PYTHON_FOLDER,
         capture_output=True,
         text=True,
         check=False,
-        timeout=120,
+        timeout=PATIENCE_S,
     )
-    assert done.returncode == 2
-    assert "invalid choice" in done.stderr
+    return done.returncode, json.loads(done.stdout or "null"), done.stderr
 
 
-def test_the_account_shows_a_greek_purpose_as_written(desk: Lab) -> None:
-    Work(desk).switch(HOMEOSTASIS, True)
-    purpose = "Κανόνες για τους τόνους των ελληνικών λέξεων."
-    install_files(
-        desk,
-        "memory-greek",
-        "context_policy",
-        {"organ.json": json.dumps({"organ_id": "x", "purpose": purpose}).encode("utf-8")},
-    )
-    code, answer, stderr = _run(desk, "accounts")
-    assert code == 0, stderr
-    [shown] = answer["accounts"]
-    assert shown["purpose"] == purpose
+def _records(lab: Lab) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = lab.system.call("ledger.organ_accounts", {"limit": 200})["items"]
+    return rows
+
+
+def test_only_a_review_with_the_switch_on_writes(lab: Lab) -> None:
+    for words, is_on in (("accounts", True), ("review", False)):
+        Work(lab).switch(HOMEOSTASIS, is_on)
+        code, answer, errors = _run(lab.home, words)
+        assert (code, errors, answer["switched_on"]) == (0, "", is_on)
+        [shown] = answer["accounts"]
+        assert (shown["organ_id"], shown["reason"], shown["applied"]) == (ORGAN, "new", False)
+        assert _records(lab) == []
+    Work(lab).switch(HOMEOSTASIS, True)
+    code, answer, _ = _run(lab.home, "review")
+    assert (code, answer["accounts"][0]["applied"]) == (0, True)
+    assert [row["organ_id"] for row in _records(lab)] == [ORGAN]
+
+
+def test_a_person_archives_and_brings_back_a_plugin(lab: Lab) -> None:
+    code, away, errors = _run(lab.home, "review", "--archive", ORGAN)
+    assert (code, away["before"], away["after"]) == (0, "active", "archived"), errors
+    code, back, errors = _run(lab.home, "review", "--restore", ORGAN)
+    assert (code, back["before"], back["after"]) == (0, "archived", "active"), errors
+
+
+def test_each_refusal_has_its_exit_code(lab: Lab) -> None:
+    code, _, errors = _run(lab.home, "review", "--archive", "tokenizer-gone")
+    assert (code, errors.split(": ")[1]) == (2, "ERR_NOT_FOUND")
+    with a_run_at_work(lab, ORGAN):
+        code, _, errors = _run(lab.home, "review", "--archive", ORGAN)
+    assert (code, errors.split(": ")[1]) == (4, "ERR_IN_USE")
+    code, _, errors = _run(lab.home, "sleep")
+    assert (code, "invalid choice" in errors) == (2, True)
+    with lab.stopped():
+        code, _, errors = _run(lab.home, "accounts")
+    assert (code, errors.split(": ")[1]) == (6, "ERR_KERNEL_NOT_RUNNING")
+
+
+def test_a_greek_purpose_is_shown_as_it_was_written(lab: Lab) -> None:
+    purpose = "Κανόνες για τους τόνους των ελληνικών λέξεων, και English ones."
+    organ = json.dumps({"organ_id": "x", "purpose": purpose}, ensure_ascii=False)
+    install_files(lab, "memory-greek", "context_policy", {"organ.json": organ.encode("utf-8")})
+    code, answer, errors = _run(lab.home, "accounts")
+    assert (code, answer["accounts"][0]["purpose"]) == (0, purpose), errors

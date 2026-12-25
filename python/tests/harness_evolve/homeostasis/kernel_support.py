@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -18,6 +18,7 @@ from typing import Any
 from harness_evolve.clock import SimClock
 from harness_evolve.propose.part import digest_of, files_of
 from harness_protocol.client import KernelError
+from tests.harness_evolve.observe.evolve_support import Work
 from tests.harness_memory.memory_support import PATIENCE_S as STORE_PATIENCE_S
 from tests.harness_memory.memory_support import Lab, a_lab
 from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
@@ -32,8 +33,9 @@ KIND_OF_TEMPLATE = {
     "automation_template": "cron_blueprint",
     "gateway_template": "gateway_filter",
     "memory_context_template": "context_policy",
-    "skill_hook_template": "skill",
+    "skill_hook_template": "hook",
 }
+SKILL = {"SKILL.md": b"---\nname: greek\ndescription: Greek dates.\n---\nRead them slowly.\n"}
 OWNER_WORDS = {"kind": "human", "reference": "the owner's words"}
 SESSION = "ab" * 32
 
@@ -137,15 +139,20 @@ def install_files(
 
 def ran(
     lab: Lab,
-    *,
-    organs: Json | None,
+    *offered: str,
+    used: dict[str, int] | None = None,
+    wrong: Sequence[str] = (),
+    missed: Sequence[str] = (),
     origin: str = "user",
     kind: str = "task_done",
     wall_ms: int = 60_000,
     session: str = SESSION,
 ) -> str | None:
-    """A run that has ended, as the runtime reports it. `organs` is what it says of the plugins."""
-    metadata: Json = {} if organs is None else {"organs": organs}
+    """A run that has ended, as the observer tells it to the telemetry (D48): the plugins that it
+    used, each with its tokens, and those that it had at hand and did not use."""
+    parts = [{"part_id": part, "tokens": tokens} for part, tokens in (used or {}).items()]
+    organs = {"used": parts, "offered": [*offered], "wrong": [*wrong], "missed": [*missed]}
+    metadata: Json = {"organs": organs}
     told: Json = {
         "origin_id": origin,
         "session_hash": session,
@@ -159,6 +166,24 @@ def ran(
     }
     answer: str | None = lab.system.call("ledger.record_telemetry", told)
     return answer
+
+
+@contextmanager
+def a_run_at_work(lab: Lab, *parts: str) -> Iterator[str]:
+    """A run that has begun with these plugins, and that a person ends when the test has looked."""
+    work = Work(lab)
+    run_id = work.begin("Δούλεψε με αυτά")
+    with work.worker(run_id) as worker:
+        named = [{"id": part, "sha256": "ab" * 32, "arm": "live"} for part in parts]
+        setup: Json = {"phase": "setup", "model": "small", "parts": named}
+        for state in ("queued", "running"):
+            event: Json = {"run_id": run_id, "event_type": "status", "next_state": state}
+            worker.call("run.append_event", event | {"payload": {"phase": "begin"}})
+        worker.call(
+            "run.append_event", {"run_id": run_id, "event_type": "status", "payload": setup}
+        )
+        yield run_id
+    lab.owner.call("run.cancel", {"run_id": run_id, "reason": "user_cancelled"})
 
 
 class TimeLine:

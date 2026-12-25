@@ -5,148 +5,130 @@ from __future__ import annotations
 
 import stat
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.homeostasis import HOMEOSTASIS, Homeostasis
+from harness_evolve.homeostasis import Homeostasis
 from harness_protocol.client import KernelError
 from tests.harness_evolve.homeostasis.kernel_support import (
     TimeLine,
     a_kernel_on_a_clock,
+    a_run_at_work,
     install,
     live_folder,
 )
-from tests.harness_evolve.observe.evolve_support import Work
 from tests.harness_memory.memory_support import Lab
 
 ORGAN = "tokenizer-greek"
 
 
+@dataclass
+class Desk:
+    """A plugin that runs code, in a home whose switches are all as they are at first: off."""
+
+    lab: Lab
+    time: TimeLine
+    digest: str
+
+    def __post_init__(self) -> None:
+        self.homeostasis = Homeostasis(
+            self.lab.system, self.lab.home, self.time, owner=self.lab.owner
+        )
+        self.live = self.lab.home / "store/artifacts" / ORGAN
+        self.archive = self.lab.home / "store/archives" / ORGAN
+
+
 @pytest.fixture
-def desk() -> Iterator[tuple[Lab, TimeLine]]:
+def desk() -> Iterator[Desk]:
     with a_kernel_on_a_clock() as (lab, clock):
-        Work(lab).switch(HOMEOSTASIS, True)
-        yield lab, TimeLine(clock)
+        yield Desk(lab, TimeLine(clock), install(lab, "tokenizer_template", ORGAN))
 
 
-def _homeostasis(lab: Lab, time: TimeLine) -> Homeostasis:
-    return Homeostasis(lab.system, lab.home, time, owner=lab.owner)
-
-
-def _kill_switch(lab: Lab, evolution: bool) -> None:
-    lab.owner.call(
-        "guards.set_killswitch", {"evolution_enabled": evolution, "growth_enabled": False}
-    )
-
-
-def _tree(root: Path) -> dict[str, tuple[str, bytes | None, int]]:
+def _tree(root: Path) -> dict[str, tuple[bytes | None, int]]:
     """Every file and folder under `root` with its bytes and its mode bits."""
-    found: dict[str, tuple[str, bytes | None, int]] = {}
-    for path in sorted(root.rglob("*")):
-        mode = stat.S_IMODE(path.lstat().st_mode)
-        name = str(path.relative_to(root))
-        if path.is_dir():
-            found[name] = ("dir", None, mode)
-        else:
-            found[name] = ("file", path.read_bytes(), mode)
-    return found
+    return {
+        str(path.relative_to(root)): (
+            None if path.is_dir() else path.read_bytes(),
+            stat.S_IMODE(path.lstat().st_mode),
+        )
+        for path in sorted(root.rglob("*"))
+    }
 
 
-def _store(lab: Lab, organ_id: str) -> Path:
-    return lab.home / "store" / "artifacts" / organ_id
-
-
-def _archive(lab: Lab) -> Path:
-    return lab.home / "store" / "archives" / ORGAN
-
-
-def test_an_archived_template_comes_back_byte_for_byte(desk: tuple[Lab, TimeLine]) -> None:
-    lab, time = desk
-    _kill_switch(lab, True)
-    digest = install(lab, "tokenizer_template", ORGAN)
-    before = _tree(_store(lab, ORGAN))
-    entry = live_folder(lab, ORGAN) / "entry.mjs"
+def test_an_archived_plugin_comes_back_byte_for_byte(desk: Desk) -> None:
+    before = _tree(desk.live)
     # The kernel keeps a script executable; the exact bits are compared with the tree below.
-    assert entry.stat().st_mode & 0o111
-    manifest = lab.system.call("store.get_manifest", {"artifact_id": ORGAN, "sha256": digest})
+    assert (live_folder(desk.lab, ORGAN) / "entry.mjs").stat().st_mode & 0o111
+    ask = {"artifact_id": ORGAN, "sha256": desk.digest}
+    manifest = desk.lab.system.call("store.get_manifest", {**ask})
 
-    step = _homeostasis(lab, time).approve_archive(ORGAN)
-    assert (step.before, step.after) == ("active", "archived")
-    assert not _store(lab, ORGAN).exists()
-    assert _archive(lab).is_dir()
-    assert (_archive(lab) / "live" / "entry.mjs").stat().st_mode & 0o111
+    step = desk.homeostasis.approve_archive(ORGAN)
+    assert (step.before, step.after, step.reason) == ("active", "archived", "owner")
+    assert (desk.live.exists(), desk.archive.is_dir()) == (False, True)
+    assert (desk.archive / "live" / "entry.mjs").stat().st_mode & 0o111
+    # It stands in the list, so that somebody finds it again.
+    [shown] = desk.homeostasis.accounts().accounts
+    assert (shown["organ_id"], shown["state"], shown["reason"]) == (ORGAN, "archived", "archived")
+    with pytest.raises(EvolveFailure, match="ERR_ARCHIVED"):
+        desk.homeostasis.approve_archive(ORGAN)
 
-    back = _homeostasis(lab, time).restore(ORGAN)
-    assert back.after == "active"
-    assert _tree(_store(lab, ORGAN)) == before
-    assert (
-        lab.system.call("store.get_manifest", {"artifact_id": ORGAN, "sha256": digest}) == manifest
-    )
-    assert not _archive(lab).exists()
-
-
-def test_a_year_later_the_plugin_still_comes_back_as_it_was(desk: tuple[Lab, TimeLine]) -> None:
-    lab, time = desk
-    _kill_switch(lab, True)
-    install(lab, "tokenizer_template", ORGAN)
-    before = _tree(_store(lab, ORGAN))
-    _homeostasis(lab, time).approve_archive(ORGAN)
-    time.days(400)
-    _homeostasis(lab, time).restore(ORGAN)
-    assert _tree(_store(lab, ORGAN)) == before
+    back = desk.homeostasis.restore(ORGAN)
+    assert (back.before, back.after) == ("archived", "active")
+    assert (_tree(desk.live), desk.archive.exists()) == (before, False)
+    assert desk.lab.system.call("store.get_manifest", {**ask}) == manifest
 
 
-def test_the_kill_switch_stops_an_archive_but_not_an_undo(desk: tuple[Lab, TimeLine]) -> None:
-    lab, time = desk
-    _kill_switch(lab, True)
-    install(lab, "tokenizer_template", ORGAN)
-    before = _tree(_store(lab, ORGAN))
-    _homeostasis(lab, time).approve_archive(ORGAN)
-    _kill_switch(lab, False)
-    _homeostasis(lab, time).restore(ORGAN)
-    assert _tree(_store(lab, ORGAN)) == before
+def test_a_year_later_it_still_comes_back_as_it_was(desk: Desk) -> None:
+    before = _tree(desk.live)
+    desk.homeostasis.approve_archive(ORGAN)
+    desk.time.days(400)
+    # With the switches off, too: nothing that undoes something asks for one.
+    desk.homeostasis.restore(ORGAN)
+    assert _tree(desk.live) == before
 
 
-def test_with_the_kill_switch_off_an_archive_is_refused(desk: tuple[Lab, TimeLine]) -> None:
-    lab, time = desk
-    _kill_switch(lab, False)
-    install(lab, "tokenizer_template", ORGAN)
-    with pytest.raises(EvolveFailure, match="ERR_KILL_SWITCH"):
-        _homeostasis(lab, time).approve_archive(ORGAN)
-    assert _store(lab, ORGAN).is_dir()
-    assert not _archive(lab).exists()
-
-
-def test_a_tampered_archive_is_not_restored(desk: tuple[Lab, TimeLine]) -> None:
-    lab, time = desk
-    _kill_switch(lab, True)
-    install(lab, "tokenizer_template", ORGAN)
-    _homeostasis(lab, time).approve_archive(ORGAN)
-    (_archive(lab) / "live" / "entry.mjs").write_bytes(b"console.log('changed')\n")
+def test_a_changed_archive_is_not_restored(desk: Desk) -> None:
+    desk.homeostasis.approve_archive(ORGAN)
+    (desk.archive / "live" / "entry.mjs").write_bytes(b"console.log('changed')\n")
     with pytest.raises(KernelError) as refused:
-        _homeostasis(lab, time).restore(ORGAN)
+        desk.homeostasis.restore(ORGAN)
     assert refused.value.code == "ERR_ARTIFACT_CORRUPT"
-    assert _archive(lab).is_dir()
-    assert not _store(lab, ORGAN).exists()
+    assert (desk.archive.is_dir(), desk.live.exists()) == (True, False)
 
 
-def test_a_pinned_plugin_is_refused_by_a_person_too(desk: tuple[Lab, TimeLine]) -> None:
-    lab, time = desk
-    _kill_switch(lab, True)
-    install(lab, "tokenizer_template", ORGAN)
-    _homeostasis(lab, time).review()
-    lab.owner.call("ledger.pin_organ", {"organ_id": ORGAN, "pinned": True})
+def test_a_person_does_not_put_away_what_is_pinned_or_at_work(desk: Desk) -> None:
+    put_away = desk.homeostasis.approve_archive
+    with a_run_at_work(desk.lab, ORGAN), pytest.raises(EvolveFailure, match="ERR_IN_USE"):
+        put_away(ORGAN)
+    _in_the_account(desk)
+    desk.lab.owner.call("ledger.pin_organ", {"organ_id": ORGAN, "pinned": True})
     with pytest.raises(EvolveFailure, match="ERR_PINNED"):
-        _homeostasis(lab, time).approve_archive(ORGAN)
-    assert _store(lab, ORGAN).is_dir()
+        put_away(ORGAN)
+    with pytest.raises(EvolveFailure, match="ERR_NOT_FOUND"):
+        put_away("tokenizer-gone")
+    assert desk.live.is_dir()
 
 
-def test_a_plugin_in_a_running_session_is_refused(desk: tuple[Lab, TimeLine]) -> None:
-    lab, time = desk
-    _kill_switch(lab, True)
-    install(lab, "tokenizer_template", ORGAN)
-    lab.session(surface="tui", says="")
-    with pytest.raises(EvolveFailure, match="ERR_IN_USE"):
-        _homeostasis(lab, time).approve_archive(ORGAN)
-    assert _store(lab, ORGAN).is_dir()
+def test_what_was_put_away_through_the_store_is_found_too(desk: Desk) -> None:
+    before = _tree(desk.live)
+    desk.lab.owner.call("store.archive_organ", {"artifact_id": ORGAN})
+    [shown] = desk.homeostasis.accounts().accounts
+    assert (shown["organ_id"], shown["kind"], shown["state"]) == (ORGAN, None, "archived")
+    desk.homeostasis.restore(ORGAN)
+    assert _tree(desk.live) == before
+
+
+def _in_the_account(desk: Desk) -> None:
+    """The kernel pins what has an account."""
+    desk.homeostasis.approve_archive(ORGAN)
+    desk.homeostasis.restore(ORGAN)
+
+
+def test_without_a_person_nobody_puts_away_or_brings_back(desk: Desk) -> None:
+    alone = Homeostasis(desk.lab.system, desk.lab.home, desk.time)
+    for act in (alone.approve_archive, alone.restore):
+        with pytest.raises(EvolveFailure, match="ERR_APPROVAL_REQUIRED"):
+            act(ORGAN)
+    assert desk.live.is_dir()

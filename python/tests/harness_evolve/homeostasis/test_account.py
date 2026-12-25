@@ -2,104 +2,181 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
-from harness_evolve.homeostasis.account import Account, read
+import pytest
+from harness_evolve.homeostasis.account import JUST_BEGUN, Account, Reading, read
 from harness_evolve.homeostasis.rules import decide
-from tests.harness_evolve.homeostasis.kernel_support import a_kernel_on_a_clock, install, ran
+from tests.harness_evolve.homeostasis.kernel_support import (
+    SKILL,
+    Clock,
+    a_kernel_on_a_clock,
+    a_run_at_work,
+    install,
+    install_files,
+    ran,
+)
+from tests.harness_evolve.observe.evolve_support import OBSERVE, Task, Work, used
 from tests.harness_memory.memory_support import Lab
 
 ORGAN = "tokenizer-greek"
+OTHER = "tokenizer-other"
 
 
-def _account(lab: Lab, organ: str = ORGAN, price: float | None = None) -> Account:
-    found = read(lab.system, lab.home, datetime.now(UTC), price_per_mtok=price)
-    return next(account for account in found.accounts if account.organ_id == organ)
-
-
-def test_the_account_has_the_thirty_days_of_each_number() -> None:
-    with a_kernel_on_a_clock() as (lab, _clock):
-        install(lab, "tokenizer_template", ORGAN)
-        for _ in range(3):
-            ran(lab, organs={"used": {ORGAN: 80}, "offered": [ORGAN]}, wall_ms=100)
-        ran(lab, organs={"used": {ORGAN: 80}}, kind="task_fail", wall_ms=300)
-        ran(lab, organs={"offered": [ORGAN]})
-        ran(lab, organs={"offered": [ORGAN]})
-        account = _account(lab)
-        assert account.uses == 4
-        assert account.errors == 1
-        # The runs that used it, and the two that only offered it: six runs of the window.
-        assert account.offered == 6
-        assert account.observed == 6
-        assert account.complete is True
-        assert account.avg_prompt_tokens == 80
-        assert account.avg_wall_ms == 150
-        assert account.last_used is not None
-        assert account.prompt_cost_tokens == 273
-        assert account.ring in ("ring_2b", "ring_1")
-        assert account.executable is True
-        assert account.live is True
-        assert account.state == "active"
-
-
-def test_a_trial_or_a_test_is_no_use() -> None:
-    with a_kernel_on_a_clock() as (lab, _clock):
-        install(lab, "tokenizer_template", ORGAN)
-        ran(lab, organs={"used": {ORGAN: 80}}, origin="evolve_trial")
-        ran(lab, organs={"used": {ORGAN: 80}}, origin="growth_trial")
-        ran(lab, organs={"offered": [ORGAN]}, origin="evolve_trial")
-        account = _account(lab)
-        assert account.uses == 0
-        assert account.offered == 0
-        assert account.observed == 0
-
-
-def test_the_window_is_the_thirty_days_before_the_clock() -> None:
+@pytest.fixture
+def desk() -> Iterator[tuple[Lab, Clock]]:
     with a_kernel_on_a_clock() as (lab, clock):
         install(lab, "tokenizer_template", ORGAN)
-        clock.move_to(datetime.now(UTC) - timedelta(days=40))
-        ran(lab, organs={"used": {ORGAN: 80}})
-        clock.move_to(datetime.now(UTC))
-        account = _account(lab)
-        assert account.uses == 0
-        assert account.observed == 0
+        yield lab, clock
 
 
-def test_prompt_tokens_are_paid_when_it_is_not_used() -> None:
-    with a_kernel_on_a_clock() as (lab, _clock):
-        install(lab, "tokenizer_template", ORGAN)
-        for _ in range(10):
-            ran(lab, organs={"offered": [ORGAN]})
-        account = _account(lab)
-        assert account.uses == 0
-        assert account.offered == 10
-        made = decide(account, datetime.now(UTC), automatic=False, running=False)
-        # Ten runs paid the 273 tokens of the prompt, although nobody used the plugin.
-        assert made.numbers["prompt_tokens_30d"] == 2730
+def _read(lab: Lab, now: datetime | None = None, price: float | None = None) -> Reading:
+    return read(lab.system, lab.home, now or datetime.now(UTC), price_per_mtok=price)
 
 
-def test_money_is_null_without_prices_and_never_added_to_tokens() -> None:
-    with a_kernel_on_a_clock() as (lab, _clock):
-        install(lab, "tokenizer_template", ORGAN)
-        for _ in range(10):
-            ran(lab, organs={"offered": [ORGAN]})
-        assert _account(lab).money_usd_30d is None
-        priced = _account(lab, price=2.0)
-        assert priced.money_usd_30d == 2730 * 2.0 / 1_000_000
-        assert priced.prompt_cost_tokens == 273
+def _account(lab: Lab, organ: str = ORGAN, **more: float) -> Account:
+    accounts = _read(lab, **more).accounts  # type: ignore[arg-type]
+    return next(account for account in accounts if account.organ_id == organ)
 
 
-def test_a_plugin_without_an_account_is_recorded_new() -> None:
-    with a_kernel_on_a_clock() as (lab, _clock):
-        install(lab, "tokenizer_template", ORGAN)
-        now = datetime.now(UTC)
-        account = _account(lab)
-        assert account.state == "active"
-        assert abs((account.state_since - now).total_seconds()) < 60
+def test_the_account_has_the_thirty_days_of_each_number(desk: tuple[Lab, Clock]) -> None:
+    lab, _ = desk
+    for _ in range(3):
+        ran(lab, used={ORGAN: 80}, wall_ms=100)
+    ran(lab, used={ORGAN: 80}, kind="task_fail", wall_ms=300)
+    ran(lab, ORGAN)
+    ran(lab, ORGAN, wrong=[ORGAN], missed=["tokenizer-gone"], kind="user_correction")
+    account = _account(lab)
+    # The runs that used it and those that only had it at hand. A correction is no run.
+    assert (account.uses, account.offered, account.errors, account.wrong) == (4, 5, 1, 1)
+    assert (account.avg_prompt_tokens, account.avg_wall_ms) == (80, 150)
+    assert account.last_used is not None
+    # As the plugin declares it in its manifest.
+    assert account.prompt_cost_tokens == 273
+    assert (account.kind, account.ring, account.executable) == ("tokenizer", "ring_2b", True)
+    assert (account.state, account.reported, account.at_work) == ("active", True, False)
 
 
-def test_a_skill_is_left_to_the_curator() -> None:
-    with a_kernel_on_a_clock() as (lab, _clock):
-        install(lab, "skill_hook_template", "skill-greek")
-        found = read(lab.system, lab.home, datetime.now(UTC))
-        assert all(account.organ_id != "skill-greek" for account in found.accounts)
+def test_real_runs_and_the_real_observer_fill_the_account(desk: tuple[Lab, Clock]) -> None:
+    lab, _ = desk
+    work = Work(lab)
+    work.switch(OBSERVE)
+    said = used({ORGAN: 40})
+    idle = used({}, ORGAN)
+    work.run("Μέτρησε τις λέξεις", Task(used=said))
+    work.run("Count the words", Task(used=said, language="en"))
+    work.run("Καλημέρα", Task(used=idle))
+    # Neither a trial nor a run that says nothing is a use, or a chance to be used.
+    work.run("Δοκίμασε", Task(used=said), origin="evolve_trial")
+    work.run("Τι ώρα είναι;", Task())
+    assert not _account(lab).reported
+    work.look()
+    account = _account(lab)
+    assert (account.uses, account.offered, account.avg_prompt_tokens) == (2, 3, 40)
+    assert (account.reported, account.at_work) == (True, False)
+
+
+@pytest.mark.parametrize("origin", ["evolve_trial", "growth_trial", "test", "replay"])
+def test_a_trial_or_a_test_is_no_use(desk: tuple[Lab, Clock], origin: str) -> None:
+    lab, _ = desk
+    ran(lab, ORGAN, used={ORGAN: 80}, origin=origin)
+    account = _account(lab)
+    assert (account.uses, account.offered, account.reported) == (0, 0, False)
+
+
+def test_the_window_is_the_thirty_days_before_the_clock(desk: tuple[Lab, Clock]) -> None:
+    lab, clock = desk
+    now = datetime.now(UTC)
+    clock.move_to(now - timedelta(days=30, minutes=5))
+    ran(lab, used={ORGAN: 80})
+    clock.move_to(now - timedelta(days=29))
+    ran(lab, ORGAN)
+    clock.move_to(now)
+    account = _account(lab)
+    assert (account.uses, account.offered, account.last_used) == (0, 1, None)
+
+
+def test_a_job_of_the_calendar_keeps_what_it_used_for_a_year(desk: tuple[Lab, Clock]) -> None:
+    lab, clock = desk
+    now = datetime.now(UTC)
+    clock.move_to(now - timedelta(days=399))
+    ran(lab, used={ORGAN: 80}, origin="cron_run")
+    clock.move_to(now)
+    assert _account(lab).used_by_job_within_400d
+
+
+def test_prompt_tokens_are_paid_when_it_is_not_used(desk: tuple[Lab, Clock]) -> None:
+    lab, _ = desk
+    for _ in range(10):
+        ran(lab, ORGAN)
+    account = _account(lab)
+    assert (account.uses, account.offered) == (0, 10)
+    # Ten runs paid the 273 tokens of the prompt, although nobody used the plugin.
+    numbers = decide(account, datetime.now(UTC), automatic=False).numbers
+    assert (numbers["prompt_tokens_30d"], numbers["prompt_tokens_per_use"]) == (2730, None)
+    assert account.money_usd_30d is None
+    assert _account(lab, price=2.0).money_usd_30d == 2730 * 2.0 / 1_000_000
+
+
+def test_only_the_parts_of_runs_that_go_on_are_at_work(desk: tuple[Lab, Clock]) -> None:
+    lab, _ = desk
+    install(lab, "tokenizer_template", OTHER)
+
+    def busy(now: datetime | None = None) -> list[str]:
+        return [one.organ_id for one in _read(lab, now).accounts if one.at_work]
+
+    # A conversation of last month, whose runs have all ended, holds nothing.
+    talk = lab.session(says="")
+    Work(lab).run("Κάτι παλιό", Task(), talk=talk)
+    assert busy() == []
+    with a_run_at_work(lab, ORGAN, "rule.follow-up"):
+        assert busy() == [ORGAN]
+    assert busy() == []
+    # One that has just begun has not said yet what it works with. After an hour nobody waits for
+    # its word any more: it takes what is live when it begins.
+    lab.begins()
+    assert busy() == [ORGAN, OTHER]
+    assert busy(datetime.now(UTC) + JUST_BEGUN + timedelta(minutes=1)) == []
+
+
+def test_a_plugin_without_an_account_is_new(desk: tuple[Lab, Clock]) -> None:
+    lab, _ = desk
+    now = datetime.now(UTC)
+    account = _account(lab)
+    assert account.state == "active"
+    assert abs((account.state_since - now).total_seconds()) < 60
+
+
+def test_what_only_is_text_cannot_say_that_it_holds_a_secret(desk: tuple[Lab, Clock]) -> None:
+    lab, _ = desk
+    grants = [{"permission": "secret_use", "scope": {"kind": "secret", "names": ["mail"]}}]
+    organ = {"purpose": "Κρατά τα μυστικά.", "prompt_cost_tokens": 9, "permissions": grants}
+    files = {"organ.json": json.dumps(organ, ensure_ascii=False).encode(), "policy.json": b"{}"}
+    install_files(lab, "memory-text", "context_policy", files)
+    # The owner has said yes to one that runs, with its rights in front of their eyes.
+    files["run.mjs"] = b"console.log(1)\n"
+    install_files(lab, "memory-runs", "context_policy", files, frozenset({"run.mjs"}))
+    assert not _account(lab, "memory-text").holds_secret_use
+    assert _account(lab, "memory-runs").holds_secret_use
+
+
+def test_a_damaged_manifest_of_the_plugin_says_nothing(desk: tuple[Lab, Clock]) -> None:
+    lab, _ = desk
+    [version] = (lab.home / "store/artifacts" / ORGAN / "versions").iterdir()
+    organ = version / "organ.json"
+    organ.chmod(0o600)
+    organ.write_text(organ.read_text().replace("273", "1"))
+    account = _account(lab)
+    assert (account.prompt_cost_tokens, account.purpose) == (None, "")
+
+
+def test_who_is_looked_after_here(desk: tuple[Lab, Clock]) -> None:
+    """A skill has its curator (§9.3). A hook has nobody else, and a learned rule is no plugin."""
+    lab, _ = desk
+    install_files(lab, "skill.greek", "skill", SKILL)
+    install(lab, "skill_hook_template", "hook-greek")
+    install_files(lab, "rule.commits", "prompt_module", {"RULE.md": "Κράτα το μικρό.\n".encode()})
+    kinds = {account.organ_id: account.kind for account in _read(lab).accounts}
+    assert kinds == {ORGAN: "tokenizer", "hook-greek": "skill_hook", "rule.commits": None}
