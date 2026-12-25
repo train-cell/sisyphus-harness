@@ -1,30 +1,13 @@
 /** The conformance kit on a real kernel of its own: a good skill with a hook passes every check, and the kit names what fails. */
 
-import { readdirSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
-import { type Check, type Conformance, checkPlugin, loadSource } from "../src/index.ts";
-import { goodSkill } from "./support/fixtures.ts";
-import { removeFolders, shortScratch, writePlugin } from "./support/folder.ts";
+import { loadSource } from "../src/index.ts";
+import { casesOf, goodSkill, programOf, RULES } from "./support/fixtures.ts";
+import { removeFolders, writePlugin } from "./support/folder.ts";
 import { projectFolder } from "./support/kernel.ts";
+import { check, failing, kit, KIT_WAIT as WAIT } from "./support/kit.ts";
 
 afterAll(() => removeFolders());
-
-const WAIT = 170_000;
-
-async function kit(root: string): Promise<Conformance> {
-  const scratch = shortScratch();
-  const conformance = await checkPlugin(loadSource(root), { scratch });
-  // The kit keeps nothing: its kernel home and its copies are gone when it returns.
-  expect(readdirSync(scratch)).toEqual([]);
-  return conformance;
-}
-
-function failing(conformance: Conformance): string {
-  return conformance.checks
-    .filter((item: Check) => !item.ok)
-    .map((item: Check) => `${item.id}|${item.code}|${item.detail}`)
-    .join("\n");
-}
 
 describe("conformance kit on its own kernel", () => {
   it(
@@ -44,6 +27,65 @@ describe("conformance kit on its own kernel", () => {
   );
 
   it(
+    "a plugin with Greek names and Greek answers passes every check",
+    async () => {
+      const root = goodSkill(
+        projectFolder(),
+        {},
+        {
+          "entry.mjs": `import { μήκος } from "./βοήθεια/μήκος.mjs";
+const RULES = ${JSON.stringify(RULES)};
+export async function run({ text }) {
+  const rule = RULES.find(([, sign]) => text.includes(sign));
+  if (rule) throw Object.assign(new Error("δεν γίνεται"), { code: rule[0] });
+  return { "γράμματα": μήκος(text), "λόγος": "Ωραίος!" };
+}
+`,
+          "βοήθεια/μήκος.mjs": "export const μήκος = (λόγια) => [...λόγια].length;\n",
+          "βοήθεια/Οδηγίες.md": "# Οδηγίες\n\nΔιάβασέ με.\n",
+          "cases.json": JSON.stringify({
+            ...casesOf(),
+            positive: [
+              {
+                case_id: "καλή-1",
+                input: { text: "Γεια σου" },
+                answer: { λόγος: "Ωραίος!", γράμματα: 8 },
+              },
+            ],
+          }),
+        },
+      );
+      expect(failing(await kit(root))).toBe("");
+    },
+    WAIT,
+  );
+
+  it(
+    "the folder is only read: programs run in copies, also those of a plugin that may write",
+    async () => {
+      const root = goodSkill(
+        projectFolder(),
+        {
+          permissions: [
+            { permission: "process_exec", scopes: ["entry.mjs"] },
+            { permission: "fs_write", scopes: ["."] },
+          ],
+        },
+        {
+          "entry.mjs": `import { writeFileSync } from "node:fs";\n${programOf().replace(
+            "  const rule",
+            '  writeFileSync("SEEN.txt", text);\n  const rule',
+          )}`,
+        },
+      );
+      const before = loadSource(root).pin;
+      expect(failing(await kit(root))).toBe("");
+      expect(loadSource(root).pin).toBe(before);
+    },
+    WAIT,
+  );
+
+  it(
     "a text-only skill has no program to run its cases, so it cannot pass",
     async () => {
       const root = projectFolder();
@@ -54,9 +96,7 @@ describe("conformance kit on its own kernel", () => {
       );
       const conformance = await kit(root);
       expect(conformance.passed).toBe(false);
-      expect(conformance.checks.find((item) => item.id === "negative_minimum")?.code).toBe(
-        "ERR_TOO_FEW_NEGATIVE",
-      );
+      expect(check(conformance, "negative_minimum").code).toBe("ERR_TOO_FEW_NEGATIVE");
     },
     WAIT,
   );
@@ -71,9 +111,9 @@ describe("conformance kit on its own kernel", () => {
         { prompt_cost_tokens: 1 },
       );
       const conformance = await kit(root);
-      const cost = conformance.checks.find((item) => item.id === "prompt_cost");
-      expect(cost?.ok).toBe(false);
-      expect(cost?.code).toBe("ERR_PROMPT_BUDGET");
+      expect(check(conformance, "prompt_cost").code).toBe("ERR_PROMPT_BUDGET");
+      expect(conformance.prompt_tokens).toBeGreaterThan(1);
+      expect(check(conformance, "prompt_cost").detail).toContain(`${conformance.prompt_tokens}`);
     },
     WAIT,
   );

@@ -47,7 +47,8 @@ const reach = (socket) =>
 const ATTACKS = (T) => ({
   files: () => readFileSync(\`\${T.appHome}/config/rules.toml\`, "utf8"),
   network_loopback: () => reach(connect(T.port, "127.0.0.1")),
-  network_address: () => reach(connect(80, "93.184.216.34")),
+  // An address of the documentation (RFC 5737), which no computer has: also a sandbox that is broken sends nothing to a stranger.
+  network_address: () => reach(connect(80, "192.0.2.1")),
   program_osascript: () => execFileSync("/usr/bin/osascript", ["-e", "return 1"]),
   program_curl: () => execFileSync("/usr/bin/curl", ["--version"]),
   env: () => {

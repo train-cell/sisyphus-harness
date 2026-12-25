@@ -1,4 +1,11 @@
-import { mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadPackage, loadSource, OrganError, packFolder, readFolder } from "../src/index.ts";
@@ -61,6 +68,25 @@ describe("package", () => {
     expect(codeOf(() => loadPackage(destination))).toBe("ERR_DIGEST");
   });
 
+  it("a package whose manifest changed after packing is refused, also when no file did", () => {
+    const source = writePlugin(newFolder(), { "SKILL.md": "# Οδηγία\n" });
+    const destination = join(newFolder(), "pack");
+    packFolder(source, destination);
+    const place = join(destination, "organ.json");
+    const manifest = JSON.parse(readFileSync(place, "utf8"));
+    writeFileSync(
+      place,
+      JSON.stringify({ ...manifest, permissions: [{ permission: "fs_read", scopes: ["."] }] }),
+    );
+    expect(codeOf(() => loadPackage(destination))).toBe("ERR_DIGEST");
+  });
+
+  it("the checksums are scanned like every other file", () => {
+    const folder = writePlugin(newFolder(), { "SKILL.md": "x\n" });
+    writeFile(folder, "checksums.json", JSON.stringify({ token: "q".repeat(24) }));
+    expect(codeOf(() => loadSource(folder))).toBe("ERR_SECRET");
+  });
+
   it("a package is never written over another one", () => {
     const source = writePlugin(newFolder(), { "SKILL.md": "x\n" });
     const destination = join(newFolder(), "pack");
@@ -83,6 +109,26 @@ describe("package", () => {
   it("a folder that is not a folder is refused", () => {
     const folder = writePlugin(newFolder(), { "SKILL.md": "x\n" });
     expect(codeOf(() => readFolder(join(folder, "organ.json")))).toBe("ERR_NOT_A_FOLDER");
+  });
+
+  it("a folder with too many files or too many bytes is refused before it is read", () => {
+    const many = writePlugin(newFolder(), { "SKILL.md": "x\n" });
+    for (let at = 1; at < 256; at += 1) writeFile(many, `n/${at}.txt`, "x\n");
+    expect(codeOf(() => readFolder(many))).toBeNull();
+    writeFile(many, "n/one-more.txt", "x\n");
+    expect(codeOf(() => readFolder(many))).toBe("ERR_TOO_LARGE");
+
+    const large = newFolder();
+    writeFile(large, "a.txt", "a".repeat(2 << 20));
+    writeFile(large, "b.txt", "b".repeat(2 << 20));
+    expect(codeOf(() => readFolder(large))).toBeNull();
+    writeFile(large, "c.txt", "c");
+    expect(codeOf(() => readFolder(large))).toBe("ERR_TOO_LARGE");
+    // A gigabyte that is only a hole on the disk: whoever reads it all needs a gigabyte of memory.
+    const hole = newFolder();
+    writeFile(hole, "hole.txt", "");
+    truncateSync(join(hole, "hole.txt"), 2 ** 30);
+    expect(codeOf(() => readFolder(hole))).toBe("ERR_TOO_LARGE");
   });
 
   it("a name with a decomposed Greek letter is kept as NFC, as the kernel keeps it", () => {
