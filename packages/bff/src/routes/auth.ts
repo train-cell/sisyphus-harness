@@ -10,11 +10,14 @@ const OWN = ["expires_at", "command"];
 
 export function authRoutes(app: App, server: Server): void {
   const { ports, sessions } = server;
-  const view = (session: Session): SessionView => ({
-    expires_at: new Date(session.expiresAt).toISOString(),
-    project: ports.begin === null ? null : ports.project,
-    command: ports.command,
-  });
+  const view = async (session: Session): Promise<SessionView> => {
+    const project = ports.begin === null ? null : ports.project;
+    return {
+      expires_at: new Date(session.expiresAt).toISOString(),
+      project: project && { ...project, branch: await project.branch() },
+      command: ports.command,
+    };
+  };
 
   // The only change without a session. The guard has seen that it comes from the page itself.
   openRoute(app, server, "POST", "/api/v1/auth/session", async (c, { fields }) => {
@@ -28,8 +31,8 @@ export function authRoutes(app: App, server: Server): void {
       secure: server.secure,
     });
     server.onSignIn();
-    const signedIn: NewSession = { ...view(session), csrf_token: session.csrf };
     try {
+      const signedIn: NewSession = { ...(await view(session)), csrf_token: session.csrf };
       return await answer(c, signedIn, 201, null, { asIs: ["csrf_token", ...OWN] });
     } catch (error) {
       // Without this answer nobody has the token of the page, so the session is of no use to anybody.
@@ -37,8 +40,8 @@ export function authRoutes(app: App, server: Server): void {
       throw error;
     }
   });
-  route(app, server, "GET", "/api/v1/auth/session", (c, session) =>
-    answer(c, view(session), 200, null, { asIs: OWN }),
+  route(app, server, "GET", "/api/v1/auth/session", async (c, session) =>
+    answer(c, await view(session), 200, null, { asIs: OWN }),
   );
   route(app, server, "DELETE", "/api/v1/auth/session", (c, session) => {
     sessions.end(session);

@@ -40,7 +40,7 @@ describe("a session for some projects", () => {
       project_id: PROJECT,
     });
     const server = await lab.serve({
-      ports: { ...lab.ports, project: { id: PROJECT, name: PROJECT, branch: "main" } },
+      ports: { ...lab.ports, project: { id: PROJECT, name: PROJECT, branch: async () => "main" } },
     });
     const browser = await Browser.signIn(server, OWN);
     const refused: string[] = [];

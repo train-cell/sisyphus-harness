@@ -23,7 +23,7 @@ beforeAll(async () => {
 });
 afterAll(() => lab.close());
 
-const project = { id: "demo", name: "demo", branch: "main" };
+const project = { id: "demo", name: "demo", branch: async () => "main" };
 const goals: { session_id: string; goal: string }[] = [];
 // stands in: the terminal that continues a session, which lives outside this server.
 const continueRun: NonNullable<Ports["continueRun"]> = async (wish) => {

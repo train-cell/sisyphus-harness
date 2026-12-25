@@ -60,6 +60,26 @@ test.describe("the first page", () => {
     await expect(page).toHaveURL(`${origin()}/runs/${done}`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(GOAL);
   });
+
+  test("names the branch that is there now, also when the person has gone to another one", async ({
+    page,
+  }) => {
+    await signIn(page, origin(), await web.anotherCode());
+    const content = page.getByRole("main");
+    await expect(content.getByText("branch main")).toBeVisible();
+    stage.shop.git("switch", "--quiet", "-c", "other");
+    // What the page has read within the last second it does not read again.
+    await page.waitForTimeout(1_100);
+    // The person comes back from the terminal.
+    await page.evaluate(() => dispatchEvent(new Event("visibilitychange")));
+    await expect(content.getByText("branch other")).toBeVisible();
+    // And from another page.
+    await page.getByRole("link", { name: "Files" }).click();
+    stage.shop.git("switch", "--quiet", "main");
+    await page.waitForTimeout(1_100);
+    await page.getByRole("link", { name: "Overview" }).click();
+    await expect(content.getByText("branch main")).toBeVisible();
+  });
 });
 
 test.describe("the pages at the side", () => {

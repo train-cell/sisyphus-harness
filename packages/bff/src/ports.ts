@@ -8,7 +8,8 @@ import type { Begun, CommandLine, FileChange, NewRun, Run, UnreadWords } from ".
 export interface Project {
   readonly id: string;
   readonly name: string;
-  readonly branch: string | null;
+  /** The branch on which it is now, or null. The person goes to another one while the page is open. */
+  readonly branch: () => Promise<string | null>;
 }
 
 /** One model of a provider, as the page reads it. No price value: only whether one is set. */

@@ -38,7 +38,6 @@ export function useSession() {
         throw error;
       }
     },
-    staleTime: Number.POSITIVE_INFINITY,
   });
 }
 

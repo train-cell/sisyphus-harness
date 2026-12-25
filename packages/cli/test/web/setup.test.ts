@@ -306,7 +306,7 @@ describe("words for a run that works", () => {
     expect(sent.status, sent.raw).toBe(200);
     const at = `/runs/${run_id}/unread`;
     // The run still can read them, so they are nobody else's.
-    expect((await said<Unread>(at)).data).toEqual({ items: [] });
+    expect((await said<Unread>(at)).data).toEqual({ items: [], redacted: false });
     const [waits] = await new SessionMessages(shop.at.system, session_id).waiting();
     const early = await change("POST", `${at}/forget`, { message_id: waits?.id });
     expect(early).toMatchObject({ status: 409, error: { code: "ERR_CONFLICT" } });
@@ -339,7 +339,7 @@ describe("words for a run that works", () => {
     expect(await change("POST", `${at}/forget`, wrong)).toMatchObject({
       ...{ status: 200, data: { forgotten: true } },
     });
-    expect((await said<Unread>(at)).data).toEqual({ items: [] });
+    expect((await said<Unread>(at)).data).toEqual({ items: [], redacted: false });
     expect((await change("POST", `${at}/forget`, wrong)).data).toEqual({ forgotten: false });
     expect(JSON.stringify(server.player.requests)).not.toContain(words);
   }, 180_000);

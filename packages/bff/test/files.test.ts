@@ -64,7 +64,7 @@ afterAll(async () => {
   await rm(outside, { recursive: true, force: true });
 });
 
-const project = { id: "demo", name: "demo", branch: "main" };
+const project = { id: "demo", name: "demo", branch: async () => "main" };
 
 describe("the files of the project", () => {
   it("are listed as the folder has them, and a link is listed as a link and not followed", async () => {

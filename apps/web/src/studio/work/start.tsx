@@ -7,7 +7,7 @@ import { useId, useState } from "react";
 import { useOpenApprovals } from "../../api/approvals.ts";
 import { isSignedOut } from "../../api/client.ts";
 import { useRead } from "../../api/read.ts";
-import { useSigned } from "../../api/session.ts";
+import { useSession, useSigned } from "../../api/session.ts";
 import { endOf, proofOf } from "../../run/proof.ts";
 import { folderOf } from "../../run/record.ts";
 import { Trouble } from "../../run/trouble.tsx";
@@ -26,6 +26,8 @@ const LOOK_AGAIN_MS = 3_000;
 
 export default function Start() {
   const words = useWords();
+  // Whoever comes to this page asks again on which branch the project is.
+  useSession();
   const { project } = useSigned();
   const runs = useRead<RunList>("/runs?limit=100", { every: LOOK_AGAIN_MS });
   return (
