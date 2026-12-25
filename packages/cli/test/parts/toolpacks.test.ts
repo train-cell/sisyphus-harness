@@ -96,6 +96,7 @@ describe("a grown tool asks the real kernel", () => {
       packs,
       used: async () => {},
       note: (t) => notes.push(t),
+      offered: () => {},
     });
     expect(tools.map(({ name }) => name)).toEqual([
       "organ__toolpack-template__sum",
@@ -106,6 +107,27 @@ describe("a grown tool asks the real kernel", () => {
     expect(notes).toEqual([]);
   });
 
+  it("counts a pack as offered once, and no pack that cannot be read", () => {
+    const offered: string[] = [];
+    const broken = [
+      {
+        artifact_id: "broken-pack",
+        sha256: "00",
+        arm: "live" as const,
+        files: [{ path: "organ.json", bytes: Buffer.from("{}") }],
+      },
+    ];
+    grownTools({
+      system: shop.at.system,
+      run,
+      packs: [...packs, ...broken],
+      used: async () => {},
+      note: (t) => notes.push(t),
+      offered: (id) => offered.push(id),
+    });
+    expect(offered).toEqual(["toolpack-template"]);
+  });
+
   it("asks nobody for each call: the tool has no question of its own, and the kernel judges the call (D51)", async () => {
     const [sum] = grownTools({
       system: shop.at.system,
@@ -113,6 +135,7 @@ describe("a grown tool asks the real kernel", () => {
       packs,
       used: async () => {},
       note: (t) => notes.push(t),
+      offered: () => {},
     });
     if (sum === undefined) throw new Error("the template has no sum");
     const context = {
@@ -132,6 +155,7 @@ describe("a grown tool asks the real kernel", () => {
         used.push(one);
       },
       note: (t) => notes.push(t),
+      offered: () => {},
     });
     if (sum === undefined) throw new Error("the template has no sum");
     const context = {
@@ -143,7 +167,8 @@ describe("a grown tool asks the real kernel", () => {
     // The call reads only the signal of its context. The other members of the context are the pipeline's, and this call never uses them.
     const outcome = await action.run({ signal: context.signal } as ActContext);
     expect(outcome).toMatchObject({ ok: false, code: "ERR_PART_WITHDRAWN", effect: "none" });
-    expect(outcome.text).toContain("put away");
+    // As the text of an MCP tool, the words of the kernel carry the name of the tool in front of them.
+    expect(outcome.text).toMatch(/^organ__toolpack-template__sum: .*put away/);
     expect(used).toEqual([]);
   });
 });

@@ -162,6 +162,11 @@ export class RunParts {
     }
   }
 
+  /** A tool pack counts as offered once for each run, whatever number of tools it has. */
+  offer(artifact_id: string): void {
+    if (!this.#offered.includes(artifact_id)) this.#offered.push(artifact_id);
+  }
+
   /** The tool packs that this run may use, in the versions that the run works with. A part that cannot be read is left out, and said so. */
   async toolPacks(): Promise<GrownPack[]> {
     const packs: GrownPack[] = [];
@@ -171,7 +176,6 @@ export class RunParts {
         if (part === null || part.sha256 === null || !isToolPack(part.files)) continue;
         const files = [...part.files].map(([path, bytes]) => ({ path, bytes }));
         packs.push({ artifact_id: id, sha256: part.sha256, arm: part.arm, files });
-        this.#offered.push(id);
       } catch (error) {
         this.#given.note(`${id} cannot be read (${codeOf(error)}), so this task goes without it`);
       }

@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { type PackTool, readTools } from "@harness/organ-sdk";
 import type { KernelClient, MethodResults } from "@harness/protocol";
 import type { Files, Values } from "@harness/runtime";
-import { type ActContext, type Outcome, type Tool, withoutRights } from "@harness/tools";
+import { type ActContext, type Outcome, type Tool, visible, withoutRights } from "@harness/tools";
 import { codeOf, messageOf } from "../cause.ts";
 import type { Arm } from "./in-use.ts";
 
@@ -60,6 +60,8 @@ export interface GrownToolsGiven {
   readonly packs: readonly GrownPack[];
   readonly used: (use: GrownUse) => Promise<void>;
   readonly note: (text: string) => void;
+  /** Called once for each pack whose tools are listed: a pack that cannot be read is not offered. */
+  readonly offered: (artifact_id: string) => void;
 }
 
 /** The tools of every pack that reads, or nothing for a pack that does not. A pack that cannot be read says so and gives none. */
@@ -75,6 +77,7 @@ export function grownTools(given: GrownToolsGiven): Tool[] {
       );
       continue;
     }
+    given.offered(pack.artifact_id);
     for (const tool of listed) tools.push(toolOf(given, pack, tool));
   }
   return tools;
@@ -82,8 +85,9 @@ export function grownTools(given: GrownToolsGiven): Tool[] {
 
 function toolOf(given: GrownToolsGiven, pack: GrownPack, tool: PackTool): Tool {
   const { system, run, used } = given;
+  const name = nameOf(pack.artifact_id, tool.name);
   return withoutRights({
-    name: nameOf(pack.artifact_id, tool.name),
+    name,
     source: sourceOf(pack.artifact_id),
     toolClass: "shell",
     changes: !tool.reads_only,
@@ -112,16 +116,24 @@ function toolOf(given: GrownToolsGiven, pack: GrownPack, tool: PackTool): Tool {
             { signal },
           );
         } catch (error) {
-          return { ok: false, code: codeOf(error), text: messageOf(error), effect: "none" };
+          // As the text of an MCP tool that was refused: the name of the tool in front of the words of the kernel.
+          return {
+            ok: false,
+            code: codeOf(error),
+            text: `${name}: ${messageOf(error)}`,
+            effect: "none",
+          };
         }
+        // The answer is the text of a stranger, as the answer of an MCP tool is: its signs are made visible, and the pipeline takes out
+        // the secrets of it before the model reads it.
         if (answer.refusal !== null)
           return {
             ok: false,
             code: answer.refusal.code,
-            text: answer.refusal.message,
+            text: `${name} answers: ${answer.refusal.message}`,
             effect: "none",
           };
-        const text = JSON.stringify(answer.answer);
+        const text = visible(JSON.stringify(answer.answer));
         await used({ artifact_id: pack.artifact_id, sha256: pack.sha256, arm: pack.arm, text });
         return { ok: true, text, value: answer.answer, effect: "none" };
       },

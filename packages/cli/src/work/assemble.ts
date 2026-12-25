@@ -222,6 +222,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
         packs: await parts.toolPacks(),
         used: (use) => parts.recordTool(use),
         note,
+        offered: (artifact_id) => parts.offer(artifact_id),
       })
     : [];
   for (const [source, more] of Map.groupBy(grown, (tool) => tool.source))
