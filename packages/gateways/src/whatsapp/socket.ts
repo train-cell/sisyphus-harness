@@ -3,7 +3,6 @@
  * library, and nothing else. The real library is loaded only after the switch is on, and the shapes written here are what the plugin expects:
  * they must be checked against the real library before its first use (pending-live). Nothing in this file is connected to a phone.
  */
-import type { Clock } from "@harness/cron";
 import { OWN_ID_PREFIX, REPLY_PREFIX } from "../core/echo.ts";
 import {
   type ChannelTraits,
@@ -13,7 +12,6 @@ import {
   type LookupResult,
   type OutboundMessage,
   parseInbound,
-  partKey,
 } from "../core/types.ts";
 import { canonicalId, chatKindOf } from "./identity.ts";
 import { markedText, type OutgoingContent, ownIdOf } from "./outgoing.ts";
@@ -30,6 +28,11 @@ export interface WhatsAppSocket {
   ): Promise<void>;
   /** Every message that this account receives or sends, as the library gives it. */
   onRawMessage(handler: (raw: RawMessage) => void): void;
+  /**
+   * What the account says about one of our messages, by the ID that we chose for it: `present` when the account has it, `absent` when it does
+   * not, `unknown` when it cannot say. It is asked at any time, also after a restart, so that a process without a record of the send can learn.
+   */
+  find(messageId: string): Promise<LookupResult>;
 }
 
 /** What the library gives for one message, as the plugin reads it. Plain data: the fields it reads, and no others. */
@@ -151,7 +154,6 @@ export interface SocketTransportOptions {
   readonly socket: WhatsAppSocket;
   /** The canonical ID of this account. */
   readonly account: string;
-  readonly clock: Clock;
   readonly traits: ChannelTraits;
   readonly aliases?: ReadonlyMap<string, string>;
 }
@@ -171,7 +173,6 @@ export class SocketTransport implements ChannelTransport {
   readonly #refused: Array<(refusal: Refusal) => void> = [];
   readonly #failed: Array<(error: unknown) => void> = [];
   readonly #echoes = new Set<string>();
-  readonly #sentAt = new Map<string, number>();
   readonly #queue: InboundMessage[] = [];
   #draining = false;
   #retry: ReturnType<typeof setTimeout> | null = null;
@@ -209,9 +210,7 @@ export class SocketTransport implements ChannelTransport {
   }
 
   async send(message: OutboundMessage, index: number): Promise<DeliveryResult> {
-    const key = partKey(message, index);
     const part = markedText(message, index);
-    this.#sentAt.set(key, this.#options.clock.now().getTime());
     // A throw here is the library's refusal to send, which the core counts as uncertain: lookup decides later.
     await this.#options.socket.sendMessage(jidOf(message.chat_id), part.content, {
       messageId: part.messageId,
@@ -219,12 +218,11 @@ export class SocketTransport implements ChannelTransport {
     return "delivered";
   }
 
+  /** Whether the message with this key is there. The echo of the account is the answer when it came; else the account is asked. */
   async lookup(key: string): Promise<LookupResult> {
-    if (this.#echoes.has(ownIdOf(key))) return "present";
-    const sent = this.#sentAt.get(key);
-    if (sent === undefined) return "unknown";
-    const waited = this.#options.clock.now().getTime() - sent;
-    return waited >= this.traits.settle_ms ? "absent" : "unknown";
+    const id = ownIdOf(key);
+    if (this.#echoes.has(id)) return "present";
+    return this.#options.socket.find(id);
   }
 
   #take(raw: RawMessage): void {

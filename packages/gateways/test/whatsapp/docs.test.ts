@@ -1,0 +1,50 @@
+/**
+ * The guide of the channel names what binds it (plan §13, R57): what it does and does not do, the notice, the switch, the paths of its files,
+ * and the rows that stay pending-live. The names are read from the code's own constants, so that a renamed switch, folder or library is
+ * noticed here and not by a reader.
+ */
+import { readFileSync } from "node:fs";
+import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { SOCKET_LIBRARY, WHATSAPP_FLAG } from "../../src/whatsapp/loader.ts";
+import { pluginFolder } from "../../src/whatsapp/paths.ts";
+
+const GUIDE = readFileSync(
+  fileURLToPath(new URL("../../../../docs/guides/WHATSAPP.md", import.meta.url)),
+  "utf8",
+);
+
+describe("the guide", () => {
+  it("has the sections that bind the channel: what it does, where its files are, the notice, and what is not in this build", () => {
+    for (const heading of [
+      "## What it does today",
+      "## Where its files are",
+      "## Notice",
+      "## Not in this build",
+    ])
+      expect(GUIDE).toContain(heading);
+  });
+
+  it("names the switch by the flag that the code reads, and says that it is off by default", () => {
+    expect(GUIDE).toContain(WHATSAPP_FLAG.flag_id);
+    expect(GUIDE).toMatch(/Off by default/u);
+  });
+
+  it("names the mode that is the only one, as the code takes it", () => {
+    expect(GUIDE).toContain("APP_GATEWAY_MODE=mock");
+  });
+
+  it("names the paths of the plugin as the code makes them", () => {
+    const folder = relative("/home", pluginFolder("/home"));
+    expect(folder).toBe("gateways/whatsapp");
+    expect(GUIDE).toContain(`$APP_HOME/${folder}/`);
+    expect(GUIDE).toContain("tmp/");
+  });
+
+  it("names the library that is pending-live, and the owner's check of it before a real use", () => {
+    expect(GUIDE).toMatch(new RegExp(SOCKET_LIBRARY, "iu"));
+    expect(GUIDE).toContain("pending-live");
+    expect(GUIDE).toMatch(/licence/u);
+  });
+});

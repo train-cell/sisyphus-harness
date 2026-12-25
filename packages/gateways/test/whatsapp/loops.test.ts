@@ -131,7 +131,6 @@ describe("loops", () => {
     const transport = new SocketTransport({
       socket,
       account: ASSISTANT,
-      clock,
       traits: { counts: "characters", most: 4000, settle_ms: 60_000 },
     });
     const handed: InboundMessage[] = [];

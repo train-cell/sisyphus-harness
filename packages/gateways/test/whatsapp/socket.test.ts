@@ -3,7 +3,6 @@
  * plugin is never an answer (plan §13, R17, R19, R56). The library is not installed here: the raw messages below are plain data, written from
  * the fields the plugin reads, and the socket is a stand-in (stands in: the WhatsApp library, pending-live).
  */
-import { SimClock } from "@harness/cron";
 import { afterEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../src/core/echo.ts";
 import type { InboundMessage, OutboundMessage } from "../../src/core/types.ts";
@@ -98,7 +97,6 @@ describe("socket", () => {
     const transport = new SocketTransport({
       socket,
       account: ACCOUNT,
-      clock: new SimClock("2026-12-25T07:00:00Z"),
       traits: TRAITS,
     });
     const handed: InboundMessage[] = [];
@@ -133,7 +131,6 @@ describe("socket", () => {
     const transport = new SocketTransport({
       socket,
       account: ACCOUNT,
-      clock: new SimClock("2026-12-25T07:00:00Z"),
       traits: TRAITS,
     });
     const handed: InboundMessage[] = [];
@@ -201,16 +198,13 @@ describe("socket", () => {
       transport = undefined;
     });
 
-    it("a send that the library refuses throws, so the core counts it as uncertain; lookup decides once the echo comes or the settle time is over", async () => {
-      const clock = new SimClock("2026-12-25T07:00:00Z");
+    it("a send that the library refuses throws; the account has no such message, so lookup says absent, and a second send is there", async () => {
       const socket = new FakeSocket();
-      transport = new SocketTransport({ socket, account: ACCOUNT, clock, traits: TRAITS });
+      transport = new SocketTransport({ socket, account: ACCOUNT, traits: TRAITS });
       await transport.connect();
 
       socket.refuseNext = true;
       await expect(transport.send(OUT, 0)).rejects.toThrow("the library refused the send");
-      expect(await transport.lookup("answer-1/0")).toBe("unknown");
-      clock.advance(TRAITS.settle_ms);
       expect(await transport.lookup("answer-1/0")).toBe("absent");
 
       expect(await transport.send(OUT, 0)).toBe("delivered");
@@ -218,10 +212,22 @@ describe("socket", () => {
       expect(part?.jid).toBe(OWNER_JID);
       expect(part?.content).toEqual({ text: `${REPLY_PREFIX}the answer` });
       expect(part?.messageId).toBe(ownIdOf("answer-1/0"));
+      expect(await transport.lookup("answer-1/0")).toBe("present");
       socket.receive(
         fromOwner(part?.messageId ?? "", { conversation: `${REPLY_PREFIX}the answer` }, true),
       );
       expect(await transport.lookup("answer-1/0")).toBe("present");
+    });
+
+    it("when the account cannot be reached, a send throws and lookup says unknown: the account cannot say, and nothing is sent again here", async () => {
+      const socket = new FakeSocket();
+      transport = new SocketTransport({ socket, account: ACCOUNT, traits: TRAITS });
+      await transport.connect();
+
+      socket.down = true;
+      await expect(transport.send(OUT, 0)).rejects.toThrow("the account cannot be reached");
+      expect(await transport.lookup("answer-1/0")).toBe("unknown");
+      expect(socket.sent).toEqual([]);
     });
 
     it("a message is handed on once, in order; a handler that fails gets it again, and the failure is told", async () => {
@@ -229,7 +235,6 @@ describe("socket", () => {
       transport = new SocketTransport({
         socket,
         account: ACCOUNT,
-        clock: new SimClock("2026-12-25T07:00:00Z"),
         traits: TRAITS,
       });
       const calls: string[] = [];
