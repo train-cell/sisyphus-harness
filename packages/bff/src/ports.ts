@@ -125,12 +125,10 @@ export interface Site {
   }) => Promise<SiteMemory<{ readonly mode: string; readonly hits: readonly unknown[] }>>;
   /** The hooks of the product and of the person, as the `hooks` command lists them. Reading only. */
   readonly hooks?: () => Promise<SiteHooks>;
-  /** Brings the index of the memory program in line with the files of the person, so that the next question sees them. */
-  readonly memorySync?: () => Promise<SiteMemory<null>>;
-  /** One note of a project by its ID, or null when the program has no such note that the AI may see. */
+  /** One note of a project by the path of its file, or null when the program has no such note that the AI may see. */
   readonly memoryNote?: (
     project: string,
-    note_id: string,
+    rel_path: string,
   ) => Promise<SiteMemory<SiteMemoryNote | null>>;
 }
 

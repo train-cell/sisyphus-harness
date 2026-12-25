@@ -76,25 +76,8 @@ export function surfaceRoutes(app: App, server: Server): void {
     // A path that is not a note of a layer, or that is in a private folder, gets the answer of a path that is not there.
     if (path === undefined || !notePathOk(path)) throw notFound();
     const site = server.ports.site;
-    if (site?.memorySync === undefined || site.memoryNote === undefined)
-      throw new ApiError(503, "ERR_UNAVAILABLE", NEEDS.site);
-    const synced = await site.memorySync();
-    if (synced.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", synced.reason);
-    // The kernel's galaxy gives the ID of the note at this path; the memory program reads the note itself.
-    const graph = await read(session.kernel, (kernel) =>
-      kernel.call("memory.graph", { project_id: project, limit: GALAXY_LIMIT }),
-    );
-    const node = graph.nodes.find((found) => found.rel_path === path && found.ai_visible);
-    if (node === undefined) {
-      if (graph.left_out > 0)
-        throw new ApiError(
-          503,
-          "ERR_UNAVAILABLE",
-          "the project has more notes than the page looks through, so this one cannot be found by its path",
-        );
-      throw notFound();
-    }
-    const found = await site.memoryNote(project, node.note_id);
+    if (site?.memoryNote === undefined) throw new ApiError(503, "ERR_UNAVAILABLE", NEEDS.site);
+    const found = await site.memoryNote(project, path);
     if (found.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", found.reason);
     if (found.value === null || found.value.rel_path !== path) throw notFound();
     // The text of the note (its title, its header and its body) goes through the redactor, as every text that leaves the server.
@@ -331,7 +314,6 @@ function projectOf(c: Request, session: Session, name = "project_id"): string {
 }
 
 const MODES: readonly string[] = ["auto", "keyword", "hybrid", "deep"];
-const GALAXY_LIMIT = 2000;
 const LAYER_FOLDERS: readonly string[] = [
   "00_working",
   "10_episodic",

@@ -5,7 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { createInterface } from "node:readline";
-import type { HomeOptions, Ports, WebOptions, WebServer } from "@harness/bff";
+import type { HomeOptions, Ports, Site, WebOptions, WebServer } from "@harness/bff";
 import { DEFAULT_PORT } from "@harness/bff/wire";
 import { isForOutside } from "@harness/orchestrator";
 import { BRAND } from "@harness/protocol";
@@ -76,8 +76,10 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
       output.note(`${look.quiet("code for the page:")} ${look.strong(server.code(grant))}`);
   };
   const home = await homeOf(given);
+  // The setup of the person, and the memory program of the page: a program starts with its first question and ends with the page.
+  const site = siteOf(appHomeOf(io.env));
   server = await open(startWeb, {
-    ports: portsOf(io, found),
+    ports: portsOf(io, found, site),
     page: await readPage(PAGE_FOLDER),
     port: portIn(given),
     ...(home === undefined ? {} : { home: home.options }),
@@ -98,6 +100,7 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
     await untilStopped(io, showCode);
   } finally {
     await server.close();
+    await site.close();
   }
   output.note(look.quiet(`· the page is closed. ${await stillOpen(invocation, only)}`));
   return EXIT.success;
@@ -214,7 +217,7 @@ async function untilStopped(io: Io, onLine: () => void): Promise<void> {
   }
 }
 
-function portsOf(io: Io, found: FoundProject | null): Ports {
+function portsOf(io: Io, found: FoundProject | null, site: Site): Ports {
   return {
     // Each session has a connection of its own, and it ends with the session.
     openKernel: () => new KernelDoor(io.env).owner(),
@@ -225,7 +228,7 @@ function portsOf(io: Io, found: FoundProject | null): Ports {
         : { id: found.ref.project_id, name: found.ref.display_name, branch: found.branch },
     root: found === null ? null : found.ref.root,
     // The setup of the person (models, providers, persona), read and written with the command's own rules.
-    site: siteOf(appHomeOf(io.env)),
+    site,
     branch: ({ session_id }) => branchOf(io, session_id),
     needsTerminal: ({ contract }) => isForOutside(contract.privacy),
     // The system connection is the runtime of this person. The page reads and writes the ledger through it.

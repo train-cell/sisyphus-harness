@@ -5,6 +5,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { MemoryProgram } from "@harness/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { memorySiteOf } from "../../src/web/memory.ts";
 import { signedIn, startPage, stopPages } from "../support/web-page.ts";
@@ -218,7 +219,7 @@ describe("a stored secret that a note holds", () => {
 describe("the memory program that is not there", () => {
   it("a program that cannot be started answers unavailable, with its reason, and nothing is made up", async () => {
     const program = { command: "/nonexistent/harness/python", args: [], cwd: "/" };
-    const site = memorySiteOf(shop.at.home, program);
+    const site = memorySiteOf(new MemoryProgram(program));
     const found = await site.memorySearch?.({
       project: PROJECT,
       query: "θύρα",

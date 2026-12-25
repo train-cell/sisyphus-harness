@@ -641,7 +641,7 @@ export const TABLE: readonly Entry[] = [
     scope: "project",
     answer: "SiteMemoryNote, by path",
     needs: ["site"],
-    via: ["memory.graph"],
+    via: [],
   }),
   row("GET", "/api/v1/memory/probation", "memory", "session", {
     scope: "project",

@@ -179,7 +179,6 @@ describe("the hits that the memory program sends, as the page checks them", () =
         soul: notAsked,
         writeSoul: notAsked,
         memorySearch: async () => ({ kind: "answered" as const, value: { mode: "keyword", hits } }),
-        memorySync: async () => ({ kind: "answered" as const, value: null }),
         memoryNote: async () => ({ kind: "answered" as const, value: null }),
       },
     };

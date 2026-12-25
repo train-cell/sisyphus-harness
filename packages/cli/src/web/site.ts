@@ -20,7 +20,7 @@ import { type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/sett
 import { changeModels } from "../models/write.ts";
 import { writePrivate } from "../private-file.ts";
 import { hooksOf } from "./hooks.ts";
-import { memorySiteOf, pythonOf } from "./memory.ts";
+import { memoryProgramOf, memorySiteOf } from "./memory.ts";
 
 const SOUL_FILE = "SOUL.md";
 
@@ -118,7 +118,9 @@ function oneAtATime<T>(appHome: string, job: () => Promise<T>): Promise<T> {
 }
 
 /** The site port for the app home of this person. */
-export function siteOf(appHome: string): Site {
+export function siteOf(appHome: string): Site & { close(): Promise<void> } {
+  // One program of the memory for the page: it starts with the first question, and `close` ends it.
+  const program = memoryProgramOf(appHome);
   return {
     models: async () => {
       const file = await readModels(appHome);
@@ -159,8 +161,9 @@ export function siteOf(appHome: string): Site {
         await writePrivate(join(appHome, SOUL_FILE), text);
         return { kind: "written", revision: digestOf(text) };
       }),
-    // The memory program is asked by its own turns; a checkout without Python says so as the reason.
-    ...memorySiteOf(appHome, pythonOf()),
+    // A checkout without Python says so as the reason of the memory answers.
+    ...memorySiteOf(program),
+    close: () => program?.close() ?? Promise.resolve(),
     hooks: () => hooksOf(appHome),
   };
 }
