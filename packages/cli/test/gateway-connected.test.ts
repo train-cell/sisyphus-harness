@@ -49,6 +49,19 @@ const from = (text: string) => ({
   received_at: "2026-12-25T07:00:00Z",
 });
 
+/** A text that the owner types, in the owner's own chat. */
+const ownerTextFrom = (text: string) => ({
+  channel: "whatsapp",
+  account: ASSISTANT,
+  message_id: `WA-${Math.random().toString(36).slice(2)}`,
+  sender_id: OWNER_ID,
+  chat_id: OWNER_ID,
+  chat_kind: "private",
+  kind: "text",
+  text,
+  received_at: "2026-12-25T07:00:00Z",
+});
+
 const voiceFrom = (media_ref: string) => ({
   channel: "whatsapp",
   account: ASSISTANT,
@@ -197,6 +210,55 @@ describe("the sound and the text of one answer, from the gateway command", () =>
       await gateway.stop();
     } finally {
       await both.close();
+    }
+  });
+});
+
+describe("an audio-only answer, from the gateway command", () => {
+  it("a chat in audio mode gets its answer as a sound only, and a restart does not send that answer again", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    for (const flag of [VOICE_FLAGS.hear, VOICE_FLAGS.speak])
+      await shop.at.owner.call("flags.set", {
+        flag_id: flag.flag_id,
+        model_id: "*",
+        value: { kind: "switch", value: true },
+        default_value: { kind: "switch", value: false },
+        proven_benefit: false,
+      });
+    const audio = await startFakeChannel();
+    const env = {
+      APP_GATEWAY_MODE: "mock",
+      APP_WHATSAPP_MOCK_URL: audio.url,
+      // stands in: the speech program that the owner installs (python/harness_voice); it says the words it is given.
+      APP_VOICE_PROGRAM: JSON.stringify({
+        command: [process.execPath, SPEECH_STAND_IN],
+        env: { STAND_IN_MODE: "hear", STAND_IN_TEXT: "/status", STAND_IN_LANGUAGE: "en" },
+      }),
+      ...NUMBERS,
+    };
+    try {
+      // The core answers a free text (not a command: a command's answer is always text) with the words of this scene.
+      await shop.scene([says(text("Καλημέρα σου."))]);
+      const first = await startGatewayProcess(shop, env);
+      await first.first;
+      audio.push(ownerTextFrom("/voice audio"));
+      await expect.poll(() => audio.arrived().length, { timeout: 60_000 }).toBeGreaterThan(0);
+      const texts = audio.arrived().length;
+      audio.push(ownerTextFrom("πες μου κάτι"));
+      await expect.poll(() => audio.sounds().length, { timeout: 90_000 }).toBeGreaterThan(0);
+      // The answer came as a sound: no text of it was sent after the mode was set.
+      expect(audio.arrived().length).toBe(texts);
+      const sounds = audio.sounds().length;
+      await first.stop();
+      // A restart: the answer is not sent again, as a sound or as text.
+      const second = await startGatewayProcess(shop, env);
+      await second.first;
+      await new Promise((done) => setTimeout(done, 2_000));
+      expect(audio.sounds().length).toBe(sounds);
+      expect(audio.arrived().length).toBe(texts);
+      await second.stop();
+    } finally {
+      await audio.close();
     }
   });
 });
