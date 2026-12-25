@@ -336,7 +336,7 @@ mod tests {
             ("packages/hooks/src", Some("")),
             (
                 "crates/harness-edit",
-                Some("Cargo.toml build.rs src/bin/harness-kernel.rs src/bin/harness-kernel/**"),
+                Some("cargo.toml build.rs src/bin/harness-kernel.rs src/bin/harness-kernel/**"),
             ),
             ("crates/harness-edit/tests", Some("")),
             ("docs", Some("")),
