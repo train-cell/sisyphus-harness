@@ -110,15 +110,16 @@ class _Written(Exception):
         self.path = path
 
 
-def _says_nothing(step: str) -> None:
-    """Nobody wants to hear how far it is."""
+# intentionally empty: not everybody wants to hear how far it is
+def says_nothing(step: str) -> None:
+    """For whoever is not told about the steps."""
 
 
 @dataclass(slots=True)
 class Switch:
     checkout: Path
     state: Path
-    tells: Callable[[str], None] = _says_nothing
+    tells: Callable[[str], None] = says_nothing
     _git: Git = field(init=False)
 
     def __post_init__(self) -> None:
@@ -341,6 +342,7 @@ class Switch:
             try:
                 move(one.spare, place)
             except FileExistsError:
+                # intentionally ignored: that name is taken, and the next number is tried
                 continue
             return
 

@@ -90,7 +90,6 @@ def test_a_release_comes_under_the_own_changes_and_the_old_state_comes_back(
 
     seen: list[str] = []
     overlay = place.overlay()
-    overlay.tells = seen.append
 
     def looks(step: str) -> None:
         seen.append(step)
@@ -104,6 +103,7 @@ def test_a_release_comes_under_the_own_changes_and_the_old_state_comes_back(
             assert (folder / "commit.txt").read_text(encoding="utf-8").strip() != mine
             assert place.stands() == before
 
+    # watches: which steps the update names, and what stands on the disk at the last of them
     overlay.tells = looks
     wish = Wish(str(public.root), tmp_path, onto=told["onto"], to=told["to"])
     done = update(overlay, wish)

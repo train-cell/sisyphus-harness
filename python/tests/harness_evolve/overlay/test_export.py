@@ -352,6 +352,7 @@ def test_the_folder_is_read_again_where_it_was_written(place: Place, does: str) 
                 file.write(NAME)
 
     overlay = place.overlay()
+    # watches: the step between the writing and the second look, in which somebody changes the folder
     overlay.tells = tells
     with pytest.raises(Refused) as said:
         export(overlay, Leaving((), "a", folder.parent, "A", "a@example.org"))

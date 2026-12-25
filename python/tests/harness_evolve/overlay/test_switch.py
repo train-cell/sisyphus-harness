@@ -274,7 +274,6 @@ def test_a_full_disk_is_seen_before_the_first_file_changes(
     writes = os.fsync
     count = 0
 
-    # stands in: a disk that is full after some files. Nobody can fill the real one in a test.
     def full(number: int) -> None:
         nonlocal count
         count += 1
@@ -282,6 +281,7 @@ def test_a_full_disk_is_seen_before_the_first_file_changes(
             raise OSError(28, "No space left on device")
         writes(number)
 
+    # stands in: a disk that is full after some files. Nobody can fill the real one in a test.
     monkeypatch.setattr(os, "fsync", full)
     with pytest.raises(EvolveFailure, match="No space left") as said:
         Switch(repo.root, state).go(to_overlay(old, new))
@@ -295,10 +295,10 @@ def test_a_disk_that_cannot_exchange_two_names_does_it_in_three_steps(
 ) -> None:
     repo, state, old, new = at
 
-    # stands in: a disk without this call, such as one of the network.
     def cannot(*_: object) -> bool:
         return False
 
+    # stands in: a disk that cannot exchange two names in one step, such as one of the network
     monkeypatch.setattr(moves, "_renamed", cannot)
     Switch(repo.root, state).go(to_overlay(old, new))
     repo.is_whole(new, BRANCH, state)

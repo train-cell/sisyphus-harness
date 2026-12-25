@@ -50,7 +50,7 @@ def export(bench: CoreBench, *words: str, language: str = GREEK) -> tuple[int, s
 @pytest.mark.parametrize(
     ("language", "sentences"),
     [
-        (GREEK, ("Τίποτα δεν στάλθηκε", "Θα το βλέπουν όλοι", "Ένα νέο αρχείο")),
+        (GREEK, ("Τίποτα δεν στάλθηκε", "θα τη βλέπουν όλοι", "Ένα νέο αρχείο")),
         (ENGLISH, ("Nothing was sent", "everybody will read it", "Ένα νέο αρχείο")),
     ],
 )

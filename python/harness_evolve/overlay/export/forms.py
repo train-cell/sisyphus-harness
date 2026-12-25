@@ -267,6 +267,7 @@ def _readable(data: bytes) -> str | None:
         try:
             text = data.decode(name)
         except UnicodeDecodeError:
+            # intentionally ignored: it is no text in these letters, and the next ones are tried
             continue
         odd = sum(not (one.isprintable() or one in "\n\r\t") for one in text)
         if len(text) >= 4 and odd * 20 <= len(text):

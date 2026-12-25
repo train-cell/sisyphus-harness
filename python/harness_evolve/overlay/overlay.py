@@ -27,7 +27,7 @@ from harness_evolve.overlay.memo import base_in, held, release_in, remember
 from harness_evolve.overlay.names import BASE, BRANCH, IDENTITY, TIP
 from harness_evolve.overlay.refusals import Notes, Refused
 from harness_evolve.overlay.standing import Look, look, quiet
-from harness_evolve.overlay.switch import Ended, Move, Ref, Switch, is_safe
+from harness_evolve.overlay.switch import Ended, Move, Ref, Switch, is_safe, says_nothing
 from harness_evolve.propose.runs import SESSION as TRIALS
 from harness_evolve.rollout.drift import SESSION as WATCH
 from harness_evolve.rollout.way import NOT_YET
@@ -39,17 +39,13 @@ _MOST_RUNS: Final = 500
 _ACCOUNTS: Final = frozenset({TRIALS, WATCH})
 
 
-def _says_nothing(step: str) -> None:
-    """Nobody wants to hear how far it is."""
-
-
 @dataclass(slots=True)
 class Overlay:
     checkout: Path
     app_home: Path
     # None: the kernel does not answer. Only the way back goes on without it.
     kernel: KernelClient | None
-    tells: Callable[[str], None] = _says_nothing
+    tells: Callable[[str], None] = says_nothing
     notes: Notes = field(default_factory=Notes)
 
     def __post_init__(self) -> None:
