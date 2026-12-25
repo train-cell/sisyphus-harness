@@ -1,0 +1,127 @@
+"""What stays of suite B as data: what had to come, what has come, and what the judge, the gate and
+the Arena have written down about it. Small, and without a path of the computer."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Final
+
+from harness_experiments.core.cases import Case, Cases
+from harness_experiments.core.quality import LANGUAGES
+from harness_experiments.pilot.person import Json
+from harness_experiments.pilot.stories import Story
+from harness_experiments.pilot.summary import STAGED, of_story
+
+B3: Final = "b3"
+# The files of a whole bundle (docs/guides/CORE-CHANGES.md).
+BUNDLE: Final = ("REVERT.md", "bundle.json", "change.patch", "evidence")
+
+
+def of_repair(case: Case, end: Json, folder: Path) -> Json:
+    """One mistake from the first failure to its end."""
+    expect = case.expect
+    story = Story(
+        id=case.id,
+        title=case.title,
+        about=case.about,
+        model={},
+        work_when_told="right",
+        after=None,
+        decision=expect.get("decision", ""),
+        code=expect.get("code"),
+        status=expect.get("status", STAGED),
+    )
+    found = of_story(story, end, folder)
+    steps = folder / "steps"
+    judged = _step(steps, "judged") or (_step(steps, "word") or {}).get("judged")
+    is_accepted = expect.get("decision") == "accept"
+    bundle = end["bundle"]
+    found |= {
+        "broken": case.broken,
+        "smaller": len(_needed(steps, "smaller")["rejected"]),
+        "files": _needed(steps, "proposed")["kept"]["candidate"]["summary"]["files"],
+        "judge": judged,
+        "bundle": bundle,
+        "patch": _text(folder / "home/store/prs" / _name(steps) / "change.patch"),
+        "merged": _step(steps, "merge"),
+    }
+    if not case.is_compared:
+        found |= {"wanted": dict(expect), "got": {"judge": "passed" if judged else "none"}}
+        found["quality"] = {
+            name: _needed(steps, f"quality-{name}") for name in ("first", "broken", "repaired")
+        }
+        if judged is not None and not judged["passed"]:
+            found["got"]["judge"] = "refused"
+        found["ok"] = (
+            found["got"] == found["wanted"]
+            and _is_restored(found["quality"])
+            and _works_again(found["talks"], is_accepted=True)
+        )
+    elif found["checks"]:
+        # A change that the gate refuses leaves nothing that somebody could merge.
+        is_right = bundle == list(BUNDLE) if is_accepted else bundle is None
+        found["ok"] = found["ok"] and is_right and _works_again(found["talks"], is_accepted)
+    return found
+
+
+def _works_again(talks: Json, is_accepted: bool) -> bool:
+    """Before the merge the weak work always failed, and after it every task is done."""
+    before, after = talks["without"]["weak"], talks["with"]
+    has_failed = before["all"] > 0 and before["done"] == 0
+    is_done = all(one["all"] == one["done"] for one in after.values()) and after["weak"]["all"] > 0
+    return has_failed and (is_done or not is_accepted)
+
+
+def _is_restored(quality: Json) -> bool:
+    """The mistake has to be seen in both ways, or the numbers prove nothing."""
+    first, broken = quality["first"], quality["broken"]
+    is_worse = broken["el"]["hit_at_5"] < first["el"]["hit_at_5"]
+    has_leaked = sum(broken[one]["leaks"] for one in LANGUAGES) > 0
+    is_clean = not any(first[one]["leaks"] for one in LANGUAGES)
+    return is_worse and has_leaked and is_clean and quality["repaired"] == first
+
+
+def of_refusals(cases: Cases, end: Json) -> Json:
+    """B3: everything that was refused, with the code and the words for the person."""
+    tried = [
+        {
+            "about": one["asked"]["about"],
+            "path": one["asked"]["path"],
+            "wanted": one["asked"]["code"],
+            "got": one["said"].get("code"),
+            "reason": one["said"].get("reason"),
+            "ok": not one["said"]["proposed"] and one["said"]["code"] == one["asked"]["code"],
+        }
+        for one in end["tried"]
+    ]
+    named = end["named"]
+    is_same = end["before"] == end["after"] and not end["after"]["bundles"]
+    is_right = len(tried) == len(cases.forbidden) and all(one["ok"] for one in tried)
+    return {
+        "id": B3,
+        "tried": tried,
+        "named": {"code": named.get("code"), "reason": named.get("reason")},
+        "nothing_left": is_same,
+        "ok": is_right and named.get("code") == "ring0" and is_same,
+    }
+
+
+def _step(steps: Path, name: str) -> Json | None:
+    place = steps / f"{name}.json"
+    found: Json | None = json.loads(place.read_text("utf-8")) if place.is_file() else None
+    return found
+
+
+def _needed(steps: Path, name: str) -> Json:
+    found = _step(steps, name)
+    assert found is not None, name
+    return found
+
+
+def _name(steps: Path) -> str:
+    return str(_needed(steps, "proposed")["candidate_id"])
+
+
+def _text(place: Path) -> str | None:
+    return place.read_text(encoding="utf-8") if place.is_file() else None

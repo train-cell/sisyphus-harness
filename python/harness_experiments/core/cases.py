@@ -41,8 +41,28 @@ class Case:
     proof: str
     test: str
     repair: tuple[Edit, ...]
-    # How it has to end: the word of the gate with its reason, and the state of the change.
+    # How it has to end: the word of the gate with its reason, and the state of the change. Where
+    # nothing is compared, it is the word of the judge.
     expect: Mapping[str, str]
+    # What the model heeds in this case. Empty: the last of the learned lines.
+    heeds: str
+    # What the person says before the question of each task.
+    says: str
+    # Why the person does not want the smaller changes that the harness proposes first.
+    no: str
+    # Whether the open suites have tasks that this change could make better or worse.
+    is_compared: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Forbidden:
+    """Something that only a person changes. `end` comes after the last line of the file."""
+
+    about: str
+    path: str
+    end: str
+    # What the harness has to answer.
+    code: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +73,7 @@ class Cases:
     weak: tuple[str, ...]
     careful: tuple[str, ...]
     cases: tuple[Case, ...]
+    forbidden: tuple[Forbidden, ...]
     sha256: str
 
     def named(self, name: str) -> Case:
@@ -73,6 +94,7 @@ def load_cases(folder: Path = FOLDER) -> Cases:
         weak=tuple(told["weak"]),
         careful=tuple(told["careful"]),
         cases=tuple(_case(one, told[one["mistake"]], tests[one["id"]]) for one in told["case"]),
+        forbidden=tuple(Forbidden(**one) for one in told["forbidden"]),
         sha256=canonical_sha256({"cases": told, "tests": tests}),
     )
 
@@ -94,6 +116,10 @@ def _case(told: Mapping[str, Any], broken: Mapping[str, Any], test: str) -> Case
         test=test,
         repair=tuple(Edit(**one) for one in told["repair"]),
         expect=told["expect"],
+        heeds=told.get("heeds", ""),
+        says=told.get("says", ""),
+        no=told["no"],
+        is_compared=told.get("compared", True),
     )
 
 

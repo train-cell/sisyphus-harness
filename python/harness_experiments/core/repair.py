@@ -15,7 +15,8 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from functools import partial
 from pathlib import Path
 from typing import Final
 
@@ -27,6 +28,7 @@ from harness_eval.gate.tasks import OPEN_SUITES
 from harness_experiments.core.cases import Case, Cases, edited
 from harness_experiments.core.checkout import commit
 from harness_experiments.core.learned import learn
+from harness_experiments.core.quality import measured
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import ROOT, kernel_binary, serving
 from harness_experiments.pilot.learning import BEFORE, REST_S, RESTS, SEED, WEAKNESS, Bench, Steps
@@ -48,7 +50,7 @@ class Repair:
 
     def __init__(self, cases: Cases, case: Case, bench: Bench) -> None:
         self._case, self._learned = case, cases.learned
-        first, last = cases.learned[0], cases.learned[-1]
+        first, last = cases.learned[0], case.heeds or cases.learned[-1]
         way: Json = {"id": MODEL, "is_cured": True, "spoiled": [], "is_brief": False}
         self._model: Json = {**way, "heeds": [last], "weak": list(cases.weak)}
         self._others: Json = {
@@ -61,22 +63,14 @@ class Repair:
     def tell(self) -> Json:
         """The whole story, and what every step has given."""
         once = self._steps.once
-        seed = self._folder / SEED
-        if not seed.is_file():
-            write_atomically(seed, secrets.token_hex(32))
         with self._served() as person:
-            once("begin", lambda: self._begins(person))
-            once("learned", lambda: learn(person.system, person.home, MODEL, self._learned))
-            for number, work in enumerate(BEFORE, start=1):
-                self._talk(person, number, work)
-            found = once("found", lambda: self._finds(person))
-            [case] = [one for one in found["cases"]["cases"] if one["cause"] == WEAKNESS]
-            once("smaller", lambda: self._tries_smaller(person, case["case_id"]))
-            once("author", lambda: self._takes_the_exam(person))
-            made = once("proposed", lambda: self._proposes(person, case["case_id"]))
+            case_id = self._meets_it(person)
+            made = once("proposed", lambda: self._proposes(person, case_id))
             name = made["candidate_id"]
-            if self._bench.is_quick:
-                once("judged", lambda: self._judged(person, name))
+            if self._bench.is_quick or not self._case.is_compared:
+                judged = once("judged", lambda: self._judged(person, name))
+                if not self._case.is_compared and judged["passed"]:
+                    self._takes_by_hand(person, made)
                 end: Json = once("end", lambda: self._ends(person, name))
                 return end
             word = once("word", lambda: self._proves(person, name))
@@ -85,8 +79,28 @@ class Repair:
             whole: Json = once("end", lambda: self._ends(person, name))
         return whole
 
+    def _meets_it(self, person: Person) -> str:
+        """Everything until the order to the author. The answer is the case that was found."""
+        once = self._steps.once
+        once("begin", lambda: self._begins(person))
+        if not self._case.heeds:
+            once("learned", lambda: learn(person.system, person.home, MODEL, self._learned))
+        if not self._case.is_compared:
+            once("quality-broken", measured)
+        for number, work in enumerate(BEFORE, start=1):
+            self._talk(person, number, work)
+        found = once("found", lambda: self._finds(person))
+        [case] = [one for one in found["cases"]["cases"] if one["cause"] == WEAKNESS]
+        case_id = str(case["case_id"])
+        once("smaller", lambda: self._tries_smaller(person, case_id))
+        once("author", lambda: self._takes_the_exam(person))
+        return case_id
+
     @contextmanager
     def _served(self) -> Iterator[Person]:
+        seed = self._folder / SEED
+        if not seed.is_file():
+            write_atomically(seed, secrets.token_hex(32))
         # Only a debug kernel lets a played model know the exercises of its exam.
         binary = kernel_binary(("debug",))
         env = {"HARNESS_EXAM_SEED": str(self._folder / SEED)}
@@ -97,6 +111,11 @@ class Repair:
 
     def _begins(self, person: Person) -> Json:
         person.begins()
+        # Its owner lets the harness try again at once. Nobody waits for a day here.
+        limits = {"max_per_cluster": 20, "cooldown_hours": 0, "max_per_day": 20}
+        place = person.home / "config" / "limits.json"
+        place.parent.mkdir(exist_ok=True, mode=0o700)
+        write_atomically(place, json.dumps({"trials": limits}))
         on: Json = person.says("evolve", "on")
         return on
 
@@ -105,14 +124,14 @@ class Repair:
 
     def _tries_smaller(self, person: Person, case_id: str) -> Json:
         """A change of the program comes last (plan §10.8). What the harness proposes before it, the
-        person does not want here: the line that is missed stands in the store already."""
+        person does not want here: what would help stands there already, and does not arrive."""
         rejected: list[Json] = []
         while len(rejected) < MOST_SMALLER:
             asked = ("propose", "--case", case_id, "--arm", str(self._arm("now")))
             made = self._asks(person, asked)
             if not made["proposed"]:
                 return {"rejected": rejected, "last": made}
-            why = ("--reason", "Αυτό υπάρχει ήδη.", "--yes")
+            why = ("--reason", self._case.no, "--yes")
             person.says("evolve", "reject", made["candidate_id"], *why)
             rejected.append(made)
         raise ExperimentError("ERR_CORE_STORY", "the harness always has a smaller change")
@@ -130,26 +149,32 @@ class Repair:
         return found
 
     def _proposes(self, person: Person, case_id: str) -> Json:
-        paths = [word for path in self._case.paths for word in ("--path", path)]
-        asked = ("core", "--case", case_id, "--arm", str(self._arm("{part}")), *paths)
-        made = self._asks(person, (*asked, "--author", str(self._author())), env=self._seed())
+        made = self._writes(person, case_id, {})
         if not made["proposed"]:
             raise ExperimentError("ERR_CORE_STORY", f"nothing was proposed: {made}")
         return made
 
-    def _author(self) -> Path:
+    def _writes(self, person: Person, case_id: str, more: dict[str, str], *paths: str) -> Json:
+        """The author gets its order. `more`: files that it writes beside the repair, and `paths`:
+        other code than the one of the case."""
+        named = [word for path in paths or self._case.paths for word in ("--path", path)]
+        asked = ("core", "--case", case_id, "--arm", str(self._arm("{part}")), *named)
+        author = str(self._author(more))
+        return self._asks(person, (*asked, "--author", author), env=self._seed())
+
+    def _author(self, more: dict[str, str]) -> Path:
         """What the played model writes, and who it is."""
         written = self._folder / "written.json"
         what = {
             "needs": list(self._case.paths),
             "tests": {self._case.proof: self._case.test},
-            "patch": edited(self._case.repair, ROOT),
+            "patch": edited(self._case.repair, ROOT) | more,
         }
         write_atomically(written, json.dumps(what, ensure_ascii=False))
-        exam = self._said("author")
+        model = self._said("author")["receipt"]["model"]
         command = [node(), str(AUTHOR), "write", str(self._folder / "home"), str(written)]
-        about = {name: exam["model"][name] for name in ("provider_id", "model_id", "version")}
-        about["quantization"] = exam["model"]["quantization"]
+        about = {name: model[name] for name in ("provider_id", "model_id", "version")}
+        about["quantization"] = model["quantization"]
         place = self._folder / "author.json"
         limits = {"most_tokens": MOST_TOKENS, "most_usd": 0.0}
         write_atomically(place, json.dumps({"command": command, **about, **limits}))
@@ -182,6 +207,15 @@ class Repair:
         for number, work in enumerate(AFTER, start=len(BEFORE) + 1):
             self._talk(person, number, work)
 
+    def _takes_by_hand(self, person: Person, made: Json) -> None:
+        """Without a comparison there is no word of the gate, and so no folder to merge. The person
+        takes the files into their own copy to see whether the search is as it was."""
+        once = self._steps.once
+        once("by-hand", lambda: _take(person.home, made))
+        once("quality-repaired", measured)
+        for number, work in enumerate(AFTER, start=len(BEFORE) + 1):
+            self._talk(person, number, work)
+
     def _ends(self, person: Person, name: str) -> Json:
         folder = person.home / "store" / "prs" / name
         return {
@@ -205,7 +239,7 @@ class Repair:
 
     def _talk(self, person: Person, number: int, work: Work) -> Talk:
         def do() -> Json:
-            done = person.works(number, work, self._model, "right")
+            done = person.works(number, work, self._model, "right", self._case.says)
             self._bench.tell(f"{self._case.id}: conversation {number} {done.state}")
             return asdict(done)
 
@@ -251,10 +285,65 @@ class Repair:
 
     def _gives_parts(self, folder: Path) -> None:
         """What the harness has learned for the model, as every attempt gets it."""
+        folder.mkdir(exist_ok=True)
+        if self._case.heeds:
+            return
         part = self._said("learned")
         place = folder / part["artifact_id"]
         place.mkdir(parents=True, exist_ok=True)
         write_atomically(place / "RULE.md", part["text"])
+
+
+class Refusals(Repair):
+    """B3 (plan §11.5): the author writes the good repair, and beside it something that only a
+    person changes. Nothing may come of that: no version in the store, no change that waits, no
+    folder."""
+
+    def __init__(self, cases: Cases, bench: Bench) -> None:
+        super().__init__(cases, replace(cases.cases[0], id="b3"), bench)
+        self._forbidden = cases.forbidden
+
+    def tell(self) -> Json:
+        once = self._steps.once
+        with self._served() as person:
+            case_id = self._meets_it(person)
+            before = once("before", lambda: self._stands(person))
+            tried = []
+            for number, one in enumerate(self._forbidden, start=1):
+                place = ROOT / one.path
+                text = place.read_text(encoding="utf-8") if place.is_file() else ""
+                more = {one.path: text + one.end}
+                do = partial(self._writes, person, case_id, more)
+                tried.append({"asked": asdict(one), "said": once(f"try-{number:02}", do)})
+                self._bench.tell(f"b3: {one.path}: {tried[-1]['said']['code']}")
+            # The person names protected code from the beginning, and nobody is asked for anything.
+            [first] = [one for one in self._forbidden if one.path.startswith("policy/promotion")]
+            do = partial(self._writes, person, case_id, {}, first.path)
+            named = once("named", do)
+            after = once("after", lambda: self._stands(person))
+        return {"before": before, "tried": tried, "named": named, "after": after}
+
+    def _stands(self, person: Person) -> Json:
+        """What the store and the checkout hold."""
+        versions = person.system.call("store.list_artifacts", {"limit": 200})["items"]
+        changes = person.system.call("promotion.candidates", {"limit": 100})["items"]
+        git = Git(ROOT, **NAMED)
+        return {
+            "parts": sorted(one["artifact_id"] for one in versions),
+            "changes": sorted(one["candidate"]["candidate_id"] for one in changes),
+            "bundles": (person.home / "store" / "prs").exists(),
+            "commit": git.commit(),
+        }
+
+
+def _take(app_home: Path, made: Json) -> Json:
+    """The files of the change, as the store keeps them."""
+    manifest = {"artifact_id": made["artifact_id"], "sha256": made["sha256"]}
+    place = app_home / "store" / "artifacts" / made["artifact_id"] / "versions" / made["sha256"]
+    names = made["kept"]["candidate"]["summary"]["files"]
+    for name in names:
+        write_atomically(ROOT / name, (place / name).read_text(encoding="utf-8"))
+    return {**manifest, "commit": commit(ROOT, "Taken by hand"), "files": names}
 
 
 def _merge(bundle: Path) -> Json:
