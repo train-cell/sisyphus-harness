@@ -14,6 +14,7 @@ from harness_evolve.homeostasis.account import JUST_BEGUN, Account, Problem, Rea
 from harness_evolve.homeostasis.rules import decide
 from tests.harness_evolve.homeostasis.kernel_support import (
     SKILL,
+    TEMPLATES,
     Clock,
     a_kernel_on_a_clock,
     a_run_at_work,
@@ -25,6 +26,8 @@ from tests.harness_evolve.observe.evolve_support import OBSERVE, Task, Work, use
 from tests.harness_memory.memory_support import Lab
 
 ORGAN = "tokenizer-greek"
+# What the plugin says in its manifest that its words cost in a prompt.
+COST = json.loads((TEMPLATES / "tokenizer_template/organ.json").read_text())["prompt_cost_tokens"]
 OTHER = "tokenizer-other"
 
 
@@ -57,7 +60,7 @@ def test_the_account_has_the_thirty_days_of_each_number(desk: tuple[Lab, Clock])
     assert (account.avg_prompt_tokens, account.avg_wall_ms) == (80, 150)
     assert account.last_used is not None
     # As the plugin declares it in its manifest.
-    assert account.prompt_cost_tokens == 273
+    assert account.prompt_cost_tokens == COST > 0
     assert (account.kind, account.ring, account.executable) == ("tokenizer", "ring_2b", True)
     assert (account.state, account.reported, account.at_work) == ("active", True, False)
 
@@ -119,11 +122,11 @@ def test_prompt_tokens_are_paid_when_it_is_not_used(desk: tuple[Lab, Clock]) -> 
         ran(lab, ORGAN)
     account = _account(lab)
     assert (account.uses, account.offered) == (0, 10)
-    # Ten runs paid the 273 tokens of the prompt, although nobody used the plugin.
+    # Ten runs paid the tokens of the prompt, although nobody used the plugin.
     numbers = decide(account, datetime.now(UTC), automatic=False).numbers
-    assert (numbers["prompt_tokens_30d"], numbers["prompt_tokens_per_use"]) == (2730, None)
+    assert (numbers["prompt_tokens_30d"], numbers["prompt_tokens_per_use"]) == (10 * COST, None)
     assert account.money_usd_30d is None
-    assert _account(lab, price=2.0).money_usd_30d == 2730 * 2.0 / 1_000_000
+    assert _account(lab, price=2.0).money_usd_30d == 10 * COST * 2.0 / 1_000_000
 
 
 def test_only_the_parts_of_runs_that_go_on_are_at_work(desk: tuple[Lab, Clock]) -> None:
@@ -243,7 +246,7 @@ def test_a_damaged_manifest_of_the_plugin_says_nothing(desk: tuple[Lab, Clock]) 
     [version] = (lab.home / "store/artifacts" / ORGAN / "versions").iterdir()
     organ = version / "organ.json"
     organ.chmod(0o600)
-    organ.write_text(organ.read_text().replace("273", "1"))
+    organ.write_text(organ.read_text().replace(str(COST), "1"))
     account = _account(lab)
     assert (account.prompt_cost_tokens, account.purpose) == (None, "")
 

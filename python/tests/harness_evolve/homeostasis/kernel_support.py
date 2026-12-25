@@ -52,14 +52,14 @@ class Clock:
 
 
 @contextmanager
-def a_kernel_on_a_clock() -> Iterator[tuple[Lab, Clock]]:
+def a_kernel_on_a_clock(sealed: bool = False) -> Iterator[tuple[Lab, Clock]]:
     """A kernel whose clock the test moves. Ends with the kernel of the test."""
     file = Path(os.environ.get("TMPDIR", "/tmp")) / f"hk-clock-{os.getpid()}-{id(object())}.ms"
     file.write_text("0", encoding="utf-8")
     previous = os.environ.get("HARNESS_CLOCK")
     os.environ["HARNESS_CLOCK"] = str(file)
     try:
-        for lab in a_lab():
+        for lab in a_lab(sealed):
             yield lab, Clock(file)
     finally:
         if previous is None:

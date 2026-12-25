@@ -79,7 +79,7 @@ class Desk:
 
 @pytest.fixture
 def desk() -> Iterator[Desk]:
-    with a_kernel_on_a_clock() as (lab, clock):
+    with a_kernel_on_a_clock(sealed=True) as (lab, clock):
         Work(lab).switch(HOMEOSTASIS, True)
         lab.automatic(False)
         yield Desk(lab, TimeLine(clock))
