@@ -12,11 +12,22 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Final
 
-from harness_evolve.radar.rules import fold
+from harness_evolve.radar.rules import FILLERS, fold
 
 LANGUAGES: Final = ("el", "en", "both")
 # The signs that change the direction of the text on the screen.
 _BIDI: Final = frozenset([0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)])
+# Signs without a picture that are accents by their kind. Hidden words can be written with them.
+_UNSEEN: Final = frozenset(
+    [
+        *(0x034F, 0x17B4, 0x17B5, *range(0x180B, 0x1810), *range(0xFE00, 0xFE10)),
+        *(*range(0xE0100, 0xE01F0), *map(ord, FILLERS)),
+    ]
+)
+# They say how the picture before them is drawn, with colors or without.
+_DRAWN: Final = "\ufe0e\ufe0f"
+# More accents on one letter than any language has would be drawn over the lines above it.
+_MOST_ACCENTS: Final = 3
 _STATES: Final[dict[str, tuple[str, str]]] = {
     "new": ("νέα", "new"),
     "testing": ("σε δοκιμή", "testing"),
@@ -57,7 +68,17 @@ _INSTRUCTION: Final = re.compile(
 
 def visible(text: str) -> str:
     """The text with each sign that hides or changes the screen shown by its name."""
-    return "".join(_shown(sign) for sign in text)
+    shown, before, accents = [], "", 0
+    for sign in text:
+        accents = accents + 1 if unicodedata.category(sign) in ("Mn", "Me") else 0
+        if sign in _DRAWN and before and unicodedata.category(before)[0] in "SPN":
+            shown.append(sign)
+        elif accents > _MOST_ACCENTS and ord(sign) not in _UNSEEN:
+            shown.append(f"⟨U+{ord(sign):04X}⟩")
+        else:
+            shown.append(_shown(sign))
+        before = sign
+    return "".join(shown)
 
 
 def quoted(text: str) -> str:
@@ -108,7 +129,7 @@ def _shown(sign: str) -> str:
     category = unicodedata.category(sign)
     if category == "Cc":
         return f"⟨control {name}⟩"
-    if category == "Cf":
+    if category == "Cf" or code in _UNSEEN:
         return f"⟨invisible {name}⟩"
     if category in ("Co", "Cn", "Cs", "Zl", "Zp"):
         return f"⟨{name}⟩"

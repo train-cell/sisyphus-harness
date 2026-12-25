@@ -69,6 +69,8 @@ _EARLY: Final = re.compile(
     r"(?<![a-z])(alpha|beta|canary|nightly|preview|rc|pre|prerelease|dev|next|snapshot)(?![a-z])",
     re.I,
 )
+# Letters without a picture. The other signs that nobody sees are known by their kind.
+FILLERS: Final = frozenset("\u115f\u1160\u2800\u3164\uffa0")
 # Steps out of the folder, also written with the numbers of the signs.
 _UPWARDS: Final = re.compile(r"(?:^|/)(?:\.|%2e){1,2}(?:/|$)|%2f|%5c", re.I)
 
@@ -142,7 +144,9 @@ def fold(text: str) -> str:
     A zero width letter inside a word therefore does not hide the word."""
     decomposed = unicodedata.normalize("NFD", text)
     kept = "".join(
-        sign for sign in decomposed if unicodedata.category(sign) not in ("Cf", "Mn", "Cc")
+        sign
+        for sign in decomposed
+        if sign not in FILLERS and unicodedata.category(sign) not in ("Cf", "Mn", "Cc")
     )
     return kept.casefold()
 
