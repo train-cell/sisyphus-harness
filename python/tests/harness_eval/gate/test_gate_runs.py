@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -48,6 +49,9 @@ from harness_eval.gate.trial import (
     SEALED,
 )
 from harness_eval.gate.trial import parse as parse_trial
+from harness_eval.graders.authoring import write_task
+from harness_eval.graders.sandbox import SANDBOX_EXEC
+from tests.harness_eval.arena.arena_kit import CODE_FILE, SOLVED, code_draft
 from tests.harness_eval.gate.gate_kit import POLICY
 from tests.harness_eval.gate.runs_kit import (
     SIZE,
@@ -77,6 +81,7 @@ def copy(whole: Bench, tmp_path: Path) -> Iterator[Path]:
     yield tmp_path / "home" / whole.folder.relative_to(whole.root / "home")
 
 
+TOKENS = {BASELINE: 4000, CANDIDATE: 2000}
 PYTHON_ENV = {"PYTHONPATH": str(REPO_ROOT / "python"), "PATH": "/usr/bin:/bin"}
 
 
@@ -541,11 +546,57 @@ def test_another_judge_than_the_one_that_is_here(whole: Bench, copy: Path) -> No
     assert codes(found) >= {SCORER, NOT_DECLARED}
 
 
-def test_an_attempt_that_was_judged_without_a_wall(whole: Bench) -> None:
-    """The rows say it, and a run in which it happened counts for nothing."""
-    found = whole.gather()
-    assert NO_WALL not in codes(found)
-    assert {row.isolation for row in found.rows[REGRESSION]} == {None}, "a question runs no code"
+# The process of a runner, which works in the folder of a trial that is declared already.
+RUNNER = """
+import json, os, sys
+from pathlib import Path
+from harness_eval.arena.adapters import load_arms
+from harness_eval.arena.record import utc_now
+from harness_eval.gate.run import Ground, run_stage
+from harness_eval.gate.trial import FILE, REGRESSION, read
+folder, suite, tmp_base, arms = map(Path, sys.argv[1:])
+ground = Ground(folder, {REGRESSION: (suite,)}, tmp_base, dict(os.environ), grace_s=0.5)
+def began(header):
+    print(json.dumps([header, utc_now()]))
+run_stage(ground, read(folder / FILE), load_arms(arms), REGRESSION, began)
+"""
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="this is about sandbox-exec")
+@pytest.mark.parametrize("has_wall", [True, False])
+def test_code_that_was_judged_without_a_wall_proves_nothing(tmp_path: Path, has_wall: bool) -> None:
+    """The grader is the real one. macOS puts no sandbox into another one, so a runner that is in
+    one itself has a judge without a wall. Such code could have read the right answers."""
+    suite = tmp_path / "code"
+    write_task(suite / "tasks" / "total", code_draft("total"))
+    solves = (
+        f"import pathlib\nplace = pathlib.Path({CODE_FILE!r})\n"
+        f"if place.exists():\n    place.write_text({SOLVED!r}, encoding='utf-8')\n"
+    )
+    scripts = {arm: solves + script(tokens, 5) for arm, tokens in TOKENS.items()}
+    bench = Bench(tmp_path, scripts, (suite,))
+    given = (bench.folder, suite, bench.ground.tmp_base, bench.root / "arms.json")
+    command = [sys.executable, "-c", RUNNER, *map(str, given)]
+    # A sandbox lets nobody start `ps`, and without it no runner begins.
+    profile = (
+        "(version 1)(allow default)(deny network*)"
+        '(allow process-exec (with no-sandbox) (literal "/bin/ps"))'
+    )
+    done = subprocess.run(
+        command if has_wall else [str(SANDBOX_EXEC), "-p", profile, *command],
+        capture_output=True, text=True, env={**os.environ, **PYTHON_ENV}, check=False,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    bench.began.append(json.loads(done.stdout.splitlines()[0]))
+    found = bench.gather()
+    assert {row.outcome for row in found.rows[REGRESSION]} == {"solved"}
+    walls = {row.isolation for row in found.rows[REGRESSION]}
+    assert walls == {"macos-sandbox-exec" if has_wall else "none"}
+    assert (NO_WALL in codes(found)) == (not has_wall)
+    said = decide(found, POLICY)
+    assert (said.decision, NO_WALL in said.codes) == (
+        ("defer", False) if has_wall else ("reject", True)
+    )
 
 
 def test_a_trial_goes_on_where_it_stopped(tmp_path: Path) -> None:

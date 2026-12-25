@@ -750,6 +750,12 @@ fn an_answer_belongs_to_the_version_and_not_to_the_trial() {
             "the second question",
         )
     };
+    // Whoever can guess the next question has an answer to it before anybody has asked.
+    let guessed = Work {
+        goal: "the second question".into(),
+        ..work("guessed")
+    };
+    ran(&world.ledger, &guessed);
     world.ledger.write(ask).unwrap();
     let second = Work {
         goal: "the second question".into(),

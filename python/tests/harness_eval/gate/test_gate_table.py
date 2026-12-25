@@ -103,6 +103,33 @@ def times(name: str, metric: str, factor: float) -> Change:
     return changed
 
 
+def some_times(
+    factor: float, picked: Callable[[AttemptRow], bool], *, usual: bool = False
+) -> Change:
+    """These attempts at the open tasks have used so many times as many tokens."""
+
+    def changed(found: Evidence) -> Evidence:
+        kept = found.usual if usual else found.rows
+        assert any(map(picked, kept[REGRESSION]))
+        rows = tuple(
+            replace(row, tokens=round(factor * (row.tokens or 0))) if picked(row) else row
+            for row in kept[REGRESSION]
+        )
+        after = {**kept, REGRESSION: rows}
+        return replace(found, usual=after) if usual else replace(found, rows=after)
+
+    return changed
+
+
+def _by_size() -> list[str]:
+    """The open tasks, the smallest first."""
+    size = {row.task: row.tokens or 0 for row in saving_trial().rows[REGRESSION]}
+    return sorted(size, key=lambda task: size[task])
+
+
+SMALLEST, LARGEST = _by_size()[0], _by_size()[-1]
+
+
 def the_new_one_always_last(name: str) -> Change:
     """The attempts of the new version come after all others, so whatever changed on the computer
     meanwhile counts for it."""
@@ -242,6 +269,12 @@ REJECTED: dict[str, tuple[Change, str]] = {
         "REJECT_DEARER",
     ),
     "unseen tasks went by without a word": (with_facts(looks=()), "REJECT_LOOK_NOT_COUNTED"),
+    "the looks at unseen tasks belong to another trial": (
+        lambda found: with_facts(
+            looks=tuple(replace(look, experiment_id="plan-other") for look in found.facts.looks)
+        )(found),
+        "REJECT_LOOK_NOT_COUNTED",
+    ),
     "a second look with the same candidate": (
         look_again("private_validation", 1, other_batch=True),
         "REJECT_TOO_MANY_LOOKS",
@@ -335,6 +368,24 @@ DEFERRED: dict[str, tuple[Change, str]] = {
     ),
     "one attempt that uses more than all others together": (
         with_rows(REGRESSION, of_candidate("regression-3-0"), tokens=10**7),
+        "DEFER_GAIN_NOT_PROVEN",
+    ),
+    # The new version needs 0.6 times as much. So does the second run of the old one.
+    "a gain that is no larger than what two runs of one version differ": (
+        some_times(0.5, lambda row: row.arm == AGAIN),
+        "DEFER_GAIN_NOT_PROVEN",
+    ),
+    # Each family counts once in the comparison, and the largest task is a tenth of the whole bill.
+    "one large task eats up what the others save": (
+        some_times(15, of_candidate(LARGEST)),
+        "DEFER_GAIN_NOT_PROVEN",
+    ),
+    # The runs from before make the task look sixty times as large as it is today.
+    "a dear task that the runs from before hide": (
+        both(
+            some_times(40, of_candidate(SMALLEST)),
+            some_times(60, lambda row: row.task == SMALLEST, usual=True),
+        ),
         "DEFER_GAIN_NOT_PROVEN",
     ),
     "a protected task solved once less that nobody has tried again": (
@@ -441,6 +492,9 @@ REGISTERED: dict[str, Change] = {
     "for another base": with_facts(baseline_sha256="f" * 64),
     "for no change that the kernel knows": lambda found: _registered(candidate_id=None)(found),
     "as the trial of another change": lambda found: _registered(candidate_id="cand-2")(found),
+    "with another judge": lambda found: _registered(scorer_sha256="9" * 64)(found),
+    "with a margin that allows more": lambda found: _registered(margin=0.2)(found),
+    "for another outcome": lambda found: _registered(primary_outcome="time")(found),
 }
 
 
@@ -596,6 +650,12 @@ REPAIRS: dict[str, tuple[Change, str]] = {
     ),
     "nobody knows what it costs on unseen tasks": (
         with_rows(PRIVATE, of_candidate("private-3-0"), cost_usd=None),
+        "DEFER_COST_UNCLEAR",
+    ),
+    # Three of thirty families need three times as much. That is a fifth more on the whole, and too
+    # few families to prove it.
+    "it only seems dearer": (
+        some_times(3, of_candidate("regression-3-0", "regression-9-0", "regression-15-0")),
         "DEFER_COST_UNCLEAR",
     ),
     "eleven examples": (without_example("repair-11-0"), "DEFER_SAMPLE_TOO_SMALL"),
