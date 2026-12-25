@@ -157,7 +157,7 @@ pub(super) fn remove_empty(top: &Path) {
 const LAST: [&str; 2] = ["held", MAKER];
 
 /// The names in a folder of a run, in the order in which they are removed. Whoever removes it can be killed after each one, and the next
-/// kernel must be able to go on. First the pipe, because without it nobody looks for programs of this run any more. Then the file that says
+/// kernel must be able to go on. First `ready` and the pipe, because without them nobody looks for programs of this run any more. Then the file that says
 /// who belongs to the run, before the one that keeps everybody else out: without `member` nobody looks like a program of the run, and without
 /// `canary` everybody could. The two locks go last, and only when nothing else is left: without them no kernel comes for the folder again.
 fn order(top: &Path) -> Vec<PathBuf> {
@@ -177,7 +177,8 @@ fn order(top: &Path) -> Vec<PathBuf> {
 }
 
 fn remove(top: &Path) {
-    open_folders(top);
+    // intentionally ignored: what cannot be opened stays behind, and removing the rest goes on.
+    let _ = open_folder(top);
     for path in order(top) {
         let is_lock = LAST.iter().any(|name| path.ends_with(name));
         if is_lock && holds_more(top) {
@@ -199,12 +200,60 @@ fn holds_more(top: &Path) -> bool {
 
 fn remove_one(path: &Path) {
     let is_folder = fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir());
-    // intentionally ignored: what cannot be removed keeps its folder there, and the next kernel tries again.
-    let _ = if is_folder {
-        fs::remove_dir_all(path)
+    if is_folder {
+        remove_tree(path);
     } else {
-        fs::remove_file(path)
-    };
+        // intentionally ignored: what cannot be removed keeps its folder there, and every later kernel tries it again.
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Removes a folder in which a command has worked, however deep it is. A command can put folders into each other until no path reaches the last
+/// one, and until a function that calls itself for each of them has no stack left, which ends the whole kernel. So every folder comes up to the
+/// top before anybody looks into it. Whoever goes on after a kill finds it there. A command can also take away its own rights to a folder, so each
+/// one is opened. Links are not followed. What cannot be removed stays, and the folder with it.
+pub fn remove_tree(top: &Path) {
+    let mut waiting = vec![top.to_path_buf()];
+    let mut number = 0_u64;
+    while let Some(folder) = waiting.pop() {
+        // intentionally ignored here and below: what cannot be opened, moved or removed stays, and the rest goes.
+        let _ = open_folder(&folder);
+        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                let _ = fs::remove_file(path);
+            } else if folder == top {
+                waiting.push(path);
+            } else {
+                let up = free_name(top, &mut number);
+                // One that its owner may not change cannot be moved.
+                if open_folder(&path)
+                    .and_then(|()| fs::rename(&path, &up))
+                    .is_ok()
+                {
+                    waiting.push(up);
+                }
+            }
+        }
+        if folder != top {
+            let _ = fs::remove_dir(&folder);
+        }
+    }
+    let _ = fs::remove_dir(top);
+}
+
+fn free_name(top: &Path, number: &mut u64) -> PathBuf {
+    loop {
+        *number += 1;
+        let name = top.join(format!("up-{number}"));
+        if fs::symlink_metadata(&name).is_err() {
+            return name;
+        }
+    }
+}
+
+fn open_folder(folder: &Path) -> std::io::Result<()> {
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o700))
 }
 
 impl PrivateFolder {
@@ -380,21 +429,6 @@ impl Drop for PrivateFolder {
         }
         remove(&self.top);
         drop(held);
-    }
-}
-
-/// Makes every folder removable. A program may have taken away its own rights to a folder. Links are not followed.
-pub(super) fn open_folders(top: &Path) {
-    let mut waiting = vec![top.to_path_buf()];
-    while let Some(folder) = waiting.pop() {
-        // intentionally ignored: what cannot be opened stays behind, and removing the rest goes on.
-        let _ = fs::set_permissions(&folder, fs::Permissions::from_mode(0o700));
-        let entries = fs::read_dir(&folder).into_iter().flatten().flatten();
-        waiting.extend(
-            entries
-                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-                .map(|entry| entry.path()),
-        );
     }
 }
 

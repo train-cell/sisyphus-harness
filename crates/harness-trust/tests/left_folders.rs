@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::probe_path;
+use common::{deep, probe_path};
 use harness_trust::sandbox::warden::end_left_runs;
 use nix::sys::stat::Mode;
 use nix::unistd::mkfifo;
@@ -112,20 +112,40 @@ fn a_warden_that_is_killed_while_it_removes_leaves_a_folder_that_a_later_kernel_
     assert!(in_the_middle > 0, "no kill came in the middle");
 }
 
-/// The remover may open too few files for a tree that is this deep. A later kernel has more of them.
+/// A command can make them, and the kernel that comes after a kill has to live and to remove them.
+#[test]
+fn no_depth_of_folders_ends_a_kernel_or_stays() {
+    let boxes = tempfile::tempdir().unwrap();
+    let boxes = boxes.path().canonicalize().unwrap();
+    for levels in [1_200, 20_000] {
+        let (folder, life) = over(&boxes, 0);
+        drop(life);
+        deep(&folder.join("in"), levels);
+        assert!(
+            is_gone_later(&boxes, &folder),
+            "{levels}: {:?}",
+            names(&folder)
+        );
+        assert_eq!(names(&boxes), BTreeSet::new());
+    }
+}
+
+/// A file that its owner may not change stays, and the locks stay with it. A later kernel comes for the folder when it may.
 #[test]
 fn what_one_program_cannot_remove_stays_for_a_later_kernel() {
     let boxes = tempfile::tempdir().unwrap();
     let boxes = boxes.path().canonicalize().unwrap();
     let (folder, life) = over(&boxes, 0);
-    let mut deep = folder.join("in");
-    for _ in 0..120 {
-        deep.push("d");
-        fs::create_dir(&deep).unwrap();
-    }
-    let ended = Command::new("/bin/sh")
-        .args(["-c", "ulimit -n 64; exec \"$@\"", "sh"])
-        .arg(probe_path())
+    let kept = folder.join("in/sign");
+    let flag = |flag: &str| {
+        let set = Command::new("/usr/bin/chflags")
+            .arg(flag)
+            .arg(&kept)
+            .status();
+        assert!(set.unwrap().success());
+    };
+    flag("uchg");
+    let ended = Command::new(probe_path())
         .arg("sandbox-warden")
         .arg(&folder)
         .status()
@@ -133,6 +153,7 @@ fn what_one_program_cannot_remove_stays_for_a_later_kernel() {
     drop(life);
     let left = names(&folder);
     let expected = ["held", "in", "maker"].map(str::to_owned);
+    flag("nouchg");
     assert_eq!(left, BTreeSet::from(expected), "the warden ended: {ended}");
     assert!(is_gone_later(&boxes, &folder), "{:?}", names(&folder));
 }

@@ -561,7 +561,15 @@ fn a_new_kernel_does_not_disturb_a_warden_that_is_starting() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let top = tempfile::tempdir().unwrap();
     let (is_over, looks) = (AtomicBool::new(false), top.path());
+    // The other thread ends also when something here is not as it should be.
+    struct Over<'a>(&'a AtomicBool);
+    impl Drop for Over<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
     let refused = thread::scope(|scope| {
+        let _over = Over(&is_over);
         scope.spawn(|| {
             while !is_over.load(Ordering::SeqCst) {
                 end_left_runs(looks);
@@ -576,7 +584,6 @@ fn a_new_kernel_does_not_disturb_a_warden_that_is_starting() {
             assert!(folder.join("in/sign").exists());
             fs::remove_dir_all(folder).unwrap();
         }
-        is_over.store(true, Ordering::SeqCst);
         refused
     });
     assert_eq!(refused, 0);

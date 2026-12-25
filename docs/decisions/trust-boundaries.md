@@ -121,7 +121,8 @@ without it.
 - On Linux a project without `.git` could get one from a sandboxed command, because `bwrap` cannot refuse a name that does not exist. It is put aside
   after the command like a new file of Ring 2B. Between the two something outside of the sandbox could read it.
 - A program that is killed after it has made the folder of a run and before the first file in it (`maker`) leaves an empty folder. A later kernel
-  removes it when it is a minute old and only its owner can open it. Folders of versions before this file stay when something is in them: they do
+  removes it when it is a minute old and only its owner can change it. A file that carries a flag against every change (`chflags uchg`)
+  stays with its folder, and every later kernel tries it again. Folders of versions before this file stay when something is in them: they do
   not say whose they are.
 - A person or an editor that makes a kept file by hand in the same project while a command runs finds it put aside, and the run names it.
 - Two things of a person can still get another name, and the run names both. A link that was there and showed nothing becomes a small text file with
