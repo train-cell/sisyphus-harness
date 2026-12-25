@@ -4,13 +4,14 @@
 
 use crate::home::Home;
 use crate::{lock, logs};
+use harness_trust::sandbox::remove_tree;
 use rand::random;
 use sha2::{Digest, Sha256};
-use std::fs::{self, DirBuilder, Permissions};
+use std::fs::{self, DirBuilder};
 use std::io::{self, ErrorKind};
 use std::mem::ManuallyDrop;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -134,41 +135,23 @@ fn take_away(home: &Home, path: &Path) {
     }
 }
 
+/// A program that has just been ended can still write for a moment, so it is tried more than once.
 fn remove(path: &Path) -> io::Result<()> {
-    let mut tries = 0;
-    loop {
-        match fs::remove_dir_all(path) {
-            Err(error) if error.kind() != ErrorKind::NotFound => {
-                tries += 1;
-                if tries == TRIES {
-                    return Err(error);
-                }
-                open_up(path);
-                std::thread::sleep(PAUSE);
-            }
-            _ => return Ok(()),
+    for _ in 0..TRIES {
+        remove_tree(path);
+        match fs::symlink_metadata(path) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            _ => std::thread::sleep(PAUSE),
         }
     }
-}
-
-/// A judged program can close a folder of its own, and then nobody can empty it. A link is never followed.
-fn open_up(folder: &Path) {
-    // intentionally ignored: what stays closed is told when the folder cannot go
-    let _ = fs::set_permissions(folder, Permissions::from_mode(PRIVATE));
-    let Ok(entries) = fs::read_dir(folder) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            open_up(&entry.path());
-        }
-    }
+    Err(ErrorKind::DirectoryNotEmpty.into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::{MetadataExt, symlink};
+    use std::fs::Permissions;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
     fn left(home: &Home) -> usize {
         let entries = fs::read_dir(home.run_dir()).unwrap();
@@ -243,5 +226,22 @@ mod tests {
         assert!(outside.join("of-somebody.txt").exists());
         assert_eq!(fs::metadata(&outside).unwrap().mode() & 0o777, 0o500);
         fs::set_permissions(&outside, Permissions::from_mode(PRIVATE)).unwrap();
+    }
+
+    /// A program that is judged can have made them, and no kernel may end because of that.
+    #[test]
+    fn folders_in_each_other_without_an_end_go_too() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = Home::prepare(folder.path()).unwrap();
+        let place = Place::new(&home).unwrap();
+        let (whole, next) = (place.path().join("work"), place.path().join("next"));
+        fs::create_dir(&whole).unwrap();
+        for _ in 0..20_000 {
+            fs::create_dir(&next).unwrap();
+            fs::rename(&whole, next.join("work")).unwrap();
+            fs::rename(&next, &whole).unwrap();
+        }
+        drop(place);
+        assert_eq!(left(&home), 0);
     }
 }
