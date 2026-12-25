@@ -16,11 +16,17 @@ const NAMES: [&str; 5] = ["token", "password", "passwd", "smtppass", "secret"];
 #[must_use]
 pub fn of_git(root: &Path) -> Vec<Secret> {
     let own = root.join(".git");
-    let folders = if own.is_dir() {
+    let mut folders = if own.is_dir() {
         vec![own]
     } else {
         git_folders(root).unwrap_or_default()
     };
+    // Each worktree of the repository may have settings of its own, and a command can read those of all of them.
+    let trees = folders
+        .iter()
+        .filter_map(|shared| shared.join("worktrees").read_dir().ok());
+    let trees: Vec<_> = trees.flatten().flatten().map(|tree| tree.path()).collect();
+    folders.extend(trees);
     let mut found = Vec::new();
     for file in folders
         .iter()

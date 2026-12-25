@@ -136,7 +136,7 @@ without it.
   arrive full. In one that is there it can make every file that is not kept. A command that names the kept file in it (`cp a .github/workflows/b.yml`)
   is a question of Ring 2B, and its yes opens the way too.
 - In a worktree a command reads the shared git data beside the main checkout, and only what git reads for an answer: `HEAD`, `config`,
-  `packed-refs`, `refs`, `reftable`, `objects`, `info`, `logs`, `shallow` and `worktrees`. The rest of that folder stays closed: a `.env`, a file
+  `config.worktree`, `packed-refs`, `refs`, `reftable`, `objects`, `info`, `logs`, `shallow` and `worktrees`. The rest of that folder stays closed: a `.env`, a file
   with keys, the hooks, the data of submodules, and in a bare repository the other worktrees with their files. A link there opens nothing.
 - Git does not work without its `config`, and people keep tokens in it. In the output of a command and of a job the password of an address,
   a long word before its `@`, the words of an `extraheader` and the value of a setting named like a token or a password are taken out like

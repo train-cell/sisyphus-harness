@@ -53,7 +53,7 @@ fn says(home: &Home, system: &mut Client, id: &str, lease: i64, text: &str) -> S
 
 const QUESTIONS: &str = "for words in 'log --format=%s' 'log --all --format=%s' 'status --short' 'branch -a' 'worktree list' 'stash list' \
 'reflog' 'diff HEAD' 'show --stat HEAD' 'for-each-ref' 'rev-parse HEAD main side' 'blame a.txt' 'describe --all' 'cat-file -p HEAD^{tree}'; do\n\
-git $words >answer 2>&1 || { echo \"no answer: $words: $(cat answer)\"; }\ndone\necho asked\n";
+git $words >answer 2>&1 && ! grep 'not permitted' answer || echo \"no answer: $words: $(cat answer)\"\ndone\necho asked\n";
 
 #[test]
 fn git_answers_all_that_only_reads_in_a_worktree_also_after_its_refs_were_packed() {
@@ -71,6 +71,10 @@ fn git_answers_all_that_only_reads_in_a_worktree_also_after_its_refs_were_packed
     );
     git(&main, &["pack-refs", "--all"]);
     git(&main, &["gc", "-q"]);
+    // As a sparse checkout sets it: the main checkout has settings of its own beside the shared ones.
+    git(&main, &["config", "extensions.worktreeConfig", "true"]);
+    git(&main, &["config", "--worktree", "core.bare", "false"]);
+    assert!(main.join(".git/config.worktree").exists());
     assert_eq!(
         says(&home, &mut system, "packed", lease, "sh ask.sh"),
         "asked\n"
@@ -204,7 +208,10 @@ fn a_token_in_the_settings_of_git_never_leaves_a_command_or_a_job() {
         "κύριο",
         &[
             ("a.txt", "ένα\n"),
-            ("look.sh", "git config --list; git remote -v\n"),
+            (
+                "look.sh",
+                "git config --list; git remote -v; cat \"$(git rev-parse --git-common-dir)\"/worktrees/*/config.worktree\n",
+            ),
         ],
     );
     let set = |name: &str, value: &str| git(&main, &["config", name, value]);
@@ -217,7 +224,13 @@ fn a_token_in_the_settings_of_git_never_leaves_a_command_or_a_job() {
         "http.https://example.com/.extraheader",
         "AUTHORIZATION: basic dG9rLWhlYWRlci0zMzkw",
     );
+    // Each worktree may have settings of its own, and a command can read those of all of them.
+    set("extensions.worktreeConfig", "true");
     let tree = tree_of(&main, &home.marker("δέντρο"), "side");
+    let beside = tree_of(&main, &home.marker("δίπλα"), "beside");
+    for (tree, word) in [(&tree, "tok-of-this-tree"), (&beside, "tok-of-the-next")] {
+        git(tree, &["config", "--worktree", "tool.token", word]);
+    }
     let lease = run_in(&mut system, RUN, &tree, "accept_edits");
     let said = says(&home, &mut system, "cmd-1", lease, "sh look.sh");
     let job_id = begun(&home, &mut system, "job-1", lease, "sh look.sh");
@@ -225,7 +238,8 @@ fn a_token_in_the_settings_of_git_never_leaves_a_command_or_a_job() {
     let told = String::from_utf8(output_of(&mut home.owner(), &job_id)).unwrap();
     for text in [said, told] {
         assert!(text.contains("remote.origin.url="), "{text}");
-        for part in ["tok-remote", "4821", "tok-short", "tok-instead", "dG9rLWhl"] {
+        assert_eq!(text.matches("token = ").count(), 2, "{text}");
+        for part in ["tok-", "4821", "dG9rLWhl"] {
             assert!(!text.contains(part), "{part}: {text}");
         }
     }

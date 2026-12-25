@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 
 /// All that git reads of the shared data for an answer, each by its name in that folder. People and tools keep more there: a `.env`, keys,
 /// hooks with a token, the data of submodules, and in a bare repository the other worktrees with all their files.
-const PARTS: [&str; 10] = [
+const PARTS: [&str; 11] = [
     "HEAD",
     "config",
+    "config.worktree",
     "packed-refs",
     "refs",
     "reftable",
@@ -88,6 +89,8 @@ pub fn git_folders(worktree: &Path) -> Result<Vec<PathBuf>> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 mod tests {
+    use super::super::SandboxSpec;
+    use super::super::plan::Plan;
     use super::*;
     use std::fs;
 
@@ -137,6 +140,26 @@ mod tests {
         fs::write(data.join("commondir"), "../../..").unwrap();
         fs::write(tree.join(".git"), format!("gitdir: {}", data.display())).unwrap();
         assert!(git_folders(&tree).is_err());
+    }
+
+    /// A repository whose data is a home, or lies where keys are, opens nothing there. It refuses no command either.
+    #[test]
+    fn a_home_and_a_place_with_keys_open_no_part_and_refuse_no_command() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path().canonicalize().unwrap();
+        let project = home.join("code/tree");
+        let (keys, usual) = (home.join("Library/main.git"), home.join("code/main.git"));
+        for place in [&project, &keys, &usual] {
+            fs::create_dir_all(place).unwrap();
+        }
+        let plan = |shared: &Path| {
+            let mut spec = SandboxSpec::new(vec!["/bin/ls".into()], &project);
+            spec.git = vec![shared.to_path_buf()];
+            Plan::new(&spec, std::slice::from_ref(&home)).unwrap().git
+        };
+        assert_eq!(plan(&usual), parts(&usual));
+        assert!(plan(&home).is_empty() && plan(&keys).is_empty());
+        assert!(plan(home.parent().unwrap()).is_empty());
     }
 
     #[test]
