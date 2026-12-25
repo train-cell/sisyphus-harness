@@ -43,6 +43,7 @@ export interface FakeChannel {
   close(): Promise<void>;
 }
 
+/** stands in: the servers of a real channel, which no test may reach. */
 export async function startFakeChannel(): Promise<FakeChannel> {
   const arrivals: Delivery[] = [];
   const outcomes: SendOutcome[] = [];

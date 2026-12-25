@@ -13,6 +13,14 @@ export type CodeImpact = MethodResults["codeidx.impact"];
 export type CodeFound = MethodResults["codeidx.search"];
 export type CodeChanges = MethodResults["codeidx.changes"];
 
+/** What a question about users is about. */
+export interface ImpactQuestion {
+  readonly paths?: readonly string[];
+  readonly symbols?: readonly string[];
+  /** What these files had before a change. Whoever used something that the change took away is found only by it. */
+  readonly before?: readonly { readonly path: string; readonly text: string }[];
+}
+
 /** The two directions of a program that talks. */
 export interface Line {
   send(bytes: Buffer): Promise<void>;
@@ -30,11 +38,7 @@ export interface CodeAccess {
     edits: readonly JsonValue[],
     signal: AbortSignal,
   ): Promise<PatchProposal>;
-  impact(
-    about: { readonly paths?: readonly string[]; readonly symbols?: readonly string[] },
-    hops: number,
-    signal: AbortSignal,
-  ): Promise<CodeImpact>;
+  impact(about: ImpactQuestion, hops: number, signal: AbortSignal): Promise<CodeImpact>;
   search(text: string, limit: number, signal: AbortSignal): Promise<CodeFound>;
   /** Which files are different since the answer with this mark. */
   changes(since: string | null, signal: AbortSignal): Promise<CodeChanges>;
@@ -93,14 +97,13 @@ export class KernelCode implements CodeAccess {
     return asTool(this.#questions.call("codeidx.propose_patch", params, options));
   }
 
-  impact(
-    about: { readonly paths?: readonly string[]; readonly symbols?: readonly string[] },
-    hops: number,
-    signal: AbortSignal,
-  ): Promise<CodeImpact> {
+  impact(about: ImpactQuestion, hops: number, signal: AbortSignal): Promise<CodeImpact> {
     const { run_id } = this.#options.run;
-    const { paths = [], symbols = [] } = about;
-    const params = { run_id, paths: [...paths], symbols: [...symbols], hops };
+    const { paths = [], symbols = [], before = [] } = about;
+    const params = {
+      ...{ run_id, paths: [...paths], symbols: [...symbols], hops },
+      ...(before.length === 0 ? {} : { before: [...before] }),
+    };
     const options = { deadlineMs: QUESTION_MS, signal };
     return asTool(this.#questions.call("codeidx.impact", params, options));
   }

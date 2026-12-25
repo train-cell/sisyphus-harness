@@ -13,7 +13,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from harness_eval.arena import grade as grade_module
 from harness_eval.arena import guard as guard_module
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.guard import Guard
@@ -22,7 +21,16 @@ from harness_eval.arena.journal import JOURNAL, TOUCHED
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.task import load_suite
 from harness_eval.graders.integrity import grader_files
-from tests.harness_eval.arena.arena_kit import GOOD, LAZY, READ, Bench, arm, stand_in
+from tests.harness_eval.arena.arena_kit import (
+    CODE_FILE,
+    LAZY,
+    READ,
+    SOLVED,
+    WITHOUT_A_WALL,
+    Bench,
+    arm,
+    stand_in,
+)
 
 MODULE = "base/lib/python3/json/__init__.py"
 
@@ -63,6 +71,7 @@ def python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             root / "base/lib/python3.zip",
         ),
     )
+    # stands in: the Python of this computer and our packages in it, which no test may change
     monkeypatch.setattr(guard_module, "CODE", (root / "ours/package",))
     monkeypatch.setattr(guard_module, "own_installation", lambda: made_up)
     return root
@@ -171,16 +180,22 @@ def test_a_run_does_not_go_on_with_another_python(tmp_path: Path, python: Path) 
         bench.run(arm("lazy", LAZY))
 
 
+def solved_and(place: Path) -> str:
+    """An arm whose answer is right, and writes into this file when it is judged."""
+    code = f"{SOLVED}open({str(place)!r}, 'a').write('# x')\n"
+    return READ + f"pathlib.Path({CODE_FILE!r}).write_text({code!r})\n"
+
+
 def test_the_code_of_an_arm_cannot_change_the_judge_of_a_second_grading(
     tmp_path: Path, python: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bench = Bench(tmp_path)
     with monkeypatch.context() as patch:
         stand_in(patch, tmp_path, "raise SystemExit(2)")
-        bench.run(arm("good", GOOD), arm("lazy", LAZY))
-    target = str(python / MODULE)
-    forger = write(tmp_path / "grader" / "forger.py", f"open({target!r}, 'a').write('# x')\n")
-    monkeypatch.setattr(grade_module, "GRADER", [str(forger)])
+        code = solved_and(python / MODULE)
+        bench.run(arm("one", code), arm("two", code))
+    # On a computer without a wall the judged code writes where it wants.
+    stand_in(monkeypatch, tmp_path, WITHOUT_A_WALL)
 
     summary = regrade(load_suite(bench.suite_dir), bench.out, {"PATH": "/usr/bin:/bin"})
 
@@ -195,13 +210,8 @@ def test_the_code_of_an_arm_cannot_write_its_verdict_into_the_journal_of_a_secon
     bench = Bench(tmp_path)
     with monkeypatch.context() as patch:
         stand_in(patch, tmp_path, "raise SystemExit(2)")
-        bench.run(arm("good", GOOD))
-    forger = write(
-        tmp_path / "grader" / "forger.py",
-        f"open({str(bench.out / JOURNAL)!r}, 'a').write('x')\n"
-        "import runpy\nrunpy.run_module('harness_eval.arena.judge', run_name='__main__')\n",
-    )
-    monkeypatch.setattr(grade_module, "GRADER", [str(forger)])
+        bench.run(arm("good", solved_and(bench.out / JOURNAL)))
+    stand_in(monkeypatch, tmp_path, WITHOUT_A_WALL)
 
     regrade(load_suite(bench.suite_dir), bench.out, {"PATH": "/usr/bin:/bin"})
 

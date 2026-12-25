@@ -1,26 +1,21 @@
 /**
- * A worker that dies in the middle of a turn, with the real kernel and a real program (plan H1; left to M1.3 by M1.1):
+ * A worker that dies in the middle of a turn, with the real kernel, the real tools and a real program (plan H1; left to M1.3 by M1.1):
  * kill -9 of the first worker, a second one takes the run over, the first one is refused if it still lives, and no effect
  * runs twice. The kernel gives a run away 5 seconds after the last sign of life, so these tests take a while.
  */
-import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { KernelClient } from "@harness/protocol";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   killKernel,
   makeHome,
-  removeHomes,
   startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
-import type { TaskContract } from "../../src/loop/ports.ts";
-import { type RunDeps, runTask } from "../../src/loop/run-task.ts";
-import { FolderHost } from "../support/folder-host.ts";
+import { killWorkers, startWorker, type Worker } from "../support/deaths.ts";
 import { proxyTo } from "../support/kernel-proxy.ts";
-import { type KernelHome, kernelHome, submit, takeOver } from "../support/kernel-run.ts";
+import { kernelHome, submit, takeOver } from "../support/kernel-run.ts";
 import {
   adapterFor,
   args,
@@ -31,84 +26,66 @@ import {
   says,
   text,
 } from "../support/replay.ts";
-import { allowAll, passes, told } from "../support/task.ts";
-import type { WorkerOrder } from "../support/worker-program.ts";
+import { closeTasks, Place, payloads, told, until } from "../support/task.ts";
+import type { Hold } from "../support/worker-program.ts";
 
-const PROGRAM = fileURLToPath(new URL("../support/worker-program.ts", import.meta.url));
 const SLOW = 90_000;
 
-let at: KernelHome;
-const programs: ChildProcess[] = [];
-
-beforeAll(async () => {
-  at = await kernelHome();
-});
 // Not after each test: some of these run side by side.
 afterAll(async () => {
-  for (const program of programs.splice(0)) program.kill("SIGKILL");
+  killWorkers();
   await closeReplays();
-  at.system.close();
-  at.owner.close();
-  await killKernel(at.kernel);
-  await removeHomes();
+  await closeTasks();
 });
 
-const edit = (id: string, path: string, value: string) =>
-  calls(call(id, "edit"), args({ path, text: value }));
+const write = (id: string, path: string, value: string) =>
+  calls(call(id, "write"), args({ path, text: value }));
+const done = says(text("Έτοιμο"));
 
-async function until(true_: () => boolean | Promise<boolean>, what: string): Promise<void> {
-  const end = Date.now() + 60_000;
-  while (!(await true_())) {
-    if (Date.now() > end) throw new Error(`never came: ${what}`);
-    await new Promise((done) => setTimeout(done, 20));
-  }
-}
-
-async function place() {
-  const base = await makeHome();
-  const folder = join(base, "work");
-  mkdirSync(folder);
-  const log = join(base, "log.txt");
+/** A run whose worker is a program of its own. `log` has the points at which it stands still. */
+async function lone() {
+  const { home, grant } = await Place.submit();
+  const { root } = grant.run.contract.project;
+  const log = `${root}.log`;
   writeFileSync(log, "");
-  return { folder, log, lines: () => readFileSync(log, "utf8").split("\n").filter(Boolean) };
+  const lines = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
+  const { run_id } = grant.run;
+  return {
+    ...{ home, root, run: run_id, grant, lines },
+    /** Starts a worker that holds still at this point, and waits until it is there. */
+    async holds(
+      point: Hold,
+      turns: unknown[],
+      more: { by?: typeof grant; leavesChild?: true } = {},
+    ) {
+      const { by = grant, ...rest } = more;
+      const { server } = await replay("openai", turns);
+      const worker = startWorker({
+        ...{ appHome: home.home, grant: by, dialect: "openai", modelUrl: server.url },
+        ...{ extra: "nothing", holdAt: { point, log }, ...rest },
+      });
+      await until(() => lines().includes(`holds ${point}`), `the hold ${point}`);
+      return worker;
+    },
+    effects: async () => (await home.system.call("run.review", { run_id })).effects,
+    async next(turns: unknown[]) {
+      const at = await Place.hold(home, await takeOver(home.system, run_id));
+      const { adapter, server } = await replay("openai", turns);
+      return { ...(await at.run(adapter)), server };
+    },
+  };
 }
 
-/** Starts the program and gives it its order. */
-function startWorker(order: WorkerOrder): { program: ChildProcess; dead: Promise<unknown> } {
-  const program = spawn(process.execPath, [PROGRAM], { stdio: ["pipe", "ignore", "inherit"] });
-  programs.push(program);
-  const dead = new Promise((done) => program.once("exit", (_code, signal) => done(signal)));
-  program.stdin?.end(JSON.stringify(order));
-  return { program, dead };
+async function kill({ program, end }: Worker): Promise<void> {
+  program.kill("SIGKILL");
+  expect((await end).signal).toBe("SIGKILL");
 }
 
-/** The second worker, in this process. It gets the turns that the first one has not used up. */
-async function goOn(
-  contract: TaskContract,
-  folder: string,
-  log: string,
-  turns: unknown[],
-  { home, system }: Pick<KernelHome, "home" | "system"> = at,
-) {
-  const grant = await takeOver(system, contract.run_id);
-  const store = await KernelRunStore.connect({ appHome: home, grant });
-  const { adapter, server } = await replay("openai", turns);
-  const result = await runTask(contract, {
-    provider: adapter,
-    modelId: "replay-model",
-    systemPrompt: "Είσαι βοηθός.",
-    host: new FolderHost(folder, log),
-    gate: allowAll,
-    checks: passes,
-    store,
-    projectExists: async () => true,
-  });
-  await store.close();
-  return { ...result, server, grant };
-}
-
-const effectsOf = async (runId: string) =>
-  (await at.system.call("run.review", { run_id: runId })).effects.map((effect) => effect.state);
+/** Another write of the same words would make another file, or at least another time. */
+const fileIs = (path: string) => {
+  const { ino, mtimeNs } = statSync(path, { bigint: true });
+  return [ino, mtimeNs];
+};
 
 describe.concurrent("kill -9", () => {
   it.each([
@@ -117,46 +94,33 @@ describe.concurrent("kill -9", () => {
   ] as const)(
     "%s the write of a tool: the second worker looks, and never repeats the call",
     async (point, _writes, seen) => {
-      const { folder, log, lines } = await place();
-      const run = `killed-${point}`;
-      const { contract, grant } = await submit(at.system, run);
-      const { server } = await replay("openai", [edit("e1", "α.md", "πρώτο")]);
-      const { program, dead } = startWorker({
-        appHome: at.home,
-        grant,
-        contract,
-        modelUrl: server.url,
-        folder,
-        log,
-        holdAt: point,
-      });
-      await until(() => lines().includes(`holds ${point}`), "the hold");
-      expect(await effectsOf(run)).toEqual(["dispatched"]);
+      const one = await lone();
+      const { home, root, run } = one;
+      const worker = await one.holds(point, [write("e1", "α.md", "πρώτο")]);
+      expect((await one.effects()).map(({ state }) => state)).toEqual(["dispatched"]);
       // As long as it lives, nobody gets its run.
-      await expect(at.system.call("run.take_over", { run_id: run })).rejects.toMatchObject({
+      await expect(home.system.call("run.take_over", { run_id: run })).rejects.toMatchObject({
         code: "ERR_WORKER_ALIVE",
       });
-      program.kill("SIGKILL");
-      expect(await dead).toBe("SIGKILL");
+      await kill(worker);
+      const file = join(root, "α.md");
+      const before = point === "after" ? fileIs(file) : null;
 
-      const next = [edit("e2", "β.md", "δεύτερο"), says(text("Έτοιμο"))];
-      const { receipt, server: second } = await goOn(contract, folder, log, next);
+      const next = await one.next([write("e2", "β.md", "δεύτερο"), done]);
+      const { receipt, server, events, effects, at } = next;
       expect(receipt).toMatchObject({ terminal_state: "succeeded", outstanding_effects: [] });
-      const told = second.player.requests[0]?.request.messages.at(-1)?.text;
-      expect(told).toContain(`α.md: ${seen}`);
-      expect(existsSync(join(folder, "α.md"))).toBe(point === "after");
-      const writes = lines().filter((line) => line.startsWith("write"));
-      expect(writes.map((line) => line.split(" ")[1])).toEqual(
-        point === "after" ? ["α.md", "β.md"] : ["β.md"],
-      );
-      expect(await effectsOf(run)).toEqual(["reconciled", "confirmed"]);
+      const said = server.player.requests[0]?.request.messages.at(-1)?.text;
+      expect(said).toContain(`α.md: ${seen}`);
+      if (before === null) expect(at.text("α.md")).toBeNull();
+      else expect(fileIs(file)).toEqual(before);
+      expect(at.text("β.md")).toBe("δεύτερο");
+      expect(effects.map(({ target, state }) => [target, state])).toEqual([
+        ["α.md", "reconciled"],
+        ["β.md", "confirmed"],
+      ]);
       // Both workers wrote one conversation.
-      const { events } = await at.system.call("run.events", { run_id: run, limit: 500 });
-      const entries = events.flatMap((event) => {
-        const { entry_id } = event.payload as { entry_id?: string };
-        return entry_id === undefined ? [] : [entry_id];
-      });
-      const branch = await at.system.call("ledger.get_branch", {
+      const entries = events.flatMap(({ payload }) => (payload.entry_id ?? []) as string[]);
+      const branch = await home.system.call("ledger.get_branch", {
         leaf_entry_id: entries.at(-1) ?? "",
       });
       expect(branch.map((entry) => entry.entry_id)).toEqual(entries);
@@ -167,37 +131,32 @@ describe.concurrent("kill -9", () => {
   it(
     "while the model answers: the second worker asks again, and the half text is taken back",
     async () => {
-      const { folder, log } = await place();
-      const { contract, grant } = await submit(at.system, "killed-stream");
+      const { home, grant } = await Place.submit();
+      const { run_id } = grant.run;
       const slow = says(text("Μισή απάντ"), text("ηση", 600_000));
       const { server } = await replay("openai", [slow], {}, {});
-      const { program, dead } = startWorker({
-        appHome: at.home,
-        grant,
-        contract,
-        modelUrl: server.url,
-        folder,
-        log,
-        holdAt: null,
+      const worker = startWorker({
+        ...{ appHome: home.home, grant, dialect: "openai", modelUrl: server.url },
+        extra: "nothing",
       });
-      const events = async () =>
-        (await at.system.call("run.events", { run_id: "killed-stream", limit: 500 })).events;
-      await until(
-        async () => (await events()).some((event) => event.event_type === "token_delta"),
-        "the first text",
-      );
-      program.kill("SIGKILL");
-      await dead;
-      const { receipt, answer } = await goOn(contract, folder, log, [says(text("Ολόκληρη"))]);
+      const types = async () => {
+        const { events } = await home.system.call("run.events", { run_id, limit: 500 });
+        return events.map((event) => event.event_type);
+      };
+      let isThere = false;
+      while (!isThere) {
+        isThere = (await types()).includes("token_delta");
+        await new Promise((next) => setTimeout(next, 20));
+      }
+      await kill(worker);
+      const at = await Place.hold(home, await takeOver(home.system, run_id));
+      const { adapter } = await replay("openai", [says(text("Ολόκληρη"))]);
+      const { receipt, answer, events } = await at.run(adapter);
       expect(receipt.terminal_state).toBe("succeeded");
       expect(answer).toBe("Ολόκληρη");
       // Nobody knows what the lost request used.
       expect(receipt.usage.output_tokens).toBeNull();
-      const all = await events();
-      const resumed = all.find(
-        (event) => (event.payload as { phase?: string }).phase === "resumed",
-      );
-      expect(resumed?.payload).toMatchObject({ drop_text: true });
+      expect(payloads(events, "resumed")).toMatchObject([{ drop_text: true }]);
     },
     SLOW,
   );
@@ -207,29 +166,20 @@ describe.concurrent("somebody else dies", () => {
   it(
     "a second worker, while it looks: a third one looks, and the change is not made again",
     async () => {
-      const { folder, log, lines } = await place();
-      const run = "killed-twice";
-      const { contract, grant } = await submit(at.system, run);
-      const { server } = await replay("openai", [edit("e1", "α.md", "πρώτο")]);
-      const order = { appHome: at.home, contract, modelUrl: server.url, folder, log };
-      const first = startWorker({ ...order, grant, holdAt: "after" });
-      await until(() => lines().includes("holds after"), "the first hold");
-      first.program.kill("SIGKILL");
-      await first.dead;
-      const again = await takeOver(at.system, run);
+      const one = await lone();
+      const turns = [write("e1", "α.md", "πρώτο")];
+      await kill(await one.holds("after", turns));
+      const before = fileIs(join(one.root, "α.md"));
+      const again = await takeOver(one.home.system, one.run);
       expect(again.run.state).toBe("reconciling");
-      const second = startWorker({ ...order, grant: again, holdAt: "look" });
-      await until(() => lines().includes("holds look"), "the second hold");
-      second.program.kill("SIGKILL");
-      await second.dead;
+      await kill(await one.holds("look", turns, { by: again }));
 
-      const { receipt, server: third } = await goOn(contract, folder, log, [says(text("Έτοιμο"))]);
+      const { receipt, server, effects } = await one.next([done]);
       expect(receipt).toMatchObject({ terminal_state: "succeeded", outstanding_effects: [] });
-      expect(third.player.requests[0]?.request.messages.at(-1)?.text).toContain(
-        "α.md: it happened",
-      );
-      expect(lines().filter((line) => line.startsWith("write"))).toHaveLength(1);
-      expect(await effectsOf(run)).toEqual(["reconciled"]);
+      const said = server.player.requests[0]?.request.messages.at(-1)?.text;
+      expect(said).toContain("α.md: it happened");
+      expect(fileIs(join(one.root, "α.md"))).toEqual(before);
+      expect(effects.map(({ state }) => state)).toEqual(["reconciled"]);
     },
     SLOW,
   );
@@ -238,44 +188,39 @@ describe.concurrent("somebody else dies", () => {
     "the kernel, while a tool works: a worker of the next kernel looks, and nobody has to help",
     async () => {
       const own = await kernelHome();
-      const { folder, log, lines } = await place();
-      const { contract, grant } = await submit(own.system, "kernel-killed");
-      const { adapter } = await replay("openai", [edit("e1", "α.md", "πρώτο")]);
-      const store = await KernelRunStore.connect({ appHome: own.home, grant });
-      const host = new FolderHost(folder, log, async (point, signal) => {
-        if (point !== "after") return;
+      const root = join(realpathSync(await makeHome()), "work");
+      mkdirSync(root);
+      writeFileSync(join(root, "note.md"), "παλιό κείμενο");
+      const { grant } = await submit(own.system, "kernel-killed", {
+        project: { project_id: "demo", root, display_name: "Δοκιμή" },
+      });
+      const { adapter } = await replay("openai", [write("e1", "α.md", "πρώτο")]);
+      const at = await Place.hold(own, grant);
+      at.after.set("write", async (_call, signal) => {
         await killKernel(own.kernel);
         await told(signal);
       });
-      const first = runTask(contract, {
-        provider: adapter,
-        modelId: "replay-model",
-        systemPrompt: "Είσαι βοηθός.",
-        host,
-        gate: allowAll,
-        checks: passes,
-        store,
-        projectExists: async () => true,
-      });
-      await expect(first).rejects.toMatchObject({ code: expect.stringMatching(/^ERR_/) });
-      await store.close();
+      await expect(at.run(adapter)).rejects.toMatchObject({ code: expect.stringMatching(/^ERR_/) });
+      const before = fileIs(join(root, "α.md"));
+      await at.close();
       own.system.close();
       own.owner.close();
 
-      const next = await startKernel(own.home);
+      const kernel = await startKernel(own.home);
       const system = await KernelClient.connect({ appHome: own.home, as: "system" });
-      const turns = [says(text("Έτοιμο"))];
-      const { receipt, server } = await goOn(contract, folder, log, turns, {
-        home: own.home,
-        system,
-      });
+      const owner = await KernelClient.connect({ appHome: own.home, as: "owner" });
+      const next = { home: own.home, system, owner };
+      const second = await Place.hold(next, await takeOver(system, "kernel-killed"));
+      const { adapter: other, server } = await replay("openai", [done]);
+      const { receipt } = await second.run(other);
       expect(receipt).toMatchObject({ terminal_state: "succeeded", outstanding_effects: [] });
-      expect(server.player.requests[0]?.request.messages.at(-1)?.text).toContain(
-        "α.md: it happened",
-      );
-      expect(lines().filter((line) => line.startsWith("write"))).toHaveLength(1);
+      const said = server.player.requests[0]?.request.messages.at(-1)?.text;
+      expect(said).toContain("α.md: it happened");
+      expect(fileIs(join(root, "α.md"))).toEqual(before);
+      await second.close();
       system.close();
-      await killKernel(next);
+      owner.close();
+      await killKernel(kernel);
     },
     SLOW,
   );
@@ -283,32 +228,21 @@ describe.concurrent("somebody else dies", () => {
   it(
     "a worker whose child lives on: the child is no sign of life",
     async () => {
-      const { folder, log, lines } = await place();
-      const run = "left-child";
-      const { contract, grant } = await submit(at.system, run);
-      const { server } = await replay("openai", [edit("e1", "α.md", "πρώτο")]);
-      const { program, dead } = startWorker({
-        appHome: at.home,
-        grant,
-        contract,
-        modelUrl: server.url,
-        folder,
-        log,
-        holdAt: "before",
+      const one = await lone();
+      const worker = await one.holds("before", [write("e1", "α.md", "πρώτο")], {
         leavesChild: true,
       });
-      await until(() => lines().includes("holds before"), "the hold");
       const child = Number(
-        lines()
+        one
+          .lines()
           .find((line) => line.startsWith("child"))
           ?.split(" ")[1],
       );
       try {
-        program.kill("SIGKILL");
-        await dead;
+        await kill(worker);
         const died = Date.now();
-        const taken = await takeOver(at.system, run);
-        expect(taken.run.lease_epoch).toBe(grant.run.lease_epoch + 1);
+        const taken = await takeOver(one.home.system, one.run);
+        expect(taken.run.lease_epoch).toBe(one.grant.run.lease_epoch + 1);
         expect(Date.now() - died).toBeGreaterThan(3_000);
         // Signal 0 only asks whether it is there. A child that had ended would prove nothing.
         expect(process.kill(child, 0)).toBe(true);
@@ -324,29 +258,18 @@ describe("a first worker that still lives", () => {
   it(
     "stops before the run is given away, does not do its change, and is refused afterwards",
     async () => {
-      const { folder, log, lines } = await place();
-      const way = await proxyTo(at.home);
-      const { contract, grant } = await submit(at.system, "cut-off");
-      const { server } = await replay("openai", [edit("e1", "α.md", "του πρώτου")]);
-      const store = await KernelRunStore.connect({ appHome: way.home, grant });
+      const { home, grant } = await Place.submit();
+      const { run_id } = grant.run;
+      const way = await proxyTo(home.home);
+      const { server } = await replay("openai", [write("e1", "α.md", "του πρώτου")]);
+      const at = await Place.hold({ ...home, home: way.home }, grant);
       let stoppedAt = 0;
-      const host = new FolderHost(folder, log, async (point, signal) => {
-        if (point !== "before") return;
+      at.before.set("write", async (_call, signal) => {
         await way.cut();
         await told(signal);
         stoppedAt = Date.now();
       });
-      const deps: RunDeps = {
-        provider: adapterFor("openai", server.url),
-        modelId: "replay-model",
-        systemPrompt: "Είσαι βοηθός.",
-        host,
-        gate: allowAll,
-        checks: passes,
-        store,
-        projectExists: async () => true,
-      };
-      const first = runTask(contract, deps).then(
+      const first = at.run(adapterFor("openai", server.url)).then(
         () => null,
         (error: { code?: string }) => error.code,
       );
@@ -355,10 +278,12 @@ describe("a first worker that still lives", () => {
         over = true;
       });
       await until(() => stoppedAt > 0, "the first worker has stopped");
-      expect(lines()).toEqual([]);
+      expect(at.text("α.md")).toBeNull();
 
-      const next = [edit("e2", "α.md", "του δεύτερου"), says(text("Έτοιμο"))];
-      const { receipt, grant: later } = await goOn(contract, folder, log, next);
+      const later = await takeOver(home.system, run_id);
+      const second = await Place.hold(home, later);
+      const { adapter } = await replay("openai", [write("e2", "α.md", "του δεύτερου"), done]);
+      const { receipt } = await second.run(adapter);
       expect(receipt.terminal_state).toBe("succeeded");
       expect(Date.parse(later.run.updated_at)).toBeGreaterThan(stoppedAt);
       expect(later.run.lease_epoch).toBe(grant.run.lease_epoch + 1);
@@ -372,9 +297,8 @@ describe("a first worker that still lives", () => {
       const late = { type: "status", payload: { phase: "late" } } as const;
       await expect(again.append(late)).rejects.toMatchObject({ code: "ERR_STALE_LEASE" });
       await again.close();
-      expect(lines().map((line) => line.split(" ").slice(0, 2))).toEqual([["write", "α.md"]]);
-      expect(readFileSync(join(folder, "α.md"), "utf8")).toBe("του δεύτερου");
-      await store.close();
+      expect((await second.effects()).filter(({ state }) => state === "confirmed")).toHaveLength(1);
+      expect(second.text("α.md")).toBe("του δεύτερου");
     },
     SLOW,
   );

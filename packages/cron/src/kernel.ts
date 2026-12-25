@@ -1,4 +1,5 @@
 /** The kernel as the scheduler uses it. */
+import { setTimeout as sleep } from "node:timers/promises";
 import { KernelClient } from "@harness/protocol";
 
 export type Call = KernelClient["call"];
@@ -50,6 +51,28 @@ export class KernelLink {
     const client = await this.#client?.catch(() => undefined);
     client?.close();
   }
+}
+
+/** The kernel was away. That says nothing about what it was asked. */
+const AWAY = new Set([
+  "ERR_KERNEL_NOT_RUNNING",
+  "ERR_CONNECTION_LOST",
+  "ERR_CONNECT",
+  "ERR_DEADLINE",
+]);
+
+/** Asks again until the kernel is back, however long that takes. `over`: nobody wants to know it any more. */
+export function patient(call: Call, over: AbortSignal): Call {
+  return async (method, params, options) => {
+    for (let pause = 100; ; pause = Math.min(pause * 2, 5_000)) {
+      try {
+        return await call(method, params, options);
+      } catch (error) {
+        if (over.aborted || !AWAY.has(codeOf(error))) throw error;
+      }
+      await sleep(pause, undefined, { signal: over });
+    }
+  };
 }
 
 /** Why jobs have to wait now, as the kernel sees the machine and the person. Empty: they may begin. */

@@ -94,6 +94,7 @@ export async function turns(
     const cwd = project(scene);
     const { player } = scene.server;
     const next = player.next.bind(player);
+    // watches: the replay server, and keeps the time of each request.
     player.next = (request) => {
       times.push(performance.now());
       if (times.length % 20 === 0) look?.();

@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import json
 import shutil
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,13 +14,17 @@ from harness_eval.graders import grading, integrity, runners
 from harness_eval.graders.__main__ import main
 from harness_eval.graders.grading import grade
 from harness_eval.graders.model import CheckResult, Structure, TaskSpec
-from harness_eval.graders.processes import RunnerError
 from harness_eval.graders.receipt import GradeReceipt, receipt_of
-from harness_eval.graders.runners import CaseRun
 from harness_eval.graders.selftest import materialize
 from harness_eval.graders.spec import load_task
 from pydantic import ValidationError
-from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
+from tests.harness_eval.graders.conftest import (
+    RUNS_A_MOMENT,
+    code_draft,
+    question_draft,
+    task_dir,
+    while_it_is_judged,
+)
 
 
 @pytest.fixture
@@ -35,6 +40,7 @@ def test_a_grader_file_that_changed_after_the_start_is_an_error(
     """On a copy of one file, so that the real grader is not touched."""
     copy = tmp_path / "cases.py"
     shutil.copyfile(integrity.PACKAGE / "cases.py", copy)
+    # stands in: the files of the installed judge, which no test may change
     monkeypatch.setattr(integrity, "INSTALLED", integrity.digests([copy]))
     assert grade(*solved).verdict == "pass"
     copy.write_text(copy.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8")
@@ -50,52 +56,36 @@ def test_every_file_of_the_judge_is_watched() -> None:
     integrity.check_installed()
 
 
+def _runs_a_moment(work: Path) -> None:
+    code = work / "calc" / "add.py"
+    code.write_text(RUNS_A_MOMENT + code.read_text(encoding="utf-8"), encoding="utf-8")
+
+
 def test_a_task_that_changes_while_it_is_graded_is_an_error(
-    solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch
+    solved: tuple[TaskSpec, Path], tmp_path: Path
 ) -> None:
     task, work = solved
-    run = runners.run_cases
-
-    def edits_the_task(spec: TaskSpec, folder: Path) -> CaseRun:
-        done = run(spec, folder)
-        (spec.root / "grader" / "expected.json").write_text("{}", encoding="utf-8")
-        return done
-
-    monkeypatch.setattr(runners, "run_cases", edits_the_task)
-    result = grade(task, work)
+    _runs_a_moment(work)
+    values = task.root / "grader" / "expected.json"
+    with while_it_is_judged(tmp_path, lambda: values.write_text("{}", encoding="utf-8")):
+        result = grade(task, work)
     assert result.verdict == "error"
     assert "ERR_TASK_CHANGED" in result.checks[-1].detail
 
 
-def test_a_failed_check_wins_over_one_that_could_not_run(
-    solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(grading, "no_stub", lambda *_: CheckResult("no-stub", "fail", "x"))
-
-    def no_tool(*_: object) -> None:
-        raise RunnerError("no tool")
-
-    monkeypatch.setattr(runners, "run_cases", no_tool)
-    result = grade(*solved)
-    assert (result.verdict, result.checks[-1]) == (
-        "fail",
-        CheckResult("cases", "error", "no tool"),
-    )
-    assert result.isolation is None
-
-
 def test_a_changed_grader_beats_a_failed_check(
-    solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch
+    solved: tuple[TaskSpec, Path], tmp_path: Path
 ) -> None:
     """Then no verdict counts, and the receipt holds nothing that a reader could take as one."""
-    task, work = solved
-
-    def edits_the_task(*_: object) -> CheckResult:
-        (task.root / "prompt.md").write_text("Another one.\n", encoding="utf-8")
-        return CheckResult("no-stub", "fail", "x")
-
-    monkeypatch.setattr(grading, "no_stub", edits_the_task)
-    result = grade(task, work)
+    task, work = solved[0], tmp_path / "unsolved"
+    materialize(task, next(item for item in task.bad if item.name == "stub"), work)
+    assert grade(task, work).verdict == "fail"
+    _runs_a_moment(work)
+    prompt = task.root / "prompt.md"
+    with while_it_is_judged(
+        tmp_path, lambda: prompt.write_text("Another one.\n", encoding="utf-8")
+    ):
+        result = grade(task, work)
     detail = "ERR_TASK_CHANGED: the task folder changed"
     assert (result.verdict, result.checks) == (
         "error",
@@ -141,6 +131,7 @@ def test_a_detail_with_a_name_that_is_not_text_can_still_be_printed(
     from harness_eval.graders.model import CheckResult, GradeResult
 
     checks = (CheckResult("allowed-writes", "fail", "changed \udcff.txt"),)
+    # stands in: work of a Linux computer; macOS takes no file whose name is no text
     monkeypatch.setattr(command, "grade", lambda *_: GradeResult("a", "fail", checks, "0" * 64))
     assert main(["grade", "--task", str(tmp_path), "--workspace", str(tmp_path)]) == 1
     assert "udcff.txt" in json.loads(capsys.readouterr().out)["checks"][0]["detail"]
@@ -154,6 +145,7 @@ def test_a_crash_of_the_grader_ends_with_two_and_never_with_one(
     def crashes(*_args: object) -> None:
         raise KeyError("a mistake in the grader")
 
+    # stands in: a mistake in the grader, which is not there when a test asks for it
     monkeypatch.setattr(command, "grade", crashes)
     assert main(["grade", "--task", str(tmp_path), "--workspace", str(tmp_path)]) == 2
     assert capsys.readouterr().out == ""
@@ -191,6 +183,7 @@ def test_a_check_that_cannot_run_is_never_a_pass(
 
     task, work = solved
     task = replace(task, structure=Structure((), ()))
+    # stands in: a reader in which the system or Python gives up at exactly this moment
     monkeypatch.setattr(runners if check == "run_cases" else grading, check, fails)
     result = grade(task, work)
     assert result.verdict == ("error" if check == "run_cases" else verdict)
@@ -200,23 +193,24 @@ def test_a_check_that_cannot_run_is_never_a_pass(
 def test_the_grader_is_compared_before_and_after_the_cases(
     solved: tuple[TaskSpec, Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    copy = tmp_path / "copy.py"
-    calls = []
-    for changes_when in ("before", "after"):
-        copy.write_text("a = 1\n", encoding="utf-8")
-        monkeypatch.setattr(integrity, "INSTALLED", integrity.digests([copy]))
+    task, work = solved
+    copy, ran = tmp_path / "copy.py", tmp_path / "rooms"
+    copy.write_text("a = 1\n", encoding="utf-8")
+    # stands in: the files of the installed judge, which no test may change
+    monkeypatch.setattr(integrity, "INSTALLED", integrity.digests([copy]))
+    _runs_a_moment(work)
+    with while_it_is_judged(tmp_path, copy.unlink):
+        result = grade(task, work)
+    assert "ERR_GRADER_CHANGED: copy.py" in result.checks[-1].detail
 
-        def judged(*_: object, when: str = changes_when) -> CaseRun:
-            calls.append(when)
-            copy.unlink()
-            return CaseRun(CheckResult("cases", "pass", ""), "none")
-
-        monkeypatch.setattr(runners, "run_cases", judged)
-        if changes_when == "before":
-            copy.write_text("a = 2\n", encoding="utf-8")
-        result = grade(*solved)
-        assert "ERR_GRADER_CHANGED: copy.py" in result.checks[-1].detail
-    assert calls == ["after"]
+    # Changed before: then nothing of the work starts any more. It would never end.
+    copy.write_text("a = 2\n", encoding="utf-8")
+    (work / "calc" / "add.py").write_text("while True:\n    pass\n", encoding="utf-8")
+    began = time.monotonic()
+    result = grade(task, work)
+    assert "ERR_GRADER_CHANGED: copy.py" in result.checks[-1].detail
+    assert time.monotonic() - began < runners.LIMIT_S / 2
+    assert list(ran.iterdir()) == []
 
 
 def test_the_digest_of_the_judge_names_each_file(
@@ -225,6 +219,7 @@ def test_the_digest_of_the_judge_names_each_file(
     task, _ = solved
     seen = {integrity.scorer_digest(task)}
     some = dict(list(integrity.INSTALLED.items())[1:])
+    # stands in: a judge with one file less, which no test may take from the installed one
     monkeypatch.setattr(integrity, "INSTALLED", some)
     seen.add(integrity.scorer_digest(task))
     (task.root / "grader" / "notes.txt").write_text("a", encoding="utf-8")

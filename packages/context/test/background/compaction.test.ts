@@ -2,74 +2,83 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import { BackgroundCompaction, type TurnBorder } from "../../src/background/compaction.ts";
-import { coveredBy } from "../../src/compaction/cut.ts";
+import { coveredBy, sizesOf } from "../../src/compaction/cut.ts";
+import { KernelHandoffs } from "../../src/compaction/handoffs.ts";
 import { readStateMessage } from "../../src/compaction/state-message.ts";
 import { extractSummary, type SummaryWriter } from "../../src/compaction/summary.ts";
 import type { ContextMessage } from "../../src/messages.ts";
 import { Room } from "../../src/slots/reserve.ts";
 import { pinnedOf } from "../support/contract.ts";
-import {
-  conversationOf,
-  FAILURE_HANDLE,
-  MemoryHandoffs,
-  portsOf,
-  says,
-  type TestPorts,
-  usage,
-  user,
-  work,
-} from "../support/session.ts";
+import { type Session, testKernel, until } from "../support/kernel.ts";
+import { FAILURE_HANDLE, says, usage, user, work } from "../support/session.ts";
 
 const WINDOW = 32_000;
 const POLICY = { trigger_ratio: 0.8, template_id: "handoff-1", procedural_allowance_tokens: 600 };
+const kernel = testKernel();
 
-/** A turn border at which so many tokens of the window are taken. */
-function border(
-  messages: readonly ContextMessage[],
-  { used = 0.85, turn = 1, ports = portsOf(), sessionId = "session-1", epoch = 0 } = {},
-): TurnBorder {
-  const tokens = Math.floor(WINDOW * used);
-  const room = new Room({
-    window: WINDOW,
-    budgets: { ...usage, history: tokens },
-    usage,
-    left: WINDOW - tokens,
-    included: [],
-    omitted: [],
-  });
-  const conversation = conversationOf([...messages], { sessionId, epoch });
-  const input = {
-    conversation,
-    turnIndex: turn,
-    keepTokens: 100,
-    tokenizerProfileId: "letters",
-    usage: { ...usage, history: 6_000 },
+/** The turn borders of one session, with its handoffs and its turns in the kernel. */
+async function scene(extra: Parameters<Session["ports"]>[0] = {}) {
+  const session = await kernel.session();
+  const ports = session.ports(extra);
+  /** A turn border at which so many tokens of the window are taken. */
+  const border = (
+    messages: readonly ContextMessage[],
+    { used = 0.85, turn = 1, epoch = 0, history = 6_000, ports: own = ports } = {},
+  ): TurnBorder => {
+    const tokens = Math.floor(WINDOW * used);
+    const room = new Room({
+      window: WINDOW,
+      budgets: { ...usage, history: tokens },
+      usage,
+      left: WINDOW - tokens,
+      included: [],
+      omitted: [],
+    });
+    const input = {
+      conversation: session.talk(messages, epoch),
+      turnIndex: turn,
+      keepTokens: 100,
+      tokenizerProfileId: "estimate-without-tokenizer",
+      usage: { ...usage, history },
+    };
+    return { room, policy: POLICY, input, ports: own };
   };
-  return { room, policy: POLICY, input, ports };
+  return { ...session, border };
 }
 
-/** A writer that writes when it is told to. */
-function slowWriter(writer: SummaryWriter = extractSummary) {
+/**
+ * A writer that notes what it was asked and when it has ended. A summary by a model takes long, and this one can wait until it
+ * is told to go on. What it writes comes from the real writer by rules, or from the test as the words of a bad model.
+ */
+function watched(writer: SummaryWriter = extractSummary, isSlow = false) {
   const asked: { signal: AbortSignal; messages: readonly ContextMessage[] }[] = [];
-  let go: () => void = () => {};
-  let gate = new Promise<void>((resolve) => {
-    go = resolve;
-  });
+  const gate = Promise.withResolvers<void>();
+  if (!isSlow) gate.resolve();
+  let ended = 0;
+  // watches: the summary that is asked for, and gives it back when the test says so.
+  const write: SummaryWriter = async (input, signal) => {
+    asked.push({ signal, messages: input.messages });
+    try {
+      await gate.promise;
+      return await writer(input, signal);
+    } finally {
+      ended += 1;
+    }
+  };
+  const begun = (count = 1) => until(() => asked.length >= count);
   return {
     asked,
-    finish: () => go(),
-    again: () => {
-      gate = new Promise<void>((resolve) => {
-        go = resolve;
-      });
+    write,
+    begun,
+    /** So many summaries are there, and the compaction has taken the last one. */
+    done: async (count = 1) => {
+      gate.resolve();
+      await until(() => ended >= count);
+      await settle();
     },
-    write: (async (input, signal) => {
-      asked.push({ signal, messages: input.messages });
-      await gate;
-      return writer(input, signal);
-    }) satisfies SummaryWriter,
   };
 }
+const slowWriter = () => watched(extractSummary, true);
 
 const opened: BackgroundCompaction[] = [];
 const background = (options: ConstructorParameters<typeof BackgroundCompaction>[0]) => {
@@ -82,36 +91,38 @@ afterEach(() => {
 });
 /** Lets everything run that waits for nothing outside. */
 const settle = () => sleep(5);
+/** Longer than the kernel needs to count the messages. What should not begin would have begun after it. */
+const quiet = () => sleep(200);
 
 describe("a compaction beside the conversation", () => {
   it("begins at the point of the policy and lets the turn go on at once", async () => {
+    const { border } = await scene();
     const writer = slowWriter();
     const compaction = background({ writer: writer.write });
     expect(await compaction.atBorder(border(work(), { used: 0.79 }))).toBeNull();
-    await settle();
+    await quiet();
     expect(writer.asked).toHaveLength(0);
     expect(await compaction.atBorder(border(work(), { used: 0.8 }))).toBeNull();
-    await settle();
+    await writer.begun();
     expect(writer.asked).toHaveLength(1);
     expect(compaction.isWorking).toBe(true);
   });
 
   it("keeps a message that was typed while it worked, word for word and in its place", async () => {
-    const ports = portsOf();
+    const { border, handoffs, restored } = await scene();
     const writer = slowWriter();
     const compaction = background({ writer: writer.write });
     const before = work();
-    expect(await compaction.atBorder(border(before, { ports }))).toBeNull();
-    await settle();
+    expect(await compaction.atBorder(border(before))).toBeNull();
+    await writer.begun();
     const typed = [user("Στάσου: άλλαξε μόνο το «src/totals.py» 🐑"), says("Εντάξει, μόνο αυτό.")];
     const during = [...before, ...typed];
     // It still works, so the next turn goes on with everything.
-    expect(await compaction.atBorder(border(during, { ports, turn: 2 }))).toBeNull();
+    expect(await compaction.atBorder(border(during, { turn: 2 }))).toBeNull();
     expect(writer.asked).toHaveLength(1);
-    writer.finish();
-    await settle();
+    await writer.done();
     const after = [...during, user("και τρέξε τα τεστ")];
-    const result = await compaction.atBorder(border(after, { ports, turn: 3 }));
+    const result = await compaction.atBorder(border(after, { turn: 3 }));
     if (result?.outcome !== "compacted") throw new Error(JSON.stringify(result));
     const { messages } = result.conversation;
     expect(messages.slice(-3)).toEqual(after.slice(-3));
@@ -123,88 +134,98 @@ describe("a compaction beside the conversation", () => {
     expect(state?.summary).toContain(FAILURE_HANDLE);
     expect(result.diff.all_pinned_match).toBe(true);
     expect(result.afterTokens).toBeLessThan(result.beforeTokens);
-    expect(ports.handoffs.all).toHaveLength(1);
-    expect(ports.snapshots.all.get(3)?.conversation).toBe(result.conversation);
+    expect(handoffs()).toEqual([1]);
+    expect((await restored(3))?.digest).toBe(result.conversation.digest);
     expect(compaction.isWorking).toBe(false);
   });
 
   it("stores nothing before the swap", async () => {
-    const ports = portsOf();
-    const compaction = background({ writer: extractSummary });
-    await compaction.atBorder(border(work(), { ports }));
-    await settle();
-    expect([ports.handoffs.all, ports.snapshots.all.size]).toEqual([[], 0]);
+    const { border, handoffs, turn } = await scene();
+    const writer = watched();
+    await background({ writer: writer.write }).atBorder(border(work()));
+    await writer.done();
+    expect([handoffs(), await turn(1)]).toEqual([[], null]);
   });
 
   it("is dropped and done again when the conversation is another one by now", async () => {
-    const ports = portsOf();
+    const { border, handoffs } = await scene();
     const writer = slowWriter();
     const notes: string[] = [];
     const compaction = background({ writer: writer.write, note: (text) => notes.push(text) });
-    await compaction.atBorder(border(work(), { ports }));
-    await settle();
-    writer.finish();
-    await settle();
+    await compaction.atBorder(border(work()));
+    await writer.done();
     // Somebody went back in the session and took another path.
     const other = [...work().slice(0, -3), user("άσε το, κάνε κάτι άλλο"), says("Ναι.")];
-    expect(await compaction.atBorder(border(other, { ports, turn: 2 }))).toBeNull();
-    expect(ports.handoffs.all).toEqual([]);
+    expect(await compaction.atBorder(border(other, { turn: 2 }))).toBeNull();
+    expect(handoffs()).toEqual([]);
     expect(notes).toEqual([expect.stringContaining("another conversation")]);
-    await settle();
+    await writer.done(2);
     expect(writer.asked).toHaveLength(2);
-    const result = await compaction.atBorder(border(other, { ports, turn: 3 }));
+    const result = await compaction.atBorder(border(other, { turn: 3 }));
     expect(result?.outcome).toBe("compacted");
     expect(result?.conversation.messages.at(-2)).toEqual(other.at(-2));
   });
 
   it("does not take the summary of another session or of an earlier epoch", async () => {
-    for (const other of [{ sessionId: "session-2" }, { epoch: 4 }]) {
-      const ports = portsOf();
-      const compaction = background({ writer: extractSummary });
-      await compaction.atBorder(border(work(), { ports }));
-      await settle();
-      expect(await compaction.atBorder(border(work(), { ports, turn: 2, ...other }))).toBeNull();
-      expect(ports.handoffs.all).toEqual([]);
+    for (const epoch of [0, 4]) {
+      const mine = await scene();
+      const other = epoch === 0 ? await scene() : mine;
+      const writer = watched();
+      const compaction = background({ writer: writer.write });
+      await compaction.atBorder(mine.border(work()));
+      await writer.done();
+      expect(await compaction.atBorder(other.border(work(), { turn: 2, epoch }))).toBeNull();
+      expect([...mine.handoffs(), ...other.handoffs()]).toEqual([]);
     }
   });
 });
 
 describe("a compaction beside the conversation that goes wrong", () => {
-  const rejects = async (writer: SummaryWriter, code: string, ports: TestPorts = portsOf()) => {
-    const compaction = background({ writer, limitMs: 30 });
+  const rejects = async (writer: SummaryWriter, code: string, own?: Scene) => {
+    const at = own ?? (await scene());
+    const seen = watched(writer);
+    const compaction = background({ writer: seen.write });
     const given = work();
-    expect(await compaction.atBorder(border(given, { ports }))).toBeNull();
-    await sleep(60);
-    const result = await compaction.atBorder(border(given, { ports, turn: 2 }));
+    expect(await compaction.atBorder(at.border(given))).toBeNull();
+    await seen.done();
+    const result = await compaction.atBorder(at.border(given, { turn: 2 }));
     expect(result).toMatchObject({ outcome: "rejected", code });
     expect(result?.conversation.messages).toEqual(given);
-    return compaction;
+    return { ...at, compaction, seen };
   };
+  type Scene = Awaited<ReturnType<typeof scene>>;
 
   it("keeps the conversation when the writer fails, and does not ask it again at every turn", async () => {
-    let asked = 0;
+    // stands in: a model whose server is gone
     const failing: SummaryWriter = async () => {
-      asked += 1;
       throw new Error("the server is gone");
     };
-    const compaction = await rejects(failing, "ERR_COMPACTION_WRITER");
+    const { compaction, border, seen } = await rejects(failing, "ERR_COMPACTION_WRITER");
     for (const turn of [3, 4, 5]) await compaction.atBorder(border(work(), { turn }));
-    await settle();
-    expect(asked).toBe(1);
+    await quiet();
+    expect(seen.asked).toHaveLength(1);
     // The window goes on filling up, so another try is worth it.
     await compaction.atBorder(border(work(), { turn: 6, used: 0.95 }));
-    await settle();
-    expect(asked).toBe(2);
+    await seen.begun(2);
   });
 
   it("gives up on a writer that takes too long, also when it listens to nobody", async () => {
-    let seen: AbortSignal | null = null;
+    const { border } = await scene();
+    let seen: AbortSignal | undefined;
+    // stands in: a model that never answers and does not hear that nobody waits any more
     const deaf: SummaryWriter = (_input, signal) => {
       seen = signal;
       return new Promise(() => {});
     };
-    await rejects(deaf, "ERR_COMPACTION_SLOW");
-    expect((seen as AbortSignal | null)?.aborted).toBe(true);
+    // Enough for the kernel to count on a busy computer, because a limit before the writer would show nothing about it.
+    const compaction = background({ writer: deaf, limitMs: 1_500 });
+    expect(await compaction.atBorder(border(work()))).toBeNull();
+    await until(() => seen?.aborted === true);
+    await settle();
+    expect(await compaction.atBorder(border(work(), { turn: 2 }))).toMatchObject({
+      outcome: "rejected",
+      code: "ERR_COMPACTION_SLOW",
+    });
   });
 
   it.each([
@@ -212,35 +233,39 @@ describe("a compaction beside the conversation that goes wrong", () => {
     ["ERR_SUMMARY_LOST", "Όλα καλά."],
     ["ERR_SUMMARY_TOO_LONG", "x".repeat(19_001)],
   ])("keeps the conversation after %s", async (code, summary) => {
-    const ports = portsOf();
-    await rejects(async () => summary, code, ports);
-    expect(ports.handoffs.all).toEqual([]);
+    // stands in: a model that writes a bad summary
+    const { handoffs } = await rejects(async () => summary, code);
+    expect(handoffs()).toEqual([]);
   });
 
   it("keeps the conversation when a pinned field is another one after the swap", async () => {
     let branch = 0;
     // Every look finds another branch, so the state in the new conversation is never the one of now.
     const readState = async () => ({ ...pinnedOf(), git_branch: `branch-${branch++}` });
-    await rejects(extractSummary, "ERR_PINNED_LOST", portsOf({ readState }));
+    await rejects(extractSummary, "ERR_PINNED_LOST", await scene({ readState }));
   });
 
   it("keeps the conversation when the record cannot take the handoff", async () => {
-    const handoffs = new MemoryHandoffs();
-    handoffs.save = async () => {
-      throw Object.assign(new Error("the kernel is gone"), { code: "ERR_CLOSED" });
-    };
-    await rejects(extractSummary, "ERR_CLOSED", portsOf({ handoffs }));
+    const own = await kernel.connect();
+    // The connection ends between the summary and its handoff.
+    const at = await scene({
+      handoffs: new KernelHandoffs(own),
+      onStep: (step) => (step === "summarized" ? own.close() : undefined),
+    });
+    await rejects(extractSummary, "ERR_CLOSED", at);
+    expect(at.handoffs()).toEqual([]);
   });
 
   it("pins the state of now and not the one from the beginning", async () => {
     let branch = "main";
     const readState = async () => ({ ...pinnedOf(), git_branch: branch });
-    const ports = portsOf({ readState });
-    const compaction = background({ writer: extractSummary });
-    await compaction.atBorder(border(work(), { ports }));
-    await settle();
+    const { border } = await scene({ readState });
+    const writer = watched();
+    const compaction = background({ writer: writer.write });
+    await compaction.atBorder(border(work()));
+    await writer.done();
     branch = "fix/λεπτά";
-    const result = await compaction.atBorder(border(work(), { ports, turn: 2 }));
+    const result = await compaction.atBorder(border(work(), { turn: 2 }));
     expect(result?.outcome).toBe("compacted");
     const state = readStateMessage(result?.conversation.messages[0]);
     expect(JSON.parse(state?.pinnedText ?? "{}")).toMatchObject({ git_branch: "fix/λεπτά" });
@@ -249,28 +274,31 @@ describe("a compaction beside the conversation that goes wrong", () => {
 
 describe("a window that is full before the summary is there", () => {
   it("waits a moment for the summary", async () => {
+    const { border } = await scene();
     const writer = slowWriter();
-    const compaction = background({ writer: writer.write, patienceMs: 5_000 });
+    const compaction = background({ writer: writer.write, patienceMs: 60_000 });
     await compaction.atBorder(border(work()));
-    await settle();
+    await writer.begun();
     const turn = compaction.atBorder(border(work(), { used: 1.01, turn: 2 }));
     await settle();
-    writer.finish();
+    await writer.done();
     expect((await turn)?.outcome).toBe("compacted");
     expect(writer.asked).toHaveLength(1);
   });
 
   it("is compacted by the rules when the summary does not come", async () => {
+    const { border } = await scene();
     const writer = slowWriter();
     const compaction = background({ writer: writer.write, patienceMs: 20 });
     await compaction.atBorder(border(work()));
-    await settle();
+    await writer.begun();
     const result = await compaction.atBorder(border(work(), { used: 1.01, turn: 2 }));
     expect(result?.outcome).toBe("compacted");
     expect(writer.asked[0]?.signal.aborted).toBe(true);
   });
 
   it("is compacted at once when nothing was begun", async () => {
+    const { border } = await scene();
     const writer = slowWriter();
     const compaction = background({ writer: writer.write });
     const result = await compaction.atBorder(border(work(), { used: 1.2 }));
@@ -278,34 +306,38 @@ describe("a window that is full before the summary is there", () => {
     expect(writer.asked).toHaveLength(0);
   });
 
-  it.each([
+  // stands in: a model that writes a bad summary, and one whose server is gone
+  const bad: [string, SummaryWriter][] = [
     ["lost what has to stay", async () => "Όλα καλά."],
     ["was made by nobody", () => Promise.reject(new Error("the server is gone"))],
-  ])("is compacted by the rules when the summary %s", async (_name, writer: SummaryWriter) => {
-    const ports = portsOf();
-    const compaction = background({ writer });
-    await compaction.atBorder(border(work(), { ports }));
-    await settle();
+  ];
+  it.each(bad)("is compacted by the rules when the summary %s", async (_name, writes) => {
+    const { border, handoffs } = await scene();
+    const writer = watched(writes);
+    const compaction = background({ writer: writer.write });
+    await compaction.atBorder(border(work()));
+    await writer.done();
     // With the whole conversation the next request would not fit, so there is nothing to go on with.
-    const result = await compaction.atBorder(border(work(), { ports, used: 1.01, turn: 2 }));
+    const result = await compaction.atBorder(border(work(), { used: 1.01, turn: 2 }));
     expect(result?.outcome).toBe("compacted");
-    expect(ports.handoffs.all).toHaveLength(1);
+    expect(handoffs()).toEqual([1]);
     expect(readStateMessage(result?.conversation.messages[0])?.summary).toContain(FAILURE_HANDLE);
   });
 
   it("does not take a summary beside which the new messages do not fit", async () => {
-    const compaction = background({ writer: extractSummary });
+    const { border } = await scene();
+    const writer = watched();
+    const compaction = background({ writer: writer.write });
     const given = work();
     await compaction.atBorder(border(given));
-    await settle();
-    // Results of 28,000 tokens came meanwhile. With them only a new summary leaves enough room.
-    const large = [...given, user("x".repeat(110_000)), says("Διάβασα."), user("συνέχισε")];
-    const ports = portsOf();
-    const at = border(large, { used: 1.3, turn: 2, ports });
-    const result = await compaction.atBorder({
-      ...at,
-      input: { ...at.input, usage: { ...usage, history: 37_000 } },
-    });
+    await writer.done();
+    // Long results came meanwhile. With them only a new summary leaves enough room.
+    const large = [...given, user("λέξη word ".repeat(11_000)), says("Διάβασα."), user("συνέχισε")];
+    const tokens = await sizesOf(large.slice(given.length), kernel.counter);
+    const came = tokens.reduce((sum, size) => sum + size, 0);
+    expect(came).toBeGreaterThan(28_000);
+    const at = border(large, { used: 0.3 + came / WINDOW, turn: 2, history: 9_000 + came });
+    const result = await compaction.atBorder(at);
     expect(result?.outcome).toBe("compacted");
     expect(result?.outcome === "compacted" && result.afterTokens).toBeLessThan(8_000);
   });
@@ -313,56 +345,66 @@ describe("a window that is full before the summary is there", () => {
 
 describe("more than one", () => {
   it("two workers of one session write one handoff and go on with the same conversation", async () => {
-    const handoffs = new MemoryHandoffs();
-    const both = [1, 2].map(() => ({
-      compaction: background({ writer: extractSummary }),
-      ports: portsOf({ handoffs }),
-    }));
-    for (const { compaction, ports } of both) await compaction.atBorder(border(work(), { ports }));
-    await settle();
+    const { border, ports, handoffs } = await scene();
+    const clients = [await kernel.connect(), await kernel.connect()];
+    const both = clients.map((client) => {
+      const writer = watched();
+      const own = ports({ handoffs: new KernelHandoffs(client) });
+      return { compaction: background({ writer: writer.write }), writer, own };
+    });
+    for (const { compaction, writer, own } of both) {
+      await compaction.atBorder(border(work(), { ports: own }));
+      await writer.done();
+    }
     const [one, two] = await Promise.all(
-      both.map(({ compaction, ports }) => compaction.atBorder(border(work(), { ports, turn: 2 }))),
+      both.map(({ compaction, own }) =>
+        compaction.atBorder(border(work(), { ports: own, turn: 2 })),
+      ),
     );
     expect([one?.outcome, two?.outcome]).toEqual(["compacted", "compacted"]);
-    expect(handoffs.all).toHaveLength(1);
+    expect(handoffs()).toEqual([1]);
     expect(one?.conversation.digest).toBe(two?.conversation.digest);
   });
 
   it("goes on after the first one: the second summary covers the first", async () => {
-    const ports = portsOf();
-    const compaction = background({ writer: extractSummary });
-    await compaction.atBorder(border(work(), { ports }));
-    await settle();
-    const first = await compaction.atBorder(border(work(), { ports, turn: 2 }));
+    const { border, handoffs } = await scene();
+    const writer = watched();
+    const compaction = background({ writer: writer.write });
+    await compaction.atBorder(border(work()));
+    await writer.done();
+    const first = await compaction.atBorder(border(work(), { turn: 2 }));
     const more = [...(first?.conversation.messages ?? []), ...work(4)];
-    await compaction.atBorder(border(more, { ports, turn: 3, epoch: 1 }));
-    await settle();
-    const second = await compaction.atBorder(border(more, { ports, turn: 4, epoch: 1 }));
+    await compaction.atBorder(border(more, { turn: 3, epoch: 1 }));
+    await writer.done(2);
+    const second = await compaction.atBorder(border(more, { turn: 4, epoch: 1 }));
     expect(second?.outcome).toBe("compacted");
-    expect(ports.handoffs.all.map(({ epoch }) => epoch)).toEqual([1, 2]);
+    expect(handoffs()).toEqual([1, 2]);
   });
 });
 
 describe("the end of a run", () => {
   it("stops the writer, and nothing begins after it", async () => {
+    const { border } = await scene();
     const writer = slowWriter();
     const compaction = background({ writer: writer.write });
     await compaction.atBorder(border(work()));
-    await settle();
+    await writer.begun();
     compaction.stop();
     expect(writer.asked[0]?.signal.aborted).toBe(true);
     expect(await compaction.atBorder(border(work(), { turn: 2 }))).toBeNull();
-    await settle();
+    await quiet();
     expect(writer.asked).toHaveLength(1);
   });
 
   it("throws when the run itself was cancelled in the middle of the swap", async () => {
-    const compaction = background({ writer: extractSummary });
+    const { border, ports, handoffs } = await scene();
+    const writer = watched();
+    const compaction = background({ writer: writer.write });
     await compaction.atBorder(border(work()));
-    await settle();
-    const ports = portsOf({ signal: AbortSignal.abort(new Error("cancelled")) });
-    await expect(compaction.atBorder(border(work(), { ports, turn: 2 }))).rejects.toThrow(
-      "cancelled",
-    );
+    await writer.done();
+    const own = ports({ signal: AbortSignal.abort(new Error("cancelled")) });
+    const swap = compaction.atBorder(border(work(), { ports: own, turn: 2 }));
+    await expect(swap).rejects.toThrow("cancelled");
+    expect(handoffs()).toEqual([]);
   });
 });

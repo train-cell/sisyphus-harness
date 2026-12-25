@@ -1,14 +1,13 @@
 /** The budget of whole runs in the real kernel: the limits of the owner and of the runs above (plan 8.5, H8). */
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { killKernel, removeHomes } from "../../../protocol/test/client/support/real-kernel.ts";
 import { kernelCarrier } from "../../src/kernel/kernel-carrier.ts";
 import { KernelRunStore, type RunGrant } from "../../src/kernel/kernel-store.ts";
-import { runTask } from "../../src/loop/run-task.ts";
+import type { TaskContract } from "../../src/loop/ports.ts";
 import { Secret } from "../../src/providers/credentials.ts";
 import type { ProviderAdapter } from "../../src/providers/types.ts";
-import { type KernelHome, kernelHome, submit, takeOver } from "../support/kernel-run.ts";
+import { type KernelHome, takeOver } from "../support/kernel-run.ts";
 import {
   adapterFor,
   args,
@@ -20,30 +19,25 @@ import {
   testModel,
   text,
 } from "../support/replay.ts";
-import { allowAll, contractOf, passes, TestClock, World } from "../support/task.ts";
+import { closePlaces, closeTasks, Place, sharedKernel } from "../support/task.ts";
 
 let at: KernelHome;
 
 beforeAll(async () => {
-  at = await kernelHome();
+  at = await sharedKernel();
 });
-afterEach(async () => {
-  await limits({});
-  await closeReplays();
-});
-afterAll(async () => {
-  at.system.close();
-  at.owner.close();
-  await killKernel(at.kernel);
-  await removeHomes();
-});
+// With the places the limits of the owner go too.
+afterEach(closePlaces);
+afterEach(closeReplays);
+afterAll(closeTasks);
 
 /** What the owner writes. The kernel reads it for every question. */
-async function limits(given: unknown): Promise<void> {
-  const folder = join(at.home, "config");
-  await mkdir(folder, { recursive: true, mode: 0o700 });
-  await writeFile(join(folder, "limits.json"), JSON.stringify(given), { mode: 0o600 });
-  await chmod(join(folder, "limits.json"), 0o600);
+const limits = (given: unknown): Promise<void> =>
+  writeFile(join(at.home, "config", "limits.json"), JSON.stringify(given), { mode: 0o600 });
+
+/** A run with a folder, that nobody works on yet. */
+async function submit(run_id: string, contract: Partial<TaskContract> = {}): Promise<RunGrant> {
+  return (await Place.submit({ contract: { run_id, ...contract } })).grant;
 }
 
 const usage = (input: number, output: number) => ({
@@ -56,23 +50,7 @@ const reads = (extra = {}) => ({
 const done = (extra = {}) => ({ ...says(text("Έτοιμο")), ...extra });
 
 async function work(grant: RunGrant, provider: ProviderAdapter) {
-  const store = await KernelRunStore.connect({ appHome: at.home, grant });
-  try {
-    return await runTask(grant.run.contract, {
-      modelId: "replay-model",
-      systemPrompt: "Είσαι βοηθός.",
-      host: new World(),
-      gate: allowAll,
-      checks: passes,
-      clock: new TestClock(),
-      random: () => 0.5,
-      projectExists: async () => true,
-      provider,
-      store,
-    });
-  } finally {
-    await store.close();
-  }
+  return (await Place.hold(at, grant)).run(provider);
 }
 
 /** What the kernel has counted for a run, and for everything below it. */
@@ -93,14 +71,14 @@ async function events(run_id: string) {
 
 describe("a run and its budget in the kernel", () => {
   it("is counted as the provider has reported it", async () => {
-    const { grant } = await submit(at.system, "counted");
+    const grant = await submit("counted");
     const { adapter } = await replay("openai", [reads(usage(700, 100)), done(usage(900, 50))]);
     expect((await work(grant, adapter)).receipt.terminal_state).toBe("succeeded");
     // The run has ended, so nobody can ask for more. Its charges stand in the list of the day.
-    const other = await submit(at.system, "after-counted");
+    const other = await submit("after-counted");
     const answer = await at.system.call("guards.check_budget", {
       run_id: "after-counted",
-      lease_epoch: other.grant.run.lease_epoch,
+      lease_epoch: other.run.lease_epoch,
       attempt: 1,
       provider_id: "local-replay",
       tokens_high: 0,
@@ -116,7 +94,7 @@ describe("a run and its budget in the kernel", () => {
 
   it("ends at the owner's limit for a turn, before the request, and says which limit it was", async () => {
     await limits({ turn: { max_tokens: 1_000 } });
-    const { grant } = await submit(at.system, "turn");
+    const grant = await submit("turn");
     const { adapter, server } = await replay("openai", [done()]);
     const { receipt } = await work(grant, adapter);
     expect(receipt).toMatchObject({
@@ -130,8 +108,8 @@ describe("a run and its budget in the kernel", () => {
   });
 
   it("counts what a run below has used against the limit of the run above", async () => {
-    const { contract, grant } = await submit(at.system, "above", { caps: { max_tokens: 9_000 } });
-    const below = contractOf({ run_id: "below", session_id: contract.session_id });
+    const grant = await submit("above", { caps: { max_tokens: 9_000 } });
+    const below = { ...grant.run.contract, run_id: "below", caps: {} };
     const child = await at.system.call("run.submit", {
       contract: below,
       parent_run_id: "above",
@@ -158,6 +136,7 @@ describe("a run and its budget in the kernel", () => {
       const adapter = adapterFor("openai", "https://models.example.com", {
         id: "remote",
         models: [{ ...testModel, price }],
+        // stands in: the key of a provider. The server of the test asks for none.
         broker: { credentialFor: async () => ({ scheme: "bearer", secret: new Secret("k") }) },
         fetch: async (input, init) =>
           fetch(String(input).replace("https://models.example.com", server.url), init),
@@ -166,19 +145,19 @@ describe("a run and its budget in the kernel", () => {
     };
     const privacy = { local_only: false, allowed_providers: ["remote"] };
     const refused = await remote();
-    const { grant } = await submit(at.system, "no-money", { privacy });
+    const grant = await submit("no-money", { privacy });
     expect((await work(grant, refused.adapter)).receipt.state_reason).toBe("budget_limit");
     expect(refused.server.player.requests).toHaveLength(0);
 
     await limits({ day: { max_cost_usd: 1 } });
     const allowed = await remote();
-    const second = await submit(at.system, "some-money", { privacy });
-    const { receipt } = await work(second.grant, allowed.adapter);
+    const second = await submit("some-money", { privacy });
+    const { receipt } = await work(second, allowed.adapter);
     expect(receipt.terminal_state).toBe("succeeded");
-    const after = await submit(at.system, "after-money");
+    const after = await submit("after-money");
     const day = await at.system.call("guards.check_budget", {
       run_id: "after-money",
-      lease_epoch: after.grant.run.lease_epoch,
+      lease_epoch: after.run.lease_epoch,
       attempt: 1,
       provider_id: "remote",
       tokens_high: 0,
@@ -228,12 +207,12 @@ describe("a run and its budget in the kernel", () => {
       });
     // One request can cost about half a dollar, by its longest answer.
     await limits({ providers: { paid: { max_cost_usd: 0.3 } }, day: { max_cost_usd: null } });
-    const poor = await submit(at.system, "poor", { privacy });
-    expect((await work(poor.grant, through(poor.grant))).receipt.state_reason).toBe("budget_limit");
+    const poor = await submit("poor", { privacy });
+    expect((await work(poor, through(poor))).receipt.state_reason).toBe("budget_limit");
     expect(server.player.requests).toHaveLength(0);
 
     await limits({ providers: { paid: { max_cost_usd: 1.5 } }, day: { max_cost_usd: null } });
-    const { grant } = await submit(at.system, "rich", { privacy });
+    const grant = await submit("rich", { privacy });
     expect((await work(grant, through(grant))).receipt.terminal_state).toBe("succeeded");
     expect(server.player.requests).toHaveLength(4);
     const day = await at.system.call("guards.owner_budget", {
@@ -248,7 +227,7 @@ describe("a run and its budget in the kernel", () => {
   });
 
   it("keeps what a lost worker had asked for, and the next worker takes the next number", async () => {
-    const { grant } = await submit(at.system, "lost");
+    const grant = await submit("lost");
     const lost = await KernelRunStore.connect({ appHome: at.home, grant });
     await lost.append({ type: "status", payload: { phase: "started" }, nextState: "running" });
     await lost.append({ type: "status", payload: { phase: "request", turn: 1 } });

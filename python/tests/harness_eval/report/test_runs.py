@@ -122,8 +122,11 @@ def test_the_command_writes_the_record_and_the_report(
     """The command itself, on runs that are finished already. One repetition of three tasks proves
     no loss, so the worse arm stays undecided, and the command says that this is not right."""
     bench, record = real
-    short = functools.partial(make_record, repetitions=1, earlier_repetitions=1)
-    monkeypatch.setattr(command, "make_record", short)
+    monkeypatch.setattr(
+        command,
+        "make_record",
+        functools.partial(make_record, repetitions=1, earlier_repetitions=1),
+    )
     out = tmp_path / "BENCHMARKS.md"
     arguments = ["baseline", "--root", str(bench.root), "--out", str(out)]
 

@@ -612,6 +612,12 @@ option that names more code or more options (`@file`, a reporter that the tool d
 `review.rs` beside it gives the person a better reason than "nobody knows it", and keeps nothing back by itself. A line that somebody forgets costs a
 question.
 
+**A place that only the shell knows is for a person** (gate-M2). A redirection to a variable, to `~`, to a pattern or to what another command prints
+goes to them in both directions (`cat < ${X:-.env}`, `echo x >> ~/.zshrc`), also when a rule allows the program: a rule looks at the words of a
+command and not at its redirections. A pattern among the words counts for what it says of its place, like a name: `/etc/*.conf` is outside, `a/*.pem` is a
+key, `.husky/*` starts by itself. One that leads up behind its first sign, or that asks for names with a dot in front (`.en?`, `src/{a,../b}`), is not
+clear and goes to the person too. `src/*.ts` stays with the review.
+
 **What only the project can say, the kernel looks up** (`looks.rs` and `programs.rs` in `crates/harness-trust/src/permission/command/`). A file that
 the command starts has to be named literally and is read: at most 32 KiB, 64 KiB and 16 files for one command, no hidden signs. A shell script is
 judged part by part by the same rules, and what it starts too, four steps deep. A program in Python or JavaScript is searched for words that reach
@@ -679,7 +685,13 @@ servers is as it was before there was a review.
   true for the yes of a person. It cannot be closed from here: the shell opens the file by its name, and a copy in another place would be another
   program. The sandbox holds whatever runs then.
 - What a tool loads by itself is not in the command, so nobody has read it and no yes is bound to it: the settings and the tests of the project,
-  a configuration of a linter or of a package manager, everything in `node_modules`.
+  a configuration of a linter or of a package manager, everything in `node_modules`. The reviewer reads a test that the command names, and it is
+  told that it does not see the ones that a tool finds, and that the agent may have written them. This is no question by itself: a rule lets the
+  usual commands for tests run without one (`npm test`, `pytest`, `cargo test`), so asking about the others would hold nothing back. The tighter plan
+  of the sandbox holds what they do.
+- Two steps in one line are no more than two calls. `echo '…' > package.json && npm test` needs no question in `accept_edits`, because the run may
+  write `package.json` and a rule allows `npm test`. A rule about this one line would only look like a wall. The sandbox is the wall for whatever a
+  rule lets run (plan §6.2), and it has the wider plan of a rule there: such a test can also delete a file of the project that git does not have.
 - The search of a program for words finds what is written plainly. A program can hide what it does.
 - Between the answer of git and the start there is a moment too. What a person writes then, or while the command runs, is not in the plan.
 - A file that somebody has written by hand and that `.gitignore` or `.git/info/exclude` leaves out (`config.local.json`) looks like a result of a build.
@@ -692,8 +704,8 @@ servers is as it was before there was a review.
   A command that starts such a file is judged by what is in it then.
 - On Linux nothing can be bound over a name that is not there. So a new `node_modules` can be made there, and a link that git does not have is a
   question for a person.
-- A pattern (`*.md`) or a folder that a program walks through by itself can reach a file of Ring 0 or Ring 2B. The sandbox keeps these closed for
-  every command.
+- A pattern in the project (`src/*.md`, `deploy/id_rs?`) or a folder that a program walks through by itself (`cp -r . out/all`) can reach a file of
+  Ring 0 or Ring 2B, or one with keys. The sandbox keeps these closed for every command.
 
 There is no method for the no of a review. A no needs no record in the kernel: without a yes the command does not start.
 

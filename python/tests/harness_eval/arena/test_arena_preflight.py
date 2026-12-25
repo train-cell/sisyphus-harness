@@ -11,10 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.arena import grade as grade_module
-from harness_eval.arena.cleanup import remove_tree
 from harness_eval.arena.errors import ArenaError
-from harness_eval.arena.isolate import RunPlace
 from harness_eval.arena.preflight import NO_WALL
 from harness_eval.arena.regrade import regrade
 from harness_eval.arena.task import load_suite
@@ -101,23 +98,24 @@ def test_a_tool_that_a_task_needs_is_missed_at_the_start_and_not_after_an_hour(
     assert bench.run(arm("good", GOOD)).attempts_run == 2
 
 
-def test_a_finished_run_needs_no_judge_and_a_resumed_one_does(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_finished_run_needs_no_judge_and_a_resumed_one_does(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
+    in_typescript(bench)
     entry = arm("good", GOOD)
-    bench.run(entry)
-    monkeypatch.setattr(grade_module, "GRADER", ["-c", "raise SystemExit(2)"])
+    assert bench.run(entry).attempts_run == 2
+    without_node = {"PATH": "/usr/bin:/bin"}
 
-    assert bench.run(entry).valid
+    again = bench.run(entry, env=without_node)
 
+    assert (again.attempts_run, again.attempts_total) == (0, 2)
     bench.out = tmp_path / "another"
     with pytest.raises(ArenaError, match="ERR_TOOL_MISSING"):
-        bench.run(entry)
+        bench.run(entry, env=without_node)
 
 
-def test_what_a_runner_left_that_was_killed_at_its_start_is_removed(tmp_path: Path) -> None:
-    bench = Bench(tmp_path)
+def killed_at_its_start(bench: Bench) -> list[int]:
+    """Kill a runner while it looks whether its judge works. Returns the processes that it left:
+    the grader and the judged program."""
     # The start state does not end by itself, so its judge is still at work.
     start = bench.suite_dir / "tasks" / "sum-one" / "repo" / CODE_FILE
     sound = start.read_text(encoding="utf-8")
@@ -134,12 +132,18 @@ def test_what_a_runner_left_that_was_killed_at_its_start_is_removed(tmp_path: Pa
     finally:
         runner.kill()
         runner.wait()
+    start.write_text(sound, encoding="utf-8")
     assert all(alive(pid) for pid in left)
     # An arm that works beside a judge finds the folder with the answers in no line of the list.
     assert "harness_eval.arena.judge" in listed
     assert str(bench.suite_dir) not in listed
     assert bench.lines() == []
-    start.write_text(sound, encoding="utf-8")
+    return left
+
+
+def test_what_a_runner_left_that_was_killed_at_its_start_is_removed(tmp_path: Path) -> None:
+    bench = Bench(tmp_path)
+    left = killed_at_its_start(bench)
     still: list[bool] = []
 
     bench.run(arm("good", GOOD), tell=lambda text: still.append(any(map(alive, left))))
@@ -149,27 +153,22 @@ def test_what_a_runner_left_that_was_killed_at_its_start_is_removed(tmp_path: Pa
     assert list(bench.tmp.iterdir()) == []
 
 
-def test_a_shut_folder_that_a_killed_start_left_stops_no_later_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    opened: list[Path] = []
-    real = RunPlace.open
-
-    def keep(place: RunPlace) -> Path:
-        opened.append(real(place))
-        return opened[-1]
-
-    monkeypatch.setattr(RunPlace, "open", keep)
+def test_a_shut_folder_that_a_killed_start_left_stops_no_later_one(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
-    bench.run(arm("good", GOOD))
-    remove_tree(bench.out)
-    (opened[0] / "attempt").mkdir(parents=True)
-    opened[0].chmod(0)
+    killed_at_its_start(bench)
+    (left,) = bench.tmp.iterdir()
+    assert any(left.iterdir())
+    left.chmod(0)
+    seen: list[list[str]] = []
 
-    bench.run(arm("good", GOOD))
+    def look(_: str) -> None:
+        seen.append([path.name for path in bench.tmp.iterdir()])
+
+    bench.run(arm("good", GOOD), tell=look)
 
     assert bench.outcomes() == ["solved"]
-    assert opened[0] in opened[1:]  # the start of the same run works in the same folder again
+    # The start of the same run works in the same folder again, and no second one is needed.
+    assert seen == [[]] or seen == [[left.name]]
     assert list(bench.tmp.iterdir()) == []
 
 

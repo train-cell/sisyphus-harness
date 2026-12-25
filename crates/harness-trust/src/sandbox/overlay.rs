@@ -1,6 +1,6 @@
 //! A disposable copy of a project: a run can change everything in it, and the project stays as it is.
 
-use super::folder::open_folders;
+use super::folder::remove_tree;
 use super::pattern::is_closed;
 use super::plan::{closed_places, real_folder, refuse};
 use crate::error::Result;
@@ -25,7 +25,8 @@ const MAX_LINKS: usize = 40;
 /// The copy. It is removed when it is dropped.
 #[derive(Debug)]
 pub struct Overlay {
-    folder: TempDir,
+    /// Nothing only while it is dropped.
+    folder: Option<TempDir>,
     root: PathBuf,
     left_out: Vec<PathBuf>,
 }
@@ -114,7 +115,7 @@ impl Overlay {
             .join("project");
         fs::create_dir(&root).map_err(|error| failed(&error))?;
         let mut overlay = Self {
-            folder,
+            folder: Some(folder),
             root,
             left_out: Vec::new(),
         };
@@ -218,7 +219,10 @@ impl Overlay {
 
 impl Drop for Overlay {
     fn drop(&mut self) {
-        open_folders(self.folder.path());
+        // `TempDir` calls itself for each folder, and a command can make too many of them for that.
+        if let Some(folder) = self.folder.take() {
+            remove_tree(&folder.keep());
+        }
     }
 }
 

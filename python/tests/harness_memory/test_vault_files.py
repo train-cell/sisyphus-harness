@@ -5,15 +5,16 @@ from __future__ import annotations
 
 import itertools
 import os
+import subprocess
+import sys
 import threading
+import time
 import unicodedata
 from collections.abc import Callable
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from harness_memory.errors import MemoryFailure
-from harness_memory.vault import files
 from harness_memory.vault.files import (
     DEPTH_LIMIT,
     NOTE_LIMIT,
@@ -116,23 +117,36 @@ def test_a_file_with_a_second_name_is_not_read(lab: Lab, tmp_path: Path) -> None
     assert lab.found(WORD) == ["twice"]
 
 
-def test_a_file_that_never_rests_is_a_problem_until_it_does(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    lab.file("10_episodic/one.md", body=WORD)
+def test_a_file_that_never_rests_is_a_problem_until_it_does(lab: Lab) -> None:
+    path = lab.file("10_episodic/one.md", body=WORD)
     lab.file("10_episodic/two.md", body=WORD)
-    seen = files.VaultFiles.read
-    monkeypatch.setattr(files, "_print_of", _restless(files._print_of))
-    with pytest.raises(MemoryFailure) as failure:
-        seen(lab.vault.files, "10_episodic/one.md")
-    assert failure.value.code == "ERR_NOTE_BUSY"
-    monkeypatch.undo()
+    kept = path.read_bytes()
+    # Two programs that write into the note all the time, longer and shorter.
+    restless = "import os, sys\nh = os.open(sys.argv[1], os.O_WRONLY)\n" + (
+        "while True:\n    os.pwrite(h, b'  ', 9000)\n    os.ftruncate(h, 9000)\n"
+    )
+    writers = [subprocess.Popen([sys.executable, "-c", restless, str(path)]) for _ in range(2)]
+    try:
+        assert _is_busy(lab, "10_episodic/one.md")
+    finally:
+        for writer in writers:
+            writer.kill()
+            writer.wait()
+    path.write_bytes(kept)
     assert lab.found(WORD) == ["one", "two"]
 
 
-def _restless(print_of: Callable[[os.stat_result], files.Print]) -> object:
-    ticks = itertools.count()
-    return lambda found: replace(print_of(found), size=next(ticks))
+def _is_busy(lab: Lab, stored: str) -> bool:
+    """Whether a read finds the file busy. One that comes between two writes gets the whole file."""
+    end = time.monotonic() + 60
+    while time.monotonic() < end:
+        try:
+            data, seen = lab.vault.files.read(stored)
+        except MemoryFailure as failure:
+            assert failure.code == "ERR_NOTE_BUSY"
+            return True
+        assert len(data) == seen.size
+    return False
 
 
 def _open_handles() -> int:
@@ -164,15 +178,16 @@ def test_a_note_has_a_largest_size(lab: Lab) -> None:
 
 
 def test_large_notes_are_sent_in_several_messages(lab: Lab) -> None:
-    for number in range(20):
+    # Four of them fit in one message. More would only make the search long, and it has ten seconds.
+    for number in range(10):
         lab.file(f"10_episodic/n{number}.md", body=f"{WORD} " + "λέξη " * 28_000)
     lab.vault.refresh()
     assert lab.vault.problems() == []
-    assert len(_patiently(lambda: lab.index.search(PROJECT, WORD, limit=50))) == 20
+    assert len(_patiently(lambda: lab.index.search(PROJECT, WORD, limit=50))) == 10
 
 
 def _patiently[T](ask: Callable[[], T]) -> T:
-    """Five megabytes can take longer than a person would wait when the computer is busy with other
+    """Megabytes can take longer than a person would wait when the computer is busy with other
     things. The question is a read, so it may be asked again."""
     for _ in range(5):
         try:
@@ -470,6 +485,7 @@ def test_a_note_that_changes_while_it_is_sent_and_changes_back_is_sent_again(lab
         path.write_text(text + "μισή πρόταση")
         return answer
 
+    # watches: the real index. Somebody writes after its answer.
     lab.index.sync = somebody_writes_meanwhile  # type: ignore[method-assign]
     lab.vault.refresh()
     assert lab.index.note("note-one") is None

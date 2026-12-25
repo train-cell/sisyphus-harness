@@ -1,62 +1,84 @@
-import { type KernelClient, KernelError } from "@harness/protocol";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { KernelClient } from "@harness/protocol";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  killKernel,
+  makeHome,
+  type RunningKernel,
+  removeHomes,
+  startKernel,
+} from "../../protocol/test/client/support/real-kernel.ts";
+import { submit } from "../../runtime/test/support/kernel-run.ts";
 import { type Call, KernelLink, reasonsToWait } from "../src/kernel.ts";
 import { Lab } from "./support/lab.ts";
 
-const failure = (code: string) => new KernelError({ code, message: "no", outcome: "answered" });
-
-/** Connections that answer what the test wrote down, one after the other. An error is thrown. */
-function link(...answers: (string | Error)[]) {
-  const seen = { opened: 0, closed: 0 };
-  const own = new KernelLink(async () => {
-    seen.opened += 1;
-    const id = seen.opened;
-    return {
-      call: async () => {
-        const answer = answers.shift();
-        if (answer instanceof Error) throw answer;
-        return `${id}: ${answer}`;
-      },
-      close: () => {
-        seen.closed += 1;
-      },
-    } as unknown as KernelClient;
-  });
-  return { own, seen, ask: () => own.call("kernel.ping", {}) as unknown as Promise<string> };
-}
-
 describe("the connection of a scheduler", () => {
+  let kernel: RunningKernel | undefined;
+  let own: KernelLink | undefined;
+  afterEach(async () => {
+    await own?.close();
+    if (kernel !== undefined) await killKernel(kernel);
+    [own, kernel] = [undefined, undefined];
+    await removeHomes();
+  });
+
+  /** Counts the connections, and otherwise is `KernelLink.at`. */
+  async function link() {
+    const home = await makeHome();
+    kernel = await startKernel(home);
+    const seen = { opened: 0, closed: 0 };
+    const link = new KernelLink(async () => {
+      seen.opened += 1;
+      const client = await KernelClient.connect({ appHome: home, as: "system" });
+      const close = client.close.bind(client);
+      // watches: how often the real connection is closed
+      client.close = () => {
+        seen.closed += 1;
+        close();
+      };
+      return client;
+    });
+    own = link;
+    return { home, own: link, seen, ask: () => link.call("run.list", {}) };
+  }
+
   it("is one for all calls, also after an ordinary refusal", async () => {
-    const { ask, seen } = link("a", failure("ERR_COMMAND_CONFLICT"), "b");
-    expect(await ask()).toBe("1: a");
-    await expect(ask()).rejects.toMatchObject({ code: "ERR_COMMAND_CONFLICT" });
-    expect(await ask()).toBe("1: b");
+    const { own, ask, seen } = await link();
+    expect(await ask()).toEqual({ runs: [] });
+    await expect(own.call("run.get", { run_id: "nobody" })).rejects.toMatchObject({
+      code: "ERR_NOT_FOUND",
+    });
+    expect(await ask()).toEqual({ runs: [] });
     expect(seen).toEqual({ opened: 1, closed: 0 });
   });
 
   it("is opened anew after a stale lease, because the client then stops for good", async () => {
-    const { ask, seen } = link("a", failure("ERR_STALE_LEASE"), "b");
+    const { home, own, ask, seen } = await link();
+    const system = await KernelClient.connect({ appHome: home, as: "system" });
+    const { grant } = await submit(system, "run-1");
+    system.close();
+    const { run_id, lease_epoch } = grant.run;
+    const old = { run_id, lease_epoch: lease_epoch + 1, text: "α" };
     await ask();
-    await expect(ask()).rejects.toMatchObject({ code: "ERR_STALE_LEASE" });
-    expect(await ask()).toBe("2: b");
+    await expect(own.call("ledger.append_stream_event", old)).rejects.toMatchObject({
+      code: "ERR_STALE_LEASE",
+    });
+    expect((await ask()).runs).toHaveLength(1);
     expect(seen).toEqual({ opened: 2, closed: 1 });
   });
 
   it("is tried again when there was no kernel", async () => {
-    let tries = 0;
-    const own = new KernelLink(async () => {
-      tries += 1;
-      if (tries === 1) throw failure("ERR_KERNEL_UNREACHABLE");
-      return { call: async () => ({ ok: true }), close: () => undefined } as never;
-    });
-    await expect(own.call("kernel.ping", {})).rejects.toMatchObject({
-      code: "ERR_KERNEL_UNREACHABLE",
-    });
-    expect(await own.call("kernel.ping", {})).toEqual({ ok: true });
+    const { home, ask } = await link();
+    if (kernel !== undefined) await killKernel(kernel);
+    await expect(ask()).rejects.toMatchObject({ code: "ERR_KERNEL_NOT_RUNNING" });
+    kernel = await startKernel(home);
+    expect(await ask()).toEqual({ runs: [] });
   });
 
   it("carries nothing any more once it is closed", async () => {
-    const { own, ask, seen } = link("a", "b");
+    const { own, ask, seen } = await link();
     await ask();
     await own.close();
     await expect(ask()).rejects.toThrow("the scheduler has stopped");
@@ -71,7 +93,7 @@ describe("the reasons to wait", () => {
   it("follow the away mode of the person", async () => {
     lab = await Lab.open("2026-12-23T10:00:00Z");
     const owner = await lab.owner();
-    const call: Call = (method, params, options) => owner.call(method, params, options);
+    const call: Call = owner.call.bind(owner);
     const away = async (may_run: ("cron" | "trials")[]) => {
       const until_utc = new Date(Date.now() + 3_600_000).toISOString();
       await owner.call("kernel.away_mode_set", { until_utc, may_run });
@@ -86,13 +108,26 @@ describe("the reasons to wait", () => {
   });
 
   it("are those of the machine", async () => {
-    const machine = {
-      background_waits_for: ["memory", "battery"],
-      away: { is_on: false, may_run: [] },
+    // What this computer says is taken from files, as Linux has them: nearly no memory is free.
+    const machine = mkdtempSync(join(tmpdir(), "machine-"));
+    const write = (name: string, text: string) => {
+      mkdirSync(join(machine, name, ".."), { recursive: true });
+      writeFileSync(join(machine, name), text);
     };
-    expect(await reasonsToWait((async () => ({ machine })) as never)).toEqual([
-      "memory",
-      "battery",
-    ]);
+    write("proc/meminfo", "MemTotal: 16777216 kB\nMemAvailable: 100000 kB\n");
+    write("proc/loadavg", "0.05 0.05 0.01 1/500 12345\n");
+    write("sys/class/power_supply/BAT0/type", "Battery\n");
+    write("sys/class/power_supply/BAT0/status", "Discharging\n");
+    write("sys/class/power_supply/BAT0/capacity", "10\n");
+    process.env.HARNESS_SENSORS = machine;
+    try {
+      lab = await Lab.open("2026-12-23T10:00:00Z");
+    } finally {
+      delete process.env.HARNESS_SENSORS;
+    }
+    const owner = await lab.owner();
+    const call: Call = owner.call.bind(owner);
+    expect(await reasonsToWait(call)).toEqual(["memory", "battery"]);
+    rmSync(machine, { recursive: true, force: true });
   });
 });

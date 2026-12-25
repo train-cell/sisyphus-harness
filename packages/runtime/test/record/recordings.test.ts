@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KEPT_MS, Recordings } from "../../src/record/recordings.ts";
-import { TestClock } from "../support/task.ts";
+import { TestClock } from "../support/contract.ts";
 import { click, END, events, HEADER, inApp } from "./support.ts";
 
 /** Its timers stand still while the computer sleeps, as the ones of Node do. The time of day goes on. */

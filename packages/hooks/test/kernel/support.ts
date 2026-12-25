@@ -1,5 +1,4 @@
 /** A real kernel, a project, and hooks that the owner has approved in its home. */
-import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +9,7 @@ import {
   stopKernelAt,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome, submit } from "../../../runtime/test/support/kernel-run.ts";
-import { approveHook } from "../../src/approvals.ts";
+import { approveHook, readApprovals, withdrawHook } from "../../src/approvals.ts";
 import { type ConnectedHooks, type ConnectOptions, connectHooks } from "../../src/connect.ts";
 import type { HookManifest } from "../../src/events.ts";
 import type { HookProblem } from "../../src/hooks.ts";
@@ -18,11 +17,11 @@ import type { ActionRequest, HookInput } from "../../src/rights.ts";
 import { ruleText, withRule } from "../../src/rule.ts";
 import { readHook } from "../../src/source.ts";
 import { AT, newFolder, removeFolders, writeHook } from "../support/folder.ts";
-import { inputOf } from "../support/world.ts";
-import { PERL } from "./stand-in.ts";
+import { closeWatched, inputOf } from "../support/world.ts";
 
-/** The words of all processes of a busy computer are more than the usual megabyte, and a part of them would hide one. */
-const ALL_PROCESSES = 64 * 1024 * 1024;
+export { mark, processesOf } from "../support/processes.ts";
+
+import { PERL } from "./stand-in.ts";
 
 export interface Scene extends KernelHome {
   readonly project: string;
@@ -56,6 +55,14 @@ const exited = (kernel: RunningKernel) => kernel.exited;
 
 export function closeHooks(): void {
   for (const one of open.splice(0)) one.close();
+  closeWatched();
+}
+
+/** The next test begins without hooks. */
+export async function forgetHooks(at: Scene): Promise<void> {
+  closeHooks();
+  for (const id of (await readApprovals(at.home)).keys()) await withdrawHook(at.home, id);
+  at.problems.splice(0);
 }
 
 export const flags = (value: boolean): FeatureFlag[] => [
@@ -93,7 +100,7 @@ export async function runOf(
   count += 1;
   return submit(at.system, `hooked-${count}`, {
     project: { project_id: "demo", root: at.project, display_name: "Δοκιμή" },
-    tool_classes: ["read", "edit", "shell"],
+    tool_classes: ["read", "edit", "write", "shell"],
     ...extra,
   });
 }
@@ -160,18 +167,6 @@ export async function approveStandIn(
     mode: 0o600,
   });
 }
-
-/** The processes with a mark in their arguments. */
-export function processesOf(mark: string): string[] {
-  const { stdout } = spawnSync("/bin/ps", ["-Axo", "pid=,args="], {
-    encoding: "utf8",
-    maxBuffer: ALL_PROCESSES,
-  });
-  return stdout.split("\n").filter((line) => line.includes(mark));
-}
-
-/** A name that no other process has. */
-export const mark = () => `mark-${process.pid}-${Math.random().toString(36).slice(2)}`;
 
 export const about = (run: RunGrant["run"], extra: Partial<HookInput>): HookInput => ({
   ...inputOf(),

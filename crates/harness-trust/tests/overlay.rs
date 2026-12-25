@@ -1,12 +1,15 @@
 //! The disposable copy of a project, and the relays of the Linux sandbox. Both work the same on every system.
 #![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
+mod common;
+
 use harness_trust::Code;
 use harness_trust::sandbox::{Overlay, bridge};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -35,6 +38,17 @@ fn project() -> (tempfile::TempDir, PathBuf) {
     symlink("/etc/hosts", root.join("absolute")).unwrap();
     fs::write(folder.path().join("outside"), "x").unwrap();
     (folder, root)
+}
+
+/// Whoever worked in the copy can have made folders in each other without an end.
+#[test]
+fn a_copy_goes_however_deep_a_command_has_made_it() {
+    let (_folder, root) = project();
+    let overlay = Overlay::new(&root, &[], &[]).unwrap();
+    let copy = overlay.root().to_path_buf();
+    common::deep(&copy, 20_000);
+    drop(overlay);
+    assert!(!copy.exists() && !copy.parent().unwrap().exists());
 }
 
 #[test]
@@ -341,6 +355,33 @@ fn the_relays_join_the_port_inside_to_the_proxy_outside() {
     while talk(inside, "x").is_ok_and(|answer| answer == "x") {
         assert!(start.elapsed() < Duration::from_secs(120));
         std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn what_a_program_said_before_it_went_away_still_reaches_the_proxy() {
+    let folder = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (heard, at_the_proxy) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut text = String::new();
+            stream.unwrap().read_to_string(&mut text).unwrap();
+            if heard.send(text).is_err() {
+                return;
+            }
+        }
+    });
+    let socket = folder.path().join("proxy");
+    let _outside = bridge::Outside::start(&socket, port).unwrap();
+    for turn in 0..50 {
+        let text = format!("αντίο {turn}");
+        let mut program = UnixStream::connect(&socket).unwrap();
+        program.write_all(text.as_bytes()).unwrap();
+        drop(program);
+        let got = at_the_proxy.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(got, text);
     }
 }
 

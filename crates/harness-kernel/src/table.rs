@@ -1464,6 +1464,10 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "EarlierText",
+        fields: &[("path", "string"), ("text", "string")],
+    },
+    Shape {
         name: "EffectIntent",
         fields: &[
             ("kind", "string"),
@@ -1852,6 +1856,7 @@ pub const SHAPES: &[Shape] = &[
             ("paths", "?[string]"),
             ("symbols", "?[string]"),
             ("hops", "integer"),
+            ("before", "?[EarlierText]"),
         ],
     },
     Shape {

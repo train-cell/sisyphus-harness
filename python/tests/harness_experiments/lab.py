@@ -147,7 +147,7 @@ class Lab:
             "prepare": None,
             "limits": {"time_limit_s": 300, "token_limit": 100_000},
         }
-        self.write()
+        self.write_down()
 
     def add_earlier_work(self, times: int) -> None:
         """Every attempt begins with a home in which so many questions were answered before."""
@@ -167,7 +167,7 @@ class Lab:
             }
         ]
 
-    def write(self) -> None:
+    def write_down(self) -> None:
         """Everything as it stands now, as somebody would write it before the registration."""
         self.settings["suite_sha256"] = load_suite(self.folder / "suite").digest
         _write(self.folder / "experiment.json", self.settings)

@@ -5,8 +5,8 @@
 import type { ContractTypes } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Lineage } from "../../src/learning/origin.ts";
+import { contractOf } from "../support/contract.ts";
 import { type KernelHome, kernelHome } from "../support/kernel-run.ts";
-import { contractOf } from "../support/task.ts";
 import { endOf, originIn } from "./kernel-support.ts";
 
 let at: KernelHome;

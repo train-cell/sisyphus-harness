@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from harness_eval.arena import leftovers, processes
+from harness_eval.arena.bare_table import rows
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import new_mark
 from harness_eval.arena.leftovers import find_marked, stop_recorded
@@ -27,6 +28,7 @@ from harness_eval.arena.processes import (
     signal_group,
     stop,
 )
+from tests.harness_eval.arena.arena_kit import Tools
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(60)"]
 DEAF = [
@@ -173,6 +175,7 @@ def test_the_files_of_linux_are_read_the_same_way(
         (tmp_path / str(pid)).mkdir()
         (tmp_path / str(pid) / "environ").write_text(environment, encoding="utf-8")
         (tmp_path / str(pid) / "cwd").symlink_to(folder)
+    # stands in: /proc of Linux, which macOS does not have. There the other tests read the real one.
     monkeypatch.setattr(processes, "PROC", tmp_path)
     table = {pid: Process(pid, 9, pid, me, 1, 100) for pid in (9, 20, 21, 22, 23)}
 
@@ -241,21 +244,54 @@ def test_a_group_that_ended_is_gone_and_no_error(started: Started) -> None:
     assert signal_group(proc.pid, 15) is False
 
 
-def test_a_not_permitted_answer_stops_nothing_and_raises_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def refuse(group: int, sig: int) -> None:
-        raise PermissionError(1, "Operation not permitted")
+@pytest.mark.skipif(os.getuid() == 0, reason="nothing is refused to the administrator")
+def test_a_not_permitted_answer_stops_nothing_and_raises_nothing() -> None:
+    # The group of the first process of the system. The number 0 is only a question.
+    with pytest.raises(PermissionError):
+        os.killpg(1, 0)
 
-    monkeypatch.setattr(os, "killpg", refuse)
-
-    assert signal_group(4242, 15) is False
+    assert signal_group(1, 0) is False
 
 
+@pytest.mark.parametrize("does", ["exit 1", "exit 0", "echo 'ps: no such column'"])
 def test_an_unreadable_list_of_processes_is_an_error_and_not_an_empty_one(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, does: str
 ) -> None:
-    monkeypatch.setattr(processes, "run_tool", lambda argv: "")
+    Tools(monkeypatch, tmp_path).does("ps", does)
 
     with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE"):
         process_table()
+
+
+def test_the_list_without_a_new_process_says_the_same_as_ps() -> None:
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        listed = {pid: item for pid, item in process_table().items() if item.user == os.getuid()}
+        bare = {row[0]: row for row in rows(processes.PROC)}
+    finally:
+        child.kill()
+        child.wait()
+
+    # Others come and go between the two looks.
+    both = [pid for pid in bare if pid in listed]
+    assert {child.pid, os.getpid()} <= set(both)
+    assert len(both) > 0.8 * len(listed)
+    for pid in (child.pid, os.getpid()):
+        item = listed[pid]
+        assert bare[pid][1:4] == (item.parent, item.group, item.user)
+        assert processes.same_start(bare[pid][4], item.started)
+
+
+def test_the_files_of_linux_give_that_list_too(tmp_path: Path) -> None:
+    ticks = os.sysconf("SC_CLK_TCK")
+    (tmp_path / "stat").write_text("cpu 1 2 3\nbtime 1000\n", encoding="ascii")
+    (tmp_path / "self").mkdir()
+    for pid, state in ((20, "S"), (21, "Z")):
+        rest = " ".join(["0"] * 16)
+        (tmp_path / str(pid)).mkdir()
+        (tmp_path / str(pid) / "stat").write_text(
+            f"{pid} (a) R (b) {state} 7 9 {rest} {5 * ticks} 0 0\n", encoding="ascii"
+        )
+
+    # The one that has ended and waits for its parent does not count.
+    assert list(rows(tmp_path)) == [(20, 7, 9, os.getuid(), 1005)]
