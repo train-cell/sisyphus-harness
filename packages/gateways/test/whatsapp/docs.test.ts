@@ -40,6 +40,23 @@ describe("the guide", () => {
       expect(GUIDE).toContain(text);
   });
 
+  it("names the two modes and how one is chosen, the owner's numbers in the file, the status lines, and that tests stay in mock mode", () => {
+    for (const text of [
+      "`APP_GATEWAY_MODE=mock`",
+      "`APP_GATEWAY_MODE=library`",
+      "a session is paired on this computer",
+      "| `owner` |",
+      "| `account` |",
+      "the paired session's own number",
+      "`gateway whatsapp status`",
+      "paired:",
+      "connected:",
+      "connection.json",
+      "Tests and demos set `APP_GATEWAY_MODE=mock`",
+    ])
+      expect(GUIDE).toContain(text);
+  });
+
   it("names what a second copy of each command does: one job, one pause, one subscription, no change to the memory", () => {
     for (const text of [
       "## Second deliveries",

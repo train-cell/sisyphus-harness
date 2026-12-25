@@ -4,7 +4,7 @@
  * removal that asks first. A real kernel is used, and the played transport runs on this computer: nothing leaves it.
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
@@ -90,7 +90,57 @@ describe("the WhatsApp channel of the owner, from the command", () => {
     const run = await runCli(["gateway", "whatsapp", "status", "--json"]);
     expect(run.code).toBe(0);
     // The library is not looked for while the channel is off: "not installed" would say a fact that nobody has checked.
-    expect(JSON.parse(run.out)).toEqual({ on: false, numbers: false, library: "not checked" });
+    expect(JSON.parse(run.out)).toEqual({
+      on: false,
+      numbers: false,
+      library: "not checked",
+      version: null,
+      paired: false,
+      connected: false,
+    });
+  });
+
+  it("status reads the owner's number and the account from the owner's file when the environment gives none", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    const folder = join(shop.at.home, "gateways", "whatsapp");
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    writeFileSync(
+      join(folder, "owner.json"),
+      JSON.stringify({ owner: "15555550101", account: "15555550102" }),
+      {
+        mode: 0o600,
+      },
+    );
+    // The shop is shared by the tests of this file: the owner's file is taken away again, so the others start as before.
+    onTestFinished(() => rmSync(join(folder, "owner.json"), { force: true }));
+    const run = await runCli(["gateway", "whatsapp", "status", "--json"]);
+    expect(run.code).toBe(0);
+    expect(JSON.parse(run.out)).toMatchObject({ numbers: true });
+  });
+
+  it("status with the channel on says the library is not installed here, and that nothing is paired or connected", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    const run = await runCli(["gateway", "whatsapp", "status", "--json"]);
+    expect(run.code).toBe(0);
+    expect(JSON.parse(run.out)).toMatchObject({
+      on: true,
+      library: "not installed",
+      version: null,
+      paired: false,
+      connected: false,
+    });
+  });
+
+  it("status says a session is paired when its credentials say so, and that it is not connected while no gateway runs", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    const session = join(shop.at.home, "gateways", "whatsapp", "session");
+    mkdirSync(session, { recursive: true, mode: 0o700 });
+    writeFileSync(join(session, "creds.json"), JSON.stringify({ registered: true }), {
+      mode: 0o600,
+    });
+    const run = await runCli(["gateway", "whatsapp", "status", "--json"]);
+    expect(run.code).toBe(0);
+    expect(JSON.parse(run.out)).toMatchObject({ paired: true, connected: false });
   });
 
   it("in the mock mode, a message of the owner is answered, and SIGTERM ends the process cleanly", async () => {

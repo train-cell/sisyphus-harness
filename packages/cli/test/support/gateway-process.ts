@@ -15,7 +15,8 @@ export async function startGatewayProcess(shop: Workshop, env: Record<string, st
   const child = spawn(
     process.execPath,
     [PROGRAM, "gateway", "--json", "--port", "0", "--hooks-port", "0", "--project", shop.root],
-    { cwd: shop.root, env: { ...process.env, ...shop.env, ...env } },
+    // The played transport unless the test asks for another mode: a test that reaches the library mode has to say so.
+    { cwd: shop.root, env: { ...process.env, APP_GATEWAY_MODE: "mock", ...shop.env, ...env } },
   );
   const ended = new Promise<number | null>((done) => child.once("close", done));
   let all = "";

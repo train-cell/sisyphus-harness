@@ -23,12 +23,25 @@ export interface OwnerRules {
   readonly timezone: string;
   /** The owner's aliases for `@lid` identifiers: `lid:NUMBER` to the phone number of the person. Empty when none is set. */
   readonly aliases: ReadonlyMap<string, string>;
+  /** The owner's number, when the file gives one. The environment is the fallback. */
+  readonly owner: string | undefined;
+  /** The number of the account, when the file gives one. The paired session is read first, and the environment last. */
+  readonly account: string | undefined;
 }
 
 /** The time zone of this computer: the default of the owner's zone, and the only one that the channel reads without the owner's file. */
 export const computerZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-const KEYS = new Set(["subscriptions", "timezone", "aliases"]);
+const KEYS = new Set(["subscriptions", "timezone", "aliases", "owner", "account"]);
+
+/** A key that holds one phone number, or none when it is not written. */
+function numberKeyOf(key: string, value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const number = numberOf(value);
+  if (number === undefined)
+    throw refused(`${key} must be a phone number, its digits with the country code`);
+  return number;
+}
 
 function refused(problem: string): GatewayError {
   return new GatewayError("ERR_OWNER_RULES", `${FILE} is not right: ${problem}`);
@@ -100,7 +113,7 @@ export function ownerRulesOf(appHome: string): OwnerRules {
     throw refused("it must be one object");
   const unknown = Object.keys(parsed).find((key) => !KEYS.has(key));
   if (unknown !== undefined) throw refused(`the key ${unknown} is not one that the owner can set`);
-  const { subscriptions, timezone, aliases } = parsed as Record<string, unknown>;
+  const { subscriptions, timezone, aliases, owner, account } = parsed as Record<string, unknown>;
   const zone = timezone ?? computerZone();
   if (typeof zone !== "string") throw refused("timezone must be a name such as Europe/Athens");
   try {
@@ -110,6 +123,8 @@ export function ownerRulesOf(appHome: string): OwnerRules {
     throw error;
   }
   return {
+    owner: numberKeyOf("owner", owner),
+    account: numberKeyOf("account", account),
     subscriptions: subscriptionsOf(subscriptions),
     timezone: zone,
     aliases: aliasesOf(aliases),

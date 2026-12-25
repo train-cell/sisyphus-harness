@@ -2,6 +2,8 @@
  * The WhatsApp library (plan §13: Baileys, an unofficial client). It is not in this repository, and nothing installs it. It is loaded only when
  * the owner has switched the channel on, and then only if it is there. Without it the owner is told what to install, by hand.
  */
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { KernelClient } from "@harness/protocol";
 import { GatewayError } from "../core/errors.ts";
 import { isOn } from "../core/switch.ts";
@@ -25,5 +27,28 @@ export async function loadSocketLibrary(kernel: KernelClient): Promise<unknown> 
         `the WhatsApp library (${SOCKET_LIBRARY}) is not installed; the owner installs the version that was checked, by hand`,
       );
     throw error;
+  }
+}
+
+/**
+ * The version of the package that holds `entry`, when that package is the library. Only the nearest package file is read, and only its name
+ * and version: a file of another package gives no version.
+ */
+export function packageVersionAt(entry: string): string | null {
+  let folder = dirname(entry);
+  while (!existsSync(join(folder, "package.json"))) {
+    const parent = dirname(folder);
+    if (parent === folder) return null;
+    folder = parent;
+  }
+  try {
+    const pkg = JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as {
+      name?: unknown;
+      version?: unknown;
+    };
+    return pkg.name === SOCKET_LIBRARY && typeof pkg.version === "string" ? pkg.version : null;
+  } catch {
+    // intentionally ignored: a package file that cannot be read gives no version.
+    return null;
   }
 }

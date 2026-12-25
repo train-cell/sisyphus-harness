@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GatewayError } from "../../src/core/errors.ts";
 import { type LibraryModule, librarySocket } from "../../src/whatsapp/library-socket.ts";
@@ -181,6 +181,25 @@ describe("the socket over the library, with a stand-in that has the library's na
     expect(statSync(folder).mode & 0o777).toBe(0o700);
     expect(statSync(join(folder, "creds.json")).mode & 0o777).toBe(0o600);
     expect(made[0]?.config.logger).toMatchObject({ level: "silent" });
+  });
+
+  it("the connection is kept in a file of the plugin with the process that has it: open says connected, a close says not, and the file is private", async () => {
+    session(true);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    const opening = socket.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    const file = join(dirname(folder), "connection.json");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({
+      connected: true,
+      pid: process.pid,
+    });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    made[0]?.emit("connection.update", closed(428));
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ connected: false });
+    await socket.close();
   });
 
   it("connect waits for the open connection, and gives up with a limit", async () => {

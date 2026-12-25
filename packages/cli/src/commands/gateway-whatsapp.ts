@@ -10,11 +10,17 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
   allowApprovals,
+  connectionKeptAt,
   denyApprovals,
   isOn,
   loadSocketLibrary,
+  type OwnerRules,
+  ownerRulesOf,
   PAIR_PROGRAM,
   PAIRING_EXIT,
+  packageVersionAt,
+  pairedNumberAt,
+  pairedSessionAt,
   pairingNextOf,
   pluginFolder,
   removePluginFolder,
@@ -81,9 +87,22 @@ async function status(invocation: Invocation): Promise<ExitCode> {
   const { kernel, output, look } = invocation;
   const system = await kernel.system();
   const on = await isOn(system, WHATSAPP_FLAG);
-  const numbers = ["APP_WHATSAPP_OWNER", "APP_WHATSAPP_ACCOUNT"].every(
-    (name) => (invocation.io.env[name] ?? "") !== "",
-  );
+  // The numbers come from the owner's file, the paired session and the environment: the same sources as the channel reads.
+  const folder = pluginFolder(kernel.appHome);
+  let fromFile: OwnerRules | undefined;
+  let fileProblem: string | undefined;
+  try {
+    fromFile = ownerRulesOf(kernel.appHome);
+  } catch (error) {
+    fileProblem = error instanceof Error ? error.message : "the file cannot be read";
+  }
+  const hasOwner =
+    fromFile?.owner !== undefined || (invocation.io.env.APP_WHATSAPP_OWNER ?? "") !== "";
+  const hasAccount =
+    pairedNumberAt(join(folder, "session")) !== null ||
+    fromFile?.account !== undefined ||
+    (invocation.io.env.APP_WHATSAPP_ACCOUNT ?? "") !== "";
+  const numbers = hasOwner && hasAccount;
   // The library is looked for only while the channel is on: with the channel off, "not installed" would state a fact nobody has checked.
   const library = on
     ? await loadSocketLibrary(system).then(
@@ -91,13 +110,31 @@ async function status(invocation: Invocation): Promise<ExitCode> {
         () => "not installed",
       )
     : "not checked";
+  // The version is read from the installed package only when the library is there; the paired session and the connection come from files.
+  const version = on && library === "installed" ? installedVersion() : null;
+  const paired = pairedSessionAt(join(folder, "session"));
+  const connected = on && connectionKeptAt(join(folder, "connection.json"));
   const lines = [
     `channel: ${on ? "on" : "off"} (${BRAND.command} flags set ${WHATSAPP_FLAG.flag_id} on|off)`,
-    `numbers: ${numbers ? "given in APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT" : "not given: set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT"}`,
-    `library: ${on ? library : "not checked, because the channel is off"}`,
+    `numbers: ${numbers ? "given (the owner's file, the paired session or APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT)" : "not given: write them in the owner's file, or set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT"}${fileProblem === undefined ? "" : `; the owner's file is not right: ${fileProblem}`}`,
+    `library: ${on ? (version === null ? library : `${library}, version ${version}`) : "not checked, because the channel is off"}`,
+    `paired: ${paired ? "yes, the session folder holds a paired device" : "no: pair it with gateway whatsapp setup"}`,
+    `connected: ${connected ? "yes, the gateway process that has the connection is running" : "no"}`,
   ];
-  output.result({ on, numbers, library }, () => lines.map((line) => look.quiet(line)).join("\n"));
+  output.result({ on, numbers, library, version, paired, connected }, () =>
+    lines.map((line) => look.quiet(line)).join("\n"),
+  );
   return EXIT.success;
+}
+
+/** The version of the installed library, or null when it is not found or is not that package. */
+function installedVersion(): string | null {
+  try {
+    return packageVersionAt(createRequire(import.meta.url).resolve(SOCKET_LIBRARY));
+  } catch {
+    // intentionally ignored: a library that cannot be found has no version to show.
+    return null;
+  }
 }
 
 /** The library is looked for, never loaded: finding it says that it can be installed, and nothing more. */

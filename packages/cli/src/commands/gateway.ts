@@ -2,25 +2,35 @@
  * `gateway`: the doors for other programs on this computer (plan H9, §13): the local API in the form of the OpenAI API, and signed webhooks.
  * Each has a switch of the owner and is off until it is turned. This command serves what is on, until Ctrl-C.
  */
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import { SystemClock } from "@harness/cron";
 import {
   answerWithTask,
   assertZeroExternalEgress,
+  type ChannelTransport,
   canonicalId,
   type Door,
   GATEWAY_FLAGS,
+  type GatewayMode,
   gatewayModeOf,
   isOn,
+  type LibraryModule,
+  librarySocket,
   listTokens,
   loadSocketLibrary,
+  MockTransport,
   memoryPortOf,
   type OptionalPort,
   type OwnerRules,
   ownerRulesOf,
+  pairedNumberAt,
+  pairedSessionAt,
+  pluginFolder,
+  SocketTransport,
   startLocalApi,
   startWebhooks,
   startWhatsapp,
+  TRAITS,
   type Trouble,
   VoiceProgram,
   WHATSAPP_FLAG,
@@ -81,9 +91,11 @@ ${BUDGET_HELP}`,
 async function serve(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   const noteLine = (line: string) => output.note(look.warn(line));
-  // The library mode is the real transport: it is refused here, or told what the library needs (see `connectWhatsapp`).
-  const isLibrary = io.env.APP_GATEWAY_MODE === "library";
-  if (!isLibrary) gatewayModeOf(io.env);
+  // `mock` is the played transport, `library` the real one. Without the variable, the library is used when a session is paired here.
+  const mode = gatewayModeOf(
+    io.env,
+    pairedSessionAt(join(pluginFolder(kernel.appHome), "session", "creds.json")),
+  );
   // What is wrong in the words is said before anything listens.
   const [port, hooksPort] = [
     portIn(given, "port", API_PORT),
@@ -94,10 +106,10 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   const system = await kernel.system();
   const { api: hasApi, webhooks: hasHooks } = await switched(system);
   const hasWhatsapp = await isOn(system, WHATSAPP_FLAG);
-  if (isLibrary) {
-    if (!hasWhatsapp) gatewayModeOf(io.env);
-    return libraryNeeded(system);
-  }
+  if (mode === "library" && !hasWhatsapp && io.env.APP_GATEWAY_MODE === "library")
+    throw new NotAvailable(
+      `the library mode needs the WhatsApp channel on: ${BRAND.command} flags set ${WHATSAPP_FLAG.flag_id} on`,
+    );
   if (!hasApi && !hasHooks && !hasWhatsapp)
     throw new NotAvailable(
       `everything here is switched off. For WhatsApp: ${BRAND.command} flags set ${WHATSAPP_FLAG.flag_id} on. For the local API: ${BRAND.command} flags set ${GATEWAY_FLAGS.api.flag_id} on. For webhooks: ${BRAND.command} flags set ${GATEWAY_FLAGS.webhooks.flag_id} on`,
@@ -148,6 +160,7 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
         words: wordsOf(given),
         localOnly: given.options["local-only"] === true,
         memory,
+        mode,
       });
       whatsapp = connected.channel;
       whatsappPorts = connected.ports;
@@ -227,20 +240,34 @@ const untilStopped = (interrupted: AbortSignal): Promise<void> =>
  * The library mode is the real transport. This build does not connect it: when the library is missing the owner is told what to install, and
  * when it is there the owner is told that the mock mode is the one that runs here. Both end with exit 6.
  */
-async function libraryNeeded(system: KernelClient): Promise<never> {
+/**
+ * The library's transport: the library is loaded (only when the switch is on, and only if it is there), the socket is made over it with the
+ * session of this plugin, and the channel connects it. Nothing connects here.
+ */
+async function libraryTransport(
+  system: KernelClient,
+  appHome: string,
+  account: string,
+  aliases: ReadonlyMap<string, string>,
+  note: (line: string) => void,
+): Promise<SocketTransport> {
+  let library: unknown;
   try {
-    await loadSocketLibrary(system);
+    library = await loadSocketLibrary(system);
   } catch (error) {
     throw new NotAvailable(`${messageOf(error)}. Next: ${BRAND.command} gateway whatsapp status`);
   }
-  throw new NotAvailable(
-    "this build connects WhatsApp only in the mock mode: set APP_GATEWAY_MODE=mock and APP_WHATSAPP_MOCK_URL",
-  );
+  const socket = librarySocket(library as LibraryModule, {
+    folder: join(pluginFolder(appHome), "session"),
+    note,
+  });
+  return new SocketTransport({ socket, account, traits: TRAITS, aliases });
 }
 
 /** Where the owner's free text runs: the project of the gateway, and the options of `run` that the owner chose for it. */
 interface WhatsappTask {
   readonly root: string;
+  readonly mode: GatewayMode;
   readonly words: readonly string[];
   readonly localOnly: boolean;
   /** The memory program of the owner, when the memory is installed; null otherwise. */
@@ -260,21 +287,18 @@ async function connectWhatsapp(
   note: (line: string) => void,
   task: WhatsappTask,
 ): Promise<{ channel: WhatsAppChannel; ports: readonly string[] }> {
-  const owner = canonicalId(io.env.APP_WHATSAPP_OWNER ?? "");
-  const account = canonicalId(io.env.APP_WHATSAPP_ACCOUNT ?? "");
-  if (owner === undefined || account === undefined)
-    throw new NotAvailable(
-      `the WhatsApp channel is on but has no numbers: set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT. Next: ${BRAND.command} gateway whatsapp status`,
-    );
-  const url = io.env.APP_WHATSAPP_MOCK_URL;
-  if (url === undefined || url === "")
-    throw new NotAvailable(
-      "the mock mode needs APP_WHATSAPP_MOCK_URL: the address of the played transport",
-    );
-  try {
-    assertZeroExternalEgress(url);
-  } catch (error) {
-    throw new NotAvailable(messageOf(error));
+  // The played transport needs its address; the library needs none, and its session is read where it is kept.
+  const url = io.env.APP_WHATSAPP_MOCK_URL ?? "";
+  if (task.mode === "mock") {
+    if (url === "")
+      throw new NotAvailable(
+        "the mock mode needs APP_WHATSAPP_MOCK_URL: the address of the played transport",
+      );
+    try {
+      assertZeroExternalEgress(url);
+    } catch (error) {
+      throw new NotAvailable(messageOf(error));
+    }
   }
   const project = { project_id: projectId(task.root), root: task.root };
   // The owner's file is read again at each start; a file that is wrong stops the start with its name.
@@ -284,6 +308,14 @@ async function connectWhatsapp(
   } catch (error) {
     throw new NotAvailable(messageOf(error));
   }
+  // The numbers: the owner's file first, then the environment; the account is the paired device's own number when a session is paired.
+  const owner = rules.owner ?? canonicalId(io.env.APP_WHATSAPP_OWNER ?? "");
+  const paired = pairedNumberAt(join(pluginFolder(appHome), "session"));
+  const account = paired ?? rules.account ?? canonicalId(io.env.APP_WHATSAPP_ACCOUNT ?? "");
+  if (owner === undefined || account === undefined)
+    throw new NotAvailable(
+      `the WhatsApp channel is on but has no numbers: write them in the owner's file, or set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT. Next: ${BRAND.command} gateway whatsapp status`,
+    );
   // The speech program hears the notes; its switches and the sound of a note come from the owner and from the transport.
   const speech = speechSettingOf(io.env, appHome);
   const voice = {
@@ -306,12 +338,17 @@ async function connectWhatsapp(
     voice,
   };
   if (task.memory !== null) ports.memory = memoryPortOf(task.memory);
+  const transport: ChannelTransport =
+    task.mode === "library"
+      ? await libraryTransport(system, appHome, account, rules.aliases, note)
+      : new MockTransport({ url, timeoutMs: 5_000, pollMs: 200, traits: TRAITS });
   const channel = await startWhatsapp({
     kernel: system,
     appHome,
-    env: { APP_GATEWAY_MODE: "mock" },
+    env: { APP_GATEWAY_MODE: task.mode },
     clock,
     url,
+    transport,
     account,
     ownerChat,
     rules: {

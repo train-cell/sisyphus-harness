@@ -79,13 +79,26 @@ export {
   OPTIONAL_PORTS,
   type OptionalPort,
   startWhatsapp,
+  TRAITS,
   type WhatsAppChannel,
   type WhatsAppOptions,
 } from "./whatsapp/channel.ts";
 export { allowApprovals, denyApprovals } from "./whatsapp/device.ts";
 export { removePluginFolder } from "./whatsapp/folder.ts";
 export { canonicalId } from "./whatsapp/identity.ts";
-export { loadSocketLibrary, SOCKET_LIBRARY, WHATSAPP_FLAG } from "./whatsapp/loader.ts";
+export {
+  connectionKeptAt,
+  type LibraryModule,
+  librarySocket,
+  pairedNumberAt,
+  pairedSessionAt,
+} from "./whatsapp/library-socket.ts";
+export {
+  loadSocketLibrary,
+  packageVersionAt,
+  SOCKET_LIBRARY,
+  WHATSAPP_FLAG,
+} from "./whatsapp/loader.ts";
 export {
   type MemoryClient,
   type MemoryHit,
@@ -119,6 +132,7 @@ export {
   type SetupStep,
   setupPlan,
 } from "./whatsapp/setup.ts";
+export { SocketTransport } from "./whatsapp/socket.ts";
 export {
   answerWithTask,
   type PhoneTask,

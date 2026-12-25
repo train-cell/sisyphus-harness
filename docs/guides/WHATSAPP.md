@@ -1,11 +1,11 @@
 # WhatsApp channel (M6.4)
 
-Status: built in part. This build has the channel on a mock transport only. No real WhatsApp connection exists in this repository, and nothing here pairs a phone.
+Status: built in part. Two transports exist: the played one (`mock`), which tests and demos use, and the library one (`library`), which is written and tested against a stand-in of the library. The library is not installed or run in this repository, no real WhatsApp connection has been made, and nothing here pairs a phone. The live check stays pending.
 
 ## What it does today
 
 - **Off by default.** The channel starts only when the owner turns on the flag `gateway.whatsapp`. Without the flag the start is refused, nothing is loaded, and no folder is made.
-- **Mock mode only.** `APP_GATEWAY_MODE=mock` is the only mode. Any other value is refused. A transport that is not on this computer (not a loopback address) is refused.
+- **Two modes.** `APP_GATEWAY_MODE=mock` is the played transport, used by tests and demos. `APP_GATEWAY_MODE=library` is the WhatsApp library through this plugin's socket. Without the variable the library mode is used when a session is paired on this computer, and the played one otherwise. The library mode needs the switch on and the library installed by the owner, and it never pairs by itself. Any other value is refused. A transport that is not on this computer (not a loopback address) is refused.
 - **Owner's commands.** `/status` (connections, disk, waiting questions) and `/models` (model profiles) are answered from the kernel's own figures.
 - **Approval cards.** When the kernel has an open question, the owner gets a card with a number (`SIS-n`) and the question's short code. Replies: `diff SIS-n`, `approve SIS-n CODE`, `reject SIS-n <reason>`. Until the owner has paired the account (`gateway whatsapp allow-approvals`), the card says to answer at the computer, with the command, and an answer from WhatsApp is not sent on. Answers in Greek (`δες`, `ενέκρινε`, `απέρριψε`) work the same way.
 - **Refusals.** A reply is refused when it quotes another message, comes from another chat, comes before its card, has a wrong code, or stands alone as a bare code. A closed question is refused as closed. Unknown senders and group messages get no answer.
@@ -28,6 +28,8 @@ The owner sets the rules of the channel in one file: `$APP_HOME/gateways/whatsap
 | `subscriptions.max_days` | the longest subscription, in days | 1 | a whole number from 1 to 30 |
 | `timezone` | the zone of the owner, for reminders and quiet hours | the zone of this computer | a zone name such as `Europe/Athens` |
 | `aliases` | the phone number of a person who appears to the channel as `lid:NUMBER` | none | `lid:NUMBER` mapped to a phone number |
+| `owner` | the owner's phone number, whose messages are the owner's | `APP_WHATSAPP_OWNER` | a phone number, its digits with the country code |
+| `account` | the number of the account that the channel uses | the paired session's own number when a session is paired; then this file; then `APP_WHATSAPP_ACCOUNT` | a phone number |
 
 No other key is accepted: a key that the owner cannot set stops the start, and its name is said.
 
@@ -59,6 +61,10 @@ Everything the plugin keeps is below `$APP_HOME/gateways/whatsapp/`, mode 0700 (
 ## Notice
 
 Before the first real use the owner must read the notice: WhatsApp may restrict or ban accounts that automate messages. The setup words say so in Greek and in English.
+
+## Status lines
+
+`gateway whatsapp status` prints these lines: `channel:` (the switch), `numbers:` (given in the owner's file, by the paired session or in the environment), `library:` (installed, with its version; not checked while the switch is off), `paired:` (the session folder holds a paired device) and `connected:`. `connected` is yes only while the gateway process that wrote `connection.json` in the plugin folder is alive. That file holds the process number and the connected flag, and no message or phone number. A process that stopped without closing leaves no connection.
 
 ## The library: Baileys 7.3.0 (read, not installed)
 
@@ -100,4 +106,4 @@ The shapes the adapter uses, in 7.3.0 (file and line in the package):
 - **The socket** (`socket.ts`) holds the calls the plugin makes to the WhatsApp library and nothing else, the mapping of a raw message to the core's shape (forwarded, edited, bot, own echo, voice note, mention), and the marks of its own parts (`outgoing.ts`). The library is not installed and not loaded here. Its raw shapes must be checked with the real library before its first use (pending-live). A send that throws is uncertain, and `lookup` decides.
 - **A change between the card and the yes** is refused when the run uses the approval, not at the yes: a changed file gives `ERR_APPROVAL_DRIFT`, and a commit of the project in between gives `ERR_STALE_BASE` (trace R68). The kernel is not changed for this.
 
-Tests: `packages/gateways/test/whatsapp/`. Run them with `APP_GATEWAY_MODE=mock` and a kernel binary built from this worktree.
+Tests: `packages/gateways/test/whatsapp/`. Run them with a kernel binary built from this worktree. Tests and demos set `APP_GATEWAY_MODE=mock`: the process helper does so unless a test asks for another mode. A test that reaches the library mode without a module of its own fails, because the library is not installed here; the test `in the library mode without the library` shows that.

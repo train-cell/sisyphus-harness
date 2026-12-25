@@ -116,6 +116,65 @@ export interface LibrarySocketOptions {
 }
 
 /** The session must be `gateways/whatsapp/session` under the home of the program, and nowhere else. */
+/**
+ * The connection of the gateway process, kept in a file of the plugin next to the confirmations. The status command reads it, and believes
+ * `connected` only while the process that wrote it is alive. The file holds no number and no text.
+ */
+export function connectionKeptAt(file: string): boolean {
+  try {
+    const kept = JSON.parse(readFileSync(file, "utf8")) as { connected?: unknown; pid?: unknown };
+    if (kept.connected !== true || typeof kept.pid !== "number") return false;
+    process.kill(kept.pid, 0);
+    return true;
+  } catch {
+    // intentionally ignored: a file that is missing, broken or of a process that has ended says that nothing is connected.
+    return false;
+  }
+}
+
+/**
+ * The number of the paired account, from the session's own credentials (their `me` id), or null when no device is paired there. Nothing
+ * else of the credentials is read.
+ */
+export function pairedNumberAt(folder: string): string | null {
+  try {
+    const creds = JSON.parse(readFileSync(join(folder, "creds.json"), "utf8")) as {
+      registered?: unknown;
+      me?: { id?: unknown };
+    };
+    if (creds.registered !== true || typeof creds.me?.id !== "string") return null;
+    const digits = creds.me.id.split(":")[0]?.split("@")[0] ?? "";
+    return /^\d+$/.test(digits) ? digits : null;
+  } catch {
+    // intentionally ignored: no credentials, or unreadable ones, give no paired number.
+    return null;
+  }
+}
+
+/** True when the session folder holds credentials that say the device is paired. Nothing else is read. */
+export function pairedSessionAt(folder: string): boolean {
+  try {
+    const creds = JSON.parse(readFileSync(join(folder, "creds.json"), "utf8")) as {
+      registered?: unknown;
+    };
+    return creds.registered === true;
+  } catch {
+    // intentionally ignored: no credentials, or unreadable ones, are not a paired session.
+    return false;
+  }
+}
+
+function keepConnection(file: string, connected: boolean): void {
+  const tmp = `${file}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify({ connected, pid: process.pid }), { mode: 0o600 });
+    chmodSync(tmp, 0o600);
+    renameSync(tmp, file);
+  } catch {
+    // intentionally ignored: a folder that is not there (a close before any start) has no connection to keep; status then reads "not connected".
+  }
+}
+
 export function checkSessionFolder(folder: string): void {
   const inside =
     basename(dirname(dirname(folder))) === "gateways" && basename(dirname(folder)) === "whatsapp";
@@ -265,9 +324,11 @@ export function librarySocket(
     if (id.startsWith(OWN_ID_PREFIX)) confirmed.add(id);
   };
 
+  const connectionFile = join(dirname(folder), "connection.json");
   const onUpdate = (update: ConnectionUpdate): void => {
     if (update.connection === "open") {
       isOpen = true;
+      keepConnection(connectionFile, true);
       pause = FIRST_PAUSE_MS;
       note("whatsapp: connected");
       whenOpen?.resolve();
@@ -276,6 +337,7 @@ export function librarySocket(
     }
     if (update.connection !== "close") return;
     isOpen = false;
+    keepConnection(connectionFile, false);
     const code = update.lastDisconnect?.error?.output?.statusCode;
     if (
       code === library.DisconnectReason.loggedOut ||
@@ -390,6 +452,7 @@ export function librarySocket(
       if (retry !== undefined) clearTimeout(retry);
       retry = undefined;
       isOpen = false;
+      keepConnection(connectionFile, false);
       current?.end(undefined);
       current = undefined;
     },
