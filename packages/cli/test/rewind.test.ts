@@ -78,4 +78,19 @@ describe("rewind", () => {
     expect(none.exit).toBe(0);
     expect(none.out).toContain("nothing to bring back");
   });
+
+  it("the record of a rewind is a run with no tool and one check, the person's yes, and it has succeeded", async () => {
+    await shop.scene([writes("r.txt", "μία\n", "c1"), says(text("Έγινε."))]);
+    const made = await shop.cli(["run", "Γράψε το r", "-m", "accept-edits", "--json"]);
+    expect(made.exit).toBe(0);
+    const { run_id } = made.json() as { run_id: string };
+    const back = await shop.cli(["rewind", run_id, "--yes", "--json"]);
+    expect(back.exit).toBe(0);
+    const { rewind } = back.json() as { rewind: string };
+    const record = await shop.at.system.call("run.get", { run_id: rewind });
+    expect(record.contract.tool_classes).toEqual([]);
+    expect(record.contract.editable_scope).toEqual([]);
+    expect(record.contract.acceptance_checks.map((check) => check.kind)).toEqual(["person"]);
+    expect(record.receipt?.terminal_state).toBe("succeeded");
+  });
 });

@@ -83,7 +83,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const records = await recordsFrom(owner, system, where.session, where.run);
   const plan = await planRewind(where.root, records, target);
   if (plan.actions.length === 0) {
-    output.result(emptyOf(plan), () => look.quiet(`nothing to bring back: ${summaryOf(plan)}`));
+    const said = summaryOf(plan);
+    output.result(emptyOf(plan), () =>
+      look.quiet(said === "nothing to bring back" ? said : `nothing to bring back: ${said}`),
+    );
     return EXIT.success;
   }
   if (given.options.yes !== true) {
@@ -112,14 +115,20 @@ async function applying(
     project: where.project,
     base_revision: null,
     contract_revision: 1,
-    goal: `rewind of ${where.run}`,
-    // The kernel asks for one check. It is never run: the record of the rewind has no model and no tool.
+    goal: `Rewind of run ${shortId({ run_id: where.run })}`,
+    // The one check is the person's yes, which is passed below. The run has no tool and writes no file of its own.
     acceptance_checks: [
-      { check_id: "none", kind: "command", description: "none", target: "true", required: false },
+      {
+        check_id: "person",
+        kind: "person",
+        description: "the person asked for this rewind",
+        target: "rewind",
+        required: true,
+      },
     ],
     mode: "ask",
-    editable_scope: ["."],
-    tool_classes: ["read", "shell"],
+    editable_scope: [],
+    tool_classes: [],
     privacy: { local_only: true, allowed_providers: [] },
     caps: {},
   };
@@ -142,7 +151,9 @@ async function applying(
     );
     const receipt = receiptOf(contract, {
       stop: null,
-      results: [],
+      results: [
+        { check_id: "person", outcome: "passed", detail: "the person asked for this rewind" },
+      ],
       answer: [],
       ...(await store.account()),
       usage: NO_USE,
@@ -245,15 +256,20 @@ const emptyOf = (plan: Plan): Done => ({
   failed: [],
 });
 
-function summaryOf(plan: Plan): string {
+/** What a plan does, in words that are right for 0, 1 and 2 of each kind. A note of the path "." is a command, not a file. */
+export function summaryOf(plan: Plan): string {
   const back = plan.actions.filter((action) => action.to !== null).length;
   const away = plan.actions.length - back;
-  return [
-    `${count(back, "file")} back`,
-    `${count(away, "file")} taken away`,
-    `${count(plan.kept.length, "file")} kept, changed by a person`,
-    `${count(plan.unknown.length, "file")} not touched, state unknown`,
-  ].join(", ");
+  const files = plan.unknown.filter((note) => note.path !== ".").length;
+  const commands = plan.unknown.length - files;
+  const parts = [
+    back > 0 ? `${count(back, "file")} back` : null,
+    away > 0 ? `${count(away, "file")} taken away` : null,
+    plan.kept.length > 0 ? `${count(plan.kept.length, "file")} kept: changed by a person` : null,
+    files > 0 ? `${count(files, "file")} not touched, state unknown` : null,
+    commands > 0 ? `${count(commands, "command")} whose changes nobody knows` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length === 0 ? "nothing to bring back" : parts.join(", ");
 }
 
 function doneText(done: Done, look: Look): string {
@@ -263,7 +279,14 @@ function doneText(done: Done, look: Look): string {
     ),
     ...done.kept.map((note) => look.warn(wrapped(`! kept ${note.path}: ${note.why}`, look.width))),
     ...done.unknown.map((note) =>
-      look.warn(wrapped(`! not touched ${note.path}: ${note.why}`, look.width)),
+      look.warn(
+        wrapped(
+          note.path === "."
+            ? `! not touched: ${note.why}`
+            : `! not touched ${note.path}: ${note.why}`,
+          look.width,
+        ),
+      ),
     ),
     ...done.failed.map((note) => look.bad(wrapped(`✗ ${note.path}: ${note.why}`, look.width))),
   ];
