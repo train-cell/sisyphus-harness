@@ -174,6 +174,8 @@ fn what_is_not_known_is_said() {
         ),
     ]);
     std::fs::write(project.root().join("d.py"), b"\xe1\xe2 = 1\n").unwrap();
+    // Whoever had read this one would say that it is no text.
+    std::fs::write(project.root().join("huge.py"), vec![0xe1; (1 << 20) + 1]).unwrap();
     let mut project = project;
     project.update();
     let impact = project.impact("one", 1);
@@ -185,6 +187,7 @@ fn what_is_not_known_is_said() {
         .collect();
     for wanted in [
         ("big.py", GapKind::TooLarge),
+        ("huge.py", GapKind::TooLarge),
         ("d.py", GapKind::Unreadable),
         ("b.py", GapKind::DynamicCall),
         ("c.py", GapKind::Syntax),
