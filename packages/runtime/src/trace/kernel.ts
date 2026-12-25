@@ -161,7 +161,7 @@ export class KernelTrace implements RunTrace {
         end_ns: this.#ns(Math.max(started, finished)),
         status,
         // The lease of the worker is on every row, so a row says which worker wrote it.
-        attributes: { lease_epoch: this.#epoch, ...attributes, ...given },
+        attributes: { lease_epoch: this.#epoch, turn_index: turn, ...attributes, ...given },
         events: [],
       };
       if (name === NAME_OF_TURN) this.#hold(row);

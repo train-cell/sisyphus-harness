@@ -24,7 +24,7 @@ beforeAll(async () => {
 afterEach(closeReplays);
 afterAll(() => shop.close());
 
-it("a run of 200 turns with a tool call in each of 199 of them writes 599 spans, and counts every one it does not store", async () => {
+it("a run of 200 turns with a tool call in each of 199 of them writes 999 spans, and counts every one it does not store", async () => {
   // The default cap is 200 turns: 199 turns that read a file, and the last one that answers. Reads ask nobody, so the run never waits.
   const turns: unknown[] = [];
   for (let number = 1; number <= 199; number += 1) {
@@ -56,10 +56,13 @@ it("a run of 200 turns with a tool call in each of 199 of them writes 599 spans,
   expect(count("harness.turn")).toBe(200);
   expect(count("harness.llm.call")).toBe(200);
   expect(count("harness.tool.exec")).toBe(199);
-  // Nothing goes missing without a count: the spans stored plus the lost ones are the 599 that were written. On a busy
+  // Each request is counted once and its slots are written once: 200 + 200 + 199 + 200 + 200 = 999.
+  expect(count("harness.tokenizer.count")).toBe(200);
+  expect(count("harness.context.append")).toBe(200);
+  // Nothing goes missing without a count: the spans stored plus the lost ones are the 999 that were written. On a busy
   // computer the last few writes can miss the setting of the end of the run; then the count stands in the last turn.
   const [last] = spans.filter((span) => span.name === "harness.turn").slice(-1);
   const lost = last?.attributes.lost_spans;
   expect(typeof lost).toBe("number");
-  expect(spans.length + (lost as number)).toBe(599);
+  expect(spans.length + (lost as number)).toBe(999);
 }, 170_000);

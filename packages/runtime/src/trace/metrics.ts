@@ -22,20 +22,47 @@ export interface TraceMetrics {
   readonly harness_llm_ttft_seconds: Measured;
   /** Decode speeds in tokens per second, over the attempts that measured one. */
   readonly harness_llm_decode_tps: Measured;
-  /** Null: this branch does not write `harness.tokenizer.count` yet, so there is nothing to compare the count with. */
+  /**
+   * Mean absolute error of the counted prompt against the provider's prompt tokens, over the turns that have both.
+   * Null: nothing measured yet (no turn with a count and a provider number).
+   */
   readonly harness_tokenizer_mape_ratio: number | null;
-  /** Null: this branch does not write `harness.compaction` yet, so there is no recall check to count. */
+  /**
+   * Share of the compactions whose pinned fields matched after the compaction. Null: nothing measured yet (no compaction
+   * with the check in the trace).
+   */
   readonly harness_compaction_recall_ratio: number | null;
 }
 
-/** Adds up the numbers of the spans of one or more traces. */
+/** Adds up the numbers of the spans of one trace (one run). */
 export function metricsOf(spans: readonly SpanRow[]): TraceMetrics {
   const ttft = { count: 0, sum: 0 };
   const decode = { count: 0, sum: 0 };
   const turns = new Set<unknown>();
+  // The count of each turn, and the provider's prompt tokens of each turn: the first attempt that reported them.
+  const counted = new Map<unknown, number>();
+  const reported = new Map<unknown, number>();
+  const checks = { passed: 0, checked: 0 };
   for (const span of spans) {
     if (span.name === "harness.turn") turns.add(span.attributes.turn_index);
+    if (span.name === "harness.tokenizer.count") {
+      const tokens = span.attributes.predicted_tokens;
+      if (typeof tokens === "number" && !counted.has(span.attributes.turn_index)) {
+        counted.set(span.attributes.turn_index, tokens);
+      }
+    }
+    if (span.name === "harness.compaction") {
+      const verified = span.attributes.recall_verified;
+      if (typeof verified === "boolean") {
+        checks.checked += 1;
+        if (verified) checks.passed += 1;
+      }
+    }
     if (span.name !== "harness.llm.call") continue;
+    const prompt = span.attributes.prompt_tokens;
+    if (typeof prompt === "number" && prompt > 0 && !reported.has(span.attributes.turn_index)) {
+      reported.set(span.attributes.turn_index, prompt);
+    }
     const ttftMs = span.attributes.ttft_ms;
     if (typeof ttftMs === "number") {
       ttft.count += 1;
@@ -47,11 +74,19 @@ export function metricsOf(spans: readonly SpanRow[]): TraceMetrics {
       decode.sum += tps;
     }
   }
+  let errors = 0;
+  let measured = 0;
+  for (const [turn, tokens] of counted) {
+    const actual = reported.get(turn);
+    if (actual === undefined) continue;
+    measured += 1;
+    errors += Math.abs(tokens - actual) / actual;
+  }
   return {
     harness_turns_total: turns.size,
     harness_llm_ttft_seconds: ttft,
     harness_llm_decode_tps: decode,
-    harness_tokenizer_mape_ratio: null,
-    harness_compaction_recall_ratio: null,
+    harness_tokenizer_mape_ratio: measured === 0 ? null : errors / measured,
+    harness_compaction_recall_ratio: checks.checked === 0 ? null : checks.passed / checks.checked,
   };
 }
