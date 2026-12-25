@@ -6,6 +6,7 @@ import {
   atTerminal,
   CHECK,
   GIVEN,
+  namesOnBranch,
   OURS,
   onBranch,
   REST,
@@ -30,8 +31,8 @@ const run = () => shop.cli(["run", "Δύο φάκελοι", ...GIVEN, ...CHECK],
 const CONTROLS = ["\u0001", "\u001b]", "\u0007"];
 
 describe("a program that pours out", () => {
-  it("more files than the record can name: its part goes back, and the task goes on", async () => {
-    await shop.scene([...OURS, ...REST]);
+  it("more files than the record can name: all of them are taken when our own agent finds nothing", async () => {
+    await shop.scene([...OURS, verdict()]);
     willDo(
       shop,
       `mkdir -p one; echo καλό > one/x.txt
@@ -46,7 +47,8 @@ i=0; while [ $i -lt 1500 ]; do : > "one/ένα-αρχείο-με-πολύ-μακ
     expect((files as string[]).length).toBeGreaterThan(100);
     expect((files as string[]).length + Number(more_files)).toBe(1_501);
     expect(longest(first?.events ?? [])).toBeLessThan(LONGEST_LINE);
-    expect(onBranch(shop, "one/x.txt")).toBe("καλό από εμάς\n");
+    expect(onBranch(shop, "one/x.txt")).toBe("καλό\n");
+    expect(namesOnBranch(shop, "one")).toHaveLength(1_501);
     const outside = (await runsIn(shop)).filter(({ parent_run_id }) => parent_run_id !== null);
     const stories = await Promise.all(
       outside.map(async ({ run_id }) => flat(await shop.cli(["inspect", run_id]))),

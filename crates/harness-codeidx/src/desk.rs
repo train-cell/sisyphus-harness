@@ -10,6 +10,7 @@
 //! changed since the last one.
 
 use crate::changes::Watch;
+use crate::index::Earlier;
 use crate::{Asked, Graph, Impact, Index, Symbol, Updated, files_of};
 use harness_edit::{Edit, EditError};
 use serde::Deserialize;
@@ -57,6 +58,9 @@ enum Question {
         #[serde(default)]
         symbols: Vec<String>,
         hops: u8,
+        /// The question is about the project as it was while these files had these texts.
+        #[serde(default)]
+        before: Vec<Earlier>,
     },
     Search {
         text: String,
@@ -189,7 +193,8 @@ impl Desk {
                 paths,
                 symbols,
                 hops,
-            } => self.impact(paths, symbols, hops),
+                before,
+            } => self.impact(paths, symbols, hops, &before),
             Question::Search { text, limit } => {
                 self.refresh()?;
                 let found = Graph::of(&self.index).search(&text, limit.min(MOST_FOUND));
@@ -208,7 +213,13 @@ impl Desk {
         files_of(&self.root).map_err(|error| Refusal::new("ERR_CODE_INDEX", error.to_string()))
     }
 
-    fn impact(&mut self, paths: Vec<String>, symbols: Vec<String>, hops: u8) -> Answer {
+    fn impact(
+        &mut self,
+        paths: Vec<String>,
+        symbols: Vec<String>,
+        hops: u8,
+        before: &[Earlier],
+    ) -> Answer {
         if !(1..=2).contains(&hops) {
             return Err(Refusal::new("ERR_CODE_QUESTION", "hops is 1 or 2"));
         }
@@ -217,7 +228,10 @@ impl Desk {
         let asked: Vec<Asked> = files
             .chain(symbols.into_iter().map(Asked::Symbol))
             .collect();
-        let Some(impact) = Graph::of(&self.index).impact(&asked, hops) else {
+        let found = self
+            .index
+            .as_before(before, |index| Graph::of(index).impact(&asked, hops));
+        let Some(impact) = found else {
             let text = "the index has nothing of this name. Search for a part of it";
             return Err(Refusal::new("ERR_CODE_UNKNOWN", text));
         };

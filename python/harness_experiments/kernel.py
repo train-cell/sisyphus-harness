@@ -11,7 +11,7 @@ import secrets
 import subprocess
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -30,10 +30,10 @@ START_S, END_S = 60.0, 30.0
 NOT_UP = frozenset({"ERR_KERNEL_NOT_RUNNING", "ERR_CONNECTION_LOST"})
 
 
-def kernel_binary() -> Path:
+def kernel_binary(kinds: Sequence[str] = ("release", "debug")) -> Path:
     named = os.environ.get("HARNESS_KERNEL_BIN")
     places = [Path(named)] if named else []
-    places += [ROOT / f".cache/target/{kind}/harness-kernel" for kind in ("release", "debug")]
+    places += [ROOT / f".cache/target/{kind}/harness-kernel" for kind in kinds]
     for place in places:
         if place.is_file():
             return place
@@ -75,20 +75,31 @@ def _forget_names(base: Path) -> None:
 @contextmanager
 def registry(home: Path, base: Path) -> Iterator[KernelClient]:
     """The kernel of `home`, and a connection to it as the program."""
+    with serving(home, base, kernel_binary()) as (_, client):
+        yield client
+
+
+@contextmanager
+def serving(
+    home: Path, base: Path, binary: Path, env: Mapping[str, str] | None = None
+) -> Iterator[tuple[Path, KernelClient]]:
+    """A kernel for `home`, the short name under which it serves, and a connection to it as the
+    program."""
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
     name = base / f"h-{secrets.token_hex(4)}"
     name.symlink_to(home, target_is_directory=True)
     try:
         # It ends when this pipe closes, so it never outlives this program.
         kernel = subprocess.Popen(
-            [str(kernel_binary()), "--app-home", str(name), "--stop-when-stdin-closes"],
+            [str(binary), "--app-home", str(name), "--stop-when-stdin-closes"],
+            env=None if env is None else {**os.environ, **env},
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
         try:
             with _connect(kernel, name) as client:
-                yield client
+                yield name, client
         finally:
             _stop(kernel)
     finally:

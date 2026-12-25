@@ -28,6 +28,8 @@ enum Event {
     Hide(PathBuf, PathBuf),
     /// The step fails, as on a full disk or a locked ledger.
     Fail(PromotionState),
+    /// Whoever keeps the journal does not let the switch end, because the change that it brings has ended.
+    Refuse,
 }
 
 /// A journal on disk with one event that happens at the first step that it fits.
@@ -36,6 +38,7 @@ struct Meddled {
     event: Mutex<Option<Event>>,
 }
 
+// stands in: a full disk, or a person who saves a file, at one exact step of the switch
 impl Journal for Meddled {
     fn prepare(&self, row: &PromotionJournal) -> Result<(), StoreError> {
         self.journal.prepare(row)?;
@@ -43,7 +46,7 @@ impl Journal for Meddled {
         match &*event {
             Some(Event::Edit(path, text)) => fs::write(path, text).expect("the person saves"),
             Some(Event::Hide(from, to)) => fs::rename(from, to).expect("the file is moved"),
-            Some(Event::Fail(_)) | None => return Ok(()),
+            Some(Event::Fail(_) | Event::Refuse) | None => return Ok(()),
         }
         *event = None;
         Ok(())
@@ -54,6 +57,13 @@ impl Journal for Meddled {
         if matches!(&*event, Some(Event::Fail(step)) if *step == to) {
             *event = None;
             return Err(StoreError::new(ErrorCode::LowDisk, "no space left"));
+        }
+        // It stays a no, however often somebody asks.
+        if matches!(&*event, Some(Event::Refuse)) && to == PromotionState::Finalized {
+            return Err(StoreError::new(
+                ErrorCode::InvalidTransition,
+                "it has ended",
+            ));
         }
         self.journal.move_to(id, to, at)
     }
@@ -242,6 +252,38 @@ fn a_switch_that_fails_in_the_middle_is_decided_at_once() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .filter(|name| name.starts_with("live."));
     assert_eq!(names.count(), 0, "no folder of a switch stays");
+}
+
+#[test]
+fn a_switch_that_the_journal_does_not_let_end_is_put_back_at_once() {
+    let bench = Bench::new();
+    let (first, second) = bench.promoted("tool-refuse");
+    let new = bench.stage("tool-new", "δεύτερη").unwrap();
+    bench.happens(Event::Refuse);
+    for (artifact, version) in [("tool-refuse", &second), ("tool-new", &new)] {
+        let refused = bench.store.artifacts.promote(artifact, version);
+        assert_eq!(
+            refused.expect_err("its change has ended").code(),
+            ErrorCode::InvalidTransition
+        );
+        assert!(bench.journal.list_open().unwrap().is_empty(), "{artifact}");
+        let names = fs::read_dir(artifact_dir(&bench.root, artifact))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        let of_the_switch = names.filter(|name| name.starts_with("live.")).count();
+        assert_eq!(of_the_switch, 0, "{artifact}");
+    }
+    assert_eq!(read_pointer(&bench.root, "tool-refuse"), first);
+    assert_eq!(text(&bench.live_file("tool-refuse")), "πρώτη");
+    assert_eq!(bench.store.artifacts.current("tool-new").unwrap(), None);
+    assert!(!live_dir(&bench.root, "tool-new").exists());
+    // The next one works.
+    *bench.journal.event.lock().unwrap() = None;
+    bench
+        .store
+        .artifacts
+        .promote("tool-refuse", &second)
+        .unwrap();
 }
 
 #[test]

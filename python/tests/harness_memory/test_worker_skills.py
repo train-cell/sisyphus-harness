@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 from harness_memory.curator import desk
+from harness_memory.vault.index import Json
 from tests.harness_memory.memory_support import PROJECT, Lab, Program
-from tests.harness_memory.skill_support import made_skill, model_with_a_tokenizer
+from tests.harness_memory.skill_support import made_skill, model_with_a_tokenizer, promoted
 
 
 def test_a_request_finds_its_skill_and_gets_its_text(program: Program) -> None:
@@ -105,3 +106,37 @@ def test_the_skills_of_a_turn_are_read_once(
     made_skill(tmp_path, "three", header="metadata: {triggers-en: do three}\n")
     monkeypatch.setattr(desk, "FRESH_SECONDS", 0.0)
     assert ours.choose_skill("do three")["skill"] == "skill.three"
+
+
+def test_a_session_has_the_version_that_it_is_given(lab: Lab) -> None:
+    """Which one that is says the kernel (`promotion.versions`)."""
+    name = "skill.tides"
+
+    def written(body: str) -> str:
+        promoted(lab, name, body=body, header='metadata: {triggers-el: "παλίρροια"}\n')
+        found = lab.system.call("store.list_artifacts", {"limit": 200, "cursor": None})
+        digest: str = found["items"][0]["current_sha256"]
+        return digest
+
+    old, new = written("Παλιά."), written("Νέα.")
+    program = Program(lab.home)
+    ask = "διάβασε την παλίρροια"
+    assert program.ok("choose_skill", request=ask)["skill"] == name
+    assert "Νέα." in program.ok("open_skill", skill=name)["text"]
+    for version, text in ((old, "Παλιά."), (new, "Νέα.")):
+        opened = program.ok("open_skill", skill=name, versions={name: version})
+        assert text in opened["text"]
+        assert opened["folder"].endswith(f"versions/{version}")
+    # An empty text says that this session goes on without the skill, and the next one has it again.
+    assert program.ok("choose_skill", request=ask, versions={name: ""})["skill"] == ""
+    assert program.code("open_skill", skill=name, versions={name: ""}) == "ERR_NOT_FOUND"
+    assert program.ok("choose_skill", request=ask)["skill"] == name
+    assert program.end() == (0, "")
+
+
+@pytest.mark.parametrize(
+    "versions",
+    [{"skill.a/../../b": "a" * 64}, {"skill.a": "../live"}, {"rule.a": ""}, {"skill.a": 3}],
+)
+def test_a_version_is_no_way_to_another_folder(program: Program, versions: Json) -> None:
+    assert program.code("choose_skill", request="x", versions=versions) == "ERR_SCHEMA_PATTERN"

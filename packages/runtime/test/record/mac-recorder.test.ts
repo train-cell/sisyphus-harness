@@ -40,9 +40,11 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
+// stands in: the program that sees the screen of a person. It is a real program with the same lines.
 function standIn(script: Script, patience = { readyMs: 20_000, leaveMs: 200 }): ProgramRecorder {
   const file = join(folder, "script.json");
   writeFileSync(file, JSON.stringify(script));
+  // watches: the real start of a program, so that the test can end it.
   const start: Start = (program) => {
     const child = startProgram(program);
     children.push(child);
@@ -63,7 +65,7 @@ const hasEnded = () =>
   children.every((child) => child.exitCode !== null || child.signalCode !== null);
 const WORK = events(...inApp("Shop", "Order"), click("Export"));
 
-/** Would start a program. A test in which it is called has failed. */
+/** stands in: the start of a program that would see the screen of a person. A test in which it is called has failed. */
 const nobody: Start = (program) => {
   throw new Error(`${program.command} was started`);
 };
@@ -93,6 +95,7 @@ describe("the real recorder", () => {
 
   it("would start this one program, and tells the list of processes nothing about the workflow", async () => {
     const asked: string[] = [];
+    // stands in: the start of the program that sees the screen of a person, which no test may do.
     const start: Start = ({ command, args }) => {
       asked.push(command, ...args);
       throw new Error("not in a test");

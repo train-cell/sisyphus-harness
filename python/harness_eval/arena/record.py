@@ -24,7 +24,9 @@ from harness_eval.usage import PriceTable
 
 
 def utc_now() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    """In the form of the kernel, so that the two can be compared: a run begins after its trial was
+    registered, and both can fall into one second."""
+    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 @dataclass(frozen=True)
@@ -89,7 +91,7 @@ def hardware() -> dict[str, Any]:
     }
 
 
-def _arm_json(arm: Arm) -> dict[str, Any]:
+def arm_json(arm: Arm) -> dict[str, Any]:
     route = arm.permitted_route
     return {
         "version": arm.version,
@@ -141,7 +143,7 @@ def identity(
         "suite_sha256": suite.digest,
         "judge_sha256": code_sha256,
         "python_sha256": python_sha256,
-        "arms": {arm.name: _arm_json(arm) for arm in arms},
+        "arms": {arm.name: arm_json(arm) for arm in arms},
         "settings": settings.as_json(),
         "limits": limits_of(suite),
         "labels": labels.as_json(),

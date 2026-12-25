@@ -14,7 +14,7 @@ import { validate } from "../validate.ts";
 
 /** What a checker accepts, as plain JSON. */
 export type Desc =
-  | { readonly t: "str" | "int" | "num" | "bool" | "json" | "never" }
+  | { readonly t: "str" | "int" | "num" | "bool" | "json" }
   | { readonly t: "lit"; readonly v: string | number | boolean }
   | { readonly t: "enum"; readonly v: readonly string[] }
   | { readonly t: "list"; readonly of: Desc }
@@ -199,11 +199,6 @@ function checkJson(value: unknown, path: string, depth: number): void {
   }
   refuse("ERR_SCHEMA_TYPE", path, "must be JSON");
 }
-
-/** A method that never answers: every answer it could send is refused. */
-export const never = described<never>({ t: "never" }, (_value, path) =>
-  refuse("ERR_SCHEMA_TYPE", path, "this method never answers with a result"),
-);
 
 /**
  * A write's `command_id`: the envelope of the call, not a member of its type. The kernel takes it out before it checks

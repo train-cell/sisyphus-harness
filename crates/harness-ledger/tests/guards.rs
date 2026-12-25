@@ -175,6 +175,7 @@ fn an_effect_is_reconciled_only_under_its_own_run() {
 fn experiment(max_attempts: i64) -> NewExperiment {
     NewExperiment {
         experiment_id: "exp-one".into(),
+        candidate_id: None,
         hypothesis: "η νέα εντολή λύνει περισσότερα".into(),
         primary_outcome: "solved".into(),
         margin: 0.05,
@@ -321,8 +322,8 @@ fn a_candidate_is_proposed_once_and_its_records_need_it() {
     let (_home, ledger) = common::fresh();
     let unknown = economics::set(&ledger, &costs("cand-one", 1.0));
     assert_eq!(code(unknown), "ERR_NOT_FOUND");
-    let uncounted = canary::count_session(&ledger, "cand-one", true);
-    assert!(matches!(uncounted, Err(LedgerError::NotFound(name)) if name.contains("canary")));
+    let unwatched = canary::get(&ledger, "cand-one");
+    assert!(matches!(unwatched, Err(LedgerError::NotFound(name)) if name.contains("canary")));
     candidates::propose(&ledger, &candidate()).unwrap();
     let twice = candidates::propose(&ledger, &candidate());
     assert_eq!(code(twice), "ERR_COMMAND_CONFLICT");

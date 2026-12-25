@@ -95,7 +95,10 @@ function bigAnswer(): Buffer {
   );
 }
 
-/** Starts the fake at `<home>/run/kernel.sock`. The owner token file must already exist there. */
+/**
+ * Starts the fake at `<home>/run/kernel.sock`. The owner token file must already exist there.
+ * stands in: a kernel that breaks its own protocol or dies at one exact moment, which ours does not do.
+ */
 export async function startFakeKernel(
   home: string,
   script: Script,

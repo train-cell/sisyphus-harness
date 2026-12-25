@@ -12,11 +12,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from harness_eval.gate.trial import FIX
 from harness_evolve.clock import SimClock
 from harness_evolve.observe.cases import CHANGE, FAILURE, Case, Occasion
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.observe.reproduce import Reproduction, Tries
 from harness_evolve.propose import NoProposal, Proposal, Proposer
+from harness_evolve.propose.operators import Draft
+from harness_evolve.propose.part import FILE_OF, RULE, Part
+from harness_evolve.propose.stage import stage
 from harness_evolve.propose.writer import CommandWriter, Model
 from harness_protocol.client import KernelClient, Token
 from tests.harness_evolve.observe.evolve_support import (
@@ -122,6 +126,26 @@ class Desk:
         self.owner.call("guards.set_killswitch", wish)
 
 
+def goes_live(desk: Desk, artifact_id: str, sha256: str) -> None:
+    """As the way into use will do it later, with the real switch of the store. No kernel runs
+    meanwhile."""
+    probe = kernel_binary().with_name("store-probe")
+    with desk.work.lab.stopped():
+        done = subprocess.run(
+            [probe, desk.home / "store", "promote", artifact_id, sha256],
+            capture_output=True, text=True, check=False, timeout=PATIENCE_S,
+        )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+
+
+def taught(desk: Desk, name: str, lines: list[str]) -> None:
+    """Rules that corrections of the person have taught, in use."""
+    text = "---\nname: μάθημα\n---\n" + "".join(f"- {line}\n" for line in lines)
+    part = Part(f"rule.learned-{name}", RULE, "1.0.0", None, {})
+    draft = Draft(part, {FILE_OF[RULE]: text.encode()}, "μάθημα")
+    goes_live(desk, part.artifact_id, stage(desk.system, desk.home, draft, "case-taught"))
+
+
 @pytest.fixture
 def desk() -> Iterator[Desk]:
     """A home in which the owner has switched the engine on. Nothing is live in its store."""
@@ -133,24 +157,19 @@ def desk() -> Iterator[Desk]:
         yield made
 
 
-def goes_live(desk: Desk, artifact_id: str, sha256: str) -> None:
-    """With the real switch of the store, as the gate will do it later. No kernel runs meanwhile."""
-    probe = kernel_binary().with_name("store-probe")
-    with desk.work.lab.stopped():
-        done = subprocess.run(
-            [probe, desk.home / "store", "promote", artifact_id, sha256],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=PATIENCE_S,
-        )
-    assert done.returncode == 0, done.stderr
-
-
 def runs_of(desk: Desk) -> dict[str, str]:
     """The runs of the engine and their states."""
     rows = desk.system.call("run.list", {"limit": 500})["runs"]
     return {row["run_id"]: row["state"] for row in rows if row["run_id"].startswith("evolve-")}
+
+
+def whole_trial(benefit: str) -> int:
+    """All attempts that the rules of the gate ask for, counted here by hand: 36 open tasks four
+    times, because 125 pairs are wanted, 80 private ones five times, 10 sealed ones three times and
+    12 examples of a weakness three times, each with three arms. What is usual is seen three times
+    on the open and the private tasks. A second look at the 6 protected tasks has two arms."""
+    compared = 36 * 4 + 80 * 5 + 10 * 3 + (12 * 3 if benefit == FIX else 0)
+    return compared * 3 + (36 + 80) * 3 + 6 * 9 * 2
 
 
 def _day(desk: Desk) -> Json:
@@ -172,15 +191,20 @@ def held_tokens(desk: Desk) -> tuple[int, int]:
     return day["reserved_tokens"], day["uncertain_tokens"]
 
 
+def dollars_of_the_day(desk: Desk) -> float:
+    """All known costs, and what is set aside is one of them."""
+    found: float = _day(desk)["cost_known_usd"]
+    return found
+
+
 def used_tokens(desk: Desk) -> int:
     found: int = _day(desk)["settled_tokens"]
     return found
 
 
 def whole_comparison(tokens: int) -> int:
-    """One example and the open tasks, three times with both versions."""
-    tasks = len(list((REPO_ROOT / "evals" / "dev" / "tasks").iterdir()))
-    return (tasks + 1) * 3 * 2 * tokens
+    """What a whole trial of a repair may use when each attempt uses so many."""
+    return whole_trial(FIX) * tokens
 
 
 # ---------- a model that has been measured, and one that writes ----------
@@ -247,7 +271,7 @@ def measured_in(
     }
     done = subprocess.run(
         [str(kernel_binary().with_name("exam-probe")), str(home / "state" / "ledger.sqlite")],
-        input=json.dumps(told), capture_output=True, text=True, timeout=60, check=False,
+        input=json.dumps(told), capture_output=True, text=True, timeout=PATIENCE_S, check=False,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
 

@@ -84,6 +84,7 @@ fn request(url: &str, body: Value) -> ProviderRequest {
 #[derive(Default)]
 struct Counter(AtomicUsize);
 
+// stands in: the network, for what has to end before anything is sent
 impl Transport for Counter {
     fn send(&self, _: &Sealed<'_>, answer: &mut dyn FnMut(Event<'_>) -> Result<()>) -> Result<()> {
         self.0.fetch_add(1, Ordering::SeqCst);
@@ -580,6 +581,7 @@ fn a_missing_key_or_one_that_fits_no_header_stops_the_request() {
 /// Plain HTTP to a server of this test.
 struct Loopback;
 
+// stands in: the HTTPS client of the kernel, because a provider of a test has no certificate
 impl Transport for Loopback {
     fn send(
         &self,
@@ -778,6 +780,7 @@ fn a_packed_answer_is_refused_because_nobody_can_look_for_the_key_in_it() {
 /// A transport that says too much, sends no head, or never stops.
 struct Wrong(u8);
 
+// stands in: a mistake in the HTTPS client of the kernel, which does not have it
 impl Transport for Wrong {
     fn send(
         &self,

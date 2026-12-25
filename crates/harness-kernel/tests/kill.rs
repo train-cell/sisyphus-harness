@@ -100,12 +100,40 @@ const DRIVEN: &[(&str, &str)] = &[
         "harness-kernel/tests/switch_recovery.rs::a_rollback_killed_at_each_step_of_the_switch_is_decided_by_the_next_start",
     ),
     (
+        "store.switch.after_live",
+        "harness-kernel/tests/rollout_kill.rs::a_promotion_that_is_cut_off_is_done_or_not_and_the_same_call_ends_it",
+    ),
+    (
         "store.switch.after_replace",
         "harness-kernel/tests/switch_recovery.rs::a_rollback_killed_at_each_step_of_the_switch_is_decided_by_the_next_start",
     ),
     (
         "store.switch.after_switched",
         "harness-kernel/tests/switch_recovery.rs::a_rollback_killed_at_each_step_of_the_switch_is_decided_by_the_next_start",
+    ),
+    (
+        "kernel.promote.before_switch",
+        "harness-kernel/tests/rollout_kill.rs::a_promotion_that_is_cut_off_is_done_or_not_and_the_same_call_ends_it",
+    ),
+    (
+        "kernel.promote.after_switch",
+        "harness-kernel/tests/rollout_kill.rs::a_promotion_that_is_cut_off_is_done_or_not_and_the_same_call_ends_it",
+    ),
+    (
+        "kernel.roll_back.before_switch",
+        "harness-kernel/tests/rollout_kill.rs::an_undo_that_is_cut_off_is_ended_by_the_same_call",
+    ),
+    (
+        "kernel.restore.after_plan",
+        "harness-kernel/tests/rollout_kill.rs::a_way_back_that_is_cut_off_goes_on_with_the_next_kernel",
+    ),
+    (
+        "kernel.restore.after_part",
+        "harness-kernel/tests/rollout_kill.rs::a_way_back_that_is_cut_off_goes_on_with_the_next_kernel",
+    ),
+    (
+        "kernel.settle_drift.before_compare",
+        "harness-kernel/tests/last_good.rs::an_undo_does_not_wait_for_a_comparison",
     ),
 ];
 

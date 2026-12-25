@@ -12,7 +12,7 @@ import process from "node:process";
 import { NotAvailable } from "../../errors.ts";
 
 /** What is measured. The name of the folder begins with it, and one of each kind works at a time. */
-export type Kind = "hbench" | "mbench";
+export type Kind = "hbench" | "mbench" | "critic";
 /** The name has the process in it too, so that a later measurement knows whether anybody still uses the folder. */
 const pidIn = (kind: Kind, name: string): number =>
   Number(new RegExp(`^${kind}-(\\d+)-`).exec(name)?.[1] ?? 0);

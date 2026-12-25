@@ -54,11 +54,14 @@ class Task:
     check: str | None = None
     # Tokens of the answers.
     answered: int = 0
+    # What the worker says that it used. None: it says nothing.
+    used: Json | None = None
 
 
 MISSED = Task([Call("read", "ERR_FILE_MISSING")], "failed", "repeated_failure")
 
 
+# stands in: a model and the worker that would carry out what it says. The real kernel hears it all.
 class Work:
     def __init__(self, lab: Lab) -> None:
         self.lab = lab
@@ -135,7 +138,8 @@ class Work:
                 self.lab.owner.call("run.cancel", {"run_id": run_id, "reason": "user_cancelled"})
             else:
                 event("status", {"phase": "checks"}, "verifying")
-                worker.call("run.finish", {"run_id": run_id, "receipt": receipt_of(run_id, task)})
+                last: Json = {"run_id": run_id, "receipt": receipt_of(run_id, task)}
+                worker.call("run.finish", last | ({} if task.used is None else {"used": task.used}))
         return run_id
 
     def run(self, goal: str, task: Task, **more: Any) -> str:

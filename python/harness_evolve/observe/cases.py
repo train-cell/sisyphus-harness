@@ -137,6 +137,27 @@ def open_cases(system: KernelClient, clock: Clock) -> Overview:
     return cases_in(events, since, is_cut=is_cut)
 
 
+def tasks_of(system: KernelClient, clock: Clock, model_id: str) -> tuple[Occasion, ...]:
+    """The real tasks of a model in the last 30 days, the oldest first. A task counts once, with
+    the last run of it. What the observer has not read yet is not among them."""
+    since = clock.now() - WINDOW
+    found: dict[str, Occasion] = {}
+    for kind in ("task_done", "task_fail"):
+        events, _ = recent(system, kind, utc_text(since))
+        for event in events:
+            facts = event["metadata"]
+            is_ours = event["origin_id"] in REAL_WORK and isinstance(facts, dict)
+            if not is_ours or facts.get("form") != FORM or event["model_id"] != model_id:
+                continue
+            task = _read(event)
+            if task is None or task.occasion.ended_utc < utc_text(since):
+                continue
+            known = found.get(task.occasion.task_id)
+            if known is None or known.seq < task.occasion.seq:
+                found[task.occasion.task_id] = task.occasion
+    return tuple(sorted(found.values(), key=lambda one: one.seq))
+
+
 def cases_in(events: Iterable[Json], since: datetime, *, is_cut: bool = False) -> Overview:
     tasks: dict[tuple[str, str | None, str], _Task] = {}
     corrections: set[tuple[str, str]] = set()

@@ -1,33 +1,33 @@
 /** The checks at the end, and the flags (plan H4 step 6, 5.4; gate M2: every flag on and off). */
 import { validate } from "@harness/protocol";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { defaultRows, type FeatureFlag, FlagSet, RUNTIME_FLAGS } from "../../src/flags/registry.ts";
-import type { CheckRunner, TaskContract } from "../../src/loop/ports.ts";
+import type {
+  AcceptanceCheck,
+  CheckResult,
+  CheckRunner,
+  TaskContract,
+} from "../../src/loop/ports.ts";
 import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
-import { lines, payloads, run } from "../support/task.ts";
+import { closePlaces, closeTasks, lines, OLD_NOTE, Place, payloads, run } from "../support/task.ts";
 
 afterEach(closeReplays);
+afterEach(closePlaces);
+afterAll(closeTasks);
 
-const check = (check_id: string, required: boolean) =>
-  ({
-    check_id,
-    kind: "test",
-    description: `Έλεγχος ${check_id}`,
-    target: "npm test",
-    required,
-  }) as const;
-const two: Partial<TaskContract> = {
-  acceptance_checks: [check("must", true), check("nice", false)],
+type Outcome = "passed" | "failed" | "missing";
+/** What the checks of the program say about these: a command that ends well, one that does not, and a question for a person. */
+const REAL: Record<Outcome, Pick<AcceptanceCheck, "kind" | "target">> = {
+  passed: { kind: "command", target: "cat note.md" },
+  failed: { kind: "command", target: "cat λείπει.md" },
+  missing: { kind: "person", target: "Is it right?" },
 };
-const outcomes = (
-  map: Record<string, "passed" | "failed" | "skipped" | "missing">,
-): CheckRunner => ({
-  run: async ({ check_id }) => ({
-    check_id,
-    outcome: map[check_id] ?? "missing",
-    detail: "λεπτομέρεια",
-    evidence: `evidence://${check_id}`,
-  }),
+const check = (check_id: string, required: boolean, outcome: Outcome): AcceptanceCheck => ({
+  ...{ check_id, description: `Έλεγχος ${check_id}`, required },
+  ...REAL[outcome],
+});
+const two = (must: Outcome, nice: Outcome): Partial<TaskContract> => ({
+  acceptance_checks: [check("must", true, must), check("nice", false, nice)],
 });
 const done = says(text("Όλα τα tests περνούν!"));
 const flag = (flag_id: string, value: FeatureFlag["value"], model_id = "*"): FeatureFlag => ({
@@ -40,22 +40,46 @@ const flag = (flag_id: string, value: FeatureFlag["value"], model_id = "*"): Fea
   updated_at: "2026-03-01T00:00:00Z",
 });
 
+/** The checks of the program, and what one of them says is changed. */
+async function saying(
+  change: (result: CheckResult) => CheckResult,
+  contract = two("passed", "passed"),
+) {
+  const { adapter } = await replay("openai", [done]);
+  const at = await Place.make({ contract });
+  // stands in: checks with a fault, because ours answer about their own check and skip none that has to pass
+  const checks: CheckRunner = {
+    run: async (...given) => change(await at.checks.run(...given)),
+  };
+  return (await at.run(adapter, { checks })).receipt;
+}
+
 describe("a run succeeds", () => {
   it.each([
     [{ must: "passed", nice: "failed" }, "succeeded", undefined],
     [{ must: "failed", nice: "passed" }, "failed", "check_failed"],
     [{ must: "missing", nice: "passed" }, "failed", "check_missing"],
-    [{ must: "skipped", nice: "passed" }, "failed", "check_missing"],
   ] as const)("only when every required check passed: %o", async (map, state, reason) => {
     const { adapter } = await replay("openai", [done]);
-    const { receipt } = await run(adapter, { contract: two, checks: outcomes(map) });
+    const { receipt } = await run(adapter, { contract: two(map.must, map.nice) });
     expect(receipt.terminal_state).toBe(state);
     expect(receipt.state_reason).toBe(reason);
     expect(receipt.checks.map((result) => result.outcome)).toEqual([map.must, map.nice]);
-    expect(receipt.evidence).toEqual(
-      expect.arrayContaining(["evidence://must", "evidence://nice"]),
-    );
+    const evidence = receipt.checks.flatMap((result) => result.evidence ?? []);
+    expect(evidence).toHaveLength(map.must === "missing" ? 1 : 2);
+    expect(receipt.evidence).toEqual(expect.arrayContaining(evidence));
   });
+
+  it.each([[{ must: "skipped", nice: "passed" }, "failed", "check_missing"]] as const)(
+    "only when every required check passed: %o",
+    async (map, state, reason) => {
+      const receipt = await saying((result) =>
+        result.check_id === "must" ? { ...result, outcome: map.must } : result,
+      );
+      expect(receipt).toMatchObject({ terminal_state: state, state_reason: reason });
+      expect(receipt.checks.map((result) => result.outcome)).toEqual([map.must, map.nice]);
+    },
+  );
 
   it("never by the word of the model, when nobody can decide the check", async () => {
     const { adapter } = await replay("openai", [done]);
@@ -65,18 +89,14 @@ describe("a run succeeds", () => {
   });
 
   it("never by a check that broke, or that answered about another one", async () => {
-    const wrong: CheckRunner[] = [
-      {
-        run: async () => {
-          throw new Error("no such command");
-        },
+    for (const change of [
+      () => {
+        throw new Error("no such command");
       },
-      { run: async () => ({ check_id: "other", outcome: "passed", detail: "ok" }) },
-      { run: async ({ check_id }) => ({ check_id, outcome: "great" as never, detail: "ok" }) },
-    ];
-    for (const checks of wrong) {
-      const { adapter } = await replay("openai", [done]);
-      const { receipt } = await run(adapter, { checks });
+      (result: CheckResult) => ({ ...result, check_id: "other" }),
+      (result: CheckResult) => ({ ...result, outcome: "great" as never }),
+    ]) {
+      const receipt = await saying(change);
       expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "check_missing" });
     }
   });
@@ -85,42 +105,35 @@ describe("a run succeeds", () => {
 describe("the answer of one check", () => {
   it("does not count for another one", async () => {
     // The first check says that the second one passed. The second one says that it failed.
-    const contract = { acceptance_checks: [check("nice", false), check("must", true)] };
-    const checks: CheckRunner = {
-      run: async ({ check_id }) => ({
-        check_id: "must",
-        outcome: check_id === "nice" ? "passed" : "failed",
-        detail: "x",
-      }),
+    const contract = {
+      acceptance_checks: [check("nice", false, "passed"), check("must", true, "failed")],
     };
-    const { adapter } = await replay("openai", [done]);
-    const { receipt } = await run(adapter, { contract, checks });
+    const receipt = await saying((result) => ({ ...result, check_id: "must" }), contract);
     expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "check_failed" });
   });
 });
 
 describe("the flags", () => {
-  const failsOnce = (): CheckRunner => {
-    let times = 0;
-    return {
-      run: async ({ check_id }) => {
-        times += 1;
-        const outcome = times === 1 ? "failed" : "passed";
-        return { check_id, outcome, detail: "expected 3, got 4" };
+  /** It fails until there is a 3 in the note, and shows the note. */
+  const contract: Partial<TaskContract> = {
+    acceptance_checks: [
+      {
+        ...{ check_id: "three", kind: "command", description: "Το τρία", required: true },
+        target: "cat note.md; grep -q 3 note.md",
       },
-    };
+    ],
   };
+  const files = { "note.md": "παλιό κείμενο" };
   const repair = () => [
     done,
-    calls(call("e", "edit"), args({ path: "note.md", text: "3" })),
+    calls(call("e", "write"), args({ ...OLD_NOTE, text: "3" })),
     says(text("Τώρα ναι")),
   ];
 
   it("are all off without a stored row, and `ours-all-off` runs a whole task", async () => {
     const { adapter, bodies } = await replay("openai", repair());
     const { receipt, flagsFired } = await run(adapter, {
-      checks: failsOnce(),
-      flags: FlagSet.allOff(),
+      ...{ contract, files, flags: FlagSet.allOff() },
     });
     expect(receipt.state_reason).toBe("check_failed");
     expect(bodies).toHaveLength(1);
@@ -133,16 +146,18 @@ describe("the flags", () => {
       flag("runtime.check_repair", { kind: "number", value: 1 }),
     ]);
     const { adapter, server } = await replay("openai", repair());
-    const { receipt, store, flagsFired } = await run(adapter, { checks: failsOnce(), flags });
+    const { receipt, events, flagsFired } = await run(adapter, { contract, files, flags });
     expect(receipt.terminal_state).toBe("succeeded");
-    expect(server.player.requests[1]?.request.messages.at(-1)?.text).toContain("expected 3, got 4");
+    const told = server.player.requests[1]?.request.messages.at(-1)?.text;
+    expect(told).toMatch(/Το τρία \(cat note\.md; .*\): exit 1 .*παλιό κείμενο/);
     expect(flagsFired).toEqual({ "runtime.check_repair": 1 });
-    expect(lines(store)).toContain("status repair running");
+    expect(lines(events)).toContain("status repair running");
 
     const never = await replay("openai", [done, done, done]);
-    const checks = outcomes({ note: "failed" });
     const again = new FlagSet("*", [flag("runtime.check_repair", { kind: "number", value: 1 })]);
-    const { receipt: still } = await run(never.adapter, { checks, flags: again });
+    const { receipt: still } = await run(never.adapter, {
+      ...{ contract: two("failed", "passed"), flags: again },
+    });
     expect(still.state_reason).toBe("check_failed");
     expect(never.server.player.requests).toHaveLength(2);
   });
@@ -150,7 +165,7 @@ describe("the flags", () => {
   it("runtime.check_repair does not repair a check that nobody can decide", async () => {
     const flags = new FlagSet("*", [flag("runtime.check_repair", { kind: "number", value: 3 })]);
     const { adapter, server } = await replay("openai", [done, done]);
-    const { receipt } = await run(adapter, { checks: outcomes({}), flags });
+    const { receipt } = await run(adapter, { contract: two("missing", "passed"), flags });
     expect(receipt.state_reason).toBe("check_missing");
     expect(server.player.requests).toHaveLength(1);
   });
@@ -159,8 +174,8 @@ describe("the flags", () => {
     const flags = () =>
       new FlagSet("*", [flag("runtime.prompt_cache", { kind: "switch", value: true })]);
     const openai = await replay("openai", [done]);
-    const { flagsFired } = await run(openai.adapter, { flags: flags() });
-    expect(openai.bodies[0]).toContain('"prompt_cache_key":"session-1"');
+    const { flagsFired, at } = await run(openai.adapter, { flags: flags() });
+    expect(openai.bodies[0]).toContain(`"prompt_cache_key":"${at.contract.session_id}"`);
     expect(flagsFired).toEqual({ "runtime.prompt_cache": 1 });
     const anthropic = await replay("anthropic", [done, done]);
     await run(anthropic.adapter, { flags: flags() });
@@ -205,8 +220,9 @@ describe("the flags", () => {
 
   it("every check has an event, and only the first event of the checks moves the run", async () => {
     const { adapter } = await replay("openai", [done]);
-    const { store } = await run(adapter, { contract: two, checks: outcomes({ must: "passed" }) });
-    expect(payloads(store, "check")).toMatchObject([
+    const { events } = await run(adapter, { contract: two("passed", "missing") });
+    expect(lines(events).filter((line) => line.startsWith("status verifying"))).toHaveLength(1);
+    expect(payloads(events, "check")).toMatchObject([
       { check_id: "must", outcome: "passed", required: true },
       { check_id: "nice", outcome: "missing", required: false },
     ]);

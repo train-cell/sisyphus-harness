@@ -5,9 +5,16 @@ cases      says what fails again and again
 rank       says in which order the cases get their turn, and what a change would pay
 reproduce  tries the examples of one case with an arm of the arena
 propose    shows the case again and proposes one change for it. Nothing in use changes
+prove      tries a proposed change as the gate asks for it, and says what the gate has decided
 learned    makes proposals of the lessons that a person has taught and that wait
+flags      tries which switches of the program help a model, and proposes them together
+rollout    asks for the next step of every accepted change: shadow, canary, in use, or back
+drift      compares all live parts together with the last good state, when the kernel says it is due
+radar      reads the public release feeds that are due today, and keeps idea cards of their news
+ideas      shows the idea cards. They are text of strangers, and nothing in them is ever run
+no-idea    closes a card with your reason, so that the idea does not come again
 
-Both switches are off until the owner switches them on, and then nothing is asked of the kernel.
+Every switch is off until the owner switches it on, and then nothing is asked of the kernel.
 After Ctrl-C, SIGTERM or SIGHUP the arm is ended too, the exit code is 130, and the same command
 goes on where it was.
 """
@@ -23,11 +30,14 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Final
 
+from harness_eval.usage import PriceTable, load_prices
 from harness_memory.long_command import begin
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import SystemClock
+from harness_evolve.economics.amounts import Measure
 from harness_evolve.errors import EvolveFailure
+from harness_evolve.flaglab import Budget, Lab
 from harness_evolve.observe import Case, Observer, Reproduction, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
 from harness_evolve.propose import (
@@ -40,24 +50,61 @@ from harness_evolve.propose import (
     propose_learned,
     rank,
 )
+from harness_evolve.prove import CommandCritic, Prover, Tried
+from harness_evolve.radar.cards import list_cards
+from harness_evolve.radar.http import NetworkTransport
+from harness_evolve.radar.schedule import Radar
+from harness_evolve.radar.sources import FEEDS, production_policy
+from harness_evolve.radar.text import LANGUAGES, render_list
+from harness_evolve.radar.trial import close, new_card, now_tested, settle
+from harness_evolve.rollout import Drift, Way
+from harness_evolve.suites import OPEN_SUITE
 
 # These let others work in the arena.
-TRIES: Final = ("reproduce", "propose")
+TRIES: Final = ("reproduce", "propose", "prove", "drift", "flags")
+OF_A_CASE: Final = ("reproduce", "propose")
 
 
 def _options(arguments: list[str] | None) -> argparse.Namespace:
     options = argparse.ArgumentParser(prog="harness_evolve", description=__doc__)
     commands = options.add_subparsers(dest="command", required=True)
-    for name in ("observe", "cases", "rank", "learned", *TRIES):
+    others = ("observe", "cases", "rank", "learned", "rollout", "radar", "ideas", "no-idea")
+    for name in (*others, *TRIES):
         command = commands.add_parser(name)
         command.add_argument("--app-home", type=Path, required=True)
-        if name in TRIES:
+        if name == "prove":
+            command.add_argument("--candidate", required=True)
+            command.add_argument(
+                "--critic",
+                type=Path,
+                help="a program, as a JSON list of words, that lets a model look for a reason "
+                "against the change. Without one the change waits, and no unseen task is used up",
+            )
+        elif name in OF_A_CASE:
             command.add_argument("--case", required=True)
-            command.add_argument("--arm", type=Path, required=True, help="one arm, as JSON")
+        elif name == "ideas":
+            command.add_argument("--lang", choices=LANGUAGES, help="as text, and not as JSON")
+        elif name == "no-idea":
+            command.add_argument("--idea", required=True)
+            command.add_argument("--reason", required=True)
+        if name in TRIES:
+            command.add_argument(
+                "--arm",
+                type=Path,
+                required=True,
+                help="one arm, as JSON. For `prove`, `drift` and `flags` {part} in its command is "
+                "a folder that has the files of each part below the name of the part",
+            )
             command.add_argument("--allow-live", action="store_true", help="it is a real model")
             command.add_argument("--prices", type=Path)
+        if name == "flags":
+            _of_the_lab(command)
         if name == "propose":
             command.add_argument("--artifact", help="it has to be a change of this part")
+            command.add_argument(
+                "--idea",
+                help="the idea card that made you ask. The change still comes from the case",
+            )
             command.add_argument(
                 "--writer",
                 type=Path,
@@ -66,6 +113,18 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
                 "when the fixed rules have nothing left",
             )
     return options.parse_args(arguments)
+
+
+def _of_the_lab(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--suite", type=Path, default=OPEN_SUITE, help="the tasks to try it on")
+    command.add_argument("--tokens", type=int, default=10_000_000, help="the most for the search")
+    command.add_argument("--minutes", type=float, default=480.0, help="the most for the search")
+    command.add_argument("--dollars", type=float, help="the most, for a model that costs money")
+    command.add_argument("--only", default="", help="these switches, with commas between them")
+    command.add_argument("--seed", type=int, default=0, help="another order of the switches")
+    command.add_argument("--report-only", action="store_true", help="propose nothing")
+    command.add_argument("--language", choices=("en", "el"), default="en")
+    command.add_argument("--text", action="store_true", help="for a person, and not as JSON")
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -82,8 +141,13 @@ def main(arguments: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("evolve: stopped; the same command goes on where it was", file=sys.stderr)
         return 130
-    print(json.dumps(found, ensure_ascii=False, default=str))
+    is_text = isinstance(found, str)
+    print(found if is_text else json.dumps(found, ensure_ascii=False, default=_plain))
     return 0
+
+
+def _plain(value: object) -> object:
+    return value.number if isinstance(value, Measure) else str(value)
 
 
 def _found(system: KernelClient, given: argparse.Namespace) -> object:
@@ -93,6 +157,22 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
     if given.command == "learned":
         found = propose_learned(Proposer(system, given.app_home, clock), system, given.app_home)
         return [{"artifact_id": artifact_id, **_said(made)} for artifact_id, made in found]
+    if given.command == "prove":
+        return _proved(system, given)
+    if given.command == "rollout":
+        return [asdict(step) for step in Way(system, given.app_home, clock).go()]
+    if given.command == "drift":
+        tried, prices = _tried(given)
+        return Drift(system, given.app_home, clock, tried, prices=prices).check()
+    if given.command == "flags":
+        return _flags(system, given)
+    if given.command == "radar":
+        return _read_feeds(system, given.app_home, clock)
+    if given.command == "ideas":
+        cards = list_cards(system)
+        return cards if given.lang is None else render_list(cards, given.lang)
+    if given.command == "no-idea":
+        return close(system, given.idea, given.reason)
     overview = open_cases(system, clock)
     if given.command == "cases":
         return asdict(overview)
@@ -104,14 +184,59 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
     if given.command == "reproduce":
         done = _shown(system, given, case)
         return {**asdict(done), "shown_by": done.shown_by}
+    if given.idea is not None:
+        new_card(system, given.idea)
     writer = None if given.writer is None else _writer(given.writer)
     # What a change cannot cure is not tried again.
     is_tried = case.next_step == CHANGE
     shown = _shown(system, given, case) if is_tried else Reproduction(case.case_id, False, None, ())
-    made = Proposer(system, given.app_home, clock, writer=writer).propose(
+    made = Proposer(system, given.app_home, clock, writer=writer, idea_id=given.idea).propose(
         case, shown, artifact_id=given.artifact
     )
+    if given.idea is not None and isinstance(made, Proposal):
+        now_tested(system, given.idea, case.case_id, made)
     return _said(made)
+
+
+def _read_feeds(system: KernelClient, app_home: Path, clock: SystemClock) -> object:
+    radar = Radar(system, app_home, clock, NetworkTransport(), FEEDS, production_policy())
+    ended = settle(system, Proposer(system, app_home, clock).candidates_of())
+    return {**asdict(radar.run_pass()), "ended": [asdict(one) for one in ended]}
+
+
+def _proved(system: KernelClient, given: argparse.Namespace) -> object:
+    critic = None
+    if given.critic is not None:
+        words = json.loads(given.critic.read_text(encoding="utf-8"))
+        if not (isinstance(words, list) and words and all(isinstance(one, str) for one in words)):
+            raise EvolveFailure("ERR_CRITIC", "the file of the critic is no list of words")
+        critic = CommandCritic(words)
+    tried, prices = _tried(given)
+    prover = Prover(system, given.app_home, SystemClock(), tried, critic, prices=prices)
+    return prover.prove(given.candidate)
+
+
+def _flags(system: KernelClient, given: argparse.Namespace) -> object:
+    tried, prices = _tried(given)
+    report = Lab(
+        system,
+        given.app_home,
+        SystemClock(),
+        tried,
+        Budget(given.tokens, given.minutes, given.dollars),
+        prices=prices,
+        suite=given.suite,
+        seed=given.seed,
+        only=tuple(filter(None, given.only.split(","))),
+        language=given.language,
+        is_only_told=given.report_only,
+    ).search()
+    return report.text(given.language) if given.text else report.as_json()
+
+
+def _tried(given: argparse.Namespace) -> tuple[Tried, PriceTable | None]:
+    tried = Tried(_object(given.arm, "ERR_ARM", "the file holds no arm"), given.allow_live)
+    return tried, None if given.prices is None else load_prices(given.prices)
 
 
 def _said(made: Proposal | NoProposal) -> dict[str, Any]:

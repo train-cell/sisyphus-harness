@@ -191,6 +191,7 @@ fn kill_at_every_store_fault_point_recovers_to_one_outcome() {
     // Switch points, for promotion and for rollback.
     for point in [
         "store.switch.after_prepare",
+        "store.switch.after_live",
         "store.switch.after_replace",
         "store.switch.after_switched",
     ] {
@@ -236,7 +237,8 @@ fn kill_at_every_store_fault_point_recovers_to_one_outcome() {
                 1,
                 "{point} {operation}: one open row was decided: {report:?}"
             );
-            let applied = point != "store.switch.after_prepare";
+            let applied =
+                !["store.switch.after_prepare", "store.switch.after_live"].contains(&point);
             let (expected_pointer, expected_action) = if applied {
                 (target.clone(), RecoveryAction::Finalized)
             } else {
@@ -274,6 +276,51 @@ fn kill_at_every_store_fault_point_recovers_to_one_outcome() {
                 .promote(&artifact, &target)
                 .expect("the switch can be done again");
         }
+    }
+}
+
+#[test]
+fn a_part_that_goes_away_is_there_or_gone_after_each_kill() {
+    for (point, is_gone) in [
+        ("store.switch.after_prepare", false),
+        ("store.switch.after_live", false),
+        ("store.switch.after_replace", true),
+        ("store.switch.after_switched", true),
+    ] {
+        let mut env = Env::new();
+        let (v1, _) = stage_pair(&env, "tool-new");
+        env.store()
+            .artifacts
+            .promote("tool-new", &v1)
+            .expect("in use");
+        env.close();
+        let killed = run_probe(&env.root, point, &["withdraw", "tool-new"]);
+        assert_eq!(killed, Some(SIGKILL), "{point}");
+        env.reopen();
+        let store = env.store();
+        let report = store.recover().expect("recover");
+        let action = if is_gone {
+            RecoveryAction::Finalized
+        } else {
+            RecoveryAction::Reverted
+        };
+        assert_eq!(report.entries[0].action, action, "{point}");
+        let artifacts = &store.artifacts;
+        let left = (!is_gone).then(|| v1.clone());
+        assert_eq!(
+            artifacts.current("tool-new").expect("pointer"),
+            left,
+            "{point}"
+        );
+        assert_eq!(
+            live_dir(&env.root, "tool-new").exists(),
+            !is_gone,
+            "{point}"
+        );
+        assert!(!artifacts.check_drift("tool-new").expect("drift").drifted);
+        assert!(store.recover().expect("again").entries.is_empty());
+        // Nothing is lost: the version can come back.
+        artifacts.promote("tool-new", &v1).expect("in use again");
     }
 }
 

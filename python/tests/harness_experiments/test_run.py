@@ -87,7 +87,7 @@ def test_an_arm_that_crashes_is_a_failure_with_its_reason_and_the_others_go_on(
     lab = Lab(tmp_path)
     # The program stops before it asks a model, because it has no such option.
     lab.settings["arms"]["aided"]["setup"] = {"options": ["--no-such-option"]}
-    lab.write()
+    lab.write_down()
     done, _ = _run(lab, tmp_path / "out" / "e1")
     (crashed,) = done.of("aided")
     assert (crashed.outcome, crashed.incident) == ("crashed", False)
@@ -106,7 +106,7 @@ def test_an_arm_that_takes_too_long_is_stopped_and_counts_as_a_failure(tmp_path:
     pace = {"answer_ms": 600_000, "token_ms": 0, "at_once": 9, "slower": 0}
     lab.settings["played"]["pace"] = pace
     lab.settings["limits"]["time_limit_s"] = 5
-    lab.write()
+    lab.write_down()
     out = tmp_path / "out" / "e1"
     base = short_base(Bench(out, print).token)
     done, _ = _run(lab, out)
@@ -124,7 +124,7 @@ def test_an_arm_that_takes_too_long_is_stopped_and_counts_as_a_failure(tmp_path:
 def test_an_attempt_above_its_limit_of_tokens_is_no_success_and_says_so(tmp_path: Path) -> None:
     lab = Lab(tmp_path)
     lab.settings["limits"]["token_limit"] = 500
-    lab.write()
+    lab.write_down()
     done, _ = _run(lab, tmp_path / "out" / "e1")
     # The answers are right, and each attempt needs some thousand tokens.
     assert [item.outcome for item in done.attempts] == ["failed"] * 4
@@ -137,7 +137,7 @@ def _no_file(lab: Lab) -> None:
 
 def _other_words(lab: Lab) -> None:
     lab.prompts["en-size"] += " Now."
-    lab.write()
+    lab.write_down()
 
 
 @pytest.mark.parametrize("breaks", [_no_file, _other_words])
@@ -156,7 +156,7 @@ def test_a_missing_recording_is_found_before_anything_is_registered(
 def test_a_recording_with_a_gap_gives_no_result_at_all(tmp_path: Path) -> None:
     lab = Lab(tmp_path)
     lab.turns["el-price"] = [{**says(answer(41)), "when": {"contains": "nobody says this"}}]
-    lab.write()
+    lab.write_down()
     out = tmp_path / "out" / "e1"
     with pytest.raises(ExperimentError, match="ERR_RECORDING_GAP") as refused:
         _run(lab, out)
@@ -171,7 +171,7 @@ def test_what_an_experiment_counts_beside_the_usual_numbers(tmp_path: Path) -> N
         {**calls("read", path="notes/τιμή.txt"), "when": {"turn": 2}},
         {**says(f"Ποιο εννοείς;\n{answer(None, 'question')}"), "when": {"turn": 3}},
     ]
-    lab.write()
+    lab.write_down()
     done, _ = _run(lab, tmp_path / "out" / "e1")
     (item,) = done.of("baseline")
     # It asked back although the task was clear, and it had looked twice.
@@ -197,7 +197,7 @@ def test_a_tool_that_another_tool_runs_is_one_call_of_the_model(tmp_path: Path) 
             "when": {"turn": 2},
         },
     ]
-    lab.write()
+    lab.write_down()
     done, _ = _run(lab, tmp_path / "out" / "e1")
     ((wrong,), (right,)) = done.of("baseline"), done.of("aided")
     assert (wrong.calls, wrong.specials) == (
@@ -213,7 +213,7 @@ def test_a_tool_that_another_tool_runs_is_one_call_of_the_model(tmp_path: Path) 
 def test_earlier_work_is_done_once_and_is_a_cost_of_its_own(tmp_path: Path) -> None:
     lab = Lab(tmp_path)
     lab.add_earlier_work(3)
-    lab.write()
+    lab.write_down()
     out = tmp_path / "out" / "e1"
     done, told = _run(lab, out)
     assert done.preparation is not None
@@ -249,7 +249,7 @@ def test_earlier_work_that_cannot_be_played_gives_no_result(tmp_path: Path) -> N
     lab = Lab(tmp_path)
     lab.add_earlier_work(1)
     lab.warm_up[0]["turns"][1]["when"] = {"contains": "nobody says this"}
-    lab.write()
+    lab.write_down()
     out = tmp_path / "out" / "e1"
     with pytest.raises(ExperimentError, match="ERR_RECORDING_GAP") as refused:
         _run(lab, out)
@@ -283,7 +283,7 @@ def test_a_change_while_it_runs_gives_no_result(
         told.append(text)
         if "the main run" in text:
             change(lab)
-            lab.write()
+            lab.write_down()
 
     with pytest.raises(ExperimentError, match=word) as refused:
         run_experiment(load_experiment(lab.root, "e1"), Bench(out, tell, quick=True))
@@ -321,7 +321,7 @@ def test_settings_that_change_after_the_registration_are_refused(tmp_path: Path)
     for name, change, word in CHANGES:
         other = Lab(tmp_path / name)
         change(other)
-        other.write()
+        other.write_down()
         with pytest.raises(ExperimentError, match=word) as refused:
             _run(other, out)
         assert refused.value.code == "ERR_EXPERIMENT_CHANGED"
@@ -331,7 +331,7 @@ def test_settings_that_change_after_the_registration_are_refused(tmp_path: Path)
     # Somebody writes the registration anew by hand. The kernel still has the first one.
     other = Lab(tmp_path / "by hand")
     other.settings["win"] = "Any gain at all."
-    other.write()
+    other.write_down()
     _run(other, tmp_path / "elsewhere" / "e1")
     (out / FILE).write_bytes((tmp_path / "elsewhere" / "e1" / FILE).read_bytes())
     with pytest.raises(ExperimentError, match="not what the kernel has registered") as refused:

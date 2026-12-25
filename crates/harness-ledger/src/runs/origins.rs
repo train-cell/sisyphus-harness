@@ -153,3 +153,12 @@ pub fn working(ledger: &Ledger, run_ids: &[String]) -> Result<Vec<String>> {
     let all = open.into_iter().map(|(run_id, _)| run_id);
     Ok(all.filter(|run_id| !waiting.contains(run_id)).collect())
 }
+
+/// Whether nothing of a trial, of a test or of a job of the harness stands behind a run, by its origins: the work of a person, and the jobs
+/// that a person has planned.
+#[must_use]
+pub fn is_real_work(origins: &[OriginId]) -> bool {
+    origins
+        .iter()
+        .all(|origin| matches!(origin, OriginId::User | OriginId::CronRun))
+}

@@ -11,7 +11,7 @@ import {
   type TaskBlueprint,
 } from "./blueprint.ts";
 import type { Clock } from "./clock.ts";
-import { type Call, codeOf } from "./kernel.ts";
+import { type Call, codeOf, patient } from "./kernel.ts";
 import type { FailureReason } from "./say.ts";
 import type { Worker, WorkerRun } from "./worker.ts";
 import type { Changes, WorktreeKeeper } from "./worktrees.ts";
@@ -60,6 +60,8 @@ const ENDED: readonly Run["state"][] = ["succeeded", "failed", "cancelled", "bud
 export class Activity {
   readonly done: Promise<Outcome>;
   readonly #tools: Tools;
+  /** A kernel that is away for a moment does not make a run fail that has succeeded. */
+  readonly #call: Call;
   readonly #job: Job;
   readonly #execution: Execution;
   /** When it has to end, once its description was read. */
@@ -69,9 +71,16 @@ export class Activity {
   #stopped: "deadline" | "cancelled" | undefined;
   #worker: WorkerRun | undefined;
 
-  /** `isTakenOver`: another scheduler began it and is gone. */
-  constructor(tools: Tools, job: Job, execution: Execution, isTakenOver: boolean) {
+  /** `isTakenOver`: another scheduler began it and is gone. `over`: this scheduler has stopped, so the next one says how it went. */
+  constructor(
+    tools: Tools,
+    job: Job,
+    execution: Execution,
+    isTakenOver: boolean,
+    over: AbortSignal,
+  ) {
     this.#tools = tools;
+    this.#call = patient(tools.call, over);
     this.#job = job;
     this.#execution = execution;
     this.done = this.#perform(isTakenOver);
@@ -95,7 +104,7 @@ export class Activity {
   async #perform(isTakenOver: boolean): Promise<Outcome> {
     let blueprint: Blueprint;
     try {
-      blueprint = await readBlueprint(this.#tools.call, this.#job.blueprint_sha256);
+      blueprint = await readBlueprint(this.#call, this.#job.blueprint_sha256);
     } catch {
       return { status: "failed", reason: "blueprint", tokens: 0 };
     }
@@ -127,7 +136,7 @@ export class Activity {
 
   async #findRun(): Promise<Run | null> {
     try {
-      return await this.#tools.call("run.get", { run_id: runIdOf(this.#execution.exec_id) });
+      return await this.#call("run.get", { run_id: runIdOf(this.#execution.exec_id) });
     } catch (error) {
       if (codeOf(error) === "ERR_NOT_FOUND") return null;
       throw error;
@@ -204,14 +213,14 @@ export class Activity {
   async #endRun(run: Run | null): Promise<void> {
     if (run === null || ENDED.includes(run.state)) return;
     const command_id = `cron-end-${this.#execution.exec_id}`;
-    await this.#tools.call("run.cancel", { run_id: run.run_id, command_id });
+    await this.#call("run.cancel", { run_id: run.run_id, command_id });
   }
 
   async #collect(root: string, revision: string): Promise<Pick<Outcome, "changes">> {
-    const { call, worktrees } = this.#tools;
+    const { worktrees } = this.#tools;
     const { exec_id } = this.#execution;
     const keep = async (patch: Buffer): Promise<string> => {
-      const stored = await call("store.put_blob", {
+      const stored = await this.#call("store.put_blob", {
         project_id: CRON_PROJECT,
         retention_class: "evidence",
         data_hex: patch.toString("hex"),

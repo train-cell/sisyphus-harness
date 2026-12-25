@@ -1,114 +1,61 @@
 /** `rollback`: an earlier version of what the harness has learned, over the real kernel and its store (plan H12). */
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { KernelClient } from "@harness/protocol";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import {
-  kernelBinary,
-  makeHome,
-  removeHomes,
-  startKernel,
-  stopKernelAt,
-} from "../../protocol/test/client/support/real-kernel.ts";
-import { type Around, cli } from "./support/terminal.ts";
+import { Changes, RULE, ruleOf } from "./support/changes.ts";
+import type { Around } from "./support/terminal.ts";
+import { Workshop } from "./support/workshop.ts";
 
-const ID = "skill.metrima";
-let home: string;
+let shop: Workshop;
+let changes: Changes;
 let digests: string[] = [];
 
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
-const run = (words: string[], around: Around = {}) =>
-  cli(["rollback", ...words], {
-    env: { APP_HOME: home, HARNESS_KERNEL_BIN: kernelBinary() },
-    ...around,
-  });
+const run = (words: string[], around: Around = {}) => shop.cli(["rollback", ...words], around);
+const file = () => changes.liveFile(RULE, "RULE.md");
+const live = () => readFileSync(file(), "utf8");
+const WORDS = ["ένα", "δύο", "τρία", "τέσσερα"];
+const [ONE = "", , THREE = "", FOUR = ""] = WORDS.map((word) => ruleOf(word)["RULE.md"]);
 
-/** A promotion needs the gate (M4.4), so the store itself is asked, while no kernel has it. */
-function promote(sha: string): void {
-  const probe = join(dirname(kernelBinary()), "store-probe");
-  if (!existsSync(probe)) throw new Error("build it with: cargo build -p harness-store");
-  execFileSync(probe, [join(home, "store"), "promote", ID, sha]);
-}
-
+/** Four versions that a person has taught, one after the other. A version that was never in use is none to go back to. */
 beforeAll(async () => {
-  home = await makeHome();
-  const kernel = await startKernel(home);
-  const system = await KernelClient.connect({ appHome: home, as: "system" });
-  for (const [index, body] of ["ένα\n", "δύο\n", "τρία\n"].entries()) {
-    const file = {
-      path: "SKILL.md",
-      sha256: sha256(body),
-      bytes: Buffer.byteLength(body),
-      executable: false,
-    };
-    const { bytes, executable, path, sha256: digest } = file;
-    const version = sha256(JSON.stringify([{ bytes, executable, path, sha256: digest }]));
-    const folder = join(home, "candidates", `c${index}`);
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "SKILL.md"), body, { mode: 0o644 });
-    const before = digests.at(-1);
-    await system.call("store.stage_candidate", {
-      candidate: `c${index}`,
-      manifest: {
-        artifact_id: ID,
-        kind: "skill",
-        ring: "ring_2b",
-        version: `1.0.${index}`,
-        sha256: version,
-        origin: { kind: "human", reference: "με το χέρι" },
-        files: [file],
-        ...(before === undefined
-          ? {}
-          : { previous_version: `1.0.${index - 1}`, previous_sha256: before }),
-      },
-    });
-    digests = [...digests, version];
-  }
-  system.close();
-  await stopKernelAt(home);
-  await kernel.exited;
-  for (const digest of digests) promote(digest);
+  shop = await Workshop.open();
+  changes = await Changes.in(shop);
+  for (const [index, word] of WORDS.entries())
+    digests = [...digests, await changes.taught(`lesson-${index}`, RULE, ruleOf(word))];
 });
-
-afterAll(async () => {
-  await stopKernelAt(home);
-  await removeHomes();
-});
-
-const live = () => readFileSync(join(home, "store", "artifacts", ID, "live", "SKILL.md"), "utf8");
+afterAll(() => shop.close());
 
 it("does not write over a change by hand", async () => {
-  const file = join(home, "store", "artifacts", ID, "live", "SKILL.md");
-  chmodSync(file, 0o644);
-  writeFileSync(file, "δικό μου\n");
-  const done = await run([ID, "--yes"]);
+  chmodSync(file(), 0o644);
+  writeFileSync(file(), "δικό μου\n");
+  const done = await run([RULE, "--yes"]);
   expect(live()).toBe("δικό μου\n");
   expect(done.exit).toBe(7);
   expect(`${done.out}${done.err}`).toMatch(/by hand|DRIFT/);
-  writeFileSync(file, "τρία\n");
+  writeFileSync(file(), FOUR);
 });
 
 it("asks first, and goes back to the version before or to a named one", async () => {
-  const alone = await run([ID]);
-  expect([alone.exit, alone.err]).toEqual([3, expect.stringContaining("1.0.2")]);
+  const alone = await run([RULE]);
+  expect([alone.exit, alone.err]).toEqual([3, expect.stringContaining("1.0.4")]);
   const answered = (line: string): Around => ({
     isTerminal: true,
     replies: [["Bring this version back?", line]],
   });
-  const no = await run([ID], answered(""));
-  expect([no.exit, live()]).toEqual([3, "τρία\n"]);
-  const yes = await run([ID, "--json"], answered("ναι"));
-  expect([yes.exit, live()]).toEqual([0, "δύο\n"]);
-  expect(yes.json()).toMatchObject({ outcome: "rolled_back", promoted_sha256: digests[2] });
-  const first = await run([ID, "--yes", "--to", (digests[0] ?? "").slice(0, 8)]);
-  expect([first.exit, live()]).toEqual([0, "ένα\n"]);
-  const end = await run([ID, "--yes"]);
-  expect([end.exit, end.err]).toEqual([2, expect.stringContaining("no version before 1.0.0")]);
+  const no = await run([RULE], answered(""));
+  expect([no.exit, live()]).toEqual([3, FOUR]);
+  const yes = await run([RULE, "--json"], answered("ναι"));
+  expect([yes.exit, live()], yes.err).toEqual([0, THREE]);
+  expect(yes.json()).toMatchObject({ outcome: "rolled_back", promoted_sha256: digests[3] });
+  // What was taken back is taken back in the story of the change too.
+  expect((await changes.story("lesson-3")).status).toBe("rolled_back");
+  // The one before is the second, so only the digest leads to the first.
+  const first = await run([RULE, "--yes", "--to", (digests[0] ?? "").slice(0, 8)]);
+  expect([first.exit, live()], first.err).toEqual([0, ONE]);
+  const end = await run([RULE, "--yes"]);
+  expect([end.exit, end.err]).toEqual([2, expect.stringContaining("no version before 1.0.1")]);
 });
 
 it("refuses what is not there", async () => {
-  for (const words of [["skill.nobody"], ["../x"], [ID, "--to", "xyz"], []])
+  for (const words of [["skill.nobody"], ["../x"], [RULE, "--to", "xyz"], []])
     expect((await run(words)).exit).toBe(2);
 });

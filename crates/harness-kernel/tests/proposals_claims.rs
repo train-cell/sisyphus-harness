@@ -44,7 +44,16 @@ fn nobody_states_a_result_or_a_cost_below_what_was_spent() {
         turn: None,
         model_id: None,
     };
-    budget::reserve(&desk.world.app.ledger, &spent).unwrap();
+    // What was used counts. What is only set aside is the most that the trial can cost.
+    let ledger = &desk.world.app.ledger;
+    let entry = budget::reserve(ledger, &spent).unwrap();
+    budget::settle(ledger, &entry.entry_id, 0, Some(500), Some(0.01)).unwrap();
+    let more = Reservation {
+        attempt: 2,
+        tokens_high: 9_000,
+        ..spent
+    };
+    budget::reserve(ledger, &more).unwrap();
     for (name, value) in [
         ("measured_saving_30d_tokens", json!(1_000_000_000)),
         ("measured_saving_30d_usd", json!(5.0)),
@@ -124,6 +133,13 @@ fn a_rejected_new_part_is_known_again_under_another_name() {
 /// One row that nobody can read says nothing about the others, and its artifact is not closed for good.
 #[test]
 fn a_damaged_proposal_is_named_and_can_be_ended() {
+    // Refused, or its trial was over before anybody had tried it.
+    for (is_untried, status) in [(false, "rejected"), (true, "undecided")] {
+        ends_what_is_damaged(is_untried, status);
+    }
+}
+
+fn ends_what_is_damaged(is_untried: bool, status: &str) {
     let (kind, ring) = KIND;
     for damage in [
         "UPDATE evolution_candidates SET authors_json = '[{' WHERE candidate_id = 'cand-a'",
@@ -160,17 +176,17 @@ fn a_damaged_proposal_is_named_and_can_be_ended() {
         // The page after it is found too.
         let after = json!({"limit": 1, "cursor": "cand-a"});
         call(&mut desk.system, "promotion.candidates", after);
-        let end = json!({"command_id": "no", "candidate_id": "cand-a", "reason": "χάλασε"});
+        let end = json!({"command_id": "no", "candidate_id": "cand-a", "reason": "χάλασε", "is_untried": is_untried});
         let ended = call(&mut desk.system, "promotion.reject", end);
         assert_eq!(
             ended,
-            json!({"candidate_id": "cand-a", "status": "rejected", "reason": "χάλασε"})
+            json!({"candidate_id": "cand-a", "status": status, "reason": "χάλασε"})
         );
-        let rejected = json!({"limit": 10, "status": "rejected"});
-        let page = call(&mut desk.system, "promotion.candidates", rejected);
+        let over = json!({"limit": 10, "status": status});
+        let page = call(&mut desk.system, "promotion.candidates", over);
         assert_eq!(page["unreadable"][0]["candidate_id"], json!("cand-a"));
         // Its place is free, and it is ended only once.
-        let end = json!({"command_id": "no-2", "candidate_id": "cand-a", "reason": "χάλασε"});
+        let end = json!({"command_id": "no-2", "candidate_id": "cand-a", "reason": "χάλασε", "is_untried": is_untried});
         let refused = code(&mut desk.system, "promotion.reject", end);
         assert_eq!(refused, "ERR_INVALID_TRANSITION", "{damage}");
         let next = desk.grown("cand-c", "rule.a", (kind, ring, &[("RULE.md", "new")]));

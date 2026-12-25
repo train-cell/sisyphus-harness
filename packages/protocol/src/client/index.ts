@@ -36,7 +36,32 @@ export type {
   HardwareAnswer,
   ModelLevel,
 } from "./table/ability.ts";
+export type {
+  EconomyPause,
+  EvolutionAccounts,
+  MonthResult,
+  Spent,
+} from "./table/accounts.ts";
 export type { EntryNode, EntryRecord, OutboxRecord } from "./table/ledger.ts";
+export type {
+  Evaluated,
+  Proposal,
+  ProposalPage,
+  UnreadableProposal,
+} from "./table/promotion.ts";
+export type {
+  CanaryLook,
+  Compared,
+  DriftDue,
+  LastGood,
+  LeftPart,
+  RestoreDone,
+  RolloutStory,
+  RolloutWay,
+  ServedVersion,
+  ShadowChoice,
+  ShadowSeen,
+} from "./table/rollout.ts";
 export type { RouteCharged, RouteOutcome, RouteQuery, RouteRecord } from "./table/route.ts";
 export type { EffectRecord, RunSummary } from "./table/run.ts";
 export type { ParitySample, TokenizerReport } from "./table/tokens.ts";
@@ -47,6 +72,8 @@ export type {
   EventReceipt,
   MessageEntry,
   MessageIntent,
+  UsedInRun,
+  UsedParts,
   WorkerEvent,
 } from "./table/work.ts";
 export { readToken, Token, type TokenName } from "./token.ts";

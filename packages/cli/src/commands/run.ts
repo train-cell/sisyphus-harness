@@ -1,4 +1,6 @@
 /** `run GOAL`: a task from its goal to its receipt (plan H12). The same run can be watched, answered and stopped from any other terminal. */
+import { stat } from "node:fs/promises";
+import { resolve } from "node:path";
 import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
@@ -34,6 +36,7 @@ import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../wo
 import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
 import { storedFlags } from "../work/flags.ts";
+import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
@@ -61,6 +64,7 @@ export const run: Command = {
     continue: { type: "boolean", short: "c" },
     session: { type: "string" },
     "no-servers": { type: "boolean" },
+    parts: { type: "string" },
     tools: { type: "string" },
     ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
@@ -83,6 +87,7 @@ ${BUDGET_HELP}
   --session ID        go on with this one
 ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
+  --parts DIR         for a trial: what the harness has learned is read from this folder and not from its store
 ${TOOLS_HELP}
 ${WAY_HELP}`,
   run: start,
@@ -94,6 +99,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const found = await chooseProject(invocation, textOf(given, "project"), typed);
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
+  const parts = await partsFolder(given, io.cwd);
   // Everything that can be wrong is looked at before the kernel begins anything.
   const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
   const { goal: words, from } = await spelledOut(
@@ -110,6 +116,17 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (!goesOn) mustBeUsable(chooseModel(file, textOf(given, "model")));
   const system = await kernel.system();
   const before = goesOn ? await earlier(system, session, found.ref.project_id) : null;
+  const rows = await storedFlags(system);
+  if (before !== null) {
+    const modelId = before.model.slice(before.model.indexOf("/") + 1);
+    const home = before.home ?? before.contract.project.root;
+    // A project that the person has named is no question any more.
+    const isNamed = given.options.project !== undefined;
+    // What the person has typed counts, and not the text of a command that they call.
+    const said = await follow(invocation, { system, words: typed, home, isNamed, modelId, rows });
+    const next = nextOf(given, said, modeIn(before));
+    if (next !== null) return start({ ...invocation, given: { ...next, places: [typed] } });
+  }
   const wanted = textOf(given, "model");
   const story = before === null ? null : await storyOf(system, before.contract.run_id);
 
@@ -176,7 +193,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const { model } = one;
   mustBeUsable(model);
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
-  const rows = await storedFlags(system);
   const cast = await castFor({
     ...{ chosen: one, file, given, localOnly, note, goesOn, goal, cwd: io.cwd },
     isCommitted: kept.base !== null && kept.changed.length === 0,
@@ -271,6 +287,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),
+    ...(parts === null ? {} : { parts }),
     ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
   };
   if (atTerminal) output.note(beginText(grant.run.contract, project.branch, look));
@@ -286,6 +303,29 @@ export function preferenceIn(given: Given, usual: Preference = "balanced"): Pref
   if (known === undefined)
     throw new UsageError(`--prefer is ${PREFERENCES.join(", ")}, not "${typed}"`);
   return known;
+}
+
+async function partsFolder(given: Given, cwd: string): Promise<string | null> {
+  const typed = textOf(given, "parts");
+  if (typed === undefined) return null;
+  const folder = resolve(cwd, typed);
+  // intentionally ignored: whatever the reason is, there is no such folder for us, and that is said
+  const found = await stat(folder).catch(() => null);
+  if (found?.isDirectory() !== true)
+    throw new UsageError(`--parts names a folder, and ${typed} is none`);
+  return folder;
+}
+
+/** The same command as the words change it: in another project, or without the right to change anything. Null when they change nothing. */
+function nextOf(given: Given, said: Followed, mode: Mode): Given | null {
+  const typed = given.options.mode;
+  const isReading = (typed ?? mode) === "plan";
+  const { goesTo, readOnly, wantsChange } = said;
+  if (goesTo === null && wantsChange && isReading && typed === undefined) mustGiveRight();
+  if (goesTo === null && (!readOnly || isReading)) return null;
+  const { continue: _, session: __, project: ___, ...rest } = given.options;
+  const kept = goesTo === null ? given.options : { ...rest, project: goesTo };
+  return { ...given, options: readOnly ? { ...kept, mode: "plan" } : kept };
 }
 
 const modeIn = ({ contract }: Earlier): Mode =>

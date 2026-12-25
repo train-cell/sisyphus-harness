@@ -93,13 +93,20 @@ export class KernelTools implements KernelAccess {
     this.#commands.close();
   }
 
-  check(request: ActionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
+  async check(request: ActionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
     const { run_id } = this.#run;
-    return this.#questions.call(
-      "trust.check_permission",
-      { run_id, request },
-      { deadlineMs: this.#deadlineMs, signal },
-    );
+    try {
+      return await this.#questions.call(
+        "trust.check_permission",
+        { run_id, request },
+        { deadlineMs: this.#deadlineMs, signal },
+      );
+    } catch (error) {
+      // Whoever asked was stopped. That says nothing about the kernel or the record, and a question changes nothing.
+      if (signal.aborted && codeOf(error, "") === "ERR_ABORTED")
+        throw new ToolError("ERR_TOOL_STOPPED", "it was stopped before it began", "none");
+      throw error;
+    }
   }
 
   /** One command at a time: stopping means every command of the run, so there is never a second one that it would hit. */

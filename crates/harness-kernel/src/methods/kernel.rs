@@ -24,7 +24,7 @@ pub fn version(_context: &Context<'_>, _params: &Value) -> Result<Value, KernelE
     }))
 }
 
-/// `kernel.health`: the kernel answers, with its instance and how many clients are connected.
+/// `kernel.health`: the kernel answers, with its instance, how many clients are connected, and what it could not do as it should.
 pub fn health(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &[])?;
     Ok(json!({
@@ -32,6 +32,7 @@ pub fn health(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         "instance_id": context.app.instance_id,
         "server_version": env!("CARGO_PKG_VERSION"),
         "clients": context.app.clients.load(Ordering::SeqCst),
+        "troubles": context.app.troubles.all(),
     }))
 }
 

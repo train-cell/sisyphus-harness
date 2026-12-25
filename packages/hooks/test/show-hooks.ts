@@ -4,10 +4,8 @@
  *   node packages/hooks/test/show-hooks.ts          every event of the run, every hook, and the list for the owner
  *   node packages/hooks/test/show-hooks.ts 100      one call with 100 hooks, and how long each of them takes
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { KernelRunStore } from "@harness/runtime";
-import { FolderHost } from "../../runtime/test/support/folder-host.ts";
 import {
   args,
   call,
@@ -17,8 +15,7 @@ import {
   says,
   text,
 } from "../../runtime/test/support/replay.ts";
-import { allowAll, passes } from "../../runtime/test/support/task.ts";
-import { runWithHooks } from "../src/run.ts";
+import { commandCheck } from "../../tools/test/support/checks.ts";
 import { listHooks } from "../src/set.ts";
 import {
   approveDefault,
@@ -28,6 +25,7 @@ import {
   runOf,
   scene,
 } from "./kernel/support.ts";
+import { workOn } from "./kernel/work.ts";
 import { inputOf, never } from "./support/world.ts";
 
 const many = Number(process.argv[2] ?? 0);
@@ -54,30 +52,14 @@ try {
     for (const { hook_id, state } of await listHooks({ appHome: at.home, folders: [at.folder] })) {
       console.log(`hook ${hook_id}: ${state}`);
     }
-    writeFileSync(join(at.project, "note.md"), "παλιό κείμενο");
-    const { contract, grant } = await runOf(at);
+    const submitted = await runOf(at, { acceptance_checks: [commandCheck("cat note.md")] });
     const { adapter } = await replay("openai", [
-      calls(text("Πρώτα το κλειδί. "), call("e1", "edit"), args({ path: "a/.env", text: "x" })),
-      calls(call("e2", "edit"), args({ path: "note.md", text: "νέο κείμενο" })),
+      calls(text("Πρώτα το κλειδί. "), call("e1", "write"), args({ path: "a/.env", text: "x" })),
+      calls(call("e2", "write"), args({ path: "note.md", text: "νέο κείμενο" })),
       says(text("Έτοιμο.")),
     ]);
-    const store = await KernelRunStore.connect({ appHome: at.home, grant });
-    const { hooks } = await hooksFor(at, grant.run);
-    const result = await runWithHooks(
-      contract,
-      {
-        provider: adapter,
-        modelId: "replay-model",
-        systemPrompt: "Είσαι βοηθός.",
-        host: new FolderHost(at.project, join(at.folder, "writes.log")),
-        gate: allowAll,
-        checks: passes,
-        store,
-      },
-      { hooks },
-    );
-    await store.close();
-    const { run_id } = contract;
+    const { result } = await workOn(at, submitted, adapter);
+    const { run_id } = submitted.contract;
     const { events } = await at.system.call("run.events", { run_id, limit: 500 });
     for (const { run_seq, event_type, payload } of events) {
       console.log(String(run_seq).padStart(3), event_type, JSON.stringify(payload).slice(0, 220));

@@ -1,17 +1,22 @@
 /** The whole way: a person shows something once, sees and edits the list, and says yes or no (plan §9.2). */
+import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Draft } from "../../src/record/draft.ts";
 import { change, type Edit } from "../../src/record/edit.ts";
-import type { RecordedEvent } from "../../src/record/events.ts";
-import type { Looked, SkillFinder, SkillRules } from "../../src/record/memory.ts";
-import type { Candidate, Probation } from "../../src/record/probation.ts";
-import { FileRecorder, type Recorder } from "../../src/record/recorder.ts";
+import { macRecorder } from "../../src/record/mac-recorder.ts";
+import { MemoryFinder, MemoryRules, type SkillFinder } from "../../src/record/memory.ts";
+import { type Candidate, KernelProbation, type Probation } from "../../src/record/probation.ts";
+import { ProgramRecorder, startProgram } from "../../src/record/program-recorder.ts";
+import { FileRecorder } from "../../src/record/recorder.ts";
 import { KEPT_MS, Recordings } from "../../src/record/recordings.ts";
 import { type Look, type Review, ShowOnce } from "../../src/record/show-once.ts";
-import { TestClock } from "../support/task.ts";
+import { TestClock } from "../support/contract.ts";
+import type { Script } from "./stand-in/recorder.ts";
+import { Store } from "./store.ts";
 import {
   click,
   END,
@@ -19,50 +24,80 @@ import {
   fileOf,
   HEADER,
   inApp,
+  python,
   recorded,
   type Told,
   textOf,
   typed,
 } from "./support.ts";
 
+const STAND_IN = fileURLToPath(new URL("./stand-in/recorder.ts", import.meta.url));
+const READY = { type: "ready", stop_key: "escape" };
 let home: string;
 let clock: TestClock;
 let recordings: Recordings;
 let staged: { draft: Draft; text: string }[];
-let problem: Error | null;
+let children: ChildProcess[];
 
-/** Keeps what would go to the store. `probation.test.ts` has the real one. */
-const probation: Probation = {
-  whole: async (_draft, text) => text,
-  async stage(draft, text): Promise<Candidate> {
-    if (problem !== null) throw problem;
-    staged.push({ draft, text });
-    return { artifact_id: `skill.${staged.length}`, version: "1.0.0", sha256: "0", is_new: true };
-  },
+/** The store is the one of a real kernel, and the rules are those of the memory program. */
+const store = new Store();
+const growth = (isOn: boolean) =>
+  store.owner.call("guards.set_killswitch", { growth_enabled: isOn, evolution_enabled: isOn });
+beforeAll(async () => {
+  await store.open();
+  await growth(true);
+});
+afterAll(() => store.close());
+
+/** watches: what goes into the real store. Its text is read back from there. */
+const watched = (): Probation => {
+  const real = new KernelProbation(store.system, store.home);
+  return {
+    whole: (...given) => real.whole(...given),
+    async stage(...given): Promise<Candidate> {
+      const candidate = await real.stage(...given);
+      staged.push({ draft: given[0], text: store.textOf(candidate) });
+      return candidate;
+    },
+  };
 };
-const clean: SkillRules = {
-  look: async (_text, pieces) => ({ faults: [], private: pieces.map(() => []) }),
-};
+
+/** A real recorder with a program that says these lines in the place of the one that sees a screen. */
+function playing(script: Script): ProgramRecorder {
+  const file = join(home, "script.json");
+  writeFileSync(file, JSON.stringify(script));
+  const command = { command: process.execPath, args: [STAND_IN, file] };
+  return new ProgramRecorder(command, (program) => {
+    const child = startProgram(program);
+    children.push(child);
+    return child;
+  });
+}
 
 beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), "show-once-"));
   clock = new TestClock();
   staged = [];
-  problem = null;
+  children = [];
   recordings = await Recordings.open(home, {
     clock,
     onProblem: (error) => expect.fail(String(error)),
   });
 });
 afterEach(() => {
+  for (const child of children) child.kill("SIGKILL");
   recordings.close();
   rmSync(home, { recursive: true, force: true });
 });
 
 const never = new AbortController().signal;
 const kept = () => readdirSync(join(home, "recordings"));
-const showOnce = (more: { rules?: SkillRules; finder?: SkillFinder | null } = {}) =>
-  new ShowOnce({ recordings, probation, rules: clean, finder: null, clock, ...more });
+const showOnce = (finder: SkillFinder | null = null) =>
+  new ShowOnce({
+    ...{ recordings, finder, clock },
+    probation: watched(),
+    rules: new MemoryRules(python),
+  });
 
 async function record(at: ShowOnce, text: string): Promise<string> {
   const place = join(home, "events.jsonl");
@@ -101,7 +136,7 @@ describe("a workflow that a person shows once", () => {
     expect(staged).toEqual([]);
 
     const [candidate] = await at.accept(id, [yesTo(look)]);
-    expect(candidate).toMatchObject({ artifact_id: "skill.1" });
+    expect(candidate?.artifact_id).toMatch(/^skill\.shown-[0-9a-f]{16}$/);
     expect(staged[0]?.text).toBe(look.text);
     expect(staged[0]?.text).toContain(`name: "${skill}"`);
     expect(staged[0]?.text).toContain(check);
@@ -181,17 +216,14 @@ describe("a yes", () => {
   });
 
   it("does not count for a skill that breaks a rule or has something private in it, and the step is named", async () => {
-    const answer = (faults: string[], step: number): SkillRules => ({
-      look: async (_text, pieces): Promise<Looked> => ({
-        faults,
-        private: pieces.map((_, index) => (index === step ? ["a mail address"] : [])),
-      }),
-    });
-    const at = showOnce({ rules: answer(["it has a mail address in it"], 1) });
+    const at = showOnce();
     const id = await record(at, told(...EXPORT));
-    const look = await reviewed(at, id);
-    expect(look.faults).toEqual(["it has a mail address in it"]);
+    // The recorder leaves such a thing out, so only the words of the person can bring it.
+    const mail = ["somebody", "example.com"].join("@");
+    const look = await reviewed(at, id, { edit: "reword", step: "s2", text: `Write to ${mail}.` });
+    expect(look.faults).toEqual([expect.stringContaining("a mail address")]);
     expect(look.private).toEqual([{ step: "s2", kinds: ["a mail address"] }]);
+    expect(JSON.stringify([look.faults, look.private])).not.toContain(mail);
     await expect(at.accept(id, [yesTo(look)])).rejects.toEqual(code("ERR_RECORD_FAULTY"));
     expect(staged).toEqual([]);
     expect(kept()).toHaveLength(1);
@@ -201,11 +233,12 @@ describe("a yes", () => {
     const at = showOnce();
     const id = await record(at, told(...EXPORT));
     const look = await reviewed(at, id);
-    problem = Object.assign(new Error("growth is off"), { code: "ERR_EXAMPLE" });
-    await expect(at.accept(id, [yesTo(look)])).rejects.toEqual(code("ERR_EXAMPLE"));
-    expect(kept()).toHaveLength(1);
-    problem = null;
+    await growth(false);
+    const refused = at.accept(id, [yesTo(look)]);
+    await expect(refused.finally(() => growth(true))).rejects.toEqual(code("ERR_GROWTH_OFF"));
+    expect([kept().length, staged]).toEqual([1, []]);
     await at.accept(id, [yesTo(look)]);
+    expect(staged).toHaveLength(1);
     expect(kept()).toEqual([]);
   });
 
@@ -221,18 +254,37 @@ describe("a yes", () => {
 });
 
 describe("a skill that is there already", () => {
-  const finder: SkillFinder = {
-    find: async (request) =>
-      /export/i.test(request) ? ["skill.shown-0123456789abcdef", "skill.export"] : [],
-  };
-  const shown = async (at: ShowOnce) =>
-    record(at, fileOf({ ...HEADER, title: "Export the list" }, events(...EXPORT, END)));
+  const WRITTEN = "skill.export";
+  let before: string;
+  // The words of the first skill are in this title. The same title would be the same skill.
+  const shown = async (at: ShowOnce, title = "Export the list of clients") =>
+    record(at, fileOf({ ...HEADER, title }, events(...EXPORT, END)));
+  const find = () => new MemoryFinder(python, store.home);
+
+  /** Two skills are in use: one that was shown once, and one that somebody wrote. */
+  beforeAll(async () => {
+    const place = mkdtempSync(join(tmpdir(), "show-once-"));
+    clock = new TestClock();
+    const onProblem = (error: unknown) => expect.fail(String(error));
+    recordings = await Recordings.open(place, { clock, onProblem });
+    home = place;
+    staged = [];
+    const at = showOnce();
+    const id = await shown(at, "Export the list");
+    const [first] = await at.accept(id, [yesTo(await reviewed(at, id))]);
+    recordings.close();
+    rmSync(place, { recursive: true, force: true });
+    if (first === undefined) throw new Error("nothing was stored");
+    before = first.artifact_id;
+    const text = `---\nname: export-a-list\ndescription: "Exports a list."\nmetadata: {triggers-en: export the list}\n---\n# Export\n\nOpen the list and export it.\n`;
+    await store.promoted(first, await store.written(WRITTEN, text));
+  });
 
   it("is named before a new one is made, and the person decides", async () => {
-    const at = showOnce({ finder });
+    const at = showOnce(find());
     const id = await shown(at);
     const look = await reviewed(at, id);
-    expect(look.like).toEqual(["skill.shown-0123456789abcdef", "skill.export"]);
+    expect([...(look.like ?? [])].sort()).toEqual([before, WRITTEN].sort());
     expect(look).toMatchObject({ gaps: ["like"], sha256: null });
     await expect(at.accept(id, [yesTo(look)])).rejects.toEqual(code("ERR_RECORD_UNFINISHED"));
     const beside = await reviewed(at, id, { edit: "beside", skills: look.like ?? [] });
@@ -242,20 +294,20 @@ describe("a skill that is there already", () => {
   });
 
   it("that was shown before gets a new version in place of a second skill", async () => {
-    const at = showOnce({ finder });
+    const at = showOnce(find());
     const id = await shown(at);
     const look = await reviewed(
       at,
       id,
-      { edit: "update", skill: "skill.shown-0123456789abcdef" },
-      { edit: "beside", skills: ["skill.export"] },
+      { edit: "update", skill: before },
+      { edit: "beside", skills: [WRITTEN] },
     );
     expect(look.gaps).toEqual([]);
     await at.accept(id, [yesTo(look)]);
-    expect(staged[0]?.draft.replaces).toBe("skill.shown-0123456789abcdef");
+    expect(staged[0]?.draft.replaces).toBe(before);
     // The text of a skill that somebody wrote is never put away for a list of clicks.
     const { draft } = lookOf(await at.review(await shown(at)));
-    expect(() => change(draft, { edit: "update", skill: "skill.export" })).toThrow(
+    expect(() => change(draft, { edit: "update", skill: WRITTEN })).toThrow(
       code("ERR_RECORD_EDIT"),
     );
   });
@@ -295,12 +347,7 @@ describe("a recording that was cut off", () => {
 
   it("by a recorder that broke keeps what it had sent, and says why it ended", async () => {
     const at = showOnce();
-    const breaks: Recorder = {
-      async *record() {
-        yield* events(...EXPORT);
-        throw Object.assign(new Error("gone"), { code: "ERR_RECORDER_LOST" });
-      },
-    };
+    const breaks = playing({ lines: [READY, ...events(...EXPORT)], after: 1 });
     const done = await at.record({ title: "Export", language: "en", inputs: [] }, breaks, never);
     expect(done).toMatchObject({ ended: "cut", why: "ERR_RECORDER_LOST" });
     const look = await reviewed(at, done.recording_id);
@@ -310,12 +357,9 @@ describe("a recording that was cut off", () => {
 
   it("before its first event leaves no file, and its reason comes through", async () => {
     const at = showOnce();
-    const refuses: Recorder = {
-      // biome-ignore lint/correctness/useYield: it ends before it has something to send
-      async *record(): AsyncGenerator<RecordedEvent> {
-        throw Object.assign(new Error("off"), { code: "ERR_RECORD_OFF" });
-      },
-    };
+    // stands in: the program that sees the screen of a person, in case the switch is not looked at.
+    const start = () => expect.fail("a program was started");
+    const refuses = macRecorder([], { start, platform: "darwin" });
     const order = { title: null, language: "el", inputs: [] } as const;
     await expect(at.record(order, refuses, never)).rejects.toEqual(code("ERR_RECORD_OFF"));
     expect(kept()).toEqual([]);
@@ -323,21 +367,12 @@ describe("a recording that was cut off", () => {
 
   it("because it had no end of its own stops at the limit", async () => {
     const at = showOnce();
-    const [event] = events(click("Next"));
-    let isClosed = false;
-    const endless: Recorder = {
-      async *record() {
-        try {
-          yield* events(...inApp("Shop", "List"));
-          while (event !== undefined) yield event;
-        } finally {
-          isClosed = true;
-        }
-      },
-    };
+    const lines = [READY, ...events(...inApp("Shop", "List"), click("Next"))];
+    const endless = playing({ lines, after: "repeats" });
     const done = await at.record({ title: "X", language: "en", inputs: [] }, endless, never);
     expect(done).toMatchObject({ ended: "cut", why: "ERR_RECORD_TOO_LONG" });
-    expect(isClosed).toBe(true);
+    // Nobody listens any more, so the program has been ended.
+    expect(children.map(({ signalCode }) => signalCode)).not.toContain(null);
     expect((await reviewed(at, done.recording_id)).draft.steps).toHaveLength(2);
   }, 60_000);
 });
@@ -395,11 +430,9 @@ describe("two workflows in one recording", () => {
 describe("the order of a recording", () => {
   it("has a language, and the title says which one when the person did not", async () => {
     const at = showOnce();
-    const recorder: Recorder = {
-      async *record() {
-        yield* events(...EXPORT, END);
-      },
-    };
+    const place = join(home, "events.jsonl");
+    writeFileSync(place, told(...EXPORT));
+    const recorder = await FileRecorder.open(place);
     const languageOf = async (title: string | null, language?: "el" | "en") => {
       const order = { title, inputs: [], ...(language === undefined ? {} : { language }) };
       const { recording_id } = await at.record(order, recorder, never);

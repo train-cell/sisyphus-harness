@@ -93,15 +93,15 @@ export function readShared(experiment: string, here = HERE): readonly [SharedSet
     throw new ExperimentError("ERR_ARM_USAGE", "the experiment has no good name");
   const folder = join(here, experiment);
   const file = objectIn(join(folder, "experiment.json"));
-  const known = objectIn(join(here, "models.json"));
   const played = members(file.played, "played");
   const names = texts(played.models, "played: models");
   const [first] = names;
   if (first === undefined) throw invalid("played: models is empty");
-  const all = members(known.models, "models.json: models");
+  const all = readModels(here);
   const models = names.map((name): [string, PlayedModel] => {
-    if (all[name] === undefined) throw invalid(`models.json has no ${name}`);
-    return [name, all[name] as PlayedModel];
+    const known = all.get(name);
+    if (known === undefined) throw invalid(`models.json has no ${name}`);
+    return [name, known];
   });
   const usual = played.default ?? first;
   if (typeof usual !== "string" || !names.includes(usual))
@@ -130,6 +130,15 @@ export function readShared(experiment: string, here = HERE): readonly [SharedSet
     sentTo: (played.sent_to as string | undefined) ?? null,
   };
   return [shared, file];
+}
+
+/** The played models that every experiment may use. */
+export function readModels(here = HERE): ReadonlyMap<string, PlayedModel> {
+  const { models } = objectIn(join(here, "models.json"));
+  return new Map(Object.entries(members(models, "models.json: models"))) as ReadonlyMap<
+    string,
+    PlayedModel
+  >;
 }
 
 function paceIn(values: Values): Pace {

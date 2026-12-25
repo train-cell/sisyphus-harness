@@ -9,7 +9,8 @@ use crate::clock::revision_after;
 use crate::codec::{canonical, fitting, parse_stored};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use crate::used::{TIMES, since};
+use rusqlite::{Connection, OptionalExtension, Transaction, named_params, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -79,7 +80,7 @@ pub fn set_in(ledger: &Ledger, tx: &Transaction<'_>, setting: &FlagSetting) -> R
             message: "a proven benefit names the run that proved it".into(),
         });
     }
-    let current = load_optional(tx, &setting.flag_id, &setting.model_id)?;
+    let current = load_optional(tx, &setting.flag_id, &setting.model_id, ledger.now_ms())?;
     // A caller that read a revision read a record: one that is gone, or was never there, is stale too.
     let revision_now = current.as_ref().map(|record| record.updated_at.as_str());
     if setting.expected.is_some() && setting.expected.as_deref() != revision_now {
@@ -107,7 +108,7 @@ pub fn set_in(ledger: &Ledger, tx: &Transaction<'_>, setting: &FlagSetting) -> R
     )?;
     fitting(
         "FeatureFlag",
-        load(tx, &setting.flag_id, &setting.model_id)?,
+        load_on(tx, &setting.flag_id, &setting.model_id, ledger.now_ms())?,
     )
 }
 
@@ -124,7 +125,7 @@ pub fn get(ledger: &Ledger, flag_id: &str, model_id: &str) -> Result<FlagRecord>
             )
             .optional()?
             .ok_or_else(|| LedgerError::NotFound(format!("flag {flag_id} for {model_id}")))?;
-        load_on(connection, flag_id, &model)
+        load_on(connection, flag_id, &model, ledger.now_ms())
     })
 }
 
@@ -149,53 +150,33 @@ pub fn enabled(ledger: &Ledger, flag_id: &str, model_id: &str) -> Result<bool> {
     })
 }
 
-/// Counts one use of a flag on a model, for the 30-day figure.
-pub fn record_fire(ledger: &Ledger, flag_id: &str, model_id: &str) -> Result<()> {
-    ledger.write(|tx| {
-        tx.execute(
-            "UPDATE feature_flags SET times_fired_30d = times_fired_30d + 1 WHERE flag_id = ?1 AND model_id = ?2",
-            params![flag_id, model_id],
-        )?;
-        Ok(())
-    })
-}
-
-/// The times a flag fired on a model.
-pub fn times_fired(ledger: &Ledger, flag_id: &str, model_id: &str) -> Result<i64> {
-    ledger.read(|connection| {
-        Ok(connection
-            .query_row(
-                "SELECT times_fired_30d FROM feature_flags WHERE flag_id = ?1 AND model_id = ?2",
-                params![flag_id, model_id],
-                |row| row.get(0),
-            )
-            .optional()?
-            .unwrap_or(0))
-    })
-}
-
-fn load(tx: &Transaction<'_>, flag_id: &str, model_id: &str) -> Result<FlagRecord> {
-    load_on(tx, flag_id, model_id)
-}
-
 fn load_optional(
     tx: &Transaction<'_>,
     flag_id: &str,
     model_id: &str,
+    now_ms: i64,
 ) -> Result<Option<FlagRecord>> {
-    match load_on(tx, flag_id, model_id) {
+    match load_on(tx, flag_id, model_id, now_ms) {
         Ok(record) => Ok(Some(record)),
         Err(LedgerError::NotFound(_)) => Ok(None),
         Err(error) => Err(error),
     }
 }
 
-fn load_on(connection: &Connection, flag_id: &str, model_id: &str) -> Result<FlagRecord> {
+fn load_on(
+    connection: &Connection,
+    flag_id: &str,
+    model_id: &str,
+    now_ms: i64,
+) -> Result<FlagRecord> {
+    let sql = format!(
+        "SELECT flag_id, model_id, value_json, default_value_json, proven_benefit, evidence_run_id, {TIMES}, updated_at
+         FROM feature_flags WHERE flag_id = :flag AND model_id = :model"
+    );
     let row = connection
         .query_row(
-            "SELECT flag_id, model_id, value_json, default_value_json, proven_benefit, evidence_run_id, times_fired_30d, updated_at
-             FROM feature_flags WHERE flag_id = ?1 AND model_id = ?2",
-            params![flag_id, model_id],
+            &sql,
+            named_params! {":flag": flag_id, ":model": model_id, ":since": since(now_ms)},
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,

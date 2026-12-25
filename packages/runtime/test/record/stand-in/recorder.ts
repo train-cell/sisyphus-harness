@@ -7,8 +7,11 @@ import { createInterface } from "node:readline";
 
 export interface Script {
   readonly lines: readonly (object | string)[];
-  /** What it does after the last line: it ends with this code, or waits until its input is closed, or not even then. */
-  readonly after: number | "waits" | "stays";
+  /**
+   * What it does after the last line: it ends with this code, or waits until its input is closed, or not even then, or says the
+   * last line again and again.
+   */
+  readonly after: number | "waits" | "stays" | "repeats";
 }
 
 const { lines, after } = JSON.parse(readFileSync(process.argv[2] ?? "", "utf8")) as Script;
@@ -20,7 +23,13 @@ input.once("line", (order) => {
     process.stdout.write(`${text.replace("ORDER", Buffer.from(order).toString("hex"))}\n`);
   }
   if (typeof after === "number") process.exit(after);
+  if (after === "repeats") repeat(`${JSON.stringify(lines.at(-1))}\n`.repeat(500));
 });
+/** As fast as somebody reads it. */
+function repeat(text: string): void {
+  if (process.stdout.write(text)) setImmediate(repeat, text);
+  else process.stdout.once("drain", () => repeat(text));
+}
 if (after === "stays") {
   process.on("SIGTERM", () => undefined);
   setInterval(() => undefined, 60_000);

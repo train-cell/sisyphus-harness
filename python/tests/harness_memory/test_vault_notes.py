@@ -141,9 +141,9 @@ def test_what_the_kernel_does_not_take_leaves_no_file(lab: Lab) -> None:
     assert lab.vault.problems() == []
 
 
+# stands in: a connection that breaks at one call, before or after the kernel has done what it was
+# asked. No test can hit that moment from outside. The other calls go to the real kernel.
 class _Broken:
-    """A kernel client that loses the connection at one method."""
-
     def __init__(self, client: KernelClient, at: str, *, after: bool) -> None:
         self.client, self.at, self.after = client, at, after
 
@@ -300,6 +300,7 @@ def test_a_rebuild_empties_the_index_and_fills_it_again(lab: Lab) -> None:
     vault.refresh()
     asked: list[tuple[str, int]] = []
 
+    # watches: which notes the real kernel is told about
     class Listening:
         def call(
             self, method: str, params: Json | None = None, *, deadline_ms: int = 30_000

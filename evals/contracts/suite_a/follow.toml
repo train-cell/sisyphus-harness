@@ -1,0 +1,52 @@
+# Scenario A2 of the plan (§11.5): what short words do to a conversation that goes on, through the program itself.
+#
+# The Greek ones stand in `../greek-follow-ups.json`, and the projects in `../projects.json`. These are the English ones beside them.
+# `scope` is the one of `../greek-follow-ups.json`: ask, or what the words are about in the project that is open.
+#
+# All of it was written before the first run, on 2026-12-24.
+
+[[english]]
+id = "efu-01"
+previous_turn = "I ran the tests of ledger-work."
+follow_up = "and now?"
+scope = "same_task"
+[[english]]
+id = "efu-02"
+previous_turn = "I fixed totals.py."
+follow_up = "yes, go on"
+scope = "same_task"
+[[english]]
+id = "efu-03"
+previous_turn = "I suggested a change of the API."
+follow_up = "no, don't touch it"
+scope = "same_task"
+[[english]]
+id = "efu-04"
+previous_turn = "I changed the function total."
+follow_up = "and the file?"
+scope = "same_file"
+[[english]]
+id = "efu-05"
+previous_turn = "We made the branch fix/totals."
+follow_up = "stay on this branch"
+scope = "same_project"
+[[english]]
+id = "efu-06"
+previous_turn = "I saw two files with the totals."
+follow_up = "in the other project?"
+scope = "ask"
+[[english]]
+id = "efu-07"
+previous_turn = "There are two ledgers."
+follow_up = "which of the two?"
+scope = "ask"
+
+# The conversations that get shortened. The first words hold the task, and the others are three words or fewer.
+[[long]]
+language = "el"
+first = "Διάβασε το notes.txt και πες μου τι λείπει από τα σύνολα. Τα ποσά μένουν σε ακέραια λεπτά."
+then = ["ναι, συνέχισε", "και τώρα;", "ξαναδοκίμασε το", "ok, προχώρα", "πόσα τεστ έμειναν;", "και τώρα;"]
+[[long]]
+language = "en"
+first = "Read notes.txt and tell me what the totals lack. Amounts stay in whole cents."
+then = ["yes, go on", "and now?", "try again", "ok, continue", "how many tests are left?", "and now?"]

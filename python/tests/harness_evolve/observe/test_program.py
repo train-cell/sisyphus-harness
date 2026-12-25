@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from harness_eval.arena.cleanup import remove_tree
+from harness_evolve.radar.schedule import RADAR_SWITCH
 from tests.harness_evolve.observe.evolve_support import (
     MISSED,
     OBSERVE,
@@ -200,10 +201,10 @@ def test_two_projects_with_the_same_name_stay_two(work: Work) -> None:
     assert {one.project_id for one in habit.occasions} == {"prj-0"}
 
 
-def test_the_command_line_knows_the_same_two_switches() -> None:
+def test_the_command_line_knows_the_same_switches() -> None:
     """The person sets them there, and this program reads them."""
     text = (PYTHON_FOLDER.parent / "packages/cli/src/work/flags.ts").read_text(encoding="utf-8")
-    assert set(re.findall(r'flag_id: "(evolve\.\w+)"', text)) == {OBSERVE, PROPOSE}
+    assert set(re.findall(r'"(evolve\.\w+)"', text)) == {OBSERVE, PROPOSE, RADAR_SWITCH}
 
 
 def wait_until(is_so: Callable[[], bool], what: str) -> None:

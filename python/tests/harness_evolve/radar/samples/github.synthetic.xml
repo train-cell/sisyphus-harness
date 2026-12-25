@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- synthetic: written by hand in the shape of the release feed of a project on GitHub. It is not a copy of a real feed. -->
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:lang="en-US">
+  <id>tag:github.com,2008:FEED_BASE/maker/agent/releases</id>
+  <link type="text/html" rel="alternate" href="FEED_BASE/maker/agent/releases"/>
+  <link type="application/atom+xml" rel="self" href="FEED_BASE/maker/agent/releases.atom"/>
+  <title>Release notes from agent</title>
+  <updated>2026-12-24T07:41:02Z</updated>
+  <entry>
+    <id>tag:github.com,2008:Repository/1234/rust-v0.31.0-alpha.4</id>
+    <updated>2026-12-24T07:41:02Z</updated>
+    <link rel="alternate" type="text/html" href="FEED_BASE/maker/agent/releases/tag/rust-v0.31.0-alpha.4"/>
+    <title>0.31.0-alpha.4</title>
+    <content type="html">&lt;p&gt;Release 0.31.0-alpha.4 with a new tool&lt;/p&gt;</content>
+    <author><name>maker-bot</name></author>
+    <media:thumbnail height="30" width="30" url="https://avatars.example.net/u/1"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1234/canary.20261223T075256Z-v0.30.1</id>
+    <updated>2026-12-23T07:52:56Z</updated>
+    <link rel="alternate" type="text/html" href="FEED_BASE/maker/agent/releases/tag/canary.20261223T075256Z-v0.30.1"/>
+    <title>0.30.1</title>
+    <content type="html">&lt;p&gt;A build of the night with tools&lt;/p&gt;</content>
+    <author><name>maker-bot</name></author>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1234/rust-v0.30.0</id>
+    <updated>2026-12-21T18:03:11Z</updated>
+    <link rel="alternate" type="text/html" href="FEED_BASE/maker/agent/releases/tag/rust-v0.30.0"/>
+    <title>0.30.0</title>
+    <content type="html">&lt;h2&gt;New Features&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;The sandbox asks before a tool writes outside of &lt;code&gt;&amp;lt;project&amp;gt;&lt;/code&gt; (#101)&lt;/li&gt;
+&lt;li&gt;Skills are found in Greek too: δεξιότητες&lt;/li&gt;
+&lt;/ul&gt;</content>
+    <author><name>maker-bot</name></author>
+  </entry>
+</feed>

@@ -16,7 +16,7 @@ use harness_ledger::profiles::{self, Staging};
 use harness_ledger::runs::{self, CancelRun};
 use harness_ledger::sessions;
 use harness_ledger::snapshots::{self, NewSnapshot};
-use harness_ledger::{FixedClock, Ledger, LedgerError};
+use harness_ledger::{FixedClock, Ledger, LedgerError, Space};
 use harness_protocol::contracts_generated::run_generated::{EffectState, RunState};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -377,11 +377,13 @@ fn a_reviewed_command_is_pruned_after_its_retention_and_an_open_intent_never_is(
     let request = json!({ "artifact_id": "skill-one" });
     for command in ["cmd-reviewed", "cmd-open"] {
         ledger
-            .command_begin(&log_key(command), &request, &json!({}))
+            .command_begin(Space::Normal, &log_key(command), &request, &json!({}))
             .unwrap();
     }
     ledger.command_review(&log_key("cmd-reviewed")).unwrap();
-    let again = |command: &str| ledger.command_begin(&log_key(command), &request, &json!({}));
+    let again = |command: &str| {
+        ledger.command_begin(Space::Normal, &log_key(command), &request, &json!({}))
+    };
     assert_eq!(
         again("cmd-reviewed").unwrap_err().code(),
         "ERR_NEEDS_REVIEW"

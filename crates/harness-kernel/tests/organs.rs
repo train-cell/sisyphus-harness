@@ -152,7 +152,7 @@ fn use_comes_from_what_runs_reported() {
         let event = json!({"origin_id": origin, "session_hash": "cd".repeat(32), "project_id": null, "model_id": "m",
             "provider_id": "p", "kind": "task_done", "failure_class": null, "gap_signature": null, "artifact_versions": {},
             "prompt_tokens": null, "cached_tokens": null, "completion_tokens": null, "predicted_tokens": null, "wall_ms": 20,
-            "ttft_ms": null, "decode_tps": null, "metadata": {"organs": {"used": {id: 40}}}});
+            "ttft_ms": null, "decode_tps": null, "metadata": {"organs": {"used": [{"part_id": id, "tokens": 40}]}}});
         ok(&mut system, "ledger.record_telemetry", event);
     }
     let since = json!({"since_utc": "2026-01-01T00:00:00Z"});

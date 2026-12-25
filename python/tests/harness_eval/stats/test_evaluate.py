@@ -268,6 +268,61 @@ def test_the_cost_of_our_incidents_never_makes_the_candidate_cheaper() -> None:
     assert result.upper >= clean.upper > 1
 
 
+NOTHING_KNOWN: dict[str, Any] = {"cost_usd": None, "tokens": None}
+
+
+def _killed(rows: list[AttemptRow], arm: str, tasks: list[str]) -> list[AttemptRow]:
+    """The first attempts of these tasks were cut off by a kill, so nobody has counted them."""
+    for task in tasks:
+        cell = {"arm": arm, "task": task, "repetition": 0, "incident": True}
+        rows = change(rows, cell, **NOTHING_KNOWN)
+    return rows
+
+
+@pytest.mark.parametrize("arm", ["ours", "lean"])
+def test_an_attempt_that_was_killed_and_made_again_leaves_the_ratios(arm: str) -> None:
+    """The next one says what the work takes. The killed one stays in the report, and its
+    repetition is still not solved for a claim that it could help."""
+    rows = fixed_rows(LARGE, {**EQUAL, "lean": (1.0, 0.5)})
+    clean = judged(rows, LARGE).of("lean").ratios[Metric.TOKENS].per_solved
+    cut = judged(_killed(_run_again(rows, arm, _names(LARGE)[:1]), arm, _names(LARGE)[:1]), LARGE)
+    lean = cut.of("lean")
+    ratio = lean.ratios[Metric.TOKENS]
+    assert lean.verdict == "better"
+    assert ratio.problem is None
+    assert ratio.per_solved is not None and clean is not None
+    assert ratio.per_solved.estimate == pytest.approx(clean.estimate)
+    assert ratio.per_solved.upper is not None and clean.upper is not None
+    assert ratio.per_solved.upper > clean.upper
+    assert (cut.arm(arm).attempts, cut.arm(arm).incidents) == (376, 1)
+    assert cut.arm(arm).values[Metric.TOKENS].total is None
+
+
+def test_an_attempt_that_was_killed_and_not_made_again_leaves_the_number_open() -> None:
+    rows = fixed_rows(LARGE, {**EQUAL, "lean": (1.0, 0.5)})
+    task = _names(LARGE)[0]
+    cut = change(
+        rows, {"arm": "lean", "task": task, "repetition": 0}, outcome="crashed", incident=True
+    )
+    # Neither another incident stands for it, nor the result that came before.
+    before = next(row for row in rows if row.arm == "lean" and row.task == task)
+    later = replace(before, attempt=len(rows) + 1, outcome="crashed", incident=True)
+    once = _killed(cut, "lean", [task])
+    for found in (once, [*once, later], _killed([*rows, later], "lean", [task])):
+        lean = judged(found, LARGE).of("lean")
+        problem = lean.ratios[Metric.TOKENS].problem
+        assert problem is not None and problem.code == "ERR_STATS_UNKNOWN_VALUE"
+        assert lean.verdict == "undecided"
+
+
+def test_only_a_kill_excuses_a_number_that_is_missing() -> None:
+    """An attempt that ended and hides its tokens is no incident, also when another one follows."""
+    rows = _run_again(fixed_rows(LARGE, {**EQUAL, "lean": (1.0, 0.5)}), "lean", _names(LARGE)[:1])
+    hidden = change(rows, {"attempt": len(rows)}, **NOTHING_KNOWN)
+    problem = judged(hidden, LARGE).of("lean").ratios[Metric.TOKENS].problem
+    assert problem is not None and problem.code == "ERR_STATS_UNKNOWN_VALUE"
+
+
 def test_no_wall_or_two_walls_are_no_ground_for_a_win() -> None:
     shape = (1,) * 125
     arms = {"ours": (1.0, 1.0), "ours again": (1.0, 1.0), "lean": (1.0, 0.5)}

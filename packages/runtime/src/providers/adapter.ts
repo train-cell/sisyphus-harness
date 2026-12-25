@@ -173,6 +173,7 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       try {
         // One reservation is for one request, also when a vendor client would like to ask again.
         const paid: Admitted | null = admitted;
+        if (paid !== null) init?.signal?.throwIfAborted();
         admitted = null;
         if (paid === null)
           throw new RuntimeError("ERR_NOT_RESERVED", "no budget was taken for this request");
@@ -209,7 +210,12 @@ function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter 
       events,
       wire: () => reader.report(tooLarge),
       http: () => http,
-      refused: () => refused,
+      // Budget that is still here at the end was for a request that a stop has kept from leaving.
+      refused: () =>
+        refused ??
+        (admitted !== null && request.signal.aborted
+          ? { code: "ERR_NOT_SENT", message: "it was stopped before the request left" }
+          : null),
     };
   }
 

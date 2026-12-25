@@ -176,14 +176,14 @@ fn spoiled_by(
 
 /// What the events of a run say about its model.
 #[derive(Default)]
-struct Told {
+pub(crate) struct Told {
     /// Version and quantization, once for each time that it began to work. Such an event is never thinned out.
-    models: Vec<(Value, Value)>,
-    calls_together: u64,
-    last_answer: Vec<String>,
+    pub models: Vec<(Value, Value)>,
+    pub calls_together: u64,
+    pub last_answer: Vec<String>,
 }
 
-fn told_by(connection: &Connection, run_id: &str) -> Result<Told> {
+pub(crate) fn told_by(connection: &Connection, run_id: &str) -> Result<Told> {
     let mut statement = connection.prepare(
         "SELECT payload_json FROM stream_events WHERE run_id = ?1 AND event_type = 'status' ORDER BY run_seq",
     )?;

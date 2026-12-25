@@ -2,6 +2,8 @@
 //! home with staged and promoted versions.
 
 use super::{Client, Home, Kernel, fault_proof, spawn_with_env, wait_for_socket};
+use harness_kernel::store_ports::{LedgerBlobIndex, LedgerJournal};
+use harness_kernel::troubles::Troubles;
 use harness_protocol::canonical::canonical_sha256;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -123,16 +125,25 @@ pub fn store_dir(home: &Home) -> PathBuf {
     home.path().join("store")
 }
 
-/// A promotion through the store's own switch, while no kernel runs on the home. The journal and the blob index
-/// are the in-memory ones of the store: a switch finishes within its call, so no row is left to recover.
+/// A promotion through the store's own switch, while no kernel runs on the home. The store and the ledger are connected as in the kernel,
+/// so the ledger knows which versions were live.
 pub fn promote(home: &Home, artifact_id: &str, digest: &str) {
+    let ledger = harness_ledger::Ledger::open(
+        &home.path().join("state/ledger.sqlite"),
+        Arc::new(harness_ledger::SystemClock),
+        Arc::new(harness_ledger::RandomIds),
+    );
+    let ledger = Arc::new(ledger.expect("the ledger opens while no kernel runs"));
     let store = harness_store::Store::open(
         &store_dir(home),
         harness_store::Deps {
             clock: Arc::new(harness_store::SystemClock),
             ids: Arc::new(harness_store::RandomIds),
-            journal: Arc::new(harness_store::MemoryJournal::default()),
-            blob_index: Arc::new(harness_store::MemoryBlobIndex::default()),
+            journal: Arc::new(LedgerJournal::new(
+                Arc::clone(&ledger),
+                Arc::new(Troubles::untold()),
+            )),
+            blob_index: Arc::new(LedgerBlobIndex::new(ledger)),
         },
     )
     .expect("the store opens while no kernel runs");

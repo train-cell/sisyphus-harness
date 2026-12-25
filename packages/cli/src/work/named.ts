@@ -14,6 +14,9 @@ import { UsageError } from "../errors.ts";
 /** An accent can be a sign of its own (`\p{M}`). */
 const CALL = /^\/(?:(own|project):)?([\p{L}\p{N}_][\p{L}\p{M}\p{N}_.:-]*)(?:\s+(.*))?$/su;
 
+/** Whether a goal names a text. One that does has its instructions already. */
+export const isCall = (goal: string): boolean => CALL.test(goal);
+
 interface Home {
   readonly name: "own" | "project";
   readonly root: string;

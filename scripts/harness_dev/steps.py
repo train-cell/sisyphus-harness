@@ -193,6 +193,13 @@ def step_stubs(context: Context) -> Outcome:
     return command(context, "stub-audit", python(*args))
 
 
+def step_doubles(context: Context) -> Outcome:
+    """A stand-in for a part of ours without its reason. All tests are read, because they are read
+    in seconds, and because the list of what comes later has to be true for all of them."""
+    args = ["scripts/find_doubles.py", "--root", str(context.root)]
+    return command(context, "test-doubles", python(*args))
+
+
 def step_public_plan(context: Context) -> Outcome:
     return command(context, "public-plan", python("scripts/public_plan.py", "--check"))
 
@@ -386,6 +393,7 @@ STEPS = (
     Step("licenses", step_licenses),
     Step("private-data", step_private),
     Step("stub-audit", step_stubs),
+    Step("test-doubles", step_doubles),
     Step("public-plan", step_public_plan),
     Step("ring0-seal", step_seal, applies=only_when_sealed),
     Step("lint-python", step_lint_python, language=PYTHON),

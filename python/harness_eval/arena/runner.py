@@ -75,11 +75,16 @@ def run_suite(
     prices: PriceTable | None = None,
     watch: tuple[Path, ...] = (),
     tell: Callable[[str], None] | None = None,
+    began: Callable[[Mapping[str, Any]], None] | None = None,
+    stops: Callable[[], str | None] | None = None,
 ) -> RunSummary:
     """Run every cell that has no completed attempt, then write the report of all attempts.
 
     No journal is written when the run is refused. One runner at a time works in `out`. `tell` gets
-    what the user should know before the first attempt starts, such as a missing sandbox."""
+    what the user should know before the first attempt starts, such as a missing sandbox. `began`
+    gets the header of the journal before that too, also when the run goes on: whoever keeps a
+    register writes the run down there, so a run that somebody keeps back is seen. `stops` is asked
+    before each attempt. A reason stops the run, and the same call goes on with it later."""
     if not arms or len({arm.name for arm in arms}) != len(arms):
         raise ArenaError("ERR_ARM_DUPLICATE", "a run needs arms with different names")
     check_gate(arms, allow_live, clean_path(host_env.get("PATH", "")))
@@ -99,12 +104,16 @@ def run_suite(
         around = Surroundings(out, journal, guard, tuple(path.resolve() for path in watch))
         if state is None or len(state.done) < len(cells) * len(arms):
             around.check_readable()
+            # The judge would be stopped on a full disk, and that would look like a missing tool.
+            _check_room(tmp_base, out)
             for text in check_judge(suite, out, tmp_base, host_env, settings.grace_s):
                 if tell is not None:
                     tell(text)
         if state is None:
             journal.append("header", identity=same, run=new_run(arms, tmp_base))
             state = State()
+        if began is not None:
+            began(journal.lines[0])
         before = len(state.attempts)
         run = Run(
             settings=settings,
@@ -113,6 +122,7 @@ def run_suite(
             around=around,
             host_env=host_env,
             prices=prices,
+            stops=stops,
         )
         ended = False
         stopped: RunStoppedError | None = None
@@ -225,17 +235,23 @@ def _run_cells(run: Run, cells: Sequence[Cell], state: State) -> None:
 
 
 def _problems(run: Run) -> tuple[str, ...]:
-    """Why no attempt may be made any more. Raises when it is only a matter of room."""
+    """Why no attempt may be made any more. Raises when the run can go on later."""
     problem = run.around.guard.problem()
     if problem is not None:
         return (problem,)
-    if disk_is_low(run.place.base) or disk_is_low(run.out):
+    _check_room(run.place.base, run.out)
+    if run.stops is not None and (reason := run.stops()):
+        raise RunStoppedError("ERR_RUN_STOPPED", reason)
+    return ()
+
+
+def _check_room(*folders: Path) -> None:
+    if any(map(disk_is_low, folders)):
         raise RunStoppedError(
             "ERR_DISK_LOW",
             f"less than {MIN_FREE_BYTES >> 20} MiB are free; make room and run the same command "
             "again",
         )
-    return ()
 
 
 def write_report(out: Path, journal: Journal, state: State, made: int, planned: int) -> RunSummary:

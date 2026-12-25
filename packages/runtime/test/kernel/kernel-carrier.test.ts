@@ -5,14 +5,14 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
-import { KernelClient } from "@harness/protocol";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { killKernel, removeHomes } from "../../../protocol/test/client/support/real-kernel.ts";
 import { kernelCarrier } from "../../src/kernel/kernel-carrier.ts";
 import type { RunGrant } from "../../src/kernel/kernel-store.ts";
 import type { ModelRequest, Price, ProviderAdapter } from "../../src/providers/types.ts";
 import { highestCost } from "../../src/providers/weight.ts";
 import { classify } from "../../src/retry/policy.ts";
+import { proxyTo } from "../support/kernel-proxy.ts";
 import { type KernelHome, kernelHome, submit } from "../support/kernel-run.ts";
 import { anthropicSse, closeRawServers, openaiSse, rawServer } from "../support/raw-server.ts";
 import {
@@ -75,6 +75,7 @@ async function through(
   dialect: TestDialect,
   url: string,
   price?: typeof PRICE,
+  appHome = at.home,
 ): Promise<ProviderAdapter> {
   count += 1;
   const provider = {
@@ -88,7 +89,7 @@ async function through(
   await writeFile(path, JSON.stringify({ providers: [provider] }), { mode: 0o600 });
   const privacy = { local_only: true, allowed_providers: ["cloud"] };
   ({ grant } = await submit(at.system, `run-${dialect}-${count}`, { privacy }));
-  const carrier = kernelCarrier({ appHome: at.home, grant, providerId: "cloud" });
+  const carrier = kernelCarrier({ appHome, grant, providerId: "cloud" });
   return adapterFor(dialect, url, { id: "cloud", carrier });
 }
 
@@ -204,24 +205,16 @@ describe.each(DIALECTS)("a question through the kernel in %s", (dialect) => {
 
   it("keeps what came before the break, also when all of it is there at the first look", async () => {
     const { server } = await replay(dialect, [{ chunks: [text("μισή απ")], finish: "cut" }]);
-    const adapter = await through(dialect, server.url);
-    const ask = KernelClient.prototype.call;
+    const way = await proxyTo(at.home);
     // A computer that has much to do: the answer has come and broken off before anybody asks for its first piece.
-    const late = vi.spyOn(KernelClient.prototype, "call").mockImplementation(async function (
-      this: KernelClient,
-      ...given: Parameters<typeof ask>
-    ) {
-      if (given[0] === "provider.read_answer") await new Promise((done) => setTimeout(done, 500));
-      return ask.apply(this, given);
-    } as typeof ask);
-    try {
-      const cut = adapter.stream(paid("x"));
-      const { events } = await read(cut);
-      expect(classify(cut, "", false).kind).toBe("cut");
-      expect(JSON.stringify(events)).toContain("μισή απ");
-    } finally {
-      late.mockRestore();
-    }
+    way.delays("provider.read_answer", 500);
+    const adapter = await through(dialect, server.url, undefined, way.home);
+    const cut = adapter.stream(paid("x"));
+    const { events } = await read(cut);
+    expect(way.asked).toContain("provider.read_answer");
+    expect(classify(cut, "", false).kind).toBe("cut");
+    expect(JSON.stringify(events)).toContain("μισή απ");
+    await way.cut();
   });
 
   it("does not repeat what the kernel refuses", async () => {

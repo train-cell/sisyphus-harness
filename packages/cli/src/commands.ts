@@ -5,6 +5,7 @@ import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
 import { evalCompare } from "./commands/compare.ts";
 import { costs } from "./commands/costs.ts";
+import { evolveCritic } from "./commands/critic.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
 import { doctor } from "./commands/doctor.ts";
@@ -23,6 +24,7 @@ import { importHome, importProject } from "./commands/import.ts";
 import { explain, inspect } from "./commands/inspect.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { models, modelsFind, modelsUse } from "./commands/models.ts";
+import { evalPilot } from "./commands/pilot.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
 import { rollback } from "./commands/rollback.ts";
@@ -30,6 +32,7 @@ import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
+import { EVOLVING } from "./history/commands.ts";
 import { tui } from "./tui/command.ts";
 
 export const COMMANDS: readonly Command[] = [
@@ -80,9 +83,12 @@ export const COMMANDS: readonly Command[] = [
   benchHardware,
   benchModel,
   rollback,
+  ...EVOLVING,
   evalCompare,
   evalExperiment,
+  evalPilot,
   doctor,
   demo,
   workOn,
+  evolveCritic,
 ];

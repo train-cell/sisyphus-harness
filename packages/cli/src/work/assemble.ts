@@ -8,6 +8,7 @@ import {
   buildPrefix,
   ContextFlags,
   gitIn,
+  KernelCounter,
   KernelEvidence,
   Notices,
   readGit,
@@ -18,9 +19,10 @@ import {
   withNotices,
   withReadCache,
 } from "@harness/context";
-import { connectHooks, runWithHooks, toolHooks } from "@harness/hooks";
+import { connectHooks, HOOKS_FLAG, runWithHooks, toolHooks } from "@harness/hooks";
 import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
+import { REVIEW_FLAG } from "@harness/orchestrator";
 import { type JsonValue, KernelClient } from "@harness/protocol";
 import { EFFORTS, hasRecipes, type Preference, type ProfileSettings } from "@harness/router";
 import {
@@ -36,6 +38,7 @@ import {
   type RunResult,
   runTask,
   SessionMessages,
+  type Steering,
   settingsOf,
   type TaskContract,
   type ToolHost,
@@ -52,12 +55,14 @@ import {
   type Schema,
   type SkillLine,
   systemPrompt,
-  TOOL_FLAGS,
   type Tool,
   ToolRegistry,
   toolSettings,
 } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
+import type { UsedPart } from "../parts/in-use.ts";
+import { RunParts } from "../parts/run-parts.ts";
+import { SKILLS_FLAG } from "../parts/skill.ts";
 import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
@@ -66,14 +71,16 @@ import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
-import { storedFlags } from "./flags.ts";
+import { isOn, storedFlags } from "./flags.ts";
 import { inputCheck } from "./input-check.ts";
+import { isCall } from "./named.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
-import type { Setup } from "./story.ts";
+import { type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
+import { usedIn } from "./used.ts";
 
 export interface WorkOptions {
   readonly appHome: string;
@@ -110,6 +117,8 @@ export interface WorkOptions {
   readonly around?: (provider: ProviderAdapter) => ProviderAdapter;
   /** For a measurement: tries a form of edits that the profile of the model does not have. */
   readonly editFormat?: ProfileSettings["edit_format"];
+  /** For a trial: a folder with the parts of the harness, which count in place of the ones of the store. */
+  readonly parts?: string;
 }
 
 export interface WorkResult extends RunResult {
@@ -169,11 +178,22 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const provider = options.around?.(plain) ?? plain;
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
-  const rows = await storedFlags(system);
+  const counter = new KernelCounter(system, model.info.id);
+  const parts = opened.add(
+    await RunParts.open({
+      ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
+      flags: await storedFlags(system),
+      count: (text) => sizeOf(counter, text),
+    }),
+    close,
+  );
+  const rows = parts.flags;
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
+  let reviews = 0;
   const tell = async (event: NewEvent) => {
+    if ((event.payload as { phase?: unknown }).phase === "review") reviews += 1;
     await store.append(event);
     await options.tellAbove?.(event);
   };
@@ -193,8 +213,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   registry.replace(CODE_SOURCE, code.tools);
   for (const [source, more] of Map.groupBy(options.tools ?? [], (tool) => tool.source))
     registry.replace(source, more);
-  const found = await runProfile({ system, appHome, root, facts: model.facts, note });
-  const profile = fitted(found, model.info);
+  const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
+  const profile = fitted(parts.settle(profiled), model.info);
   const effort = EFFORTS[options.preference ?? "balanced"];
   const usual = toolSettings(model.info.id, rows, profile.settings);
   const settings = { ...usual, outputBytes: Math.min(usual.outputBytes, effort.toolOutputBytes) };
@@ -237,8 +257,14 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   });
   opened.add(tools, close);
 
+  // Whoever goes on with a task finds the skill in the conversation. A goal that names a text has its instructions already.
+  const isNew = options.from === undefined && (await setupOfRun(system, run.run_id)) === null;
+  const isWanted =
+    isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
+  const skill = isWanted ? await parts.skill() : null;
+  const learned = await parts.words(profile);
   // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
-  const skills = setup.skills.filter((skill) => !skill.isOnlyByName).map(skillLine);
+  const skills = setup.skills.filter((one) => !one.isOnlyByName).map(skillLine);
   const prefix = buildPrefix({
     version: PROMPT_VERSION,
     system: systemPrompt({
@@ -251,6 +277,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       parameters,
     })),
     projectFiles: wordsFor(options),
+    memory: learned,
   });
   const adds = addedBy({
     core: `${corePrompt({ contract })}\n\n${effort.words}`,
@@ -260,13 +287,14 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     words: [
       { source: "own words", text: instructionText(options.own.instructions) },
       { source: "project words", text: instructionText(setup.instructions) },
+      { source: "learned rules", text: learned.map(({ text }) => text).join("\n") },
     ],
   });
   if (options.from !== undefined)
     await store.append({ type: "status", payload: { ...options.from, phase: "takeover" } });
   await store.append({
     type: "status",
-    payload: { ...setupOf(options, tools, profile, adds), phase: "setup" },
+    payload: { ...setupOf(options, tools, profile, adds, parts.used), phase: "setup" },
   });
   const git = gitIn(root);
   const notices = new Notices();
@@ -319,6 +347,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       note,
       firstTurn: options.history?.turn ?? 0,
       hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
+      onRoom: (room, policy) => parts.look(room, policy),
     }),
     close,
   );
@@ -336,7 +365,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     steering: withNotices(
       notices,
       async () => ({ date: today(), git: await look.read() }),
-      tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal })),
+      once(skill, tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal }))),
     ),
     inbox: messages.inboxOf(run.run_id),
     context: context.door,
@@ -354,6 +383,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
   };
+  const fired = () => ({
+    ...{ ...flags.uses(), ...contextFlags.uses(), ...triage?.uses(), ...tools.uses() },
+    ...(reviews === 0 ? {} : { [REVIEW_FLAG.flag_id]: reviews }),
+    ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
+    ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired }),
+  });
+  store.tellsUse(() =>
+    usedIn({ modelId: model.info.id, fired: fired(), parts: parts.spent, offered: parts.offered }),
+  );
   const result =
     hooks === null
       ? { ...(await runTask(contract, deps)), refused: null }
@@ -379,12 +417,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
               ).yes,
           },
         });
-  const flagsFired = {
-    ...result.flagsFired,
-    ...contextFlags.uses(),
-    ...triage?.uses(),
-    ...(tools.shortlisted.length === 0 ? {} : { [TOOL_FLAGS.shortlist.flag_id]: 1 }),
-  };
+  const flagsFired = Object.fromEntries(Object.entries(fired()).filter(([, times]) => times > 0));
   return { ...result, flagsFired, unanswered: person.unanswered };
 }
 
@@ -394,6 +427,7 @@ function setupOf(
   tools: RunTools,
   profile: RunProfile,
   adds: readonly Added[],
+  parts: readonly UsedPart[],
 ): { [name: string]: JsonValue } {
   const given: Setup = {
     model: model.name,
@@ -408,6 +442,7 @@ function setupOf(
     tools: tools.tools.map(({ name }) => name),
     on_the_shelf: tools.shelf.deferred().map(({ name }) => name),
     adds,
+    parts,
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }
@@ -478,6 +513,23 @@ const withLook = (look: SharedLook, host: ToolHost): ToolHost => ({
     ? {}
     : { probe: (effect, signal) => host.probe?.(effect, signal) ?? Promise.resolve("unknown") }),
 });
+
+/** Words of the harness that go to the model once, in front of everything else that is said beside the goal. */
+function once(text: string | null, steering: Steering): Steering {
+  let isSaid = text === null;
+  return async () => {
+    const said = await steering();
+    if (isSaid || text === null) return said;
+    isSaid = true;
+    return [text, ...said];
+  };
+}
+
+/** Without a count of the kernel the letters are one: more than any tokenizer makes of them. */
+async function sizeOf(counter: KernelCounter, text: string): Promise<number> {
+  const counted = await counter.count(text);
+  return counted.available ? counted.count.upper_bound : Buffer.byteLength(text);
+}
 
 /** The names under which the record keeps the message of an event. */
 const handlesOf = ({ message }: { readonly [name: string]: unknown }): readonly string[] =>

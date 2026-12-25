@@ -35,6 +35,19 @@ pub(super) struct Part {
 
 pub(super) type Parts = BTreeMap<String, Part>;
 
+/// What the files of a part ask for that is not in the store, because it comes with the program. None of them is started.
+#[must_use]
+pub fn asked_by(files: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
+    let part = |(path, bytes): (&String, &Vec<u8>)| {
+        let part = Part {
+            bytes: bytes.clone(),
+            executable: false,
+        };
+        (path.clone(), part)
+    };
+    rights::more(&Parts::new(), &files.iter().map(part).collect())
+}
+
 impl ArtifactStore {
     /// Compares two stored versions. Without `from` the whole version is new.
     pub fn change(

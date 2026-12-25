@@ -19,10 +19,10 @@ from harness_memory.distill.purse import KernelPurse, Need
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import Clock, utc_text
+from harness_evolve.economics.amounts import NOTHING, Amount, Tokens, number_of
 from harness_evolve.observe.cases import Case
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.part import Part
-from harness_evolve.propose.rank import NOTHING, Amount
 from harness_evolve.propose.runs import (
     DECIDED,
     GONE,
@@ -32,22 +32,32 @@ from harness_evolve.propose.runs import (
     TOO_LATE,
     candidate_of,
     close,
+    make_session,
     provider_in,
     purse_for,
     purse_of,
     run_of,
     set_aside,
+    submit,
     works_of,
     writes_of,
 )
 
 OWNER: Final = "evolve"
-# What the engine works on is the program itself. The home of the owner is never a project.
-PROJECT: Final = "harness"
-ROOT: Final = str(Path(__file__).resolve().parents[3])
-# How long the comparison may take. The runs of it have their own limits.
-LASTS: Final = timedelta(days=7)
-# With less time than this a trial that somebody has left is not worth going on with.
+# How many days the comparison may take, as the kernel shows the limits of the owner.
+MAX_DAYS: Final = "/trials/max_days"
+# The kernel admits no trial of the engine at this moment, whatever the change is.
+_NOT_NOW: Final = frozenset(
+    {
+        "ERR_TRIAL_LIMIT",
+        "ERR_COOLDOWN",
+        "ERR_PAUSED",
+        "ERR_MONTH_NEGATIVE",
+        "ERR_CHANGE_BRAKE",
+    }
+)
+# With less time than this a trial that somebody has left is not worth going on with. A trial that
+# is short from the beginning needs half of its time.
 ENOUGH_TIME: Final = timedelta(days=1)
 
 
@@ -61,10 +71,11 @@ class Refused(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Writing:
-    """A model that writes the change, and the most that its answer may use."""
+    """A model that writes the change, and the most that its answer may use. Without a model it is a
+    search, which finds the change by trying (`harness_evolve.flaglab`)."""
 
     provider_id: str
-    model_id: str
+    model_id: str | None
     most: Amount
 
 
@@ -74,6 +85,7 @@ class Trial:
     def __init__(
         self,
         system: KernelClient,
+        app_home: Path,
         clock: Clock,
         case: Case,
         part: Part,
@@ -84,6 +96,7 @@ class Trial:
     ) -> None:
         """`candidates` reads the ones of this part from the kernel."""
         self._system = system
+        self._home = app_home
         self._clock = clock
         self._case = case
         self._part = part
@@ -116,10 +129,9 @@ class Trial:
         self._make_runs(comparison)
         works = run_of(self._system, self.works)
         assert works is not None
-        caps = works["contract"]["caps"]
-        held = Amount(caps.get("max_cost_usd"), caps["max_tokens"], 0.0)
-        self.spent = held if self._writing is None else held.plus(self._writing.most)
-        why = set_aside(purse_of(self._system, works), works) or self.purse_of_writer()[1]
+        writes, why = None, set_aside(purse_of(self._system, works), works)
+        if not why:
+            writes, why = self.purse_of_writer()
         if why:
             self.end("there is no budget for all of it")
             raise Refused("queued", why)
@@ -136,6 +148,9 @@ class Trial:
             self._look()
         except Refused as refused:
             if refused.code == "rests":
+                if writes is not None:
+                    # Nobody was asked.
+                    writes.settle(writes_of(self.asks), 0, 0.0)
                 self.end("no trial is allowed now")
             raise
         self.trial_id = answer["trial"]["trial_id"]
@@ -162,20 +177,23 @@ class Trial:
             return None, ""
         run_id = writes_of(self.asks)
         purse = purse_for(self._system, run_id, writing.provider_id, writing.model_id)
-        return purse, purse.set_aside(run_id, Need(writing.most.tokens or 0, writing.most.dollars))
+        need = Need(int(number_of(writing.most.tokens) or 0), number_of(writing.most.dollars))
+        return purse, purse.set_aside(run_id, need)
 
     def wrote(self, used: Amount) -> None:
-        """A model can use more than was set aside for its answer. When nobody knows what it used,
-        all of that stays charged."""
+        """What the answer of a model has used. It can be more than was set aside for it, and when
+        nobody knows it, all of that stays charged."""
         assert self._writing is not None
         most = self._writing.most
-        more_dollars = max(0.0, (used.dollars or 0.0) - (most.dollars or 0.0))
-        more_tokens = max(0, (used.tokens or 0) - (most.tokens or 0))
-        self.spent = self.spent.plus(Amount(more_dollars, more_tokens, 0.0))
+        self.spent = Amount(
+            most.dollars if used.dollars is None else used.dollars,
+            most.tokens if used.tokens is None else used.tokens,
+            NOTHING.minutes,
+        )
 
     def end(self, why: str) -> None:
         """No candidate comes of it."""
-        close(self._system, self.asks, why)
+        close(self._system, self._home, self.asks, why)
 
     def _lock(self, more: Json) -> Any:
         """The kernel tells two processes with the same name apart by their connections. The name
@@ -186,7 +204,7 @@ class Trial:
         except KernelError as problem:
             if problem.code == "ERR_LOCKED":
                 raise Refused("busy", problem.message) from None
-            if problem.code in ("ERR_TRIAL_LIMIT", "ERR_COOLDOWN", "ERR_PAUSED"):
+            if problem.code in _NOT_NOW:
                 raise Refused("rests", problem.message) from None
             if problem.code in ("ERR_EVOLUTION_OFF", "ERR_GROWTH_OFF"):
                 raise Refused("off", problem.message) from None
@@ -204,16 +222,18 @@ class Trial:
         """The runs of this trial. The ones of a trial that has ended keep their names, and the
         next trial gets the next number. A trial that somebody has left in the middle goes on with
         the provider, the numbers and the time with which it began."""
-        self._make_session()
-        ends = utc_text(self._clock.now() + LASTS)
+        make_session(self._system, SESSION)
+        lasts = self._lasts()
+        enough = utc_text(self._clock.now() + min(ENOUGH_TIME, lasts / 2))
+        ends = utc_text(self._clock.now() + lasts)
         writing = self._writing
-        more = Amount(0.0, 0) if writing is None else writing.most
+        more = NOTHING if writing is None else writing.most
         number = 0
         while (begun := self._name(number)) is not None:
             if begun["state"] not in LAST_STATES:
                 left = begun["contract"]
                 is_left = self.candidate_id not in self._decided
-                if is_left and left["deadline_utc"] >= utc_text(self._clock.now() + ENOUGH_TIME):
+                if is_left and left["deadline_utc"] >= enough:
                     comparison = _left_for(left["caps"], more, comparison)
                     ends, self._provider = left["deadline_utc"], provider_in(left)
                     break
@@ -228,6 +248,13 @@ class Trial:
         if writing is not None and run_of(self._system, writes_of(self.asks)) is None:
             self._submit(writes_of(self.asks), writing.most, [writing.provider_id], ends)
 
+    def _lasts(self) -> timedelta:
+        """The kernel reads the file of the owner, and it stops when that cannot be used."""
+        wish: Json = {"provider_id": self._provider, "tokens_high": 0}
+        limits = self._system.call("guards.owner_budget", wish)["limits"]
+        [days] = [one["value"] for one in limits if one["path"] == MAX_DAYS]
+        return timedelta(days=days)
+
     def _name(self, number: int) -> Json | None:
         """Gives the runs the names of this number, and says what is there already."""
         self.asks = f"evolve-{self._key}-{number}"
@@ -238,66 +265,18 @@ class Trial:
     def _origin(self) -> str:
         return "evolve_trial" if self._part.sha256 is not None else "growth_trial"
 
-    def _make_session(self) -> None:
-        """A job without a person has a conversation of its own, in which nobody speaks."""
-        wish: Json = {
-            "command_id": f"{SESSION}.create",
-            "session_id": SESSION,
-            "surface": "cron",
-            "mode": "ask",
-            "model_profile": "none",
-            "project_id": PROJECT,
-        }
-        try:
-            self._system.call("ledger.session_get", {"session_id": SESSION})
-        except KernelError as problem:
-            if problem.code != "ERR_NOT_FOUND":
-                raise
-            self._system.call("ledger.session_create", wish)
-
     def _submit(self, run_id: str, most: Amount, providers: list[str], ends: str) -> None:
-        caps: Json = {"max_tokens": most.tokens}
-        if most.dollars is not None:
-            caps["max_cost_usd"] = most.dollars
-        is_below = run_id != self.asks
-        above = {"parent_run_id": self.asks, "origin_id": self._origin} if is_below else {}
-        contract: Json = {
-            "run_id": run_id,
-            "session_id": SESSION,
-            "project": {
-                "project_id": PROJECT,
-                "root": ROOT,
-                "root_sha256": hashlib.sha256(ROOT.encode()).hexdigest(),
-                "display_name": "harness",
-            },
-            "base_revision": None,
-            "contract_revision": 1,
-            "goal": f"Try one change of {self._part.artifact_id} for {self._case.case_id}.",
-            "acceptance_checks": [
-                {
-                    "check_id": "gate",
-                    "kind": "person",
-                    "description": "the promotion gate decides",
-                    "target": "promotion.evaluate",
-                    "required": True,
-                }
-            ],
-            "mode": "ask",
-            "editable_scope": [],
-            "tool_classes": [],
-            "privacy": {"local_only": False, "allowed_providers": list(dict.fromkeys(providers))},
-            "caps": caps,
-            "deadline_utc": ends,
-        }
-        wish: Json = {"command_id": f"{run_id}.submit", "contract": contract, **above}
-        self._system.call("run.submit", wish)
+        above, origin = (None, None) if run_id == self.asks else (self.asks, self._origin)
+        goal = f"Try one change of {self._part.artifact_id} for {self._case.case_id}."
+        submit(
+            self._system, SESSION, run_id, goal, most, providers, ends, above=above, origin=origin
+        )
 
 
 def _left_for(caps: Json, writing: Amount, wanted: Amount) -> Amount:
     """What a trial has for its comparison, out of the limits of the run that asks for it."""
-    dollars = caps.get("max_cost_usd")
-    if dollars is None or writing.dollars is None:
-        dollars = wanted.dollars
-    else:
-        dollars -= writing.dollars
-    return Amount(dollars, caps["max_tokens"] - (writing.tokens or 0))
+    most = caps.get("max_cost_usd")
+    is_known = most is not None and writing.dollars is not None
+    whole = Amount.of(most if is_known else None, caps["max_tokens"])
+    left = whole.less(Amount(writing.dollars, writing.tokens or Tokens(0)))
+    return Amount(left.dollars if is_known else wanted.dollars, left.tokens)
