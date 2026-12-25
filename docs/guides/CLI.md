@@ -1,7 +1,8 @@
 # The command line (`sisyphus`)
 
 How to work with the harness from a terminal, a script or a CI job. Built in M1.9 (plan §7.7, H12). The program is
-`packages/cli/src/bin.ts`. It needs Node 26 and the built kernel (`scripts/setup.sh`). `packages/cli/test/guide.test.ts` reads this
+`packages/cli/src/bin.ts`. It needs Node 26, the packages (`scripts/setup.sh`) and the built kernel (`cargo build --locked --workspace`
+after `source scripts/env.sh`). `packages/cli/test/guide.test.ts` reads this
 guide: every command, option, exit code and example in it is checked against the program.
 
 Each command explains itself with `--help`.

@@ -5,7 +5,20 @@ output and the protocol have their own version numbers.
 
 ## Unreleased
 
-- Repository skeleton, license gate, private-data scan, stub audit, plan trace and check command.
+Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-LEDGER.md):
+
+- **Foundations:** one check command with license gate, private-data scan and stub audit; contracts for three
+  languages; a test kit with played models and an offline demo; the Arena, its tasks, graders and statistics.
+- **Core:** the kernel with ledger, store, rules, sandbox, secrets, approvals and budgets; the loop of a run;
+  tools, code mode and MCP; edits by anchors and the graph of the code; hooks; a context with a stable
+  beginning; the command line, the terminal interface and a benchmark of the computer.
+- **Speed and cost:** profiles and a benchmark of models, a router, several agents at one task, review by a second
+  model, compaction in the background, work by outside programs, the page of one run, five experiments.
+- **Memory and learning:** notes, search in Greek and English, old conversations, lessons from corrections,
+  skills with a curator, a recorder and distillation.
+- **Changing itself:** observer, proposed changes, the gate that judges them, use in steps with an automatic way
+  back, rights of a model by its measured ability, and a brake.
+- **Always on:** scheduled jobs, a local API like the one of OpenAI, signed webhooks, voice.
 
 ## Public contracts
 

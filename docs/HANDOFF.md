@@ -77,6 +77,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
   check (`docs/guides/BUILD-AGENTS.md`).
 - One gate: write `docs/trace/gate-M1.md`, then `scripts/gate.py M1`.
 - The whole plan: `scripts/trace.py --all`.
+- A checkout needs `scripts/setup.sh` once and `cargo build --locked --workspace` before anything but the offline demo starts in it.
 
 ## Team
 
@@ -91,13 +92,17 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-25, 18:40. The owner has stopped the work here on purpose, because the usage limit was nearly reached. Nothing runs: no
+State of 2026-12-25, 18:55. The owner has stopped the work here on purpose, because the usage limit was nearly reached. Nothing runs: no
 test, no landing, no agent. Every worktree with open work is clean, and what is not finished stands in a commit that begins with `wip:`
 (six old worktrees of reviews that have ended still hold a few probe files). The goal and all rules are unchanged, and nothing of the plan
-was dropped.
+was dropped on purpose; what had been forgotten stands below.
 
 35 of 61 chunks are on main (M4.3 and M4.4 are the last ones). Build gates M0 and M2 have passed (tags `m0-build`, `m2-build`). Decision D27:
 a reviewed chunk may land before one that its card names, when it holds nothing of it. Decision D54: finished chunks land as one batch.
+
+The last full check on main was green, on 2fe93765. Since then only papers have changed. README, CHANGELOG and one sentence of the guide of the
+command line count as checked files, so `scripts/trace.py` says "the last full check ran on other code" until the next landing, which runs the
+check anew. That is its only problem; every one of its 1,241 rows is in order.
 
 The next steps in their order, with commands, open findings and the order of the reviews, stand in `.cache/briefs/RESUME.md` (only on this
 computer). In short:
@@ -120,10 +125,20 @@ computer). In short:
 | `build/M6.4` 452b21be | WhatsApp | points 1 to 4 of the seventh part done, point 5 red, 6 to 9 not begun; then two reviews. No real account is ever paired here |
 | `build/parts-in-use` 403da975 | a run uses the grown parts | finished by its builder, needs two reviews |
 | `build/after-M2` ba8587a4 | repairs after gate M2 | needs its second look |
-| `build/M5.2`, `build/spans`, `build/M8.4` | flag lab of plugins, spans of a turn, final report | built, each needs its reviewer; M8.4 lands after M4.8 |
+| `build/M5.2`, `build/spans`, `build/M8.4` | gap detector and `/grow`, spans of a turn, final report | built, each needs its reviewer; M8.4 lands after M4.8 |
 | `build/desktop-ready` caa5327a | a second Cargo workspace for the check | goes into M7.7 |
 
 Not begun: M5.6, M6.5, M7.3 to M7.7, M8.1, M8.2, M8.3, M8.5 and M8.6. An order for each one stands in `.cache/briefs/<chunk>-now.md`.
+
+The whole plan was read against the work on 2026-12-25. These demands had been forgotten or belonged to nobody, and each has a place now
+(the full list and the rows that each gate still has to bring stand in `.cache/briefs/PLAN-CHECK.md`):
+
+- Scenario A3, the renderer check, was ordered with M5.3 and is not built. Scenario G2, a new structure such as a language grammar, is not
+  built either. Gate M5 needs both.
+- `docs/guides/RING0-REVIEW.md`, which the owner reads before sealing Ring 0, is not written.
+- §15: the support bundle and the optional forwarding of spans to a collector (M7.3). Nothing clears old frames and spans yet (M6.5).
+- §16.4 and H8: a kit for a new provider; Gemini and OpenRouter are named by the plan and have never been tried, not even with recorded answers.
+- The further checks of H14 have no rows for M1, M2 and M5 to M8. `scripts/gate.py` does not ask for them, `scripts/trace.py --all` does.
 
 - Nothing starts what has a time yet (the scheduler and the nightly work of the engine). The lasting program comes with M6.5.
 - `fseventsd`, a service of macOS, grew to 132 GB of memory while the tests made and deleted very many files. Only a restart of the Mac
