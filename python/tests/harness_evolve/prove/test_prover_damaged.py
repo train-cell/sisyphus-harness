@@ -102,10 +102,12 @@ def test_another_world_gives_no_second_try_when_the_new_version_has_run(
     assert refused.value.code == "ERR_TRIAL_KNOWN"
     if what == "judge":
         bench.desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
-        other = bench.desk.propose(a_case(CONTEXT_LOSS), artifact_id=bench.made.artifact_id)
+        other = bench.desk.propose(a_case(CONTEXT_LOSS))
         assert isinstance(other, Proposal), other
-        assert other.sha256 != bench.made.sha256, "the next one that the rules know"
-    assert bench.prover().prove(bench.candidate_id) == said
+        assert other.artifact_id != bench.made.artifact_id, "the setting is not tried again"
+    # The proposal says by then what the trial has really cost.
+    again = bench.prover().prove(bench.candidate_id)
+    assert {**again, "proposal": None} == {**said, "proposal": None}
 
 
 def test_a_run_that_was_cut_off_is_not_made_again(bench: Bench) -> None:
