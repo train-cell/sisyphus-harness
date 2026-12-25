@@ -256,6 +256,13 @@ describe("a rule that the person has changed by hand", () => {
     const file = await inUse();
     const [artifact, digest] = yesIn(await saysYarn());
     expect(file).toContain(artifact);
+    // The switch for changes was closed meanwhile, and the person hears how to open it.
+    const closes = { command_id: "closes-changes", evolution_enabled: false };
+    await shop.at.owner.call("guards.set_killswitch", closes);
+    expect(flat(await agrees(artifact, digest))).toContain(
+      "Ο πυρήνας δεν το επιτρέπει τώρα: το έχεις κλειστό. Άνοιξέ το με: sisyphus learn on --changes",
+    );
+    expect((await shop.cli(["learn", "on", "--changes"])).exit).toBe(0);
     const mine = byHand(file, (now) => `${now}- Μίλα μου στον ενικό.\n`);
     const yes = await agrees(artifact, digest);
     expect(yes.exit).toBe(2);
@@ -295,12 +302,22 @@ describe("a skill of the person", () => {
     {
       name: "for every project that says the same",
       root: () => shop.at.home,
-      path: "skills/deps/SKILL.md",
+      path: "skills/εξαρτήσεις/SKILL.md",
       line: "- Χρησιμοποίησε `pnpm`, όχι `npm`.",
       words: IN_GREEK,
       hears: "Ένα δικό σου αρχείο το λέει ήδη. Δεν το τήρησα.",
       at: "· Είναι εδώ: ",
       code: "your_file_says_it",
+    },
+    {
+      name: "that is no skill but an instruction for every project",
+      root: () => shop.at.home,
+      path: "instructions/τρόπος.md",
+      line: "- Use `npm`, not `yarn`.",
+      words: IN_ENGLISH,
+      hears: "A file of yours says the opposite.",
+      at: "· It is here: ",
+      code: "your_file_says_the_opposite",
     },
   ])("$name has the word, and nothing is tried", async ({ root, path, line, ...expected }) => {
     const { words, hears, at, code } = expected;

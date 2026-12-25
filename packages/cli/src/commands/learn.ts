@@ -232,7 +232,10 @@ export async function proposalOf(
   const isAsked = ({ candidate }: Proposal) => candidate.candidate_sha256 === digest;
   for (const end = Date.now() + BUSY_MS; ; await pause(LOOK_MS, null, { signal: io.interrupted })) {
     const found = (await changesOf(owner, artifact_id)).find(isAsked);
-    if (found !== undefined) return found;
+    if (found !== undefined) {
+      await mustBeOpen(owner, artifact_id, words.learn);
+      return found;
+    }
     const why = (await askEngine(io, kernel.appHome, words)).find(
       (one) => one.artifact_id === artifact_id,
     );
@@ -240,6 +243,7 @@ export async function proposalOf(
     const made = after.find(isAsked);
     if (made !== undefined) return made;
     if (why?.code === "busy" && Date.now() < end) continue;
+    if (why?.code === "off") await mustBeOpen(owner, artifact_id, words.learn);
     const other = after.find((one) => isLesson(one) && standingOf(one) === "awaiting_approval");
     throw new UsageError(
       other === undefined
@@ -247,6 +251,22 @@ export async function proposalOf(
         : `${words.learn.first} ${BRAND.command} learn yes ${artifact_id} ${other.candidate.candidate_sha256}`,
     );
   }
+}
+
+/**
+ * The kernel takes a new part only while one switch is on, and a change of a part in use while the other one is. Whoever has closed it hears
+ * that before they read a text and say yes to it for nothing.
+ */
+async function mustBeOpen(
+  system: KernelClient,
+  artifact_id: string,
+  words: LearnWords,
+): Promise<void> {
+  const { promoted } = await system.call("store.check_drift", { artifact_id });
+  const switches = await system.call("guards.killswitch_status", {});
+  if (promoted === null ? switches.growth_enabled : switches.evolution_enabled) return;
+  const also = promoted === null ? "" : " --changes";
+  throw new UsageError(`${words.kernelOff} ${BRAND.command} learn on${also}`);
 }
 
 /** The engine looks at every lesson that waits, and proposes those that it may. */

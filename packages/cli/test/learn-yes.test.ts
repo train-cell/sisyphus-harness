@@ -81,6 +81,7 @@ async function correctsAgain(was = "pnpm", now = "yarn"): Promise<readonly [stri
 const TOLD = {
   "in Greek": {
     off: "Η μάθηση είναι κλειστή, οπότε δεν προτείνεται τίποτα. Άνοιξέ τη με: sisyphus learn on",
+    closed: "Ο πυρήνας δεν το επιτρέπει τώρα: το έχεις κλειστό. Άνοιξέ το με: sisyphus learn on (",
     terminal: "Το ναι για ένα μάθημα λέγεται σε τερματικό, όπου βλέπεις τι αλλάζει.",
     first: "Προηγείται άλλο κείμενο αυτού του μαθήματος, που δεν το έχεις διαβάσει:",
     counts: "Με το ναι σου ισχύει αυτό, γράμμα προς γράμμα:",
@@ -88,6 +89,8 @@ const TOLD = {
   },
   "in English": {
     off: "Learning is off, so nothing is proposed. Turn it on with: sisyphus learn on",
+    closed:
+      "The kernel does not allow it now: you have that switched off. Open it with: sisyphus learn on (",
     terminal: "A yes to a lesson is said at a terminal, where you see what changes.",
     first: "Another text of this lesson comes first, and you have not read it yet:",
     counts: "This is what counts with your yes, letter by letter:",
@@ -134,6 +137,11 @@ describe("a lesson counts from its yes on", () => {
       const alone = await shop.cli(["learn", "yes", ...words], { env: { ...shop.env, ...env } });
       expect(alone.exit).not.toBe(0);
       expect(flat(alone)).toContain(TOLD[name].terminal);
+      // This closes the switches of the kernel, and learning stays on.
+      expect((await shop.cli(["evolve", "off"])).exit).toBe(0);
+      const closed = await yes(language, words);
+      expect(closed.exit).not.toBe(0);
+      expect(flat(closed)).toContain(TOLD[name].closed);
       expect(await hasLessonNow(shop, lesson)).toBe(false);
     });
 
