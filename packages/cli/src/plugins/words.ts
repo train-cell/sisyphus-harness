@@ -56,12 +56,12 @@ const EN = {
       `only ${times(offered)} had it at hand, which is too few to judge`,
     unused: ({ offered }) => `at hand in ${times(offered)} and used in none`,
     waits: ({ days_in_state }) =>
-      `unused for ${days_in_state} of 30 more days. After that it goes, or you are asked`,
-    unused_long: ({ offered }) => `unused for 60 days, at hand in ${times(offered)}`,
-    runs_code: ({ offered }) => `unused for 60 days, at hand in ${times(offered)}. It runs code`,
-    gate_closed: ({ offered }) => `unused for 60 days, at hand in ${times(offered)}`,
+      `${days_in_state} of 30 more days without use. After that it goes, or you are asked`,
+    unused_long: ({ offered }) => `no use in 60 days, at hand in ${times(offered)}`,
+    runs_code: ({ offered }) => `no use in 60 days, at hand in ${times(offered)}. It runs code`,
+    gate_closed: ({ offered }) => `no use in 60 days, at hand in ${times(offered)}`,
     never_had_room: ({ offered }) => `in ${times(offered)} there was no room for these lines`,
-    edited: () => "unused for 60 days, and somebody has edited it",
+    edited: () => "no use in 60 days, and somebody has edited it",
     owner: () => "you have said so",
     alike: () => "they say nearly the same",
   } as Readonly<Record<string, (numbers: Numbers) => string>>,
@@ -152,15 +152,13 @@ const EL: Words = {
     few_chances: ({ offered }) => `μόνο ${works(offered)} το είχαν διαθέσιμο, πολύ λίγες για κρίση`,
     unused: ({ offered }) => `διαθέσιμο σε ${works(offered)} και δεν χρησιμοποιήθηκε σε καμία`,
     waits: ({ days_in_state }) =>
-      `αχρησιμοποίητο για ${days_in_state} από 30 ακόμη μέρες. Μετά φεύγει ή σε ρωτάω`,
-    unused_long: ({ offered }) =>
-      `αχρησιμοποίητο για 60 μέρες, ήταν διαθέσιμο σε ${works(offered)}`,
+      `${days_in_state} από 30 ακόμη μέρες χωρίς χρήση. Μετά φεύγει ή σε ρωτάω`,
+    unused_long: ({ offered }) => `καμία χρήση σε 60 μέρες, ήταν διαθέσιμο σε ${works(offered)}`,
     runs_code: ({ offered }) =>
-      `αχρησιμοποίητο για 60 μέρες, ήταν διαθέσιμο σε ${works(offered)}. Τρέχει κώδικα`,
-    gate_closed: ({ offered }) =>
-      `αχρησιμοποίητο για 60 μέρες, ήταν διαθέσιμο σε ${works(offered)}`,
+      `καμία χρήση σε 60 μέρες, ήταν διαθέσιμο σε ${works(offered)}. Τρέχει κώδικα`,
+    gate_closed: ({ offered }) => `καμία χρήση σε 60 μέρες, ήταν διαθέσιμο σε ${works(offered)}`,
     never_had_room: ({ offered }) => `σε ${works(offered)} δεν χώρεσαν αυτές οι γραμμές`,
-    edited: () => "αχρησιμοποίητο για 60 μέρες, και κάποιος το έχει αλλάξει με το χέρι",
+    edited: () => "καμία χρήση σε 60 μέρες, και κάποιος το έχει αλλάξει με το χέρι",
     owner: () => "το είπες εσύ",
     alike: () => "λένε σχεδόν το ίδιο",
   },

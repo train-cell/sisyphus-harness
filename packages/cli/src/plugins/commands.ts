@@ -25,9 +25,9 @@ export const plugins: Command = {
   ${BRAND.command} plugins archive ID    put one away, with every byte
   ${BRAND.command} plugins restore ID    bring it back`,
   async run(invocation) {
-    const { output, kernel, look } = invocation;
+    const { output, look } = invocation;
     const words = wordsFor(invocation);
-    const seen = kernel.hasHome ? await engineSays<Reviewed>(invocation, "accounts") : NOTHING;
+    const seen = await lookAt(invocation, "accounts");
     output.result(seen, () => reviewedText(seen, words, look));
     return EXIT.success;
   },
@@ -45,7 +45,7 @@ Nothing does this by itself yet: the plugins are looked at when you call it.`,
   async run(invocation) {
     const { output, look } = invocation;
     const words = wordsFor(invocation);
-    const seen = await engineSays<Reviewed>(invocation, "review");
+    const seen = await lookAt(invocation, "review");
     output.result(seen, () =>
       [reviewedText(seen, words, look), changedText(seen, words, look)].join("\n\n"),
     );
@@ -65,7 +65,7 @@ One that is pinned stays, and so does one that a run works with at this moment.`
     const { given, io, output, look } = invocation;
     const [id = ""] = given.places;
     const words = wordsFor(invocation);
-    const { accounts } = await engineSays<Reviewed>(invocation, "accounts");
+    const { accounts } = await lookAt(invocation, "accounts");
     const found = accounts.find(({ organ_id }) => organ_id === id);
     if (found === undefined) throw new UsageError(refusal("ERR_NOT_FOUND", id, words));
     // Said before the question. The engine asks all of it again after the yes.
@@ -111,6 +111,10 @@ const NOTHING: Reviewed = {
   problems: [],
 };
 
+/** Nothing is known in a home that nobody has used, and a look does not make one. */
+const lookAt = async (invocation: Invocation, what: "accounts" | "review"): Promise<Reviewed> =>
+  invocation.kernel.hasHome ? await engineSays<Reviewed>(invocation, what) : NOTHING;
+
 const refusal = (code: string, id: string, words: Words): string =>
   words.refused[code]?.(id) ?? words.refused.ERR_NOT_FOUND?.(id) ?? code;
 
@@ -140,6 +144,7 @@ async function asked(
   act: "--archive" | "--restore",
   id: string,
 ): Promise<Moved> {
+  if (!invocation.kernel.hasHome) throw refusedAs("ERR_NOT_FOUND", id, words);
   try {
     return await engineSays<Moved>(invocation, "review", act, id);
   } catch (error) {
@@ -160,7 +165,7 @@ function saidOf(plugin: Plugin, words: Words): string {
 function reviewedText(seen: Reviewed, words: Words, look: Look): string {
   const { accounts, proposals, problems } = seen;
   const parts: string[] = [];
-  if (accounts.length === 0 && problems.length === 0) return words.none;
+  if (accounts.length === 0 && problems.length === 0) return wrapped(words.none, look.width);
   if (accounts.length > 0)
     parts.push(
       facts(

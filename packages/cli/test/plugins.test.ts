@@ -4,7 +4,7 @@
  * stands in: the replay server, for a real model, which would cost money.
  */
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -81,6 +81,19 @@ describe("what real tasks have used", () => {
   it("is nothing at first", async () => {
     expect((await plugins([])).out).toMatch(/^There are no plugins, and nothing has been learned/);
     expect((await plugins([], greek)).out).toMatch(/^Δεν υπάρχουν πρόσθετα/);
+  });
+
+  it("a home that nobody has used yet stays as it is", async () => {
+    const home = join(shop.at.home, "never-used");
+    const there = { env: { ...shop.env, APP_HOME: home } };
+    for (const [words, exit] of [
+      [[], 0],
+      [["review"], 0],
+      [["archive", "x", "-y"], 2],
+      [["restore", "x"], 2],
+    ] as const)
+      expect([words, (await plugins(words, there)).exit]).toEqual([words, exit]);
+    expect(existsSync(home)).toBe(false);
   });
 
   it("is counted, and what never has room is shown to the person", async () => {
