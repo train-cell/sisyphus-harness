@@ -25,6 +25,9 @@ sisyphus overlay drop CHANGE     # takes it back with a new commit
   measured with. Afterwards the record of the harness says that the change is in use.
 - `drop` leaves alone what came later. When later changes are in the same lines, nothing happens and the files are named.
 - No command here works while a run uses the files, while something is not committed, or while git is in the middle of something else.
+- The files on your disk have to be the bytes that git holds. A checkout from which `git sparse-checkout` leaves files out is refused. With
+  `core.autocrlf` or a filter in `.gitattributes` every file that they change counts as "not committed", and nothing begins. Do not take `--with-edits`
+  then: it would commit all of them as they stand on the disk.
 
 ## A new release
 
@@ -34,21 +37,41 @@ sisyphus overlay back
 ```
 
 `PATH` is a folder with a repository of the project on this computer, or a file of `git bundle`. The command opens no address: get the release with your
-own git first. Only its commits and files come in. No tag, no branch and no setting of that folder does, and nothing that it names is started.
+own git first. Only its commits and files come in. No tag, no branch and no setting of that folder does, and no hook, filter or driver that it names is
+started. When you have fetched the release into this very checkout, say which one it is with `--release`: the checkout stands on your overlay, and that
+is never taken for a release.
 
 1. **Joined beside your files.** The release and your commits are merged as objects of git. When both have changed the same lines, nothing happens. You read
    which files they are and which of your commits it was, and a report with both sides is written. You solve it with your own git and type the command again.
 2. **Protected files.** The files of `policy/ring0.toml`, the list *of the release*, keep the harness from harming you. Your own versions of
    them stop the update. `--keep-own-ring0` keeps them, and a person has to say yes to that at a terminal: `--yes` is not enough.
 3. **Tried in a folder of its own**, `$APP_HOME/updates/…`: `scripts/setup.sh`, then `scripts/check.sh --full`, then a whole task with the `demo`.
-   Your keys are not in its environment, and it has a home of its own. This fetches the libraries of the release, needs some gigabytes and can
-   take hours. When a check fails, nothing here changes, the exit code is 1, and you read which tests it was.
-4. **The change of your files.** Only now, all at once, with a journal. A program that is killed at any point leaves the old state or the new one: the
-   next `overlay` command finishes it or takes it back, and says so. A file that you save in the middle is never written over.
+   This fetches the libraries of the release, needs some gigabytes and can take hours. When a check fails, nothing here changes, the exit code is 1,
+   and you read which tests it was. What it said stays in that folder until you say yes to an update again.
+   **These programs of the release run as you, and nothing holds them back.** Your keys are not in their environment, and the harness inside of the trial
+   has a home of its own. But they can read and write every file that you can, also `$APP_HOME`, and they can use the network. So say yes only to a
+   release from a place that you trust. The question says that too.
+4. **The change of your files.** Only now, in one go of a few seconds, with a journal. Ctrl-C waits until it is through. When the program is killed in
+   that moment, the next `overlay` command finishes the change or takes it back, and says so. A file that you save in the middle is never written over:
+   it stays as you have written it, and everything else goes back. Something that git does not hold and that stands where a new file would come is
+   named before the checks begin.
 5. **The kernel that runs is still the old one.** The command says how you build and start the new one.
 
 `back` brings the state before the last update. The last three are kept. What you have done since then is not lost: it stays below a name of git that the
-command says. It also works when the new version does not start.
+command says (`refs/harness/left/…`), until you delete that name yourself. It also works when the new version does not start.
+
+### When the program was killed while your files changed
+
+This is about `kill -9` or a power cut inside of those few seconds. `sisyphus overlay` puts it in order. It starts out of the files that were half changed,
+though, so it can happen that it does not start any more. Then your own git helps, in the checkout:
+
+```sh
+git switch --force overlay       # or the branch that you were on, when this was "overlay begin"
+sisyphus overlay                 # ends what is left, and says what it was
+```
+
+That throws away what was not committed, and an update begins only when there is nothing like that. The folder `.harness-switch` in the checkout and
+`$APP_HOME/state/overlay-switch.json` belong to the change. The command removes both.
 
 ## A change for the public project
 
@@ -108,6 +131,9 @@ A change that needs another one says so.
 
 - `update` was tried from end to end with small stand-ins for `scripts/setup.sh` and `scripts/check.sh`, because the real ones fetch gigabytes and take hours.
   Everything around them is real: git, the files, the kernel, the `demo`. The first real release will be the first time that all of it runs.
+- `back` brings the program and not the records. A new kernel can give the ledger in `$APP_HOME` a form that an old one does not read, and then the old one
+  stops with `ERR_SCHEMA_TOO_NEW`. There is no command for that yet. Whoever wants to be safe closes every window of the harness before an update, waits
+  the half hour until the kernel has ended, and copies the folder `$APP_HOME`.
 - Nothing looks for a new release, and nothing fetches one.
 - Two people with one name, a nickname, a customer who stands in no title and in no project: nobody can know those. Put them into your list.
 - A finding is a pattern and no judgement. Read the folder before you send it.
