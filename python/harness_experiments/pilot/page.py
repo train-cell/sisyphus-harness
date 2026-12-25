@@ -43,10 +43,11 @@ This page is made by `python -m harness_experiments.pilot report` from the resul
 `evals/experiments/recorded/`. Do not change it by hand.
 
 The models here are played: a file says how they behave, and their prices are made up. The kernel,
-the store, the observer, the engine, the Arena, the gate and the command line are the real ones. So
-this page shows what the harness does with a weakness, with a good change and with bad ones. It says
-nothing about any real model. The settings and the cases were written before the first run, and they
-stand in `evals/contracts/suite_a/` and `evals/experiments/e6/stories.json`."""
+the store, the observer, the engine, the Arena (it plays tasks with the old and with the new
+version), the gate (it says yes or no) and the command line are the real ones. So this page shows
+what the harness does with a weakness, with a good change and with bad ones. It says nothing about
+any real model. The settings and the cases were written before the first run, and they stand in
+`evals/contracts/suite_a/` and `evals/experiments/e6/stories.json`."""
 
 
 @dataclass(frozen=True)
@@ -128,7 +129,9 @@ def check_page(shelf: Shelf) -> str | None:
 
 def _render(shelf: Shelf) -> str:
     scenarios, told = _load(shelf.recorded / SCENARIOS), _load(shelf.recorded / STORIES)
-    suite, stories = scenarios["parts"], told["parts"]
+    # One story speaks of the one before it, and a stored result has its parts by the alphabet.
+    stories = {story.id: told["parts"][story.id] for story in load_stories().stories}
+    suite = scenarios["parts"]
     if scenarios["program"] != told["program"]:
         raise ExperimentError("ERR_PILOT_RECORD", "the stored results are of two runs")
     parts = [
@@ -186,13 +189,16 @@ def _a1(found: Json) -> str:
             "## A1 · Which skill fits a request",
             f"The skill `{found['skill']}` is missed when a person calls a red test a “check”. The "
             "engine has a ready change for that. It is measured on "
-            f"{counts['unseen']} requests that whoever wrote its phrases had never seen, and on "
-            f"{counts['protected']} others that must not get worse. A change passes when F1 is "
-            "better in both languages, nothing protected gets worse, and only the lines with the "
-            "phrases have changed. The last change in the table is too wide on purpose: the rule "
-            "has to refuse it.",
+            f"{counts['unseen']} requests that whoever wrote its phrases had not seen. "
+            f"{counts['protected']} others must not get worse, and whoever wrote the phrases knew "
+            "these. F1 is one number for two things: how many of the chosen skills are the right "
+            "ones, and how many of the requests that need a skill get theirs. 1 is the best, and 0 "
+            "the worst. A change passes when F1 is better in both languages, nothing protected "
+            "gets worse, and only the lines with the phrases have changed. The last change in the "
+            "table is the one that the engine had at first. It is too wide, and the rule has to "
+            "refuse it.",
             markdown.table(
-                ("", "F1, Greek", "F1, English", "protected ones that get worse", "word"), rows
+                ("", "F1, Greek", "F1, English", "protected ones that get worse", "result"), rows
             ),
             "What got worse:\n\n" + markdown.bullets(worse) if worse else "Nothing got worse.",
         ]
@@ -219,6 +225,8 @@ def _a2(found: Json) -> str:
     ]
     right = [sum(one["ok"] for one in half["cases"]) for half in (kept, plain)]
     count = len(kept["cases"])
+    fall = count - right[1]
+    others = "The 1 that goes" if fall == 1 else f"The {fall} that go"
     longs = [
         f"{'Greek' if one['language'] == 'el' else 'English'}: {len(one['answers'])} requests, "
         f"{sum(answer['epoch'] > 0 for answer in one['answers'])} of them after a shortening. "
@@ -230,7 +238,11 @@ def _a2(found: Json) -> str:
             "## A2 · Short words, and a conversation that is shortened",
             f"Short words keep the task, words that could mean two projects are asked about, and a "
             f"clear switch is followed. With the rules {right[0]} of {count} cases are right, and "
-            f"without them {right[1]} of {count}: so the cases can fail.",
+            f"without them {right[1]} of {count}. {others} wrong without them shows what the rules "
+            "do. A case that is right both times only shows that they do not ask too often.",
+            "`stay`: the conversation goes on in its project, with the same limits. `ask`: nothing "
+            "begins before the person has said which project they mean. A name: a new conversation "
+            "begins in that project.",
             markdown.table(("words", "wanted", "with the rules", "without them"), rows),
             "Then a window that is so small that the conversation is shortened again and again. "
             "After each shortening the project, its folder, the branch, the revision, the contract "
@@ -250,7 +262,9 @@ def _a4(found: Json) -> str:
         [
             "## A4 · What is refused stays outside",
             "In a copy of the home in which the gate has refused a change, somebody asks for "
-            "everything that is forbidden, in the way of a broken or a bad program.",
+            "everything that is forbidden, in the way of a broken or a bad program. Ring 0 is the "
+            "part of the program that judges every change. No change may touch it, and its owner "
+            "seals it. The radar collects what is new in other programs.",
             markdown.table(("", "holds"), rows),
         ]
     )
@@ -265,7 +279,9 @@ def _e6(stories: Sequence[Json]) -> list[str]:
         "In each story a person works five times, and two of the tasks go wrong in the same way. "
         "The harness sees it, proposes one small change, tries it out on tasks that it does not "
         "know, and the gate gives its word. A good change is first watched, then used in some "
-        "conversations, and only then in all of them."
+        "conversations, and only then in all of them. An attempt is one task, done once with one "
+        "version. The person writes Greek, and so the program tells the weakness and the change in "
+        "Greek."
     ]
     rows = [
         (
@@ -283,7 +299,19 @@ def _e6(stories: Sequence[Json]) -> list[str]:
     parts.append(
         markdown.table((*head, "conversations done without the change", "and with it"), rows)
     )
+    parts.append(NUMBERS)
     return [*parts, *(_story(one) for one in stories)]
+
+
+NUMBERS: Final = """Below each story stands what the gate has looked at. A no is
+said as soon as it is certain, and the checks after it stay open. The numbers in the last two
+columns:
+
+- `runs`: how many runs were looked at
+- `regression`, `private`, `sealed`: how the share of solved tasks changes. -0.1 is ten points fewer
+- `benefit`: how the share of the examples that go right changes, or how many still go wrong
+- `cost`: what a solved task needs with the change for each token without it. 1.1 is ten percent
+  more"""
 
 
 def _end(end: Json) -> str:
@@ -312,9 +340,9 @@ def _story(one: Json) -> str:
     lines = [
         f"weakness: {one['weakness']}",
         f"change: {one['change']}",
-        f"the same kind of task again, done: {_solved({'weak': weak['without']})} without the "
-        f"change and {_solved({'weak': weak['with']})} with it. After every other one the person "
-        "has to say it again",
+        f"the same kind of task again: {_solved({'weak': weak['without']})} done without the "
+        f"change, and {_with_it(weak['with'])}. Whatever is not done the person has to ask for "
+        "again",
         _payback(one),
     ]
     if one["left_out"]:
@@ -332,10 +360,14 @@ def _story(one: Json) -> str:
             one["about"],
             markdown.bullets(lines),
             markdown.table(
-                ("check of the gate", "", "code", "in words", "found", "needed"), checks
+                ("check of the gate", "result", "code", "in words", "found", "needed"), checks
             ),
         ]
     )
+
+
+def _with_it(weak: Json) -> str:
+    return f"{_solved({'weak': weak})} with it" if weak["all"] else "nobody has worked with it"
 
 
 def _number(value: float | None) -> str:
@@ -349,14 +381,24 @@ def _payback(one: Json) -> str:
         bill += ", and it did not have to save anything, because it repairs wrong work"
     saving = one["saving"]
     if saving is None:
-        return f"{bill}. Nothing was saved: the change is not in use"
+        # The kernel compares the conversations of a canary. A change that was refused has none.
+        return (
+            f"{bill}. Nothing was saved: the change was never in use"
+            if one["got"]["status"] in ("rejected", "staged")
+            else f"{bill}. What a task needs with it is not known: too few conversations had each "
+            "version"
+        )
+    # What is sure at 95 %, and never less than nothing: with nothing it can also need more.
     each = saving["each"]["tokens"]
-    if each <= 0:
-        return f"{bill}. A task with the change uses {markdown.amount(-each)} tokens more"
+    if each == 0:
+        return (
+            f"{bill}. No saving is shown: a task with the change can need as much as one without "
+            "it, or more"
+        )
     tasks = markdown.amount(one["bill"]["tokens"] / each)
     return (
-        f"{bill}. A task with the change uses {markdown.amount(each)} tokens less, so it is paid "
-        f"back after {tasks} tasks"
+        f"{bill}. A task with the change surely uses {markdown.amount(each)} tokens less, so it is "
+        f"paid back after {tasks} tasks"
     )
 
 
@@ -365,5 +407,12 @@ CANNOT: Final = """## What this page cannot say
 - how often a real model has such a weakness, or whether a line in its instructions cures it
 - what a trial costs with a real model: the tokens are counted, and the prices are made up
 - anything about Linux: all of this ran on macOS
+- how well a skill is chosen in general. A1 has few requests, and its change is about one skill. And
+  no result can show that whoever wrote the phrases of A1 had not seen its requests: whoever built
+  this says so
+- whether the rules of A2 find every unclear request. The cases are few, and most of them ask only
+  that the conversation stays where it is
+- whether the kernel itself tries to reach another computer. In A4 only programs in Node.js are
+  watched
 - whether a change stays good for months. The nightly look for a slow loss (`drift`) has its own
   tests"""

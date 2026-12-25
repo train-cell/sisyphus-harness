@@ -144,8 +144,8 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
         "| Too wide. | 0.50 | 0.62 | 1 | refused: 1 of the protected requests get worse |",
         "| ναι / συνέχισε | ask | ask | stay |",
         "| a refused change is not in use | yes |",
-        "so it is paid back after 2,000 tasks",
-        "Nothing was saved: the change is not in use",
+        "A task with the change surely uses 3,000 tokens less, so it is paid back after 2,000 tasks",
+        "Nothing was saved: the change was never in use",
         "2,088",
         "6,000,000",
         "2 of them after a shortening. Missing: 0",
@@ -159,6 +159,39 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
     # No path of this computer gets into a public page.
     assert str(tmp_path) not in text
     assert main(["report", "--check", *into]) == 0
+
+
+def test_a_person_who_knows_nothing_can_read_the_page(tmp_path: Path) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    unsure = {"each": {"tokens": 0.0, "cost_usd": 0.0}, "tasks": 25, "saved": None}
+    refused = _story("no-gain", None)
+    refused["talks"] = {**refused["talks"], "with": {"usual": {"all": 0, "done": 0},
+                                                     "weak": {"all": 0, "done": 0}}}  # fmt: skip
+    run = _played(tmp_path / "run", **{"taken-back": _story("taken-back", unsure),
+                                          "kept": _story("kept", None)})  # fmt: skip
+    (run / RESULTS / "no-gain.json").write_text(json.dumps(refused), encoding="utf-8")
+    store(run, shelf)
+    text = " ".join(write_page(shelf).read_text(encoding="utf-8").split())
+    # "The same trial as before" is the one of the story above it, and no order of the alphabet.
+    titles = [f"### {story.title}" for story in load_stories().stories]
+    assert sorted(titles, key=text.index) == titles
+    for line in (
+        "F1 is one number for two things",
+        "whoever wrote the phrases knew these",
+        "without them 0 of 1. The 1 that goes wrong without them shows what the rules do",
+        "`ask`: nothing begins before the person has said which project they mean",
+        "Ring 0 is the part of the program that judges every change",
+        # The kernel tells the saving that is sure, and never less than nothing.
+        "No saving is shown: a task with the change can need as much as one without it, or more",
+        "What a task needs with it is not known: too few conversations had each version",
+        "1 of 4 done without the change, and nobody has worked with it",
+        "A no is said as soon as it is certain, and the checks after it stay open",
+        "no result can show that whoever wrote the phrases of A1 had not seen its requests",
+        "In A4 only programs in Node.js are watched",
+    ):
+        assert line in text, line
+    for wrong in ("tokens more", "– with it", "too wide on purpose"):
+        assert wrong not in text
 
 
 def test_a_page_that_somebody_changed_is_found(
