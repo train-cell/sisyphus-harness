@@ -143,3 +143,41 @@ fn a_case_in_other_letters_is_the_same_case() {
     let largest = of_each.map(|one| one.saved.tokens).max().unwrap();
     assert_eq!(told.last_30_days.saved.tokens, largest);
 }
+
+#[test]
+fn a_second_canary_claims_nothing_that_was_done_without_the_change() {
+    let books = Books::new();
+    let world = &books.0;
+    books.in_use("other", "rule.other", (100, 100));
+    let with_it = books.in_canary("cand", TEXT, EACH, |_| {});
+    let tasks = || books.account_of("cand").saving.unwrap().tasks;
+    assert_eq!(tasks(), with_it);
+    let session: String = world
+        .ledger
+        .read(|connection| {
+            let sql = "SELECT session_id FROM session_versions WHERE candidate_id = 'cand' AND arm = 'new' LIMIT 1";
+            Ok(connection.query_row(sql, [], |row| row.get(0))?)
+        })
+        .unwrap();
+    let goes_on = |run: &str| {
+        world.clock.advance(1_000);
+        world.submit(&session, PILOT, run, None, None);
+        world.works(run, GOOD);
+    };
+    world
+        .write(|tx| rollout::give_up_in(&world.ledger, tx, "cand", "too few sessions"))
+        .unwrap();
+    goes_on("run-between");
+    assert_eq!(tasks(), with_it);
+    // The gate has accepted it once more. The conversation of the first canary goes on with the old version.
+    world.decide("cand", "accept", "automatic");
+    world.shadow("cand").unwrap();
+    world.canary("cand").unwrap();
+    goes_on("run-later");
+    assert_eq!(tasks(), 0);
+    // The next one that gets it has it.
+    let is_new =
+        |number: &i32| world.session(&format!("again-{number}"), "cand", |_| GOOD) == "new";
+    assert!((0..100).any(|number| is_new(&number)));
+    assert_eq!(tasks(), 1);
+}

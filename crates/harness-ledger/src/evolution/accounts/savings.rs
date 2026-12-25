@@ -11,7 +11,7 @@ use crate::error::Result;
 use crate::evolution::look::{self, Heard, Session, Steps};
 use crate::observe::stored;
 use crate::used;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The one-sided 95 % point of the normal distribution.
@@ -35,7 +35,7 @@ struct Change {
     case: String,
     is_exempt: bool,
     each: Option<EachTask>,
-    /// The sessions of the canary that got it.
+    /// The sessions of its last canary that got it.
     had_it: HashSet<String>,
     /// Every session after this one has it. `None` as long as it is only in its canary.
     for_all_after: Option<i64>,
@@ -166,7 +166,8 @@ fn changes_on(connection: &Connection) -> Result<(BTreeMap<String, Change>, i64)
          WHERE r.canary_at IS NOT NULL",
     )?;
     let mut with_new = connection.prepare_cached(
-        "SELECT session_id FROM session_versions WHERE candidate_id = ?1 AND arm = 'new'",
+        "SELECT v.session_id FROM session_versions v JOIN sessions s USING (session_id)
+         WHERE v.candidate_id = ?1 AND v.arm = 'new' AND s.rowid > ?2",
     )?;
     let mut steps = Steps::default();
     // Every session is read once, whatever number of changes was tried in it.
@@ -175,9 +176,11 @@ fn changes_on(connection: &Connection) -> Result<(BTreeMap<String, Change>, i64)
     let (mut found, mut first) = (BTreeMap::new(), i64::MAX);
     while let Some(row) = rows.next()? {
         let candidate_id: String = row.get(0)?;
-        let had_it = with_new.query_map([&candidate_id], |row| row.get(0))?;
+        // The sessions of an earlier canary of it have gone on without it, and nobody knows any more until when they had it.
+        let before = stored::number(row, 7).unwrap_or(0);
+        let had_it = with_new.query_map(params![candidate_id, before], |row| row.get(0))?;
         let is_in_use: bool = row.get(6)?;
-        first = first.min(stored::number(row, 7).unwrap_or(0));
+        first = first.min(before);
         let change = Change {
             part: stored::text(row, 1)
                 .unwrap_or_default()
