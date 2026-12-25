@@ -139,8 +139,8 @@ class Vault:
     # Remember
 
     def remember(self, claim: Claim, *, session: str = "") -> Remembered:
-        """Keeps a claim. A claim that is there already gets the session as another observation, when
-        a person has said it there. A model that repeats it has observed nothing."""
+        """Keeps a claim. One that is there already gets the session as another observation, when a
+        person has said it there. A model that repeats it has observed nothing."""
         with self.fresh():
             known = self._same(claim)
             is_new = known is None

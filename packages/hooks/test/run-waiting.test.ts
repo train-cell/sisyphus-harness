@@ -74,9 +74,11 @@ describe("messages that wait for a run", () => {
 
   it("wait for the next task when the run is stopped before a hook has said anything", async () => {
     const stop = new AbortController();
-    const { result, payloads, waits } = await written(
+    const { at, prompts, result, payloads, waits } = await written(
       async (look, line, { contract }) => {
-        if (look === 1) await line.steer(contract.run_id, "πιο σύντομα");
+        if (look !== 1) return;
+        await line.steer(contract.run_id, "πιο σύντομα");
+        await line.steer(contract.run_id, "και στα ελληνικά");
       },
       {
         deps: { signal: stop.signal },
@@ -89,7 +91,8 @@ describe("messages that wait for a run", () => {
     );
     expect(result.receipt.terminal_state).toBe("cancelled");
     expect(await payloads("prompt_refused")).toEqual([]);
-    expect((await waits()).map(({ text }) => text)).toEqual(["πιο σύντομα"]);
+    expect(prompts).toEqual([at.contract.goal, "πιο σύντομα"]);
+    expect((await waits()).map(({ text }) => text)).toEqual(["πιο σύντομα", "και στα ελληνικά"]);
   });
 
   it("can be taken back while a hook looks at them, and the run goes on", async () => {
