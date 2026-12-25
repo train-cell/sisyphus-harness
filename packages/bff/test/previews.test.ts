@@ -69,6 +69,7 @@ describe("the address of a preview", () => {
     expect(policy.get("script-src")).toEqual([expect.stringMatching(/^'nonce-/)]);
     // Calls between browsers stand in no such policy, and in this one there are no addresses at all.
     expect(shown.headers["connection-allowlist"]).toBe("()");
+    expect(shown.headers["document-isolation-policy"]).toBe("isolate-and-require-corp");
 
     expect(codeOf(await frame(browser, path))).toBe("ERR_NOT_FOUND");
   });

@@ -28,6 +28,8 @@ export function Preview({ name, ...of }: { name: string } & Shown) {
   const theme = useLayout((layout) => layout.theme);
   const language = useLayout((layout) => layout.language);
   const [address, setAddress] = useState<string | null>(null);
+  /** The address whose text is drawn. One that takes too long, or never ends, is never here. */
+  const [drawn, setDrawn] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [round, setRound] = useState(0);
   useOver(error);
@@ -59,13 +61,14 @@ export function Preview({ name, ...of }: { name: string } & Shown) {
     );
   return (
     <div className="space-y-2">
-      <p className="text-sm text-muted">{words.about}</p>
-      {address === null ? (
-        <p role="status">{words.loading}</p>
-      ) : (
+      <p role="status" className="text-sm text-muted">
+        {address !== null && drawn === address ? words.about : words.loading}
+      </p>
+      {address !== null && (
         <iframe
           key={address}
           src={address}
+          onLoad={() => setDrawn(address)}
           title={words.frame(name)}
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"

@@ -7,7 +7,8 @@ import { writeFileSync } from "node:fs";
 import type { FrameLocator, Page } from "@playwright/test";
 import { Workshop } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { ATTACKS, INSIDE } from "./support/hostile.ts";
+import { ATTACKS, ENDLESS } from "./support/hostile.ts";
+import { INSIDE } from "./support/inside.ts";
 import { expect, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 import { Trap } from "./support/trap.ts";
@@ -105,6 +106,31 @@ test.describe("content that wants out", () => {
       expect(await page.evaluate(() => "wasReached" in globalThis)).toBe(false);
       await expect(frame.locator("#content")).toContainText(filled(sees));
       expect(forgive(complaints).length > 0).toBe(isHeldByRule === true);
+    });
+});
+
+test.describe("content that keeps the frame busy", () => {
+  for (const { name, file, text: content } of ENDLESS)
+    test(`stops neither the page around it nor the next preview: ${name}`, async ({
+      page,
+      context,
+    }) => {
+      write(file, content);
+      write("next.html", "<p>two</p>");
+      await signIn(page, origin(), await web.anotherCode());
+      await page.goto(`${origin()}/work/files#file=${file}`);
+      await expect(page.locator("iframe")).toBeAttached();
+      await aWhile(page);
+      // The person hears that it is not there yet, and can do everything else.
+      await expect(page.getByText("The preview is being drawn…")).toBeVisible();
+      await page.getByRole("button", { name: "Show as text" }).click();
+      await expect(page.getByRole("region", { name: `Text of ${file}` })).toBeVisible();
+      await page.getByRole("link", { name: "next.html" }).click();
+      await expect(page.frameLocator("iframe").getByText("two")).toBeVisible();
+      await expect(page.getByText("Its scripts do not run here")).toBeVisible();
+      const another = await context.newPage();
+      await another.goto(`${origin()}/work/files#file=next.html`);
+      await expect(another.frameLocator("iframe").getByText("two")).toBeVisible();
     });
 });
 

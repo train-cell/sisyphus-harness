@@ -22,6 +22,12 @@ const SPEAKS_TO = "()";
 const NO_CALLS =
   'for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection"]) delete globalThis[name];';
 
+/**
+ * A text can keep the browser busy for ever, with columns in columns for example. The browser then gives each preview a process of its own, so
+ * neither the page around it nor another preview has to wait. A browser that does not know this word stops the window with the text.
+ */
+const OWN_PROCESS = "isolate-and-require-corp";
+
 const HAS_DIAGRAM = /(?:`{3,}|~{3,}) *mermaid\b/;
 
 export function documentOf(
@@ -58,6 +64,7 @@ export function documentOf(
         "frame-ancestors 'self'",
       ].join("; "),
       "Connection-Allowlist": SPEAKS_TO,
+      "Document-Isolation-Policy": OWN_PROCESS,
     },
   };
 }

@@ -137,7 +137,13 @@ The address of a preview works once, for fifteen seconds, and only for the sessi
 drawn stand there as text. The tests send many hostile pages through it (`e2e/support/hostile.ts`), and a server beside them listens for
 anything that gets out. Every page is tried twice: without the walls it must get out, or it would prove nothing.
 
-What we have not tried: previews in browsers other than Chromium.
+A text can also keep the browser busy for ever, with a page of a few lines. `Document-Isolation-Policy` gives each preview a process of its own in
+Chrome, Edge and Brave, so the page around it and the next preview go on. Safari and Firefox do not know this word: there such a text stops its
+window until you close it, and the other windows go on. The page says that the preview is being drawn for as long as it is not there, and
+"Show as text" always works beside it.
+
+What we have not tried: previews in browsers other than Chromium. What stands here about Safari and Firefox comes from the same Chromium without
+the word, where the window stopped.
 
 ## Add a page
 
