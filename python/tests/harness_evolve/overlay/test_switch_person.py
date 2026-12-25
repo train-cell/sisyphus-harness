@@ -228,19 +228,12 @@ def with_ref(told: Said, name: str) -> Said:
         lambda told: {**told, "refs": []},
         lambda told: {**told, "head": "main"},
         lambda told: {**told, "new": "main"},
+        lambda told: {**told, "old": "main"},
+        lambda told: {**told, "refs": [told["refs"][0], {**told["refs"][1], "new": "HEAD~0"}]},
     ],
     ids=[
-        "above",
-        "absolute",
-        "git",
-        "blob",
-        "nothing",
-        "branch",
-        "line",
-        "up",
-        "no-refs",
-        "head",
-        "commit",
+        *("above", "absolute", "git", "blob", "nothing", "branch", "line", "up"),
+        *("no-refs", "head", "commit", "old", "ref"),
     ],
 )
 def test_a_journal_that_was_changed_is_not_followed(
@@ -347,3 +340,20 @@ def test_the_way_of_the_guide_after_a_kill(at: Made, tmp_path: Path) -> None:
             break
     assert step > 12
     assert ends <= {old, new}
+
+
+@pytest.mark.parametrize("path", [".git/hooks/post-checkout", f"{FOLDER}/0", f"{FOLDER.upper()}/0"])
+def test_a_state_with_a_name_that_leads_somewhere_else_does_not_begin(at: Made, path: str) -> None:
+    """Whoever makes objects by hand can put any name into a tree."""
+    repo, state, old, _ = at
+    way = path.split("/")
+    blob = repo.git.line("hash-object", "-w", "--stdin", given=b"#!/bin/sh\n")
+    line = f"100755 blob {blob}\t{way[-1]}\n"
+    for name in reversed(way[:-1]):
+        line = f"040000 tree {repo.git.line('mktree', given=line.encode())}\t{name}\n"
+    there = repo.git.ask("ls-tree", old)
+    made = repo.git.line("mktree", given=there + line.encode())
+    new = repo.git.line("commit-tree", "-p", old, "-m", "κακό", made)
+    with pytest.raises(EvolveFailure, match="ERR_INVALID_RELEASE_FILE"):
+        Switch(repo.root, state).go(to_overlay(old, new))
+    repo.is_whole(old, "main", state)

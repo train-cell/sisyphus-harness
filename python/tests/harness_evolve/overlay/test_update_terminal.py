@@ -43,6 +43,7 @@ def test_a_person_changes_to_a_release_and_back(place: Place) -> None:
                 "Η δική σου αλλαγή μένει: Οι δικές μου γραμμές",
                 TEXT,
                 "μπορεί να πάρει ώρες",
+                "διαβάζουν και γράφουν ό,τι κι εσύ",
             ),
         ),
         (
@@ -52,6 +53,7 @@ def test_a_person_changes_to_a_release_and_back(place: Place) -> None:
                 "Your own change stays on it: Οι δικές μου γραμμές",
                 TEXT,
                 "can take hours",
+                "can read and write everything that you can",
             ),
         ),
     ):
@@ -60,6 +62,13 @@ def test_a_person_changes_to_a_release_and_back(place: Place) -> None:
         for sentence in sentences:
             assert sentence in said, said
         assert place.stands() == before
+
+    # This checkout itself stands on the own changes, and they are no release.
+    here = ("overlay", "update", "--from", str(repo.root))
+    code, said = typed(bench, *here)
+    assert (code, "αυτό δεν είναι έκδοση" in said, "v1" in said) == (2, True, True), said
+    code, said = typed(bench, *here, language=ENGLISH)
+    assert (code, "that is no release" in said, "v1" in said) == (2, True, True), said
 
     # A no at the terminal changes nothing either.
     code, said = at_terminal(bench, source, ("Να ελεγχθεί και να αλλάξουμε σε αυτήν;", "όχι"))
