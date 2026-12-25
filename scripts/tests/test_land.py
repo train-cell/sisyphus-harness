@@ -32,6 +32,9 @@ if alone and os.environ.get("HARNESS_NO_NETWORK") != "1":
     sys.exit("this run needs the wall")
 if mode == "litter":
     (root / "docs/left-over.md").write_text("x")
+if mode == "counts":
+    with (root.parents[1] / ".cache/counted").open("a") as counted:
+        counted.write("x")
 if mode == "no-report":
     sys.exit(0)
 if mode == "main-moves":
@@ -163,7 +166,78 @@ def test_a_chunk_without_reviews_is_refused_before_the_long_check(project: Path,
     git(project, "checkout", "-q", "main")
     done = land(project)
     assert done.returncode != 0 and f"{key}:" in done.stderr
-    assert not (project / ".worktrees/_merge").exists()
+    assert not (project / ".cache/land-setup.log").exists()
+
+
+def second_branch(root: Path, base: str = "build/M0.1", **header: str) -> None:
+    """The finished branch build/M0.2, which goes on from another one."""
+    git(root, "checkout", "-q", "-b", "build/M0.2", base)
+    anchors = load_plan(root / "docs/PLAN.md").anchors_of_chunk("M0.2")
+    write_rows(root, "M0.2", list(anchors), **header)
+    (root / "more.txt").write_text("more\n", encoding="utf-8")
+    commit(root, "M0.2: work")
+    git(root, "checkout", "-q", "main")
+
+
+@pytest.mark.parametrize("base", ["build/M0.1", "main"])
+def test_a_batch_lands_with_a_merge_of_its_own_for_each_and_one_check(
+    project: Path, base: str
+) -> None:
+    second_branch(project, base)
+    done = land(project, "M0.1", "first", "M0.2", "second", FAKE_CHECK="counts")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (project / ".cache/counted").read_text(encoding="utf-8") == "x"
+    said = git(project, "log", "--first-parent", "--format=%h %s", "--abbrev=12", "main").split(
+        "\n"
+    )
+    assert [line[13:] for line in said[:3]] == [
+        "M0.1 M0.2 §19.3: record evidence, trace and handoff",
+        "M0.2: merge reviewed work (second)",
+        "M0.1: merge reviewed work (first)",
+    ]
+    ledger = (project / "docs/EVIDENCE-LEDGER.md").read_text(encoding="utf-8")
+    for name, claim, line in (("M0.1", "first", said[2]), ("M0.2", "second", said[1])):
+        trace = (project / f"docs/trace/{name}.md").read_text(encoding="utf-8")
+        assert "Status: done" in trace and f"Merge: {line[:12]}" in trace
+        row = next(row for row in ledger.splitlines() if row.startswith(f"| {name} |"))
+        assert f"| {claim} |" in row and row.endswith(f"{line[:12]} |")
+    assert (project / "more.txt").is_file() and (project / "work.txt").is_file()
+    assert git(project, "status", "--porcelain") == ""
+
+
+def test_a_batch_lands_whole_or_not_at_all(project: Path) -> None:
+    second_branch(project, Reviews="")
+    before = git(project, "rev-parse", "main")
+    refused = land(project, "M0.1", "a", "M0.2", "b")
+    assert refused.returncode != 0 and "docs/trace/M0.2.md has no line 'Reviews" in refused.stderr
+    # The one that holds the other must come after it, and nobody lands twice.
+    assert "brings nothing" in land(project, "M0.2", "b", "M0.1", "a").stderr
+    assert "twice" in land(project, "M0.1", "a", "M0.1", "a").stderr
+    assert "must be the last one" in land(project, "gate-M0", "g", "M0.1", "a").stderr
+    assert git(project, "rev-parse", "main") == before
+    assert git(project, "status", "--porcelain") == ""
+    assert land(project).returncode == 0
+    again = land(project)
+    assert again.returncode != 0 and "brings nothing" in again.stderr
+
+
+def test_a_later_branch_of_the_batch_may_have_the_last_words_about_an_earlier_one(
+    project: Path,
+) -> None:
+    git(project, "checkout", "-q", "build/M0.1")
+    write_trace(project, Reviews="")
+    commit(project, "M0.1: change")
+    git(project, "checkout", "-q", "main")
+    second_branch(project)
+    git(project, "checkout", "-q", "build/M0.2")
+    write_trace(project, Reviews="two readers of the joined work")
+    commit(project, "M0.1: who has read it")
+    git(project, "checkout", "-q", "main")
+    assert land(project).returncode != 0
+    done = land(project, "M0.1", "a", "M0.2", "b")
+    assert done.returncode == 0, done.stdout + done.stderr
+    trace = (project / "docs/trace/M0.1.md").read_text(encoding="utf-8")
+    assert "Reviews: two readers of the joined work" in trace
 
 
 def test_an_unfinished_trace_stops_the_landing_and_the_repair_lands(project: Path) -> None:

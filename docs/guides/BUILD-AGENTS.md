@@ -105,6 +105,11 @@ The orchestrator lands a chunk with `scripts/land.sh <chunk>`. That needs two li
 in the trace file, `Reviews: <who, result>` and `Verified: <what was run and seen>`, and a branch
 without uncommitted changes. The landing writes `Status: done` and `Merge:`; nobody else does.
 
+A batch lands with `scripts/land.sh <chunk> "<claim>" <chunk> "<claim>" ...`. Every branch gets a
+merge commit of its own, in this order, and a branch that goes on from another one stands after it.
+The full check runs once, on the result of all of them. When it fails, or when one trace is not
+complete, none of them lands. A gate may be the last one of a batch.
+
 Report findings ordered by importance, what you fixed, what you ran, and what is still open. Say it
 plainly if the chunk is not done.
 
