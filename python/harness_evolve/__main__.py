@@ -18,6 +18,7 @@ radar      reads the public release feeds that are due today, and keeps idea car
 ideas      shows the idea cards. They are text of strangers, and nothing in them is ever run
 no-idea    closes a card with your reason, so that the idea does not come again
 homeostasis  the 30-day account of each plugin, and what the rules decide (`accounts`, `review`)
+overlay      the local branch with the person's own changes (`status`, `begin`, `take`, `drop`)
 
 Every switch is off until the owner switches it on, and then nothing is asked of the kernel.
 After Ctrl-C, SIGTERM or SIGHUP the arm is ended too, the exit code is 130, and the same command
@@ -51,6 +52,7 @@ from harness_evolve.flaglab import Budget, Lab
 from harness_evolve.homeostasis.cli import main as homeostasis_main
 from harness_evolve.observe import Case, Observer, Reproduction, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
+from harness_evolve.overlay.cli import main as overlay_main
 from harness_evolve.propose import (
     CommandWriter,
     Model,
@@ -162,6 +164,8 @@ def main(arguments: list[str] | None = None) -> int:
     words = sys.argv[1:] if arguments is None else arguments
     if words[:1] == ["homeostasis"]:
         return homeostasis_main(words[1:])
+    if words[:1] == ["overlay"]:
+        return overlay_main(words[1:])
     given = _options(arguments)
     try:
         with KernelClient.connect(given.app_home, "system") as system:
