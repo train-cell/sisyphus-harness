@@ -20,10 +20,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { KernelClient } from "@harness/protocol";
+import type { Files } from "@harness/runtime";
 import { filesBelow, liveFiles, liveParts } from "./in-use.ts";
 
 type System = Pick<KernelClient, "call">;
-type Files = Map<string, Buffer>;
 
 const RETIRE_MS = 60 * 60 * 1000;
 const STAGING_MS = 10 * 60 * 1000;
