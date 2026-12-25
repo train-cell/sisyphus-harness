@@ -278,9 +278,8 @@ impl Journal for LedgerJournal {
 
     fn move_to(&self, journal_id: &str, to: PromotionState, _at: &str) -> Result<(), StoreError> {
         let ledger_id = self.ledger_id(journal_id);
-        // Damaged rules let nothing begin. A switch that had begun before ends without them.
-        let watch = gate::rules().ok().map(|rules| &rules.watch);
-        let settled = journal::settle(&self.ledger, &ledger_id, to_journal_state(to), watch);
+        let to_state = to_journal_state(to);
+        let settled = journal::settle(&self.ledger, &ledger_id, to_state, gate::watch());
         self.tell(&ledger_id, to, &settled);
         settled.map(drop).map_err(from_ledger)
     }

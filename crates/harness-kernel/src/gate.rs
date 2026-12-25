@@ -114,6 +114,11 @@ pub fn rules() -> Result<&'static Rules, KernelError> {
         .ok_or_else(|| GATE.silent("the rules for a promotion are damaged in this build"))
 }
 
+/// The rules of a canary, for whoever ends a switch. Damaged ones let nothing begin, and what had begun before ends without them.
+pub fn watch() -> Option<&'static look::Rules> {
+    rules().ok().map(|rules| &rules.watch)
+}
+
 /// The decision about a candidate, from the facts of this moment.
 pub fn decide(app: &App, known: &Known, experiment_id: &str) -> Result<Value, KernelError> {
     let facts = facts(app, known)?;

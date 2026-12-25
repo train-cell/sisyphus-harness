@@ -481,11 +481,19 @@ impl Open {
 
 /// The open changes that a run could get. One whose record does not read ends: nobody can say any more what it is, so nobody gets it, and no
 /// session waits for it.
-pub fn open_for_in(ledger: &Ledger, tx: &Transaction<'_>, run_id: &str) -> Result<Open> {
-    place_of(tx, run_id)?.map_or_else(|| Ok(Open::default()), |place| open_in(ledger, tx, &place))
+pub fn open_for_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    run_id: &str,
+    rules: &Rules,
+) -> Result<Open> {
+    place_of(tx, run_id)?.map_or_else(
+        || Ok(Open::default()),
+        |place| open_in(ledger, tx, &place, rules),
+    )
 }
 
-fn open_in(ledger: &Ledger, tx: &Transaction<'_>, place: &Place) -> Result<Open> {
+fn open_in(ledger: &Ledger, tx: &Transaction<'_>, place: &Place, rules: &Rules) -> Result<Open> {
     let mut found = Open::default();
     let mut statement = tx.prepare_cached(
         "SELECT candidate_id FROM evolution_candidates WHERE status IN ('shadow', 'canary') ORDER BY candidate_id",
@@ -494,6 +502,7 @@ fn open_in(ledger: &Ledger, tx: &Transaction<'_>, place: &Place) -> Result<Open>
     let open: Vec<Option<String>> = open.collect::<rusqlite::Result<_>>()?;
     for candidate_id in open.into_iter().flatten() {
         let read = unless_damaged(tried_on(tx, &candidate_id).and_then(|tried| {
+            load_on(tx, &candidate_id)?;
             let is_here = place.is_in(tried.pilot.as_deref());
             let proposal = is_here.then(|| proposals::load(tx, &candidate_id));
             Ok(proposal.transpose()?.map(|proposal| (tried, proposal)))
@@ -503,7 +512,7 @@ fn open_in(ledger: &Ledger, tx: &Transaction<'_>, place: &Place) -> Result<Open>
             // While its files are switched it cannot end. The next session comes by again.
             None if journal::is_under_way(ledger, tx, &candidate_id)? => {}
             None => {
-                give_up_in(ledger, tx, &candidate_id, DOES_NOT_READ)?;
+                cut_short_in(ledger, tx, &candidate_id, DOES_NOT_READ, Some(rules))?;
                 found.unreadable.push(candidate_id);
             }
         }
@@ -519,6 +528,7 @@ pub fn versions_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     run_id: &str,
+    rules: &Rules,
     may_serve: impl Fn(&Proposal) -> bool,
     is_whole: impl Fn(&str, &str) -> bool,
 ) -> Result<Vec<Served>> {
@@ -528,7 +538,7 @@ pub fn versions_in(
     };
     let left: Vec<String> = served.iter().map(|one| one.artifact_id.clone()).collect();
     let is_left = |artifact_id: &str| left.iter().any(|one| one == artifact_id);
-    for (tried, proposal) in open_in(ledger, tx, &place)?.changes {
+    for (tried, proposal) in open_in(ledger, tx, &place, rules)?.changes {
         if is_left(&proposal.candidate.artifact_id) {
             continue;
         }
@@ -840,6 +850,26 @@ pub fn give_up_in(
     proposals::may_come_again(tx, candidate_id)
 }
 
+/// Something else than its sessions ends a change. When it is in a canary they are asked first: what they have shown against it is a failure,
+/// which the brake counts, and no change that nobody knows anything against.
+fn cut_short_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    id: &str,
+    reason: &str,
+    rules: Option<&Rules>,
+) -> Result<()> {
+    let candidate = candidates::columns_on(tx, id)?;
+    let is_watched = candidate.is_some_and(|one| one.status == Status::Canary);
+    if let Some(rules) = rules.filter(|_| is_watched)
+        && let Some(look) = unless_damaged(look_on(tx, id, rules))?
+        && look.verdict == Verdict::RollBack
+    {
+        return heed_in(ledger, tx, id, &look);
+    }
+    give_up_in(ledger, tx, id, reason)
+}
+
 /// Writes down why a change that is in use is taken back, before the version `to` is put in its place. `None` takes the part away. `with` is
 /// the change because of which this one goes too: nothing is known against this one then.
 pub fn intend_undo_in(
@@ -866,8 +896,9 @@ pub(crate) fn switched_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     row: &JournalRow,
+    watch: Option<&Rules>,
 ) -> Result<Vec<String>> {
-    let mut moved = end_overtaken(ledger, tx, row)?;
+    let mut moved = end_overtaken(ledger, tx, row, watch)?;
     if let Some(id) = &row.candidate_id {
         if let Some(candidate) = candidates::columns_on(tx, id)? {
             candidates::settle_in(ledger, tx, &candidate, Status::Promoted)?;
@@ -921,7 +952,12 @@ fn take_away_in(ledger: &Ledger, tx: &Transaction<'_>, id: &str, now_live: &str)
 
 /// An open change of the same part starts from a version that is not the live one any more. Nobody works with that version from here on,
 /// and nothing that was measured says anything about the new one. The answer is which ones ended.
-fn end_overtaken(ledger: &Ledger, tx: &Transaction<'_>, row: &JournalRow) -> Result<Vec<String>> {
+fn end_overtaken(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    row: &JournalRow,
+    watch: Option<&Rules>,
+) -> Result<Vec<String>> {
     let mut statement = tx.prepare_cached(
         "SELECT candidate_id FROM evolution_candidates WHERE artifact_id = ?1 AND candidate_id IS NOT ?2
            AND status IN ('awaiting_approval', 'approved', 'shadow', 'canary') AND baseline_sha256 IS NOT ?3
@@ -935,7 +971,7 @@ fn end_overtaken(ledger: &Ledger, tx: &Transaction<'_>, row: &JournalRow) -> Res
     let ids: Vec<String> = ids.collect::<rusqlite::Result<_>>()?;
     for id in &ids {
         let reason = "another version has become the live one meanwhile";
-        give_up_in(ledger, tx, id, reason)?;
+        cut_short_in(ledger, tx, id, reason, watch)?;
     }
     Ok(ids)
 }

@@ -815,7 +815,7 @@ fn after_a_switch_that_was_cut_off_every_run_has_the_safe_version() {
     world.submit("sess-a", PILOT, "run-trial", None, Some(OriginId::EvalRun));
     let has = |run: &str, is_whole: bool| {
         let served = world
-            .write(|tx| rollout::versions_in(ledger, tx, run, |_| true, |_, _| is_whole))
+            .write(|tx| rollout::versions_in(ledger, tx, run, &RULES, |_| true, |_, _| is_whole))
             .unwrap();
         let mut here = served.into_iter().filter(|one| one.artifact_id == PART);
         let one = here.next();

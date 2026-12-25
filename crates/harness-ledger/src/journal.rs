@@ -141,7 +141,7 @@ pub fn settle(
             params![journal_id, text_of(&to)?, now],
         )?;
         let unreadable = if to == JournalState::Finalized {
-            rollout::switched_in(ledger, tx, &current)?
+            rollout::switched_in(ledger, tx, &current, watch)?
         } else {
             Vec::new()
         };
@@ -161,7 +161,12 @@ pub fn settle(
 
 /// A part has to go to this version, and it is the live one already: whoever moved it could not write it down. So this is written now, with
 /// everything that belongs to the end of a switch.
-pub fn follow(ledger: &Ledger, artifact_id: &str, live_sha256: Option<&str>) -> Result<()> {
+pub fn follow(
+    ledger: &Ledger,
+    artifact_id: &str,
+    live_sha256: Option<&str>,
+    watch: Option<&Rules>,
+) -> Result<()> {
     let now = ledger.now();
     let row = JournalRow {
         journal_id: ledger.new_id("journal"),
@@ -178,7 +183,7 @@ pub fn follow(ledger: &Ledger, artifact_id: &str, live_sha256: Option<&str>) -> 
              VALUES (?1, ?2, ?3, ?4, 'finalized', ?5)",
             params![row.journal_id, artifact_id, before.map(|before| before.sha256), row.new_sha256, now],
         )?;
-        rollout::switched_in(ledger, tx, &row).map(drop)
+        rollout::switched_in(ledger, tx, &row, watch).map(drop)
     })
 }
 

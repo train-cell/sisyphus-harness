@@ -240,7 +240,7 @@ pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     }
     let rules = gate::rules()?;
     let unreadable = app.ledger.write_with(Space::Reserve, |tx| {
-        let open = rollout::open_for_in(&app.ledger, tx, &ask.run_id)?;
+        let open = rollout::open_for_in(&app.ledger, tx, &ask.run_id, &rules.watch)?;
         for id in open.in_canary() {
             // While its files are switched, nobody moves it. Whatever the sessions say, somebody can take it back when that is done.
             if !journal::is_under_way(&app.ledger, tx, id)? && rollout::has_news_in(tx, id)? {
@@ -265,7 +265,8 @@ pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     };
     let versions = app.ledger.write(|tx| {
         let may_serve = |proposal: &Proposal| steps::may_serve(app, tx, proposal);
-        rollout::versions_in(&app.ledger, tx, &ask.run_id, may_serve, is_whole)
+        let (run_id, watch) = (&ask.run_id, &rules.watch);
+        rollout::versions_in(&app.ledger, tx, run_id, watch, may_serve, is_whole)
     })?;
     Ok(json!({"versions": versions}))
 }

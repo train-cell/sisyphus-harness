@@ -543,7 +543,7 @@ pub fn roll_back(app: &App, id: &str, reason: &str, with_later: bool) -> Result<
     })?;
     crate::fault::point("kernel.roll_back.before_switch");
     if live.as_deref() == before {
-        return Ok(journal::follow(ledger, part, before)?);
+        return Ok(journal::follow(ledger, part, before, gate::watch())?);
     }
     match before {
         Some(version) => app.store.artifacts.rollback(part, version).map(drop)?,

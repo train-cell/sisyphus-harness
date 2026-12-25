@@ -162,6 +162,56 @@ fn a_damaged_change_that_waits_does_not_stop_the_undo_of_another_one() {
     }
 }
 
+/// A session with the new version goes against a safety rule.
+fn harms(lab: &mut Lab, id: &str) {
+    let mut task = (0..)
+        .map(|number| lab.begun(&format!("harm-{number}"), PILOT))
+        .find(|task| task.has_new(id))
+        .unwrap();
+    task.reaches("ERR_RING0");
+}
+
+/// The sessions are asked before anything else ends the change. What they have shown is a failure, and not a change that nobody knows
+/// anything against and that may come again.
+fn is_a_failure(lab: &mut Lab, id: &str, failures: i64) {
+    let (status, reason) = row_of(lab, id);
+    assert_eq!(status, "rolled_back", "{reason:?}");
+    assert!(reason.unwrap().contains("ERR_RING0"));
+    assert_eq!(failed(lab), failures);
+}
+
+#[test]
+fn a_damaged_canary_that_did_harm_ends_as_a_failure() {
+    for sql in [0, 1, 2, 5, 6, 7, 10, 11, 12].map(|at| DAMAGE[at]) {
+        let mut lab = Lab::new();
+        lab.in_canary("cand-2", PART, BAD);
+        harms(&mut lab, "cand-2");
+        damage(&lab, sql, "cand-2");
+        let next = lab.begun("next", PILOT);
+        assert!(next.arms.is_empty(), "{sql}: {:?}", next.arms);
+        is_a_failure(&mut lab, "cand-2", 1);
+        assert_eq!(lab.troubles().len(), 1, "{sql}: {:?}", lab.troubles());
+    }
+}
+
+/// The owner takes another change of the part back, before any session has come that would have looked.
+#[test]
+fn an_overtaken_canary_that_did_harm_ends_as_a_failure() {
+    for is_damaged in [false, true] {
+        let mut lab = Lab::new();
+        lab.in_use("cand-1", PART, OLD);
+        lab.in_use("cand-2", PART, BAD);
+        lab.in_canary("cand-3", PART, "Κράτα και το αρχείο.");
+        harms(&mut lab, "cand-3");
+        if is_damaged {
+            damage(&lab, DAMAGE[0], "cand-3");
+        }
+        let done = lab.undo("cand-2", json!({}));
+        assert_eq!(done["result"]["status"], "rolled_back", "{done}");
+        is_a_failure(&mut lab, "cand-3", 2);
+    }
+}
+
 /// The reason of an undo stands beside the change until its switch is at its end. When it does not read then, the switch ends without it.
 #[test]
 fn an_undo_whose_reason_does_not_read_ends_at_the_start() {
@@ -183,7 +233,7 @@ fn an_undo_whose_reason_does_not_read_ends_at_the_start() {
 
 #[test]
 fn a_damaged_canary_keeps_nobody_from_working() {
-    for sql in [0, 1, 7, 9, 10, 11, 12].map(|at| DAMAGE[at]) {
+    for sql in [0, 1, 2, 5, 6, 7, 9, 10, 11, 12].map(|at| DAMAGE[at]) {
         let mut lab = Lab::new();
         lab.in_canary("cand-1", PART, OLD);
         lab.in_canary("cand-2", "rule.second", "Μένει.");

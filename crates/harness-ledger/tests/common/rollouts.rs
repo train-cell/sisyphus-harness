@@ -221,8 +221,10 @@ impl World {
     }
 
     pub fn versions(&self, run: &str, may_serve: bool) -> Vec<Served> {
-        self.write(|tx| rollout::versions_in(&self.ledger, tx, run, |_| may_serve, |_, _| true))
-            .unwrap()
+        self.write(|tx| {
+            rollout::versions_in(&self.ledger, tx, run, &RULES, |_| may_serve, |_, _| true)
+        })
+        .unwrap()
     }
 
     pub fn starts(&self, run: &str) {
