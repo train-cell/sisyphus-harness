@@ -211,13 +211,15 @@ def main(argv: list[str] | None = None) -> int:
     mode = "full" if options.full else "changed" if options.changed else "default"
     changed = changed_files(root) if options.changed else []
     languages = languages_of(changed) if options.changed else set(EVERY)
-    log_dir = report_path(root, mode).parent
-    log_dir.mkdir(parents=True, exist_ok=True)
-    context = Context(root, mode, languages, changed, log_dir)
     # A run with chosen steps is never the proof of a whole run, whatever its mode.
     label = "partial" if options.only else mode
     if options.only and os.environ.get("HARNESS_NO_NETWORK") == "1":
         label = NO_NETWORK  # `scripts/no-network.sh` says so, and the gates ask for this run.
+    log_dir = report_path(root, label).parent
+    # The landing of a gate runs both. The logs of the full check must still be there afterwards.
+    log_dir = log_dir / NO_NETWORK if label == NO_NETWORK else log_dir
+    log_dir.mkdir(parents=True, exist_ok=True)
+    context = Context(root, mode, languages, changed, log_dir)
     # Whatever happens now, no older report may pass for the result of this run.
     report_path(root, label).unlink(missing_ok=True)
     started, before = time.monotonic(), tree_of(root)

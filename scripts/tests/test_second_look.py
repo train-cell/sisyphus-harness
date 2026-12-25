@@ -204,6 +204,10 @@ def test_the_run_without_a_network_looks_again_and_the_gate_says_so(
     report = json.loads(file.read_text(encoding="utf-8"))
     assert report["ok"] is True and report["steps"]["network-closed"]["status"] == "passed"
     assert [(look["tests"], look["passed"]) for look in report["second_look"]] == [([name], True)]
+    # A landing runs both, one after the other, and the logs of the first one are still there.
+    for folder in (file.parent, file.parent / "no-network"):
+        assert "assert not is_first" in (folder / "test-python.log").read_text(encoding="utf-8")
+        assert "2 passed" in (folder / "test-python.again.log").read_text(encoding="utf-8")
     assert (
         f"passed at a second look without a network: {name}"
         in gate.gate_report(sandbox_repo, "M0")[0]
