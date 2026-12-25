@@ -151,6 +151,25 @@ describe("memory", () => {
     expect(answer).not.toMatch(/note-|\.md|20_semantic|content_sha256|remarks|latency/);
   });
 
+  it("a /recall that comes twice is answered with the same words, and changes nothing in the memory", async () => {
+    await confirmedNote(PUBLIC_TITLE, "Η θύρα του API είναι 8443.");
+    const message = from("/recall θύρα");
+    channel.push(message);
+    channel.push(message);
+    await expect
+      .poll(() => channel.arrived().some((item) => item.text.includes(PUBLIC_TITLE)), {
+        interval: 20,
+        timeout: 30_000,
+      })
+      .toBe(true);
+    // A later question is answered after the second copy: by then the copy is done.
+    const later = await ask("/recall θύρα");
+    expect(later).toContain(PUBLIC_TITLE);
+    const answers = channel.arrived().filter((item) => item.text.includes(PUBLIC_TITLE));
+    expect(new Set(answers.map((item) => item.text)).size).toBe(1);
+    expect(await phone.waiting("harness")).toEqual([]);
+  });
+
   it("a note that says #noai is refused, and nothing is kept, and the phone does not get the program's words", async () => {
     const answer = await ask("/remember #noai το μυστικό μου");
     expect(answer).toBe(`${REPLY_PREFIX}${say("memory_refused", "el")}`);

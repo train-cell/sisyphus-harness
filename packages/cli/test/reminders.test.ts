@@ -12,6 +12,7 @@ import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
 import { ALERT_TARGET } from "../../gateways/src/whatsapp/alerts.ts";
 import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp/channel.ts";
 import { REMINDER_QUIET } from "../../gateways/src/whatsapp/reminders.ts";
+import { alertsSubscription } from "../../gateways/src/whatsapp/subscription.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { projectId } from "../src/work/project.ts";
@@ -134,6 +135,18 @@ function settledAfter(file: string, key: string): boolean {
   return book.pending.length === 0 && book.answered.some((item) => item.key === key);
 }
 
+/**
+ * Sends one message twice, the same message both times, and waits until the first copy is answered. A free text of the owner comes after,
+ * and its answer shows that the second copy was taken before it: the channel handles the messages of the owner one after the other.
+ */
+async function sendTwice(message: Record<string, unknown>, answered: string): Promise<void> {
+  const before = mentions(answered);
+  channel.push(message);
+  channel.push(message);
+  await expect.poll(() => mentions(answered), { timeout: 8_000 }).toBeGreaterThan(before);
+  await say("ping", CORE_ANSWER);
+}
+
 /** How many times a phrase is in the replies the channel sent. */
 const mentions = (word: string): number => reply().split(word).length - 1;
 
@@ -224,6 +237,40 @@ describe("a reminder asked in the owner's chat", () => {
     expect(notes).toEqual([]);
     expect(await jobs()).toHaveLength(1);
     expect(reply()).not.toContain("δεν κρατήθηκε");
+  });
+
+  it("a reminder that comes twice is offered in the same words, and one yes keeps one job", async () => {
+    await start();
+    await sendTwice(from("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο"), "Απάντησε ναι");
+    const offers = channel
+      .arrived()
+      .map((delivery) => delivery.text)
+      .filter((text) => text.includes("Απάντησε ναι"));
+    expect(new Set(offers).size).toBe(1);
+    await say("ναι", "Κρατήθηκε");
+    expect(await jobs()).toHaveLength(1);
+    expect(notes).toEqual([]);
+  });
+
+  it("a stop that comes twice pauses the reminder once, and no note is written", async () => {
+    await start();
+    await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    await say("ναι", "Κρατήθηκε");
+    await sendTwice(from("σταμάτησε την υπενθύμιση τηλέφωνο"), "Σταμάτησε: να πάρω τηλέφωνο");
+    const kept = await jobs();
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ enabled: false });
+    expect(notes).toEqual([]);
+  });
+
+  it("a /subscribe that comes twice writes the same subscription once", async () => {
+    await start();
+    await sendTwice(from("/subscribe 15555550100 7"), "Alerts go to");
+    expect(alertsSubscription(shop.at.home)).toMatchObject({
+      destination: OWNER_NUMBER,
+      until_utc: "2027-01-01T07:00:00.000Z",
+    });
+    expect(notes).toEqual([]);
   });
 
   it("a yes of another person does not keep the reminder of the owner", async () => {
