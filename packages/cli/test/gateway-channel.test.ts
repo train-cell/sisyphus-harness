@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
+import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { Workshop } from "./support/workshop.ts";
 
 const PROGRAM = resolve(import.meta.dirname, "../src/bin.ts");
@@ -22,8 +23,13 @@ const NUMBERS = { APP_WHATSAPP_OWNER: OWNER, APP_WHATSAPP_ACCOUNT: ASSISTANT };
 let shop: Workshop;
 beforeAll(async () => {
   shop = await Workshop.open();
+  // A project folder of its own: the gateway starts in one, and its free text is a run there.
+  await shop.scene([says(text("Γεια σου."))]);
 });
-afterAll(() => shop.close());
+afterAll(async () => {
+  await shop.close();
+  await closeReplays();
+});
 
 /**
  * One run of the program to its end: its code, and what it printed. A question of the program is answered with `answer` once the question
@@ -64,7 +70,7 @@ function runCli(
 async function startGateway(env: Record<string, string>) {
   const child = spawn(
     process.execPath,
-    [PROGRAM, "gateway", "--json", "--port", "0", "--hooks-port", "0"],
+    [PROGRAM, "gateway", "--json", "--port", "0", "--hooks-port", "0", "--project", shop.root],
     { cwd: shop.root, env: { ...process.env, ...shop.env, ...env } },
   );
   const ended = new Promise<number | null>((done) => child.once("close", done));
