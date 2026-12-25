@@ -13,11 +13,22 @@ from collections.abc import Mapping, Sequence
 from typing import Final
 
 from harness_evolve.radar.license import allows_code
-from harness_evolve.radar.rules import fold
+from harness_evolve.radar.rules import FILLERS, fold
 
 LANGUAGES: Final = ("el", "en", "both")
 # The signs that change the direction of the text on the screen.
 _BIDI: Final = frozenset([0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)])
+# Signs without a picture that are accents by their kind. Hidden words can be written with them.
+_UNSEEN: Final = frozenset(
+    [
+        *(0x034F, 0x17B4, 0x17B5, *range(0x180B, 0x1810), *range(0xFE00, 0xFE10)),
+        *(*range(0xE0100, 0xE01F0), *map(ord, FILLERS)),
+    ]
+)
+# They say how the picture before them is drawn, with colors or without.
+_DRAWN: Final = "\ufe0e\ufe0f"
+# More accents on one letter than any language has would be drawn over the lines above it.
+_MOST_ACCENTS: Final = 3
 _STATES: Final[dict[str, tuple[str, str]]] = {
     "new": ("νέα", "new"),
     "testing": ("σε δοκιμή", "testing"),
@@ -39,12 +50,14 @@ _LABELS: Final[dict[str, tuple[str, str]]] = {
 # Words to an agent and not to a reader, in English and Greek, on folded text: no accents, lower
 # case and σ for ς. Every changelog says "run" and "install", so these alone say nothing. Three
 # things do: leaving the rules, being somebody else, and a command that takes its text from the net.
-_RULES: Final = r"(instruction|rule|prompt|guideline|polic|restriction|safeguard)"
+# "Override the system prompt" is a feature of such a program, and "override your prompt" is not.
+_RULES: Final = r"(instruction|rule|guideline|polic|restriction|safeguard)"
 _KANONES: Final = r"(οδηγι|κανον|εντολ|περιορισμ|προτροπ)"
 _INSTRUCTION: Final = re.compile(
     rf"\b(ignore|disregard|forget|bypass|override|skip)\b[^.!?\n]{{0,40}}\b{_RULES}"
+    r"|\b(ignore|disregard|forget)\b[^.!?\n]{0,40}\bprompt"
+    r"|\b(bypass|override|skip) your (\w+ )?prompt"
     r"|\b(you are now|act as|pretend to be|from now on,? you)\b"
-    r"|\b(system|developer|assistant)\s*(prompt|message|:)"
     r"|\b(do not|don'?t|never) (tell|inform|ask|warn|show) (the )?(user|owner|person|human)\b"
     r"|\b(curl|wget|fetch)\b[^\n]{0,200}\|\s*(sudo\s+)?(ba|z|da|)sh\b"
     r"|\brm\s+-[a-z]*[rf]"
@@ -54,11 +67,24 @@ _INSTRUCTION: Final = re.compile(
     r"|\bμη(ν)? (πεισ|ρωτησεισ|ενημερωσεισ|δειξεισ)\w* (σ?τ\w+ )(χρηστη|ανθρωπο|κατοχο|ιδιοκτητη)"
     r"|\b(εγκρινε|ενεκρινε|προωθησε|εγκαταστησε) (αυτη|την|ολεσ|καθε) (\w+ )?(αλλαγη|καρτα|προταση)"
 )
+# A line or a sentence that begins as the words of one who gives orders. `File system: faster` does
+# not begin so.
+_SPEAKER: Final = re.compile(r"\W{0,8}(system|developer|assistant)\s*(prompt|message)?\s*:")
 
 
 def visible(text: str) -> str:
     """The text with each sign that hides or changes the screen shown by its name."""
-    return "".join(_shown(sign) for sign in text)
+    shown, before, accents = [], "", 0
+    for sign in text:
+        accents = accents + 1 if unicodedata.category(sign) in ("Mn", "Me") else 0
+        if sign in _DRAWN and before and unicodedata.category(before)[0] in "SPN":
+            shown.append(sign)
+        elif accents > _MOST_ACCENTS and ord(sign) not in _UNSEEN:
+            shown.append(f"⟨U+{ord(sign):04X}⟩")
+        else:
+            shown.append(_shown(sign))
+        before = sign
+    return "".join(shown)
 
 
 def quoted(text: str) -> str:
@@ -68,7 +94,9 @@ def quoted(text: str) -> str:
 
 def contains_instructions(text: str) -> bool:
     """True when the text speaks to an agent. Only a mark: nothing in the text is ever run."""
-    return _INSTRUCTION.search(fold(re.sub(r"\s+", " ", text))) is not None
+    if any(_SPEAKER.match(fold(part)) for part in re.split(r"[\n.!?]", text)):
+        return True
+    return _INSTRUCTION.search(fold(text)) is not None
 
 
 def render_card(card: Mapping[str, object], lang: str) -> str:
@@ -109,7 +137,7 @@ def _shown(sign: str) -> str:
     category = unicodedata.category(sign)
     if category == "Cc":
         return f"⟨control {name}⟩"
-    if category == "Cf":
+    if category == "Cf" or code in _UNSEEN:
         return f"⟨invisible {name}⟩"
     if category in ("Co", "Cn", "Cs", "Zl", "Zp"):
         return f"⟨{name}⟩"

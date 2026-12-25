@@ -75,6 +75,9 @@ describe("config/models.json", () => {
       file({ models: [{ id: "org/μοντέλο", context_window: "128k" }] }),
       "context_window",
     ],
+    // The kernel takes neither of them, so the run would work, cost money, and have no end.
+    ["a model that is called like all of them", file({ models: [{ id: "*" }] }), "every model"],
+    ["a model with two lines in its name", file({ models: [{ id: "a\nb" }] }), "letters"],
     ["a wrong port", file({}, { ask_ports: [70_000] }), "no port"],
   ])("is refused as a whole with %s", (_name, text, why) => {
     expect(() => modelsIn(text)).toThrow(why);

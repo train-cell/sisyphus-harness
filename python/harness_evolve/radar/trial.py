@@ -21,6 +21,8 @@ from harness_evolve.radar.cards import list_cards
 
 _TESTED: Final = "case {case_id}, proposal {candidate_id}"
 _PROPOSAL: Final = re.compile(r"\bproposal (cand-[0-9a-f]{32})\b")
+# The kernel keeps no longer reason of a card. The one of a proposal may be as long by itself.
+_LONGEST_REASON: Final = 1000
 _ENDS: Final = {"promoted": "adopted", **dict.fromkeys(GONE, "rejected")}
 
 
@@ -68,6 +70,8 @@ def settle(system: KernelClient, candidates: Iterable[dict[str, Any]]) -> list[E
         to = _ENDS.get(candidate["status"])
         if idea_id is not None and to is not None:
             why = f"{candidate['candidate_id']}: {one['reason'] or candidate['status']}"
+            if len(why) > _LONGEST_REASON:
+                why = why[: _LONGEST_REASON - 1] + "…"
             _move(system, idea_id, to, why, "testing")
             done.append(Ended(idea_id, to, why))
     return done
