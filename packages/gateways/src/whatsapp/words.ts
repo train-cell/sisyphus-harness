@@ -61,6 +61,12 @@ export const WORDS = {
     answer_failed:
       "Something went wrong on the computer. Nothing was changed. Send the command again.",
     not_built: "This command is not connected in this build yet.",
+    memory_none: "Nothing in the memory of this project answers that.",
+    memory_found: "Found:\n{hits}",
+    memory_waiting:
+      "Saved. It waits for your confirmation before anyone can find it: \u201c{title}\u201d.",
+    memory_refused: "This note is not kept.",
+    memory_which_project: "Which project? Write its name first, for example #harness.",
     help: "Commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Anything else is a task.",
   },
   el: {
@@ -125,6 +131,12 @@ export const WORDS = {
       "Αυτό είναι για τον ιδιοκτήτη. Μόνο η δική του συζήτηση μπορεί να απαντήσει σε κάρτα ή να αλλάξει ρύθμιση.",
     answer_failed: "Κάτι πήγε στραβά στον υπολογιστή. Τίποτα δεν άλλαξε. Στείλε ξανά την εντολή.",
     not_built: "Αυτή η εντολή δεν είναι συνδεδεμένη σε αυτή την έκδοση ακόμη.",
+    memory_none: "Δεν υπάρχει τίποτα στη μνήμη αυτού του έργου που να απαντά σε αυτό.",
+    memory_found: "Βρέθηκαν:\n{hits}",
+    memory_waiting:
+      "Αποθηκεύτηκε. Περιμένει την επιβεβαίωσή σου πριν μπορέσει να βρεθεί: \u201c{title}\u201d.",
+    memory_refused: "Αυτή η σημείωση δεν κρατιέται.",
+    memory_which_project: "Ποιο έργο; Γράψε πρώτα το όνομά του, για παράδειγμα #harness.",
     help: "Εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Ό,τι άλλο είναι εργασία.",
   },
 } as const;

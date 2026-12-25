@@ -17,7 +17,7 @@ import { ReplyLimit } from "../core/limits.ts";
 import { MockTransport } from "../core/mock-transport.ts";
 import { gatewayModeOf } from "../core/mode.ts";
 import { enqueueReply, replyKey } from "../core/outbox.ts";
-import type { Binding, ProjectEntry } from "../core/router.ts";
+import { type Binding, type ProjectEntry, routeOf } from "../core/router.ts";
 import { lengthOf, opensCode, splitAnswer } from "../core/split.ts";
 import { isOn } from "../core/switch.ts";
 import {
@@ -36,6 +36,7 @@ import { type Command, commandOf } from "./commands.ts";
 import { canAnswerHere, resolveWithDevice } from "./device.ts";
 import { canonicalId } from "./identity.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
+import type { MemoryPort } from "./memory.ts";
 import { ensurePluginFolder } from "./paths.ts";
 import { languageOf, say } from "./words.ts";
 
@@ -64,6 +65,8 @@ export interface WhatsAppOptions {
   readonly answer: (request: AnswerRequest) => Promise<string>;
   readonly projects?: () => Promise<readonly ProjectEntry[]>;
   readonly bindings?: readonly Binding[];
+  /** The memory program, when one runs. Without it the memory commands say that they are not connected. */
+  readonly memory?: MemoryPort;
   readonly note: (event: GatewayEvent) => void;
   /** The pause between two looks at what waits. A test makes it short. */
   readonly pauseMs?: number;
@@ -71,6 +74,8 @@ export interface WhatsAppOptions {
 
 /** The commands that only the owner may give, from the owner's own chat (the cards: from the owner's account). */
 const OWNER_ONLY: ReadonlySet<Command["kind"]> = new Set([
+  "recall",
+  "remember",
   "diff",
   "approve",
   "reject",
@@ -228,7 +233,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   };
 
   /** The owner's commands: a card is answered only from the owner's own account; a setting only from the owner's own chat. */
-  const answerFor = (
+  const answerFor = async (
     message: InboundMessage,
     command: Command,
     language: ReturnType<typeof languageOf>,
@@ -242,7 +247,19 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       return answerCard(kernel, book, message, command, language, clock, (params) =>
         resolveWithDevice(appHome, params),
       );
-    return answerCommand(kernel, language, command);
+    if (command.kind !== "recall" && command.kind !== "remember")
+      return answerCommand(kernel, language, command);
+    // The memory of a chat is the memory of the project that the chat is bound to, or of the only project there is.
+    const route = routeOf(
+      { ...message, text: "" },
+      await (options.projects ?? (async () => []))(),
+      options.bindings ?? [],
+    );
+    const memory =
+      options.memory === undefined
+        ? undefined
+        : { port: options.memory, project: route.kind === "route" ? route.project_id : undefined };
+    return answerCommand(kernel, language, command, memory);
   };
 
   /** Answers one command of the owner. False when the message is not one for this function, and the core takes it. */

@@ -3,7 +3,9 @@
  * at the time it is asked. A command that is not connected yet says so, in the language of the message, and does nothing.
  */
 import type { KernelClient } from "@harness/protocol";
+import { GatewayError } from "../core/errors.ts";
 import type { Command } from "./commands.ts";
+import type { MemoryPort } from "./memory.ts";
 import { type Language, say } from "./words.ts";
 
 interface ResourceStatus {
@@ -41,11 +43,54 @@ export async function modelsText(kernel: KernelClient, language: Language): Prom
   return say("models_line", language, { models: names });
 }
 
-/** The answer to one command. The commands that need a run, a memory or a voice are not connected yet, and they say so. */
+/** The most of a passage that a phone shows: a passage is a part of a note, and the note stays on the computer. */
+const PASSAGE_CHARS = 200;
+
+/** `/recall`: the hits of the project's memory, with their titles and passages only. Nothing else of the search is shown. */
+async function recallText(
+  memory: MemoryPort,
+  project: string,
+  query: string,
+  language: Language,
+): Promise<string> {
+  const hits = await memory.search(project, query);
+  if (hits.length === 0) return say("memory_none", language);
+  const lines = hits.map((hit) =>
+    `- ${hit.title}: ${[...hit.passage].slice(0, PASSAGE_CHARS).join("")}`.trimEnd(),
+  );
+  return say("memory_found", language, { hits: lines.join("\n") });
+}
+
+/**
+ * `/remember`: the note waits for the owner's confirmation. A note that says `#noai` is not kept, and the phone is told that, with no
+ * other word of the program's refusal.
+ */
+async function rememberText(
+  memory: MemoryPort,
+  project: string,
+  text: string,
+  language: Language,
+): Promise<string> {
+  const title = [...text.trim()].slice(0, 60).join("");
+  try {
+    await memory.remember(project, title, text);
+  } catch (error) {
+    if (error instanceof GatewayError && error.code === "ERR_NOTE_HIDDEN")
+      return say("memory_refused", language);
+    throw error;
+  }
+  return say("memory_waiting", language, { title });
+}
+
+/**
+ * The answer to one command. The memory commands need the memory program and the project of the chat; without them they say that the
+ * command is not connected. The commands that need a run or a voice are not connected yet, and they say so.
+ */
 export async function answerCommand(
   kernel: KernelClient,
   language: Language,
   command: Command,
+  memory?: { readonly port: MemoryPort; readonly project: string | undefined },
 ): Promise<string> {
   switch (command.kind) {
     case "status":
@@ -58,6 +103,14 @@ export async function answerCommand(
       return say("away_later", language);
     case "unknown_slash":
       return say("unknown_command", language);
+    case "recall":
+    case "remember": {
+      if (memory === undefined) return say("not_built", language);
+      if (memory.project === undefined) return say("memory_which_project", language);
+      return command.kind === "recall"
+        ? recallText(memory.port, memory.project, command.query, language)
+        : rememberText(memory.port, memory.project, command.text, language);
+    }
     default:
       return say("not_built", language);
   }
