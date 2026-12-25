@@ -63,7 +63,7 @@ def test_another_layout_of_the_file_is_the_same_experiment(tmp_path: Path) -> No
 def test_wrong_settings_are_refused(tmp_path: Path, change: Change, why: str) -> None:
     lab = Lab(tmp_path)
     change(lab.settings)
-    lab.write()
+    lab.write_down()
     with pytest.raises(ExperimentError, match=why) as refused:
         load_experiment(lab.root, "e1")
     assert refused.value.code == "ERR_EXPERIMENT_SETTINGS"

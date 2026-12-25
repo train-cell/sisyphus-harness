@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { shortDigest } from "../src/files/edit-format.ts";
 import { sha256Of } from "../src/files/text-file.ts";
 import { ALL_OFF } from "../src/settings.ts";
-import { ALLOWS, denies, read, removeFolders, world } from "./support/world.ts";
+import { read, removeFolders, world } from "./support/world.ts";
 
 afterEach(removeFolders);
 const digest = (text: string) => shortDigest(sha256Of(text));
@@ -76,8 +76,9 @@ describe("read", () => {
   });
 
   it("opens stored output of the project in pages", async () => {
-    const { call, kernel } = await world();
-    const { sha256 } = kernel.keep("α\nβ\nγ\n");
+    const { call } = await world();
+    expect((await call("bash", { command: "echo α; echo β; echo γ" })).ok).toBe(true);
+    const sha256 = sha256Of("α\nβ\nγ\n");
     const shown = await call("read", { path: `evidence://${sha256}`, from: 2 });
     expect(shown.text).toBe(`evidence://${sha256}: lines 2-3 of 3\n2|β\n3|γ`);
     const unknown = await call("read", { path: `evidence://${"0".repeat(64)}` });
@@ -86,11 +87,10 @@ describe("read", () => {
 
   it("asks the kernel about the real place, and reads nothing when it says no", async () => {
     const { call, kernel, root } = await world({ files: { ".env": "KEY=1" } });
-    kernel.rule = () => denies("files like this hold keys");
     const refused = await call("read", { path: "./x/../.env" });
     expect([refused.code, refused.text]).toEqual([
       "ERR_DENIED",
-      "files like this hold keys (test:deny)",
+      "Files like this hold passwords and keys. (environment-files)",
     ]);
     expect(kernel.asked).toEqual([
       { permission: "fs_read", tool_class: "read", paths: [join(root, ".env")] },
@@ -144,12 +144,9 @@ describe("edit", () => {
 
   it("does not overwrite a change that came between the plan and the write", async () => {
     const { tools, root, kernel, call } = await world({ files: { "a.ts": "one\n" } });
-    let questions = 0;
-    kernel.rule = () => {
-      questions += 1;
-      // The second round is the last look before the write.
-      if (questions === 3) writeFileSync(join(root, "a.ts"), "of somebody else\n");
-      return ALLOWS;
+    // The second round is the last look before the write.
+    kernel.beforeAnswer = (_request, count) => {
+      if (count === 3) writeFileSync(join(root, "a.ts"), "of somebody else\n");
     };
     const edits = [{ from: 1, text: "mine" }];
     const late = await call("edit", { path: "a.ts", digest: digest("one\n"), edits });
@@ -181,8 +178,8 @@ describe("write", () => {
   });
 
   it("asks for reading and for writing, before it says anything about the file", async () => {
-    const { call, kernel, root } = await world({ files: { "docs/a.txt": "x" } });
-    kernel.rule = ({ permission }) => (permission === "fs_write" ? denies() : ALLOWS);
+    const contract = { editable_scope: ["src"] };
+    const { call, kernel, root } = await world({ files: { "docs/a.txt": "x" }, contract });
     const refused = await call("write", { path: "docs/a.txt", text: "y" });
     expect(refused.code).toBe("ERR_DENIED");
     expect(kernel.asked.map(({ permission }) => permission)).toEqual(["fs_read", "fs_write"]);

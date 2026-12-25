@@ -4,6 +4,7 @@
  */
 import type { ContractTypes } from "@harness/protocol";
 import type { NewEvent } from "@harness/runtime";
+import { fitting } from "./line.ts";
 import { after, type BoardState, type Change, EMPTY } from "./state.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
@@ -34,7 +35,9 @@ export class Board {
   }
 
   /** `more` goes into the same event, for example the effect that the change begins. */
-  write(change: Change, more: Pick<NewEvent, "effects"> = {}): Promise<unknown> {
+  write(given: Change, more: Pick<NewEvent, "effects"> = {}): Promise<unknown> {
+    // What is on the board is what whoever goes on reads from the record.
+    const change = fitting(given);
     const mine = this.#last.then(async () => {
       // A change that cannot be is no line of the record.
       const next = after(this.#state, change);

@@ -1,10 +1,10 @@
 /**
- * A real kernel, a clock that the test moves, and workers that do what the goal of their task says. Only the state of the runs is kept
- * here, because no worker of the harness itself takes part. Whatever tries to reach the network fails the test.
+ * A real kernel with real runs, a clock that the test moves, and workers that end their run as the goal of their task says. No program of
+ * the harness takes work from this scheduler yet, so the worker is written here. Whatever tries to reach the network fails the test.
  */
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type ContractTypes, decode, KernelClient, KernelError } from "@harness/protocol";
+import { type ContractTypes, KernelClient, KernelError } from "@harness/protocol";
 import { installEgressGuard } from "@harness/testkit";
 import {
   makeHome,
@@ -13,6 +13,7 @@ import {
   startKernel,
   stopKernelAt,
 } from "../../../protocol/test/client/support/real-kernel.ts";
+import { KernelRunStore } from "../../../runtime/src/kernel/kernel-store.ts";
 import { type Blueprint, blueprintText, parseBlueprint } from "../../src/blueprint.ts";
 import { SimClock } from "../../src/clock.ts";
 import { CRON_PROJECT } from "../../src/execution.ts";
@@ -25,7 +26,6 @@ import { CronService } from "../../src/service.ts";
 import type { Work, Worker, WorkerEnd } from "../../src/worker.ts";
 import type { WorktreeKeeper } from "../../src/worktrees.ts";
 
-type Run = ContractTypes["Run"];
 type Job = ContractTypes["CronJob"];
 type Execution = ContractTypes["CronExecution"];
 
@@ -74,12 +74,16 @@ export interface JobPlan {
 export class Lab {
   readonly clock: SimClock;
   readonly home: string;
-  readonly runs = new Map<string, Run>();
   readonly started: Work[] = [];
   readonly notices: Notice[] = [];
   /** What the machine says: reasons to wait. */
   waits: string[] = [];
+  /** What went wrong in a worker. A test that expects nothing there finds it here. */
+  readonly problems: unknown[] = [];
   readonly #open = new Map<string, (end: WorkerEnd) => void>();
+  readonly #runs = new Map<string, Promise<KernelRunStore>>();
+  /** Runs that their own worker ends. */
+  readonly #ending = new Set<string>();
   readonly #links: KernelLink[] = [];
   readonly #schedulers: Scheduler[] = [];
   readonly #guard = installEgressGuard({ allowLoopbackPorts: [] });
@@ -110,6 +114,8 @@ export class Lab {
 
   async close(): Promise<void> {
     for (const [, end] of this.#open) end({ code: null });
+    for (const run of this.#runs.values())
+      await run.then((store) => store.close()).catch(() => null); // intentionally ignored: `problems` has it
     await Promise.all(this.#schedulers.map((scheduler) => scheduler.stop()));
     await Promise.all(this.#links.map((link) => link.close()));
     await this.stopKernel();
@@ -118,93 +124,109 @@ export class Lab {
     this.#guard.assertZeroExternalEgress();
   }
 
+  /** stands in: the program that will do the work of a job, which nobody has written yet. Its run is a real one in the kernel. */
   readonly worker: Worker = {
     start: (work) => {
       this.started.push(work);
       const { run_id, goal } = work.contract;
-      const at = this.clock.now().toISOString();
-      const run = decode("Run", {
-        run_id,
-        session_id: work.contract.session_id,
-        contract: work.contract,
-        contract_revision: 1,
-        state: "running",
-        last_seq: 0,
-        lease_epoch: 0,
-        created_at: at,
-        updated_at: at,
-      });
-      this.runs.set(run_id, run);
       const { promise, resolve } = Promise.withResolvers<WorkerEnd>();
-      if (goal === "succeed" || goal === "fail") {
-        this.finish(run_id, goal === "succeed" ? "succeeded" : "failed");
-        resolve({ code: 0, answer: "έτοιμο" });
-      } else if (goal === "die") resolve({ code: 139 });
-      else this.#open.set(run_id, resolve);
+      this.#open.set(run_id, resolve);
+      const begun = this.#begin(work);
+      this.#runs.set(run_id, begun);
+      begun
+        .then(async (store) => {
+          // The scheduler ends a run whose worker it has stopped.
+          const stop = () => this.#ending.has(run_id) || resolve({ code: null });
+          store.interrupted.addEventListener("abort", stop, { once: true });
+          if (goal === "succeed") await this.finish(run_id, "succeeded");
+          if (goal === "fail") await this.finish(run_id, "failed");
+          if (goal === "die") resolve({ code: 139 });
+        })
+        .catch((error: unknown) => {
+          this.problems.push(error);
+          resolve({ code: 1 });
+        });
       return { done: promise, stop: () => resolve({ code: null }) };
     },
   };
 
-  /** The end of a run as the kernel shows it, with 60 tokens. */
-  finish(runId: string, state: "succeeded" | "failed" | "cancelled"): void {
-    const run = this.runs.get(runId);
-    if (run === undefined) throw new Error(`there is no run ${runId}`);
-    const at = this.clock.now().toISOString();
-    this.runs.set(
-      runId,
-      decode("Run", {
-        ...run,
-        state,
-        ...(state === "succeeded" ? {} : { state_reason: "checked" }),
-        receipt: {
-          run_id: runId,
-          terminal_state: state,
-          ...(state === "succeeded" ? {} : { state_reason: "checked" }),
-          checks: [],
-          evidence: [],
-          base_revision: run.contract.base_revision,
-          approvals: [],
-          outstanding_effects: [],
-          started_utc: at,
-          finished_utc: at,
-          usage: {
-            input_uncached_tokens: 10,
-            input_cached_tokens: 20,
-            output_tokens: 30,
-            cost_usd: 0,
-          },
-          corrections: [],
-          rollback_available: false,
-        },
-      }),
-    );
-    this.#open.get(runId)?.({ code: 0, answer: "έτοιμο" });
+  async #begin({ contract, model_profile }: Work): Promise<KernelRunStore> {
+    const system = await KernelClient.connect({ appHome: this.home, as: "system" });
+    try {
+      const { session_id, mode, project } = contract;
+      const { project_id } = project;
+      const session = { session_id, surface: "cron", mode, model_profile, project_id } as const;
+      await system.call("ledger.session_create", session);
+      const grant = await system.call("run.submit", {
+        contract: { ...contract, ...this.#deadlineOf(contract) },
+        origin_id: "cron_run",
+      });
+      const store = await KernelRunStore.connect({ appHome: this.home, grant });
+      await store.append({ type: "status", payload: {}, nextState: "running" });
+      return store;
+    } finally {
+      system.close();
+    }
   }
 
-  /** The kernel, with the runs of this lab in place of its own. */
+  /** The kernel lives in the time of this computer and the scheduler in that of the test, so the end is moved by what lies between them. */
+  #deadlineOf({ deadline_utc }: Work["contract"]): Pick<Work["contract"], "deadline_utc"> {
+    if (deadline_utc === undefined) return {};
+    const left = Date.parse(deadline_utc) - this.clock.now().getTime();
+    return { deadline_utc: new Date(Date.now() + Math.max(left, 60_000)).toISOString() };
+  }
+
+  /** The worker of this run comes to its end. */
+  async finish(run_id: string, terminal_state: "succeeded" | "failed"): Promise<void> {
+    await this.endRun(run_id, terminal_state);
+    this.leave(run_id);
+  }
+
+  /** The program of the worker ends after its run. */
+  leave(run_id: string): void {
+    this.#open.get(run_id)?.({ code: 0, answer: "έτοιμο" });
+  }
+
+  /** The run gets its end in the kernel, with 60 tokens. Its program is still there. */
+  async endRun(run_id: string, terminal_state: "succeeded" | "failed"): Promise<void> {
+    this.#ending.add(run_id);
+    const store = await this.#runs.get(run_id);
+    if (store === undefined) throw new Error(`there is no run ${run_id}`);
+    const isGood = terminal_state === "succeeded";
+    if (isGood) await store.append({ type: "status", payload: {}, nextState: "verifying" });
+    const { run } = await store.open();
+    const now = new Date().toISOString();
+    await store.finish({
+      ...{ run_id, terminal_state, ...(isGood ? {} : { state_reason: "check_failed" }) },
+      checks: [{ check_id: "c", outcome: isGood ? "passed" : "failed", detail: "κοίταξα" }],
+      ...{ evidence: [], approvals: [], outstanding_effects: [], corrections: [] },
+      ...{ base_revision: run.contract.base_revision, rollback_available: false },
+      ...{ started_utc: run.created_at, finished_utc: now },
+      usage: {
+        ...{ input_uncached_tokens: 10, input_cached_tokens: 20 },
+        ...{ output_tokens: 30, cost_usd: 0 },
+      },
+    });
+  }
+
+  /** The states of all runs, as the kernel has them, oldest first. */
+  async states(): Promise<string[]> {
+    const { runs } = await (await this.owner()).call("run.list", { limit: 500 });
+    return runs.map(({ state }) => state).reverse();
+  }
+
+  /** The way of a scheduler to the kernel, which can lose an answer. */
   #callOf(link: KernelLink): Call {
-    const call = async (
-      method: string,
-      params: { run_id?: string; status?: string },
-      options?: object,
-    ) => {
-      if (method !== "run.get" && method !== "run.cancel") {
-        const answer = await link.call(method as "kernel.ping", params as never, options);
-        if (!this.#isLost(method, params)) return answer;
-        throw new KernelError({
-          code: "ERR_CONNECTION",
-          message: "the connection was lost",
-          outcome: "unknown_outcome",
-        });
-      }
-      const run = this.runs.get(params.run_id ?? "");
-      if (run === undefined) {
-        throw new KernelError({ code: "ERR_NOT_FOUND", message: "no run", outcome: "answered" });
-      }
-      if (method === "run.get") return run;
-      this.finish(run.run_id, "cancelled");
-      return { run: this.runs.get(run.run_id) };
+    const call = async (method: string, params: { status?: string }, options?: object) => {
+      const answer = await link.call(method as "kernel.ping", params as never, options);
+      if (!this.#isLost(method, params)) return answer;
+      throw new KernelError({
+        code: "ERR_CONNECTION_LOST",
+        message: "the connection was lost",
+        outcome: "unknown_outcome",
+      });
     };
+    // stands in: a connection that breaks after the kernel has done what it was asked, which no test can hit from outside.
     return call as Call;
   }
 
@@ -218,6 +240,7 @@ export class Lab {
   scheduler(options: Partial<SchedulerOptions> = {}): Scheduler {
     const link = KernelLink.at(this.home);
     this.#links.push(link);
+    // stands in: a place for copies of a project, for jobs that change no files. The tests of those that do give the real one.
     const none: WorktreeKeeper = {
       open: () => Promise.reject(new Error("no worktree in this test")),
       close: () => Promise.resolve(null),
@@ -252,9 +275,8 @@ export class Lab {
 
   /** Jobs as a person deals with them. It finds the kernel again after a restart. */
   async service(): Promise<CronService> {
-    const call = async (method: "kernel.ping", params: Record<string, never>) =>
-      (await this.owner()).call(method, params);
-    return new CronService({ call: call as Call, clock: this.clock, origin: "tui" });
+    const link = new KernelLink(() => this.owner());
+    return new CronService({ call: link.call, clock: this.clock, origin: "tui" });
   }
 
   async job(plan: JobPlan): Promise<Job> {

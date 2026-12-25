@@ -47,6 +47,7 @@ MODEL = {
 }
 
 
+# stands in: the Arena, which starts the arm in the same way. The arm itself is the real program.
 class Place:
     """Where the arm works: some tasks, and a short folder for the addresses of its kernels."""
 

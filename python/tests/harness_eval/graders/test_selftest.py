@@ -35,6 +35,7 @@ def test_planted_grader_that_accepts_everything_is_caught(
     def accept_all(task: object, folder: Path, transcript: str | None = None) -> GradeResult:
         return GradeResult(task_id="weak", verdict="pass", checks=())
 
+    # stands in: a grader that is broken, which is exactly what the self-test has to catch
     monkeypatch.setattr(grading, "grade", accept_all)
     (trial,) = self_test(_synthetic(tmp_path), workers=2)  # type: ignore[arg-type]
     assert not trial.passed
@@ -48,6 +49,7 @@ def test_planted_runner_that_always_passes_is_caught(
     def always_pass(task: object, folder: Path, limit_s: float = 60) -> CaseRun:
         return CaseRun(CheckResult(name="cases", status="pass", detail="planted"), "none")
 
+    # stands in: a runner that is broken, which is exactly what the self-test has to catch
     monkeypatch.setattr(runners, "run_cases", always_pass)
     (trial,) = self_test(_synthetic(tmp_path), workers=2)  # type: ignore[arg-type]
     assert not trial.passed
@@ -160,11 +162,13 @@ def test_an_error_proves_nothing_although_the_right_check_failed(
         CheckResult("structure", "pass", "fine"),
     )
     tasks = [load_task(task_dir(tmp_path, code_draft()))]
+    # stands in: a grader without a parser, because every check of ours has one
     monkeypatch.setattr(grading, "grade", lambda *_: GradeResult("a", "error", checks))
     (trial,) = self_test(tasks, workers=0)
     assert trial.record.rejected_bad == 0
     assert {item.detail for item in trial.trials} == {"no-stub: no parser"}
     assert "refused by cases" in report(trial)
+    # stands in: a grader without a parser, because every check of ours has one
     monkeypatch.setattr(grading, "grade", lambda *_: GradeResult("a", "error", checks[1:]))
     (trial,) = self_test(tasks, workers=2)
     assert "refused by nothing. no-stub: no parser" in report(trial)

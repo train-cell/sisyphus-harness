@@ -67,6 +67,8 @@ class Truth:
         return task not in self.unsolved or is_cured
 
 
+# stands in: the attempts of a model in the Arena, because only made-up attempts have a truth with
+# which the result of a search can be compared. The tests of the lab make real ones.
 class Played:
     def __init__(self, truth: Truth, seed: int = 0, sets: int = PLENTY) -> None:
         self.truth, self.left = truth, sets

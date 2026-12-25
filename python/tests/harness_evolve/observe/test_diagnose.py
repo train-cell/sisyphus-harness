@@ -33,8 +33,10 @@ SAY_NOTHING = {
     *("ERR_EXIT_CODE", "ERR_COMMAND_KILLED", "ERR_OUTPUT_LIMIT", "ERR_NOT_STOPPED"),
     *("ERR_MCP_CLOSED", "ERR_MCP_LOST", "ERR_MCP_REDIRECT", "ERR_MCP_REFUSED", "ERR_MCP_RESULT"),
     *("ERR_MCP_SETTINGS", "ERR_MCP_START", "ERR_MCP_TOOL"),
-    # Something was too large, took too long, was stopped or changed meanwhile.
+    # Something was too large, took too long, was stopped or changed meanwhile. The client says
+    # ERR_ABORTED, and the tools make ERR_TOOL_STOPPED of it.
     *("ERR_TOOL_FAILED", "ERR_TOOL_STOPPED", "ERR_TOOL_TIMEOUT", "ERR_TOOL_TOO_LARGE"),
+    *("ERR_ABORTED",),
     *("ERR_EDIT_TOO_LARGE", "ERR_FILE_TOO_LARGE", "ERR_SCRIPT_MEMORY", "ERR_CODE_STOPPED"),
     *("ERR_RUN_STOPPED", "ERR_HELD_FOR_MESSAGE", "ERR_PATH_CHANGED", "ERR_COMMAND_CONFLICT"),
     # The computer, the disk, the vault or a file that a person has written.

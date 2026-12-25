@@ -1,7 +1,7 @@
 /** The two rules of time that this package has a second time, next to those of the runtime. */
 import { describe, expect, it } from "vitest";
 import { endOfTime } from "../../runtime/src/loop/spend.ts";
-import { contractOf, START, TestClock } from "../../runtime/test/support/task.ts";
+import { contractOf, START, TestClock } from "../../runtime/test/support/contract.ts";
 import { endOfRun, LATE, within } from "../src/time.ts";
 
 describe("the end of the time of a run", () => {

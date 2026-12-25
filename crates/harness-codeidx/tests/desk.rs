@@ -174,6 +174,35 @@ fn each_question_sees_the_project_as_it_is_now() {
 }
 
 #[test]
+fn who_used_what_an_edit_took_away_is_still_known() {
+    let project = project();
+    let mut desk = Desk::new(project.root().canonicalize().unwrap());
+    // The function has another name now, and nobody has told those who use it.
+    project.write("src/a.py", &CODE.replace("twice", "double"));
+    let impact = |more: Value| {
+        let mut question = json!({"op": "impact", "paths": ["src/a.py"], "hops": 1});
+        question
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        question
+    };
+    let now = impact(json!({}));
+    let tests = |found: &Value| found["tests"].as_array().unwrap().len();
+    assert_eq!(tests(&ask(&mut desk, &now)), 0);
+    let before = impact(json!({"before": [{"path": "src/a.py", "text": CODE}]}));
+    let found = ask(&mut desk, &before);
+    assert_eq!(found["tests"][0]["path"], json!("tests/test_a.py"));
+    assert_eq!(found["asked"][1]["symbol"], json!("twice"));
+    // The next question is about the project as it is.
+    assert_eq!(tests(&ask(&mut desk, &now)), 0);
+    // So is one about a file that is gone.
+    std::fs::remove_file(project.root().join("src/a.py")).unwrap();
+    assert_eq!(tests(&ask(&mut desk, &before)), 1);
+    assert_eq!(refused(&mut desk, &now), "ERR_CODE_UNKNOWN");
+}
+
+#[test]
 fn wrong_questions_are_refused_and_the_next_one_is_answered() {
     let project = project();
     let mut desk = Desk::new(project.root().canonicalize().unwrap());

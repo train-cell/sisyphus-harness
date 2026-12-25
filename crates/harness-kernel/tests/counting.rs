@@ -138,11 +138,12 @@ fn a_file_that_takes_for_ever_or_fills_the_memory_costs_one_count_and_the_others
     let text = "a".repeat(1_000_000);
 
     for (name, why) in [("large", "too much memory"), ("slow", "takes too long")] {
-        // On a very busy computer nobody can say at once whose fault it is, and then the file is tried again.
-        let got = (0..10)
+        // On a very busy computer nobody can say at once whose fault it is, and then the file is tried again. How often that
+        // happens is up to the computer: eight times in a row were seen.
+        let got = (0..60)
             .map(|_| reason(count(&book, &id(name), &text)))
             .find(|got| !got.contains("in time"))
-            .expect("a reason that lies in the file");
+            .unwrap_or_else(|| panic!("{name}: no reason that lies in the file"));
         assert!(got.contains(why), "{name}: {got}");
         // The others do not notice, and nobody waits for this file a second time.
         assert_eq!(count(&book, &id("good"), "ένα δύο"), Ok(2));

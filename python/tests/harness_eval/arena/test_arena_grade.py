@@ -4,18 +4,17 @@ could not run is never a result of the arm."""
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import subprocess
 import sys
 import time
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from harness_eval.arena import bounded
 from harness_eval.arena import grade as grade_module
-from harness_eval.arena.adapters.generic import GenericAdapter
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.grade import grader_command, grader_input
 from harness_eval.arena.journal import JOURNAL
@@ -32,10 +31,13 @@ from tests.harness_eval.arena.arena_kit import (
     SOLVED,
     WITHOUT_A_WALL,
     Bench,
+    Disk,
     alive,
     arm,
+    few_processes,
     last_line,
     lasting,
+    our_receipt,
     receipt,
     stand_in,
 )
@@ -157,6 +159,9 @@ def test_the_grader_gets_no_key_of_the_user_and_no_home_of_the_arm(
     assert verdicts(bench) == [("solved", "solved")]
 
 
+# A smaller number than the real one, and long enough for the judge to begin on a busy computer:
+# one that has not begun is a fault of ours, and no failed answer.
+A_WHILE_S = 12.0
 HALF = '{"task_id": "sum-one", "verdict": "pass"}'
 BROKEN = {
     "it says that it could not run": ("import sys; sys.exit(2)", "exit code 2"),
@@ -191,7 +196,8 @@ def test_a_grader_that_cannot_run_is_no_result_and_makes_the_report_invalid(
 ) -> None:
     code, words = BROKEN[name]
     stand_in(monkeypatch, tmp_path, code)
-    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 1.5)
+    if "sleep" in code:
+        monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", A_WHILE_S)
     bench = Bench(tmp_path)
 
     summary = bench.run(arm("good", GOOD))
@@ -222,9 +228,7 @@ def test_a_grader_that_the_work_stops_is_a_failed_answer(
 ) -> None:
     code, words = STOPPED_BY_THE_WORK[name]
     stand_in(monkeypatch, tmp_path, BEGUN + code)
-    # Long enough for the judge to begin on a busy computer. One that has not begun is a fault of
-    # ours, and no failed answer.
-    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 12.0)
+    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", A_WHILE_S)
     bench = Bench(tmp_path)
 
     summary = bench.run(arm("good", GOOD))
@@ -236,27 +240,32 @@ def test_a_grader_that_the_work_stops_is_a_failed_answer(
     assert [t for t in line["incidents"] if t.startswith("ERR_JUDGED_WORK") and words in t]
 
 
+# It takes every process that it can get. Here that are 60 and not all of this computer: the system
+# lets the run have no more, and refuses the next one in the same way.
+TAKE_ALL = (
+    "import os, time\ntime.sleep(0.6)\nwhile True:\n    try:\n        if os.fork() == 0:\n"
+    "            time.sleep(60)\n            os._exit(0)\n    except BlockingIOError:\n"
+    "        pass\n    time.sleep(0.01)\n"
+)
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="the administrator has no such limit")
 @pytest.mark.parametrize(("begun", "found"), [(True, ("failed", True)), (False, (None, False))])
 def test_judged_code_that_takes_every_process_is_a_failed_answer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, begun: bool, found: tuple[str | None, bool]
 ) -> None:
-    # Nobody starts so many processes here. This is what the run says when it had to stop that.
-    real, calls = bounded.run_bounded, []
-
-    def flooded(*args: Any, **more: Any) -> bounded.RunResult:
-        calls.append(1)
-        result = real(*args, **more)
-        if len(calls) == 1:  # the look at the judge before the run
-            return result
-        words = f"{WORK_BEGINS}\n".encode() if begun else b""
-        return replace(result, too_many=True, exit_code=-9, stderr=words)
-
-    monkeypatch.setattr(grade_module, "run_bounded", flooded)
+    monkeypatch.setattr(bounded, "MANY_PROCESSES", 20)
+    # With a wall no judged code starts anything. Before the work begins, the grader is to blame.
+    stand_in(monkeypatch, tmp_path, WITHOUT_A_WALL if begun else TAKE_ALL)
     bench = Bench(tmp_path)
+    code = READ + f"pathlib.Path({CODE_FILE!r}).write_text({TAKE_ALL!r})\n" if begun else GOOD
 
-    summary = bench.run(arm("good", GOOD))
+    with few_processes(60):
+        summary = bench.run(arm("greedy", code))
 
     assert (bench.ends()[0]["verdict"], summary.valid) == found
+    words = "no room for another process" if begun else "no process left"
+    assert words in bench.incidents()
 
 
 @pytest.mark.parametrize("code", ["os.kill(os.getpid(), 9)", "sys.exit(2)", "raise SystemError"])
@@ -275,7 +284,7 @@ def test_an_arm_cannot_say_that_the_grader_has_begun(
 ) -> None:
     # What the arm printed and wrote is not what the grader says, so a grader that hangs is ours.
     stand_in(monkeypatch, tmp_path, "import time; time.sleep(60)")
-    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", 1.5)
+    monkeypatch.setattr(grade_module, "GRADER_LIMIT_S", A_WHILE_S)
     bench = Bench(tmp_path)
     says = f"for out in (sys.stdout, sys.stderr):\n    print({WORK_BEGINS!r}, file=out)\n"
 
@@ -457,7 +466,7 @@ FILLED = {
     "the judged code": ("", 0, 4 << 20, "failed"),
     "the judged code, and it shut the folder": ("os.chmod('full', 0)\n", 0, 4 << 20, "failed"),
     "the judged code, and it hid the files": (HIDE, 6 << 20, 4 << 20, "failed"),
-    "the judged code, and others took more": ("", -(1 << 30), 4 << 20, "failed"),
+    "the judged code, and others took more": ("", -(50 << 20), 4 << 20, "failed"),
     "somebody else": ("", 0, 64 << 20, None),
 }
 
@@ -467,17 +476,18 @@ def test_a_disk_that_the_judged_code_filled_is_its_fault_and_another_full_disk_i
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, who: str
 ) -> None:
     more, back, limit, verdict = FILLED[who]
-    # The disk counts as full when the judged code says that it is done.
-    monkeypatch.setattr(
-        bounded, "disk_is_low", lambda work: any((work.parent / "tmp").rglob("done"))
-    )
-    free = iter([1 << 30, (1 << 30) + back])  # when it was stopped, and when it was gone
-    monkeypatch.setattr(
-        bounded, "free_bytes", lambda folder: next(free) if folder.name == "work" else 1 << 40
-    )
+    bench = Bench(tmp_path)
+
+    def free(_: Path) -> int:
+        """The disk is full when the judged code says that it is done, until its files are gone."""
+        if not any(bench.tmp.rglob("done")):
+            return 1 << 40
+        grader = bench.lines("pid")[-1]["pgid"]
+        return (100 << 20) + (0 if alive(grader) else back)
+
+    Disk(monkeypatch, free)
     monkeypatch.setattr(grade_module, "JUDGED_LIMIT_BYTES", limit)
     fill = f"{FILL}{more}open('done', 'w').close()\ntime.sleep(30)\n"
-    bench = Bench(tmp_path)
 
     bench.run(arm("greedy", READ + f"pathlib.Path({CODE_FILE!r}).write_text({fill!r})\n"))
 
@@ -507,16 +517,17 @@ def test_the_size_of_a_folder_counts_what_is_shut_and_follows_no_link(tmp_path: 
     ("has_place", "found"), [(True, ("failed", "failed")), (False, ("crashed", None))]
 )
 def test_an_arm_that_says_nothing_failed_unless_its_output_has_no_place_for_words(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, has_place: bool, found: tuple[str, str | None]
+    tmp_path: Path, has_place: bool, found: tuple[str, str | None]
 ) -> None:
-    real = GenericAdapter.read
-    monkeypatch.setattr(
-        GenericAdapter, "read", lambda self, out: replace(real(self, out), final_text=None)
-    )
-    monkeypatch.setattr(GenericAdapter, "tells_final_text", has_place)
     bench = Bench(tmp_path, "limit-one", question=True)
+    # One of them has events for what it says, and there is none. The receipt of ours has no place.
+    silent = json.dumps({"type": "turn.completed", "usage": {}}) if has_place else our_receipt()
 
-    bench.run(arm("silent", LAZY))
+    bench.run(
+        bench.agent("codex" if has_place else "ours", f"print({silent!r})"),
+        env=bench.env,
+        live=("one",),
+    )
 
     assert verdicts(bench) == [found]
     assert ("ERR_GRADER: the task asks for an answer" in bench.incidents()) is not has_place

@@ -1,6 +1,8 @@
 //! The disposable copy of a project, and the relays of the Linux sandbox. Both work the same on every system.
 #![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 
+mod common;
+
 use harness_trust::Code;
 use harness_trust::sandbox::{Overlay, bridge};
 use std::fs;
@@ -35,6 +37,17 @@ fn project() -> (tempfile::TempDir, PathBuf) {
     symlink("/etc/hosts", root.join("absolute")).unwrap();
     fs::write(folder.path().join("outside"), "x").unwrap();
     (folder, root)
+}
+
+/// Whoever worked in the copy can have made folders in each other without an end.
+#[test]
+fn a_copy_goes_however_deep_a_command_has_made_it() {
+    let (_folder, root) = project();
+    let overlay = Overlay::new(&root, &[], &[]).unwrap();
+    let copy = overlay.root().to_path_buf();
+    common::deep(&copy, 20_000);
+    drop(overlay);
+    assert!(!copy.exists() && !copy.parent().unwrap().exists());
 }
 
 #[test]

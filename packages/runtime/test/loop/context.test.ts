@@ -1,10 +1,9 @@
 /** A conversation that is not only what this run said: one from an earlier run, and one that was replaced on the way (H4, plan 7.6). */
 import type { Message } from "@earendil-works/pi-ai";
-import { afterEach, describe, expect, it } from "vitest";
-import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { mustBeWhole, wholeUpTo } from "../../src/loop/conversation.ts";
 import type { ContextDoor, History } from "../../src/loop/ports.ts";
-import { Died, MortalStore } from "../support/mortal-store.ts";
+import { eachDeath, killWorkers } from "../support/deaths.ts";
 import {
   args,
   call,
@@ -15,11 +14,18 @@ import {
   says,
   text,
 } from "../support/replay.ts";
-import { contractOf, lines, payloads, run, World } from "../support/task.ts";
+import { closePlaces, closeTasks, lines, payloads, run } from "../support/task.ts";
+import { compact, user } from "../support/worker-extras.ts";
+
+const SLOW = 300_000;
 
 afterEach(closeReplays);
+afterEach(closePlaces);
+afterAll(async () => {
+  killWorkers();
+  await closeTasks();
+});
 
-const user = (content: string): Message => ({ role: "user", content, timestamp: 1 });
 const system: Message = { role: "system", content: "πρώτες οδηγίες", timestamp: 1 };
 const read = (id: string) => calls(call(id, "read"), args({ path: "note.md" }));
 const done = says(text("Έτοιμο"));
@@ -27,17 +33,11 @@ const textsOf = (request: { messages: { role: string; text: string }[] } | undef
   request?.messages.map(({ role, text: words }) => `${role}: ${words}`) ?? [];
 
 describe.each(DIALECTS)("a context that was replaced, through %s", (dialect) => {
-  /** Before the second request it puts one short message in the place of everything before the last question. */
-  const compact: ContextDoor = async ({ turn, messages }) => {
-    if (turn !== 2) return null;
-    const [first] = messages;
-    return first === undefined ? null : [first, user("Σύνοψη: the note was read.")];
-  };
   const turns = [read("r1"), read("r2"), done];
 
   it("is the one of this request and of all later ones", async () => {
     const { adapter, server } = await replay(dialect, turns);
-    const { store, receipt } = await run(adapter, { context: compact });
+    const { events, receipt } = await run(adapter, { context: compact });
     const [first, second, third] = server.player.requests.map(({ request }) => textsOf(request));
     expect(first?.join()).toContain("Διόρθωσε τη σημείωση");
     expect(second?.filter((line) => line.startsWith("user"))).toEqual([
@@ -46,37 +46,29 @@ describe.each(DIALECTS)("a context that was replaced, through %s", (dialect) => 
     expect(third?.join()).not.toContain("Διόρθωσε τη σημείωση");
     expect(third?.join()).toContain("Σύνοψη: the note was read.");
     expect(third?.join()).toContain("παλιό κείμενο");
-    expect(payloads(store, "context")).toHaveLength(1);
+    expect(payloads(events, "context")).toHaveLength(1);
     expect(receipt.terminal_state).toBe("succeeded");
   });
 
-  it("is also the one of a worker that takes the run over", async () => {
-    let deaths = 0;
-    for (; ; deaths += 1) {
-      const old = new MortalStore(deaths, true);
-      const first = await replay(dialect, turns);
-      const isDead = await run(first.adapter, { store: old, context: compact }).then(
-        () => false,
-        (error: unknown) => {
-          if (error instanceof Died) return true;
-          throw error;
-        },
-      );
-      if (!isDead) break;
-      const wasReplaced = payloads(old, "context").length > 0;
-      const answers = payloads(old, "answer").length;
-      const next = await replay(dialect, [...turns.slice(answers), done, done]);
-      await run(next.adapter, { store: old.takeOver(), context: async () => null });
-      const last = next.server.player.requests.at(-1)?.request;
-      if (last !== undefined) {
+  it(
+    "is also the one of a worker that takes the run over",
+    async () => {
+      const work = { dialect, turns: () => turns, extra: "compact" } as const;
+      const deaths = await eachDeath(work, "after", async ({ where, events, at }) => {
+        const wasReplaced = payloads(events, "context").length > 0;
+        const answers = payloads(events, "answer").length;
+        const next = await replay(dialect, [...turns.slice(answers), done, done]);
+        await at.run(next.adapter, { context: async () => null });
+        const last = next.server.player.requests.at(-1)?.request;
+        if (last === undefined) return;
         const said = textsOf(last).join();
-        expect(said.includes("Σύνοψη"), `death ${deaths}`).toBe(wasReplaced);
-        expect(said.includes("Διόρθωσε τη σημείωση"), `death ${deaths}`).toBe(!wasReplaced);
-      }
-      await closeReplays();
-    }
-    expect(deaths).toBeGreaterThan(10);
-  });
+        expect(said.includes("Σύνοψη"), where).toBe(wasReplaced);
+        expect(said.includes("Διόρθωσε τη σημείωση"), where).toBe(!wasReplaced);
+      });
+      expect(deaths).toBeGreaterThan(10);
+    },
+    SLOW,
+  );
 });
 
 describe("a replaced context", () => {
@@ -102,15 +94,25 @@ describe("a replaced context", () => {
 });
 
 describe("a run with a history", () => {
-  const history: History = {
-    entry: "entry-7",
-    turn: 4,
-    messages: [system, user("η πρώτη ερώτηση"), user("and a second one")],
-  };
+  const messages = [system, user("η πρώτη ερώτηση"), user("and a second one")];
+
+  /** A session in which a run has ended, and what a later run of it goes on from. */
+  async function earlier() {
+    const { adapter } = await replay("openai", [done]);
+    const { at, events } = await run(adapter);
+    const { session_id, project } = at.contract;
+    const entry = events.flatMap(({ payload }) => (payload.entry_id ?? []) as string[]).at(-1);
+    if (entry === undefined) throw new Error("the earlier run left no entry");
+    return {
+      contract: { session_id, project },
+      history: { entry, turn: 4, messages } satisfies History,
+    };
+  }
 
   it("goes on with it, under its own instructions, and says its goal after it", async () => {
+    const { contract, history } = await earlier();
     const { adapter, server } = await replay("openai", [done]);
-    const { store } = await run(adapter, { history });
+    const { events } = await run(adapter, { contract, history });
     const said = textsOf(server.player.requests[0]?.request);
     expect(said.filter((line) => line.startsWith("user"))).toEqual([
       "user: η πρώτη ερώτηση",
@@ -118,44 +120,40 @@ describe("a run with a history", () => {
       "user: Διόρθωσε τη σημείωση και τρέξε τα tests.",
     ]);
     expect(said.join()).not.toContain("πρώτες οδηγίες");
-    expect(payloads(store, "context")[0]?.follows).toEqual({ entry: "entry-7", turn: 4 });
-    expect(lines(store).slice(0, 3)).toEqual([
+    const [context] = payloads(events, "context");
+    expect(context?.follows).toEqual({ entry: history.entry, turn: 4 });
+    expect(lines(events).slice(0, 3)).toEqual([
       "status started running",
       "status context",
       "status input",
     ]);
   });
 
-  it("has it once, wherever its first worker stopped", async () => {
-    let deaths = 0;
-    for (; ; deaths += 1) {
-      const old = new MortalStore(deaths, deaths % 2 === 0);
-      const world = new World();
-      const first = await replay("openai", [read("r1"), done]);
-      const isDead = await run(first.adapter, { store: old, world, history }).then(
-        () => false,
-        (error: unknown) => {
-          if (error instanceof Died) return true;
-          throw error;
-        },
-      );
-      if (!isDead) break;
-      const answers = payloads(old, "answer").length;
-      const next = await replay("openai", [...[read("r1"), done].slice(answers), done, done]);
-      const store = old.takeOver();
-      await run(next.adapter, { store, world, history });
-      const last = next.server.player.requests.at(-1)?.request;
-      if (last !== undefined) {
-        const words = textsOf(last).filter((line) => line.startsWith("user"));
-        const goals = words.filter((line) => line.includes("Διόρθωσε"));
-        const firsts = words.filter((line) => line.includes("η πρώτη ερώτηση"));
-        expect([goals.length, firsts.length], `death ${deaths}`).toEqual([1, 1]);
+  it(
+    "has it once, wherever its first worker stopped",
+    async () => {
+      const turns = [read("r1"), done];
+      const { contract, history } = await earlier();
+      const work = { turns: () => turns, contract, history };
+      for (const when of ["before", "after"] as const) {
+        const deaths = await eachDeath(work, when, async ({ where, events: before, at }) => {
+          const answers = payloads(before, "answer").length;
+          const next = await replay("openai", [...turns.slice(answers), done, done]);
+          const { events } = await at.run(next.adapter, { history });
+          const last = next.server.player.requests.at(-1)?.request;
+          if (last !== undefined) {
+            const words = textsOf(last).filter((line) => line.startsWith("user"));
+            const goals = words.filter((line) => line.includes("Διόρθωσε"));
+            const firsts = words.filter((line) => line.includes("η πρώτη ερώτηση"));
+            expect([goals.length, firsts.length], where).toEqual([1, 1]);
+          }
+          expect(payloads(events, "context"), where).toHaveLength(1);
+        });
+        expect(deaths).toBeGreaterThan(8);
       }
-      expect(payloads(store, "context")).toHaveLength(1);
-      await closeReplays();
-    }
-    expect(deaths).toBeGreaterThan(8);
-  });
+    },
+    SLOW,
+  );
 });
 
 describe("a conversation up to a place in the middle", () => {
@@ -193,27 +191,17 @@ describe("a conversation up to a place in the middle", () => {
   });
 });
 
-// The store in memory is the one that the other tests of the loop use, so it has to say the same as the kernel.
-describe("the record in memory", () => {
-  it("keeps the place that an event names", async () => {
-    const store = new MemoryRunStore(contractOf());
-    const follows = { entry: "entry-1", turn: 2 };
-    await store.append({ type: "status", payload: { phase: "context" }, follows });
-    expect(payloads(store, "context")[0]?.follows).toEqual(follows);
-  });
-});
-
 it("the context door gets each message exactly as the record has it, so nobody keeps it twice", async () => {
   const given: string[][] = [];
   const { adapter } = await replay("openai", [read("r1"), read("λείπει"), done]);
-  const { store } = await run(adapter, {
+  const { events, at } = await run(adapter, {
     context: async ({ messages }) => {
       given.push(messages.map((message) => JSON.stringify(message)));
       return null;
     },
   });
-  const handles = store.events.flatMap(({ payload }) => (payload.message ?? []) as string[]);
-  const kept = await Promise.all(handles.map((handle) => store.read([handle])));
+  const handles = events.flatMap(({ payload }) => (payload.message ?? []) as string[]);
+  const kept = await Promise.all(handles.map((handle) => at.store.read([handle])));
   expect(given.at(-1)?.length).toBeGreaterThanOrEqual(6);
   for (const messages of given) for (const message of messages) expect(kept).toContain(message);
 });

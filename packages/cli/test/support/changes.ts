@@ -16,7 +16,7 @@ import {
   Token,
 } from "@harness/protocol";
 import { kernelBinary } from "../../../protocol/test/client/support/real-kernel.ts";
-import { contractOf } from "../../../runtime/test/support/task.ts";
+import { contractOf } from "../../../runtime/test/support/contract.ts";
 import { policyId, ruleId } from "../../src/parts/rules.ts";
 import { switchesId } from "../../src/parts/switches.ts";
 import type { Workshop } from "./workshop.ts";

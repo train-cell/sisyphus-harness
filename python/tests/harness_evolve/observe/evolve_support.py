@@ -61,6 +61,7 @@ class Task:
 MISSED = Task([Call("read", "ERR_FILE_MISSING")], "failed", "repeated_failure")
 
 
+# stands in: a model and the worker that would carry out what it says. The real kernel hears it all.
 class Work:
     def __init__(self, lab: Lab) -> None:
         self.lab = lab

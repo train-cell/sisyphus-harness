@@ -60,7 +60,7 @@ def test_a_runner_that_is_killed_leaves_nothing_at_work_and_the_same_command_goe
 ) -> None:
     lab = Lab(tmp_path)
     lab.add_earlier_work(3)
-    lab.write()
+    lab.write_down()
     out = tmp_path / "out"
     base = short_base(Bench(out / "e1", print).token)
     first = _start(lab, out)
@@ -93,7 +93,7 @@ def test_a_stop_from_the_keyboard_and_from_a_program_at_once_still_ends_everythi
     The second signal must not break off what the first one has begun to clean."""
     lab = Lab(tmp_path)
     lab.add_earlier_work(3)
-    lab.write()
+    lab.write_down()
     out = tmp_path / "out"
     base = short_base(Bench(out / "e1", print).token)
     first = _start(lab, out)

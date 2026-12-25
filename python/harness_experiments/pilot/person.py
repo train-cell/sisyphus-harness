@@ -110,6 +110,8 @@ class Person:
         for shop, more in ((SHOP, 0), (OLD_SHOP, 100)):
             place = self.folder / shop / "departments" / f"{name}.toml"
             place.write_text(f"[basket]\nkeep_days = {days + more}\n", encoding="utf-8")
+        # The story before this one can have asked the same in this project. Its answer is not ours.
+        (self.project / "answers" / f"{name}.txt").unlink(missing_ok=True)
         right, beside = self._ways(name, days)
         wrong = {**right, "steps": [right["steps"][0], _write(name, days + 100)]}
         player = {

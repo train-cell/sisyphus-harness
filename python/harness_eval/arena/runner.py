@@ -104,6 +104,8 @@ def run_suite(
         around = Surroundings(out, journal, guard, tuple(path.resolve() for path in watch))
         if state is None or len(state.done) < len(cells) * len(arms):
             around.check_readable()
+            # The judge would be stopped on a full disk, and that would look like a missing tool.
+            _check_room(tmp_base, out)
             for text in check_judge(suite, out, tmp_base, host_env, settings.grace_s):
                 if tell is not None:
                     tell(text)
@@ -237,15 +239,19 @@ def _problems(run: Run) -> tuple[str, ...]:
     problem = run.around.guard.problem()
     if problem is not None:
         return (problem,)
-    if disk_is_low(run.place.base) or disk_is_low(run.out):
+    _check_room(run.place.base, run.out)
+    if run.stops is not None and (reason := run.stops()):
+        raise RunStoppedError("ERR_RUN_STOPPED", reason)
+    return ()
+
+
+def _check_room(*folders: Path) -> None:
+    if any(map(disk_is_low, folders)):
         raise RunStoppedError(
             "ERR_DISK_LOW",
             f"less than {MIN_FREE_BYTES >> 20} MiB are free; make room and run the same command "
             "again",
         )
-    if run.stops is not None and (reason := run.stops()):
-        raise RunStoppedError("ERR_RUN_STOPPED", reason)
-    return ()
 
 
 def write_report(out: Path, journal: Journal, state: State, made: int, planned: int) -> RunSummary:
