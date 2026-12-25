@@ -8,6 +8,7 @@ import { RECIPES_FLAG } from "@harness/router";
 import { RUNTIME_FLAGS } from "@harness/runtime";
 import { TOOL_FLAGS } from "@harness/tools";
 import { SKILLS_FLAG } from "../parts/skill.ts";
+import { TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 
 export type FeatureFlag = ContractTypes["FeatureFlag"];
 export type FlagValue = ContractTypes["FlagValue"];
@@ -62,6 +63,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   asSwitch(RECIPES_FLAG),
   asSwitch(REVIEW_FLAG),
   asSwitch(SKILLS_FLAG),
+  asSwitch(TOOLPACKS_FLAG),
 ].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
 
 /** Whether a switch is on for a model: its own row, else the one for every model, else off. */

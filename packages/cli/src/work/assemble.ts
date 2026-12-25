@@ -63,6 +63,7 @@ import { NotAvailable } from "../errors.ts";
 import type { UsedPart } from "../parts/in-use.ts";
 import { RunParts } from "../parts/run-parts.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
+import { grownTools, TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
@@ -212,6 +213,18 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
   registry.replace(CODE_SOURCE, code.tools);
   for (const [source, more] of Map.groupBy(options.tools ?? [], (tool) => tool.source))
+    registry.replace(source, more);
+  // The tools of the tool packs that the harness has grown. Off unless the owner has switched them on.
+  const grown = isOn(TOOLPACKS_FLAG.flag_id, model.info.id, rows)
+    ? grownTools({
+        system,
+        run,
+        packs: await parts.toolPacks(),
+        used: (use) => parts.recordTool(use),
+        note,
+      })
+    : [];
+  for (const [source, more] of Map.groupBy(grown, (tool) => tool.source))
     registry.replace(source, more);
   const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
   const profile = fitted(parts.settle(profiled), model.info);

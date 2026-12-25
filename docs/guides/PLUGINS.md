@@ -209,7 +209,9 @@ Nothing here needs an account or a server. The SDK opens no connection.
 
 | What | Today | Card |
 | --- | --- | --- |
-| The program of a plugin in a conversation | The kernel runs it for a run that asks (see above). No model is offered the tools of a plugin yet | M5.2 |
+| The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Not yet shown with a live pack from start to end: the way to live goes through the gate | M5.2 |
+| Try a plugin folder, and turn a plugin off and on | There are no commands for them yet (`plugin try FOLDER`, `plugin off ID`, `plugin on ID`). The kernel has `store.disable_organ` and `store.enable_organ` for them | M5.1 §12, point 6 |
+| Add a plugin of a stranger from a folder | There is no command for it yet. The functions for a stranger are in the kit (`strangers.ts`), and no command calls them | M5.1 §12, point 6 |
 | Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart | no card has it |
 | Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person | M5.4 |
 | The rights other than files and programs | They can be declared and give nothing (see "Rights") | no card has it |
