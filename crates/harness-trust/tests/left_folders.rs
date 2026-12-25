@@ -6,7 +6,8 @@
 
 mod common;
 
-use common::{deep, probe_path};
+use common::{deep, long_names, probe_path};
+use harness_trust::sandbox::remove_tree;
 use harness_trust::sandbox::warden::end_left_runs;
 use nix::sys::stat::Mode;
 use nix::unistd::mkfifo;
@@ -65,7 +66,11 @@ fn names(folder: &Path) -> BTreeSet<String> {
 /// A kernel that comes later removes it. A program that another test starts at this moment holds a copy of every open file until its own
 /// code runs, so one look can be too early.
 fn is_gone_later(boxes: &Path, folder: &Path) -> bool {
-    let until = Instant::now() + Duration::from_secs(60);
+    is_gone_within(Duration::from_secs(60), boxes, folder)
+}
+
+fn is_gone_within(patience: Duration, boxes: &Path, folder: &Path) -> bool {
+    let until = Instant::now() + patience;
     while folder.exists() && Instant::now() < until {
         grow_old(folder);
         end_left_runs(boxes);
@@ -128,6 +133,34 @@ fn no_depth_of_folders_ends_a_kernel_or_stays() {
         );
         assert_eq!(names(&boxes), BTreeSet::new());
     }
+}
+
+/// A command can also give names that fill a whole path by themselves. What a link shows is not touched.
+#[test]
+fn no_length_of_a_name_keeps_a_folder_there() {
+    let boxes = tempfile::tempdir().unwrap();
+    let boxes = boxes.path().canonicalize().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let kept = elsewhere.path().join("kept");
+    fs::write(&kept, "of somebody else").unwrap();
+    let (folder, life) = over(&boxes, 0);
+    drop(life);
+    long_names(&folder.join("in"), elsewhere.path());
+    let gone = is_gone_within(Duration::from_secs(20), &boxes, &folder);
+    assert!(gone, "{:?}", names(&folder.join("in")));
+    assert_eq!(names(&boxes), BTreeSet::new());
+
+    // The place of the folder can be long by itself.
+    let mut top = boxes.join("m".repeat(200));
+    while top.as_os_str().len() < 700 {
+        top.push("m".repeat(200));
+    }
+    fs::create_dir_all(&top).unwrap();
+    long_names(&top, elsewhere.path());
+    remove_tree(&top);
+    assert!(!top.exists(), "{:?}", names(&top));
+    assert_eq!(fs::read_to_string(&kept).unwrap(), "of somebody else");
+    assert_eq!(names(elsewhere.path()).len(), 1);
 }
 
 /// A file that its owner may not change stays, and the locks stay with it. A later kernel comes for the folder when it may.

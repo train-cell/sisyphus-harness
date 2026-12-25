@@ -4,10 +4,16 @@
 use super::members;
 use super::wall::unavailable;
 use crate::error::{Code, Result, TrustError, io_error};
-use nix::fcntl::OFlag;
-use nix::unistd::getuid;
+use nix::NixPath;
+use nix::dir::Dir;
+use nix::fcntl::{AT_FDCWD, AtFlags, OFlag, openat, renameat};
+use nix::sys::stat::{FchmodatFlags, Mode, SFlag, fchmodat, fstatat};
+use nix::unistd::{UnlinkatFlags, getuid, unlinkat};
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::Read;
+use std::os::fd::AsFd;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -208,51 +214,87 @@ fn remove_one(path: &Path) {
     }
 }
 
-/// Removes a folder in which a command has worked, however deep it is. A command can put folders into each other until no path reaches the last
-/// one, and until a function that calls itself for each of them has no stack left, which ends the whole kernel. So every folder comes up to the
-/// top before anybody looks into it. Whoever goes on after a kill finds it there. A command can also take away its own rights to a folder, so each
+/// Removes a folder in which a command has worked, however deep it is and however long its names are. A command can put folders into each other
+/// until no path reaches the last one, and until a function that calls itself for each of them has no stack left, which ends the whole kernel.
+/// So every folder comes up to the top before anybody looks into it. Whoever goes on after a kill finds it there. Two names can fill a path
+/// too, so nothing here goes by a path: each name is used in its open folder. A command can also take away its own rights to a folder, so each
 /// one is opened. Links are not followed. What cannot be removed stays, and the folder with it.
 pub fn remove_tree(top: &Path) {
-    let mut waiting = vec![top.to_path_buf()];
-    let mut number = 0_u64;
-    while let Some(folder) = waiting.pop() {
-        // intentionally ignored: what cannot be opened stays, and the rest goes.
-        let _ = open_folder(&folder);
-        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                // intentionally ignored: it stays, and its folder with it.
-                let _ = fs::remove_file(path);
-            } else if folder == top {
-                waiting.push(path);
-            } else {
-                let up = free_name(top, &mut number);
-                // One that its owner may not change cannot be moved.
-                if open_folder(&path)
-                    .and_then(|()| fs::rename(&path, &up))
-                    .is_ok()
-                {
-                    waiting.push(up);
-                }
-            }
-        }
-        if folder != top {
-            // intentionally ignored: with something in it the folder stays.
-            let _ = fs::remove_dir(&folder);
-        }
+    if let Ok(open) = open_in(AT_FDCWD, top) {
+        remove_inside(&open);
     }
     // intentionally ignored: with something in it the folder stays, and the caller looks for that.
     let _ = fs::remove_dir(top);
 }
 
-fn free_name(top: &Path, number: &mut u64) -> PathBuf {
+fn remove_inside(top: &File) {
+    let mut waiting: Vec<OsString> = Vec::new();
+    let mut number = 0_u64;
+    remove_files(top, |name| waiting.push(name.to_owned()));
+    while let Some(name) = waiting.pop() {
+        if let Ok(folder) = open_in(top, name.as_os_str()) {
+            remove_files(&folder, |inner| {
+                let up = free_name(top, &mut number);
+                // One that its owner may not change cannot be moved.
+                let is_up = give_rights(&folder, inner)
+                    .and_then(|()| renameat(&folder, inner, top, up.as_os_str()))
+                    .is_ok();
+                if is_up {
+                    waiting.push(up);
+                }
+            });
+        }
+        // intentionally ignored: with something in it the folder stays.
+        let _ = unlinkat(top, name.as_os_str(), UnlinkatFlags::RemoveDir);
+    }
+}
+
+/// Removes what is no folder, and gives the name of each folder to `each`.
+fn remove_files(folder: &File, mut each: impl FnMut(&OsStr)) {
+    let Ok(own) = folder.try_clone() else { return };
+    let Ok(mut listing) = Dir::from_fd(own.into()) else {
+        return;
+    };
+    // After an error the system could give the same one for ever.
+    for entry in listing.iter().map_while(nix::Result::ok) {
+        let name = OsStr::from_bytes(entry.file_name().to_bytes());
+        if name == "." || name == ".." {
+            continue;
+        }
+        if is_folder(folder, name) {
+            each(name);
+        } else {
+            // intentionally ignored: it stays, and its folder with it.
+            let _ = unlinkat(folder, name, UnlinkatFlags::NoRemoveDir);
+        }
+    }
+}
+
+fn is_folder(folder: &File, name: &OsStr) -> bool {
+    fstatat(folder, name, AtFlags::AT_SYMLINK_NOFOLLOW)
+        .is_ok_and(|meta| SFlag::from_bits_truncate(meta.st_mode) & SFlag::S_IFMT == SFlag::S_IFDIR)
+}
+
+fn free_name(top: &File, number: &mut u64) -> OsString {
     loop {
         *number += 1;
-        let name = top.join(format!("up-{number}"));
-        if fs::symlink_metadata(&name).is_err() {
+        let name = OsString::from(format!("up-{number}"));
+        if fstatat(top, name.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW).is_err() {
             return name;
         }
     }
+}
+
+/// Opens a folder in an open folder, also when its owner has no rights to it.
+fn open_in<Name: ?Sized + NixPath>(folder: impl AsFd + Copy, name: &Name) -> nix::Result<File> {
+    // intentionally ignored: what cannot be opened says so in the next line.
+    let _ = give_rights(folder, name);
+    let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    openat(folder, name, flags, Mode::empty()).map(File::from)
+}
+
+fn give_rights<Name: ?Sized + NixPath>(folder: impl AsFd, name: &Name) -> nix::Result<()> {
+    fchmodat(folder, name, Mode::S_IRWXU, FchmodatFlags::NoFollowSymlink)
 }
 
 fn open_folder(folder: &Path) -> std::io::Result<()> {
