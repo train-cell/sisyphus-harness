@@ -4,6 +4,8 @@
  */
 import type { KernelClient } from "@harness/protocol";
 import {
+  type HelperDesk,
+  helperTool,
   noteTool,
   OWN_TOOL_FLAGS,
   type OwnTool,
@@ -19,6 +21,8 @@ export interface OwnToolsGiven {
   readonly modelId: string;
   readonly flags: readonly FeatureFlag[];
   readonly system: Pick<KernelClient, "call">;
+  /** Null for a run that is a helper itself. */
+  readonly helpers: HelperDesk | null;
 }
 
 export class OwnTools {
@@ -26,10 +30,10 @@ export class OwnTools {
   readonly #uses = new Map<string, number>();
   readonly #memory: ReturnType<typeof memoryProgramOf>;
 
-  constructor({ appHome, modelId, flags, system }: OwnToolsGiven) {
+  constructor({ appHome, modelId, flags, system, helpers }: OwnToolsGiven) {
     // It only begins to run with the first question.
     this.#memory = memoryProgramOf(appHome);
-    const all: Readonly<Record<OwnTool, () => Tool>> = {
+    const all: Readonly<Record<OwnTool, () => Tool | null>> = {
       recall: () => recallTool(this.#memory),
       past: () => pastTool(this.#memory),
       note: () =>
@@ -40,11 +44,15 @@ export class OwnTools {
             (await system.call("trust.redact_many", { texts: [...texts], pieces: [] })).changed
               .length > 0,
         }),
+      helper: () => (helpers === null ? null : helperTool(helpers)),
     };
     const names = (Object.keys(all) as OwnTool[]).filter((name) =>
       isOn(OWN_TOOL_FLAGS[name].flag_id, modelId, flags),
     );
-    this.tools = names.map((name) => this.#counted(OWN_TOOL_FLAGS[name].flag_id, all[name]()));
+    this.tools = names.flatMap((name) => {
+      const tool = all[name]();
+      return tool === null ? [] : [this.#counted(OWN_TOOL_FLAGS[name].flag_id, tool)];
+    });
   }
 
   /** How often each switch had a part in the run. */

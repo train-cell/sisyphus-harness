@@ -160,6 +160,8 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
         modelId: MODEL,
         flags,
         system: shop.at.system,
+        // stands in: the agents that a run can ask. Nobody is asked here, and they need a run.
+        helpers: { ask: () => Promise.reject(new Error("nobody asks here")) },
       }).tools.some((tool) => tool.name === name),
     ),
   ),

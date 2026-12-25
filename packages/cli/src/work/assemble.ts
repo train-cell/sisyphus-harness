@@ -19,7 +19,14 @@ import {
   withNotices,
   withReadCache,
 } from "@harness/context";
-import { compactionSteps, connectHooks, HOOKS_FLAG, runWithHooks, toolHooks } from "@harness/hooks";
+import {
+  compactionSteps,
+  connectHooks,
+  HOOKS_FLAG,
+  type HookProblem,
+  runWithHooks,
+  toolHooks,
+} from "@harness/hooks";
 import { type FoundSkill, instructionText, type ProjectSetup, Source } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { REVIEW_FLAG } from "@harness/orchestrator";
@@ -50,6 +57,7 @@ import {
   CODE_SOURCE,
   CodeIntel,
   corePrompt,
+  type HelperDesk,
   KernelTools,
   problems,
   RunTools,
@@ -67,6 +75,7 @@ import { SKILLS_FLAG } from "../parts/skill.ts";
 import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
+import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { CommandChecks } from "./checks.ts";
@@ -120,8 +129,16 @@ export interface WorkOptions {
   readonly around?: (provider: ProviderAdapter) => ProviderAdapter;
   /** For a measurement: tries a form of edits that the profile of the model does not have. */
   readonly editFormat?: ProfileSettings["edit_format"];
+  /** Whoever answers a question for this run in a run of its own. Absent for a run that does so itself. */
+  readonly helpers?: (run: HelpersRun) => RunHelpers;
   /** For a trial: a folder with the parts of the harness, which count in place of the ones of the store. */
   readonly parts?: string;
+}
+
+interface RunHelpers extends HelperDesk {
+  /** How often a hook has said something about a helper. */
+  readonly fired: number;
+  close(): void;
 }
 
 export interface WorkResult extends RunResult {
@@ -214,8 +231,21 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
   registry.replace(CODE_SOURCE, code.tools);
+  const ofModel = { modelId: model.info.id, providerId: model.provider.id };
+  const onProblem = ({ hook_id, text }: HookProblem) => note(`the hook ${hook_id}: ${text}`);
+  const forHooks = { appHome, folders: [...options.hookFolders], run, flags: rows, ...ofModel };
+  const helpers =
+    options.helpers === undefined
+      ? null
+      : opened.add(
+          options.helpers({
+            ...{ system, tell, grant, providerId: model.provider.id },
+            guard: { ...forHooks, onProblem, approver },
+          }),
+          close,
+        );
   const ownTools = opened.add(
-    new OwnTools({ appHome, modelId: model.info.id, flags: rows, system }),
+    new OwnTools({ appHome, modelId: model.info.id, flags: rows, system, helpers }),
     close,
   );
   for (const [source, more] of Map.groupBy(
@@ -229,19 +259,14 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const usual = toolSettings(model.info.id, rows, profile.settings);
   const settings = { ...usual, outputBytes: Math.min(usual.outputBytes, effort.toolOutputBytes) };
   const hooks = await connectHooks({
-    appHome,
-    folders: [...options.hookFolders],
-    run,
-    modelId: model.info.id,
-    providerId: model.provider.id,
-    flags: rows,
+    ...forHooks,
     misfit: ({ tool_name, arguments: values }) => misfitOf(registry.get(tool_name ?? ""), values),
     requestsOf: async ({ tool_name, arguments: values }) => {
       const tool = registry.get(tool_name ?? "");
       if (tool === undefined) return [];
       return tool.asks(values as Values, { contract, reader: "model", signal });
     },
-    onProblem: ({ hook_id, text }) => note(`the hook ${hook_id}: ${text}`),
+    onProblem,
   });
   if (hooks !== null) opened.add(hooks, close);
 
@@ -384,7 +409,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   );
   const watch = await ruleWatch({ appHome, root, flags: contextFlags, note });
   const flags = new FlagSet(model.info.id, rows);
-  const asksOthers = reviewIsOn(rows) || asksForOpinion(contract);
+  const hasHelpers = ownTools.tools.some(({ toolClass }) => toolClass === "agent");
+  const asksOthers = reviewIsOn(rows) || asksForOpinion(contract) || hasHelpers;
   const deps: RunDeps = {
     provider,
     modelId: model.info.id,
@@ -424,7 +450,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...ownTools.uses(),
     ...(reviews === 0 ? {} : { [REVIEW_FLAG.flag_id]: reviews }),
     ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
-    ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired }),
+    ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired + (helpers?.fired ?? 0) }),
   });
   store.tellsUse(() =>
     usedIn({ modelId: model.info.id, fired: fired(), parts: parts.spent, offered: parts.offered }),

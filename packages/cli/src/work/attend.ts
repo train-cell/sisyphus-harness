@@ -11,9 +11,11 @@ import { EventLines } from "../show/events.ts";
 import { receiptText } from "../show/receipt.ts";
 import { secondLookText } from "../show/team.ts";
 import type { Around } from "../team/hands.ts";
+import { Helpers } from "../team/helpers.ts";
 import { lead } from "../team/lead.ts";
 import { type LookOptions, oneLook } from "../team/one-look.ts";
 import { type SecondLook, secondLook } from "../team/second-look.ts";
+import { inTurn } from "../team/sitting.ts";
 import { historyOf, pause } from "./again.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
@@ -128,7 +130,10 @@ async function oneRun(
 
   // The run is there already. Whoever stops now waits for a moment, and then the run is cancelled and has its record.
   const lines = stage ?? new EventLines(output, look, false);
-  const around = await aroundOf(surface, job, word, lines);
+  const plain = await aroundOf(surface, job, word, lines);
+  // The run and its helpers can ask at the same time, and one person sits here.
+  const asking = { ...plain.asking, sitting: inTurn(plain.asking.sitting) };
+  const around = { ...plain, asking };
   const { note } = around;
   const asked = new AbortController().signal;
   const model = await meet(chooseModel(await readModels(appHome), job.model), asked);
@@ -158,6 +163,7 @@ async function oneRun(
       ...{ ...around, grant: job.grant, model, signal: stop.signal },
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
+      helpers: (own) => new Helpers(own, { around, env: io.env, worker: model.name }),
       goal: goalOf({ around, env: io.env, system, job }, model.name),
       ...(history === null ? {} : { history }),
       ...(job.goalMessage === undefined ? {} : { goalMessage: job.goalMessage }),

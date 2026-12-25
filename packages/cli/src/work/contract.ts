@@ -96,6 +96,7 @@ export function contractOf(parts: ContractParts): TaskContract {
     "memory",
     "shell",
     "code",
+    "agent",
     ...(changes ? (["edit", "write", "test"] as const) : []),
     ...(parts.hasServers === true ? (["mcp"] as const) : []),
   ];
