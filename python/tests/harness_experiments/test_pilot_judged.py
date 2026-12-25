@@ -16,6 +16,7 @@ from harness_evolve.propose.part import SKILL, Part, built_in
 from harness_experiments.errors import ExperimentError
 from harness_experiments.pilot import follow
 from harness_experiments.pilot.__main__ import chains_of
+from harness_experiments.pilot.learning import is_last
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.skills import FILE, Request, fit_of, judged, load_requests
 from harness_experiments.pilot.stories import E6, load_stories
@@ -273,3 +274,23 @@ def test_a_story_is_asked_for_by_its_name() -> None:
     assert load_stories().named("kept").status == "promoted"
     with pytest.raises(ExperimentError, match="There are: kept, taken-back"):
         load_stories().named("αλλαγή")
+
+
+@pytest.mark.parametrize(
+    ("decision", "status", "wanted"),
+    [
+        ("accept", "evaluating", True),
+        ("reject", "rejected", True),
+        ("defer", "undecided", True),
+        # So it was in the first whole run: the critic did not answer, and nobody had decided.
+        ("defer", "evaluating", False),
+        (None, "staged", False),
+        # Somebody has ended it before the gate said anything.
+        (None, "rejected", True),
+    ],
+)
+def test_a_word_that_only_waits_is_not_the_last_one(
+    decision: str | None, status: str, wanted: bool
+) -> None:
+    said = None if decision is None else {"decision": decision}
+    assert is_last({"decision": said, "proposal": {"candidate": {"status": status}}}) is wanted

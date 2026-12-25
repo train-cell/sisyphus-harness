@@ -211,9 +211,14 @@ class Learning:
         seed = (self._folder / SEED).read_text(encoding="utf-8")
         words = ("--candidate", name, "--arm", str(self._arm(person, "{part}")))
         self._bench.tell(f"{self._story.id}: the trial begins")
-        return person.engine(
+        word = person.engine(
             "prove", *words, "--critic", str(critic), env={"PILOT_EXAM_SEED": seed}
         )
+        if not is_last(word):
+            # It is not written down, so the next start goes on with the same trial.
+            why = word.get("critic") or "and nobody says what is missing"
+            raise ExperimentError("ERR_PILOT_STORY", f"the gate still waits, {why}")
+        return word
 
     def _comes_into_use(self, person: Person, name: str) -> str:
         """How the change stood when the last conversation was over. After that somebody asks the
@@ -307,6 +312,15 @@ def _open_change(person: Person, case_id: str) -> Json | None:
         if one["candidate"]["status"] not in GONE:
             return {"proposed": True, "candidate_id": one["candidate"]["candidate_id"], "kept": one}
     return None
+
+
+def is_last(word: Json) -> bool:
+    """Whether the gate has decided. While it waits for the critic it says "defer" too, and then
+    the candidate is still being judged (`Prover.prove`). Such a trial has not ended."""
+    decision = word["decision"]
+    if decision is not None and decision["decision"] == "accept":
+        return True
+    return word["proposal"]["candidate"]["status"] not in ("staged", "evaluating")
 
 
 def _stands(person: Person, name: str) -> str:
