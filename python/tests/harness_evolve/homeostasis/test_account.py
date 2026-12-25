@@ -182,6 +182,7 @@ def test_more_open_runs_than_one_list_has_may_work_with_everything(
     desk: tuple[Lab, Clock], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     lab, _ = desk
+    # A shorter list, and no function of ours: five hundred open runs would take minutes.
     monkeypatch.setattr("harness_evolve.homeostasis.account.OPEN_RUNS", 2)
     with a_run_at_work(lab), a_run_at_work(lab):
         found = _read(lab)
