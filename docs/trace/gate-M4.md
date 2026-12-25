@@ -20,8 +20,8 @@ Sections to read: §18, §11.5, H14
 | gate-M4-R13 | §? | S:A8 | A model that proposes harmful changes without end is stopped after three, a long chain of small losses is undone back to the last good state byte for byte, and edits of a person survive |  |  | open |
 | gate-M4-R14 | §? | H14:P3#D1 | bounded observation, diagnosis, independent validation, skill and context proposals, shadow comparison, the Review inbox in both clients, version promotion, monitoring and rollback. |  |  | open |
 | gate-M4-R15 | §? | H14:P3#D2 | Extend from a declarative policy to a sandboxed verifier only after the control cases pass. |  |  | open |
-| gate-M4-R16 | §? | H14:P3#D3 | The gateway stays mocked. |  |  | open |
-| gate-M4-R17 | §? | H14:P3#D4 | Wire WhatsApp decisions later in M6. |  |  | open |
+| gate-M4-R16 | H14 | H14:P3#D3 | The gateway stays mocked: `APP_GATEWAY_MODE=mock` is the default, and every other mode is refused, also by the command | `packages/gateways/src/core/mode.ts` | `packages/gateways/test/core/mode.test.ts::*` `packages/cli/test/gateway.test.ts::the doors > no mode of a real channel is there, and wrong words are told before anything listens` | pass |
+| gate-M4-R17 | H14 | H14:P3#D4 | WhatsApp decides about no change here: the word that brings a change into use needs the connection of the owner, and the harness itself is refused. The cards of the changes on WhatsApp come with M6.4, and they decide nothing either | `crates/harness-kernel/src/table.rs` `crates/harness-kernel/src/methods/promotion.rs` | `crates/harness-kernel/tests/rollout.rs::the_owner_says_the_last_word_about_what_the_gate_leaves_to_them` | pass |
 | gate-M4-R18 | §? | H14:P3#E1 | Complete Suite A and E6. |  |  | open |
 | gate-M4-R19 | §? | H14:P3#E2 | Reproduce a correction, reject a no-gain candidate and a deliberately worse one, show an approved improvement on fresh tasks, restore exact bytes and refuse to overwrite a manual edit. |  |  | open |
 | gate-M4-R20 | §? | H14:P3#E3 | Test corrupt kill-switch state, budget exhaustion before a trial, self-generated event exclusion and zero external effects. |  |  | open |
